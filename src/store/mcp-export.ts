@@ -519,7 +519,11 @@ async function withDrawnGraphImageInner<T>(
     );
     return { value: await fn(Plotly, figure, draw96, dims), overlays };
   } finally {
-    void loadPlotly().then((Plotly) => Plotly.purge(el));
+    // Awaited (seq 750 narrowing): the purge's layer commits must land
+    // inside this span, never after it ends and a dialog is granted.
+    await loadPlotly()
+      .then((Plotly) => Plotly.purge(el))
+      .catch(() => {});
     el.remove();
   }
 }
@@ -1829,17 +1833,19 @@ export function tableTextRows(
   // The row-title column keeps its text untouched: a numeric-looking title
   // ("1.234") rendered "1,234e0" reimports as a number, the title column
   // collapses into data, and the rows gain a phantom data column. Titles
-  // are labels, not measurements — the separator is for data cells. The
-  // `e0` disambiguation is likewise text-format only: in XLSX a numeric
-  // cell is written as a number (or stays text behind the leading-zero
-  // guard), and the suffix would show inside the text cell ("01,234e0").
-  const titleColumn = columns[0] === "Title";
+  // are labels, not measurements — the separator is for data cells. Column
+  // 0 holds the titles whatever its heading (a renamed "Title" included):
+  // guarding on the name "Title" alone rewrote a renamed column's titles
+  // ("Subject" · "1.234" → "1,234e0"). The `e0` disambiguation is likewise
+  // text-format only: in XLSX a numeric cell is written as a number (or
+  // stays text behind the leading-zero guard), and the suffix would show
+  // inside the text cell ("01,234e0").
   return data.rows.map((row, r) =>
     columns.map((_, c) => {
       const cell = row[c];
       if (cell === null || cell === undefined) return "";
       const text =
-        separator === "," && parseCell(cell) !== null && !(titleColumn && c === 0)
+        separator === "," && parseCell(cell) !== null && c !== 0
           ? commaDecimalText(cell, !options?.xlsx)
           : cell;
       if (c >= 1 && excluded.has(`${r},${c}`)) {

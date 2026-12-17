@@ -182,6 +182,7 @@ import {
   CALC_FUNCTION_REFERENCE,
   addCalculatedVariable,
   createBroadcastMemo,
+  evaluateFormula,
   parseFormula,
   recomputeCalculated,
   recomputeCalculatedFrom,
@@ -848,8 +849,17 @@ const check = (name: string, fn: () => void | Promise<void>) => checks.push([nam
  *  compared, never substrings, so a host cannot hide inside a longer
  *  URL string. */
 function urlHostnames(text: string): string[] {
-  return [...text.matchAll(/https?:\/\/([^\s"'/:?#[\]]+)/gi)].map((m) => (m[1] ?? "").replace(/\.+$/, "").toLowerCase());
+  return [...text.matchAll(/https?:\/\/[^\s"'<>\]]+/gi)].flatMap((m) => {
+    try {
+      return [new URL(m[0].replace(/\.+$/, "")).hostname.toLowerCase()];
+    } catch {
+      return [];
+    }
+  });
 }
+// Low#14 self-test: userinfo must not forge or hide the real host.
+deepStrictEqual(urlHostnames("https://example.com:pw@evil.com/private-doc"), ["evil.com"]);
+deepStrictEqual(urlHostnames("https://user:pw@example.com/private-doc"), ["example.com"]);
 
 const read = (text: string) => {
   const result = parseProjectFile(JSON.parse(text));
@@ -1020,9 +1030,14 @@ check("paste-428: Paste Special offers Prism's digit + legacy-format options", (
   // A cell with no x:num keeps its shown text either way; HTML with no
   // table in it is not a pasteable block.
   deepStrictEqual(parseClipboardHTML("<p>no table here</p>", true), []);
-  // Nested tags: the stripper skips each tag span whole, so no reassembled
-  // tag can survive into cell text.
-  deepStrictEqual(parseClipboardHTML("<table><tr><td><<script>script></td></tr></table>", true), [["script>"]]);
+  // Equivalence characterisation (Low#9): the pre-fix regex /<[^>]*>/g and
+  // stripTags delete the same <…> spans (first "<" to next ">"), so no input
+  // distinguishes them; this row pins their agreement, not a regression.
+  const oldStrip9 = (s: string) => s.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "").trim();
+  for (const inner of ["<<script>script>", "<scr<b>ipt>", "<b>bold</b> text", "a<b"]) {
+    const html9 = `<table><tr><td>${inner}</td></tr></table>`;
+    deepStrictEqual(parseClipboardHTML(html9, true), [[oldStrip9(inner)]]);
+  }
   deepStrictEqual(parseClipboardHTML(EXCEL_HTML_428.replace(' x:num="2.5"', ""), true), [
     ["1.23456", "2.50", "label"],
     ["10", null, "bold text"],
@@ -12083,7 +12098,7 @@ check("grouped bars overlay the individual points when showPoints is set (Mansi 
   deepStrictEqual(xaxis.range, [-0.5, 1.5]);
   // pointSize is honoured, and each point keeps its key for picking/styling.
   const allFive = (v: number | number[] | undefined) =>
-    (Array.isArray(v) ? v : v === undefined ? [] : [v]).every((s) => s === 5);
+    v !== undefined && (Array.isArray(v) ? v.length > 0 : true) && (Array.isArray(v) ? v : [v]).every((s) => s === 5);
   ok(allFive(ptsA.marker?.size));
   ok(allFive(ptsB.marker?.size));
   deepStrictEqual(ptsA.customdata, ["A:Y1#0", "A:Y2#0", "A:Y1#1", "A:Y2#1"]);
@@ -24354,13 +24369,13 @@ check("sweep-121 L6: the thinning note counts every series, a spent budget shows
   strictEqual(notes.length, 2, "stripping does not mutate the screen layout");
   const plain = { annotations: [{ name: "note", text: "fit" }] };
   strictEqual(withoutDenseNote(plain), plain, "a layout without the dense note is untouched");
-  for (const file of [
-    "src/views/graphs/graph-export.ts",
-    "src/views/figures/figure-export.ts",
-    "src/store/mcp-export.ts",
-    "src/views/graphs/script-graph-export.ts",
-  ])
-    ok(readFileSync(file, "utf8").includes("withoutDenseNote"), `${file} strips the dense note on export`);
+  for (const [file, needle] of [
+    ["src/views/graphs/graph-export.ts", "layout: withoutDenseNote(layout)"],
+    ["src/views/figures/figure-export.ts", "layout: withoutDenseNote(layout)"],
+    ["src/store/mcp-export.ts", "layout: withoutDenseNote(layout)"],
+    ["src/views/graphs/script-graph-export.ts", "layout: withoutDenseNote(mergedLayout)"],
+  ] as const)
+    ok(readFileSync(file, "utf8").includes(needle), `${file} hands the stripped layout to the renderer (Low#21)`);
   // Sweep 128 #1: every export path's over-cap branch draws the hybrid
   // (WebGL points + full error bars), never the thinned screen traces.
   for (const file of [
@@ -26462,8 +26477,12 @@ check("Match preview draws the target graph with the matched options", () => {
   const targetMatched = asMatched(target, nodes);
   const exampleMatched = asMatched(example, nodes);
   type Trace = { mode?: string; name?: string; marker?: { size?: number | number[] } };
-  const everySize = (t: Trace | undefined, want: number) =>
-    t !== undefined && (Array.isArray(t.marker?.size) ? t.marker.size : t.marker?.size === undefined ? [] : [t.marker.size]).every((s) => s === want);
+  const everySize = (t: Trace | undefined, want: number) => {
+    const size = t?.marker?.size;
+    if (size === undefined) return false;
+    const sizes = Array.isArray(size) ? size : [size];
+    return sizes.length > 0 && sizes.every((s) => s === want);
+  };
   const pointsTrace = (fig: { data: unknown[] }) =>
     (fig.data as Trace[]).find((tr) => tr.mode === "markers" && tr.name === "WT");
   const titleOf = (fig: { layout: Record<string, unknown> }) =>
@@ -27986,6 +28005,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane18: "test:plane18",
     plane19: "test:plane19",
     plane20: "test:plane20",
+    plane21: "test:plane21",
+    plane22: "test:plane22",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -31533,6 +31554,7 @@ check("error-log-144: extended log detail stays local — never in the remote er
   const report = buildErrorReport("boom", "Mozilla/5.0 TestAgent | https://example.com/private-doc");
   ok(!report.message.includes("Mozilla"), "the remote-bound message carries no user agent");
   ok(!urlHostnames(report.message).some((h) => h === "example.com"), "the remote-bound message carries no location URL");
+  strictEqual(report.message, "boom", "remote-bound message is the bare message — a scheme-less location leak cannot hide behind host parsing (Low#15)");
   ok(report.extended !== undefined && report.extended.includes("Mozilla"), "the local-only field keeps the user agent");
   ok(
     report.extended !== undefined && urlHostnames(report.extended).some((h) => h === "example.com"),
@@ -44379,10 +44401,14 @@ check("the displayed version tracks package.json: tauri.conf.json points at it a
     "tauri.conf.json must derive its version from package.json, so the bundle stamp follows the bump",
   );
   const cargo = readFileSync(fileURLToPath(new URL("../src-tauri/Cargo.toml", import.meta.url)), "utf8");
+  const cargoPkgSection = cargo.split("[package]")[1]?.split(/\n\[/)[0] ?? "";
   ok(
-    cargo.split("\n").some((line) => line.trim() === `version = "${pkg.version}"`),
-    `Cargo.toml version must track package.json (${pkg.version})`,
+    cargoPkgSection.split("\n").some((line) => line.trim() === `version = "${pkg.version}"`),
+    `Cargo.toml [package] version must track package.json (${pkg.version}) — dependency versions must not satisfy this (Low#13)`,
   );
+  const scoped13 = (text: string, v: string) =>
+    (text.split("[package]")[1]?.split(/\n\[/)[0] ?? "").split("\n").some((l) => l.trim() === `version = "${v}"`);
+  ok(!scoped13(`[package]\nname="x"\nversion = "0.0.0"\n[dependencies]\ny = { version = "${pkg.version}" }`, pkg.version), "dependency version must not hide a [package] mismatch (Low#13 self-test)");
 });
 
 check("a release is newer only when its version number is higher", () => {
@@ -45001,6 +45027,10 @@ check(".pzfx import reads a Column table", () => {
   // clean import.
   strictEqual(imported.issues.length, 1, "the <Template> loss is the only issue");
   ok(imported.issues[0].severity === "warning" && imported.issues[0].message.includes("<Template>"));
+  ok(imported.issues[0].message.includes("they were not transferred"), "the <Template> warning must state the loss (Low#187)");
+  const templateRaw187 = /<Template[^>]*>([\s\S]*?)<\/Template>/.exec(readFileSync(new URL("./testdata/column.pzfx", import.meta.url), "utf8"))?.[1].trim() ?? "";
+  const size187 = /\((\d+) characters\)/.exec(imported.issues[0].message);
+  ok(size187 != null && Number(size187[1]) === templateRaw187.length && templateRaw187.length > 0, `warning must report the exact Template size, got ${imported.issues[0].message} (Low#187)`);
   strictEqual(table.name, "Data 1");
   strictEqual(table.tableType, "column");
   deepStrictEqual(table.data!.columns, ["Title", "Aa", "Bb"]);
@@ -50624,6 +50654,26 @@ check("calcvars: functions, comparisons and IF run row by row; aggregates broadc
 
 check("perf: broadcast aggregates are computed once per recompute, keeping their per-row edges", () => {
   strictEqual(typeof createBroadcastMemo, "function"); // the hoist memo the evaluator shares across rows
+  // Work-count probe (Low#23): a shared memo computes MEAN(A) once across
+  // rows; without it every row recomputes.
+  const parsed23 = parseFormula("MEAN(A)");
+  if ("error" in parsed23) throw new Error(parsed23.error);
+  const A23: (number | null)[] = [2, 4, 9, null, null];
+  let calls23 = 0;
+  const ctx23 = (row: number, memo: ReturnType<typeof createBroadcastMemo> | undefined) => ({
+    value: () => A23[row] ?? null,
+    values: () => { calls23++; return A23.filter((v): v is number => v != null); },
+    valueAt: (_n: string, r: number) => A23[r] ?? null,
+    rawTextAt: (_n: string, r: number) => (A23[r] == null ? null : String(A23[r])),
+    rowCount: A23.length, row,
+    ...(memo ? { broadcast: memo } : {}),
+  });
+  const memo23 = createBroadcastMemo();
+  deepStrictEqual([0, 1, 2].map((r) => evaluateFormula(parsed23.ast, ctx23(r, memo23))), [5, 5, 5]);
+  strictEqual(calls23, 1, "shared memo computes MEAN(A) once across rows (Low#23)");
+  calls23 = 0;
+  deepStrictEqual([0, 1, 2].map((r) => evaluateFormula(parsed23.ast, ctx23(r, undefined))), [5, 5, 5]);
+  strictEqual(calls23, 3, "no-memo control recomputes per row (Low#23)");
   const base = mvTable(["Title", "A", "B"], [
     [null, "2", "25"],
     [null, "4", "50"],
@@ -61485,12 +61535,19 @@ check("seq 226: a backup is offered only when it is newer than the saved file", 
 
 check("perf: backup snapshots travel as raw bytes, never base64", () => {
   const bridge = readFileSync("src/native.ts", "utf8");
-  ok(bridge.includes('invoke<BackupEntry>("backup_write", bytes'), "backupWrite must send a raw body, not a JSON base64 string");
   // The header names must match the shell's lookups exactly — a typo here
   // passes a raw-body-only pin and fails only as a missing-header error at runtime.
-  ok(bridge.includes("identity: encodeURIComponent(identity)"), "backupWrite must send the identity header");
-  ok(bridge.includes("display_name: encodeURIComponent(displayName)"), "backupWrite must send the display_name header");
-  ok(bridge.includes("source_path: encodeURIComponent(sourcePath"), "backupWrite must send the source_path header");
+  // Bind raw bytes + all headers inside the one backupWrite invoke (Low#22):
+  // file-wide includes would pass on a header named only in a comment.
+  const backupWriteSlice22 = bridge.slice(bridge.indexOf("export const backupWrite"), bridge.indexOf("/** The backups on disk"));
+  ok(
+    backupWriteSlice22.includes('invoke<BackupEntry>("backup_write", bytes') &&
+      backupWriteSlice22.includes("identity: encodeURIComponent(identity)") &&
+      backupWriteSlice22.includes("display_name: encodeURIComponent(displayName)") &&
+      backupWriteSlice22.includes('source_path: encodeURIComponent(sourcePath ?? "")') &&
+      !backupWriteSlice22.includes('display_name: ""'),
+    "backupWrite must bind raw bytes + all headers in one invoke (untitled source_path stays optional) (Low#22)",
+  );
   ok(!bridge.includes("sourcePath: string | null, base64: string"), "backupWrite must not take a base64 string");
   const rust = readFileSync("src-tauri/src/clipboard.rs", "utf8");
   ok(rust.includes("InvokeBody::Raw(data)"), "backup_write must read the raw request body");
@@ -64004,6 +64061,7 @@ check("seq 331: a numeric-coded categorical dummy-codes, a label never enters a 
   // case-sensitive split the panel never showed.
   deepStrictEqual(def.design.map((d) => d.term), ["Group[2]", "Sex[Male]"]);
   deepStrictEqual(def.design[0].values, [0, 1, 0, 1, 0, 1, 0, 1]);
+  deepStrictEqual(def.design[1].values, [0, 1, 0, 1, 1, 0, 1, 0], "pooled Sex[Male] dummy values (Low#255)");
   deepStrictEqual(def.categorical, [
     { name: "Group", reference: "1", levels: ["1", "2"] },
     { name: "Sex", reference: "Female", levels: ["Female", "Male"] },
@@ -70734,6 +70792,12 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
   // plugin's id (or posting from a nested frame) is dropped structurally.
   const view = readFileSync("src/plugins/isolation-view.tsx", "utf8");
   ok(view.includes("event.source !== frame.contentWindow"), "host view accepts calls only from its own frame");
+  const isoView64 = readFileSync("src/plugins/isolation-view.tsx", "utf8");
+  const listenerSlice64 = isoView64.slice(isoView64.indexOf("const onMessage"), isoView64.indexOf("interceptPluginCall(sessionRef.current"));
+  ok(
+    listenerSlice64.includes("event.source !== frame.contentWindow") && isoView64.includes('window.addEventListener("message", onMessage)'),
+    "registered message listener provenance-guards before dispatch (Low#64)",
+  );
   ok(view.includes("data.pluginId !== sessionRef.current.pluginId"), "host view rejects a forged pluginId");
   strictEqual(PLUGIN_WEBVIEW_SANDBOX, "allow-scripts", "frame sandbox allows scripts only (opaque origin, no host DOM)");
   // (3) Frame-layer defenses against injected Tauri globals.
@@ -73434,50 +73498,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.7.1", "2.7.0", "2.6.5"],
+    ["2.7.2", "2.7.1", "2.7.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.7.1", "2.7.0", "2.6.5"],
+    ["2.7.2", "2.7.1", "2.7.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.7.1", "2.7.0", "2.6.5"],
+    ["2.7.2", "2.7.1", "2.7.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.7.1", "2.7.0", "2.6.5"],
+    ["2.7.2", "2.7.1", "2.7.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.7.1", "2.7.0", "2.6.5"],
+    ["2.7.2", "2.7.1", "2.7.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.1", "2.7.0", "2.6.5"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.0")), ["2.7.1"], "prev 2.7.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.1")), ["2.7.2"], "prev 2.7.1 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.6.5")),
-    ["2.7.1", "2.7.0"],
-    "prev 2.6.5 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.7.0")),
+    ["2.7.2", "2.7.1"],
+    "prev 2.7.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.1")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.1"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.2")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.2"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.7.1"],
+    ["2.7.2"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -77486,10 +77550,14 @@ check(
     };
     harnessB.deps.createAnalysis = (parentId, type) => {
       createdInB.push({ parentId, type });
-      return "analysis_b_secret";
+      const id = "analysis_b_secret";
+      harnessB.state().nodes[id] = { id, type: "analysis", name: "B analysis", parentId, analysisType: type } as never;
+      return id;
     };
     await harnessB.run("job-l3-b-analysis", "create-analysis", { table_id: secretB, analysis_type: "anova" });
     strictEqual(createdInB.length, 1, "fixture: B's analysis really was created in B");
+    strictEqual(harnessB.state().nodes["analysis_b_secret"]?.parentId, secretB, "fixture: B's stub really inserted the analysis node in B (Low#62)");
+    strictEqual(harnessB.state().nodes["analysis_b_secret"]?.type, "analysis", "fixture: B's executor can see the created analysis (Low#62)");
 
     // Project A's host seams, mirroring plugin-host-view.tsx: resolve
     // only in A's store (active table when no id is given), dispatch
@@ -77594,6 +77662,13 @@ check(
     );
     deepStrictEqual(createdInA, [{ parentId: idA, type: "anova" }], "positive control: create lands in A");
 
+    // Production dispatch binds the live store getter into JobDeps (Low#63).
+    const hostViewSrc63 = readFileSync("src/plugins/plugin-host-view.tsx", "utf8");
+    const dispatchSlice63 = hostViewSrc63.slice(hostViewSrc63.indexOf("const dispatch: PluginDispatchFn"), hostViewSrc63.indexOf("executeJob(job, jobDeps)"));
+    ok(
+      hostViewSrc63.includes("const getState = store.get;") && dispatchSlice63.includes("getState,") && dispatchSlice63.includes("project_id: getState().filePath"),
+      "production dispatch binds the live store getter into JobDeps (Low#63)",
+    );
     const bNodesBefore = Object.keys(harnessB.state().nodes).length;
     const aNodesBefore = Object.keys(harnessA.state().nodes).length;
 
@@ -78265,6 +78340,11 @@ if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
     res.end(readFileSync(file));
   }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const repoPort = (server.address() as { port: number }).port;
+  const trav = await fetch(`http://127.0.0.1:${repoPort}/%2e%2e%2fpackage.json`);
+  strictEqual(trav.status, 404, "encoded traversal outside REPO_DIR must 404 (Low#12)");
+  const okFile = await fetch(`http://127.0.0.1:${repoPort}/MANIFEST.json`);
+  strictEqual(okFile.status, 200, "valid bundled-repo file stays served (Low#12 control)");
   setPackageRepo(`http://127.0.0.1:${(server.address() as { port: number }).port}`, {
     allowCdnFallback: false,
   });
@@ -84268,7 +84348,7 @@ check("L1 nonlinear edges FINDING: interpolation beyond the searched grid stays 
   if ("error" in out) throw new Error(out.error);
   strictEqual(out.interpolated?.[0]?.x, null, "interpolated X beyond the search grid is blank (FINDING)");
   const closed = invertModel("michaelis-menten", out.coefficients!, 96);
-  ok(closed != null && closed > 1000, `closed-form inverse should be finite and far right, got ${closed}`);
+  ok(closed != null && Number.isFinite(closed) && closed > 1000, `closed-form inverse should be finite and far right, got ${closed}`);
 });
 check("L1 nonlinear edges FINDING: flat hyperbola matches R (Kd ~ 0, SS = 25)", async () => {
   // FINDING (pinned): constant Y = 5 with an X = 0 point — the hyperbola is
@@ -84299,6 +84379,7 @@ check("L1 nonlinear edges FINDING: toe-only 4PL flags unstable Top, EC50 CI open
   strictEqual(out.coefficients?.find((c) => c.term === "Top")?.unstable, true, "Top should be flagged unstable (FINDING)");
   const lec = out.coefficients?.find((c) => c.term === "LogEC50");
   ok(lec != null && (lec.stdError ?? 0) > 1e15, `LogEC50 SE should be astronomically large, got ${lec?.stdError}`);
+  ok(lec.unstable !== true, "LogEC50 remains unflagged (Low#111)");
   const ecRow = (out.fit?.rows ?? []).findIndex((r) => r.label === "EC50");
   ok(ecRow >= 0, "EC50 derived row should exist");
   deepStrictEqual(out.fit?.rows[ecRow + 1]?.ranges?.[0], [0, null], "EC50 CI should be [0, blank] (FINDING)");
@@ -84475,7 +84556,8 @@ check("L1 nonlinear edges FINDING: toe-only 4PL flags unstable Top, EC50 CI open
       l2Student,
     );
     if ("error" in tinySibling) throw new Error(tinySibling.error);
-    l2Close(tinySibling.groups?.[1]?.mean, 1.5e-300, 1e-9);
+    const tinyMean115 = tinySibling.groups?.[1]?.mean;
+    ok(tinyMean115 != null && Math.abs(tinyMean115 / 1e-300 - 1.5) < 1e-9, `tiny mean at its own scale, got ${tinyMean115} — zero must fail (Low#115)`);
   });
 
   check("L2 edges: F variance ratio is Infinity (not blank) when one group has zero variance", async () => {
@@ -85797,7 +85879,13 @@ check("L7: Tukey with unequal n agrees across values, summaries and R, and CI ma
   } as TableData;
   const sout = await runAnalysis("anova", summaryTable, { posthoc: "tukey" } as AnalysisParams);
   if ("error" in sout) throw new Error(sout.error);
+  deepStrictEqual(
+    (sout.comparisons ?? []).map((c) => `${c.group1}-${c.group2}`).sort(),
+    ["A-B", "A-C", "B-C"],
+    "summary Tukey must carry exactly the three pairs before parity is compared (Low#124)",
+  );
   for (const c of sout.comparisons ?? []) {
+    ok(c.p != null && c.low != null && c.high != null, `finite p/CI required (Low#124): ${c.group1}-${c.group2}`);
     const v = byPair[`${c.group1}-${c.group2}`];
     ok(c.p != null && v.p != null && Math.abs(c.p - v.p) < 1e-9, `summary tukey ${c.group1}-${c.group2} p ${c.p} vs ${v.p}`);
     ok(
@@ -85870,11 +85958,13 @@ check("L7: adjusted CIs agree with adjusted P on unequal-n one-way post-hocs", a
   ] as AnalysisParams[]) {
     const out = await runAnalysis("anova", table, params);
     if ("error" in out) throw new Error(out.error);
-    for (const c of out.comparisons ?? []) {
-      if (c.low == null || c.high == null) continue;
+    const pairs125 = out.comparisons ?? [];
+    strictEqual(pairs125.length, (params as { posthoc?: string }).posthoc === "dunnett" ? 2 : 3, "complete pair set before CI/P agreement (Low#125)");
+    for (const c of pairs125) {
+      ok(c.p != null && Number.isFinite(c.p) && c.low != null && Number.isFinite(c.low) && c.high != null && Number.isFinite(c.high), `finite p/CI required (Low#125): ${c.group1}-${c.group2}`);
       strictEqual(
-        c.low > 0 || c.high < 0,
-        c.p != null && c.p < 0.05,
+        c.low! > 0 || c.high! < 0,
+        c.p! < 0.05,
         `${JSON.stringify(params)} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
       );
     }
@@ -85891,11 +85981,13 @@ check("L7: adjusted CIs agree with adjusted P on unequal-n one-way post-hocs", a
   for (const posthoc of ["games-howell", "t3"] as const) {
     const out = await runAnalysis("anova", welchTable, { equalSd: false, posthoc } as AnalysisParams);
     if ("error" in out) throw new Error(out.error);
-    for (const c of out.comparisons ?? []) {
-      if (c.low == null || c.high == null) continue;
+    const pairs125w = out.comparisons ?? [];
+    strictEqual(pairs125w.length, 3, "complete pair set before CI/P agreement (Low#125)");
+    for (const c of pairs125w) {
+      ok(c.p != null && Number.isFinite(c.p) && c.low != null && Number.isFinite(c.low) && c.high != null && Number.isFinite(c.high), `finite p/CI required (Low#125): ${c.group1}-${c.group2}`);
       strictEqual(
-        c.low > 0 || c.high < 0,
-        c.p != null && c.p < 0.05,
+        c.low! > 0 || c.high! < 0,
+        c.p! < 0.05,
         `${posthoc} ${c.group1}-${c.group2} CI/P agreement (p=${c.p}, CI=[${c.low},${c.high}])`,
       );
     }
@@ -86377,15 +86469,14 @@ check("fuzz/backup-restore: an empty backup must fail loudly, never restore as a
   ok(restoreAt >= 0, "use-document has no backup recovery answer");
   const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
   ok(restore.includes("allowEmpty: false"), "backup restore must pass allowEmpty: false (F1)");
-  ok(document.includes("target.allowEmpty"), "applyProjectText must thread the caller's allowEmpty choice");
+  ok(document.includes("allowEmpty: target.allowEmpty ?? true"), "applyProjectText must preserve allowEmpty:false through ?? — || would silently flip it (Low#95)");
   // Killer case: a failed restore leaves the current project untouched —
   // the parse-error return precedes any loadProject dispatch.
   const applyAt = document.indexOf("const applyProjectText");
   const apply = document.slice(applyAt, document.indexOf("const openInNewTab", applyAt));
-  ok(
-    apply.indexOf('if ("error" in parsed)') < apply.indexOf("loadProject("),
-    "a failed restore must return before loadProject touches the store",
-  );
+  const errAt9 = apply.indexOf('if ("error" in parsed)');
+  const failAt9 = apply.indexOf('return { status: "failed" }');
+  ok(errAt9 >= 0 && failAt9 > errAt9 && apply.indexOf("loadProject(") > failAt9, "parse-error branch must return failed before loadProject (Low#95)");
 });
 
 check("fuzz/backup-restore: valid edge content round-trips exactly through the backup bytes", () => {
@@ -86442,7 +86533,11 @@ check("fuzz/backup-restore: truncated, non-project and invalid-UTF-8 backups err
   const restoreAt = document.indexOf("const resolveBackupRecovery");
   const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
   ok(restore.includes("fatal: true"), "restore must decode the backup fatally, never with U+FFFD replacements (F2)");
-  ok(restore.includes("Couldn't Restore Backup"), "an unreadable backup must alert the user, not vanish silently (F2)");
+  const catchSlice96 = restore.slice(restore.indexOf("fatal: true"), restore.indexOf("let backupSchemaVersion"));
+  ok(
+    catchSlice96.includes("native.alert") && catchSlice96.includes("Couldn't Restore Backup") && catchSlice96.indexOf("native.alert") < catchSlice96.indexOf("backupDelete"),
+    "the read/decode catch itself must alert before deleting — the newer-version branch sharing the title must not satisfy this (Low#96)",
+  );
 });
 
 check("fuzz/backup-restore FINDING data-loss: a bit-flip inside valid JSON restores altered values silently (no backup checksum)", () => {
@@ -86498,17 +86593,14 @@ check("fuzz/backup-restore: newer-version backups are refused at restore (kept, 
   const document = readUseDocumentSource();
   const restoreAt = document.indexOf("const resolveBackupRecovery");
   const restore = document.slice(restoreAt, document.indexOf("const saveTemplate", restoreAt));
-  ok(restore.includes("backupVersionNumber > 1"), "restore must refuse a backup whose schemaVersion is newer than this Titer writes (F3)");
+  ok(/backupVersionNumber > 1(?![0-9])/.test(restore), "restore must refuse schemaVersion > 1 exactly — > 1000 must not match (Low#97)");
   // A numeric-string "999" is still a newer version (review probe): the
   // guard coerces it instead of letting the forgiving reader misread it.
-  ok(restore.includes("Number(backupSchemaVersion)"), "restore must refuse a numeric-string newer schemaVersion too (F3)");
+  ok(/typeof backupSchemaVersion === "string"\s*\?\s*Number\(backupSchemaVersion\)/.test(restore), "the string branch must coerce — a repeated \"number\" typeof would NaN-bypass the refusal for \"999\" (Low#98)");
   ok(restore.includes("text.replace(/^\\uFEFF/"), "restore must strip a BOM before reading schemaVersion, or a newer backup hides behind the damaged path (F3)");
   ok(restore.includes("newer version of Titer"), "the refusal must say the backup needs a newer Titer (F3)");
-  const guard = restore.slice(restore.indexOf("backupVersionNumber > 1"));
-  ok(
-    guard.indexOf("return;") >= 0 && guard.indexOf("return;") < guard.indexOf("applyProjectText("),
-    "the version refusal must return before anything loads — current project untouched, backup kept",
-  );
+  const guard97 = restore.slice(restore.indexOf("backupVersionNumber > 1"), restore.indexOf("applyProjectText(", restore.indexOf("backupVersionNumber > 1")));
+  ok(guard97.includes("return;") && !guard97.includes("backupDelete"), "the refusal returns before applyProjectText and cannot delete the backup (Low#97)");
   // Older/versionless envelopes still migrate through the forgiving reader.
   const older = JSON.parse(text);
   older.app = "helix";
@@ -86999,7 +87091,7 @@ registerPluginPermissionIntersectionChecks(check);
 // must stay gone; the corrected wordings must stay present.
 check("site copy accuracy: README names the external badge, stats page promises no install counts (docs/website-copy-accuracy)", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const siteReadme = readFileSync(join(root, "site/README.md"), "utf8");
+  const siteReadme = readFileSync(join(root, "site/README.md"), "utf8").replace(/\s+/g, " ");
   ok(
     !siteReadme.includes("no external image"),
     "site/README.md must not claim the page has no external images (the footer badge is external)",
@@ -87017,6 +87109,7 @@ check("site copy accuracy: README names the external badge, stats page promises 
     statsPage.includes("no install counts are shown yet"),
     "site/stats.html must say no install counts are shown yet",
   );
+  ok(!statsPage.includes("Each metric counts participating installs"), "site/stats.html must not restore the replaced install-count definition (Low#146)");
 });
 
 // ── L4 csv/tsv fuzz round-trip (fuzz/csv-tsv-roundtrip) ──────────────────
@@ -87700,16 +87793,20 @@ check("fuzz L8: a 60k-point dense series exports whole — points, line and asym
     },
     newGraphOptions("xy-scatter"),
   );
-  type Trace = { type?: string; mode?: string; x: number[]; error_y?: { array: number[]; arrayminus?: number[] } };
+  type Trace = { type?: string; mode?: string; x: number[]; y: number[]; error_y?: { array: number[]; arrayminus?: number[] } };
   const exported = vectorTraces(fig.data) as Trace[];
   // Line whole, carrier whole, points whole: no trace thinned for export.
   const line = exported.find((t) => t.mode === "lines")!;
   deepStrictEqual(line.x, x);
+  deepStrictEqual(line.y, y);
   const carrier = exported.find((t) => t.error_y)!;
+  deepStrictEqual(carrier.x, x, "error carrier keeps whole x (Low#103)");
+  deepStrictEqual(carrier.y, y, "error carrier keeps whole y (Low#103)");
   deepStrictEqual(carrier.error_y!.array, err);
   deepStrictEqual(carrier.error_y!.arrayminus, errMinus);
-  const points = exported.find((t) => t.type === "scatter" && t.mode === "markers")!;
-  deepStrictEqual(points.x, x);
+  const points = exported.find((t) => t.type === "scatter" && t.mode === "markers" && !t.error_y)!;
+  deepStrictEqual(points.x, x, "visible markers — not the carrier — export whole (Low#103)");
+  deepStrictEqual(points.y, y, "visible markers export whole y (Low#103)");
   deepStrictEqual(points.x.length, n);
   // Error-bar caps at export: the carrier's twin also restores whole (M2).
   const capped = withCaps(fig.data, { ...newGraphOptions("xy-scatter"), errorDirection: "above", errorCaps: 4 } as never);

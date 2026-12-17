@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.2",
+    title: "Titer 2.7.2 \u2014 sweeps 135\u2013136, security remainder, FlowJo compensation E2E",
+    items: [
+      "Workflows and export: cleaning empty rows no longer retargets exclusions, backgrounds or row-group bands onto the wrong data; .pzfx/.prism writers now name line-break collapse and renamed-title heading loss instead of rewriting silently, and comma-decimal export leaves renamed title columns alone.",
+      "Security and updates: plugin probe fixtures are committed and hash-bound, side-by-side staging can enforce an expected checksum, the Linux harness X server requires an auth cookie, release CI drops its write grant, and the manifest signing ceremony is documented with an offline verifier. Signing itself is still held for the publisher-key ceremony.",
+      "Testing: plane21/plane22 pin suites, a runtime-generated FlowJo compensation E2E with per-event oracle values, and strengthened CodeRabbit pins join the gate. Seq 750 remains open \u2014 narrowed with new crash evidence, not a proven fix.",
+    ],
+  },
+  {
     version: "2.7.1",
     title: "Titer 2.7.1 \u2014 sweep 134 hardening",
     items: [

@@ -142,11 +142,13 @@ jobs:
     # ships unsigned, same as the DMGs. Runs independently of the Mac
     # build job, so a Windows failure never gates a Mac release.
     needs: [check, ui-smoke]
-    # B2: least-privilege token — checkout + build, plus actions: write
-    # for the upload-artifact step below.
+    # B2: least-privilege token — checkout + build only. The artifact
+    # upload below uses the Actions runtime token, not GITHUB_TOKEN, so
+    # no write scope is granted (Low#5: a retained write grant would let
+    # anything reaching the persisted checkout credentials call the
+    # artifacts API; nothing here needs it).
     permissions:
       contents: read
-      actions: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -217,12 +219,11 @@ jobs:
     # it needs the shared checks but the Mac build does not need it, so a
     # Linux failure never gates a Mac release (split-ship).
     needs: [check, ui-smoke]
-    # B2: least-privilege token — checkout + build, plus actions: write
-    # for the upload-artifact step below. (CodeQL flagged this job for
-    # having no permissions block at all.)
+    # B2: least-privilege token — checkout + build only (CodeQL flagged
+    # this job for having no permissions block at all). Artifact upload
+    # uses the Actions runtime token, not GITHUB_TOKEN (Low#5).
     permissions:
       contents: read
-      actions: write
     runs-on: ubuntu-latest
     # Sweep 105 (B-36 wiring): same labelled corpus skip as the check
     # job — this job also runs `npm test`, so it fails the same way

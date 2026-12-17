@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Probe host page (Low#2, r4852196953): probe.swift loads this document
+  -- via tauri://localhost/index.html in every mode. host.js (external,
+  -- authorized by the shipped CSP script-src 'self') queries #plugin,
+  -- posts titer-plugin-init on frame load/ready, and guards replies on
+  -- event.source === frame.contentWindow. The frame is sandboxed
+  -- (allow-scripts, no allow-same-origin), mirroring isolation-view.tsx.
+  -- No inline <script>: script-src 'self' would block it. The host.js
+  -- tag must come AFTER the iframe (host.js queries #plugin at parse). -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Plugin probe host</title>
+  </head>
+  <body>
+    <iframe id="plugin" sandbox="allow-scripts" src="./plugin-isolation.html"></iframe>
+    <script src="./host.js"></script>
+  </body>
+</html>
