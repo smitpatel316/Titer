@@ -230,16 +230,26 @@ which is focus/candidate logic only; none touch
    exporters (`figure-export.ts` `drawFigureImage`,
    `script-graph-export.ts`, `mcp-export.ts`): the `finally` now
    does `await loadPlotly().then(purge).catch(() => {})` before
-   `el.remove()`, so the purge's layer commits cannot land after
-   span end. Success-path behavior is unchanged except ordering;
-   error path is guarded exactly as the floating version's
-   rejection was previously unhandled.
+   `el.remove()`. `Plotly.purge` returns synchronously, so awaiting
+   orders the purge *call* inside the span — it does not wait for
+   WebKit to process any layer-tree commits the purge set in
+   motion, and the `catch` lets cleanup continue if the purge
+   itself fails. Whether late commits can still land after span
+   end is unverified (no GUI proof); the proven change is call
+   ordering only. Success-path behavior is unchanged except
+   ordering; error path is guarded exactly as the floating
+   version's rejection was previously unhandled.
 2. **Presentation trace bracket** in Rust `dialog_message`:
    `[titer/dialog] xwindow showing "<label>" (window=…, id=…)`
    before `blocking_show_with_result()`, and `xwindow shown …`
    after it returns — same `eprintln!` pattern as grants/releases.
-   A future crash log then proves whether a sheet was live, and
-   whether two overlapped (the H3 signature), at the fault.
+   The bracket records call entry/exit: `showing` is logged before
+   `blocking_show_with_result()` is entered and `shown` after it
+   returns, so a pending call appears in the trace before its
+   sheet is physically visible. A future crash log therefore shows
+   whether a presentation call was in flight at the fault — it
+   does not by itself prove sheet visibility or physical overlap
+   (the H3 signature still needs GUI observation).
 3. **Orphan note** in Rust `forget_window`: the freed-showing
    line now states the in-flight presentation cannot be cancelled
    and may still be on screen.
@@ -292,7 +302,9 @@ Per lane standard, seq 750 may be called fixed only after:
   with **zero new `.ips` files** in `DiagnosticReports` across the
   run, on the same OS/WebKit build that produced these crashes;
 - the `[titer/dialog]` trace from those runs showing no
-  `showing` overlap and no orphaned presentation;
+  overlapping in-flight show calls and no orphaned in-flight
+  presentation at fault (call-bracket evidence only — sheet
+  visibility itself is established by the GUI run, not the trace);
 - the headless gate pins (plane21 + plane14 + headless-dialogs
   spec) green at that commit.
 
