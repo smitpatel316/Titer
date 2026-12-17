@@ -46,6 +46,13 @@ export interface MarketplaceStoreDeps {
   loadBundledZip?: (name: string) => Promise<Uint8Array>;
   now?: () => number;
   appVersion?: string;
+  /** The host's open-project identity at launch (seq 756): every
+   *  production launch site binds the plugin session to it as
+   *  `boundProjectId`, so the IPC guard denies calls naming a foreign
+   *  project. Omitted only in legacy/test contexts (sessions launch
+   *  unbound, the pre-756 behaviour). Production wiring supplies
+   *  `currentOpenProjectId` from src/plugins/open-project.ts. */
+  openProjectId?: () => string | undefined;
 }
 
 /** Whether two declared host lists name the same origins, compared in
@@ -81,6 +88,7 @@ export class MarketplaceStore {
   private readonly loadBundledZip?: (name: string) => Promise<Uint8Array>;
   private readonly now: () => number;
   private readonly appVersion: string;
+  private readonly openProjectId?: () => string | undefined;
   private index: MarketplaceIndex | null = null;
   private installed = new Map<string, PluginRecord>();
   private zipCache = new Map<string, Uint8Array>();
@@ -100,7 +108,32 @@ export class MarketplaceStore {
     this.loadBundledZip = deps.loadBundledZip;
     this.now = deps.now ?? (() => Date.now());
     this.appVersion = deps.appVersion ?? "2.0.1";
+    this.openProjectId = deps.openProjectId;
     this.loadInstalled();
+  }
+
+  /** The project to bind a launching session to (seq 756): the host
+   *  open-project identity, sanitised — a blank/throwing provider
+   *  reads as unbound rather than blocking the launch. */
+  private boundProjectId(): string | undefined {
+    if (this.openProjectId === undefined) return undefined;
+    try {
+      const value = this.openProjectId();
+      // Exact identity (CR #132): trim only tests for blank — the
+      // granted-command scope comparison is exact against the actual
+      // supplied path, so a trimmed binding would reject same-project
+      // calls whose path carries surrounding space.
+      return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Launch options fragment binding a session to the open project
+   *  when the host supplied an identity (seq 756). */
+  private boundLaunchOption(): { boundProjectId: string } | Record<string, never> {
+    const boundProjectId = this.boundProjectId();
+    return boundProjectId !== undefined ? { boundProjectId } : {};
   }
 
   private loadInstalled(): void {
@@ -141,6 +174,7 @@ export class MarketplaceStore {
             launchPluginWebview(rehydrated, {
               source: rehydrated.entrySource,
               isEnabled: this.isPluginEnabled(rehydrated.manifest.id),
+              ...this.boundLaunchOption(),
             });
           }
         } catch {
@@ -360,7 +394,11 @@ export class MarketplaceStore {
     this.installed.set(id, record);
     this.persistInstalled();
     if (record.entrySource !== undefined) {
-      launchPluginWebview(record, { source: record.entrySource, isEnabled: this.isPluginEnabled(id) });
+      launchPluginWebview(record, {
+        source: record.entrySource,
+        isEnabled: this.isPluginEnabled(id),
+        ...this.boundLaunchOption(),
+      });
     }
     return record;
   }
@@ -394,15 +432,21 @@ export class MarketplaceStore {
     if (record.status !== "enabled") {
       return { error: `“${record.manifest.name}” is not enabled, so its panel cannot start.` };
     }
-    const existing = getPluginWebview(id);
-    if (existing) return { session: existing };
     if (record.entrySource !== undefined) {
-      const launched = launchPluginWebview(record, {
+      // Always route through the launcher (seq 756): its reuse rules
+      // hand back the running session only when permissions, declared
+      // set, source AND project binding still match — a blind
+      // existing-session return would keep serving a frame bound to a
+      // project the user has since left. The launcher also
+      // re-verifies the publisher attestation before reusing it.
+      return launchPluginWebview(record, {
         source: record.entrySource,
         isEnabled: this.isPluginEnabled(id),
+        ...this.boundLaunchOption(),
       });
-      return launched;
     }
+    const existing = getPluginWebview(id);
+    if (existing) return { session: existing };
     if (record.manifest.entry === undefined) {
       return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
     }
@@ -507,7 +551,11 @@ export class MarketplaceStore {
     const updated: PluginRecord = { ...record, entrySource: recovered };
     this.installed.set(id, updated);
     this.persistInstalled();
-    return launchPluginWebview(updated, { source: recovered, isEnabled: this.isPluginEnabled(id) });
+    return launchPluginWebview(updated, {
+      source: recovered,
+      isEnabled: this.isPluginEnabled(id),
+      ...this.boundLaunchOption(),
+    });
   }
 
   /** Disable: analyses unregister at once, and the plugin's Isolation

@@ -27975,6 +27975,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane13: "test:plane13",
     plane14: "test:plane14",
     plane15: "test:plane15",
+    plane19: "test:plane19",
     sweep131: "test:sweep131",
     sweep132: "test:sweep132",
     sweep133: "test:sweep133",
@@ -69273,13 +69274,17 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
   teardownAllPluginWebviews();
   // The LabForge shape: panel-only (no analyses), entry "index.js", the
   // four permissions, the LabForge network host — the shape the real
-  // titer.labforge 0.1.1 zip has. The entry source carries the form
-  // strings the LabForge E2E looks for in the panel.
+  // LabForge zip has, under a non-reserved fixture id: since seq 755 an
+  // unsigned package claiming the reserved titer-prefix id is refused at
+  // parse (signed fixtures live in tests/plane/plugin-security.ts), and
+  // this check pins legacy-record recovery mechanics, not attestation.
+  // The entry source carries the form strings the LabForge E2E looks for
+  // in the panel.
   const entrySource =
     "const form = ['Pairing code', 'LabForge server address', 'Your user ID', 'Submit run', 'Experiment name'];\n" +
     "window.titer && window.titer.call(\"titer.readTable\", {});";
   const built = await m2EntryPluginZip(entrySource, {
-    id: "titer.labforge",
+    id: "example.labforge",
     name: "LabForge",
     version: "0.1.1",
     entryFile: "index.js",
@@ -69288,9 +69293,9 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
     networkHosts: ["https://labforge.smitpatel.net"],
   });
   const downloadUrl =
-    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/labforge-0.1.1.zip";
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.labforge/0.1.1/example-labforge-0.1.1.zip";
   const listing: MarketplaceListing = {
-    id: "titer.labforge",
+    id: "example.labforge",
     name: "LabForge",
     version: "0.1.1",
     apiVersion: "3.0",
@@ -69300,7 +69305,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
     downloadUrl,
     sha256: built.sha256,
     readme:
-      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/README.md",
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.labforge/0.1.1/README.md",
     screenshots: [],
     versions: [
       {
@@ -69320,7 +69325,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
   // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
   // no entrySource persisted.
   const seedLegacy = async (storage: ReturnType<typeof createMemoryStorage>) => {
-    const parsed = await port.loadPluginFromZip(built.bytes, "labforge-0.1.1.zip");
+    const parsed = await port.loadPluginFromZip(built.bytes, "example-labforge-0.1.1.zip");
     if ("errors" in parsed) throw new Error(`labforge fixture failed to parse: ${parsed.errors.join(" ")}`);
     storage.setItem(
       MARKETPLACE_INSTALLED_KEY,
@@ -69331,7 +69336,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
           status: "enabled",
           installedAt: new Date(M2_NOW).toISOString(),
           grantedPermissions: ["network", "read-table", "save-file", "open-link"],
-          source: { kind: "zip", name: "titer.labforge-0.1.1.zip" },
+          source: { kind: "zip", name: "example-labforge-0.1.1.zip" },
         },
       ]),
     );
@@ -69359,32 +69364,32 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       }),
     );
     store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
-    strictEqual(store.getInstalled("titer.labforge")?.status, "enabled");
+    strictEqual(store.getInstalled("example.labforge")?.status, "enabled");
     strictEqual(
-      store.getInstalled("titer.labforge")?.entrySource,
+      store.getInstalled("example.labforge")?.entrySource,
       undefined,
       "the seeded legacy record must carry no entry source",
     );
     strictEqual(
-      isPluginWebviewRunning("titer.labforge"),
+      isPluginWebviewRunning("example.labforge"),
       false,
       "a legacy record has no source to relaunch from on restart",
     );
-    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    const recovered = await store.relaunchPanelFrame("example.labforge");
     ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
     if ("session" in recovered) {
       strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
     }
     strictEqual(fetchTextCalls, 1, "recovery must fetch the live index exactly once");
     strictEqual(fetchBytesCalls, 1, "recovery must re-download the plugin exactly once");
-    strictEqual(isPluginWebviewRunning("titer.labforge"), true, "recovery must start the frame");
+    strictEqual(isPluginWebviewRunning("example.labforge"), true, "recovery must start the frame");
     strictEqual(
-      getPluginWebview("titer.labforge")?.source,
+      getPluginWebview("example.labforge")?.source,
       built.source,
       "the recovered frame must run the entry source",
     );
     strictEqual(
-      store.getInstalled("titer.labforge")?.entrySource,
+      store.getInstalled("example.labforge")?.entrySource,
       built.source,
       "recovery must persist the entry source on the record",
     );
@@ -69414,7 +69419,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       }),
     );
     store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
-    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    const recovered = await store.relaunchPanelFrame("example.labforge");
     ok("error" in recovered, "an offline recovery must report an error, not a session");
     if ("error" in recovered) {
       ok(
@@ -69423,7 +69428,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       );
     }
     strictEqual(fetchBytesCalls, 0, "an offline recovery must not download anything");
-    strictEqual(isPluginWebviewRunning("titer.labforge"), false, "an offline recovery starts no frame");
+    strictEqual(isPluginWebviewRunning("example.labforge"), false, "an offline recovery starts no frame");
     teardownAllPluginWebviews();
     clearPluginRegistry();
   }

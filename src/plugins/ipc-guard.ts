@@ -52,6 +52,16 @@ export type { CapabilityCheck } from "./capabilities";
  *  every call, never trusted from the stored grant alone. */
 export interface PluginCommandContext {
   pluginId: string;
+  /** The project the HOST bound this plugin session to (seq 756):
+   *  set at session construction from the app's open project — never
+   *  from plugin-supplied args. When present, a call whose args name
+   *  a different project (`projectId` / `project_id`) is denied HERE,
+   *  at the guard, before any host handler runs; a plugin cannot
+   *  reach a foreign project by putting its id in the args. Absent
+   *  (legacy/test contexts): no project check — the pre-756 behaviour,
+   *  kept so hand-built contexts in older tests stay valid. Every
+   *  launched session carries it. */
+  boundProjectId?: string;
   grantedPermissions: readonly PluginPermission[];
   /** The permissions the plugin's CURRENT manifest declares. Optional
    *  for callers that cannot supply it (older tests, hand-built
@@ -68,8 +78,60 @@ function effectivePermissions(ctx: PluginCommandContext): readonly PluginPermiss
   return ctx.grantedPermissions.filter((p) => declared.includes(p));
 }
 
-/** The fail-closed check for one command, in this plugin's context. */
-export function checkPluginCommand(ctx: PluginCommandContext, command: string): CapabilityCheck {
+/** Every project a call's args name (seq 756): top-level `projectId`
+ *  AND `project_id` — both aliases are validated, so a call cannot
+ *  smuggle a foreign project in the alias the guard did not read
+ *  (CodeRabbit #132: checking only the preferred alias let
+ *  `{projectId: bound, project_id: foreign}` through). Each present
+ *  alias yields its id, or the sentinel `""` when present but
+ *  unreadable (non-string/blank), so the caller fails closed. An
+ *  empty list means the args name no project (the host then resolves
+ *  the bound/open project itself — see PluginCommandContext). */
+function argsProjectIds(args: unknown): string[] {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return [];
+  const rec = args as Record<string, unknown>;
+  const named: string[] = [];
+  for (const alias of ["projectId", "project_id"] as const) {
+    const value = rec[alias];
+    if (value === undefined) continue;
+    named.push(typeof value === "string" && value.trim().length > 0 ? value : "");
+  }
+  return named;
+}
+
+/** The project-scope check (seq 756): when the host bound this
+ *  session to a project, a call naming any other project denies —
+ *  checked at the guard, from the host-bound context, never trusting
+ *  the caller-supplied id to widen scope. No bound project (legacy
+ *  contexts) → no scope check, exactly as before. */
+export function checkPluginProjectScope(
+  ctx: PluginCommandContext,
+  args: unknown,
+): CapabilityCheck {
+  if (ctx.boundProjectId === undefined) return { allowed: true };
+  const named = argsProjectIds(args);
+  if (named.length === 0) return { allowed: true };
+  const foreign = named.find((id) => id !== ctx.boundProjectId);
+  if (foreign !== undefined) {
+    return {
+      allowed: false,
+      reason:
+        `This plugin is bound to the open project, so it cannot act on another project ` +
+        `(named “${foreign === "" ? "(unreadable)" : foreign}”). The call was denied at the plugin guard.`,
+    };
+  }
+  return { allowed: true };
+}
+
+/** The fail-closed check for one command, in this plugin's context.
+ *  When `args` is supplied, the project-scope check (seq 756) runs
+ *  too: a foreign project id in the args denies even when the
+ *  permission itself is granted. */
+export function checkPluginCommand(ctx: PluginCommandContext, command: string, args?: unknown): CapabilityCheck {
+  if (args !== undefined) {
+    const scope = checkPluginProjectScope(ctx, args);
+    if (!scope.allowed) return scope;
+  }
   const check = checkCapability(effectivePermissions(ctx), command);
   if (check.allowed || ctx.declaredPermissions === undefined) return check;
   // Denied — but was the permission granted and merely undeclared?
@@ -91,8 +153,8 @@ export function checkPluginCommand(ctx: PluginCommandContext, command: string): 
 }
 
 /** The throwing form of `checkPluginCommand`. */
-export function requirePluginCommand(ctx: PluginCommandContext, command: string): void {
-  const check = checkPluginCommand(ctx, command);
+export function requirePluginCommand(ctx: PluginCommandContext, command: string, args?: unknown): void {
+  const check = checkPluginCommand(ctx, command, args);
   if (!check.allowed) throw new CapabilityDeniedError(command, check.reason);
 }
 
@@ -107,8 +169,9 @@ export async function dispatchPluginCommand<T>(
   ctx: PluginCommandContext,
   command: string,
   handler: () => Promise<T> | T,
+  args?: unknown,
 ): Promise<T> {
-  const check = checkPluginCommand(ctx, command);
+  const check = checkPluginCommand(ctx, command, args);
   if (!check.allowed) throw new CapabilityDeniedError(command, check.reason);
   return handler();
 }
