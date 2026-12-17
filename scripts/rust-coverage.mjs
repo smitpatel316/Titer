@@ -1,10 +1,10 @@
 /* global console, process */
 // Rust line-coverage ratchet (Plane 934, owed lane (b) round 17).
 //
-// Mirrors the TS coverage ratchet concept (served 28.05% / overall 18.93%
-// on the round-17 brief; no TS ratchet config exists on main 31fd7ca8 —
-// grep of package.json + scripts/ finds none, so this is the first
-// ratchet script in the tree): measure `src-tauri` line coverage with
+// Mirrors the TS coverage ratchet (scripts/coverage-report.mjs --check
+// against tests/coverage-baseline.json, served 28.05% / overall 18.93%
+// on the round-17 brief; sweep 134 corrected an earlier claim here
+// that no TS ratchet existed): measure `src-tauri` line coverage with
 // cargo-llvm-cov, compare against a floor pinned in
 // scripts/rust-coverage-baseline.json, and fail under the floor.
 //
@@ -141,7 +141,7 @@ function runMeasure(args) {
     console.error("  rustup component add llvm-tools");
     return 2;
   }
-  const manifestPath = args.manifestPath ?? resolve(REPO_ROOT, "src-tauri/Cargo.toml");
+  const manifestPath = args.manifestPath ? resolve(args.manifestPath) : resolve(REPO_ROOT, "src-tauri/Cargo.toml"); // caller cwd, like --output (sweep 134)
   // R17-N3/R17-N4: resolve the output once against the CALLER's cwd and
   // pass that absolute path to both cargo (which runs with cwd=REPO_ROOT)
   // and checkFile; create its parent first (cargo-llvm-cov does not).
