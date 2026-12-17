@@ -42,8 +42,9 @@ recorded so the numbers reproduce):
 | `…-034908` | 1 | 2 | 10 + 9 = 19 |
 
 Every row matches §8.1 exactly. Hypothesis deltas: **none.**
-H2 unchanged (same fault offset in the same 8 files; no new
-evidence either way). The §7.5 pre-registered condition for
+H2 unchanged (seven of the eight files share the fault offset;
+`010103` differs — see the analysis table; no new evidence
+either way). The §7.5 pre-registered condition for
 promoting the line-210 site ("first suspect **if T-B
 recurs** on 2.7.1") is still not met: no new zero-dialog
 report exists — `024419` remains the only zero-pair file.
@@ -168,8 +169,13 @@ origin/main -- src/` returns only the definition
 (`src/lib/dialog-gate.ts:270`) — still no production `src`
 caller. H4 re-grepped likewise: `ctx.withRender` occurs only
 in comments (`dialog-gate.ts:54,72`); production spans call
-non-exempt `dialogGate.withRender` (the exporters). The
-exempt path remains unreachable.
+non-exempt `dialogGate.withRender` (the exporters). This
+search found no current production preview caller of the
+exempt path — but the path is live, not unreachable: the gate
+constructs `ctx.withRender` with `{ exempt: true }`
+(`dialog-gate.ts:675`), `tests/sweep131/ui-dialogs.ts` exercises
+it (ctx and synchronously nested), and a synchronously nested
+`dialogGate.withRender` is exempt too.
 
 Blockers to shipping the slot-retention variant (§8.4),
 updated: (1) a Rust pin run FAIL-base/PASS-head needs cargo;
@@ -238,8 +244,11 @@ The §6 proof bar is unchanged and unmet: repeated native
 GUI E2E on a trusted-AX host (disposable HOME) driving the
 sheet-plus-export-overlap loop — including the `002525`
 double-dialog and window-destroy variants — many times with
-**zero new `.ips`** files, overlap-free `showing`/`shown`
-trace, and headless gate pins green, on the same OS/WebKit
+**zero new `.ips`** files, a
+`showing`/`shown` trace with no overlap **and no orphaned
+presentation** (§6 requires both; a destroyed window can
+leave an orphaned sheet with no successor), and headless
+gate pins green, on the same OS/WebKit
 build that produced these crashes. Seq 750 is **NOT fixed**
 without that bar; focus-after-dialog-close is never
 reintroduced in the meantime.
