@@ -122,7 +122,7 @@ check(
   "750 XWIN SRC native attaches Rust backend with window label",
   native.includes("dialogGate.setProcessGate(processGateBackend") &&
     native.includes('invoke<void>("dialog_gate_begin"') &&
-    native.includes('invoke<void>("dialog_gate_acquire"'),
+    native.includes('invoke<number>("dialog_gate_acquire"'),
 );
 check(
   "750 XWIN SRC message dialogs present via Rust dialog_message (skipProcessAcquire)",
