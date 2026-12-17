@@ -226,9 +226,14 @@ const wspPops = (xml: string) => parseFlowWorkspace(xml).samples[0].sample.gatin
     `<distanceSquare value="1"/></EllipsoidGate>`;
   const r = parseFlowWorkspace(wsp(pop("E", gate)));
   const p = wspPops(wsp(pop("E", gate))).find((x) => x.name === "E")!;
-  assert.equal(p.predicate, undefined);
-  assert.ok(r.warnings.some((w) => w.includes("non-finite")), r.warnings.join("; "));
-  ok("MED4 EllipsoidGate cxx=cyy=1e308 dropped with warning in WSP");
+  // Sweep 134 scale-normalised eigen: finite radius 1e154, no drop.
+  assert.ok(p.predicate?.kind === "ellipse", "ellipse predicate imported");
+  if (p.predicate?.kind === "ellipse") {
+    assert.strictEqual(p.predicate.rx, 1e154);
+    assert.strictEqual(p.predicate.ry, 1e154);
+  }
+  assert.ok(!r.warnings.some((w) => w.includes("non-finite")), r.warnings.join("; "));
+  ok("MED4 EllipsoidGate cxx=cyy=1e308 imports finite radius 1e154 in WSP (sweep 134)");
 }
 {
   // A linear transform with a tiny range sends a finite 1e308 vertex /
