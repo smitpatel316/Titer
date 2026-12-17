@@ -19,6 +19,11 @@ percent-encoding = "2"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Lane B publisher-signature verification (Ed25519 over the canonical
+# asset payload): ring is already in Cargo.lock transitively (rustls),
+# so this adds no new download — it makes the direct dependency
+# explicit for `updater.rs`.
+ring = "0.17"
 # Cloud storage (v2 item 75, Box first): provider HTTP, OS-keychain tokens,
 # loopback OAuth. rustls, not OpenSSL: no system TLS dependency on any target.
 # Build verification for these deps is pending v1 clear (no cargo builds on
