@@ -188,7 +188,7 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
         // stay positive, per the seed-2 note above).
         if kind == TransformKind::Logicle {
             let coeffs = logicle_coeffs(t, w, m, a);
-            if !(coeffs.a > 0.0)
+            if coeffs.a <= 0.0
                 || !coeffs.a.is_finite()
                 || !coeffs.b.is_finite()
                 || !coeffs.c.is_finite()
