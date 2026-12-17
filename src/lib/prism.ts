@@ -229,7 +229,8 @@ export function replicateCount(set: PrismDataSet, table: PrismDataSheet["table"]
 
 /**
  * Problems with a dataset's "replicate ranges": strings that don't parse
- * as a range, and reversed ranges ("2~0"). A dataset with problems has an
+ * as a range, reversed ranges ("2~0"), and ranges wider than the import
+ * ceiling. A dataset with problems has an
  * UNKNOWN subcolumn count — the layout step infers it from the file's
  * dims or refuses the table; it must never silently count 0 and shift
  * the next dataset. `replicateCount` above still skips bad ranges when
@@ -247,8 +248,19 @@ export function replicateRangeProblems(set: PrismDataSet): string[] {
       problems.push(`“${raw}” isn't a replicate range`);
       continue;
     }
-    if (m[2] !== undefined && Number(m[2]) < Number(m[1])) {
+    const a = Number(m[1]);
+    const b = m[2] === undefined ? a : Number(m[2]);
+    if (m[2] !== undefined && b < a) {
       problems.push(`“${raw}” is reversed (start after end)`);
+    } else if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {
+      problems.push(`“${raw}” isn't a replicate range`);
+    } else if (b - a + 1 > MAX_PRISM_DECLARED) {
+      // A range wider than the import ceiling (MAX_PRISM_DECLARED, capped
+      // declared counts below) can never be laid out — "0~999999999" read
+      // as a billion subcolumns and the emission loops walked them all.
+      // Flagged here, it makes the dataset's count unknown like any other
+      // malformed range: inferred from the declared width, or refused.
+      problems.push(`“${raw}” spans more than ${MAX_PRISM_DECLARED.toLocaleString()} subcolumns, over the import ceiling`);
     }
   }
   return problems;
@@ -1404,6 +1416,18 @@ export async function convertPrism(
           message: `${displayName}: dataset “${uid}” is missing; its ${c} column(s) were skipped (${dataFormat === "y_replicates" ? "the table's replicatesCount" : `the table's ${dataFormat} shape`}).`,
         });
       });
+    }
+    if (unknownCount === 0 && knownSum > declaredCols) {
+      // Every count is "known", yet they span more columns than the file
+      // declares — the inferred-count branch above refuses this same shape
+      // (inferred < 0), but with no unknowns nothing checked it: the
+      // emission loops fabricated null columns past the CSV (and, for a
+      // huge declared count, walked them for a very long time).
+      issues.push({
+        severity: "warning",
+        message: `${displayName}: the known datasets already span ${knownSum} columns but the file declares only ${declaredCols}; the table was left out rather than guessing.`,
+      });
+      continue;
     }
     if (xCount === 0) xTitle = null;
     const hasXCol = xTitle !== null && (xCount as number) > 0;
