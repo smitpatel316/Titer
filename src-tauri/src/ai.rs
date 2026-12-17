@@ -483,13 +483,17 @@ fn load_api_key_from_keychain() -> Option<String> {
     }
 }
 
-/// Delete the hosted API key from the OS keychain. Best-effort.
+/// Delete the hosted API key from the OS keychain. Best-effort at
+/// this call site (disconnect proceeds either way), but a refused
+/// delete is logged rather than swallowed silently (sweep 133).
 fn delete_api_key_from_keychain() {
-    crate::identity::keychain_delete_both(
+    if let Err(e) = crate::identity::keychain_delete_both(
         HOSTED_KEYCHAIN_SERVICE,
         HOSTED_KEYCHAIN_SERVICE_LEGACY,
         HOSTED_KEYCHAIN_ACCOUNT,
-    );
+    ) {
+        eprintln!("titer: hosted API key keychain delete refused: {e}");
+    }
 }
 
 fn is_valid_api_key(key: &str) -> bool {
