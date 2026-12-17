@@ -101,6 +101,7 @@ The app ships the following 72 R packages inside `dist/webr-repo` (webR 0.6.0, R
 | [serde](https://serde.rs) | 1.0.229 | MIT or Apache-2.0 | Passing data between the windows and the native side |
 | [Phosphor Icons](https://phosphoricons.com) | 2.1.10 | MIT | Icons |
 | [Tailwind CSS](https://tailwindcss.com) | 4.3.3 | MIT | Styles (compiled into the app's stylesheet) |
+| [CurveBook](https://github.com/HauserGroup/curvebook) bootstrap kernels (adapted) | commit 94a60ff4 | MIT (of MIT OR Apache-2.0), © 2026 CurveBook contributors | The seeded percentile/BCa bootstrap, Hedges' g and Cliff's delta behind the estimation plot's Gardner-Altman panel (`src/stats/estimation-bootstrap.ts`), adapted from `crates/stats/src/bootstrap.rs` with `crates/math/src/rng.rs` and `crates/math/src/quantile.rs` |
 
 ### Build-time only (not shipped in the app)
 
@@ -128,6 +129,12 @@ A graph's palettes (`src/lib/palettes.ts`) are the authors' colors, in their ord
 | Coolwarm, Fast | Kenneth Moreland | [Color advice](https://www.kennethmoreland.com/color-advice/) | CC0 |
 | vlag | Michael Waskom | [Seaborn](https://seaborn.pydata.org) | BSD 3-Clause, © 2012-2023 Michael L. Waskom |
 | RdBu | Cynthia Brewer, Mark Harrower, The Pennsylvania State University | [ColorBrewer](https://colorbrewer2.org) | Apache 2.0, © 2002 |
+
+The CurveBook adaptation above keeps its MIT notice: Copyright (c) 2026
+CurveBook contributors. The estimation plot's panel layout was designed
+afresh from the published Gardner-Altman/Cumming estimation-graphics
+literature (Ho et al. 2019; Cumming 2012); no OctavaPlot code or text
+(GPL-3.0-only) was used.
 
 ## Test data
 

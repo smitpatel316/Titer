@@ -7,6 +7,16 @@
 // cached runAnalysis result (see graph-view.tsx) — the graph draws only the
 // raw data until one is chosen, exactly like the forest plot.
 //
+// Seq 940 upgrade (Gardner-Altman panel): with the Format panel's
+// confidence-interval method set to a seeded bootstrap (percentile or
+// BCa), the difference slot instead draws the bootstrap distribution of
+// the two-group difference as a half-violin, the mean/median difference
+// as its diamond, and the bootstrap CI as its whiskers — Hedges' g and
+// Cliff's delta ride along in a note. The t-test interval stays the
+// default and is unchanged. A Cumming panel against a shared control
+// (one difference slot per non-control group) is not drawn yet; the
+// bootstrap compares the first two groups, like the linked t test.
+//
 // The three modes of the linked result's `difference` (see DifferenceResult
 // in stats/types):
 // - `difference` (unpaired / paired t test): the difference is in the data's
@@ -29,10 +39,51 @@ import { addNote, baseLayout, CATEGORY_AXES, GUIDE, INK, type Paint, scatterOffs
 import { num } from "../../lib/format";
 import { pointKeyOf } from "../../lib/columns";
 import type { GraphFigure, GraphModule } from ".";
+import { estimationBootstrap, type EstimationBootstrapResult } from "../../stats/estimation-bootstrap";
 
 /** One difference's label: "Difference between means 2.40 (95% CI 1.10–3.70)". */
 export function estimationDiffLabel(estimate: number, low: number, high: number, label: string): string {
   return `${label} ${num(estimate)} (95% CI ${num(low)}–${num(high)})`;
+}
+
+/** A bootstrap difference's label: "Mean difference −1.00 (95% BCa bootstrap CI −2.31–0.18, 2000 resamples, seed 940)". */
+export function estimationBootstrapLabel(result: EstimationBootstrapResult, label: string): string {
+  const method = result.method === "bca" ? "BCa" : "percentile";
+  return `${label} ${num(result.estimate)} (95% ${method} bootstrap CI ${num(result.low)}–${num(result.high)}, ${result.reps} resamples, seed ${result.seed})`;
+}
+
+/** The two groups the linked t test compares, pair-aligned by row when
+ *  paired — the same reduction the column stats use, so the bootstrap
+ *  panel and the t test always run on the same values. The result's own
+ *  group names win when the columns carry them (a Multiple Variables
+ *  test's groups are levels, not columns — those columns must not be
+ *  bootstrapped under the t test's difference); otherwise the first two
+ *  columns holding data, exactly the pair the column-family t test
+ *  compares. A summaries table's columns hold means, not values, and
+ *  are refused: resampling typed means would draw a distribution the
+ *  t interval never claimed. */
+function bootstrapGroups(
+  columns: Column[],
+  paired: boolean,
+  groupNames: string[],
+): { a: number[]; b: number[]; names: [string, string] } | undefined {
+  const byName = groupNames.map((n) => columns.find((c) => c.name === n && c.values.length > 0));
+  const named = byName[0] && byName[1] ? ([byName[0], byName[1]] as const) : undefined;
+  const withData = columns.filter((c) => c.values.length > 0);
+  const [ca, cb] = named ?? withData.slice(0, 2);
+  if (!ca || !cb) return undefined;
+  if (ca.spread || cb.spread) throw new Error("a summaries table holds means, not values to resample");
+  if (!paired) return { a: ca.values, b: cb.values, names: [ca.name, cb.name] };
+  const a: number[] = [];
+  const b: number[] = [];
+  ca.values.forEach((v, i) => {
+    const other = cb.byRow[ca.rows[i]];
+    if (other != null) {
+      a.push(v);
+      b.push(other);
+    }
+  });
+  return { a, b, names: [ca.name, cb.name] };
 }
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
@@ -101,7 +152,7 @@ export function addEstimationPlot(
   fig: GraphFigure,
   columns: Column[],
   outcome: AnalysisResult,
-  _paint: Paint,
+  paint: Paint,
   options: GraphOptions,
 ): void {
   const diff = outcome.difference;
@@ -115,6 +166,105 @@ export function addEstimationPlot(
   }
   const slot = columns.length;
   const layout = fig.layout as Record<string, unknown>;
+
+  // Seq 940: a seeded bootstrap difference panel (Gardner-Altman) in
+  // place of the t interval. Only the plain difference mode has a
+  // bootstrap here — the log-difference and ratio modes keep their t
+  // interval and say so. Any failure (too little data, a degenerate
+  // BCa) falls back to the t interval with the reason on the figure,
+  // never a silent substitution.
+  const method = options.estimationMethod ?? "t";
+  if (method !== "t" && diff.mode !== "difference") {
+    addNote(
+      fig,
+      "The bootstrap difference panel applies to a mean or median difference; this log-scale difference keeps its 95% CI from the t test.",
+      options,
+      "estimation-bootstrap",
+    );
+  }
+  if (method !== "t" && diff.mode === "difference") {
+    const paired = diff.paired ?? diff.label === "Mean of differences";
+    const effect = options.estimationEffect ?? "mean";
+    const estimand =
+      effect === "median" ? (paired ? "Median of differences" : "Median difference") : diff.label;
+    try {
+      const groups = bootstrapGroups(columns, paired, (outcome.groups ?? []).map((g) => g.name));
+      if (!groups) throw new Error("the bootstrap needs two groups holding values");
+      const result = estimationBootstrap(groups.a, groups.b, {
+        paired,
+        effect,
+        method,
+        reps: options.estimationReps ?? 2000,
+        seed: options.estimationSeed ?? 940,
+      });
+      addDifferenceSlot(fig, slot, estimand);
+      fig.data.push({
+        type: "violin",
+        name: estimand,
+        x: result.distribution.map(() => slot),
+        y: result.distribution,
+        side: "positive",
+        fillcolor: paint.fill(estimand, slot),
+        line: { color: INK, width: 1 },
+        points: false,
+        meanline: { visible: true },
+        spanmode: "hard",
+        hoverinfo: "y",
+        showlegend: false,
+      });
+      fig.data.push({
+        type: "scatter",
+        mode: "markers",
+        name: estimand,
+        x: [slot],
+        y: [result.estimate],
+        marker: { color: INK, size: 9, symbol: "diamond" },
+        error_y: {
+          type: "data",
+          symmetric: false,
+          array: [result.high - result.estimate],
+          arrayminus: [result.estimate - result.low],
+          color: INK,
+          thickness: 1.5,
+          width: 6,
+        },
+        text: [estimationBootstrapLabel(result, estimand)],
+        hoverinfo: "text+y",
+        showlegend: false,
+      });
+      addShape(fig, {
+        type: "line",
+        x0: 0,
+        x1: 1,
+        xref: "paper",
+        y0: 0,
+        y1: 0,
+        line: { color: GUIDE, width: 1.5, dash: "dash" },
+      });
+      const withData = columns.filter((c) => c.values.length > 0);
+      addNote(
+        fig,
+        `Hedges' g ${num(result.hedgesG)}` +
+          `${result.cliffsDelta !== undefined ? ` · Cliff's δ ${num(result.cliffsDelta)}` : ""}` +
+          ` · bootstrap SE ${num(result.bootstrapSe)} — “${groups.names[0]}” minus “${groups.names[1]}”, ` +
+          `${result.reps} resamples, seed ${result.seed}.` +
+          (withData.length > 2
+            ? ` A shared-control Cumming panel (one difference per group) is not drawn yet.`
+            : ""),
+        options,
+        "estimation-bootstrap",
+      );
+      return;
+    } catch (err) {
+      addNote(
+        fig,
+        `The bootstrap difference could not be drawn (${err instanceof Error ? err.message : String(err)}), so the difference keeps its 95% CI from the t test.`,
+        options,
+        "estimation-bootstrap",
+      );
+    }
+  }
+
   addDifferenceSlot(fig, slot, diff.label);
 
   if (diff.mode === "log-difference") {

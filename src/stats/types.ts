@@ -3120,6 +3120,10 @@ export interface DifferenceResult {
   high: number;
   /** Label for the third dataset, e.g. "Difference between means". */
   label: string;
+  /** Seq 940: set only for a paired test, so the estimation plot's
+   *  bootstrap resamples pairs instead of groups. Absent (unpaired)
+   *  keeps the shape older saved results carry. */
+  paired?: boolean;
 }
 
 /** The data an analysis ran on, shown first (`report/analyzed.ts`). */

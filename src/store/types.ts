@@ -132,6 +132,13 @@ export const GRAPH_CHOICES = {
   // exactly), Expanded (a low-discrepancy spread that breaks visual patterns),
   // Aligned (no spread: dots stacked in a column — Prism's aligned dot plot).
   scatterStyle: ["standard", "classic", "expanded", "aligned"],
+  // Estimation plot (seq 940): how the difference panel's interval is
+  // estimated — the linked t test's interval, or a seeded bootstrap
+  // (percentile / BCa) of the two-group difference.
+  estimationMethod: ["t", "percentile", "bca"],
+  // Estimation plot (seq 940): the bootstrap difference's estimand —
+  // the mean difference, or the median difference.
+  estimationEffect: ["mean", "median"],
   // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
   xyStyle: ["points", "line", "points+line", "spaghetti"],
   // Bar value annotations (seq 360): each bar's value written outside or inside it.
@@ -279,6 +286,11 @@ export const GRAPH_LIMITS = {
    *  clamped to the components the linked PCA actually reported. */
   pcaX: { min: 1, max: 20 },
   pcaY: { min: 1, max: 20 },
+  // Estimation bootstrap (seq 940): seed is any non-negative integer;
+  // reps mirror the kernel's cap (MAX_ESTIMATION_REPS in
+  // stats/estimation-bootstrap.ts).
+  estimationSeed: { min: 0, max: 2147483647 },
+  estimationReps: { min: 200, max: 10000 },
   /** A flow plot's density-grid / histogram bins per axis (seq 442). */
   flowBins: FLOW_BIN_LIMITS,
   /** A flow scatter overlay's dot cap — never above the scatter cap. */
@@ -410,6 +422,14 @@ export interface GraphOptions {
   scatterStyle: Choice<"scatterStyle">;
   // Estimation plot: draw violins behind the raw points (else a scatterplot).
   estimationViolin: boolean;
+  // Estimation plot (seq 940, Gardner-Altman/Cumming): the difference
+  // panel's interval method and estimand, plus the seeded bootstrap's
+  // seed and resample count. "t" (the default) keeps the linked t test's
+  // interval exactly as before.
+  estimationMethod: Choice<"estimationMethod">;
+  estimationEffect: Choice<"estimationEffect">;
+  estimationSeed: number;
+  estimationReps: number;
   // XY scatter: markers only, connecting line only, both, or spaghetti
   // (one line per replicate across X, seq 362).
   xyStyle: Choice<"xyStyle">;
@@ -1025,6 +1045,10 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   scatterStyle: "classic",
   showPoints: false,
   estimationViolin: false,
+  estimationMethod: "t",
+  estimationEffect: "mean",
+  estimationSeed: 940,
+  estimationReps: 2000,
   xyStyle: "points",
   xyReplicates: "mean",
   xError: false,

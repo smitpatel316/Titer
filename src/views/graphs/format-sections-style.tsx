@@ -639,6 +639,45 @@ function ownStyle(context: SectionContext): React.ReactNode {
               onChange={(estimationViolin) => set({ estimationViolin })}
             />
           </Group>
+          <Group title="Difference">
+            <Choice
+              label="Interval"
+              value={options.estimationMethod ?? "t"}
+              onChange={(estimationMethod) => set({ estimationMethod })}
+              items={[
+                { value: "t", label: "t test" },
+                { value: "percentile", label: "Bootstrap percentile" },
+                { value: "bca", label: "Bootstrap BCa" },
+              ]}
+            />
+            {(options.estimationMethod ?? "t") !== "t" && (
+              <>
+                <Choice
+                  label="Difference of"
+                  value={options.estimationEffect ?? "mean"}
+                  onChange={(estimationEffect) => set({ estimationEffect })}
+                  items={[
+                    { value: "mean", label: "Means" },
+                    { value: "median", label: "Medians" },
+                  ]}
+                />
+                <Stepper
+                  label="Seed"
+                  value={options.estimationSeed ?? 940}
+                  {...GRAPH_LIMITS.estimationSeed}
+                  step={1}
+                  onChange={(estimationSeed) => set({ estimationSeed })}
+                />
+                <Stepper
+                  label="Resamples"
+                  value={options.estimationReps ?? 2000}
+                  {...GRAPH_LIMITS.estimationReps}
+                  step={500}
+                  onChange={(estimationReps) => set({ estimationReps })}
+                />
+              </>
+            )}
+          </Group>
           {scatterStyle}
           {points}
         </>
