@@ -2080,11 +2080,19 @@ export async function tableToXlsx(
   };
   const sheetRows = out
     .map((row, r) => {
+      // Column 0 holds row titles and the first row (when written) the
+      // column titles: labels, never numbers. A numeric-looking title
+      // ("1.230", "5.") written as a number cell loses its exact text
+      // and collides with a genuine "1.23" title on reimport — the
+      // comma-separator title fix made this reachable by no longer
+      // comma-converting the title into the thousands-group guard
+      // above (sweep 136).
+      const isHeaderRow = options.includeColumnTitles !== false && r === 0;
       const cells = row
         .map((cell, c) => {
           if (cell === "") return "";
           const ref = `${colLetter(c)}${r + 1}`;
-          const num = numericText(cell);
+          const num = c === 0 || isHeaderRow ? null : numericText(cell);
           if (num !== null) return `<c r="${ref}"><v>${num}</v></c>`;
           return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell)}</t></is></c>`;
         })

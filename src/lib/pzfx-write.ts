@@ -423,35 +423,8 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .pzfx; every value is written.`,
       });
     }
-    // Line breaks in a title (the table name, a column name, a row title)
-    // are written verbatim, but Prism labels are single-line: reading the
-    // file back collapses each break (and its surrounding whitespace) to
-    // one space (pzfx.ts cleanTitle), and a title holding only breaks
-    // reads back blank. Data cells read through pzfxCellValue instead:
-    // interior breaks survive, breaks at a cell's edges trim away, and a
-    // break-only cell reads back blank. Name both at write time so the
-    // coming-back-different text is never a surprise (mirrors the .prism
-    // writer).
-    const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
-    const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
-    const titleValues = [name, ...data.columns.slice(1), ...data.rows.map((r) => r?.[0] ?? null)];
-    const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
-    const breakTitles = titleValues.filter(hasBreak).length;
-    const blankTitles = titleValues.filter(breakOnly).length;
-    const breakCells = cellValues.filter(hasBreak).length;
-    const blankCells = cellValues.filter(breakOnly).length;
-    if (breakTitles > 0) {
-      issues.push({
-        severity: "warning",
-        message: `${displayName} has ${breakTitles} title${breakTitles === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.${blankTitles > 0 ? ` ${blankTitles} title${blankTitles === 1 ? "" : "s"} holding only line breaks read${blankTitles === 1 ? "s" : ""} back blank instead of a space.` : ""}`,
-      });
-    }
-    if (breakCells > 0) {
-      issues.push({
-        severity: "warning",
-        message: `${displayName} has ${breakCells} data value${breakCells === 1 ? "" : "s"} with a line break — a break inside a value is kept, but breaks at a value's edges are trimmed when the file is read back; the breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank.` : ""}`,
-      });
-    }
+    // Line-break warnings are computed below, once the written titles
+    // are known and the table is known not to be left out (sweep 136).
     // A date/elapsed X conversion has no .pzfx home: the values are written
     // as numbers (years since the first date, or converted elapsed
     // amounts), so the units/start date/day-first reading is lost. Name
@@ -533,6 +506,52 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     if (yColumns.length === 0) {
       issues.push({ severity: "warning", message: `${displayName} holds no Y values; it was left out.` });
       continue;
+    }
+
+    // Line breaks in a written title (the table name, the X title, a
+    // dataset/group title, a row title) are written verbatim, but Prism
+    // labels are single-line: reading the file back collapses each break
+    // (and its surrounding whitespace) to one space (pzfx.ts cleanTitle).
+    // Count the titles actually written — one per dataset/group, so a
+    // grouped "A\nB:Y1"/"A\nB:Y2" pair is ONE break title and a break in
+    // a subcolumn label alone ("A:Y\n1", regenerated as Y1 on read-back)
+    // is none; counting every data column did both wrong (sweep 136).
+    // A break-only table/X/dataset/group title reads back blank and the
+    // reader substitutes its fallback name, while a break-only row title
+    // reads back blank (null) — name each as it actually returns. Data
+    // cells read through pzfxCellValue instead: interior breaks survive,
+    // breaks at a cell's edges trim away, and a break-only cell reads
+    // back blank. This runs after the no-rows / no-Y left-out checks, so
+    // a dropped table gets no "written as-is" warning.
+    {
+      const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
+      const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+      const datasetTitles =
+        tableType === "grouped"
+          ? groupRuns(yColumns.map((c) => c.name)).map((r) => r.name)
+          : tableType === "contingency" || tableType === "survival"
+            ? yColumns.map((c) => c.name)
+            : groupYColumns(yColumns).map((set) => set.title);
+      const fallbackTitles = [name, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
+      const titleValues = [...fallbackTitles, ...rowTitles];
+      const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
+      const breakTitles = titleValues.filter(hasBreak).length;
+      const blankRowTitles = rowTitles.filter(breakOnly).length;
+      const fallbackCount = fallbackTitles.filter(breakOnly).length;
+      const breakCells = cellValues.filter(hasBreak).length;
+      const blankCells = cellValues.filter(breakOnly).length;
+      if (breakTitles > 0) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} has ${breakTitles} title${breakTitles === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.${blankRowTitles > 0 ? ` ${blankRowTitles} title${blankRowTitles === 1 ? "" : "s"} holding only line breaks read${blankRowTitles === 1 ? "s" : ""} back blank instead of a space.` : ""}${fallbackCount > 0 ? ` ${fallbackCount} title${fallbackCount === 1 ? "" : "s"} holding only line breaks take${fallbackCount === 1 ? "s" : ""} the reader's fallback name (“Imported table” for the table, “X” for the X column, “Group” for a group, “Y” for a data set) instead.` : ""}`,
+        });
+      }
+      if (breakCells > 0) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} has ${breakCells} data value${breakCells === 1 ? "" : "s"} with a line break — a break inside a value is kept, but breaks at a value's edges are trimmed when the file is read back; the breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank.` : ""}`,
+        });
+      }
     }
 
     let prismTableType: string;
