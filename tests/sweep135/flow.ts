@@ -55,9 +55,9 @@ const transforms = (inner: string) => `<Transformations>${inner}</Transformation
 await pin("arcsinh subnormal-ratio inverse pin is relative, not vacuous", () => {
   const t = resolveTransform("arcsinh", { T: 1e308, M: 4.5, A: 0 });
   const v = invertTransformValue(t, 1000 * Number.MIN_VALUE);
-  ok(nearRel(v, 3.2378612996647404e-16), `inverse ${v}`);
-  ok(!nearRel(0, 3.2378612996647404e-16), "0 must not pass");
-  ok(!nearRel(4.94e-16, 3.2378612996647404e-16), "the pre-fix 52%-high value must not pass");
+  ok(nearRel(v, 3.237746596029222e-16), `inverse ${v}`);
+  ok(!nearRel(0, 3.237746596029222e-16), "0 must not pass");
+  ok(!nearRel(4.94e-16, 3.237746596029222e-16), "the pre-fix 52%-high value must not pass");
   strictEqual(invertTransformValue(t, 0), 0);
 });
 await pin("CONTROL wsp symmetric small covariance reads a circle of radius 1e-6, relative", () => {

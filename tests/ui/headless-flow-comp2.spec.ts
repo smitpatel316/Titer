@@ -11,9 +11,10 @@
 //       the Rust reader), their precedence when several are present,
 //       and unsupported spellings ($SPILLOVERX, bare COMP,
 //       $COMPENSATION, none) which must report no spillover at all.
-//       Lowercase variants are NOT pinned here: the mock uppercases
-//       TEXT keys while the production flow-fcs crate reads exact
-//       keys, so a lowercase assertion would enshrine that divergence.
+//       Lowercase variants are pinned in comp3 (a), not here:
+//       production canonicalises lone case/space variants to the
+//       exact spelling (Round 24) and the mock mirrors production
+//       lookup tiers (sweep 136), so both find them.
 //   (b) Gating hierarchy depth — a 3-level nested tree (All -> FITC+
 //       -> FITC+PE+ -> +APC-) plus sibling exclusions (FITC-only and
 //       a boolean NOT gate) whose counts/percentages must propagate
