@@ -258,7 +258,7 @@ const fakeElement = (self: FakeNode, ancestors: FakeNode[] = []): Element =>
 await test("isLiveFocusCandidate rejects hidden/inert/aria-hidden separately", () => {
   const button: FakeNode = { tag: "button" };
   assert.equal(isLiveFocusCandidate(fakeElement(button)), true);
-  for (const attrs of [{ hidden: "" }, { inert: "" }, { "aria-hidden": "true" }])
+  for (const attrs of [{ hidden: "" }, { inert: "" }, { "aria-hidden": "true" }] as Record<string, string>[])
     assert.equal(
       isLiveFocusCandidate(fakeElement(button, [{ tag: "div", attrs }])),
       false,

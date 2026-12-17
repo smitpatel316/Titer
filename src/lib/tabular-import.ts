@@ -462,7 +462,11 @@ const sanitizeXmlPart = (xml: string): string => {
     if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
     if (decl >= 0 && decl < i) decl = xml.indexOf("<!", i);
   }
-  return parts === null ? xml : parts.join("") + xml.slice(i);
+  // Widened: TS narrows `parts` to null here because only the closures
+  // above assign it.
+  const readParts = (): string[] | null => parts;
+  const out = readParts();
+  return out === null ? xml : out.join("") + xml.slice(i);
 };
 
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
