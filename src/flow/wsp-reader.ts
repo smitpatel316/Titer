@@ -679,36 +679,86 @@ function readGatePredicate(
       if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
         return dropGate("has a non-finite centre or radius");
       }
-      const s11 = c11 * sx * sx;
-      const s12 = c12 * sx * sy;
-      const s22 = c22 * sy * sy;
+      // Sweep 135: normalise the covariance BEFORE the display
+      // scales touch it. Forming D·Σ·D unscaled (c11·sx²) overflows
+      // at c11=1e308, sx=10 (s11=Infinity, gate dropped though the
+      // radius √1e308·10=1e155 is finite) and underflows at
+      // c11=1e-320, sx=1e-5 (s11=0, dropped though the radius
+      // ~1e-165 is representable) — sweep 134's normalisation only
+      // helped at sx=sy=1. Factored: display covariance is
+      // covScale·sMax²·[[m11·ax², m12·ax·ay], [·, m22·ay²]] with
+      // m = Σ/covScale and ax, ay the axis scales relative to
+      // sMax=max(sx, sy), so every formed entry is ≤ 1 in magnitude
+      // and the scales fold back in as radius factors below.
+      if (!(covScale > 0)) break;
+      const m11 = c11 / covScale;
+      const m12 = c12 / covScale;
+      const m22 = c22 / covScale;
+      const sMax = Math.max(sx, sy);
+      const ax = sx / sMax;
+      const ay = sy / sMax;
+      const t11 = m11 * ax * ax;
+      const t12 = m12 * ax * ay;
+      const t22 = m22 * ay * ay;
       // Eigen-decomposition of the symmetric display covariance, on
-      // scale-normalised entries (sweep 134): unscaled, s12² underflows
-      // to 0 for subnormal entries (a degenerate line reads as a
-      // circle) and the trace overflows near 1e308 (a finite radius
-      // drops). Radii are √λ · √scale · √distanceSquare, multiplied
-      // largest·smallest·middle so no intermediate over/underflows
-      // while the radius itself is representable.
-      const scale = Math.max(Math.abs(s11), Math.abs(s22), Math.abs(s12));
-      const n11 = s11 / scale;
-      const n12 = s12 / scale;
-      const n22 = s22 / scale;
+      // scale-normalised entries (sweep 134): unscaled, the
+      // off-diagonal square underflows to 0 for subnormal entries
+      // (a degenerate line reads as a circle) and the trace
+      // overflows near 1e308 (a finite radius drops).
+      const tScale = Math.max(Math.abs(t11), Math.abs(t22), Math.abs(t12));
+      if (!(tScale > 0)) break;
+      const n11 = t11 / tScale;
+      const n12 = t12 / tScale;
+      const n22 = t22 / tScale;
       const trace = n11 + n22;
       const disc = Math.sqrt(Math.max(0, ((n11 - n22) / 2) ** 2 + n12 * n12));
       const l1 = trace / 2 + disc;
       // l2 via det/l1 (gating.ts mirror): trace/2 - disc cancels
       // when ry << rx and breaks exact ellipse round-trip.
       const l2 = l1 > 0 ? (n11 * n22 - n12 * n12) / l1 : Number.NaN;
-      if (!(l1 > 0) || !(l2 > 0)) break;
+      // Minor-axis validity from det(m), not det(n): when the axis
+      // scales are far apart the minor t-entries underflow to 0
+      // (det(n)=0) while the minor radius itself is representable.
+      const detM = m11 * m22 - m12 * m12;
+      if (!(l1 > 0) || !(detM > 0)) break;
       const rotation = (Math.atan2(2 * n12, n11 - n22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);
       const cy = displayValue(state, yParam, cyData);
+      // Radii are √λ · √tScale · sMax · √covScale ·
+      // √distanceSquare, multiplied largest·smallest·… so no
+      // intermediate over/underflows while the radius itself is
+      // representable.
       const radius = (lambda: number): number => {
-        const factors = [Math.sqrt(lambda), Math.sqrt(scale), Math.sqrt(distanceSquare)].sort((a, b) => b - a);
-        return factors[0] * factors[2] * factors[1];
+        const factors = [
+          Math.sqrt(lambda),
+          Math.sqrt(tScale),
+          sMax,
+          Math.sqrt(covScale),
+          Math.sqrt(distanceSquare),
+        ].sort((a, b) => b - a);
+        let result = 1;
+        while (factors.length) {
+          result *= factors.shift()!;
+          if (factors.length) result *= factors.pop()!;
+        }
+        return result;
       };
       const rx = radius(l1);
-      const ry = radius(l2);
+      // l2 underflowed with the minor t-entries: recover ry from
+      // rx·ry = distanceSquare·√det(D·Σ·D)
+      //      = distanceSquare·sx·sy·covScale·√det(m), in the log
+      // domain so no intermediate over/underflows either.
+      const ry =
+        l2 > 0
+          ? radius(l2)
+          : Math.exp(
+              Math.log(sx) +
+                Math.log(sy) +
+                Math.log(covScale) +
+                Math.log(detM) / 2 +
+                Math.log(distanceSquare) -
+                Math.log(rx),
+            );
       // A radius past f64, or a finite centre transforming non-finite
       // (sweep 129), JSON-persists as null and drops on reload,
       // widening the population. Drop loudly.
@@ -951,7 +1001,9 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
         namedIndices.push(nParam);
       }
       const values = nameValuesByIndex.get(nParam) ?? [];
-      if (value && !values.includes(value)) values.push(value);
+      // Sweep 135: whitespace-only is empty here too — it must not
+      // count as a distinct (conflicting) name.
+      if (value.trim() && !values.includes(value)) values.push(value);
       nameValuesByIndex.set(nParam, values);
     }
     namedIndices.sort((a, b) => a - b);
@@ -959,7 +1011,11 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       const nameKey = nameKeyByIndex.get(nParam)!;
       const canonicalName = keywords.get(`$P${nParam}N`);
       const distinctNames = nameValuesByIndex.get(nParam) ?? [];
-      const paramName = canonicalName || distinctNames[0];
+      // Sweep 135: a whitespace-only canonical name ($P1N=" ")
+      // beside a filled duplicate ($P01N="CD4") is empty, like the
+      // companions below — truthiness kept the blank name and
+      // warned of a conflict.
+      const paramName = canonicalName?.trim() ? canonicalName : distinctNames.find((v) => v.trim());
       if (!paramName) continue;
       if (distinctNames.length > 1) {
         warnings.push(

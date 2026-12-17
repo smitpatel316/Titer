@@ -446,9 +446,15 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             // domain when even that over/underflows (x/T itself can
             // overflow for a tiny T, or underflow to 0 against a
             // huge sinh factor). Sweep 134: a subnormal arg counts
-            // as underflow (TS mirror).
-            let arg = (x / t.t) * (t.m * LN10).sinh();
-            let asinh_arg = if arg.is_finite() && (arg.abs() >= f64::MIN_POSITIVE || x == 0.0) {
+            // as underflow (TS mirror). Sweep 135: so does a
+            // subnormal x/T intermediate whose arg is normal again
+            // after the huge sinh factor (TS mirror).
+            let ratio = x / t.t;
+            let arg = ratio * (t.m * LN10).sinh();
+            let asinh_arg = if arg.is_finite()
+                && (arg.abs() >= f64::MIN_POSITIVE || x == 0.0)
+                && (ratio == 0.0 || ratio.abs() >= f64::MIN_POSITIVE)
+            {
                 arg.asinh()
             } else {
                 x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh(t.m * LN10))
@@ -502,9 +508,15 @@ pub fn invert_transform_value(t: &ResolvedTransform, y: f64) -> f64 {
             // back into range). Sweep 134: a subnormal ratio counts
             // as underflow — at T=1e308 it rounded to one quantum
             // and the direct form was 52% too large (TS mirror).
-            let ratio = p.sinh() / (t.m * LN10).sinh();
+            let sinh_p = p.sinh();
+            let ratio = sinh_p / (t.m * LN10).sinh();
             let direct = t.t * ratio;
-            if direct.is_finite() && (ratio.abs() >= f64::MIN_POSITIVE || p == 0.0) {
+            // Sweep 135: a subnormal sinh(p) numerator takes the
+            // log domain too (TS mirror).
+            if direct.is_finite()
+                && (ratio.abs() >= f64::MIN_POSITIVE || p == 0.0)
+                && (sinh_p == 0.0 || sinh_p.abs() >= f64::MIN_POSITIVE)
+            {
                 direct
             } else {
                 let log_abs = t.t.ln() + log_sinh(p.abs()) - log_sinh(t.m * LN10);
@@ -808,6 +820,21 @@ mod tests {
         let v = invert_transform_value(&t, y);
         assert!((v / 3.2378612996647404e-16 - 1.0).abs() < 1e-9, "subnormal-ratio inverse: {v}");
         assert_eq!(invert_transform_value(&t, 0.0), 0.0, "zero still inverts to zero");
+    }
+
+    #[test]
+    fn sweep135_arcsinh_subnormal_intermediate_uses_log_domain() {
+        // Sweep 135 (TS mirror): x/T = 1e-318 is subnormal while
+        // arg = (x/T)·sinh(130·ln10) ~ 5e-189 is normal, so the
+        // direct form inherited the intermediate's quantisation
+        // (~1.3e-6 low). The log-domain form is exact.
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 1e308, "M": 130, "A": 0 })).unwrap();
+        let v = transform_value(&t, 1e-10);
+        assert!(
+            (v / 1.6703633919355422e-191 - 1.0).abs() < 1e-9,
+            "subnormal-intermediate forward: {v}"
+        );
+        assert_eq!(transform_value(&t, 0.0), 0.0, "zero still maps to zero");
     }
 
     #[test]
