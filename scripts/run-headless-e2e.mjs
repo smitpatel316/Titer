@@ -15,8 +15,7 @@ const passthrough = args.filter((a) => a !== "--coverage" && a !== "--all");
 
 if (coverage) rmSync("coverage/raw", { recursive: true, force: true });
 const env = { ...process.env, ...(coverage ? { TITER_COVERAGE: "1" } : {}) };
-const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts"];
-const specs = all ? passthrough : [...batch, ...passthrough];
+const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
 const run = spawnSync("npx", ["playwright", "test", ...specs], { stdio: "inherit", env, shell: process.platform === "win32" });
 if (run.status !== 0) process.exit(run.status ?? 1);
 if (coverage) {

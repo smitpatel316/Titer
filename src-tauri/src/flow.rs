@@ -1044,6 +1044,27 @@ fn canonical_param_key(key: &str) -> Option<String> {
     Some(format!("$P{n}{}", suffix.to_ascii_uppercase()))
 }
 
+/// The canonical exact spelling of a spillover keyword (`$spillover`,
+/// ` $SPILL `, `$Comp` → `$SPILLOVER` / `$SPILL` / `$COMP`), or `None`
+/// when `key` is not one. FCS keywords are case-insensitive (Bug #124)
+/// and the crate's spillover lookup is exact-key, so a LONE variant
+/// spelling must be canonicalised in the staged copy — the same
+/// treatment `$Pn*` keys already get — or the file's compensation
+/// matrix is silently reported as absent. A bare `SPILL` is NOT this:
+/// it carries no `$` and is handled by the dedicated rule below.
+fn canonical_spill_key(key: &str) -> Option<&'static str> {
+    let trimmed = key.trim();
+    if trimmed.eq_ignore_ascii_case("$SPILLOVER") {
+        Some("$SPILLOVER")
+    } else if trimmed.eq_ignore_ascii_case("$SPILL") {
+        Some("$SPILL")
+    } else if trimmed.eq_ignore_ascii_case("$COMP") {
+        Some("$COMP")
+    } else {
+        None
+    }
+}
+
 /// The normalisations one dataset's TEXT needs (conditions 5 + bare
 /// `SPILL`), applied to a copy of its pairs. Returns the new pairs plus
 /// a note per change.
@@ -1101,6 +1122,27 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
         notes.push(format!(
             "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
         ));
+    }
+    // Round 24 Lane E: a LONE case/space variant of a spillover keyword
+    // (no exact twin survived above) is canonicalised to the exact
+    // spelling the crate's exact-key spillover lookup requires —
+    // otherwise variant $spillover/$spill/$comp files import with the
+    // spillover silently absent, while Titer's own folded lookups read
+    // every other keyword case-insensitively (Bug #124, plane-7B $Pn*).
+    let mut spill_renamed = 0;
+    for (k, _) in out.iter_mut() {
+        if let Some(canonical) = canonical_spill_key(k) {
+            if *k != canonical {
+                *k = canonical.to_string();
+                spill_renamed += 1;
+            }
+        }
+    }
+    if spill_renamed > 0 {
+        notes.push(
+            "Canonicalised spillover keyword spelling(s) to the exact $SPILLOVER/$SPILL/$COMP form the reader requires"
+                .to_string(),
+        );
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
@@ -3602,6 +3644,55 @@ mod tests {
         assert!(
             out.iter().any(|(k, _)| k == "$SPILL"),
             "bare spill must become $SPILL: {out:?}"
+        );
+    }
+
+    #[test]
+    fn spillover_case_variants_canonicalised() {
+        // Round 24 Lane E: a LONE case/space variant of a spillover
+        // keyword must canonicalise to the exact spelling the crate's
+        // exact-key lookup requires, like lone $Pn* variants — pre-fix
+        // these files imported with spillover silently absent.
+        for (variant, exact) in [
+            ("$spillover", "$SPILLOVER"),
+            ("$SpillOver", "$SPILLOVER"),
+            (" $SPILLOVER ", "$SPILLOVER"),
+            ("$spill", "$SPILL"),
+            ("$Spill", "$SPILL"),
+            ("$comp", "$COMP"),
+            ("$Comp", "$COMP"),
+        ] {
+            let (out, notes) =
+                normalise_pairs(&bug124_pairs(&[(variant, "2,FL1,FL2,1,0,0,1")]));
+            assert!(
+                out.iter().any(|(k, _)| k == exact),
+                "{variant:?} must canonicalise to {exact}: {out:?}"
+            );
+            assert_eq!(lookup(&out, exact), Some("2,FL1,FL2,1,0,0,1"));
+            assert!(
+                notes.iter().any(|n| n.contains("spillover keyword")),
+                "rename must be recorded for {variant:?}: {notes:?}"
+            );
+        }
+        // An exact twin beside a variant: the variant is dropped (the
+        // pre-existing sweep-118 rule) and the exact value survives.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+            ("$SPILLOVER", "2,FL1,FL2,1,0.5,0,1"),
+        ]));
+        assert_eq!(
+            out.iter().filter(|(k, _)| k == "$SPILLOVER").count(),
+            1,
+            "exact twin must survive alone: {out:?}"
+        );
+        assert_eq!(lookup(&out, "$SPILLOVER"), Some("2,FL1,FL2,1,0.5,0,1"));
+        // Unsupported neighbours are left untouched.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[("$SPILLOVERS", "x"), ("comp", "y")]));
+        assert!(out.iter().any(|(k, _)| k == "$SPILLOVERS"), "{out:?}");
+        assert!(out.iter().any(|(k, _)| k == "comp"), "{out:?}");
+        assert!(
+            !notes.iter().any(|n| n.contains("spillover keyword")),
+            "no spillover rename may be recorded: {notes:?}"
         );
     }
 
