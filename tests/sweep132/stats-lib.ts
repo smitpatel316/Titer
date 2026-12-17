@@ -49,7 +49,9 @@ const check = async (name: string, fn: () => void | Promise<void>) => {
 };
 const src = (rel: string) => readFileSync(new URL(`../../src/${rel}`, import.meta.url), "utf8");
 
-// 1. weighted through-origin: normalize by max(w), never w*sc*sc
+// 1. weighted through-origin: weights normalized from ratios
+// (sweep 133 supersedes the sweep-132 normalize-by-max(w), which
+// could not rescue raw weights already Inf/0 at extreme Y)
 await check("1 weighted through-origin normalizes weights (no Inf rescale)", () => {
   const code = linearRegressionSpec.rCode!(
     [
@@ -58,11 +60,11 @@ await check("1 weighted through-origin normalizes weights (no Inf rescale)", () 
     ] as never,
     { forceOrigin: true, weights: "1/y2" } as never,
   );
-  ok(code.includes("w<-w/mw"), code);
+  ok(code.includes("w<-(wref/y)^2"), code);
   ok(!code.includes("w*sc*sc"), code);
-  ok(code.includes("s$sigma*sc*sqrt(wm)"), "residSd restores sqrt(max(w))");
+  ok(code.includes("rsd<-s$sigma*sc/wden"), "residSd restores the true weights via wden");
   const s = src("stats/xy/linear-regression.ts");
-  strictEqual(s.split("w<-w/mw").length - 1, 4, "all four branches normalize");
+  ok(!s.includes("w<-w/mw"), "no normalize-by-max(w) left");
   ok(!s.includes("w<-w*sc*sc"), "no sc² weight rescale anywhere");
 });
 
@@ -235,8 +237,11 @@ await check("14 crash in the surviving window is counted next launch", () => {
   beginTelemetrySession(when, "project-1");
   beginTelemetrySession(when, "project-2");
   markCleanExit("project-1");
-  // project-2 crashes (no clean exit); next launch begins as the owner.
-  beginTelemetrySession(when, "project-2");
+  // project-2 crashes (no clean exit); the next launch begins as
+  // project-1 (the launch window), NOT as the dead owner — sweep 133
+  // fixed this pin, which began as project-2 and so never exercised
+  // the handoff wedge it claimed to cover.
+  beginTelemetrySession(when, "project-1");
   const state = peekReliabilityState();
   strictEqual(state.days["2026-12-15"]?.crashes, 1, "survivor crash counted");
   strictEqual(state.days["2026-12-15"]?.sessionsStarted, 2, "relaunch session counted");

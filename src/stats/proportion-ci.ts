@@ -116,9 +116,12 @@ export function incompleteBeta(a: number, b: number, x: number): number {
  *  cancels catastrophically (and overflows outright past a+b ≈ 1e306),
  *  so its comparisons go wrong and the bracket settles on garbage
  *  (inverted Clopper–Pearson bounds from n ≈ 3e8 up). At the shapes this
- *  engages (a+b past 1e12, or past 1e8 with both shapes large) the
- *  expansion's error is orders below the interval's own width, while the
- *  bisection below is still exact there. */
+ *  engages (a+b past 1e8 with BOTH shapes large) the expansion's error
+ *  is orders below the interval's own width. Sweep 133: it must not
+ *  engage on skewed shapes (one shape small, the other huge) — the
+ *  skewness there is O(1), the expansion is simply wrong (CP(1, 1e13)
+ *  low 1.6e-14 vs the true 2.5e-15; CP(0.001, 1e13) inverted to null),
+ *  and those go to the Gamma limit below instead. */
 function betaQuantileLarge(p: number, a: number, b: number): number {
   const r = b / a;
   const mu = 1 / (1 + r);
@@ -144,6 +147,60 @@ function betaQuantileLarge(p: number, a: number, b: number): number {
   return Number.isFinite(q) ? Math.min(1, Math.max(0, q)) : mu;
 }
 
+/** The regularized lower incomplete Gamma P(a, t) (Numerical Recipes
+ *  gser/gcf: series below t = a+1, continued fraction above). Only the
+ *  skewed-huge Beta route below needs it, at shapes a ≤ 1e3. */
+function incompleteGammaP(a: number, t: number): number {
+  if (t <= 0) return 0;
+  const gln = logGamma(a);
+  if (t < a + 1) {
+    let ap = a;
+    let sum = 1 / a;
+    let del = sum;
+    for (let i = 0; i < 10000; i++) {
+      ap += 1;
+      del *= t / ap;
+      sum += del;
+      if (Math.abs(del) < Math.abs(sum) * 1e-15) break;
+    }
+    return sum * Math.exp(-t + a * Math.log(t) - gln);
+  }
+  let b = t + 1 - a;
+  let c = 1e300;
+  let d = 1 / b;
+  let h = d;
+  for (let i = 1; i <= 10000; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < 1e-300) d = 1e-300;
+    c = b + an / c;
+    if (Math.abs(c) < 1e-300) c = 1e-300;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < 1e-15) break;
+  }
+  return 1 - Math.exp(-t + a * Math.log(t) - gln) * h;
+}
+
+/** The Gamma(a) quantile, by bisection on log t — the quantile can be
+ *  far below double range at tiny shapes (a = 0.001, p = 0.025 is
+ *  ~1e-1600), where exp() of the bracket end underflows to 0, which
+ *  is the right answer at double precision. */
+function gammaQuantile(p: number, a: number): number {
+  let hi = Math.max(1, a);
+  while (incompleteGammaP(a, hi) < p && hi < 1e308) hi *= 2;
+  let lo = -744;
+  let hiLog = Math.log(hi);
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hiLog) / 2;
+    if (incompleteGammaP(a, Math.exp(mid)) < p) lo = mid;
+    else hiLog = mid;
+  }
+  return Math.exp((lo + hiLog) / 2);
+}
+
 /** The Beta quantile: the q with I_q(a, b) = p. Bisection on [0, 1] — 80
  *  rounds shrink the bracket past double precision, and the inverse can
  *  never diverge the way a Newton step can on a flat Beta tail. At huge
@@ -154,7 +211,23 @@ export function betaQuantile(p: number, a: number, b: number): number {
   if (p <= 0) return 0;
   if (p >= 1) return 1;
   const s = a + b;
-  if (s > 1e12 || (s > 1e8 && Math.min(a, b) > 1e3)) return betaQuantileLarge(p, a, b);
+  if (s > 1e8 && Math.min(a, b) > 1e3) return betaQuantileLarge(p, a, b);
+  if (s > 1e8) {
+    // Skewed huge shapes (sweep 133): one shape ≤ 1e3, the other
+    // past 1e8. b·Beta(a, b) → Gamma(a) as b grows, and the odds
+    // form q = g/(b+g) with g the Gamma(a) quantile carries the
+    // first correction: relative error ≲3e-7 at the worst corner
+    // (a = 1e3, b = 1e8) and ≲1e-12 once b past 1e12 — against
+    // SciPy: CP(1, 1e13) low 2.5317807984e-15, CP(1, 1e308)
+    // [2.5317807984e-310, 5.5716433909e-308]. The mirror case
+    // (b small, a huge) is the same limit from the top end.
+    if (a <= b) {
+      const g = gammaQuantile(p, a);
+      return g / (b + g);
+    }
+    const g = gammaQuantile(1 - p, b);
+    return 1 - g / (a + g);
+  }
   let lo = 0;
   let hi = 1;
   for (let i = 0; i < 80; i++) {

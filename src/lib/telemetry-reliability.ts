@@ -423,7 +423,22 @@ export function beginTelemetrySession(when: Date = new Date(), windowLabel?: str
     // owner label with a marker still pending is a relaunch after a
     // crash — count it as before. Null/omitted (tests, web) keeps the
     // single-window path.
-    if (state.pendingDay && windowLabel != null && (state.pendingOwner ?? "project-1") !== windowLabel) {
+    // Sweep 133: project-1 is the launch window. If it begins while
+    // the marker is owned by another window and project-1 is not
+    // itself open, the previous instance is gone (the owner crashed
+    // after a handoff, or closed without clearing): treating this
+    // as a sibling wedged the marker forever — every later launch
+    // also began as project-1, was filed as a sibling of the dead
+    // owner, and sessions/crashes froze. A project-1 begin in that
+    // state is a relaunch: count the crash and start fresh below.
+    const relaunch =
+      windowLabel === "project-1" && !state.openWindows.includes(windowLabel);
+    if (
+      state.pendingDay &&
+      windowLabel != null &&
+      !relaunch &&
+      (state.pendingOwner ?? "project-1") !== windowLabel
+    ) {
       if (!state.openWindows.includes(windowLabel)) state.openWindows.push(windowLabel);
       saveState(state);
     } else {

@@ -158,13 +158,30 @@ export function lineProblem(
     return `“${y.name}”'s values are all identical: there is no change in it to regress on “${x.name}”.`;
 }
 
-/** The R expression for a weighting scheme, over the `x`/`y` vectors. */
+/** The R statements for a weighting scheme, over the `x`/`y` vectors.
+ *  Sweep 133: the raw weights overflow/underflow at extreme values
+ *  (1/y² is Inf at y ~ 1e-200 and 0 at y ~ 1e200, so lm saw Inf/zero
+ *  weights and returned NA although the fit is ordinary), and the
+ *  sweep-132 normalize-by-max(w) could not rescue weights that were
+ *  already Inf/0. Only relative weights matter to the fit, so build
+ *  them normalized from ratios — (yRef/y)² with yRef the smallest
+ *  |y| keeps every weight in (0, 1] at any magnitude. `wden` is the
+ *  separate sqrt factor the residual SD divides by to restore the
+ *  true weights' scale (sqrt(max(w_true)) = 1/wden), kept as a
+ *  divisor so it is never squared back into overflow. */
 const WEIGHT_R: Record<Exclude<NonlinearWeightScheme, "none" | "1/sd2" | "1/yk">, string> = {
-  "1/y": "1/y",
-  "1/y2": "1/y^2",
-  "1/x": "1/x",
-  "1/x2": "1/x^2",
+  "1/y": "wref<-min(y);w<-wref/y;wden<-sqrt(wref)",
+  "1/y2": "wref<-min(abs(y));w<-(wref/y)^2;wden<-wref",
+  "1/x": "wref<-min(x);w<-wref/x;wden<-sqrt(wref)",
+  "1/x2": "wref<-min(abs(x));w<-(wref/x)^2;wden<-wref",
 };
+/** R: `rsd`, the residual SD from the scaled fit's sigma — × the
+ *  fit's scale, ÷ wden to restore the true weights (sweep 133).
+ *  The direct product can overflow when sigma·scale is huge and
+ *  wden huger (the quotient is ordinary); only then fall back to
+ *  the log form, so ordinary values are bit-identical. */
+const rsdR = (scale: string): string =>
+  `rsd<-s$sigma*${scale}/wden;if(!is.finite(rsd)&&is.finite(s$sigma)&&s$sigma!=0)rsd<-exp(log(s$sigma)+log(${scale})-log(wden));`;
 const WEIGHT_LABEL: Record<Exclude<NonlinearWeightScheme, "none" | "1/sd2" | "1/yk">, string> = {
   "1/y": "1/Y",
   "1/y2": "1/Y²",
@@ -293,7 +310,7 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
     lineProblem(x, y, (params ?? DEFAULTS).forceOrigin, undefined, fixedPointOf(params)),
   rCode: (groups, params) => {
     const weights = (params ?? DEFAULTS).weights ?? "none";
-    const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
+    const wAssign = weights === "none" ? "wden<-1;" : `${WEIGHT_R[weights]};`;
     const wArg = weights === "none" ? "" : ",weights=w";
     // Overflow-safe means and conditional power-of-two scales for the centered
     // fit (R_LINE's cm/scl): at 1e308/1e-308 the unscaled sums are Inf/0 and
@@ -352,19 +369,18 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       return (
         // Low#206 (all four scaled-through-point branches): at extreme
         // scales the raw weights (1/y² ~1e-301 at y~1e150) underflow the
-        // weighted RSS on scaled residuals to a zero SE. Sweep 132: the
-        // sc² rescale overflowed to Inf weights when the weights were
-        // extreme the other way (x~1e150, 1/y²~1e300) — only relative
-        // weights matter, so normalize by max(w) instead (coefficients/
-        // SE/R² unchanged; residSd restores sqrt(max(w)) below).
-        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;${wArg ? "wm<-1;if(sc>1e140||(sc>0&&sc<1e-140)){mw<-max(w);if(is.finite(mw)&&mw>0){wm<-mw;w<-w/mw}};" : "wm<-1;"}m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        // weighted RSS on scaled residuals to a zero SE. Sweep 133:
+        // the weights arrive normalized from ratios (WEIGHT_R), so no
+        // rescale is needed here at any magnitude; residSd divides by
+        // wden to restore the true weights' scale (rsdR).
+        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         // Uniform scaling leaves the slope, its SE, R², P and F unchanged;
         // the scaled residual SD comes back to Y units by ×sc.
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
-        `a<-co[1,1];b<-0;va<-co[1,2]^2;vb<-0;cv<-0;fA<-a^2-q^2*va;${extras}` +
+        `a<-co[1,1];b<-0;va<-co[1,2]^2;vb<-0;cv<-0;fA<-a^2-q^2*va;${extras}${rsdR("sc")}` +
         `c(slope=unname(co[1,1]),slopeSe=unname(co[1,2]),intercept=0,r=cor(x-mean(x),y-mean(y)),r2=s$r.squared,p=unname(co[1,4]),` +
         `slopeCiLo=unname(co[1,1]-q*co[1,2]),slopeCiHi=unname(co[1,1]+q*co[1,2]),` +
-        `${extraEntries}xIntercept=0,residSd=unname(s$sigma*sc*sqrt(wm)),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+        `${extraEntries}xIntercept=0,residSd=unname(rsd),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
       );
     }
     if (fp) {
@@ -381,17 +397,17 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       // fit ("missing value where TRUE/FALSE needed") — sweep-int guard;
       // finite cases evaluate exactly as before.
       return (
-        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wArg ? "wm<-1;if(sc>1e140||(sc>0&&sc<1e-140)){mw<-max(w);if(is.finite(mw)&&mw>0){wm<-mw;w<-w/mw}};" : "wm<-1;"}m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `a<-co[1,1];b<-(${fp.y})-a*(${fp.x});sb<-abs((${fp.x}))*co[1,2];va<-co[1,2]^2;vb<-sb^2;cv<- -(${fp.x})*va;` +
         `fs<-s$fstatistic;fp<-pf(fs[1],fs[2],fs[3],lower.tail=FALSE);` +
         `xi<-if(a==0)NA else -b/a;fA<-a^2-q^2*va;fB<-2*(a*b-q^2*cv);fC<-b^2-q^2*vb;fD<-fB^2-4*fA*fC;` +
-        `xilo<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
+        `xilo<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB-sqrt(fD))/(2*fA) else NA;xihi<-if(is.finite(fA)&&is.finite(fD)&&fA>0&&fD>=0)(-fB+sqrt(fD))/(2*fA) else NA;${extras}${rsdR("sc")}` +
         `c(slope=unname(a),slopeSe=unname(co[1,2]),intercept=unname(b),interceptSe=unname(sb),` +
         `r=cor(dx/sc,dy/sc),r2=s$r.squared,p=unname(co[1,4]),` +
         `slopeCiLo=unname(a-q*co[1,2]),slopeCiHi=unname(a+q*co[1,2]),` +
         `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
         `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-        `${extraEntries}residSd=unname(s$sigma*sc*sqrt(wm)),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+        `${extraEntries}residSd=unname(rsd),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
       );
     }
     return (
@@ -408,13 +424,13 @@ export const linearRegressionSpec: ColumnTestSpec<LinearRegressionParams> = {
       `va<-slse^2;vb<-sb^2;cv<--mx*va;` +
       `fA<-co[2,1]^2-q^2*co[2,2]^2;fB<-2*co[2,1]*bs;fC<-bs^2-q^2*co[1,2]^2;fD<-fB^2-4*fA*fC;` +
       `xilo<-if(fA>0&&fD>=0)mx+sx*(-fB-sqrt(fD))/(2*fA) else NA;` +
-      `xihi<-if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA;${extras}` +
+      `xihi<-if(fA>0&&fD>=0)mx+sx*(-fB+sqrt(fD))/(2*fA) else NA;${extras}${rsdR("sy")}` +
       `c(slope=unname(sl),slopeSe=unname(slse),intercept=unname(b),interceptSe=unname(sb),` +
       `r=cor((x-mux)/sx,(y-muy)/sy),r2=s$r.squared,p=unname(co[2,4]),` +
       `slopeCiLo=unname(sl-q*slse),slopeCiHi=unname(sl+q*slse),` +
       `interceptCiLo=unname(b-q*sb),interceptCiHi=unname(b+q*sb),` +
       `xIntercept=unname(xi),xInterceptCiLo=unname(xilo),xInterceptCiHi=unname(xihi),` +
-      `${extraEntries}residSd=unname(s$sigma*sy),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
+      `${extraEntries}residSd=unname(rsd),fStat=unname(fs[1]),fDf=unname(fs[3]),fP=unname(fp))`
     );
   },
   rows: (v, _groups, params) => {
@@ -617,7 +633,7 @@ export async function runLinearRegressions(
   // the single-Y rCode above — same weighted means, same back-transform.
   // On a table of summaries, instead, each set's means are regressed
   // weighted by their N with the scatter around them added (`R_LINE`).
-  const wAssign = weights === "none" ? "" : `w<-${WEIGHT_R[weights]};`;
+  const wAssign = weights === "none" ? "wden<-1;" : `${WEIGHT_R[weights]};`;
   const wArg = weights === "none" ? "" : ",weights=w";
   const fp = fixedPointOf(params);
   const cmOf = (v: string) => (weights === "none" ? `cm(${v})` : `cw(${v})`);
@@ -634,7 +650,7 @@ export async function runLinearRegressions(
       // branch and the origin branch below: slope/SE/R²/P invariant,
       // and the unscaled QR over/underflows at extreme magnitudes.
       return (
-        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;${wArg ? "wm<-1;if(sc>1e140||(sc>0&&sc<1e-140)){mw<-max(w);if(is.finite(mw)&&mw>0){wm<-mw;w<-w/mw}};" : "wm<-1;"}m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}dx<-x-(${fp.x});dy<-y-(${fp.y});sc<-max(abs(dx),abs(dy));if(sc==0)sc<-1;m<-lm(I(dy/sc)~I(dx/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `b<-(${fp.y})-co[1,1]*(${fp.x});sb<-abs((${fp.x}))*co[1,2];` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=unname(b),blo=b-q*sb,bhi=b+q*sb,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
@@ -642,7 +658,7 @@ export async function runLinearRegressions(
     }
     if (origin) {
       return (
-        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;${wArg ? "wm<-1;if(sc>1e140||(sc>0&&sc<1e-140)){mw<-max(w);if(is.finite(mw)&&mw>0){wm<-mw;w<-w/mw}};" : "wm<-1;"}m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
+        `${head}sc<-max(abs(x),abs(y));if(sc==0)sc<-1;m<-lm(I(y/sc)~I(x/sc)+0${wArg});s<-summary(m);co<-s$coefficients;q<-qt(0.975,df.residual(m));` +
         `v${i}<-c(slope=unname(co[1,1]),slo=co[1,1]-q*co[1,2],shi=co[1,1]+q*co[1,2],` +
         `b=0,blo=NA,bhi=NA,r=NA,r2=s$r.squared,p=co[1,4],n=length(y))`
       );

@@ -70,8 +70,12 @@ function isChannelHostUrl(url: string): boolean {
  *  follows must be a real asset delimiter: end, `-` (…-aarch64.dmg),
  *  an extension dot before a letter (….zip), or a URL boundary. */
 function namesVersion(url: string, version: string): boolean {
+  // Anchor to the final path segment (sweep 133): a query or
+  // fragment naming the version (…/evil.zip?x=Titer-2.6.1-mac.zip)
+  // must not vouch for an asset whose own name does not.
+  const segment = url.split(/[?#]/)[0]!.split("/").pop() ?? "";
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`Titer-${escaped}(?=$|[-/?#]|\\.[A-Za-z])`).test(url);
+  return new RegExp(`^Titer-${escaped}(?=$|-|\\.[A-Za-z])`).test(segment);
 }
 
 function checkAsset(
@@ -160,6 +164,17 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   // passed before (same Round 9 audit).
   if (manifest.fullZip !== undefined) {
     checkAsset(issues, "fullZip", manifest.fullZip, mac);
+  }
+  // The per-arch update assets (sweep 133) are what Macs actually
+  // download since the arch split; an off-host/misnamed/malformed
+  // one was silently passed while only the legacy `update` zip was
+  // checked. Optional in the manifest type, checked when present,
+  // naming the cut like `update` does.
+  if (manifest.updateArm64 !== undefined) {
+    checkAsset(issues, "updateArm64", manifest.updateArm64, expected.version);
+  }
+  if (manifest.updateX64 !== undefined) {
+    checkAsset(issues, "updateX64", manifest.updateX64, expected.version);
   }
   return issues;
 }
