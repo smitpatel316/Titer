@@ -92,14 +92,26 @@ function unescapeXml(s: string): string {
     }
     return String.fromCodePoint(cp);
   };
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePoint(h, 16))
-    .replace(/&#(\d+);/g, (_, d) => codePoint(d, 10))
-    .replace(/&amp;/g, "&");
+  // One pass (the gating.ts form): text a replacement generates must
+  // never be decoded again — `&#x26;#65;` is the literal text `&#65;`,
+  // not "A", and the chained replaces decoded it twice (a cascaded
+  // surrogate reference then threw where the file is merely text).
+  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|quot|apos|gt|lt|amp);/g, (_, body: string) => {
+    switch (body) {
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      case "gt":
+        return ">";
+      case "lt":
+        return "<";
+      case "amp":
+        return "&";
+      default:
+        return body.startsWith("#x") ? codePoint(body.slice(2), 16) : codePoint(body.slice(1), 10);
+    }
+  });
 }
 
 function parseXml(xml: string): XmlNode {
@@ -544,17 +556,28 @@ function readGatePredicate(
     case "RectangleGate": {
       // Bounds in display space; undefined = the file leaves that side
       // open. A present bound that transforms non-finite cannot persist.
-      const readDim = (dim: XmlNode): { param: string; min?: number; max?: number } => {
+      const readDim = (dim: XmlNode): { param: string; min?: number; max?: number; unreadable?: boolean } => {
         const param = dimensionParam(state, dim);
         const min = num(dim.attrs.min);
         const max = num(dim.attrs.max);
+        // A bound the file carries but that does not read as a finite
+        // number (min="abc", max="Infinity") must never be read as an
+        // open side — that silently widens the gate. Flag it and let
+        // badBounds drop the gate loudly, like the bounds below that
+        // transform non-finite.
+        const unreadable =
+          (dim.attrs.min !== undefined && min === undefined) || (dim.attrs.max !== undefined && max === undefined);
         return {
           param,
+          ...(unreadable ? { unreadable: true } : {}),
           ...(min !== undefined ? { min: displayValue(state, param, min) } : {}),
           ...(max !== undefined ? { max: displayValue(state, param, max) } : {}),
         };
       };
-      const badBounds = (d: { param: string; min?: number; max?: number }): string | undefined => {
+      const badBounds = (d: { param: string; min?: number; max?: number; unreadable?: boolean }): string | undefined => {
+        if (d.unreadable) {
+          return `has a non-numeric bound on "${d.param}"`;
+        }
         if ((d.min !== undefined && !Number.isFinite(d.min)) || (d.max !== undefined && !Number.isFinite(d.max))) {
           return `has a non-finite bound on "${d.param}"`;
         }
