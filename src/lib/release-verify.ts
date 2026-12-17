@@ -105,9 +105,22 @@ function checkAsset(
   // `==` padding) — the client rejects a malformed one loud, so a
   // cut publishing one is a dead update path this verifier exists
   // to catch. Absent stays fine during the compat window.
-  if (asset.signature !== undefined && !/^[A-Za-z0-9+/]{86}==$/.test(asset.signature)) {
+  // Sweep 135: canonical means the 86th char's low 4 bits are zero
+  // (only A/Q/g/w) — the client's isValidSignature requires the
+  // exact re-encode, so e.g. `…AB==` is a dead update path the
+  // shape-only regex passed.
+  if (asset.signature !== undefined && !/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(asset.signature)) {
     issues.push(`channel ${label} asset signature is malformed: ${asset.signature}`);
   }
+}
+
+/** Whether an asset URL's filename names an arch token (`arm64`,
+ *  `aarch64`, `x64`, `x86_64`) as a delimited segment (sweep 135). */
+function namesArchToken(url: string, tokens: string[]): boolean {
+  const segment = url.split(/[?#]/)[0]!.split("/").pop() ?? "";
+  return tokens.some((token) =>
+    new RegExp(`(?:^|[-_.])${token}(?:[-_.]|$)`, "i").test(segment),
+  );
 }
 
 /** (a) The channel manifest names the release being cut, per platform.
@@ -189,11 +202,37 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   // present, so an off-host/misnamed/malformed entry there is the
   // asset those Macs actually download — it was silently passed
   // while only the flat fields above were checked.
-  if (manifest.updateByArch?.arm64 !== undefined) {
+  // Sweep 135: a present block must name BOTH entries — a missing
+  // one silently leaves that arch on the manual path (the x64
+  // entry is excused only when Intel lags the cut, which
+  // intelMacVersion already encodes) — and each entry must name
+  // its own arch: the arm64 zip is `Titer-<v>.zip` or names
+  // arm64/aarch64, never x64; the x64 entry names x64. Swapped
+  // entries passed before and were refused only by the apply-time
+  // Mach-O guard after a full download.
+  if (manifest.updateByArch !== undefined) {
     checkAsset(issues, "updateByArch.arm64", manifest.updateByArch.arm64, expected.version);
-  }
-  if (manifest.updateByArch?.x64 !== undefined) {
-    checkAsset(issues, "updateByArch.x64", manifest.updateByArch.x64, expected.version);
+    const intelLags =
+      expected.intelMacVersion !== undefined && expected.intelMacVersion !== mac;
+    if (manifest.updateByArch.x64 !== undefined || !intelLags) {
+      checkAsset(issues, "updateByArch.x64", manifest.updateByArch.x64, expected.version);
+    }
+    const byArchArm64 = manifest.updateByArch.arm64;
+    if (byArchArm64 && namesArchToken(byArchArm64.url, ["x64", "x86_64"])) {
+      issues.push(
+        `channel updateByArch.arm64 asset URL names an Intel (x64) asset: ${byArchArm64.url}`,
+      );
+    }
+    const byArchX64 = manifest.updateByArch.x64;
+    if (byArchX64 && namesArchToken(byArchX64.url, ["arm64", "aarch64"])) {
+      issues.push(
+        `channel updateByArch.x64 asset URL names an Apple Silicon (arm64) asset: ${byArchX64.url}`,
+      );
+    } else if (byArchX64 && !namesArchToken(byArchX64.url, ["x64", "x86_64"])) {
+      issues.push(
+        `channel updateByArch.x64 asset URL does not name an x64 asset: ${byArchX64.url}`,
+      );
+    }
   }
   return issues;
 }

@@ -822,7 +822,16 @@ fn armed_claim_state() -> Option<(bool, bool)> {
 /// The early-apply refusal for a held claim (sweep 134).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn armed_claim_refusal(helper_started: bool, rollback: bool) -> String {
-    if rollback {
+    if rollback && !helper_started {
+        // Sweep 135 (Medium): the rollback claim precedes bundle
+        // resolution and the helper spawn, so a refusal in that
+        // window is still staging — worded like the staged-update
+        // staging case, the frontend must keep Titer open; the
+        // under-way wording talked a forced floor into quitting
+        // before any helper existed, losing the rollback entirely.
+        "a rollback is already staging in another window and its helper has not started yet; keep Titer open until staging finishes, then restart into the rolled-back version"
+            .to_string()
+    } else if rollback {
         "a rollback is already under way; restart into the rolled-back version before updating again"
             .to_string()
     } else {
@@ -870,7 +879,12 @@ fn claim_armed_as(
     let mut armed = armed_update_lock();
     if let Some(existing) = armed.as_ref() {
         return Err(if existing.rollback {
-            if rollback {
+            if !existing.helper_started {
+                // Sweep 135: still staging (see armed_claim_refusal) —
+                // never the under-way wording a quit would act on.
+                "a rollback is already staging in another window and its helper has not started yet; keep Titer open until staging finishes, then restart into the rolled-back version"
+                    .to_string()
+            } else if rollback {
                 "a rollback is already under way".to_string()
             } else {
                 "a rollback is already under way; restart into the rolled-back version before updating again"
@@ -1665,8 +1679,19 @@ pub fn note_launch_for_update_rollback() {
 /// markers while the only rollback copy still sits beside the app.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn mark_clean_launch_at(bundle: &Path) -> Result<(), String> {
-    if !pending_marker_path(bundle).is_file() {
-        return Ok(());
+    let pending = pending_marker_path(bundle);
+    match std::fs::symlink_metadata(&pending) {
+        // No marker at all: probation already confirmed (or never
+        // started) — the idempotent no-op.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("couldn't inspect the update marker {pending:?}: {e}")),
+        // Sweep 135: a marker that exists but is not a regular file
+        // (a directory, a dangling link) used to read as no marker
+        // at all — backup kept, probation never confirmed, nothing
+        // logged. Attempt its removal BEFORE deleting the backup,
+        // so a removal failure is loud and the backup is retained.
+        Ok(_) if !pending.is_file() => remove_marker(&pending)?,
+        Ok(_) => {}
     }
     let backup = backup_bundle_path(bundle);
     if backup.is_dir() {
@@ -1678,7 +1703,7 @@ fn mark_clean_launch_at(bundle: &Path) -> Result<(), String> {
     // backup is gone makes the next launch report a missing backup
     // for a probation that actually confirmed clean. NotFound is
     // already-gone (a racing confirm), not a failure.
-    remove_marker(&pending_marker_path(bundle))?;
+    remove_marker(&pending)?;
     remove_marker(&crash_counter_path(bundle))?;
     Ok(())
 }
@@ -3401,13 +3426,17 @@ mod tests {
             .expect("rollback claims the slot");
         let err = claim_armed_update(dir.join("apply-still-wanted"), dir.join("apply-download"))
             .expect_err("apply must refuse while a rollback is claimed");
-        assert!(err.contains("rollback is already under way"), "{err}");
+        // Sweep 135: the claim's helper has not started, so the
+        // refusal is the staging wording, never under-way.
+        assert!(err.contains("rollback is already staging"), "{err}");
+        assert!(!err.contains("already under way"), "{err}");
         let err = claim_armed_rollback(
             dir.join("other-still-wanted"),
             dir.join("other-stage"),
         )
         .expect_err("a second rollback must refuse while one is claimed");
-        assert!(err.contains("rollback is already under way"), "{err}");
+        assert!(err.contains("rollback is already staging"), "{err}");
+        assert!(!err.contains("already under way"), "{err}");
         release_armed_update(&marker);
         claim_armed_update(marker.clone(), dir.join("apply-download"))
             .expect("apply claims the freed slot");
@@ -3438,6 +3467,12 @@ mod tests {
         assert!(!err.contains("already staged"), "{err}");
         assert!(armed_claim_refusal(true, false).contains("already staged"));
         assert!(armed_claim_refusal(false, false).contains("already staging"));
+        // Sweep 135: a rollback claim whose helper has not started is
+        // staging (keep Titer open), never under way (quit installs).
+        let staging = armed_claim_refusal(false, true);
+        assert!(staging.contains("rollback is already staging"), "{staging}");
+        assert!(staging.contains("keep Titer open"), "{staging}");
+        assert!(!staging.contains("already under way"), "{staging}");
     }
 
     // Sweep 134: marker removal failures propagate; already-gone is Ok.
@@ -3452,6 +3487,33 @@ mod tests {
         let dir_marker = root.join("pending");
         std::fs::create_dir_all(&dir_marker).unwrap();
         assert!(remove_marker(&dir_marker).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // Sweep 135: a pending marker that exists as a directory must
+    // reach the loud removal — the old is_file early return read it
+    // as no marker, silently keeping the backup and the probation.
+    // The backup is retained when the removal fails; a missing
+    // marker stays the idempotent Ok no-op.
+    #[test]
+    fn mark_clean_launch_directory_marker_is_loud_and_keeps_backup() {
+        let root = std::env::temp_dir().join(format!("titer-s135-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bundle = root.join("Titer.app");
+        std::fs::create_dir_all(&bundle).unwrap();
+        // Missing marker: Ok no-op, backup untouched either way.
+        let backup = backup_bundle_path(&bundle);
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("OLD"), b"old").unwrap();
+        mark_clean_launch_at(&bundle).expect("missing marker is a no-op");
+        assert!(backup.exists(), "no marker, no confirmation, backup kept");
+        // Directory marker: loud Err, backup retained.
+        std::fs::create_dir_all(pending_marker_path(&bundle)).unwrap();
+        assert!(
+            mark_clean_launch_at(&bundle).is_err(),
+            "a directory pending marker must not read as confirmed"
+        );
+        assert!(backup.join("OLD").is_file(), "backup retained on marker failure");
         let _ = std::fs::remove_dir_all(&root);
     }
 
