@@ -148,7 +148,7 @@ pin("E3 FIX duplicate $P1N keyword warns and keeps the last value", () => {
       wspTail,
   );
   strictEqual(r.samples[0].sample.parameters.map((p) => p.name).join(","), "EVIL,CD8");
-  ok(r.warnings.some((w) => /duplicate Keyword "\$P1N" — the last value "EVIL" is kept/.test(w)), r.warnings.join(" | "));
+  ok(r.warnings.some((w) => /duplicate Keyword "\$P1N" — the later value "EVIL" replaces the earlier one/.test(w)), r.warnings.join(" | "));
 });
 
 pin("E3 FIX duplicate detection sees case/space spellings of one key", () => {
