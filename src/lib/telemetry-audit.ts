@@ -201,41 +201,61 @@ export function assertAllowlistedTelemetry(payload: unknown, ctx: TelemetryKeySe
 function assertUsage(value: unknown, ctx: TelemetryKeySets): void {
   if (!isRecord(value)) throw new Error("telemetry: usage must be an object");
   assertExactKeys(value, USAGE_KEYS, "usage");
-  assertCountMap(value.analysesRunByType, ctx.analysisTypes, "usage.analysesRunByType");
-  assertCountMap(value.graphsCreatedByType, ctx.graphTypes, "usage.graphsCreatedByType");
-  assertCountMap(value.importsByFormat, FORMAT_KEYS, "usage.importsByFormat");
-  assertCountMap(value.exportsByFormat, FORMAT_KEYS, "usage.exportsByFormat");
-  assertCountMap(value.tableSizeBuckets, SIZE_BUCKETS, "usage.tableSizeBuckets");
-  assertCountMap(value.aiChatDaysByProviderClass, PROVIDER_CLASSES, "usage.aiChatDaysByProviderClass");
-  if (typeof value.mcpDistinctToolsBucket !== "string" || !MCP_TOOL_BUCKETS.has(value.mcpDistinctToolsBucket)) {
+  // Sparse wire shape (telemetry-schema.ts sanitizers): empty maps and
+  // unset buckets are omitted, never sent as empty/zero — an absent field
+  // asserts nothing; a present one (null included) must still validate.
+  if (value.analysesRunByType !== undefined) assertCountMap(value.analysesRunByType, ctx.analysisTypes, "usage.analysesRunByType");
+  if (value.graphsCreatedByType !== undefined) assertCountMap(value.graphsCreatedByType, ctx.graphTypes, "usage.graphsCreatedByType");
+  if (value.importsByFormat !== undefined) assertCountMap(value.importsByFormat, FORMAT_KEYS, "usage.importsByFormat");
+  if (value.exportsByFormat !== undefined) assertCountMap(value.exportsByFormat, FORMAT_KEYS, "usage.exportsByFormat");
+  if (value.tableSizeBuckets !== undefined) assertCountMap(value.tableSizeBuckets, SIZE_BUCKETS, "usage.tableSizeBuckets");
+  if (value.aiChatDaysByProviderClass !== undefined) assertCountMap(value.aiChatDaysByProviderClass, PROVIDER_CLASSES, "usage.aiChatDaysByProviderClass");
+  if (value.mcpDistinctToolsBucket !== undefined && (typeof value.mcpDistinctToolsBucket !== "string" || !MCP_TOOL_BUCKETS.has(value.mcpDistinctToolsBucket))) {
     throw new Error("telemetry: bad mcpDistinctToolsBucket");
   }
-  if (typeof value.pluginsEnabledBucket !== "string" || !PLUGIN_BUCKETS.has(value.pluginsEnabledBucket)) {
+  if (value.pluginsEnabledBucket !== undefined && (typeof value.pluginsEnabledBucket !== "string" || !PLUGIN_BUCKETS.has(value.pluginsEnabledBucket))) {
     throw new Error("telemetry: bad pluginsEnabledBucket");
   }
-  assertCount(value.flowJoUsedDays, "usage.flowJoUsedDays");
+  if (value.flowJoUsedDays !== undefined) assertCount(value.flowJoUsedDays, "usage.flowJoUsedDays");
 }
 
 function assertReliability(value: unknown, ctx: TelemetryKeySets): void {
   if (!isRecord(value)) throw new Error("telemetry: reliability must be an object");
   assertExactKeys(value, RELIABILITY_KEYS, "reliability");
-  assertCount(value.sessionsStarted, "reliability.sessionsStarted");
-  assertCount(value.cleanExits, "reliability.cleanExits");
-  assertCount(value.crashes, "reliability.crashes");
-  assertCount(value.refusedLaunches, "reliability.refusedLaunches");
-  assertCountMap(value.errorClasses, ctx.errorClasses, "reliability.errorClasses");
-  assertCountMap(value.coldStartBucket, COLD_START_BUCKETS, "reliability.coldStartBucket");
-  if (!isRecord(value.largeOpenBuckets)) throw new Error("telemetry: largeOpenBuckets must be an object");
-  for (const [key, count] of Object.entries(value.largeOpenBuckets)) {
-    const parts = key.split(":");
-    const [rows, time] = parts;
-    // Sweep 131: exactly "rows:time" — an extra segment ("a:b:c")
-    // used to pass on its first two parts.
-    if (parts.length !== 2 || !SIZE_BUCKETS.has(rows ?? "") || !TIME_BUCKETS.has(time ?? "")) {
-      throw new Error(`telemetry: unknown largeOpenBuckets key ${JSON.stringify(key)}`);
-    }
-    assertCount(count, `reliability.largeOpenBuckets.${key}`);
+  // Sparse wire shape, as in assertUsage: a zero scalar (crashes on a
+  // good day) or an empty map is omitted by the builder, not sent.
+  for (const scalar of ["sessionsStarted", "cleanExits", "crashes", "refusedLaunches"] as const) {
+    if (value[scalar] !== undefined) assertCount(value[scalar], `reliability.${scalar}`);
   }
+  if (value.errorClasses !== undefined) assertCountMap(value.errorClasses, ctx.errorClasses, "reliability.errorClasses");
+  if (value.coldStartBucket !== undefined) assertCountMap(value.coldStartBucket, COLD_START_BUCKETS, "reliability.coldStartBucket");
+  if (value.largeOpenBuckets !== undefined) {
+    if (!isRecord(value.largeOpenBuckets)) throw new Error("telemetry: largeOpenBuckets must be an object");
+    for (const [key, count] of Object.entries(value.largeOpenBuckets)) {
+      if (isRecord(count)) {
+        // Nested wire shape: { "<rows bucket>": { "<time bucket>": count } }.
+        if (!SIZE_BUCKETS.has(key)) {
+          throw new Error(`telemetry: unknown largeOpenBuckets key ${JSON.stringify(key)}`);
+        }
+        for (const [time, inner] of Object.entries(count)) {
+          if (!TIME_BUCKETS.has(time)) {
+            throw new Error(`telemetry: unknown largeOpenBuckets key ${JSON.stringify(key)}`);
+          }
+          assertCount(inner, `reliability.largeOpenBuckets.${key}.${time}`);
+        }
+        continue;
+      }
+      const parts = key.split(":");
+      const [rows, time] = parts;
+      // Sweep 131: exactly "rows:time" — an extra segment ("a:b:c")
+      // used to pass on its first two parts.
+      if (parts.length !== 2 || !SIZE_BUCKETS.has(rows ?? "") || !TIME_BUCKETS.has(time ?? "")) {
+        throw new Error(`telemetry: unknown largeOpenBuckets key ${JSON.stringify(key)}`);
+      }
+      assertCount(count, `reliability.largeOpenBuckets.${key}`);
+    }
+  }
+  if (value.updateStages === undefined) return;
   if (!isRecord(value.updateStages)) throw new Error("telemetry: updateStages must be an object");
   assertExactKeys(value.updateStages, UPDATE_STAGES, "reliability.updateStages");
   for (const [stage, counts] of Object.entries(value.updateStages)) {
