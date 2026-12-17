@@ -639,6 +639,35 @@ fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// One warning per TEXT keyword repeated with the same spelling
+/// (modulo surrounding space): the last occurrence is the value every
+/// reader here keeps (`lookup`'s exact tier and the crate's keyword
+/// map alike), so earlier values were silently shadowed. Case-variant
+/// spellings are not named — their winner follows the sweep-117/118
+/// precedence in `lookup`, not plain last-wins. The headerless
+/// fallback pairs come from the crate's map (already deduplicated),
+/// so they never trigger this. First-seen key order is kept.
+fn duplicate_keyword_warnings(pairs: &[(String, String)]) -> Vec<String> {
+    let mut seen: Vec<(String, usize, String)> = Vec::new();
+    for (key, value) in pairs {
+        let key = key.trim();
+        if let Some(entry) = seen.iter_mut().find(|(k, _, _)| k == key) {
+            entry.1 += 1;
+            entry.2 = value.clone();
+        } else {
+            seen.push((key.to_string(), 1, value.clone()));
+        }
+    }
+    seen.iter()
+        .filter(|(_, count, _)| *count > 1)
+        .map(|(key, count, last)| {
+            format!(
+                "TEXT keyword \"{key}\" appears {count} times in this dataset — the last value \"{last}\" is kept."
+            )
+        })
+        .collect()
+}
+
 fn lookup_usize(pairs: &[(String, String)], key: &str) -> Result<Option<usize>, String> {
     match lookup(pairs, key) {
         None => Ok(None),
@@ -2117,6 +2146,7 @@ fn read_fcs_sample(path: &str, dataset: usize) -> Result<ReadFcsSample, String> 
         let mut parameters = Vec::with_capacity(par);
         let mut columns: Vec<Vec<f32>> = Vec::with_capacity(par);
         let mut warnings: Vec<String> = Vec::new();
+        warnings.extend(duplicate_keyword_warnings(&selected_pairs));
         let mut legacy_notes: Vec<String> = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let n = i + 1;
@@ -2465,6 +2495,33 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn duplicate_keywords_named_last_kept() {
+        // Same spelling repeated (modulo surrounding space): one
+        // warning per key, in first-seen order, naming the last value.
+        let pairs: Vec<(String, String)> = [
+            ("$P1N", "CD4"),
+            ("$PAR", "2"),
+            (" $P1N ", "EVIL"),
+            ("$P1N", "FINAL"),
+            ("$p1n", "variant"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let warnings = duplicate_keyword_warnings(&pairs);
+        assert_eq!(
+            warnings,
+            vec![
+                "TEXT keyword \"$P1N\" appears 3 times in this dataset — the last value \"FINAL\" is kept."
+            ],
+            "exact-spelling repeats named once; case variant not counted: {warnings:?}"
+        );
+        // No repeats: silent. Empty input: silent.
+        assert!(duplicate_keyword_warnings(&[("$PAR".into(), "2".into())]).is_empty());
+        assert!(duplicate_keyword_warnings(&[]).is_empty());
     }
 
     #[test]
