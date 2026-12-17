@@ -55672,7 +55672,7 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   strictEqual(detectForeignTemplate(syntheticOle), "prism-container");
   // The same bytes as lossy text (the web build's readAsText): the ZIP
   // signature still leads.
-  strictEqual(detectForeignTemplate("PK^C^D^T^@garbage"), "prism-container");
+  strictEqual(detectForeignTemplate("PK\u0003\u0004\u0014\u0000garbage"), "prism-container");
   // Non-envelope content is foreign, whatever it is: other JSON, plain
   // text, empty, undecodable bytes.
   strictEqual(detectForeignTemplate('{"app":"prism","project":{}}'), "not-titer");
@@ -70695,7 +70695,7 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
     "TITER.READTABLE",
     " titer.readTable",
     "titer.readTable ",
-    "titer.readTable^@",
+    "titer.readTable\u0000",
     "__proto__",
     "constructor",
     "prototype",
@@ -87312,11 +87312,11 @@ check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting i
   // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
   // the re-imported text below is exactly the valid characters, with no
   // literal escape text where the invalid ones were (see mcp-export.ts).
-  const dirty = "a^Ab\u000Bc^Ld^_e\uFFFEf\uFFFFg\uD800h";
+  const dirty = "a\u0001b\u000Bc\u000Cd\u001fe\uFFFEf\uFFFFg\uD800h";
   const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
   const zip = await JSZip.loadAsync(bytes);
   const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
-  for (const bad of ["^A", "\u000B", "^L", "^_", "\uFFFE", "\uFFFF", "\uD800"]) {
+  for (const bad of ["\u0001", "\u000B", "\u000C", "\u001F", "\uFFFE", "\uFFFF", "\uD800"]) {
     ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
   }
   ok(!sheetXml.includes("_x0001_"), "invalid characters were _xHHHH_-encoded instead of stripped");
