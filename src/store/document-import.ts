@@ -852,6 +852,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         appliedAnalyses: [],
         appliedGraphs: [],
         skipped: kept.skipped,
+        templateNote: method.templateNote,
       });
       await native.alert(
         "Nothing to Apply",
@@ -881,6 +882,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       appliedAnalyses,
       appliedGraphs,
       skipped: kept.skipped,
+      templateNote: method.templateNote,
     });
     if (prefixLines.length) report = `${prefixLines.join("\n")}\n\n${report}`;
     if (droppedLinks.length) report += `\n\nDropped links:\n${droppedLinks.join("\n")}`;

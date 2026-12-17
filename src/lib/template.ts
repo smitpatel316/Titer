@@ -243,6 +243,11 @@ export interface ExtractedMethod {
   sourceTableType: TableType;
   analyses: MethodAnalysis[];
   graphs: MethodGraph[];
+  /** The method file's own note for the applier (instructions, else
+   *  description — the same precedence as the open notice): applying a
+   *  method shows a report, not the file, so without carrying this the
+   *  saved instructions would never reach the person applying it. */
+  templateNote?: string;
 }
 
 /** The method file's first table in root order, and its analyses and graphs
@@ -266,12 +271,14 @@ export function extractMethod(project: ProjectFilePayload): ExtractedMethod | nu
       graphs.push({ id: child.id, graphType: child.graphType, graphOptions: child.graphOptions, name: child.name });
     }
   }
+  const templateNote = project.template?.instructions ?? project.template?.description;
   return {
     sourceTableId: tableId,
     sourceTableName: table.name,
     sourceTableType: table.tableType as TableType,
     analyses,
     graphs,
+    ...(templateNote ? { templateNote } : {}),
   };
 }
 
@@ -463,13 +470,19 @@ export function formatMethodReport(args: {
   appliedAnalyses: { name: string }[];
   appliedGraphs: { name: string }[];
   skipped: { name: string; reason: string }[];
+  /** The method file's own note (see ExtractedMethod.templateNote):
+   *  applying shows this report instead of opening the file, so the
+   *  note the author saved is shown here or it is never shown. */
+  templateNote?: string;
 }): string {
-  const { methodName, tableName, appliedAnalyses, appliedGraphs, skipped } = args;
-  const lines = [
+  const { methodName, tableName, appliedAnalyses, appliedGraphs, skipped, templateNote } = args;
+  const lines: string[] = [];
+  if (templateNote) lines.push(`Method note: ${templateNote}`, "");
+  lines.push(
     `Applied ${appliedAnalyses.length} ${appliedAnalyses.length === 1 ? "analysis" : "analyses"} and ${appliedGraphs.length} ${appliedGraphs.length === 1 ? "graph" : "graphs"} from “${methodName}” to “${tableName}”:`,
     ...appliedAnalyses.map((a) => `• ${a.name}`),
     ...appliedGraphs.map((g) => `• ${g.name}`),
-  ];
+  );
   if (skipped.length) {
     lines.push("", "Skipped:", ...skipped.map((s) => `• ${s.name} — ${s.reason}`));
   }

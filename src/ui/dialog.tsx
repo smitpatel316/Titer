@@ -162,8 +162,11 @@ export function Dialog({
   // leaves the DOM modal-open and focus falls to <body>. Restore here.
   React.useEffect(
     () => () => {
-      const invoker = invokerRef.current;
-      if (isOpenRef.current && invoker instanceof HTMLElement && invoker.isConnected) invoker.focus();
+      // Fall back past a disconnected invoker (unmounted while this
+      // dialog stayed open) to the last outside control, so focus
+      // never drops to <body> behind the app.
+      const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => el.isConnected);
+      if (isOpenRef.current && target instanceof HTMLElement) target.focus();
       invokerRef.current = null;
       isOpenRef.current = false;
     },
