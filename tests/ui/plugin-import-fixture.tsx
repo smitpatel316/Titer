@@ -9,8 +9,8 @@ import type { PluginRecord } from "../../src/plugins/loader";
 
 const record: PluginRecord = {
   manifest: { id: "test.csv", name: "CSV test", version: "1.0.0", apiVersion: "3.0", author: "Test", license: "MIT",
-    permissions: ["import-data"], networkHosts: ["https://test.invalid"], entry: "index.js" },
-  status: "enabled", grantedPermissions: ["import-data"], analyses: [], installedAt: new Date().toISOString(),
+    permissions: ["import-data", "read-table"], networkHosts: ["https://test.invalid"], entry: "index.js" },
+  status: "enabled", grantedPermissions: ["import-data", "read-table"], analyses: [], installedAt: new Date().toISOString(),
   source: { kind: "zip", name: "test.zip" },
 };
 const launched = launchPluginWebview(record, { source: "document.body.textContent = 'Ready';", isEnabled: () => true });
@@ -33,8 +33,12 @@ function Fixture() {
   const linked = Object.values(store.nodes).filter(node => node.releaseSource);
   return <>
     <button onClick={() => store.openTab()}>New tab</button>
+    <button onClick={() => store.createTableWithData("column", {
+      columns: ["Title", "value"], rowTitleHeader: "well", rows: [["A1", "2.123"]],
+    }, "Selected plate")}>Create plate</button>
     <output>{linked.length} linked tables</output>
     {pending && <div role="dialog">{pending.message}
+      <button onClick={() => pending.finish("Share")}>Share</button>
       <button onClick={() => pending.finish("Import")}>Import</button>
       <button onClick={() => pending.finish("Cancel")}>Cancel</button>
     </div>}

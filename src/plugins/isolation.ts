@@ -328,7 +328,7 @@ export function clearLiveGrantedPermissions(pluginId: string): void {
 
 /** The declared set the interceptor enforces for a session: the live
  *  record when launch recorded one, else the session's snapshot. */
-function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPermission[] | undefined {
+export function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPermission[] | undefined {
   return liveDeclaredPermissions.get(session.pluginId) ?? session.declaredPermissions;
 }
 
@@ -340,7 +340,7 @@ function resolveLiveDeclared(session: PluginWebviewSession): readonly PluginPerm
  *  "granted but never declared" (the manifest must change; ticking
  *  a box cannot help) from plain "not granted" in its denial reason
  *  (Low #69). Intersecting here first erased that distinction. */
-function resolveLiveGrantedPermissions(session: PluginWebviewSession): readonly PluginPermission[] {
+export function resolveLiveGrantedPermissions(session: PluginWebviewSession): readonly PluginPermission[] {
   return liveGrantedPermissions.get(session.pluginId) ?? session.grantedPermissions;
 }
 

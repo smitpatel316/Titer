@@ -228,8 +228,8 @@ export function MarketplaceDialog() {
       size="wide"
       description="Plugins extend Titer with new analyses. They install disabled, and nothing runs until you review and enable them — a capability boundary, not a sandbox."
       footer={
-        <Button onClick={refreshIndex} disabled={busy || !store}>
-          Refresh index
+        <Button onClick={refreshIndex} disabled={busy || !store || !!store.managed}>
+          {store?.managed ? "Managed offline" : "Refresh index"}
         </Button>
       }
     >
@@ -245,7 +245,9 @@ export function MarketplaceDialog() {
               {line}
             </p>
           ))}
-          {review.record.manifest.permissions.map((p) => (
+          {review.record.manifest.permissions.map((p) => store?.managed && !store.managed.allowed.includes(p) ? (
+            <p key={p} className="text-small text-secondary">{p} · Disabled by administrator</p>
+          ) : (
             <PermissionGrantRow
               key={p}
               permission={p}
@@ -373,12 +375,12 @@ export function MarketplaceDialog() {
                           Update to {offered}
                         </Button>
                       )}
-                      {installed && (
+                      {installed && !store?.managed && (
                         <Button size="small" onClick={() => uninstall(listing.id)} disabled={busy}>
                           Uninstall
                         </Button>
                       )}
-                      {installed && (
+                      {installed && !store?.managed && (
                         <label className="flex items-center gap-1.5 text-small text-secondary">
                           <Switch checked={pinned !== null} onChange={() => togglePin(listing)} />
                           Pin version

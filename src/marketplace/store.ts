@@ -36,6 +36,7 @@ import { defaultStorage, type StorageLike } from "./storage";
 export const MARKETPLACE_INSTALLED_KEY = "titer.marketplace.installed.v1";
 
 export interface MarketplaceStoreDeps {
+  managed?: { listing: MarketplaceListing; allowed: readonly PluginPermission[] };
   loader: PluginLoaderPort;
   storage?: StorageLike;
   /** Fetch index text. Default: global fetch. */
@@ -92,7 +93,11 @@ export class MarketplaceStore {
   // cached in memory only (a re-download recovers them); the entry
   // source is small enough to persist (see persistedEntrySource's cap).
 
+  readonly managed?: MarketplaceStoreDeps["managed"];
+
   constructor(deps: MarketplaceStoreDeps) {
+    this.managed = deps.managed;
+    if (deps.managed) this.index = { formatVersion: 1, updatedAt: "", listings: [deps.managed.listing] };
     this.loader = deps.loader;
     this.storage = deps.storage ?? defaultStorage();
     this.fetchText = deps.fetchText ?? defaultFetchText;
@@ -158,8 +163,17 @@ export class MarketplaceStore {
     }
   }
 
+  private readonly subscribers = new Set<() => void>();
+
+  subscribeInstalled(listener: () => void) {
+    this.subscribers.add(listener);
+    return () => { this.subscribers.delete(listener); };
+  }
+
   private persistInstalled(): void {
     this.storage.setItem(MARKETPLACE_INSTALLED_KEY, JSON.stringify([...this.installed.values()]));
+    // Publish after synchronous frame launch or teardown completes.
+    queueMicrotask(() => this.subscribers.forEach(listener => listener()));
   }
 
   /**
@@ -194,6 +208,7 @@ export class MarketplaceStore {
    * for the bundled offline sample (which never confers it).
    */
   loadIndexFromText(text: string, sourceUrl?: string): { index: MarketplaceIndex } | { errors: string[] } {
+    if (this.managed) return { errors: ["The administrator controls this index."] };
     const parsed = parseMarketplaceIndex(text, sourceUrl === undefined ? undefined : { sourceUrl });
     if ("errors" in parsed) return parsed;
     this.index = parsed.index;
@@ -201,6 +216,7 @@ export class MarketplaceStore {
   }
 
   async fetchIndex(url: string = DEFAULT_INDEX_URL): Promise<{ index: MarketplaceIndex } | { errors: string[] }> {
+    if (this.managed) return { errors: ["This is an offline managed installation."] };
     let text: string;
     try {
       text = await this.fetchText(url);
@@ -231,6 +247,7 @@ export class MarketplaceStore {
     listing: MarketplaceListing,
     version?: string,
   ): Promise<{ record: PluginRecord } | { errors: string[] }> {
+    if (this.managed) return { errors: ["Only the managed ZIP can be installed."] };
     const targetVersion = version ?? listing.version;
     const entry = listingVersionEntry(listing, targetVersion);
     if (!entry) {
@@ -356,6 +373,9 @@ export class MarketplaceStore {
     granted: readonly PluginPermission[],
     opts: { allowZeroGrants?: boolean } = {},
   ): PluginRecord {
+    if (this.managed && granted.some(p => !this.managed!.allowed.includes(p))) {
+      throw new Error("The administrator did not allow that permission.");
+    }
     const record = this.loader.confirmEnable(this.requireInstalled(id), granted, this.appVersion, opts);
     this.installed.set(id, record);
     this.persistInstalled();
@@ -406,6 +426,7 @@ export class MarketplaceStore {
     if (record.manifest.entry === undefined) {
       return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
     }
+    if (this.managed) return { error: "The managed ZIP has no usable entry." };
     // Fetch the live index at most once: when the store has no index at
     // all, and when the listing (or its version entry) is missing from
     // the loaded index. A failed fetch reports the index load failure;
@@ -544,6 +565,7 @@ export class MarketplaceStore {
     id: string,
     opts: { toVersion?: string } = {},
   ): Promise<{ record: PluginRecord } | { errors: string[] }> {
+    if (this.managed) return { errors: ["The administrator controls this plugin version."] };
     const record = this.installed.get(id);
     if (!record) return { errors: [`Plugin “${id}” is not installed.`] };
     if (!this.index) return { errors: ["No marketplace index is loaded — cannot find the update."] };
@@ -594,14 +616,17 @@ export class MarketplaceStore {
   }
 
   pinnedVersion(id: string): string | null {
+    if (this.managed) return this.managed.listing.version;
     return storedPin(this.storage, id);
   }
 
   setPin(id: string, version: string): void {
+    if (this.managed) throw new Error("Managed plugins are pinned by the administrator.");
     saveStoredPin(this.storage, id, version);
   }
 
   clearPin(id: string): void {
+    if (this.managed) throw new Error("Managed plugins are pinned by the administrator.");
     clearStoredPin(this.storage, id);
   }
 
@@ -614,6 +639,7 @@ export class MarketplaceStore {
    * never survive its plugin's uninstall (Round 2 Issue 5, seq 469).
    */
   uninstall(id: string): { removed: true } | { errors: string[] } {
+    if (this.managed) return { errors: ["The administrator controls this plugin version."] };
     const record = this.installed.get(id);
     if (!record) return { errors: [`Plugin “${id}” is not installed.`] };
     if (record.status === "enabled" || record.status === "pending-review") {

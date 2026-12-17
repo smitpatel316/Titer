@@ -180,6 +180,8 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return undefined;
 
     // ── App / window / webview metadata ─────────────────────────────
+    case "managed_extension":
+      return null;
     case "plugin:app|version":
       return "2.6.2";
     case "plugin:app|name":
@@ -428,6 +430,9 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return [];
     case "mcp_allowlist":
       return [];
+    case "mcp_set_feedback_consent":
+    case "mcp_set_error_log_consent":
+      return Boolean(a.sharing);
     case "mcp_feedback_consent":
     case "mcp_error_log_consent":
       return null;

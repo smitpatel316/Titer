@@ -77,6 +77,8 @@ export interface PluginHostDeps {
   /** The dispatch seam, bound to the open project: `(action, args) => result`. */
   dispatch: PluginDispatchFn;
   /** Bound to this panel session, including confirmations across rerenders. */
+  captureTable?: (args: unknown) => Promise<unknown>;
+  flowSummary?: () => Promise<unknown>;
   importCsv?: (args: unknown) => Promise<unknown>;
   /** Read a table from the live store: `{ tableId? }` → the table
    *  (`{ tableId, name, columns: string[], rows }`); no `tableId`
@@ -109,6 +111,8 @@ export interface PluginHostDeps {
  *  land (8 catalogue + 4 LabForge). */
 export const PLUGIN_HOST_COMMANDS: readonly string[] = [
   "titer.readTable",
+  "titer.captureTable",
+  "titer.flowSummary",
   "titer.readColumns",
   "titer.runAnalysis",
   "titer.createAnalysis",
@@ -244,6 +248,14 @@ export function buildPluginHostRouterFor(identity: PluginHostIdentity, deps: Plu
 
   return async (command: string, args: unknown): Promise<unknown> => {
     if (command === "titer.fetch") return fetchHandler(command, args);
+    if (command === "titer.captureTable") {
+      if (!deps.captureTable) throw plainError("Table capture is unavailable in this panel.");
+      return deps.captureTable(args);
+    }
+    if (command === "titer.flowSummary") {
+      if (!deps.flowSummary) throw plainError("Flow summary is unavailable in this panel.");
+      return deps.flowSummary();
+    }
     if (command === IMPORT_CSV_COMMAND) {
       if (!deps.importCsv) throw plainError("Direct CSV import is unavailable in this panel.");
       return deps.importCsv(args);

@@ -1,0 +1,93 @@
+import type { ProjectNode } from "../store/types";
+import { tableDigest } from "../lib/release-source";
+import { operationContext, requireOperation } from "../services/context";
+
+const sites = ["https://labforge.smitpatel.net", "https://labforge-staging.smitpatel.net"];
+export function reviewTarget(id: string, hosts: readonly string[], url: string) {
+  if (id !== "titer.labforge") return null;
+  const origin = sites.find((site) => hosts.includes(site) && url.startsWith(site + "/#review/"));
+  if (!origin) return null;
+  const reviewId = url.slice(origin.length + "/#review/".length);
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(reviewId) ? { origin, reviewId } : null;
+}
+
+interface SnapshotState {
+  revision: number;
+  activeNodeId: string | null;
+  nodes: Record<string, ProjectNode>;
+}
+
+export function snapshotHost(
+  get: () => SnapshotState,
+  tab: () => string,
+  allowed: () => boolean,
+  confirm: (name: string, rows: number, columns: number) => Promise<boolean>,
+) {
+  let captured: { id: string; node: ProjectNode; state: SnapshotState; project: string } | undefined;
+  return async (args: unknown) => {
+    if (!allowed()) throw new Error("This extension no longer has access.");
+    const { action, snapshotId } = (args ?? {}) as Record<string, unknown>;
+    const state = get();
+    const node = state.activeNodeId && state.nodes[state.activeNodeId];
+    if (action === "check") {
+      return {
+        current:
+          !!captured &&
+          captured.id === snapshotId &&
+          captured.node === node &&
+          captured.project === tab() &&
+          captured.state === state,
+      };
+    }
+    if (action !== "capture" || !node || node.type !== "table" || !node.data || !node.tableType) {
+      throw new Error("Select a data table in Titer first.");
+    }
+    const { data, tableType } = node;
+    if (
+      !data.columns.length ||
+      !data.rows.length ||
+      data.rows.length > 10000 ||
+      data.columns.length > 128 ||
+      data.rows.length * data.columns.length > 100000
+    )
+      throw new Error("Choose a smaller, nonempty table.");
+    // Bound the input before allocating serialized bytes or asking the user.
+    let size = 0;
+    for (const row of [data.columns, ...data.rows]) {
+      if (row.length > data.columns.length) throw new Error("Unexpected data outside the selected columns.");
+      for (const cell of row) {
+        size += cell?.length ?? 0;
+        if (size > 1_000_000) throw new Error("Choose a smaller table.");
+      }
+    }
+    const id = crypto.randomUUID();
+    const ctx = operationContext("plugin", () => ({ projectId: tab(), revision: get().revision }), id, ["read-table"]);
+    if (!(await confirm(node.name, data.rows.length, data.columns.length))) throw new Error("Table capture cancelled.");
+    requireOperation(ctx, "read-table", true);
+    if (get() !== state || !allowed()) throw new Error("The table or permissions changed. Select it again.");
+    const digest = await tableDigest(tableType, data);
+    requireOperation(ctx, "read-table", true);
+    if (get() !== state || !allowed()) throw new Error("The table or permissions changed. Select it again.");
+    captured = { id, node, state, project: ctx.projectId };
+    // postMessage copies only this explicit selection. No paths, other sheets or freeform metadata.
+    return {
+      snapshotId: id,
+      tableName: node.name,
+      tableType,
+      revision: state.revision,
+      tableSha256: digest,
+      columns: [data.rowTitleHeader ?? data.columns[0], ...data.columns.slice(1)],
+      rows: data.rows,
+      excluded: data.excluded ?? [],
+      derived: !!(data.calculated?.length || data.summary || data.rowGroups?.length),
+    };
+  };
+}
+
+// An independent read-only extension can inspect the current sample without
+// gaining access to events, the instrument, user metadata or source paths.
+export function flowSummary(node?: ProjectNode) {
+  if (!node?.flowSample) throw new Error("Select a flow sample in Titer.");
+  const { eventCount, parameters } = node.flowSample;
+  return { eventCount, channels: parameters.map((p) => p.name) };
+}

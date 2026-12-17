@@ -1381,6 +1381,8 @@ export const closeAll = () => invoke("close_all");
 /** Opens a URL in the default browser. Only provider authorize hosts are
  *  allowed (the shell refuses anything else) — used for OAuth sign-in, so
  *  the webview never sees credentials. */
+export const managedExtension = () => isNative ? invoke<import("./marketplace/managed").ManagedBundle | null>("managed_extension") : Promise.resolve(null);
+export const openPluginReview = (origin: string, reviewId: string) => invoke<void>("open_plugin_review", { origin, reviewId });
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 
 // ── Cloud storage (v2 item 75, Box first) ────────────────────────────────

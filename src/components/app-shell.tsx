@@ -2,6 +2,7 @@
 // table, an analysis or a graph (the pickers and an analysis's wizard). It builds the menu
 // bar and follows the project's document (open, save, close).
 import * as React from "react";
+import { useWorkspacePanels } from "../plugins/workspace-panels";
 import { ProjectSidebar, SidebarToggle } from "./project-sidebar";
 import { Workspace } from "./workspace";
 import { TabBar } from "./tab-bar";
@@ -237,6 +238,7 @@ export function AppShell() {
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
   const { nodes, rootOrder, childOrder, selector, closeSelector, openSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
     useProjectStore();
+  const panels = useWorkspacePanels();
   const startAnalysis = useStartAnalysis();
   // The New Analysis / New Graph pickers list what fits the target table's type.
   const selectorTableId = selector && "tableId" in selector ? selector.tableId : undefined;
@@ -321,7 +323,7 @@ export function AppShell() {
       <div className="flex h-full flex-col">
       <div className="flex min-h-0 flex-1">
       {!sidebar && <SidebarToggle className={`fixed top-3 z-10 print:hidden ${hidden.button}`} />}
-      <ProjectSidebar />
+      <ProjectSidebar workspaceItems={panels.menuFor} />
       <main
         data-pane="sheet"
         className="flex min-w-0 flex-1 flex-col"
@@ -367,6 +369,7 @@ export function AppShell() {
           >
             Linked Sheets
           </Button>
+          {panels.actions}
         </div>
         <Workspace
           importOffer={pendingImport}
@@ -380,6 +383,7 @@ export function AppShell() {
           }}
         />
       </main>
+      {panels.dock}
       </div>
 
       {/* The in-app terminal dock (2.0.22): the computer's CLI, one shell,

@@ -102,7 +102,7 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       validate(intent);
       const name = typeof args.name === "string" ? args.name.trim() : "";
       const source = releaseReference(args.releaseSource, identity.id);
-      if (!name || name.length > 300 || /[\u0000-\u001f\u007f]/.test(name) ||
+      if (!name || name.length > 300 || Array.from(name).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
           !source || !identity.networkHosts?.includes(source.origin)) {
         throw new Error("The CSV needs a table name, declared server and valid release checksum.");
       }

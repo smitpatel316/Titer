@@ -228,6 +228,7 @@ export function attestedManifestContent(manifest: PluginManifest): Record<string
     ...(manifest.homepage !== undefined ? { homepage: manifest.homepage } : {}),
     ...(manifest.entry !== undefined ? { entry: manifest.entry } : {}),
     ...(manifest.minAppVersion !== undefined ? { minAppVersion: manifest.minAppVersion } : {}),
+    ...(manifest.workspacePanel !== undefined ? { workspacePanel: manifest.workspacePanel } : {}),
     ...(manifest.networkHosts !== undefined ? { networkHosts: [...manifest.networkHosts] } : {}),
   };
 }

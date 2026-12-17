@@ -20,7 +20,9 @@ import { save, message } from "@tauri-apps/plugin-dialog";
 import { createCsvImportSession } from "./host-import-csv";
 import { dialogGate } from "../lib/dialog-gate";
 import { Dialog } from "../ui/dialog";
-import { openUrl, writeFile } from "../native";
+import { operationContext } from "../services/context";
+import { reviewTarget, snapshotHost, flowSummary } from "./workspace";
+import { openPluginReview, openUrl, writeFile } from "../native";
 import { availableTableName, useProjectActions, useProjectStore } from "../store/use-project-store";
 import { executeJob, waitForRevision, type JobDeps } from "../store/mcp-dispatch";
 import type { McpJob } from "../native";
@@ -32,7 +34,9 @@ import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity 
 import { releaseForPlugin } from "../lib/release-source";
 import { createInvokeFetchHopTransport } from "./host-fetch";
 import type { PluginDispatchFn } from "./host-import";
-import { getPluginWebview, type PluginHostHandler } from "./isolation";
+import { checkPluginCommand } from "./ipc-guard";
+import { PERMISSION_DESCRIPTIONS } from "./manifest";
+import { getPluginWebview, resolveLiveDeclared, resolveLiveGrantedPermissions, type PluginHostHandler } from "./isolation";
 import { PluginIsolationNotice, PluginIsolationWebview } from "./isolation-view";
 
 /** Resolve a table from the live store: the named table, or the active
@@ -69,6 +73,29 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   const getState = store.get;
   const pluginId = identity?.id;
   const hosts = identity?.networkHosts;
+  const tabId = store.activeTabId;
+  const panel = pluginId ? getPluginWebview(pluginId) : undefined;
+  const lease = React.useMemo(() => ({ active: true, panel, tabId }), [panel, tabId]);
+  React.useLayoutEffect(() => {
+    lease.active = true;
+    return () => { lease.active = false; };
+  }, [lease]);
+  const currentTab = React.useCallback(() => actions.getTabEntries().find(t => t.active)?.id ?? "", [actions]);
+  const live = React.useCallback(() => !!panel && lease.active && currentTab() === tabId &&
+    getPluginWebview(panel.pluginId) === panel && panel.status === "running", [panel, lease, currentTab, tabId]);
+  const permitted = React.useCallback((command: string, args?: unknown) => !!panel && live() && checkPluginCommand({
+    pluginId: panel.pluginId,
+    boundProjectId: tabId,
+    grantedPermissions: resolveLiveGrantedPermissions(panel),
+    declaredPermissions: resolveLiveDeclared(panel),
+  }, command, args).allowed, [panel, tabId, live]);
+  const captureTable = React.useMemo(() => snapshotHost(actions.get, currentTab, () => permitted("titer.captureTable"),
+    async (name, rows, columns) => {
+      const answer = await dialogGate.runDialog("pluginSnapshot", () => message(
+        `Share “${name}” (${rows} rows, ${columns} columns) with ${panel?.pluginName}? Only this table will be shared.`,
+        { title: "Capture selected table", buttons: { ok: "Share", cancel: "Cancel" } }));
+      return answer === "Share" || answer === "Ok";
+    }), [actions, currentTab, permitted, panel]);
   const csv = React.useMemo(() => pluginId ? createCsvImportSession({ id: pluginId, networkHosts: hosts }, {
     get: actions.get,
     title: () => actions.getTabEntries().find(tab => tab.active)?.title ?? "Untitled",
@@ -80,11 +107,12 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       return answer === "Import" || answer === "Ok";
     },
     create: (expected, type, data, name, source) => {
+      if (!permitted("titer.importCsv")) throw new Error("Import is no longer allowed.");
       let id = "";
       flushSync(() => { id = actions.createTableWithData(type, data, name, source, expected); });
       return id;
     },
-  }) : null, [pluginId, hosts, actions, store.activeTabId]);
+  }) : null, [pluginId, hosts, actions, permitted]);
   React.useLayoutEffect(() => () => csv?.reset(), [csv]);
   const cacheAnalysisResult = actions.cacheAnalysisResult;
   const createAnalysis = actions.createAnalysis;
@@ -114,7 +142,14 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       args,
       status: "queued",
     };
+    const command = action === "run-analysis" ? "titer.runAnalysis" :
+      action === "create-analysis" ? "titer.createAnalysis" : "titer.importData";
+    if (!permitted(command)) throw new Error("This extension no longer has permission.");
     const jobDeps: JobDeps = {
+      context: operationContext("plugin", () => ({
+        projectId: permitted(command) ? currentTab() : "", revision: getState().revision,
+      }), job.job_id, action === "run-analysis" ? ["run-analysis"] :
+        action === "create-analysis" ? ["write-analysis"] : ["create-table"]),
       releaseReference,
       getState,
       cacheAnalysisResult,
@@ -175,12 +210,24 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   };
 
   const openLink = async (args: { url: string }): Promise<unknown> => {
-    await openUrl(args.url);
+    const target = reviewTarget(pluginId ?? "", hosts ?? [], args.url);
+    if (target) {
+      const answer = await dialogGate.runDialog("pluginReview", () => message(
+        `Open review ${target.reviewId} on ${target.origin} in your browser? You may need to sign in there.`,
+        { title: "Open LabForge review", buttons: { ok: "Open", cancel: "Cancel" } }));
+      if (!permitted("titer.openLink") || (answer !== "Open" && answer !== "Ok")) throw new Error("Review cancelled.");
+      await openPluginReview(target.origin, target.reviewId);
+    } else await openUrl(args.url);
     return { ok: true };
   };
 
   if (identity === null) return null;
   const deps: PluginHostDeps = {
+    captureTable,
+    flowSummary: async () => {
+      const state = getState();
+      return flowSummary(state.activeNodeId ? state.nodes[state.activeNodeId] : undefined);
+    },
     importCsv: csv?.handle,
     dispatch,
     readTable,
@@ -191,7 +238,11 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     // broker's hops go through the Rust single-hop transport.
     fetchHopTransport: createInvokeFetchHopTransport(),
   };
-  return buildPluginHostRouterFor(identity, deps);
+  const router = buildPluginHostRouterFor(identity, deps);
+  return async (command, args) => {
+    if (!permitted(command, args)) throw new Error("The extension, permission or project changed. Reopen the panel.");
+    return router(command, args);
+  };
 }
 
 /**
@@ -294,10 +345,30 @@ export function PluginPanelDialog(): React.JSX.Element {
           and re-enable it from the marketplace to start the panel.
         </p>
       ) : (
-        <div className="h-[min(352px,60vh)]">
+        <div className="h-[min(540px,60vh)]">
           <PluginIsolationWebview session={session} host={router} />
         </div>
       )}
     </Dialog>
   );
+}
+
+export function WorkspacePanel({ record }: { record: import("../marketplace/loader-port").PluginRecord }) {
+  const { activeNodeId, nodes } = useProjectStore();
+  const { id, networkHosts } = record.manifest;
+  const session = getPluginWebview(id);
+  const router = usePluginHostRouter(session ? { id, networkHosts } : null);
+  if (!session || !router) return <p role="status">This extension is no longer running.</p>;
+  return <>
+    <div className="min-h-0 flex-1">
+      <PluginIsolationWebview session={session} host={router}
+        selection={record.grantedPermissions.includes("read-table") || record.grantedPermissions.includes("read-flow-summary")
+          ? (activeNodeId && nodes[activeNodeId]) || null : undefined} />
+    </div>
+    <details className="border-t border-separator px-3 py-2 text-small text-secondary">
+      <summary className="cursor-pointer">Permissions and safety</summary>
+      <ul>{record.grantedPermissions.map(p => <li key={p}>{PERMISSION_DESCRIPTIONS[p]}</li>)}</ul>
+      <PluginIsolationNotice />
+    </details>
+  </>;
 }

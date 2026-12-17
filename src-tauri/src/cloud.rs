@@ -377,6 +377,36 @@ fn url_host(url: &str) -> Option<String> {
     Some(host.to_ascii_lowercase())
 }
 
+fn review_address(origin: &str, id: &str) -> Option<String> {
+    let allowed = matches!(
+        origin,
+        "https://labforge.smitpatel.net" | "https://labforge-staging.smitpatel.net"
+    );
+    (allowed
+        && (1..=128).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    .then(|| format!("{origin}/#review/{id}"))
+}
+
+pub fn open_plugin_review(origin: &str, id: &str) -> Result<(), CloudError> {
+    let url = review_address(origin, id)
+        .ok_or_else(|| CloudError::provider("Invalid review address."))?;
+    open_browser_url_allowlisted(&url)
+}
+
+#[test]
+fn review_addresses_are_exact() {
+    let site = "https://labforge.smitpatel.net";
+    assert_eq!(review_address(site, "rev_1-A").unwrap(), format!("{site}/#review/rev_1-A"));
+    for bad in ["", "a/b", "..", "a?token", "a#b", "%23", "a@b", "a&b"] {
+        assert!(review_address(site, bad).is_none());
+    }
+    for bad in ["https://labforge.smitpatel.net.evil", "https://labforge.smitpatel.net:443", "http://labforge.smitpatel.net"] {
+        assert!(review_address(bad, "r").is_none());
+    }
+    assert!(!BROWSER_ALLOWLIST.contains(&"labforge.smitpatel.net"));
+}
+
 pub fn open_browser_url(url: &str) -> Result<(), CloudError> {
     let host = url_host(url).ok_or_else(|| CloudError::provider("That sign-in address isn't allowed."))?;
     if !BROWSER_ALLOWLIST.contains(&host.as_str()) {
