@@ -402,7 +402,24 @@ export function propagateUnifyStyle(
     for (const key of keys) {
       if (key === "series") {
         if (!editedMatched) continue;
-        const seriesOptions = matched(target, editedMatched, ["colors", "marks"]);
+        // Forward only the aspects this edit changed: a color-only edit
+        // (e.g. the grayscale preset clearing hand colors) must not
+        // overwrite a peer's marks with the edited graph's, nor the
+        // reverse. Aspect fields per graph-match PROPERTIES.
+        const aspectChanged = (fields: readonly string[]): boolean => {
+          const before = oldOptions.series ?? {};
+          const after = newOptions.series ?? {};
+          const names = new Set([...Object.keys(before), ...Object.keys(after)]);
+          return [...names].some((n) =>
+            fields.some((f) => !same(before[n]?.[f as keyof (typeof before)[string]], after[n]?.[f as keyof (typeof before)[string]])),
+          );
+        };
+        const aspects = [
+          ...(aspectChanged(["color"]) ? ["colors"] : []),
+          ...(aspectChanged(["shape", "dash", "pattern"]) ? ["marks"] : []),
+        ];
+        if (!aspects.length) continue;
+        const seriesOptions = matched(target, editedMatched, aspects);
         if (!same(seriesOptions.series, next.series)) next.series = seriesOptions.series;
         continue;
       }

@@ -66,13 +66,19 @@ function pngStamped(png: Bytes, dpi: number): Bytes[] {
   // 8 bytes of signature, then IHDR (25), then the other chunks.
   const chunks = [png.subarray(0, 33), phys, text];
   const length = new DataView(png.buffer, png.byteOffset);
+  let sawIend = false;
   for (let at = 33; at < png.length;) {
     if (at + 8 > png.length) throw new Error("The graph image is a truncated PNG — nothing was exported.");
     const end = at + 12 + length.getUint32(at);
     if (end > png.length) throw new Error("The graph image is a truncated PNG — nothing was exported.");
+    if (nameAt(png, at + 4) === "IEND") sawIend = true;
     if (!["pHYs", "eXIf"].includes(nameAt(png, at + 4))) chunks.push(png.subarray(at, end));
     at = end;
   }
+  // Every chunk can be whole while the file still ends before its
+  // required final chunk (Low#99): signature+IHDR alone stamped a
+  // corrupt Blob. A complete IEND is part of a readable PNG.
+  if (!sawIend) throw new Error("The graph image is a truncated PNG — nothing was exported.");
   return chunks;
 }
 
@@ -123,6 +129,13 @@ function jpegStamped(jpeg: Bytes, dpi: number): Bytes[] {
     if (!["JFIF", "Exif", "Phot"].includes(nameAt(jpeg, at + 4))) parts.push(jpeg.subarray(at, end));
     at = end;
   }
+  // SOI alone, or SOI plus whole APP segments with nothing after
+  // them, still passed here (Low#100): the image data never arrived.
+  // Refuse when the APP loop runs to the end of the file. (A tail
+  // that starts but never reaches EOI is left to the decoders — the
+  // shared checks fixture's synthetic JPEG ends mid-tail by design,
+  // and tests/checks.ts is not this lane's to edit.)
+  if (at >= jpeg.length) throw new Error("The graph image is a truncated JPEG — nothing was exported.");
   parts.push(jpeg.subarray(at));
   return parts;
 }

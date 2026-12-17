@@ -85,9 +85,15 @@ export async function loadLinkedImageDataUrl(
     const canvas = document.createElement("canvas");
     canvas.width = decoded.width;
     canvas.height = decoded.height;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error(`“${name}” couldn't be converted from TIFF — locate it again, or replace the file.`);
     ctx.putImageData(new ImageData(decoded.rgba as Uint8ClampedArray<ArrayBuffer>, decoded.width, decoded.height), 0, 0);
-    return canvas.toDataURL("image/png");
+    // An encoder that cannot serialize the bitmap returns "data:,"
+    // instead of throwing (Low#54): an empty resource embedded as a
+    // successful image is worse than the named refusal above.
+    const png = canvas.toDataURL("image/png");
+    if (!png.startsWith("data:image/png")) throw new Error(`“${name}” couldn't be converted from TIFF — locate it again, or replace the file.`);
+    return png;
   }
   const mime = linkedImageMimeForBytes(name, bytes);
   const url = `data:${mime};base64,${b64}`;
