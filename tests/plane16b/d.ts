@@ -110,8 +110,12 @@ const removalIndexForName = await loadHelper<RemovalIndex>(
     firstConnected([dead], connected) === null &&
     firstConnected([null, live], connected) === live);
   const dialog = src("src/ui/dialog.tsx");
+  // Round-20 Lane F (#306): capture routes through isLiveFocusCandidate
+  // (disconnected + disabled + closed-dialog exclusion), applied
+  // per-candidate by firstConnected — the behavioural rows above pin
+  // the disconnected-skip itself.
   check("G3 invoker capture skips disconnected candidates",
-    dialog.includes("firstConnected(") && dialog.includes("(el) => el.isConnected"));
+    dialog.includes("firstConnected(") && dialog.includes("(el) => isLiveFocusCandidate(el)"));
 }
 
 // ── G4: hand-rolled sheets scroll instead of clipping at 200% zoom ───
