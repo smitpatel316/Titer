@@ -10589,7 +10589,7 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
           graphType: "box-violin",
           graphOptions: {
             sigEnds: false,
-            sigShifts: { "A^@B": 2 },
+            sigShifts: { "A\u0000B": 2 },
           },
         },
       },
@@ -10598,9 +10598,9 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
   const { project } = read(JSON.stringify(file));
   const options = project.nodes.g1.graphOptions!;
   strictEqual(options.sigEnds, false);
-  deepStrictEqual(options.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(options.sigShifts, { "A\u0000B": 2 });
   const again = read(serializeProjectFile(project));
-  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A\u0000B": 2 });
 });
 
 check("cell colors from older files become their graphs' point colors", () => {
@@ -10898,8 +10898,8 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   await agrees("streamed joined + frozen", payloadWith(bigRows, bigRows.slice(0, 9000)));
 
   // Separator/NUL/empty-string cells force the cloned-rows mode.
-  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a^_b", `${i}`]);
-  nastyRows[5] = ["x", "has^@nul", ""];
+  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
+  nastyRows[5] = ["x", "has\u0000nul", ""];
   nastyRows[6] = ["y", "", "1"];
   await agrees("streamed cloned mode", payloadWith(nastyRows));
 
@@ -18445,13 +18445,13 @@ check("a significance bracket's shift follows a table rename", () => {
     graphType: "box-violin",
     graphOptions: {
       ...DEFAULT_GRAPH_OPTIONS,
-      sigPairs: ["A^@B"],
-      sigShifts: { "A^@B": 2 },
+      sigPairs: ["A\u0000B"],
+      sigShifts: { "A\u0000B": 2 },
     },
   };
   const o = followTable(node, { renamed: { A: "A2" } }, ["Title", "A2", "B"]).graphOptions!;
-  deepStrictEqual(o.sigPairs, ["A2^@B"]);
-  deepStrictEqual(o.sigShifts, { "A2^@B": 2 });
+  deepStrictEqual(o.sigPairs, ["A2\u0000B"]);
+  deepStrictEqual(o.sigShifts, { "A2\u0000B": 2 });
 });
 
 check("comparing groups asks equal SDs, then offers the comparisons that fit and a control", () => {
