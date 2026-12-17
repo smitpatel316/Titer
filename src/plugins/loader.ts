@@ -45,6 +45,7 @@ import {
 import { clearLiveGrantedPermissions, onPluginDisabled, setLiveGrantedPermissions } from "./isolation";
 import {
   attestedHashes,
+  MAX_CANONICAL_JSON_DEPTH,
   verifyPublisherAttestation,
   verifyRecordAttestation,
   type PinnedPublisherKey,
@@ -101,6 +102,24 @@ export interface ParsedPluginPackage {
   attested?: boolean;
 }
 
+/** Nesting depth of parsed JSON content (scalars 0; each array/object
+ *  level +1), computed iteratively so hostile depth cannot overflow
+ *  the stack while being measured. */
+function jsonNestingDepth(value: unknown): number {
+  let max = 0;
+  const stack: [unknown, number][] = [[value, 0]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop() as [unknown, number];
+    if (depth > max) max = depth;
+    if (Array.isArray(v)) {
+      for (const item of v) stack.push([item, depth + 1]);
+    } else if (typeof v === "object" && v !== null) {
+      for (const item of Object.values(v)) stack.push([item, depth + 1]);
+    }
+  }
+  return max;
+}
+
 /**
  * Parse a plugin folder's files (name → text content). `plugin.json` at the
  * root is required; it carries the manifest AND the analysis specs. The
@@ -143,6 +162,18 @@ export function parsePluginPackage(
       ],
     };
   }
+  // Nesting-depth guard (CodeRabbit #132): deeply nested choice-option
+  // objects must be a plain validation error here, before spec
+  // validation recurses or the attestation hash traverses the content
+  // (which would overflow the stack instead of refusing cleanly).
+  // Iterative walk — the check itself must not recurse.
+  if (rawAnalyses !== undefined && jsonNestingDepth(rawAnalyses) > MAX_CANONICAL_JSON_DEPTH) {
+    return {
+      errors: [
+        `Plugin “analyses” nest deeper than ${MAX_CANONICAL_JSON_DEPTH} levels — refusing excessively nested analysis content.`,
+      ],
+    };
+  }
   const analyses: PluginAnalysisSpecJson[] = [];
   (rawAnalyses ?? []).forEach((specValue, i) => {
     const result = validatePluginAnalysisSpec(specValue, { allowTypeScriptCompute: false });
@@ -182,7 +213,20 @@ export function parsePluginPackage(
   // rehydrate / launch re-verify from the installed record (below +
   // isolation.ts), closing the verify→load TOCTOU.
   const entrySource = manifest.entry !== undefined ? files.get(manifest.entry) : undefined;
-  const hashes = attestedHashes(entrySource, analyses);
+  let hashes: ReturnType<typeof attestedHashes>;
+  try {
+    hashes = attestedHashes(entrySource, analyses);
+  } catch (err) {
+    // Un-canonicalisable content (non-finite numbers — JSON text such
+    // as 1e999 parses to Infinity — or nesting past the depth limit)
+    // is a parse refusal, never an escaping throw: marketplace update
+    // recovery restores the old record on this rejection shape.
+    return {
+      errors: [
+        `Plugin "${manifest.id}" has analyses that cannot be verified: ${err instanceof Error ? err.message : String(err)}`,
+      ],
+    };
+  }
   const verdict = verifyPublisherAttestation(manifest, hashes.entrySha256, hashes.analysesSha256, trustRoot);
   if (!verdict.ok) return { errors: [verdict.reason] };
 

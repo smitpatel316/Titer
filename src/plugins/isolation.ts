@@ -386,14 +386,33 @@ export function launchPluginWebview(
     opts.trustRoot,
   );
   if (!attestation.ok) return { error: attestation.reason };
+  // Tie the executed source to the verdict (CodeRabbit #132): the
+  // attestation above describes the RECORD's entry source, so an
+  // attested launch must run exactly that source — a caller-supplied
+  // substitute that disagrees with the verified record is refused,
+  // and a launch that supplies no source runs the record's.
+  const attestedSource = attestation.attested ? (record.entrySource ?? "") : undefined;
+  if (attestedSource !== undefined && opts.source !== undefined && opts.source !== attestedSource) {
+    return {
+      error:
+        `Refusing to launch “${record.manifest.id}”: the source to run does not match the ` +
+        `entry file its publisher signature attests. Launch the installed record source instead.`,
+    };
+  }
+  const launchSource = attestedSource !== undefined ? attestedSource : opts.source;
   const existing = activeWebviews.get(record.manifest.id);
   if (existing && existing.status === "running") {
     const samePermissions = sameGrantedPermissions(existing.grantedPermissions, record.grantedPermissions);
     const sameDeclared =
       existing.declaredPermissions !== undefined &&
       sameGrantedPermissions(existing.declaredPermissions, record.manifest.permissions);
-    const sameSource = opts.source === undefined || opts.source === existing.source;
-    if (samePermissions && sameDeclared && sameSource) return { session: existing };
+    const sameSource = launchSource === undefined || launchSource === existing.source;
+    // Project binding is part of session identity (CodeRabbit #132):
+    // a session launched bound to one project (or unbound) must never
+    // be handed back as the result of a launch for another binding —
+    // recreate it, including bound↔unbound transitions.
+    const sameProject = existing.boundProjectId === opts.boundProjectId;
+    if (samePermissions && sameDeclared && sameSource && sameProject) return { session: existing };
     teardownPluginWebview(record.manifest.id);
   }
   const pluginId = record.manifest.id;
@@ -403,7 +422,7 @@ export function launchPluginWebview(
     pluginId,
     pluginName: record.manifest.name,
     ...(record.manifest.entry !== undefined ? { entry: record.manifest.entry } : {}),
-    source: opts.source ?? "",
+    source: launchSource ?? "",
     grantedPermissions: [...record.grantedPermissions],
     declaredPermissions: [...record.manifest.permissions],
     ...(opts.boundProjectId !== undefined ? { boundProjectId: opts.boundProjectId } : {}),

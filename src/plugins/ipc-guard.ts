@@ -78,18 +78,25 @@ function effectivePermissions(ctx: PluginCommandContext): readonly PluginPermiss
   return ctx.grantedPermissions.filter((p) => declared.includes(p));
 }
 
-/** The project a call's args name, when they name one (seq 756):
- *  top-level `projectId` or `project_id`. Returns the named id, or
- *  null when the args name no project (the host then resolves the
- *  bound/open project itself — see PluginCommandContext). A
- *  present-but-non-string value returns the sentinel `""` so the
- *  caller fails closed instead of treating it as "no project". */
-function argsProjectId(args: unknown): string | null {
-  if (typeof args !== "object" || args === null || Array.isArray(args)) return null;
+/** Every project a call's args name (seq 756): top-level `projectId`
+ *  AND `project_id` — both aliases are validated, so a call cannot
+ *  smuggle a foreign project in the alias the guard did not read
+ *  (CodeRabbit #132: checking only the preferred alias let
+ *  `{projectId: bound, project_id: foreign}` through). Each present
+ *  alias yields its id, or the sentinel `""` when present but
+ *  unreadable (non-string/blank), so the caller fails closed. An
+ *  empty list means the args name no project (the host then resolves
+ *  the bound/open project itself — see PluginCommandContext). */
+function argsProjectIds(args: unknown): string[] {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return [];
   const rec = args as Record<string, unknown>;
-  const named = rec.projectId !== undefined ? rec.projectId : rec.project_id;
-  if (named === undefined) return null;
-  return typeof named === "string" && named.trim().length > 0 ? named : "";
+  const named: string[] = [];
+  for (const alias of ["projectId", "project_id"] as const) {
+    const value = rec[alias];
+    if (value === undefined) continue;
+    named.push(typeof value === "string" && value.trim().length > 0 ? value : "");
+  }
+  return named;
 }
 
 /** The project-scope check (seq 756): when the host bound this
@@ -102,14 +109,15 @@ export function checkPluginProjectScope(
   args: unknown,
 ): CapabilityCheck {
   if (ctx.boundProjectId === undefined) return { allowed: true };
-  const named = argsProjectId(args);
-  if (named === null) return { allowed: true };
-  if (named !== ctx.boundProjectId) {
+  const named = argsProjectIds(args);
+  if (named.length === 0) return { allowed: true };
+  const foreign = named.find((id) => id !== ctx.boundProjectId);
+  if (foreign !== undefined) {
     return {
       allowed: false,
       reason:
         `This plugin is bound to the open project, so it cannot act on another project ` +
-        `(named “${named === "" ? "(unreadable)" : named}”). The call was denied at the plugin guard.`,
+        `(named “${foreign === "" ? "(unreadable)" : foreign}”). The call was denied at the plugin guard.`,
     };
   }
   return { allowed: true };

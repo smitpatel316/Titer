@@ -202,15 +202,38 @@ export function sha256HexSync(text: string): string {
 
 // ── Canonical payload ───────────────────────────────────────────────────
 
+/** Deepest nesting `canonicalJson` traverses (CodeRabbit #132): a
+ *  crafted package whose analyses nest choice options thousands deep
+ *  must fail closed with a TypeError, not overflow the stack
+ *  (RangeError) mid-hash. Real analysis specs nest a handful of levels
+ *  (spec → parameters → options); 64 is generous headroom. The loader
+ *  enforces the same limit at parse time as a validation error. */
+export const MAX_CANONICAL_JSON_DEPTH = 64;
+
 /** Stable JSON with recursively sorted object keys — the canonical form
  *  the manifest/analyses hashes are taken over. Arrays keep order
- *  (permission order is part of the reviewed content). */
+ *  (permission order is part of the reviewed content). Fails closed
+ *  (TypeError) on non-finite numbers — JSON would otherwise encode
+ *  them as `null`, letting a tampered `null` hash-collide with a
+ *  signed non-finite value — and on nesting past
+ *  MAX_CANONICAL_JSON_DEPTH. Callers on verification paths convert the
+ *  throw into a refusal; it must never escape as a crash. */
 export function canonicalJson(value: unknown): string {
+  return canonicalJsonAt(value, 0);
+}
+
+function canonicalJsonAt(value: unknown, depth: number): string {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new TypeError("canonicalJson: non-finite numbers have no canonical form");
+  }
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (depth > MAX_CANONICAL_JSON_DEPTH) {
+    throw new TypeError(`canonicalJson: nesting exceeds ${MAX_CANONICAL_JSON_DEPTH} levels`);
+  }
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJsonAt(v, depth + 1)).join(",")}]`;
   const rec = value as Record<string, unknown>;
   const keys = Object.keys(rec).filter((k) => rec[k] !== undefined).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJsonAt(rec[k], depth + 1)}`).join(",")}}`;
 }
 
 /** The manifest content the signature binds: every validated field
@@ -378,7 +401,21 @@ export function verifyRecordAttestation(
     }
   }
   const resolvedEntrySha = entrySha256 ?? sha256HexSync(entrySource ?? "");
-  const analysesSha = sha256HexSync(canonicalJson(analyses));
+  let analysesSha: string;
+  try {
+    analysesSha = sha256HexSync(canonicalJson(analyses));
+  } catch {
+    // Stored analyses that cannot be canonicalised (non-finite numbers,
+    // over-deep nesting — CodeRabbit #132) fail closed as a verdict,
+    // never as a throw: callers (launch/enable/rehydrate, marketplace
+    // update recovery) rely on a rejection value to refuse safely.
+    return {
+      ok: false,
+      reason:
+        `Plugin “${manifest.id}” has stored analyses that cannot be verified against its ` +
+        `publisher signature (unreadable or excessively nested content). Refusing to run it.`,
+    };
+  }
   return verifyPublisherAttestation(manifest, resolvedEntrySha, analysesSha, trustRoot);
 }
 
@@ -434,8 +471,16 @@ export function verifyPublisherAttestation(
         `was signed by “${att.publisher}”. Refusing a reserved id attested by another publisher.`,
     };
   }
-  const keys = trustRoot[att.publisher];
-  if (!keys || keys.length === 0) {
+  // Own-property array only (CodeRabbit #132): a publisher named
+  // "__proto__"/"constructor"/"toString" — or any inherited member —
+  // must read as an unknown publisher, never resolve through the
+  // prototype chain to a non-array whose `.find` then throws. A throw
+  // here escapes the marketplace update recovery (which restores the
+  // old record on a loader rejection but not on an exception).
+  const keys = Object.prototype.hasOwnProperty.call(trustRoot, att.publisher)
+    ? trustRoot[att.publisher]
+    : undefined;
+  if (!Array.isArray(keys) || keys.length === 0) {
     return {
       ok: false,
       reason:
@@ -444,7 +489,9 @@ export function verifyPublisherAttestation(
         `signature.`,
     };
   }
-  const key = keys.find((k) => k.keyId === att.keyId);
+  const key = keys.find(
+    (k) => k !== null && typeof k === "object" && k.keyId === att.keyId,
+  );
   if (!key) {
     return {
       ok: false,
