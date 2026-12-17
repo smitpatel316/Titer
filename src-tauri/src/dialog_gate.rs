@@ -1084,7 +1084,7 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
-        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
         // Wrong id frees nothing.
         gate.picker_done(second, "project-1", "first");
         assert_eq!(
