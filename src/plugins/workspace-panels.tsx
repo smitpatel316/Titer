@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useProjectStore } from "../store/use-project-store";
-import { Button } from "../ui/controls";
+import { XIcon } from "@phosphor-icons/react";
+import { Button, IconButton } from "../ui/controls";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { PluginRecord } from "../marketplace/loader-port";
 import { getPluginWebview } from "./isolation";
@@ -141,14 +142,14 @@ export function useWorkspacePanels() {
     dock: selected && (
       <aside
         aria-label={selected.manifest.name}
-        className="flex w-[min(410px,41vw)] shrink-0 flex-col border-l border-separator bg-surface print:hidden max-[820px]:absolute max-[820px]:inset-y-0 max-[820px]:right-0 max-[820px]:z-20 max-[820px]:w-[min(410px,100vw)]"
+        className="flex w-[min(360px,41vw)] shrink-0 flex-col border-l border-separator print:hidden max-[820px]:absolute max-[820px]:inset-y-0 max-[820px]:right-0 max-[820px]:z-20 max-[820px]:w-[min(360px,100vw)] max-[820px]:bg-surface"
       >
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-separator px-3">
-          <strong className="min-w-0 flex-1 truncate text-regular">{selected.manifest.name}</strong>
-          <span className="text-small text-secondary">v{selected.manifest.version}</span>
-          <Button size="small" onClick={close} aria-label={"Close " + selected.manifest.name}>
-            Close
-          </Button>
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-separator bg-control pr-1.5 pl-3">
+          <h2 className="min-w-0 truncate text-strong">{selected.manifest.name}</h2>
+          <span className="shrink-0 text-small text-secondary">v{selected.manifest.version}</span>
+          <IconButton className="ml-auto shrink-0" onClick={close} aria-label={"Close " + selected.manifest.name}>
+            <XIcon aria-hidden />
+          </IconButton>
         </div>
         <React.Suspense
           fallback={
