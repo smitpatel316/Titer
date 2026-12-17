@@ -186,6 +186,10 @@ export function PluginPanelDialog(): React.JSX.Element {
   const [store, setStore] = React.useState<MarketplaceStore | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [startingPanel, setStartingPanel] = React.useState(false);
+  // Bumped when a relaunch settles so the render below re-reads the
+  // live session (a replaced frame must be picked up even when no
+  // starting state was shown — sweep 135).
+  const [, setHealTick] = React.useState(0);
   const healAttempted = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -227,9 +231,18 @@ export function PluginPanelDialog(): React.JSX.Element {
     if (healAttempted.current === pluginId) return;
     healAttempted.current = pluginId;
     let cancelled = false;
-    setStartingPanel(true);
+    // Sweep 135: only show "Starting the panel…" when no frame is
+    // live — setting it unconditionally unmounted the healthy
+    // running frame (the starting branch outranks the session in
+    // render), flashed the message, then remounted and reloaded
+    // the frame on every open. The relaunch call itself stays
+    // unconditional (stale-binding heal, sweep 134).
+    if (getPluginWebview(pluginId) === undefined) setStartingPanel(true);
     store.relaunchPanelFrame(pluginId).finally(() => {
-      if (!cancelled) setStartingPanel(false);
+      if (!cancelled) {
+        setStartingPanel(false);
+        setHealTick((tick) => tick + 1);
+      }
     });
     return () => {
       cancelled = true;

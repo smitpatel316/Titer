@@ -553,17 +553,29 @@ export class MarketplaceStore {
         error: `Refusing to recover “${record.manifest.name}”’s panel: the download is version ${manifest.version}, not ${record.manifest.version}.`,
       };
     }
-    const recovered = persistedEntrySource(parsed.package.entrySource);
-    if (recovered === undefined) {
+    const downloaded = parsed.package.entrySource;
+    if (downloaded === undefined) {
       return {
-        error: `Could not recover “${record.manifest.name}”’s panel: its entry file is missing or too large to persist. Reinstall the plugin to restore its panel.`,
+        error: `Could not recover “${record.manifest.name}”’s panel: its entry file is missing from the download. Reinstall the plugin to restore its panel.`,
       };
     }
-    const updated: PluginRecord = { ...record, entrySource: recovered };
-    this.installed.set(id, updated);
-    this.persistInstalled();
+    // Sweep 135: an entry over the persistence cap is launched
+    // directly from the just-downloaded, hash- and parse-verified
+    // source instead of being discarded — requiring it to persist
+    // first left over-cap panels (attested ones included, whose
+    // launcher hash-checks the source against the signed
+    // `entrySha256`) with no launch path, and reinstall reproduced
+    // the identical record. Only an under-cap source is persisted
+    // on the record; an over-cap one is re-downloaded per open.
+    const persisted = persistedEntrySource(downloaded);
+    const updated: PluginRecord =
+      persisted !== undefined ? { ...record, entrySource: persisted } : record;
+    if (persisted !== undefined) {
+      this.installed.set(id, updated);
+      this.persistInstalled();
+    }
     return launchPluginWebview(updated, {
-      source: recovered,
+      source: downloaded,
       isEnabled: this.isPluginEnabled(id),
       ...this.boundLaunchOption(),
     });
