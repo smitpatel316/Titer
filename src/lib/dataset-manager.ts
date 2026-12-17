@@ -292,7 +292,10 @@ function plottedSetNames(
     }
     if (family === "xy") {
       const [x, y] = variablePair(numeric, opts);
-      return [x?.name, y?.name].filter((n): n is string => Boolean(n));
+      // A sets filter on an XY graph still names shown sets (L266):
+      // union it with the picked pair. Sets-blind types above
+      // (bubble/CIF) keep ignoring a stale filter (sweep 132).
+      return [x?.name, y?.name, ...(opts.sets ?? [])].filter((n): n is string => Boolean(n));
     }
   }
   if (type === "volcano") {
