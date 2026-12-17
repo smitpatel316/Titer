@@ -184,7 +184,7 @@ superseded commits only). Skipped check-first-bodied: none.
 Seat accounting (attributed chat sends this run): 24 trigger fires
 (batches 1–8) + 1 #185 CI comment (7800726506) + 1 #304 close
 comment + 6 disposition thread replies (#306 ×2: 4959803243,
-4959809780; #300: 4959816262; #132: 4959823099; #310 ×2: APPENDIDS)
+4959809780; #300: 4959816262; #132: 4959823099; #310 ×2: 4960504410, 4960511940)
 = 32 delivered. Four first-attempt replies to a wrong endpoint
 404'd undelivered (09:14:12–09:15:58Z), retried successfully paced
 ≥35 s after the 09:14:01Z chat reset — disclosed, not counted.
@@ -218,7 +218,7 @@ reviewed head before any fix.
 
 Two Minor inline findings on this addendum; verified against
 addenda 6–7 texts before any fix. Both FIXED in this follow-up
-commit; thread replies APPENDIDS.
+commit; thread replies 4960504410 (F1), 4960511940 (F2).
 
 - **F1 inline 4960423580 — bucket reconciliation: VALID, FIXED.**
   The 38 Lane E rows already carried Plane buckets (addendum 6
