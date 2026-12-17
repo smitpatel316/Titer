@@ -5,21 +5,13 @@
 // row id only, no seq claimed. tests/checks.ts is NEVER edited by this
 // lane; strengthened pin texts for Atlas live in the PR body.
 //
-// §A FIXED here (FAIL on detached base 3219c06a9, PASS on head):
-//  - Low#2: probe.swift loaded fixture/index.html in every mode but no
-//    such file (or plugin-modified.html) was committed — the asset
-//    handler failed its first read. Fixture host page + driver and the
-//    one-byte-tampered modified variant added.
-//  - Low#3: sbs_stage recorded a stale binary's SHA-256 beside the
-//    current git revision without comparing anything. An expected
-//    SBS_EXPECTED_SHA256 now refuses the stage before run state is
-//    published; unset is a loud SBS_STAGE_UNVERIFIED warning.
-//  - Low#4: Xvfb ran `-listen tcp -ac` (unauthenticated, all hosts).
-//    Per-display Xauth cookie (mode 600) now gates the TCP display;
-//    missing xauth/mcookie refuses to start unauthenticated.
-//  - Low#7: mac-gate restore deleted a discovery.json that appeared
-//    during the proof (possibly the installed app's own) and reported
-//    PASS. It is now preserved aside under a timestamped name.
+// §A (Low#2/#3/#4/#7) deduplicated in Round 21 Lane R: those fixes now
+// live once, in PR #316 (plane21/cr-security-remainder) — stronger per
+// region (arg-3/env expected sha256 + manifest record + cookie cleanup;
+// proof-owned mac-gate delete; release.yml actions:write removal incl.
+// Low#5) with this lane's probe-host driver + one-byte tamper ported
+// into #316's fixtures. The former §A hunks and A1–A12 pin rows were
+// removed from this branch; see the dedupe comments on #316/#319.
 //
 // §B CONTROLS (pass on base and head — production already correct on
 // 3219c06a9; the weak half is the shared checks.ts pin, whose exact
@@ -35,15 +27,14 @@
 // Low#115, Low#124, Low#125 — production values verified against the
 // exact expectations the strengthened pins will assert.
 //
-// Held, not fixed: Low#5 (release.yml actions: write — removal is
-// unverifiable without a CI run and contradicts the later B2 comment
-// retaining it for upload-artifact; exact proposed diff in PR body).
+// Held, not fixed here: Low#5 (release.yml actions: write — the held
+// diff in the PR body is moot after dedupe: #316 removes the grant;
+// first CI execution of the amended YAML is still pending either way).
 // seq750 untouched; do-not-fix list (Friedman Dunn tie, fci/xci [0,0],
 // etaCI typo, pzfx comma-decimal) untouched. #309–#315 verified
 // non-overlapping with every §A file before fixing (read-only diffs).
 // Standalone: `node --import tsx tests/plane21/c.ts`
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
@@ -75,56 +66,6 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const src = (p: string) => readFileSync(join(root, p), "utf8");
-const exists = (p: string) => existsSync(join(root, p));
-const bashOk = (p: string) => spawnSync("bash", ["-n", join(root, p)], { encoding: "utf8" }).status === 0;
-
-// ── §A fixes (FAIL base / PASS head) ────────────────────────────────────
-{
-  const fx = "qa/labforge-598/fixture";
-  check("A1 Low2 fixture index.html exists (probe entry every mode)", exists(`${fx}/index.html`));
-  const indexHtml = exists(`${fx}/index.html`) ? src(`${fx}/index.html`) : "";
-  check(
-    "A2 Low2 index embeds sandboxed #plugin frame loading plugin-isolation.html",
-    indexHtml.includes('id="plugin"') && indexHtml.includes('sandbox="allow-scripts"') && indexHtml.includes("./plugin-isolation.html"),
-  );
-  check("A3 Low2 index loads the external probe-host driver (CSP-safe)", indexHtml.includes("./probe-host.js"));
-  const driver = exists(`${fx}/probe-host.js`) ? src(`${fx}/probe-host.js`) : "";
-  check(
-    "A4 Low2 driver fetches host.js and posts titer-plugin-init from frame-ready",
-    driver.includes('fetch("./host.js")') && driver.includes("titer-plugin-init") && driver.includes("event.source !== frame.contentWindow"),
-  );
-  const hashHtml = src(`${fx}/plugin-hash.html`);
-  const modHtml = exists(`${fx}/plugin-modified.html`) ? src(`${fx}/plugin-modified.html`) : "";
-  let byteDiffs = -1;
-  if (modHtml.length === hashHtml.length) {
-    byteDiffs = 0;
-    for (let i = 0; i < hashHtml.length; i++) if (hashHtml[i] !== modHtml[i]) byteDiffs++;
-  }
-  check("A5 Low2 plugin-modified.html differs from hash variant by one byte", byteDiffs === 1, `byteDiffs=${byteDiffs}`);
-}
-{
-  const sbs = src("qa/side-by-side-v1/harness/run-linux-side-by-side.sh");
-  const stageSlice = sbs.slice(sbs.indexOf("sbs_stage()"), sbs.indexOf('mkdir -p "$SBS_RUN_DIR"'));
-  check(
-    "A6 Low3 sbs_stage refuses sha mismatch before publishing run state",
-    stageSlice.includes("SBS_EXPECTED_SHA256") && stageSlice.includes("refusing stale binary") && stageSlice.includes("return 1"),
-  );
-  check("A7 Low3 sbs_stage warns loudly when provenance is unverified", sbs.includes("SBS_STAGE_UNVERIFIED"));
-  check(
-    "A8 Low4 Xvfb TCP display is Xauth-gated, never -ac",
-    sbs.includes('-listen tcp -auth "$cookie"') && !sbs.includes("-listen tcp -ac") && sbs.includes('export XAUTHORITY="$cookie"'),
-  );
-  check("A9 Low4 unauthenticated start is refused without xauth/mcookie", sbs.includes("refusing an unauthenticated TCP display"));
-  check("A10 harness script parses under bash -n", bashOk("qa/side-by-side-v1/harness/run-linux-side-by-side.sh"));
-}
-{
-  const gate = src("scripts/mac-gate.sh");
-  check(
-    "A11 Low7 mid-proof discovery is preserved aside, never rm-deleted",
-    gate.includes("mac-dmg-proof-discovery-superseded-") && gate.includes("discovery created during proof preserved") && !gate.includes('rm -f "$LIVE_DISCOVERY"'),
-  );
-  check("A12 mac-gate parses under bash -n", bashOk("scripts/mac-gate.sh"));
-}
 
 // ── §B controls: production correct on base (pass both ways) ────────────
 { // Low#9: old regex and new scanner share one span rule — equivalence.

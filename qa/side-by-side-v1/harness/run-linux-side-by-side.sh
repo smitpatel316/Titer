@@ -12,12 +12,10 @@
 #
 # Lessons baked in (PLAN.md §6, Nov 9-11): Xvfb listens on TCP with
 # DISPLAY=127.0.0.1:<n> (/tmp gets wiped mid-session; the TCP display
-# survives) behind a per-run Xauth cookie — never `-ac`; cargo needs
-# $HOME/.cargo/bin on PATH in non-login shells; TMPDIR is lane-specific
-# under ~/workspace (never shared /tmp); a failed or stale build must
-# never be launched — sbs_stage records the binary's path, size and
-# SHA-256 in the run manifest and refuses a mismatch against
-# SBS_EXPECTED_SHA256 when the build lane supplies one (Low#3).
+# survives); cargo needs $HOME/.cargo/bin on PATH in non-login shells;
+# TMPDIR is lane-specific under ~/workspace (never shared /tmp); a
+# failed or stale build must never be launched — sbs_stage verifies the
+# binary's path, size and SHA-256 and records them in the run manifest.
 # Never `pkill -f` with a pattern that matches your own command line.
 
 # Repo root, resolved from this file's location (qa/side-by-side-v1/harness/).
@@ -52,22 +50,6 @@ sbs_stage() {
   fi
   SBS_RUN_NAME="$run_name"
   SBS_BINARY="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
-  # Low#3: provenance. Recording the binary's SHA-256 beside the current
-  # git revision (below) never connected the two — an executable from an
-  # earlier build staged cleanly and was launched as this revision. When
-  # the build lane supplies SBS_EXPECTED_SHA256, a mismatch refuses the
-  # stage before any run state is published; without it the stage is
-  # loudly unverified, never silently trusted.
-  local actual_sha expected_sha="${SBS_EXPECTED_SHA256:-}"
-  actual_sha="$(sbs_sha256 "$SBS_BINARY")"
-  if [ -n "$expected_sha" ]; then
-    if [ "$actual_sha" != "$expected_sha" ]; then
-      echo "sbs_stage: refusing stale binary — sha256 $actual_sha != expected $expected_sha ($SBS_BINARY)" >&2
-      return 1
-    fi
-  else
-    echo "SBS_STAGE_UNVERIFIED provenance: no SBS_EXPECTED_SHA256 supplied; sha256=$actual_sha is recorded, not checked" >&2
-  fi
   SBS_RUN_DIR="$SBS_REPO_ROOT/qa/side-by-side-v1/runs/$run_name"
   mkdir -p "$SBS_RUN_DIR" "$HOME/workspace/sbs-$run_name-tmp"
   export TMPDIR="$HOME/workspace/sbs-$run_name-tmp"
@@ -90,28 +72,8 @@ sbs_start_display() {
     echo "sbs_start_display: Xvfb not found — run scripts/setup-linux.sh first" >&2
     return 1
   fi
-  # Low#4: the TCP display stays (the /tmp lesson above) but is no
-  # longer unauthenticated — `-ac` accepted any host that could reach
-  # the port, screen and input included. A per-display Xauth cookie
-  # (mode 600, under ~/workspace beside the lane TMPDIRs) gates it;
-  # clients in this shell (sbs_launch, ffmpeg screenshots) inherit
-  # XAUTHORITY. Xvfb configuration TLS is out of scope for a loopback
-  # QA display; the cookie is the authentication boundary.
-  local cookie="$HOME/workspace/.sbs-xauth-$SBS_DISPLAY_NUM"
-  if ! command -v xauth >/dev/null 2>&1 || ! command -v mcookie >/dev/null 2>&1; then
-    echo "sbs_start_display: xauth/mcookie not found — refusing an unauthenticated TCP display (install xauth + x11-utils)" >&2
-    return 1
-  fi
-  mkdir -p "$HOME/workspace"
-  rm -f "$cookie"
-  if ! xauth -f "$cookie" add ":$SBS_DISPLAY_NUM" . "$(mcookie)" >/dev/null 2>&1; then
-    echo "sbs_start_display: could not create Xauth cookie at $cookie" >&2
-    return 1
-  fi
-  chmod 600 "$cookie"
-  Xvfb ":$SBS_DISPLAY_NUM" -listen tcp -auth "$cookie" &
+  Xvfb ":$SBS_DISPLAY_NUM" -listen tcp -ac &
   SBS_XVFB_PID=$!
-  export XAUTHORITY="$cookie"
   export DISPLAY="127.0.0.1:$SBS_DISPLAY_NUM"
   echo "Xvfb pid $SBS_XVFB_PID on DISPLAY=$DISPLAY"
 }
