@@ -27982,6 +27982,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane16b: "test:plane16b",
     plane17: "test:plane17",
     plane18: "test:plane18",
+    plane19: "test:plane19",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -31756,15 +31757,18 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly five times: the cancelled-quit
-  // cleanup above, once on each of the three failure exits (sweep
+  // The stage is removed exactly six times: the cancelled-quit
+  // cleanup above, once on each of the four failure exits (sweep
   // 127 — a failed swap must not leak the extracted stage or the
   // download dir, and a restore-gated cleanup runs only after its
-  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // restore `mv` succeeds — plus the Lane B probation-record exit,
+  // CR185: a failed crash-counter reset / pending-marker write
+  // restores the backup and exits before launch), and once after
+  // the swap + relaunch. Any
   // further removal — e.g. a timeout branch deleting the stage
   // mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
-  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 5, "the download dir is removed on cancelled quit, on each failure exit, and after the swap (sweep 131 Low #9)");
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 6, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 6, "the download dir is removed on cancelled quit, on each failure exit, and after the swap (sweep 131 Low #9)");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
