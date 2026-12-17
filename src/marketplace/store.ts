@@ -21,6 +21,7 @@ import type { PluginLoaderPort, PluginPermission, PluginRecord } from "./loader-
 import {
   getPluginWebview,
   launchPluginWebview,
+  teardownPluginWebview,
   onPluginDisabled,
   onPluginUninstalled,
   type PluginWebviewSession,
@@ -446,7 +447,17 @@ export class MarketplaceStore {
       });
     }
     const existing = getPluginWebview(id);
-    if (existing) return { session: existing };
+    if (existing && existing.boundProjectId === this.boundProjectId()) {
+      return { session: existing };
+    }
+    if (existing) {
+      // Sweep 134: a session bound to a project the user has since
+      // left must not be handed back (or left running) for this
+      // panel — unnamed calls would act on the newly open project
+      // under the old binding. Tear it down and recover a fresh
+      // frame bound to the current project below.
+      teardownPluginWebview(id);
+    }
     if (record.manifest.entry === undefined) {
       return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
     }
@@ -624,7 +635,19 @@ export class MarketplaceStore {
     const networkScopeChanged =
       record.grantedPermissions.includes("network") &&
       !sameOriginSet(record.manifest.networkHosts, installed.record.manifest.networkHosts);
-    if (wasEnabled && !networkScopeChanged) {
+    // Sweep 134: an update that strips a publisher attestation (or
+    // swaps the publisher) is a trust downgrade — the old version
+    // was verified against a pinned key, the new one is not (or is
+    // verified as someone else). Like a network-scope change it
+    // must not silently re-enable under the old grants; the user
+    // re-enables through review. A same-publisher key rotation
+    // (new keyId, still pinned) is not a downgrade.
+    const oldAttestation = record.manifest.publisherAttestation;
+    const newAttestation = installed.record.manifest.publisherAttestation;
+    const attestationDowngrade =
+      oldAttestation !== undefined &&
+      (newAttestation === undefined || newAttestation.publisher !== oldAttestation.publisher);
+    if (wasEnabled && !networkScopeChanged && !attestationDowngrade) {
       try {
         this.requestEnable(id);
         // No allowZeroGrants here (2.0.17 L1): a plugin previously
