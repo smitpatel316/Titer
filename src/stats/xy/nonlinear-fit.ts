@@ -596,14 +596,14 @@ export async function fitModelSpec(
       // log-Y model's residuals are log-scale, so its SST is log-scale
       // too (Round 2 Issue 38 — the old code divided log-scale SS by a
       // raw-Y SST here).
-      const sstR = eff.logY ? "sum((log(y)-mean(log(y)))^2)" : "sum((y-mean(y))^2)";
       rCode =
         `x<-${rVec(xs)};y<-${rVec(ys)};${extra}${initialFit};` +
         irlsLoop(weightedFit, initialFit, method, options?.weights ? "wb<-w" : "wb<-rep(1,length(x))", eff.logY) +
         fitSummaryStatements(eff, false) +
-        // Same constant-Y guard as fitSummaryStatements (exact-identical Y,
-        // not sst==0 alone) — this recomputation must not undo it.
-        `ss<-sum(residuals(m)^2);sst<-${sstR};r2<-if(sst==0||all(y==y[1]))NA_real_ else 1-ss/sst;syx<-sqrt(ss/df);` +
+        // Same R² denominator and constant-Y guard as
+        // fitSummaryStatements (uncentered for no-intercept, sweep
+        // 133) — this recomputation must not undo either.
+        irlsR2Statements(eff) +
         `c(${fitEntries(eff)})`;
     }
     try {
@@ -648,6 +648,28 @@ export async function fitModelSpec(
     }
   }
   throw lastErr;
+}
+
+/** R statements recomputing ss/sst/r2/syx after an IRLS (robust /
+ *  Poisson) refit, on the fitted scale (log-Y: log scale). Sweep 133:
+ *  a no-intercept model keeps the UNCENTERED denominator here too —
+ *  the recomputation used to revert to the centered SST, so constant
+ *  nonzero Y (y = 2,2,2 through the origin, true uncentered
+ *  R² = 0.857143) read NA and every other no-intercept robust fit
+ *  reported the wrong R², undoing fitSummaryStatements' Low#108 fix.
+ *  The constant guard follows the denominator: all-zero fitted Y. */
+export function irlsR2Statements(spec: Pick<ModelSpec, "logY" | "noIntercept">): string {
+  const yExpr = spec.logY ? "log(y)" : "y";
+  if (spec.noIntercept === true) {
+    return (
+      `ss<-sum(residuals(m)^2);sst<-sum(${yExpr}^2);` +
+      `r2<-if(sst==0||all(${yExpr}==0))NA_real_ else 1-ss/sst;syx<-sqrt(ss/df);`
+    );
+  }
+  return (
+    `ss<-sum(residuals(m)^2);sst<-sum((${yExpr}-mean(${yExpr}))^2);` +
+    `r2<-if(sst==0||all(y==y[1]))NA_real_ else 1-ss/sst;syx<-sqrt(ss/df);`
+  );
 }
 
 /** The nls non-convergence message, shared by both runners — it names the
