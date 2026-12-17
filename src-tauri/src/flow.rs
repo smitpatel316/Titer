@@ -1129,6 +1129,47 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
     // otherwise variant $spillover/$spill/$comp files import with the
     // spillover silently absent, while Titer's own folded lookups read
     // every other keyword case-insensitively (Bug #124, plane-7B $Pn*).
+    // Sweep 136: two case/space variants with no exact twin
+    // ($spillover beside $SpillOver) both survive the sweep-118
+    // retain and would both rename to $SPILLOVER — staged TEXT
+    // carrying the keyword twice with conflicting matrices, last
+    // silently winning. Drop the earlier duplicates of each
+    // canonical spill key (keep the last, matching `lookup`'s
+    // variant tier) and name the conflict when values differ.
+    {
+        let mut last: std::collections::HashMap<&'static str, (usize, String)> =
+            std::collections::HashMap::new();
+        for (i, (k, v)) in out.iter().enumerate() {
+            if let Some(canonical) = canonical_spill_key(k) {
+                last.insert(canonical, (i, v.clone()));
+            }
+        }
+        let mut conflicted: Vec<&'static str> = Vec::new();
+        let mut index = 0usize;
+        out.retain(|(k, v)| {
+            let keep = match canonical_spill_key(k) {
+                Some(canonical) => {
+                    let (last_i, last_v) = &last[canonical];
+                    if *last_i == index {
+                        true
+                    } else {
+                        if v != last_v && !conflicted.contains(&canonical) {
+                            conflicted.push(canonical);
+                        }
+                        false
+                    }
+                }
+                None => true,
+            };
+            index += 1;
+            keep
+        });
+        for canonical in conflicted {
+            notes.push(format!(
+                "Duplicate spillover keyword spellings canonicalise to {canonical} with conflicting values — kept the last occurrence"
+            ));
+        }
+    }
     let mut spill_renamed = 0;
     for (k, _) in out.iter_mut() {
         if let Some(canonical) = canonical_spill_key(k) {
@@ -3686,6 +3727,34 @@ mod tests {
             "exact twin must survive alone: {out:?}"
         );
         assert_eq!(lookup(&out, "$SPILLOVER"), Some("2,FL1,FL2,1,0.5,0,1"));
+        // Sweep 136: two variants, no exact twin — one $SPILLOVER
+        // survives (the last, matching lookup) and the conflict is
+        // named; pre-fix both renamed and staged TEXT carried the
+        // keyword twice, silently last-wins.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+            ("$SpillOver", "2,FL1,FL2,1,0.5,0,1"),
+        ]));
+        assert_eq!(
+            out.iter().filter(|(k, _)| k == "$SPILLOVER").count(),
+            1,
+            "variant+variant must collapse to one $SPILLOVER: {out:?}"
+        );
+        assert_eq!(lookup(&out, "$SPILLOVER"), Some("2,FL1,FL2,1,0.5,0,1"));
+        assert!(
+            notes.iter().any(|n| n.contains("conflicting values")),
+            "the conflict must be named: {notes:?}"
+        );
+        // Same value under both variants: still one key, no conflict.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+            (" $SPILLOVER ", "2,FL1,FL2,1,0,0,1"),
+        ]));
+        assert_eq!(out.iter().filter(|(k, _)| k == "$SPILLOVER").count(), 1, "{out:?}");
+        assert!(
+            !notes.iter().any(|n| n.contains("conflicting values")),
+            "identical duplicates are not a conflict: {notes:?}"
+        );
         // Unsupported neighbours are left untouched.
         let (out, notes) = normalise_pairs(&bug124_pairs(&[("$SPILLOVERS", "x"), ("comp", "y")]));
         assert!(out.iter().any(|(k, _)| k == "$SPILLOVERS"), "{out:?}");

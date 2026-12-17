@@ -316,6 +316,9 @@ test("FlowJo compensation (runtime-generated): oracle values, exact gate counts,
   expect(result.tableRowNames).toEqual(["All events", "FITC+", "PE+", "APC+"]);
   expect(result.svgHasTitle).toBe(true);
   expect(result.svgHasFitc).toBe(true);
+  // Sweep 136: svgHas30 was computed but never asserted — the 30%
+  // FITC+ bar's tick/value must actually render in the SVG.
+  expect(result.svgHas30).toBe(true);
   expect(result.gatingMl).toContain("FITC+");
   expect(result.gatingMl).toContain("FITC-A");
   expect(result.gatingMl).toContain("PE-A");

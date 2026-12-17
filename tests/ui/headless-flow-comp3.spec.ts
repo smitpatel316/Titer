@@ -18,20 +18,19 @@
 //       bare-lowercase beating $COMP, and unsupported neighbours
 //       ($SPILLOVERS, SPILLS, $SPILLX, bare comp) reporting nothing.
 //       Lowercase-$ spellings ($spillover/$spill/$comp, padded
-//       " $SPILLOVER ") are IMPORT-PROBED ONLY in test (a2) with NO
-//       outcome assertion: production truth (crate exact keys +
-//       Rust normalise_pairs canonicalisation, fixed in Round 24)
-//       and the mock disagree there by construction — the mock
-//       uppercases TEXT keys and would enshrine a divergence if
-//       asserted. Production truth is pinned in tests/plane24/e.ts
-//       and the Rust unit pin, not here.
+//       " $SPILLOVER ") are asserted in (a) too (sweep 136):
+//       production canonicalises lone case/space variants to the
+//       exact spelling (Round 24) and the mock now mirrors
+//       production lookup tiers (trim + exact-wins) and the
+//       empty/malformed-winner rule, so mock and production agree
+//       on the whole family. The old (a2) no-outcome probe is gone.
 //   (b) Hierarchy depth 5 levels (All -> FITC+ -> FITC+PE+ ->
 //       FITC+PE+APC+ -> boolean-AND child), boolean NOT/AND/OR under
 //       non-root parents, boolean twins of range gates, a root OR
 //       referencing the deep triple-positive node, and an EMPTY
 //       boolean child at depth (TP-NOT-PE: count 0, null stats).
 //   (c) Stats export oracle at depth — percent-of-parent CHAIN
-//       (TP/All == (TP/DP)*(DP/FITC)*(FITC/All) as exact fractions),
+//       (returned %Parent product reconstructs returned %Total),
 //       triple-positive APC-A median/p25/p75/mean vs an independent
 //       Cramer + type-6-quantile oracle, exported-table cells found
 //       by header name, empty-population exported nulls.
@@ -213,8 +212,8 @@ test("(a) spillover spelling CASE family: bare variants found, precedence order-
   const identity = spillValue(IDENTITY);
   // [caseId, TEXT entries, expected reported matrix (null = none)].
   // Every case here AGREES between production (post-Round-24-fix
-  // canonicalisation) and the mock — lowercase-$ spellings are the
-  // divergent family and are probed without assertion in (a2).
+  // canonicalisation, sweep-136 duplicate collapse) and the mock
+  // (sweep-136 lookup tiers + malformed-winner rule).
   const cases: [string, [string, string][], number[][] | null][] = [
     ["v-barelower", [["spill", spill]], SPILL],
     ["v-baremixed", [["Spill", spill]], SPILL],
@@ -224,6 +223,21 @@ test("(a) spillover spelling CASE family: bare variants found, precedence order-
     ["p-barelower-comp", [["spill", spill], ["$COMP", identity]], SPILL],
     ["p-comp-first", [["$COMP", identity], ["spill", spill]], SPILL],
     ["p-over-barelower", [["$SPILLOVER", identity], ["spill", spill]], IDENTITY],
+    // Sweep 136: lowercase-$ and padded spellings, asserted (the
+    // old (a2) probe asserted none of these).
+    ["v-lower-spillover", [["$spillover", spill]], SPILL],
+    ["v-lower-spill", [["$spill", spill]], SPILL],
+    ["v-lower-comp", [["$comp", spill]], SPILL],
+    ["v-padded-spillover", [[" $SPILLOVER ", spill]], SPILL],
+    // Exact spelling wins over a variant wherever it sits; two
+    // variants collapse to the last (sweep 136, matching lookup).
+    ["p-exact-then-variant", [["$SPILLOVER", spill], ["$spillover", identity]], SPILL],
+    ["p-variant-then-exact", [["$spillover", identity], ["$SPILLOVER", spill]], SPILL],
+    ["p-variant-variant-last", [["$spillover", identity], ["$SpillOver", spill]], SPILL],
+    // A present-but-blank/malformed winner reports nothing — it
+    // does not fall through to the valid $SPILL beside it.
+    ["u-blank-winner", [["$SPILLOVER", " "], ["$SPILL", spill]], null],
+    ["u-malformed-winner", [["$SPILLOVER", "3,FITC-A,PE-A,APC-A,1,0"], ["$SPILL", spill]], null],
     // Unsupported neighbours: nothing reported, nothing applied.
     ["u-spillovers", [["$SPILLOVERS", spill]], null],
     ["u-spills", [["SPILLS", spill]], null],
@@ -324,47 +338,6 @@ test("(a) spillover spelling CASE family: bare variants found, precedence order-
     });
   }
   console.log(`comp3 variants: max|got-oracle|=${maxOracleErr} (${maxErrByCase}) over ${cases.length} cases`);
-});
-
-test("(a2) lowercase-$ spellings: mock-divergence probe (import only, NO outcome assertion)", async ({ page }) => {
-  await openHeadlessApp(page);
-  const spill = spillValue(SPILL);
-  // DOCUMENTED DIVERGENCE — read before asserting anything here:
-  // production (flow-fcs exact keys + Rust normalise_pairs) missed
-  // lone lowercase-$ spillover keywords pre-Round-24 and canonicalises
-  // them post-fix; the mock uppercases TEXT keys so it recognises
-  // them regardless. Asserting the mock outcome would enshrine the
-  // divergence (#333 precedent), so this probe asserts only that the
-  // files IMPORT (eventCount exact) and LOGS the mock outcome.
-  // Padded " $SPILLOVER " is the mirror case: mock misses it (no trim
-  // on keys), post-fix production finds it.
-  const probeIds = ["d-lower-spillover", "d-lower-spill", "d-lower-comp", "d-padded-spillover"];
-  const entries: [string, [string, string][]][] = [
-    ["d-lower-spillover", [["$spillover", spill]]],
-    ["d-lower-spill", [["$spill", spill]]],
-    ["d-lower-comp", [["$comp", spill]]],
-    ["d-padded-spillover", [[" $SPILLOVER ", spill]]],
-  ];
-  const payload = entries.map(([id, kw]) => ({ id, bytes: generateFcs(kw).bytes }));
-  const result = await e2e(
-    page,
-    async (app, arg) => {
-      const flow = app.flow;
-      const out: Record<string, unknown> = {};
-      for (const { id, bytes } of arg as { id: string; bytes: number[] }[]) {
-        app.mock.setFileBytes(`/mock/home/${id}.fcs`, bytes);
-        const summary = await flow.importFcs(`/mock/home/${id}.fcs`, id);
-        out[id] = { eventCount: summary.eventCount, spillFound: summary.spillover !== null };
-      }
-      return out;
-    },
-    payload,
-  );
-  for (const id of probeIds) {
-    const got = result[id] as { eventCount: number; spillFound: boolean };
-    expect(got.eventCount, `${id} must still import all events`).toBe(TOTAL);
-    console.log(`comp3 DIVERGENCE-DOCUMENTED ${id}: mock spillFound=${got.spillFound} (production truth pinned in plane24/e.ts, not asserted here)`);
-  }
 });
 
 test("(b)+(c) 5-level hierarchy + boolean-at-depth + empty pop propagate to plot, Gating-ML, exported table (oracle-checked)", async ({ page }) => {
@@ -526,13 +499,15 @@ test("(b)+(c) 5-level hierarchy + boolean-at-depth + empty pop propagate to plot
   expect(result.freq["DP-NOT-APC"][0]).toBe(result.freq["FITC+PE+APC-"][0]);
   expect(result.freq["FITC-NOTPE"][0]).toBe(result.freq["FITC-only"][0]);
   expect(result.freq["DP-BOOL"][0]).toBe(result.freq["FITC+PE+"][0]);
-  // (c) Percent-of-parent CHAIN oracle: TP share of All reconstructed
-  // by multiplying the three link fractions from the returned counts.
+  // (c) Percent-of-parent CHAIN: the product of the RETURNED
+  // %Parent values down the chain must reconstruct the returned
+  // %Total (sweep 136: the old form multiplied count ratios, an
+  // algebra identity on counts already asserted exactly above).
   const chainProduct =
-    (result.freq["FITC+PE+APC+"][0] / result.freq["FITC+PE+"][0]) *
-    (result.freq["FITC+PE+"][0] / result.freq["FITC+"][0]) *
-    (result.freq["FITC+"][0] / result.freq["All events"][0]);
-  expect(Math.abs(chainProduct - result.freq["FITC+PE+APC+"][0] / TOTAL)).toBeLessThan(1e-12);
+    (result.freq["FITC+PE+APC+"][1] / 100) *
+    (result.freq["FITC+PE+"][1] / 100) *
+    (result.freq["FITC+"][1] / 100);
+  expect(Math.abs(chainProduct - result.freq["FITC+PE+APC+"][3] / 100)).toBeLessThan(1e-12);
   expect(Math.abs(chainProduct - 0.1)).toBeLessThan(1e-12);
 
   // Independent TP APC-A oracle stats from Cramer-compensated rows.

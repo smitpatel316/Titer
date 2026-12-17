@@ -470,6 +470,19 @@ const clampBounded = (t: ResolvedFlowTransform, y: number): number =>
 // past it), and asinh(z) for large z is ln(2z).
 const logSinh = (s: number): number =>
   s > 20 ? s - Math.LN2 + Math.log1p(-Math.exp(-2 * s)) : Math.log(Math.sinh(s));
+// Sweep 136: log(sinh(s)) when s itself must not be formed — s is a
+// subnormal product (M·ln10 at M = 5e-324 rounds 2.302 quanta to 2, a
+// 13% error; (M+A)·ln10·delta likewise) but log|s| is known exactly
+// from the factors' logs. For |s| <= e^-20 the sinh(s)/s correction
+// is below e^-40, so log|s| is the whole answer; above that exp
+// recovers s as a normal double and logSinh takes over.
+const logSinhFromLogAbs = (logAbs: number): number =>
+  logAbs <= -20 ? logAbs : logSinh(Math.exp(logAbs));
+// log(sinh(M·ln10)) without forming the subnormal product M·ln10.
+const logSinhMLn10 = (M: number): number =>
+  M * LN10 < 2.2250738585072014e-308
+    ? logSinhFromLogAbs(Math.log(M) + Math.log(LN10))
+    : logSinh(M * LN10);
 const asinhFromLogAbs = (logAbs: number): number =>
   logAbs > 20 ? logAbs + Math.LN2 : Math.asinh(Math.exp(logAbs));
 
@@ -499,15 +512,29 @@ function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
       // the huge sinh factor (x=1e-10, T=1e308, M=130: x/T=1e-318,
       // arg~5e-189, direct form 1.3e-6 low).
       const ratio = x / t.T;
-      const arg = ratio * Math.sinh(t.M * LN10);
+      const sinhM = Math.sinh(t.M * LN10);
+      const arg = ratio * sinhM;
+      // Sweep 136: a subnormal sinh(M·ln10) factor (M = 5e-324: the
+      // product rounds 2.302 quanta to 2) quantises arg by 13% when
+      // A >> M stops it cancelling against the divisor — log domain.
       const asinhArg =
         Number.isFinite(arg) &&
         (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0) &&
-        (ratio === 0 || Math.abs(ratio) >= 2.2250738585072014e-308)
+        (ratio === 0 || Math.abs(ratio) >= 2.2250738585072014e-308) &&
+        (Math.abs(sinhM) >= 2.2250738585072014e-308 || x === 0)
           ? Math.asinh(arg)
           : Math.sign(x) *
-            asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinh(t.M * LN10));
-      return asinhArg / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
+            asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinhMLn10(t.M));
+      // Sweep 136: the divisor (M+A)·ln10 can itself be subnormal
+      // (M+A = 5e-324 at A = 0), quantising the quotient the same
+      // way — divide in the log domain from the factors' logs.
+      const denom = (t.M + t.A) * LN10;
+      const quotient =
+        denom > 0 && denom < 2.2250738585072014e-308 && asinhArg !== 0
+          ? Math.sign(asinhArg) *
+            Math.exp(Math.log(Math.abs(asinhArg)) - Math.log(t.M + t.A) - Math.log(LN10))
+          : asinhArg / denom;
+      return quotient + t.A / (t.M + t.A);
     }
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
@@ -544,7 +571,10 @@ export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): num
     case "log":
       return y <= t.floor ? 0 : t.T * Math.pow(t.base, t.M * (y - 1));
     case "arcsinh": {
-      const p = (t.M + t.A) * LN10 * (y - t.A / (t.M + t.A));
+      const delta = y - t.A / (t.M + t.A);
+      if (delta === 0) return 0;
+      const denom = (t.M + t.A) * LN10;
+      const p = denom * delta;
       // Ratio before scaling by T, log domain when the ratio itself
       // over/underflows (sinh(p) past ~710, or a ratio underflowing
       // to 0 that a huge T would have brought back into range).
@@ -553,18 +583,30 @@ export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): num
       // (5e-324) and the direct form returned a value 52% too large,
       // where the log domain is exact.
       const sinhP = Math.sinh(p);
-      const ratio = sinhP / Math.sinh(t.M * LN10);
+      const sinhM = Math.sinh(t.M * LN10);
+      const ratio = sinhP / sinhM;
       const direct = t.T * ratio;
       // Sweep 135: a subnormal sinh(p) numerator takes the log
       // domain too, symmetric with the forward x/T intermediate.
+      // Sweep 136: so do a subnormal p itself (formed before the log
+      // domain, it quantises before logSinh can see it — the pinned
+      // T=1e308 case was 3.5e-5 high), a subnormal sinh(M·ln10)
+      // denominator, and a subnormal (M+A)·ln10 factor in p.
       if (
         Number.isFinite(direct) &&
-        (Math.abs(ratio) >= 2.2250738585072014e-308 || p === 0) &&
-        (sinhP === 0 || Math.abs(sinhP) >= 2.2250738585072014e-308)
+        Math.abs(ratio) >= 2.2250738585072014e-308 &&
+        Math.abs(sinhP) >= 2.2250738585072014e-308 &&
+        Math.abs(sinhM) >= 2.2250738585072014e-308 &&
+        Math.abs(p) >= 2.2250738585072014e-308 &&
+        Math.abs(denom) >= 2.2250738585072014e-308
       )
         return direct;
-      const logAbs = Math.log(t.T) + logSinh(Math.abs(p)) - logSinh(t.M * LN10);
-      return Math.sign(p) * Math.exp(logAbs);
+      const logSinhP =
+        Math.abs(p) < 2.2250738585072014e-308 || Math.abs(denom) < 2.2250738585072014e-308
+          ? logSinhFromLogAbs(Math.log(Math.abs(delta)) + Math.log(t.M + t.A) + Math.log(LN10))
+          : logSinh(Math.abs(p));
+      const logAbs = Math.log(t.T) + logSinhP - logSinhMLn10(t.M);
+      return Math.sign(delta) * Math.exp(logAbs);
     }
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
