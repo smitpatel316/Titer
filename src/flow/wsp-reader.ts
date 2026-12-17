@@ -893,35 +893,65 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     // Plane16b-C: remember the spelling each index actually arrived
     // under ($P01N vs $P1N). Looking values up by the canonical
     // $P<n>N spelling alone dropped a parameter keyed only as
-    // $P01N (and its $P01S/$P01B companions with it). The first
-    // spelling seen per index wins; $PnS/$PnR/$PnB try the
-    // canonical spelling first, then this index's own.
+    // $P01N (and its $P01S/$P01B companions with it).
+    // Sweep 133: one pre-pass over the keywords (the companion
+    // lookup used to rescan the whole map with a regex per
+    // parameter — quadratic on a many-keyword file). The pre-pass
+    // records, per parameter index, the first spelling seen, every
+    // distinct $PnN value, and the first value per (index, suffix)
+    // for third-spelling companions ($P001S). Precedence is
+    // unchanged for companions: canonical $P<n><suffix> first, then
+    // the index's own first-seen spelling, then the first spelling
+    // of any form. For the NAME itself, conflicting duplicate
+    // spellings ($P01N="CD3" beside $P1N="CD4") previously resolved
+    // first-seen-wins while companions resolved canonical-first, so
+    // the name and its stain/range/bits could describe different
+    // parameters depending on keyword order; the canonical $P<n>N
+    // name now wins like the companions, and a conflict warns.
     const nameKeyByIndex = new Map<number, string>();
-    for (const key of keywords.keys()) {
-      const m = /^\$P(\d+)N$/.exec(key);
+    const nameValuesByIndex = new Map<number, string[]>();
+    const firstCompanionByIndexSuffix = new Map<string, string>();
+    for (const [key, value] of keywords) {
+      const m = /^\$P(\d+)([NSRB])$/.exec(key);
       if (!m) continue;
       const nParam = Number(m[1]);
-      if (nParam >= 1 && (parCount === undefined || nParam <= parCount) && !nameKeyByIndex.has(nParam)) {
+      const suffix = m[2];
+      const companionKey = `${nParam}:${suffix}`;
+      if (!firstCompanionByIndexSuffix.has(companionKey)) {
+        firstCompanionByIndexSuffix.set(companionKey, value);
+      }
+      if (suffix !== "N") continue;
+      if (nParam < 1 || (parCount !== undefined && nParam > parCount)) continue;
+      if (!nameKeyByIndex.has(nParam)) {
         nameKeyByIndex.set(nParam, key);
         namedIndices.push(nParam);
       }
+      const values = nameValuesByIndex.get(nParam) ?? [];
+      if (value && !values.includes(value)) values.push(value);
+      nameValuesByIndex.set(nParam, values);
     }
     namedIndices.sort((a, b) => a - b);
     for (const nParam of namedIndices) {
       const nameKey = nameKeyByIndex.get(nParam)!;
-      const paramName = keywords.get(nameKey);
+      const canonicalName = keywords.get(`$P${nParam}N`);
+      const distinctNames = nameValuesByIndex.get(nParam) ?? [];
+      const paramName = canonicalName || distinctNames[0];
       if (!paramName) continue;
+      if (distinctNames.length > 1) {
+        warnings.push(
+          `Sample "${name}": parameter ${nParam} is named conflictingly by duplicate keyword spellings (${distinctNames
+            .map((v) => `"${v}"`)
+            .join(", ")}) — using "${paramName}"${canonicalName ? ` from the canonical $P${nParam}N spelling` : ""}.`,
+        );
+      }
       const companion = (suffix: string) => {
         const canonical = keywords.get(`$P${nParam}${suffix}`);
         if (canonical !== undefined) return canonical;
         const bySpelling = keywords.get(nameKey.replace(/N$/, suffix));
         if (bySpelling !== undefined) return bySpelling;
-        // A third spelling ($P001S) matches neither: scan by index.
-        for (const [k, v] of keywords) {
-          const cm = /^\$P(\d+)([NSRB])$/.exec(k);
-          if (cm && cm[2] === suffix && Number(cm[1]) === nParam) return v;
-        }
-        return undefined;
+        // A third spelling ($P001S) matches neither: the pre-pass
+        // first value for this (index, suffix), O(1).
+        return firstCompanionByIndexSuffix.get(`${nParam}:${suffix}`);
       };
       const stain = companion("S")?.trim() || undefined;
       const range = num(companion("R"));
