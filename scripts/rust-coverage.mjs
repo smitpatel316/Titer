@@ -26,7 +26,7 @@
 // src-tauri/src (the crate's own sources; build scripts, gen/, and
 // dependency sources are excluded by the include prefix).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -67,12 +67,19 @@ export function parseLinesTotals(json, includePrefix = INCLUDE_PREFIX) {
   const first = Array.isArray(json.data) ? json.data[0] : json;
   if (!first || typeof first !== "object") throw new Error("coverage input has no data section");
   const files = Array.isArray(first.files) ? first.files : [];
+  // Directory-boundary match (R17-N1): a plain substring test would also
+  // match an ancestor like `src-tauri/src-worktree/…/src-tauri/build.rs`
+  // and pull build scripts into the sum. Require the prefix at a path
+  // boundary: start of the path or after a `/`, followed by `/`.
+  const prefix = String(includePrefix).replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  const underPrefix = (name) =>
+    name === prefix || name.startsWith(`${prefix}/`) || name.includes(`/${prefix}/`);
   let covered = 0;
   let count = 0;
   let matched = 0;
   for (const file of files) {
     const name = String(file?.filename ?? "").replaceAll("\\", "/");
-    if (!name.includes(includePrefix)) continue;
+    if (!underPrefix(name)) continue;
     const stats = lineStats(file?.summary?.lines ?? file?.lines, `file ${name}`);
     covered += stats.covered;
     count += stats.count;
@@ -93,14 +100,28 @@ export function evaluate(percent, floorPercent) {
 
 function parseArgs(argv) {
   const args = { measure: false, input: null, output: null, failUnder: null, manifestPath: null, includePrefix: INCLUDE_PREFIX };
-  for (let i = 0; i < argv.length; i += 1) {
+  // R17-N2: a value-taking option with no operand is an error, never a
+  // silent default (and never Number(undefined)/Number("") === 0/NAN
+  // masquerading as an omitted option). Explicit "0" stays valid.
+  const operand = (flag) => {
+    if (i + 1 >= argv.length) throw new Error(`${flag} requires a value`);
+    return argv[++i];
+  };
+  let i = 0;
+  for (; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--measure") args.measure = true;
-    else if (arg === "--input") args.input = argv[++i];
-    else if (arg === "--output") args.output = argv[++i];
-    else if (arg === "--manifest-path") args.manifestPath = argv[++i];
-    else if (arg === "--include") args.includePrefix = argv[++i];
-    else if (arg === "--fail-under") args.failUnder = Number(argv[++i]);
+    else if (arg === "--input") args.input = operand(arg);
+    else if (arg === "--output") args.output = operand(arg);
+    else if (arg === "--manifest-path") args.manifestPath = operand(arg);
+    else if (arg === "--include") args.includePrefix = operand(arg);
+    else if (arg === "--fail-under") {
+      const raw = operand(arg);
+      if (raw.trim() === "") throw new Error("--fail-under requires a numeric value");
+      const value = Number(raw);
+      if (!Number.isFinite(value)) throw new Error(`--fail-under must be a number, got ${JSON.stringify(raw)}`);
+      args.failUnder = value;
+    }
     else if (arg === "--help" || arg === "-h") args.help = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
@@ -121,7 +142,11 @@ function runMeasure(args) {
     return 2;
   }
   const manifestPath = args.manifestPath ?? resolve(REPO_ROOT, "src-tauri/Cargo.toml");
-  const output = args.output ?? resolve(REPO_ROOT, "target/rust-coverage-summary.json");
+  // R17-N3/R17-N4: resolve the output once against the CALLER's cwd and
+  // pass that absolute path to both cargo (which runs with cwd=REPO_ROOT)
+  // and checkFile; create its parent first (cargo-llvm-cov does not).
+  const output = args.output ? resolve(args.output) : resolve(REPO_ROOT, "target/rust-coverage-summary.json");
+  mkdirSync(dirname(output), { recursive: true });
   const result = spawnSync(
     "cargo",
     ["llvm-cov", "--locked", "--manifest-path", manifestPath, "--json", "--summary-only", "--output-path", output],
