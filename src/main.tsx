@@ -82,9 +82,19 @@ async function mount(): Promise<void> {
   // whose first render then throws. Forcing the commit here means a
   // failed initial render rejects mount() instead — the watcher never
   // starts, and probation (backup + markers) survives to offer the
-  // rollback on a later launch.
+  // rollback on a later launch. React 19 REPORTS an uncaught render
+  // error instead of rethrowing it — including under flushSync — so
+  // the root's onUncaughtError is captured here and rethrown below:
+  // without that, mount() would still resolve after a failed first
+  // render and the watcher would confirm over a tree that never
+  // committed.
+  let initialRenderError: unknown = null;
   flushSync(() => {
-    createRoot(document.getElementById("root")!).render(
+    createRoot(document.getElementById("root")!, {
+      onUncaughtError: (error) => {
+        initialRenderError ??= error;
+      },
+    }).render(
       <StrictMode>
         <ProjectProvider>
           <LayoutProvider>
@@ -96,6 +106,11 @@ async function mount(): Promise<void> {
       </StrictMode>,
     );
   });
+  if (initialRenderError !== null) {
+    throw initialRenderError instanceof Error
+      ? initialRenderError
+      : new Error(String(initialRenderError));
+  }
   // Cold start (Lane C): module load → first rendered frame. Bucketed
   // and consent-checked inside the recorder; fail-silent.
   noteColdStartInteractive();
