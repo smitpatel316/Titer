@@ -3,15 +3,11 @@
 // Lane G (Plane 933/934): TS coverage hotspots — behaviour tests for the
 // branches checks.ts does not reach, through public APIs only.
 //
-// PIN rows (FAIL on base a8d1a079, PASS on this head — the fix is in
-// src/views/tables/table-data.ts):
-//   P1 setRowGroupCount must keep EVERY band at >= 1 row (its own doc),
-//      including the neighbour that absorbs the delta. Base drives the
-//      neighbour to 0 (the table-view Stepper maximum allows the value).
-//   P2 shiftRowGroupsForInsert on an empty band list must not throw
-//      (returns undefined, the "no third factor" storage convention).
-// All other rows are COVERAGE tests: they pin current correct behaviour
-// on both base and head; they are not defect pins.
+// DEDUPED (R19 Lane R): the P1/P2 pin rows and the table-data fix that
+// accompanied them now live only on #304 (plane19/coverage-ratchets,
+// carry-forward onto 83f3fc1e). This PR keeps the coverage rows only;
+// they pin current correct behaviour on both base and head.
+// All rows below are COVERAGE tests; there are no defect pins here.
 //
 // Coverage measurement itself: see the PR body — Node's built-in
 // test-coverage reporter over tsx mis-attributes lines (controlled
@@ -93,10 +89,6 @@ const bands = (...counts: number[]) => counts.map((count, i) => ({ name: `B${i}`
 
 // ── table-data: row-group band invariants ──────────────────────────────
 {
-  // P1 (pin): neighbour band must keep at least 1 row.
-  ok(eq(setRowGroupCount(bands(2, 2, 2), 2, 4).map((b) => b.count), [2, 1, 3]), "P1 setRowGroupCount last=4 keeps neighbour >=1 ([2,1,3])");
-  ok(eq(setRowGroupCount(bands(2, 2, 2), 0, 4).map((b) => b.count), [3, 1, 2]), "P1 setRowGroupCount first=4 keeps neighbour >=1 ([3,1,2])");
-  ok(eq(setRowGroupCount(bands(2, 2, 2), 1, 4).map((b) => b.count), [2, 3, 1]), "P1 setRowGroupCount mid=4 keeps neighbour >=1 ([2,3,1])");
   // Coverage: ordinary moves still transfer exactly, totals preserved,
   // single band clamps to the row total, inputs are not mutated.
   const src = bands(2, 2, 2);
@@ -105,16 +97,6 @@ const bands = (...counts: number[]) => counts.map((count, i) => ({ name: `B${i}`
   ok(eq(src.map((b) => b.count), [2, 2, 2]), "coverage setRowGroupCount does not mutate its input");
   ok(eq(setRowGroupCount(bands(5), 0, 99).map((b) => b.count), [5]), "coverage setRowGroupCount single band clamps to total");
   ok(eq(setRowGroupCount(bands(2, 2), 1, 0).map((b) => b.count), [3, 1]), "coverage setRowGroupCount below 1 clamps to 1, neighbour grows");
-
-  // P2 (pin): empty band list must not throw.
-  let p2: unknown;
-  let p2Threw = false;
-  try {
-    p2 = shiftRowGroupsForInsert([], 0, 1);
-  } catch {
-    p2Threw = true;
-  }
-  ok(!p2Threw && p2 === undefined, "P2 shiftRowGroupsForInsert([]) returns undefined, no throw");
 
   // Coverage: insert-shift band choice (band holding `at`; past the end
   // grows the last band), delete-shift drops emptied bands and returns

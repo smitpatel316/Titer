@@ -1496,17 +1496,9 @@ export function setRowGroupName(bands: RowGroup[], index: number, name: string):
 export function setRowGroupCount(bands: RowGroup[], index: number, count: number): RowGroup[] {
   const total = rowGroupTotal(bands);
   const next = bands.map((b) => ({ ...b }));
-  const neighbour = index + 1 < bands.length ? index + 1 : index - 1;
-  // The neighbour absorbs the delta, so the edited band may take at most
-  // the neighbour's rows minus the one it keeps — otherwise a band the
-  // user did not touch drops to 0 rows (the Stepper's maximum allowed
-  // exactly that).
-  const cap = Math.min(
-    total - (bands.length - 1),
-    neighbour >= 0 ? bands[index].count + bands[neighbour].count - 1 : Infinity,
-  );
-  next[index].count = Math.min(Math.max(1, count), Math.max(1, cap));
+  next[index].count = Math.min(Math.max(1, count), total - (bands.length - 1));
   const delta = next[index].count - bands[index].count;
+  const neighbour = index + 1 < bands.length ? index + 1 : index - 1;
   if (neighbour >= 0) next[neighbour].count -= delta;
   return next;
 }
@@ -1543,7 +1535,7 @@ export function shiftRowGroupsForInsert(
   at: number,
   count: number,
 ): RowGroup[] | undefined {
-  if (!bands || bands.length === 0) return undefined;
+  if (!bands) return undefined;
   const next = bands.map((b) => ({ ...b }));
   let start = 0;
   for (const b of next) {
