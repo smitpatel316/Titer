@@ -24,15 +24,17 @@ Frozen paths untouched (`~/titer-220-wt`, `~/titer-271-artifacts`).
   silent at settle; #317 check-first skip (head already reviewed).**
   Landed review `6394329910` dispositions in Part 1 — F1/F2 VALID docs
   fixed FF `f0bb70b6`, F3 VALID fixed-in-stack (#327, +0 keys). #317
-  residual VALID fixed FF `198daa94` (+0 keys, precedent). One
-  post-reset resume cycle at the ≈16:20Z quoted reset is recorded in
-  Part 1's resume record; the remaining held queue carries to the
-  next round.
-- **Part 2 — main-move check: `origin/main` has NOT moved past
-  `e5b6824b`.** `staging/2.7.2` (`b263406c`) had not merged at lane
-  start. Merge-tree forecasts vs `e5b6824b` for every open swarm PR are
-  in Part 2: all clean except #326/#327/#328 (package.json-only,
-  mechanical). No rebase attempted (parent/Atlas owns).
+  residual VALID fixed FF `198daa94` (+0 keys, precedent). The
+  post-reset resume (16:20:30Z) sent zero fires — check-first found
+  #320/#321 already merged and #323 closed in the 15:38Z drain.
+- **Part 2 — main-move check: `origin/main` was `e5b6824b` at lane
+  start, then moved mid-wait.** `staging/2.7.2` merged
+  2026-12-17T15:38:07–15:38:08Z → main `28e12d3c`. Forecasts vs
+  `e5b6824b` (#326/#327/#328 package.json-only conflicts, rest clean)
+  and vs `28e12d3c` for the still-open set (#331/#332/#333/#339 clean;
+  #334 checks.ts/scoped-gate/package.json, #335 package.json-only,
+  #336 package.json+scoped-gate conflicts) are in Part 2. No rebase
+  attempted (parent/Atlas owns).
 - **Part 3 — Round 23 round keys:** sweep137 A1–A4 fixed-new (+4,
   #336); coverage #335 crop fix fixed-new (+1); FlowJo #333 mock fix
   fixed-new +1 (test-infra); Low#16 patch #334 moves its Plane row
@@ -131,11 +133,17 @@ Batch 1 — recorded here as-run. All 16 refusal quotes converge on
 resets 16:19:15–16:20:16Z (latest #327 flip + 53 min). Resume: one
 post-reset cycle armed for 16:20:30Z (paced re-fires in held-priority
 order #320 → #321 → #323, edit-flip-aware detection this time, stop
-after acceptance + 2 consecutive refusals). Its outcome (landed
-review dispositions or slot-missed refusals with verbatim quotes) is
-appended to this section in a follow-up commit on this branch, and
-Part 4 counts are updated iff it adds findings; at first push the
-resume had not yet run (reset pending).
+after acceptance + 2 consecutive refusals).
+
+**Resume outcome (16:20:30Z, this follow-up commit): zero fires
+sent.** Check-first at resume start read #320 `MERGED`, #321
+`MERGED`, #323 `CLOSED` — Atlas merged staging/2.7.2 to main
+(`28e12d3c`, merges at 15:38:07–15:38:08Z, Part 2) during the wait,
+so the held queue's head had already drained and no post-reset
+landing was available to Lane R. The ≈16:20Z slot went unused by
+this lane. Still-open unreviewed PRs from the held set are
+#331/#332/#333/#334/#335/#336 (Part 2 forecasts vs `28e12d3c`); they
+fire in the next round in priority order.
 
 ### #318 landed review dispositions (6394329910, 15:26:57Z on `8e285b2b`)
 
@@ -171,6 +179,23 @@ Three inlines (1 Major, 2 Minor), no architecture rows. Pool line:
   the #334 apply; Lane R made no `checks.ts` edit on #317/#318).
   Evidence reply `4964716594`. Already counted in addendum 13
   (drain-wiring seq750 fixed-new) — **+0 new keys** (Part 4).
+
+Bot follow-ups after the fix replies (read this lane, 16:20Z): F3
+`4964730487` (15:39:09Z) concurs #327 fixes the orphan failure in
+stack and Low#64 tracking stands ("not marking addressed" = standalone
+head still fails by design). F1 `4964743517` (15:39:59Z) and F2
+`4964756839` (15:40:50Z, + learning recorded) confirm the `f0bb70b6`
+wording addresses each finding; their "still pointed to `8e285b2b`"
+notes raced GitHub head-oid lag (push confirmed by `git ls-remote`
+`f0bb70b6` at 15:38Z; empty follow-up reviews to 15:40:50Z). No new
+residual on #318. **Carry status:** staging/2.7.2 merged at
+15:38:08Z from the pre-fix head — neither `f0bb70b6` (doc) nor
+`198daa94` (#317 gate) is an ancestor of `origin/staging/2.7.2` by
+sha or content (`origin/main` still carries the old "cannot land
+after" line and the normalize-first verifier; Atlas's drain
+reconcile `c3267720` evolved the #317 pin separately, 21 checks on
+main). The fixes stand as lane actions with thread replies; whether
+to carry them as post-drain follow-ups is Atlas's call.
 
 ### Pre-existing #317 residual (bot follow-up on R22 fix)
 
@@ -234,6 +259,31 @@ future merged 2.7.2 main were not run (main has not moved; Atlas owns
 the rebase). #310 is CLOSED (2026-12-17T14:11:38Z, unmerged, head
 `7b1115be`); its bot findings were dispositioned report-only in
 addendum 13 Part 1 and move nothing here.
+
+**Post-drain update (16:20Z, this follow-up commit): `origin/main`
+moved during the resume wait.** `staging/2.7.2` merged at
+2026-12-17T15:38:07–15:38:08Z → `origin/main` =
+`28e12d3c1eb2b38009d04bb1d1fbb67732b26e0c` ("Merge staging/2.7.2:
+sweeps 135-136, CodeRabbit R21-22, coverage (2.7.2)"), re-fetched
+16:20:35Z. Merged in that drain: #316/#318/#319/#320/#321/#324/#325/
+#329/#330. Closed unmerged (superseded by the staging merge):
+#317/#322/#323/#326/#327/#328. Merge-tree forecasts vs the new main
+`28e12d3c` for the still-open held set (this lane, same method):
+
+| PR | Branch | vs `28e12d3c` |
+|---|---|---|
+| #331 | `plane22/coderabbit-resume13` | clean |
+| #332 | `plane23/seq750-23` | clean |
+| #333 | `plane23/e-flowcomp2` | clean |
+| #334 | `plane23/low16-parse5` | **conflict — `package.json` + `tests/checks.ts` + `scripts/scoped-gate.mjs`** (expected: Atlas-held patch vs the 25-pin apply; Atlas rebases/applies at drain per its PR body) |
+| #335 | `plane23/coverage` | **conflict — `package.json` only (mechanical)** |
+| #336 | `plane23/sweep137` | **conflict — `package.json` + `scripts/scoped-gate.mjs`** (wiring files changed in 2.7.2) |
+| #339 | `plane23/coderabbit-resume14` (this addendum) | clean |
+
+New PRs opened around the drain (#337/#338/#340/#341/#342,
+sweep-135 follow-up lanes) are outside this lane's brief set and
+were not fired or forecast here. No rebase attempted by Lane R
+(parent/Atlas owns).
 
 ## Part 3 — Round 23 round keys (lane-reported, signature-spot-checked + pins re-run)
 
@@ -332,6 +382,15 @@ CLOSE-main **323** + CLOSE-verify 3 + CLOSE-on-merge **62** (61 + Low#16)
 CLOSE-main-production-pending-Atlas-pin-apply **24** (25 − Low#16) +
 OPEN **1** (Low#64) = **418** ✓.
 
+Post-drain note (16:20Z): staging/2.7.2 merged to main (`28e12d3c`)
+during this lane's resume wait, carrying the #316–#330 cohort.
+Findings-ledger counts are unaffected by merges (fixed-new keys were
+counted at fix time; Part 4 stands). The lane-attributable Plane move
+above (Low#16 only) is unchanged; migration of merged-PR rows from
+CLOSE-on-merge to CLOSE-main is Atlas's drain bookkeeping and is not
+recomputed here (Plane unreachable from this Mac, as in addenda
+7–13).
+
 Cohort outside the 418, additions this round: sweep137 A1/A2/A3/A4;
 coverage crop fix; FlowJo mock fix. Unchanged: CR300-F1…F4, CR132-I1…I6,
 CR132-A1/A2 OPEN, CR290-F2 OPEN, proportion-ci residual, CR303 union
@@ -367,8 +426,13 @@ evidence updated by #332).
   #318 docs — `tests/plane21/seq750.ts` pin unchanged 11/0 on the
   fixed head (docs-only fix, no behaviour change, no FAIL-base row
   expected), gate-surface FAIL 1 on #318 head vs PASS 0 on #327 head
-  `b2d61af9` (F3 mechanism both ways). Resume-cycle gates (if a
-  resume landing is fixed) appended with the resume record.
+  `b2d61af9` (F3 mechanism both ways). Resume cycle: check-first
+  reads at 16:20:30Z (`#320 MERGED`, `#321 MERGED`, `#323 CLOSED`)
+  — zero fires sent, no gates owed. Post-drain re-survey (16:20:35Z
+  fetch): main `28e12d3c`, merge-tree forecasts vs new main for
+  #331/#332/#333/#334/#335/#336/#339 (Part 2), bot follow-up verdict
+  lines on #318 read (`4964730487`/`4964743517`/`4964756839`), carry
+  grep on `origin/main` (old doc line + normalize-first verifier).
 - NOT run this lane: full `npm test` chain / `tests/checks.ts` as a
   whole (shared file untouched by Lane R beyond any Part 1 #334 fix);
   cargo (no Rust touched by any Part 1 fix unless noted; disk guard
@@ -385,16 +449,18 @@ evidence updated by #332).
   `~/titer-271-artifacts`, main checkout). `main`, `staging/2.7.2`,
   and tags never pushed; #310 never pushed/replied (report-only;
   closed unmerged 2026-12-17T14:11:38Z).
-- Next window: held first-reviews #321/#323–#336 (all refused this
-  run quoting the ≈16:20Z reset; resume record in Part 1 covers the
-  first post-reset cycle) fire before any re-fire of #318's fixed
-  head; Atlas drains #316–#336 stacks per #329 §1/§2 (union
-  `test:plane21` script, Low#64 two-half wiring incl. checks.ts
-  registration + scoped-gate leg, Low#16 #334 apply); first CI
-  execution of amended `release.yml` still pending from #316.
+- Next window: still-open held first-reviews #331/#332/#333/#334/
+  #335/#336 fire paced against new main `28e12d3c` (forecasts in
+  Part 2; #334/#335/#336 need Atlas rebase/apply first) before any
+  re-fire of merged heads; Atlas decides carry of the two R23 lane
+  fixes not in the drain (`f0bb70b6` doc, `198daa94` length gate —
+  Part 1 carry status); Low#64 two-half wiring incl. checks.ts
+  registration + scoped-gate leg and Low#16 #334 apply remain
+  Atlas-held; first CI execution of amended `release.yml` still
+  pending from #316.
   Seat accounting (attributed sends this run): 17 trigger fires +
   2 evidence replies on #317 (`4964402266` pre-residual +
-  `4964457166`) + 3 disposition replies on #318 + resume-cycle
-  fires (≤3, recorded in Part 1) +
-  this addendum PR's single paced fire at push (recorded in the PR
-  body).
+  `4964457166`) + 3 disposition replies on #318 + 0 resume-cycle
+  fires (targets merged/closed at check-first) + this addendum
+  PR's single paced fire at push (`7811302255`, refused "available
+  in 40 minutes", recorded in the PR body).
