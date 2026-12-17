@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.7.2", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.7.3", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.7.2", "package.json must be bumped to 2.7.2");
+    strictEqual(ver, "2.7.3", "package.json must be bumped to 2.7.3");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -350,7 +350,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.7.2"), "WHAT_S_NEW must include 2.7.2 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.7.3"), "WHAT_S_NEW must include 2.7.3 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.

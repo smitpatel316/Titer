@@ -22,27 +22,149 @@ async function test(name: string, fn: () => Promise<void> | void) {
 }
 
 // ── Logic: focus candidate ──────────────────────────────────────────
+// Sweep 135: the fakes below implement real selector semantics
+// against a declared ancestor set. The original mocks answered by
+// substring of the selector text (`sel.includes("hidden")`), so
+// deleting `[inert]` or `[aria-hidden="true"]` from the source
+// selector still passed — the pin named behaviour it never pinned.
+// Here each ancestor attribute is a separate case: removing any one
+// term from isLiveFocusCandidate's selector fails its case.
 const { isLiveFocusCandidate, shouldRunDialogDefault } = await import("../../src/ui/dialog");
 
+interface FakeNode {
+  tag: string;
+  attrs?: Record<string, string>;
+  open?: boolean;
+  disabled?: boolean;
+}
+const matchesSelector = (node: FakeNode, selector: string): boolean => {
+  let sel = selector.trim();
+  const not = /:not\(([^)]*)\)$/.exec(sel);
+  if (not) {
+    if (matchesSelector(node, not[1])) return false;
+    sel = sel.slice(0, not.index);
+  }
+  const m = /^([a-z][a-z0-9-]*)?((?:\[[^\]]*\])*)$/i.exec(sel);
+  if (!m) return false;
+  if (m[1] && node.tag !== m[1].toLowerCase()) return false;
+  for (const cond of m[2].matchAll(/\[([a-z-]+)(?:="([^"]*)")?\]/gi)) {
+    const value = node.attrs?.[cond[1]];
+    if (value === undefined) return false;
+    if (cond[2] !== undefined && value !== cond[2]) return false;
+  }
+  return true;
+};
+const splitSelectorList = (list: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i];
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === "[") depth++;
+    else if (!quoted && ch === "]") depth--;
+    else if (!quoted && depth === 0 && ch === ",") {
+      parts.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start));
+  return parts;
+};
+const fakeElement = (self: FakeNode, ancestors: FakeNode[] = []): Element =>
+  ({
+    isConnected: true,
+    matches: (sel: string) =>
+      sel === ":disabled"
+        ? !!self.disabled
+        : splitSelectorList(sel).some((one) => matchesSelector(self, one)),
+    closest: (sel: string) =>
+      [self, ...ancestors].find((node) =>
+        splitSelectorList(sel).some((one) => matchesSelector(node, one)),
+      ) ?? null,
+  }) as unknown as Element;
+
 await test("isLiveFocusCandidate rejects hidden/inert/aria-hidden", () => {
-  const fake = (hidden: boolean) =>
-    ({
-      isConnected: true,
-      matches: () => false,
-      closest: (sel: string) => (hidden && sel.includes("hidden") ? {} : sel === "dialog" ? null : null),
-    }) as unknown as Element;
-  assert.equal(isLiveFocusCandidate(fake(false)), true);
-  assert.equal(isLiveFocusCandidate(fake(true)), false, "hidden subtree takes no focus");
+  const button: FakeNode = { tag: "button" };
+  assert.equal(isLiveFocusCandidate(fakeElement(button)), true, "plain button is live");
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "div", attrs: { hidden: "" } }])),
+    false,
+    "hidden subtree takes no focus",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "div", attrs: { inert: "" } }])),
+    false,
+    "inert subtree takes no focus",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "div", attrs: { "aria-hidden": "true" } }])),
+    false,
+    "aria-hidden subtree takes no focus",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "div", attrs: { "aria-hidden": "false" } }])),
+    true,
+    "aria-hidden=false is not hidden",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement({ tag: "button", disabled: true })),
+    false,
+    "disabled control takes no focus",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "dialog", open: false }])),
+    false,
+    "closed dialog contents take no focus",
+  );
+  assert.equal(
+    isLiveFocusCandidate(fakeElement(button, [{ tag: "dialog", open: true }])),
+    true,
+    "open dialog contents are live",
+  );
   assert.equal(isLiveFocusCandidate(null), false);
 });
 
 await test("dialog default Enter skips role=button / checkbox targets", () => {
-  const target = (sel: string | null) =>
-    ({ closest: (q: string) => (sel && q.includes(sel) ? {} : null) }) as unknown as Element;
   const ev = (t: Element) => ({ key: "Enter", defaultPrevented: false, isComposing: false, target: t });
-  assert.equal(shouldRunDialogDefault(ev(target(null))), true);
-  assert.equal(shouldRunDialogDefault(ev(target('[role="button"]'))), false);
-  assert.equal(shouldRunDialogDefault(ev(target('input[type="checkbox"]'))), false);
+  assert.equal(shouldRunDialogDefault(ev(fakeElement({ tag: "div" }))), true, "plain panel Enter runs default");
+  assert.equal(shouldRunDialogDefault(ev(fakeElement({ tag: "button" }))), false, "button takes its own Enter");
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "div", attrs: { role: "button" } }))),
+    false,
+    "role=button takes its own Enter",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "input", attrs: { type: "checkbox" } }))),
+    false,
+    "checkbox takes its own Enter",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "input", attrs: { type: "radio" } }))),
+    false,
+    "radio takes its own Enter",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "a", attrs: { href: "#" } }))),
+    false,
+    "link takes its own Enter",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "a" }))),
+    true,
+    "anchor without href is not a link",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "div", attrs: { contenteditable: "" } }))),
+    false,
+    "contenteditable takes its own Enter",
+  );
+  assert.equal(
+    shouldRunDialogDefault(ev(fakeElement({ tag: "div", attrs: { contenteditable: "false" } }))),
+    true,
+    "contenteditable=false does not",
+  );
 });
 
 // ── Coverage: unknown arg fails closed, variant union clamps ────────
@@ -103,12 +225,20 @@ await test("CITATION tracks package version; rust baseline not stale", () => {
 });
 
 // ── Source pins (React/DOM-bound surfaces) ──────────────────────────
+// Wiring pins only (sweep 135): each asserts a mechanism is hooked
+// up, not that it behaves — behaviour lives in the logic pins above
+// and in tests/sweep135/ui.ts for the extracted helpers. A substring
+// here is satisfiable by dead code, so never add a behavioural claim
+// to this section; extract a helper and pin that instead.
 await test("converter: radio gated, listener unlistened on throw, dirty recheck", () => {
   const src = read("src/components/converter-dialog.tsx");
   assert.ok(src.includes("disabled={busy}"), "direction radio disabled while busy");
   assert.ok(src.includes("if (busyRef.current) return;"), "direction change refused while busy");
   assert.ok(src.includes("off?.();"), "pick listener removed when panel throws");
-  assert.ok(src.includes("now === snapshot"), "dirty snapshot rechecked after confirm");
+  // Sweep 135: the re-check keys on revision + tab (behaviour pinned
+  // in tests/sweep135/ui.ts via lib/dirty-confirm); this asserts the
+  // converter is wired to it, nothing more.
+  assert.ok(src.includes("confirmDiscardDirty({"), "dirty re-check wired to confirmDiscardDirty");
   assert.ok(read("src/ui/controls.tsx").includes("disabled={disabled}"), "RadioList honours disabled");
 });
 
@@ -131,7 +261,10 @@ await test("dialogs/sheets: focus fallback, IME, allocation, reset guards", () =
   assert.ok(read("src/views/tables/grid.tsx").includes("e.isComposing || e.keyCode === 229"), "paste Escape IME guard");
   assert.ok(read("src/views/tables/import-dialog.tsx").includes('[role="button"]'), "import Enter skips role=button");
   const convert = read("src/components/convert-to-nested-dialog.tsx");
-  assert.ok(convert.includes("Math.min(Math.floor(n), Math.max(rows, 1))"), "subgroup labels allocation capped");
+  // Sweep 135: allocation + render caps live in lib/convert-to-nested
+  // (behaviour pinned in tests/sweep135/ui.ts); wiring only here.
+  assert.ok(convert.includes("nestedLabelAllocation(rows, n)"), "subgroup labels allocation capped");
+  assert.ok(convert.includes("subgroups <= MAX_NESTED_SUBGROUPS"), "subgroup label fields render-capped");
   assert.ok(read("src/components/template-dialog.tsx").includes("defaultNameRef"), "rename does not reset template fields");
   const dataset = read("src/components/dataset-manager-dialog.tsx");
   assert.ok(dataset.includes("latest.frozen"), "frozen rechecked at removal apply");

@@ -273,6 +273,45 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
   }
 }
 
+/** The selections whose publisher signature must allow install
+ *  before an installable offer (sweep 135). Normally just the
+ *  selected asset. But a both-flat manifest with an unknown page
+ *  arch selects nothing (or only the legacy asset) while the shell
+ *  resolves its own arch and downloads that flat entry — either
+ *  flat asset could be its pick, so BOTH must verify; the old gate
+ *  ran only on a selection and skipped this installable offer
+ *  entirely, leaving the shell's download-time refusal as the
+ *  first word. */
+function selectionsToVerify(manifest: ChannelManifest, selection: SelectedAsset | null): SelectedAsset[] {
+  if (
+    manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined &&
+    (selection === null || selection.archLabel === "legacy")
+  ) {
+    return [
+      { asset: manifest.updateArm64, archLabel: "arm64" },
+      { asset: manifest.updateX64, archLabel: "x64" },
+    ];
+  }
+  return selection ? [selection] : [];
+}
+
+/** The first refusing signature verdict among `selections`, or null
+ *  when every verdict allows install (sweep 135). */
+async function refusingSignatureVerdict(
+  manifest: ChannelManifest,
+  selections: SelectedAsset[],
+  deps: UpdateDeps,
+): Promise<SignatureVerdict | null> {
+  for (const selection of selections) {
+    const verdict = await (deps.verifyAssetSignature?.(manifest, selection) ??
+      verifyAssetSignature(manifest, selection));
+    if (!signatureVerdictAllowsInstall(verdict)) return verdict;
+  }
+  return null;
+}
+
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
   const platform = deps.currentPlatform?.();
   const state = decideUpdate(current, manifest, deps.isMacOs(), platform);
@@ -322,10 +361,11 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // inside presentForcedUpdate, sweep 132's presentation loop.)
     const arch = (await deps.hostArch?.()) ?? "unknown";
     const selection = assetForArch(manifest, arch);
-    if (deps.isMacOs() && selection) {
-      const verdict = await (deps.verifyAssetSignature?.(manifest, selection) ??
-        verifyAssetSignature(manifest, selection));
-      if (!signatureVerdictAllowsInstall(verdict)) {
+    if (deps.isMacOs()) {
+      // Sweep 135: selectionsToVerify covers the both-flat /
+      // unknown-arch offer the selection-only gate skipped.
+      const verdict = await refusingSignatureVerdict(manifest, selectionsToVerify(manifest, selection), deps);
+      if (verdict !== null) {
         const reason = signatureRefusalReason(verdict);
         await deps.alert(
           "Update Not Verified",
@@ -447,10 +487,11 @@ async function presentForcedUpdate(version: string, manifest: ChannelManifest, d
   // name, and ends in the same quit + re-prompt as a decline.
   const arch = (await deps.hostArch?.()) ?? "unknown";
   const selection = assetForArch(manifest, arch);
-  if (deps.isMacOs() && selection) {
-    const verdict = await (deps.verifyAssetSignature?.(manifest, selection) ??
-      verifyAssetSignature(manifest, selection));
-    if (!signatureVerdictAllowsInstall(verdict)) {
+  if (deps.isMacOs()) {
+    // Sweep 135: same both-flat / unknown-arch coverage as the
+    // optional path (selectionsToVerify).
+    const verdict = await refusingSignatureVerdict(manifest, selectionsToVerify(manifest, selection), deps);
+    if (verdict !== null) {
       const reason = signatureRefusalReason(verdict);
       await deps.alert(
         "Update Not Verified",
@@ -704,6 +745,20 @@ async function installUpdate(version: string, manifest: ChannelManifest, selecti
       await deps.alert(
         "Update Already Downloading",
         `Titer ${version} is already downloading in another window. It will restart to install when the download finishes.`,
+        "info",
+      );
+      return;
+    }
+    if (detail.includes("rollback is already staging")) {
+      // Sweep 135 (Medium): a rollback claimed the slot but its
+      // helper has not started yet. Quitting now — forced included
+      // — exits before the helper exists and the rollback is lost;
+      // never quit, never re-prompt. That window quits itself once
+      // its helper is armed. Matched before the generic staging
+      // and under-way branches below.
+      await deps.alert(
+        "Rollback Already Staging",
+        `Titer is still staging a rollback to the previous version in another window. It will restart into it when staging finishes — keep Titer open until then.`,
         "info",
       );
       return;

@@ -1,6 +1,6 @@
 // The project's search (Edit ▸ Find, ⌘F): every text it holds, in the sidebar's order.
-// Items' names and notes; tables' column and group names, row titles and cells as typed;
-// graphs' titles, reference lines' and drawings' texts. Analyses' results are R's, computed
+// Items' names and notes, floating notes; tables' column and group names, row titles and
+// cells as typed; graphs' titles, reference lines' and drawings' texts. Analyses' results are R's, computed
 // again each time: not searched. Any case, anywhere in the text. Filters typed anywhere in
 // it, any case (`FILTERS`: "#t Ki", "ki #T"), keep some items or texts; alone, they list them.
 import { ANALYSES } from "../stats";
@@ -73,8 +73,11 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
     if (tags.length && !tags.some((c) => node.tags?.includes(c))) continue;
     if (cells && !notes && !node.data) continue; // cells alone: tables alone
     if (!q) {
-      // A listing: each item kept, by its name, or by its note.
-      add(id, notes ? "Note" : "Name", notes ? node.notes : node.name);
+      // A listing: each item kept, by its name, or by its note — a sheet
+      // whose only note is a floating one lists by that note.
+      if (notes && !node.notes && node.floatingNotes?.length)
+        add(id, "Floating note", node.floatingNotes[0].text);
+      else add(id, notes ? "Note" : "Name", notes ? node.notes : node.name);
       continue;
     }
     if (any) add(id, "Name", node.name);
@@ -130,6 +133,7 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
       o.drawings?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
     }
     if (any) node.drawingObjects?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
+    if (any || notes) node.floatingNotes?.forEach((f) => add(id, "Floating note", f.text));
   }
   return hits;
 }

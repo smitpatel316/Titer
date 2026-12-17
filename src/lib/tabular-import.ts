@@ -361,90 +361,112 @@ const countTags = (xml: string, re: RegExp): number => {
  *  CDATA keeps its text: the `<t>` reads decode the entities back to
  *  the literal, fixing the garbled CDATA text too. One left-to-right
  *  pass, so a comment marker inside CDATA (or vice versa) stays text.
- *  Parts without either marker (Excel-written files) pass through
- *  untouched — no copy of a large sheet. */
+ *  Parts with nothing to sanitize (Excel-written files) pass through
+ *  untouched — no copy of a large sheet.
+ *
+ *  Sweep 134: a processing instruction whose data holds markup
+ *  (`<?p <row …> ?>`) is not character data either — copied verbatim,
+ *  the row/cell scans read its contents as phantom rows, with matched
+ *  and declared counts agreeing. Such a PI is stripped; a PI with no
+ *  `<` in its data (the `<?xml …?>` declaration every part carries)
+ *  cannot hold markup, so the common part still passes through with
+ *  no copy.
+ *
+ *  Sweep 135: a markup declaration is the same hole one construct
+ *  over. `<!DOCTYPE worksheet [ <!ENTITY x "<row>…</row>"> ]>` (or a
+ *  `<![INCLUDE[…]]>` conditional section) passed verbatim and both
+ *  scans read the entity value as a real row. Real Excel parts carry
+ *  no declaration at all — in XML, `<!` opens only a comment, a CDATA
+ *  section, or a declaration — so a declaration refuses the workbook
+ *  by name. A declaration-shaped string inside a comment, CDATA
+ *  section, or PI is that construct's text and is consumed with it,
+ *  never refused.
+ *
+ *  Index-of scan, not a regex: a part full of unterminated markers
+ *  must not make the sanitizer quadratic on crafted input. An
+ *  unterminated comment/CDATA/PI refuses the workbook by name:
+ *  leaving the rest raw (the previous behaviour) let the scans below
+ *  read the trailing markup as real rows — a phantom row out of a
+ *  comment the file never closed, with matched and declared counts
+ *  agreeing because both scans saw the same unsanitized text. */
 const sanitizeXmlPart = (xml: string): string => {
   let comment = xml.indexOf("<!--");
   let cdata = xml.indexOf("<![CDATA[");
   let pi = xml.indexOf("<?");
-  // No comment/CDATA marker anywhere (a marker inside a PI still counts
-  // here): nothing to sanitize, and the common part passes untouched —
-  // unless a processing instruction is unterminated, which refuses
-  // below. Sweep 134: a PI whose data holds markup (`<?p <row …> ?>`)
-  // is not character data either — copied verbatim, the row/cell scans
-  // read its contents as phantom rows, with matched and declared
-  // counts agreeing. Such a PI is stripped; a PI with no `<` in its
-  // data (the `<?xml …?>` declaration every part carries) cannot hold
-  // markup, so the common part still passes through with no copy.
-  if (comment < 0 && cdata < 0) {
-    let dangerous = false;
-    for (let at = pi; at >= 0; ) {
-      const end = xml.indexOf("?>", at + 2);
-      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
-      if (xml.slice(at + 2, end).includes("<")) dangerous = true;
-      at = xml.indexOf("<?", end + 2);
-    }
-    if (!dangerous) return xml;
-    let stripped = "";
-    let i = 0;
-    for (let at = pi; at >= 0; ) {
-      const end = xml.indexOf("?>", at + 2);
-      if (xml.slice(at + 2, end).includes("<")) {
-        stripped += xml.slice(i, at);
-        i = end + 2;
-      }
-      at = xml.indexOf("<?", end + 2);
-    }
-    return stripped + xml.slice(i);
-  }
-  // Index-of scan, not a regex: a part full of unterminated comment
-  // markers must not make the sanitizer quadratic on crafted input.
-  // An unterminated comment/CDATA/PI refuses the workbook by name:
-  // leaving the rest raw (the previous behaviour) let the scans below
-  // read the trailing markup as real rows — a phantom row out of a
-  // comment the file never closed, with matched and declared counts
-  // agreeing because both scans saw the same unsanitized text.
-  // A processing instruction is consumed whole: a comment marker in
-  // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
-  // it as one would strip through the next real comment's end and
-  // delete the rows between. Sweep 134: a PI holding markup is
-  // stripped, not copied — its contents are not rows (see above).
-  let out = "";
+  let decl = xml.indexOf("<!");
+  // Null until the first transformation: the common part (a plain
+  // `<?xml …?>` and markup) returns untouched, with no copy.
+  let parts: string[] | null = null;
   let i = 0;
+  const transform = (at: number, replacement: string, end: number) => {
+    if (parts === null) parts = [xml.slice(0, at), replacement];
+    else parts.push(xml.slice(i, at), replacement);
+    i = end;
+  };
+  const keep = (end: number) => {
+    if (parts !== null) parts.push(xml.slice(i, end));
+    i = end;
+  };
   for (;;) {
-    if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
-      const end = xml.indexOf("?>", pi + 2);
+    // The earliest construct wins; a comment/CDATA start ties with the
+    // declaration scan at the same `<!`, so declarations are considered
+    // last and only win when nothing else starts there.
+    let at = -1;
+    let kind: "comment" | "cdata" | "pi" | "decl" | null = null;
+    for (const [candidate, name] of [
+      [comment, "comment"],
+      [cdata, "cdata"],
+      [pi, "pi"],
+      [decl, "decl"],
+    ] as const) {
+      if (candidate >= 0 && (at < 0 || candidate < at)) {
+        at = candidate;
+        kind = name;
+      }
+    }
+    if (kind === null) break;
+    if (kind === "pi") {
+      const end = xml.indexOf("?>", at + 2);
       if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
-      out += xml.slice(i, xml.slice(pi + 2, end).includes("<") ? pi : end + 2);
-      i = end + 2;
-      pi = xml.indexOf("<?", i);
-      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
-      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
-    } else if (comment >= 0 && (cdata < 0 || comment < cdata)) {
-      const end = xml.indexOf("-->", comment + 4);
+      // A PI is consumed whole: a comment marker in its data
+      // (`<?p <!-- ?>`) is PI text, not a comment start — reading it
+      // as one would strip through the next real comment's end and
+      // delete the rows between. A PI holding markup is stripped,
+      // not copied — its contents are not rows (sweep 134).
+      if (xml.slice(at + 2, end).includes("<")) transform(at, "", end + 2);
+      else keep(end + 2);
+    } else if (kind === "comment") {
+      const end = xml.indexOf("-->", at + 4);
       if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — an XML comment in one of its parts is unterminated.");
-      out += xml.slice(i, comment);
-      i = end + 3;
-      comment = xml.indexOf("<!--", i);
-      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
-      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
-    } else if (cdata >= 0) {
-      const end = xml.indexOf("]]>", cdata + 9);
+      transform(at, "", end + 3);
+    } else if (kind === "cdata") {
+      const end = xml.indexOf("]]>", at + 9);
       if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a CDATA section in one of its parts is unterminated.");
-      out +=
-        xml.slice(i, cdata) +
+      transform(
+        at,
         xml
-          .slice(cdata + 9, end)
+          .slice(at + 9, end)
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-      i = end + 3;
-      cdata = xml.indexOf("<![CDATA[", i);
-      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
-      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
-    } else break;
+          .replace(/>/g, "&gt;"),
+        end + 3,
+      );
+    } else {
+      const name = /^<!\[?([A-Za-z]+)/.exec(xml.slice(at, at + 24))?.[1] ?? "";
+      throw new Error(
+        `This file isn't a valid .xlsx workbook — one of its parts carries a markup declaration${name ? ` (<!${name} …>)` : ""}, which Excel parts never do.`,
+      );
+    }
+    if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+    if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
+    if (decl >= 0 && decl < i) decl = xml.indexOf("<!", i);
   }
-  return out + xml.slice(i);
+  // Widened: TS narrows `parts` to null here because only the closures
+  // above assign it.
+  const readParts = (): string[] | null => parts;
+  const out = readParts();
+  return out === null ? xml : out.join("") + xml.slice(i);
 };
 
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in

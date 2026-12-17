@@ -27999,6 +27999,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep132: "test:sweep132",
     sweep133: "test:sweep133",
     sweep134: "test:sweep134",
+    sweep135: "test:sweep135",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28007,6 +28008,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane20: "test:plane20",
     plane21: "test:plane21",
     plane22: "test:plane22",
+    plane23: "test:plane23",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -28031,11 +28033,13 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   // Sweep 134 blind spot: the scan below is one level deep, so a pin
   // nested at tests/<dir>/<sub>/*.ts executed nowhere while the gate
   // stayed green. Any nested .ts must be named in the exclusion map.
+  // Sweep 135: .tsx/.mts too — a nested pin/helper in either was
+  // invisible to this walk and the one-level scan alike.
   const walkNested = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) walkNested(rel);
-      else if (entry.name.endsWith(".ts") && rel.split("/").length > 3)
+      else if (/\.(ts|tsx|mts)$/.test(entry.name) && rel.split("/").length > 3)
         ok(
           excluded.has(rel),
           `${rel} is nested below tests/<dir>/ where the seq-551 scan cannot wire it — flatten it or exclude it in the seq-551 map with its reason`,
@@ -72845,6 +72849,27 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
 });
 
 
+// Low#16: script elements by ORIGINAL parse (parse5, devDependency since
+// this promotion — parse5 8.1.1 was already in the lockfile transitively
+// via hast-util-from-parse5). Counting scripts by stripping comments to a
+// fixed point and regex-matching the remainder could forge phantom
+// elements at comment-removal boundaries, miss attributed <script> tags,
+// and miss elements after a "</script>" inside a JS string; the parser
+// sees the same document the browser does. (The #319 pin text wrote this
+// helper without `async`; the await import requires it.)
+const scriptElements16 = async (html: string): Promise<{ src: string | null; text: string }[]> => {
+  const { parse } = await import("parse5");
+  const out: { src: string | null; text: string }[] = [];
+  const walk = (n: unknown): void => {
+    const node = n as { tagName?: string; attrs?: { name: string; value: string }[]; childNodes?: { value?: string }[] };
+    if (node.tagName === "script")
+      out.push({ src: node.attrs?.find((a) => a.name === "src")?.value ?? null, text: (node.childNodes ?? []).map((c) => c.value ?? "").join("") });
+    for (const c of node.childNodes ?? []) walk(c);
+  };
+  walk(parse(html));
+  return out;
+};
+
 // ── R2: plugin isolation — StrictMode teardown + release CSP (seq 475) ──
 // Pre-fix, PluginIsolationWebview was non-functional in BOTH dev and
 // release: in dev, <StrictMode> (src/main.tsx) mount → cleanup → remount
@@ -72886,20 +72911,12 @@ check("plugin-isolation-r2 strictmode+csp: view owns no teardown; frame is a bun
   ok(existsSync("public/plugin-isolation.html"), "public/plugin-isolation.html must exist (Vite copies public/ into dist)");
   ok(existsSync("public/plugin-isolation.js"), "public/plugin-isolation.js must exist");
   const html = readFileSync("public/plugin-isolation.html", "utf8");
-  let noComments = html;
-  // Strip comments to a fixed point: one pass can leave a reassembled
-  // <!-- behind when comment-like text spans a removal boundary.
-  while (noComments.includes("<!--")) {
-    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
-    if (stripped === noComments) break;
-    noComments = stripped;
-  }
-  strictEqual(
-    [...noComments.matchAll(/<script(?![^>]*\bsrc=)[^>]*>/gi)].length,
-    0,
-    "the source template must have no inline <script> — the build inlines the bootstrap, the source stays a template",
-  );
-  ok(/<script[^>]*\bsrc=["']\.\/plugin-isolation\.js["']/.test(html), "the source template loads the external bridge script (dev path + build marker)");
+  // Original-parse counting (Low#16): exactly one script element, the
+  // external bridge, with no inline content.
+  const templateScripts16 = await scriptElements16(html);
+  strictEqual(templateScripts16.length, 1, "the source template must hold exactly one <script> element (Low#16)");
+  strictEqual(templateScripts16[0].src, "./plugin-isolation.js", "the source template loads the external bridge script (dev path + build marker)");
+  strictEqual(templateScripts16[0].text, "", "the source template must have no inline <script> content — the build inlines the bootstrap, the source stays a template (Low#16)");
   const js = readFileSync("public/plugin-isolation.js", "utf8");
   ok(/titer-plugin-init/.test(js), "the frame script handles the host's init message");
   ok(/titer-plugin-ready/.test(js), "the frame script announces it is ready for init");
@@ -73006,22 +73023,17 @@ check("plugin-isolation-598 inline bootstrap: build inlines exact bytes; hash bi
   // (a) Positive: the built frame document holds exactly one inline
   // script whose bytes are the JS file, and no external script tag.
   const inlined = inlinePluginIsolation(html, js);
-  let noComments = inlined;
-  // Strip comments to a fixed point: one pass can leave a reassembled
-  // <!-- behind when comment-like text spans a removal boundary.
-  while (noComments.includes("<!--")) {
-    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
-    if (stripped === noComments) break;
-    noComments = stripped;
-  }
-  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
-  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  // Original-parse counting (Low#16): exactly one script element, inline
+  // (no src), whose parsed text is the bootstrap JS byte-for-byte.
+  const inlinedScripts16 = await scriptElements16(inlined);
+  const inlineScripts = inlinedScripts16.map((s) => s.text);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script> (Low#16)");
   strictEqual(
     inlineScripts[0],
     js,
     "the inline script must be the JS file, byte for byte (the hash Tauri injects is bound to these bytes)",
   );
-  ok(!/<script[^>]*\bsrc=/i.test(noComments), "the built frame document must load no external script");
+  ok(inlinedScripts16.every((s) => s.src === null), "the built frame document must load no external script (Low#16)");
   // (b) Mismatch rejection: the authorization is the hash of exact bytes —
   // one changed byte changes the hash, so the injected hash no longer
   // authorizes the modified bootstrap.
@@ -73090,16 +73102,12 @@ check("plugin-isolation-crlf: CRLF bootstrap is normalized to LF (Windows checko
   const crlfJs = js.replace(/\n/g, "\r\n");
   ok(/\r\n/.test(crlfJs), "the CRLF fixture must actually contain CRLF line endings");
   const inlined = inlinePluginIsolation(html, crlfJs);
-  let noComments = inlined;
-  // Strip comments to a fixed point: one pass can leave a reassembled
-  // <!-- behind when comment-like text spans a removal boundary.
-  while (noComments.includes("<!--")) {
-    const stripped = noComments.replace(/<!--[\s\S]*?-->/g, "");
-    if (stripped === noComments) break;
-    noComments = stripped;
-  }
-  const inlineScripts = [...noComments.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
-  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script>");
+  // Original-parse counting (Low#16): the HTML parser normalizes CRLF to
+  // LF in the input stream, so the parsed text is the LF bootstrap.
+  const crlfScripts16 = await scriptElements16(inlined);
+  const inlineScripts = crlfScripts16.map((s) => s.text);
+  strictEqual(inlineScripts.length, 1, "the built frame document must hold exactly one inline <script> (Low#16)");
+  ok(crlfScripts16.every((s) => s.src === null), "the CRLF-built frame document must load no external script (Low#16)");
   strictEqual(
     inlineScripts[0],
     js,
@@ -73498,50 +73506,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.7.2", "2.7.1", "2.7.0"],
+    ["2.7.3", "2.7.2", "2.7.1"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.7.2", "2.7.1", "2.7.0"],
+    ["2.7.3", "2.7.2", "2.7.1"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.7.2", "2.7.1", "2.7.0"],
+    ["2.7.3", "2.7.2", "2.7.1"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.7.2", "2.7.1", "2.7.0"],
+    ["2.7.3", "2.7.2", "2.7.1"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.7.2", "2.7.1", "2.7.0"],
+    ["2.7.3", "2.7.2", "2.7.1"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.2", "2.7.1", "2.7.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.3", "2.7.2", "2.7.1"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.1")), ["2.7.2"], "prev 2.7.1 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.2")), ["2.7.3"], "prev 2.7.2 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.7.0")),
-    ["2.7.2", "2.7.1"],
-    "prev 2.7.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.7.1")),
+    ["2.7.3", "2.7.2"],
+    "prev 2.7.1 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.2")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.2"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.3")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.3"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.7.2"],
+    ["2.7.3"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

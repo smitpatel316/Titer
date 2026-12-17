@@ -146,7 +146,10 @@ pin("arcsinh apply/invert evaluate in the log domain past overflow", () => {
   const flow = src("flow_transform.rs");
   ok(flow.includes("fn log_sinh"), "log(sinh) helper mirrors the TS form");
   ok(flow.includes("fn asinh_from_log_abs"), "asinh-from-log helper mirrors the TS form");
-  ok(flow.includes("(x / t.t) * (t.m * LN10).sinh()"), "divide before multiplying");
+  ok(
+    flow.includes("let ratio = x / t.t;") && flow.includes("let arg = ratio * (t.m * LN10).sinh();"),
+    "divide before multiplying (sweep135 named-ratio form)",
+  );
   ok(!flow.includes("(x * (t.m * LN10).sinh()) / t.t"), "multiply-before-divide is gone");
   ok(flow.includes("pub fn invert_transform_value"), "the TS inverse is mirrored");
   ok(
