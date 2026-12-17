@@ -124,7 +124,11 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
     }
   }
   let spillover: MockFlowSample["spillover"] = null;
-  const spillRaw = kw.get("$SPILLOVER") ?? kw.get("SPILL");
+  // Mirror the production reader: flow-fcs prefers $SPILLOVER > $SPILL
+  // > $COMP (exact keys), and the Rust layer renames a bare SPILL to
+  // $SPILL (dropping it beside a $SPILL/$SPILLOVER), so bare SPILL
+  // outranks $COMP but never $SPILL/$SPILLOVER (Round 23 Lane E).
+  const spillRaw = kw.get("$SPILLOVER") ?? kw.get("$SPILL") ?? kw.get("SPILL") ?? kw.get("$COMP");
   if (spillRaw) {
     const cells = spillRaw.split(",").map((c) => c.trim());
     const n = Number(cells[0]);
