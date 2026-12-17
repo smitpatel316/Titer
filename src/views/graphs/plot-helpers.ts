@@ -1931,7 +1931,10 @@ export function computedMinorTickvals(
           const hi = Math.max(extent[0], extent[1]) + p;
           const first = Math.ceil((lo - tick0) / dtick - 1e-9);
           const last = Math.floor((hi - tick0) / dtick + 1e-9);
-          if (last - first + 1 > 1000) continue;
+          // !(<= cap), not (> cap): a subnormal dtick overflows the
+          // indices to Infinity and the count to NaN, which a > test
+          // admits into a non-progressing loop (CodeRabbit, PR #295).
+          if (!(last - first + 1 <= 1000)) continue;
           for (let k = first; k <= last; k++)
             for (const f of [0.2, 0.4, 0.6, 0.8]) {
               const v = tick0 + (k + f) * dtick;
