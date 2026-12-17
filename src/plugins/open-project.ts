@@ -26,16 +26,18 @@ export function setOpenProjectIdProvider(fn: (() => string | undefined) | undefi
 }
 
 /** The host's open-project identity right now: the provider's value
- *  trimmed, or `undefined` when there is no provider, the provider
- *  throws, or the value is blank — binding is best-effort identity,
- *  never a launch blocker. */
+ *  EXACTLY as supplied (trimming only tests for blank, CR #132 — a
+ *  granted command supplies the actual path and the scope comparison
+ *  is exact, so trimming here would change the project's identity),
+ *  or `undefined` when there is no provider, the provider throws, or
+ *  the value is blank — binding is best-effort identity, never a
+ *  launch blocker. */
 export function currentOpenProjectId(): string | undefined {
   if (provider === undefined) return undefined;
   try {
     const value = provider();
     if (typeof value !== "string") return undefined;
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
+    return value.trim().length > 0 ? value : undefined;
   } catch {
     return undefined;
   }

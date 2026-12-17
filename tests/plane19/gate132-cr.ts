@@ -20,7 +20,12 @@
 //     entry source, never a caller-supplied substitute.
 //   H marketplace store: all four production launch sites pass the
 //     host open-project identity as boundProjectId (DI-declared).
-//   I open-project provider registry: trimmed reads, fail-silent.
+//   I open-project provider registry: exact reads (trim only tests
+//     for blank, CR #132 round-2), fail-silent.
+//   J CR round-2 on 6ec85441: keyId inside signed payload; malformed
+//     stored signed manifest → failed verdict not throw; unsigned
+//     packages skip attestation hashing (1e999 max parses; record
+//     re-verify passes unsigned un-canonicalisable analyses).
 // Modules added by #132 are imported dynamically so this file fails
 // with named failures (not a missing-module crash) on a base without
 // the guarded code (origin/main 83f3fc1e). Signing uses an ephemeral
@@ -271,19 +276,29 @@ att("C6 ordinary values canonicalise (control)", attMod !== null && attMod.canon
 
 // ── D: loader parse rejects over-deep analyses as a validation error ──
 console.log("D loader nesting-depth validation:");
-await attAsync("D1 analyses nested 200 deep parse to a depth validation error (no throw)", async () => {
+await attAsync("D1 VALID package with deep metadata parses to a depth validation error (no throw)", async () => {
+  // CR #132 round-2: the parameter is fully valid (key/kind/default +
+  // a real option) — depth is the ONLY defect, so this refusal proves
+  // the depth guard itself, not an incidental parameter error.
   const spec = {
     id: "alpha", label: "Alpha", minColumns: 1, tableTypes: ["column"],
     compute: { kind: "r", code: "c(p=1)" },
-    parameters: [{ id: "p", type: "choice", label: "P", options: [deepValue(200)] }],
+    parameters: [{
+      key: "p", kind: "choice", label: "P", default: "a",
+      options: [{ value: "a", label: "A", deep: deepValue(60) }],
+    }],
   };
   const m = baseManifest({ id: "example.deep" });
   const r = parsePluginPackage(filesFor(m, ENTRY, [spec]) as Map<string, string>);
   ok("errors" in r, "expected errors");
-  if ("errors" in r) ok(r.errors.some((e) => /depth|nest/i.test(e)), `depth wording in: ${r.errors.join(" | ")}`);
+  if ("errors" in r) ok(r.errors.length === 1 && /depth|nest/i.test(r.errors[0]!), `sole depth error in: ${r.errors.join(" | ")}`);
 });
-await attAsync("D2 shallow analyses parse (control)", async () => {
-  const spec = { id: "alpha", label: "Alpha", minColumns: 1, tableTypes: ["column"], compute: { kind: "r", code: "c(p=1)" } };
+await attAsync("D2 shallow VALID package parses (control)", async () => {
+  const spec = {
+    id: "alpha", label: "Alpha", minColumns: 1, tableTypes: ["column"],
+    compute: { kind: "r", code: "c(p=1)" },
+    parameters: [{ key: "p", kind: "choice", label: "P", default: "a", options: [{ value: "a", label: "A" }] }],
+  };
   const m = baseManifest({ id: "example.deep" });
   const r = parsePluginPackage(filesFor(m, ENTRY, [spec]) as Map<string, string>);
   ok("package" in r, "expected package");
@@ -441,10 +456,10 @@ cleanup();
 
 // ── I: open-project provider registry ──
 console.log("I open-project provider registry:");
-await attAsync("I1 provider value is read trimmed", async () => {
+await attAsync("I1 provider value is read EXACTLY (trim only tests for blank, CR #132)", async () => {
   if (!openProjectMod) throw new Error("open-project module absent (guarded code not present)");
   openProjectMod.setOpenProjectIdProvider(() => "  projA  ");
-  strictEqual(openProjectMod.currentOpenProjectId(), "projA");
+  strictEqual(openProjectMod.currentOpenProjectId(), "  projA  ");
 });
 await attAsync("I2 throwing provider reads as undefined", async () => {
   if (!openProjectMod) throw new Error("open-project module absent (guarded code not present)");
@@ -462,6 +477,59 @@ await attAsync("I4 cleared provider reads as undefined", async () => {
   strictEqual(openProjectMod.currentOpenProjectId(), undefined);
 });
 cleanup();
+
+// ── J: CR #132 round-2 (review 6386267463 on 6ec85441) ──
+console.log("J round-2 payload / verdict / classification pins:");
+await attAsync("J1 keyId is inside the signed payload", async () => {
+  const a = needAtt();
+  const m = await signedManifest();
+  const p1 = a.attestationPayload(m, "e".repeat(64), "a".repeat(64));
+  ok(p1.includes("\nkeyId=test-2026-1\n"), `keyId line in payload: ${p1.slice(0, 120)}`);
+  const m2 = { ...m, publisherAttestation: { ...m.publisherAttestation!, keyId: "other-2027-1" } };
+  const p2 = a.attestationPayload(m2, "e".repeat(64), "a".repeat(64));
+  ok(p1 !== p2, "changing only keyId changes the signed bytes");
+});
+await attAsync("J2 malformed signed manifest (networkHosts null) -> failed verdict, no throw", async () => {
+  const a = needAtt();
+  cleanup();
+  const m = await signedManifest({ networkHosts: ["example.com"] });
+  const h = a.attestedHashes(ENTRY, []);
+  (m as unknown as { networkHosts: unknown }).networkHosts = null;
+  let v: ReturnType<AttMod["verifyPublisherAttestation"]> | undefined;
+  let threw = false;
+  try { v = a.verifyPublisherAttestation(m, h.entrySha256, h.analysesSha256, TEST_ROOT); } catch { threw = true; }
+  ok(!threw, "verifier did not throw");
+  ok(v !== undefined && v.ok === false, `failed verdict: ${JSON.stringify(v)}`);
+});
+await attAsync("J2b malformed signed manifest (permissions null) -> failed verdict, no throw", async () => {
+  const a = needAtt();
+  const m = await signedManifest();
+  const h = a.attestedHashes(ENTRY, []);
+  (m as unknown as { permissions: unknown }).permissions = null;
+  let v: ReturnType<AttMod["verifyPublisherAttestation"]> | undefined;
+  let threw = false;
+  try { v = a.verifyPublisherAttestation(m, h.entrySha256, h.analysesSha256, TEST_ROOT); } catch { threw = true; }
+  ok(!threw, "verifier did not throw");
+  ok(v !== undefined && v.ok === false, `failed verdict: ${JSON.stringify(v)}`);
+});
+await attAsync("J3 unsigned package with 1e999 numeric max parses (no attestation hash)", async () => {
+  cleanup();
+  const pluginJson = `{"id":"example.widgets","name":"W","version":"1.0.0","apiVersion":"3.0","author":"T","license":"GPL-3.0-or-later","permissions":["read-table"],"entry":"entry.js","analyses":[{"id":"a1","label":"A","minColumns":1,"tableTypes":["column"],"compute":{"kind":"r","code":"c(p=1)"},"parameters":[{"key":"p","kind":"number","label":"P","default":0,"max":1e999}]}]}`;
+  const files = new Map<string, string>([
+    ["plugin.json", pluginJson],
+    ["entry.js", ENTRY],
+    ["README.md", "# fx\n"],
+  ]);
+  const r = parsePluginPackage(files as Map<string, string>, TEST_ROOT);
+  ok("package" in r, "expected package");
+  if ("errors" in r) ok(false, `errors: ${r.errors.join(" | ")}`);
+});
+await attAsync("J4 unsigned record re-verify passes un-canonicalisable analyses (no hash)", async () => {
+  const a = needAtt();
+  const m = baseManifest({ id: "example.widgets" });
+  const v = a.verifyRecordAttestation(m, [{ x: Infinity }], ENTRY, undefined, TEST_ROOT);
+  ok(v.ok === true && v.attested === false, `unsigned pass: ${JSON.stringify(v)}`);
+});
 
 console.log(`\ngate132-cr: ${passed} passed, ${failed} failed`);
 if (failed > 0) { console.log(`failures: ${failures.join(" | ")}`); process.exit(1); }

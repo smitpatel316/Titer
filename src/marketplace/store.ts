@@ -119,7 +119,11 @@ export class MarketplaceStore {
     if (this.openProjectId === undefined) return undefined;
     try {
       const value = this.openProjectId();
-      return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+      // Exact identity (CR #132): trim only tests for blank — the
+      // granted-command scope comparison is exact against the actual
+      // supplied path, so a trimmed binding would reject same-project
+      // calls whose path carries surrounding space.
+      return typeof value === "string" && value.trim().length > 0 ? value : undefined;
     } catch {
       return undefined;
     }

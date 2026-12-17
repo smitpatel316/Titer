@@ -45,6 +45,7 @@ import {
 import { clearLiveGrantedPermissions, onPluginDisabled, setLiveGrantedPermissions } from "./isolation";
 import {
   attestedHashes,
+  isReservedPluginId,
   MAX_CANONICAL_JSON_DEPTH,
   verifyPublisherAttestation,
   verifyRecordAttestation,
@@ -213,21 +214,36 @@ export function parsePluginPackage(
   // rehydrate / launch re-verify from the installed record (below +
   // isolation.ts), closing the verify→load TOCTOU.
   const entrySource = manifest.entry !== undefined ? files.get(manifest.entry) : undefined;
-  let hashes: ReturnType<typeof attestedHashes>;
-  try {
-    hashes = attestedHashes(entrySource, analyses);
-  } catch (err) {
-    // Un-canonicalisable content (non-finite numbers — JSON text such
-    // as 1e999 parses to Infinity — or nesting past the depth limit)
-    // is a parse refusal, never an escaping throw: marketplace update
-    // recovery restores the old record on this rejection shape.
-    return {
-      errors: [
-        `Plugin "${manifest.id}" has analyses that cannot be verified: ${err instanceof Error ? err.message : String(err)}`,
-      ],
-    };
+  // CR #132 classification: attestation hashing/verification only runs
+  // when the package needs it (carries an attestation, or claims a
+  // reserved id — unsigned reserved already failed structurally in
+  // validatePluginManifest, repeated here so no path skips it).
+  // Unsigned third-party analyses keep pre-attestation behaviour: a
+  // numeric max of 1e999 (Infinity, which parameter validation keeps)
+  // or other un-canonicalisable content must not refuse a package
+  // whose hash nobody will check. The nesting-depth guard above
+  // stays unconditional — it precedes spec validation itself.
+  const needsAttestation =
+    manifest.publisherAttestation !== undefined || isReservedPluginId(manifest.id);
+  let hashes: ReturnType<typeof attestedHashes> | undefined;
+  if (needsAttestation) {
+    try {
+      hashes = attestedHashes(entrySource, analyses);
+    } catch (err) {
+      // Un-canonicalisable content (non-finite numbers — JSON text such
+      // as 1e999 parses to Infinity — or nesting past the depth limit)
+      // is a parse refusal, never an escaping throw: marketplace update
+      // recovery restores the old record on this rejection shape.
+      return {
+        errors: [
+          `Plugin "${manifest.id}" has analyses that cannot be verified: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      };
+    }
   }
-  const verdict = verifyPublisherAttestation(manifest, hashes.entrySha256, hashes.analysesSha256, trustRoot);
+  const verdict = needsAttestation
+    ? verifyPublisherAttestation(manifest, hashes!.entrySha256, hashes!.analysesSha256, trustRoot)
+    : ({ ok: true, attested: false } as const);
   if (!verdict.ok) return { errors: [verdict.reason] };
 
   return {
@@ -236,7 +252,7 @@ export function parsePluginPackage(
       analyses,
       warnings,
       entrySource,
-      ...(verdict.attested ? { entrySha256: hashes.entrySha256, attested: true } : {}),
+      ...(verdict.attested ? { entrySha256: hashes!.entrySha256, attested: true } : {}),
     },
   };
 }
@@ -390,6 +406,7 @@ async function readZipEntryTextBounded(
 export async function loadPluginFromZip(
   bytes: Uint8Array | ArrayBuffer,
   name: string,
+  trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>>,
 ): Promise<{ package: ParsedPluginPackage } | { errors: string[] }> {
   let zip: JSZip;
   try {
@@ -476,7 +493,7 @@ export async function loadPluginFromZip(
     }
     files.set(path, text);
   }
-  return parsePluginPackage(files);
+  return parsePluginPackage(files, trustRoot);
 }
 
 /** Load a plugin from a folder's files (folder picked by the user). */

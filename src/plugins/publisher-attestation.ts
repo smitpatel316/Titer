@@ -37,6 +37,7 @@
 //   attestationPayload(manifest, entrySha256, analysesSha256):
 //     titer-publisher-attestation/v1
 //     publisher=<attestation.publisher>
+//     keyId=<attestation.keyId>
 //     id=<manifest.id>
 //     version=<manifest.version>
 //     manifest=<sha256hex(canonical manifest JSON, attestation excluded)>
@@ -268,6 +269,11 @@ export function attestationPayload(
   return [
     "titer-publisher-attestation/v1",
     `publisher=${publisher}`,
+    // keyId is inside the signed bytes (CR #132): the header promises
+    // the payload binds it — changing only publisherAttestation.keyId
+    // must change what was signed, not merely re-select a pinned key
+    // at verify time. Exact-key lookup in the verifier is retained.
+    `keyId=${att?.keyId ?? ""}`,
     `id=${manifest.id}`,
     `version=${manifest.version}`,
     `manifest=${sha256HexSync(canonicalJson(attestedManifestContent(manifest)))}`,
@@ -400,6 +406,15 @@ export function verifyRecordAttestation(
       };
     }
   }
+  // CR #132 classification (record path, twin of the loader's): an
+  // unsigned non-reserved record needs no canonicalisation — its
+  // analyses hash to nothing nobody checks, and un-canonicalisable
+  // stored content must not refuse enable/rehydrate/launch for a
+  // package that never claimed attestation. Unsigned reserved ids
+  // still fail in verifyPublisherAttestation below.
+  if (manifest.publisherAttestation === undefined && !isReservedPluginId(manifest.id)) {
+    return { ok: true, attested: false };
+  }
   const resolvedEntrySha = entrySha256 ?? sha256HexSync(entrySource ?? "");
   let analysesSha: string;
   try {
@@ -500,7 +515,23 @@ export function verifyPublisherAttestation(
         `pinned signing key in this Titer — it may have been rotated out or revoked. Refusing to install.`,
     };
   }
-  const payload = attestationPayload(manifest, entrySha256, analysesSha256);
+  let payload: string;
+  try {
+    payload = attestationPayload(manifest, entrySha256, analysesSha256);
+  } catch {
+    // CR #132: a stored signed record whose manifest fields cannot be
+    // encoded (e.g. networkHosts: null or non-array permissions from
+    // tampered persisted JSON — startup checks only manifest.id)
+    // must fail as a verdict, never throw past callers that rely on
+    // the { ok:false, reason } refusal shape (update recovery,
+    // rehydration grant-clearing) instead of an escaping exception.
+    return {
+      ok: false,
+      reason:
+        `The publisher signature on “${manifest.id}” ${manifest.version} does not verify — its signed ` +
+        `manifest cannot be encoded (malformed stored fields). Refusing to install.`,
+    };
+  }
   if (!rsaPkcs1Sha256Verify(key, payload, att.signature)) {
     return {
       ok: false,
