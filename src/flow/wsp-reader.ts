@@ -939,7 +939,9 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       const nParam = Number(m[1]);
       const suffix = m[2];
       const companionKey = `${nParam}:${suffix}`;
-      if (!firstCompanionByIndexSuffix.has(companionKey)) {
+      // First NON-EMPTY spelling: an empty canonical ($P1S="") must
+      // not shadow a filled duplicate ($P01S="FITC") — sweep 134.
+      if (value.trim() && !firstCompanionByIndexSuffix.has(companionKey)) {
         firstCompanionByIndexSuffix.set(companionKey, value);
       }
       if (suffix !== "N") continue;
