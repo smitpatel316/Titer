@@ -362,8 +362,24 @@ if [ "$FREE_GB" -ge 5 ]; then
         leg_fail 1
       elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
         mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
+      elif [ -f "$LIVE_DISCOVERY" ]; then
+        # Low#7: discovery was absent before the proof and exists now.
+        # It may be the proof app's own file — or one the installed app
+        # created while the proof ran (MCP enabled mid-proof), which
+        # the running server does not republish after a delete. The
+        # old rm -f destroyed either silently while reporting PASS.
+        # Move it aside under a timestamped name instead: the absent
+        # state is restored and nothing is lost; toggle MCP off/on in
+        # the installed app (or copy the preserved file back) to
+        # republish.
+        PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"
+        if mv "$LIVE_DISCOVERY" "$PRESERVED_DISCOVERY"; then
+          echo "LIVE_PROFILE_ABSENT_RESTORED (discovery created during proof preserved at $PRESERVED_DISCOVERY)"
+        else
+          echo "LIVE_PROFILE_ABSENT_RESTORE_FAIL could not preserve $LIVE_DISCOVERY"; leg_fail 1
+        fi
       else
-        rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
+        echo "LIVE_PROFILE_ABSENT_RESTORED (no discovery.json after proof — nothing to remove)"
       fi
     fi
   fi
