@@ -89,12 +89,15 @@ function installFocusTracker() {
   );
 }
 
-/** Whether a tracked control can still take focus: connected, and not
- * inside a closed native dialog (a closed dialog's contents are not
- * rendered, so focusing one silently lands on <body>). The invoker of
- * a sheet opened from a dialog that has since closed is exactly this. */
+/** Whether a tracked control can still take focus: connected, not
+ * disabled (focusing a disabled control is a no-op in every engine),
+ * and not inside a closed native dialog (a closed dialog's contents
+ * are not rendered, so focusing one silently lands on <body>). The
+ * invoker of a sheet opened from a dialog that has since closed, or
+ * disabled while the sheet was open, is exactly this. */
 export function isLiveFocusCandidate(el: Element | null): boolean {
   if (!el || !el.isConnected) return false;
+  if (el.matches(":disabled")) return false;
   const dialog = el.closest("dialog");
   return !dialog || (dialog as HTMLDialogElement).open;
 }
@@ -166,7 +169,7 @@ export function Dialog({
       // still in the document when this dialog closes.
       invokerRef.current = firstConnected(
         [lastFocus && !dialog.contains(lastFocus) ? lastFocus : null, lastOutsideFocus],
-        (el) => el.isConnected,
+        (el) => isLiveFocusCandidate(el),
       );
       dialog.showModal();
       isOpenRef.current = true;
@@ -175,7 +178,7 @@ export function Dialog({
       // StrictMode replay: cleanup cleared the refs while the native
       // dialog stayed open. Recapture the invoker — the tracker still
       // holds the last outside control — so unmount restores focus.
-      invokerRef.current = firstConnected([lastOutsideFocus], (el) => el.isConnected);
+      invokerRef.current = firstConnected([lastOutsideFocus], (el) => isLiveFocusCandidate(el));
       isOpenRef.current = true;
     }
     if (!open && dialog.open) {
@@ -189,10 +192,10 @@ export function Dialog({
   // leaves the DOM modal-open and focus falls to <body>. Restore here.
   React.useEffect(
     () => () => {
-      // Fall back past a disconnected invoker (unmounted while this
-      // dialog stayed open) to the last outside control, so focus
-      // never drops to <body> behind the app.
-      const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => el.isConnected);
+      // Fall back past a disconnected or disabled invoker (unmounted
+      // or disabled while this dialog stayed open) to the last
+      // outside control, so focus never drops to <body>.
+      const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el));
       if (isOpenRef.current && target instanceof HTMLElement) target.focus();
       invokerRef.current = null;
       isOpenRef.current = false;
