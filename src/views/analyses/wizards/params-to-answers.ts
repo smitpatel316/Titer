@@ -111,6 +111,25 @@ export function answersFromParams(
         out.lognormal = storedBool(p, "lognormal") ? "yes" : "no";
         out.variance = p.equalVariance === false ? "unequal" : "equal";
       }
+      // Seq 938 extras (the wizard's tail asks them on the Gaussian branch).
+      if (gaussian) {
+        if (storedBool(p, "bayesFactor")) {
+          out.bayes = "yes";
+          out.bayesR = storedNumber(p, "bayesPriorScaleR") ?? Math.SQRT1_2;
+        } else {
+          out.bayes = "no";
+        }
+        const eqLower = storedNumber(p, "equivalenceLower");
+        const eqUpper = storedNumber(p, "equivalenceUpper");
+        if (eqLower !== undefined && eqUpper !== undefined) {
+          out.tost = "yes";
+          out.eqLower = eqLower;
+          out.eqUpper = eqUpper;
+          out.eqAlpha = storedNumber(p, "equivalenceAlpha") ?? 0.05;
+        } else {
+          out.tost = "no";
+        }
+      }
       return out;
     }
     case "compare-many-groups": {
@@ -195,6 +214,24 @@ export function answersFromParams(
         tails: storedString(p, "tails") ?? "two-sided",
       };
       if (gaussian) out.lognormal = storedBool(p, "lognormal") ? "yes" : "no";
+      if (gaussian) {
+        if (storedBool(p, "bayesFactor")) {
+          out.bayes = "yes";
+          out.bayesR = storedNumber(p, "bayesPriorScaleR") ?? Math.SQRT1_2;
+        } else {
+          out.bayes = "no";
+        }
+        const eqLower = storedNumber(p, "equivalenceLower");
+        const eqUpper = storedNumber(p, "equivalenceUpper");
+        if (eqLower !== undefined && eqUpper !== undefined) {
+          out.tost = "yes";
+          out.eqLower = eqLower;
+          out.eqUpper = eqUpper;
+          out.eqAlpha = storedNumber(p, "equivalenceAlpha") ?? 0.05;
+        } else {
+          out.tost = "no";
+        }
+      }
       return out;
     }
     case "p-value-stack": {
