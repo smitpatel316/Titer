@@ -52,6 +52,8 @@ const legs = new Map([
   ["sweep133", [npm, "run", "test:sweep133"]],
   ["plane16", [npm, "run", "test:plane16"]],
   ["plane16b", [npm, "run", "test:plane16b"]],
+  ["plane17", [npm, "run", "test:plane17"]],
+  ["plane18", [npm, "run", "test:plane18"]],
   ["headless-e2e", [npm, "run", "test:e2e:headless"]],
   ["coverage", [npm, "run", "test:coverage"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],
