@@ -98,7 +98,7 @@ applies unchanged).
 
 ## R25.3 Headless repro + AX trust (verbatim, this lane)
 
-- Mock bridge, on main: `git grep -c "WKWebView|WebKit|AppKit"
+- Mock bridge, on main: `git grep -c -E "WKWebView|WebKit|AppKit"
   origin/main -- tests/ui/tauri-internals-mock.ts` → no
   output, exit 1 (**0 matches**). `dialog_message`
   remains a scripted-answer queue — no remote layer
