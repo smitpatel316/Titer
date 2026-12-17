@@ -8,7 +8,9 @@ reproduction attempts verbatim, and ships a small trace/ordering
 patch whose pin proves the ordering, not the crash. Round 22
 (§7) re-verifies this patch against `e5b6824b` (2.7.1), records
 the sweep-134 focus bisect and four new `.ips` files, and ships
-no code.
+no code. Round 23 (§8) re-counts `.ips` (zero new since `034908`)
+and assesses the two §7 residual candidates — both held with
+reasons; no code shipped.
 
 ## 1. What the four `.ips` files prove
 
@@ -469,3 +471,187 @@ False
 GUI repro therefore remains **NOT-run** in round 22, exactly
 as in plane21. Until then: **seq 750 is narrowed and
 instrumented, not fixed.**
+
+## 8. Round 23 addendum (plane23 lane D) — still NOT a fix
+
+Docs-only again. Stack base is §7's tip `5634db38`
+(`plane22/seq750-22`, PR #323 — still OPEN, base
+`plane21/seq750`/PR #318, also OPEN; §8.5). No code was taken:
+both §7 residual candidates were assessed against the "narrow
+further only with code proof" bar and both are held (§8.3–§8.4).
+§6's proof bar is unchanged and unmet.
+
+### 8.1 `.ips` state: zero new since round 22 close
+
+`ls` of `~/Library/Logs/DiagnosticReports` this lane
+(2026-12-17 07:04 PST): **8 `titer` reports, newest
+`titer-2026-12-17-034908.ips` (03:49)** — the same file round 22
+closed on. No `titer-*.ips` exists after `034908`. (The ninth
+`*.ips` in the directory,
+`PrismThumbnailExtension-2026-12-17-022057.ips`, is unrelated
+and pre-dates `034908`.)
+
+Frame/dialog recount this lane (raw-text counters, all 8 files):
+
+| File | `didCommitLayerTree` / offset 11787216 | `dialog_message` hits | `blocking_show…`+`show_message_dialog` hits |
+|---|---|---|---|
+| `…-165347` | present | 2 | 19 |
+| `…-215722` | present | 2 | 19 |
+| `…-002525` | present | 4 | 38 |
+| `…-010103` | absent (separate termination, §2 H5) | 2 | 19 |
+| `…-024419` | present | 0 | 0 |
+| `…-031718` | present | 2 | 19 |
+| `…-032307` | present | 2 | 19 |
+| `…-034908` | present (`11787216` grep count 1) | 2 | 19 |
+
+Hypothesis deltas: **none.** H2 unchanged (no new fault-offset
+evidence either way). No new zero-dialog report, so the
+pre-registered §7.5 condition for promoting the line-210 site
+("first suspect **if T-B recurs** on 2.7.1") is not met this
+round. No double-pair report since `002525`, so H3 is
+unchanged. Caveat, stated plainly: absence proves nothing
+alone — the reports carry no run manifest, and GUI activity
+between 03:49 and this lane's `ls` is unknown. Zero-new is
+consistency with the post-removal clean runs (§7.1), not proof
+that any remaining site is safe.
+
+### 8.2 Headless repro re-verification (verbatim)
+
+Mock bridge on `e5b6824b`: `grep -c 'WKWebView\|WebKit\|AppKit'
+tests/ui/tauri-internals-mock.ts` → `0`. Its `dialog_message`
+case (`:267ff` on `e5b6824b`) is a scripted-answer queue behind
+an instant acquire/release — no remote layer tree exists
+headlessly, so this path still cannot reach
+`didCommitLayerTree`. Accessibility trust on this host,
+verbatim (ctypes `find_library('ApplicationServices')` →
+`AXIsProcessTrusted()`, this lane; Swift probe in §3 and
+round 22's probe agree):
+
+```
+AXIsProcessTrusted: False
+```
+
+GUI repro therefore remains **NOT-run** in round 23. No GUI
+burn was spent this lane.
+
+### 8.3 Candidate 1 — unmount-cleanup focus (`dialog.tsx:210`): held
+
+The sole remaining `.focus()` on `e5b6824b`
+(`src/ui/dialog.tsx:210`; `:199` on this stack's older tree —
+line content byte-identical, this lane verified; the
+main↔stack delta in this file is sweep 134's 12+/1− elsewhere).
+Options assessed:
+
+- **Remove the focus.** Proven accessibility cost, unproven
+  crash gain. The in-situ comment (`dialog.tsx:202-205` on
+  main) records why it exists: a dialog unmounted while open
+  (owner renders null on close, e.g. `RenameDialog`) never
+  gets `dialog.close()`, the element leaves the DOM
+  modal-open, and focus falls to `<body>`; this restores it.
+  Its shape differs from the proven T-B trigger (no preceding
+  `dialog.close()` commit), it coexisted with the clean
+  v2.7.0 gate and the post-removal 102/102 runs (§7.1/§7.5),
+  and no `.ips` since `034908` faults with it in place (§8.1 —
+  consistency, not exoneration).
+- **`dialog.close()` then focus in cleanup.** Rejected
+  outright: it replicates the proven T-B shape (close commit
+  + synchronous focus; 3/3 GUI crashes in §7.1). This is
+  exactly the focus-after-close vector this lane was told not
+  to reintroduce.
+- **Deferred or body-gated focus** (rAF/microtask/timeout,
+  optionally only when `document.activeElement` is `<body>`).
+  Still a post-teardown focus in the same family; rAF
+  deferral did not cure the controlled-close trigger (§7.1);
+  no headless observable can prove the deferred instant is
+  commit-safe; and a deferred restore can race intervening
+  user focus moves. Unproven benefit against a real (if
+  small) focus-steal risk.
+- **Keep, with the §7.5 pre-registered trigger.** The
+  recurrence condition was not met in round 23 (§8.1).
+
+Verdict: no accessibility-safe alternative is provable from
+code alone — every variant trades a proven a11y restore for
+an unproven crash gain, and one variant is affirmatively the
+proven vector. **Held.** (`dialog.tsx` is absent from the
+staging/2.7.2 diff, verified this lane; proof, not staging,
+is the blocker.)
+
+### 8.4 Candidate 2 — `forget_window` orphan sequencing: held
+
+Mechanism on main, re-read this lane: `forget_window` frees
+the showing slot unconditionally
+(`dialog_gate.rs:598-602`; trace line `:600`), then `pump()`
+can grant and present a successor while the orphaned
+`blocking_show_with_result` thread may still be presenting
+the destroyed window's sheet — the §2 H3 double-present,
+seen only in `002525` (§8.1 recount: every later report is a
+single pair or, for `024419`, zero pairs). The existing
+release path is already orphan-safe in one direction:
+`release_id` (`:436-455`) is id-matched, and a late orphan
+release logs and is ignored without pumping, so it cannot
+free a successor's slot.
+
+Fix shape considered: retain the slot as orphaned (suppress
+`pump()` grants) until the orphan's own `release_id(id)`
+returns, which then frees and pumps cleanly. Its failure
+mode is the mirror image: if the orphaned sheet — attached
+to a destroyed window — is no longer dismissable and
+`blocking_show_with_result` never returns, the retained slot
+wedges every later dialog and picker process-wide. Which
+side of that tradeoff is real is not decidable headlessly:
+the mock has no AppKit sheet (§8.2), and the `.ips` stacks
+show the orphan thread parked, not its future.
+
+The JS twin (`SharedProcessGate.forgetWindow`,
+`src/lib/dialog-gate.ts:270-297`, showing free `:289-292`)
+has the same shape, but `git grep forgetWindow` on
+`e5b6824b` finds **no production `src` caller** — only the
+mock bridge export and tests. Both `.ips` presentation
+pairs are Rust `dialog_message` threads. A JS-only change
+would alter headless/mock semantics without touching the
+mechanism in any crash report; rejected as theatre.
+
+Blockers to shipping either variant this round (each alone
+sufficient): (1) a Rust pin (`tests/plane23/seq750.ts` is
+the JS-side shell; the slot-retention assert belongs in
+`dialog_gate.rs` tests) run FAIL-base/PASS-head needs cargo,
+and the lane disk rule bars cargo below 20 GiB free — `df`
+read 17 GiB at lane start and 17 GiB again at this writing,
+so cargo was **NOT-run**; (2) the wedge-vs-overlap tradeoff
+needs the §6 trusted-AX GUI proof, including a
+window-destroyed-during-sheet variant showing the orphan
+returns and nothing wedges with the slot retained (AX probe
+`False`, §8.2); (3) staging: `dialog_gate.rs` *is* in the
+staging/2.7.2 diff, but this lane verified its staging hunks
+are exactly #318's (forget-trace wording at `:597-606` on
+the stack tree, plus the `showing`/`shown` bracket at
+`:742ff`) — a future hunk composes textually on #318, so
+compose is not the blocker; proof is.
+
+Verdict: **held**, with the proof requirements above recorded
+for the round that has ≥20 GiB free and a trusted host.
+
+### 8.5 Stack, staging, and review state (this lane)
+
+- PR #318 (`plane21/seq750` → `main`) and PR #323
+  (`plane22/seq750-22` → `plane21/seq750`) are both still
+  OPEN. This lane verified both tips are ancestors of
+  `origin/staging/2.7.2` (`merge-base --is-ancestor`: YES/YES)
+  — their content already sits in staging via branch merges
+  while the PRs remain open against main-line bases. This
+  addendum stacks on #323, the smallest still-open base
+  carrying §7. Staging files were not touched.
+- CodeRabbit on #318 and #323, read this lane: on each PR the
+  only `coderabbitai` comment is the rate-limit notice
+  ("Review limit reached"); review lists are empty (0/0). No
+  actionable findings existed to address. (Retrieval this
+  lane used the `repos/…/pulls/…/reviews` API, which takes no
+  `--repo` flag; PR reads used `--repo smitpatel316/Titer`.)
+- NOT-run this lane, honestly: cargo test/check (disk rule,
+  §8.4); Playwright headless specs and `tsc` (docs-only diff,
+  no code touched); native GUI (§8.2). No run manifest for
+  the 03:49→07:04 window exists, so §8.1's zero-new claim is
+  bounded accordingly.
+
+Until then: **seq 750 is narrowed and instrumented, not
+fixed.**
