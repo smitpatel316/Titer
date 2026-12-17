@@ -1921,16 +1921,24 @@ export function computedMinorTickvals(
         // one dtick) covers the padding; the 1000-major cap below
         // still bounds the count.
         const pad = Math.max(dtick, Math.abs(extent[1] - extent[0]) * 0.1);
-        const lo = Math.min(extent[0], extent[1]) - pad;
-        const hi = Math.max(extent[0], extent[1]) + pad;
-        const first = Math.ceil((lo - tick0) / dtick - 1e-9);
-        const last = Math.floor((hi - tick0) / dtick + 1e-9);
-        if (last - first + 1 <= 1000)
+        // The pad must not push the window over the 1000-major cap and
+        // delete every minor (sweep 133: extent [0,9000], dtick 10 —
+        // 901 majors unpadded, 1081 padded): shrink it toward one
+        // dtick, then none, until the window fits the cap. An extent
+        // itself over the cap still computes nothing.
+        for (const p of [pad, dtick, 0]) {
+          const lo = Math.min(extent[0], extent[1]) - p;
+          const hi = Math.max(extent[0], extent[1]) + p;
+          const first = Math.ceil((lo - tick0) / dtick - 1e-9);
+          const last = Math.floor((hi - tick0) / dtick + 1e-9);
+          if (last - first + 1 > 1000) continue;
           for (let k = first; k <= last; k++)
             for (const f of [0.2, 0.4, 0.6, 0.8]) {
               const v = tick0 + (k + f) * dtick;
               if (v > lo && v < hi) out.push(v);
             }
+          break;
+        }
       } else {
         for (let k = -100; k <= 100; k++)
           for (const f of [0.2, 0.4, 0.6, 0.8]) out.push(tick0 + (k + f) * dtick);
