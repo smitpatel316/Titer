@@ -1148,9 +1148,9 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
         // duplicate exact keys. Collapse to the LAST occurrence: that
         // is the sweep-117 last-wins value `lookup` reads from the
         // variants and the crate's hash map keeps, so staging must
-        // not resurrect an earlier duplicate beside it. (Only when a
-        // rename happened — pre-existing exact duplicates are
-        // untouched, as before.)
+        // not resurrect an earlier duplicate beside it. (Only runs
+        // when a canonicalisation happened; a file with no spillover
+        // variant at all is staged exactly as before.)
         let mut spill_deduped = 0;
         for canonical in ["$SPILLOVER", "$SPILL", "$COMP"] {
             let mut kept = false;
