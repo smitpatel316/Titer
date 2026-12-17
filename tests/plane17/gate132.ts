@@ -459,5 +459,3 @@ await attAsync("positive control: relaunch after teardown runs a fresh session",
 
 console.log(`\ngate132: ${passed} passed, ${failed} failed`);
 if (failed > 0) { console.log(`failures: ${failures.join(" | ")}`); process.exit(1); }
-
-

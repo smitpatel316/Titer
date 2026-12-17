@@ -215,10 +215,19 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return "light";
     case "plugin:window|get_all_windows":
       return ["main"];
+    case "plugin:resources|close": {
+      // Changing between sample and table rebuilds the menu. Release only
+      // handles that this mock created. Other resources still need a model.
+      if (typeof a.rid !== "number" || !menuChildren.delete(a.rid)) {
+        state.unhandled.push(command);
+        throw new Error("Unknown mock resource " + String(a.rid));
+      }
+      return undefined;
+    }
     case "plugin:menu|new": {
       const rid = nextMenuRid++;
       const opts = (a.options ?? {}) as { items?: unknown[] };
-      menuChildren.set(rid, opts.items ?? []);
+      menuChildren.set(rid, [...(opts.items ?? [])]);
       return [rid, `mock-menu-${rid}`];
     }
     case "plugin:menu|create_default": {
@@ -231,14 +240,31 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return true;
     case "plugin:menu|text":
       return "";
+    case "plugin:menu|remove": {
+      const children = menuChildren.get(a.rid as number);
+      const [rid] = a.item as [number, string];
+      const index = children?.findIndex(child => Array.isArray(child) && child[0] === rid) ?? -1;
+      if (!children || index < 0) throw new Error("Unknown child of mock menu");
+      children.splice(index, 1);
+      return undefined;
+    }
+    case "plugin:menu|append": {
+      const children = menuChildren.get(a.rid as number);
+      if (!children || !Array.isArray(a.items)) throw new Error("Invalid mock menu append");
+      children.push(...a.items);
+      return undefined;
+    }
     case "plugin:menu|items": {
       const children = menuChildren.get(a.rid as number) ?? [];
-      return children.map((child) => {
+      return children.map((child, index) => {
         if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
         const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown };
         const rid = nextMenuRid++;
-        menuChildren.set(rid, spec.items ?? []);
+        menuChildren.set(rid, [...(spec.items ?? [])]);
         const kind = spec.items ? "Submenu" : spec.checked !== undefined ? "Check" : spec.item !== undefined ? "Predefined" : "MenuItem";
+        // Keep handles stable across reads so the next menu rebuild sees
+        // the updated children instead of the original menu specification.
+        children[index] = [rid, kind];
         return [rid, `mock-item-${rid}`, kind];
       });
     }

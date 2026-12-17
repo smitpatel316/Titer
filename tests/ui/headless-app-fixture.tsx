@@ -11,9 +11,9 @@
 // Adding a case: copy a headless-*.spec.ts, expose one more handle
 // here if needed — never a shared checks file.
 import { tauriMock } from "./tauri-internals-mock";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { ProjectProvider } from "../../src/store/use-project-store";
+import { ProjectProvider, useProjectActions } from "../../src/store/use-project-store";
 import { LayoutProvider } from "../../src/store/use-layout";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { AppShell } from "../../src/components/app-shell";
@@ -43,6 +43,17 @@ declare global {
   }
 }
 
+// Let the flow extension tests select an imported sample through the real store.
+let selection: Pick<ReturnType<typeof useProjectActions>, "createFlowSample" | "setActiveNode" | "get"> | undefined;
+function FlowSelectionFixture() {
+  const actions = useProjectActions();
+  useLayoutEffect(() => {
+    selection = actions;
+    return () => { selection = undefined; };
+  }, [actions]);
+  return null;
+}
+
 window.__TITER_E2E_APP__ = {
   mock: tauriMock,
   native: {
@@ -64,6 +75,16 @@ window.__TITER_E2E_APP__ = {
   dialogGate,
   updates: { checkForUpdates },
   flow: {
+    selectSample(ref: ReturnType<typeof buildFlowSampleRef>) {
+      if (!selection) throw new Error("Project not mounted");
+      const previous = selection.get().activeNodeId;
+      selection.setActiveNode(selection.createFlowSample(ref));
+      return previous;
+    },
+    selectNode(id: string | null) {
+      if (!selection) throw new Error("Project not mounted");
+      selection.setActiveNode(id);
+    },
     importFcs, buildFlowSampleRef, loadSample, getColumn, applyCompensation,
     sampleStats, resolvePopulationIndices, computePopulationStats,
     buildPopulationStatsTable, exportGatingMl, loadPlotly,
@@ -86,6 +107,7 @@ createRoot(document.getElementById("root")!).render(
     <ProjectProvider>
       <LayoutProvider>
         <AiChatProvider>
+          <FlowSelectionFixture />
           <AppShell />
         </AiChatProvider>
       </LayoutProvider>

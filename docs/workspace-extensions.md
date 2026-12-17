@@ -1,6 +1,6 @@
 # Workspace extensions · preview
 
-TITER-753 and TITER-754 · candidate for batch integration
+TITER-753 and TITER-754 · candidate for batch integration · [Verification record](../qa/workspace-extensions.md)
 
 An enabled panel can appear beside the project. Use the extension button next to **Linked Sheets**, or right-click the relevant table or sample and choose **Open** followed by the extension name. If multiple panels are available the button becomes an Extensions menu. The sheet stays editable. Changing project tabs closes the dock. Closing it destroys the frame and any unsaved state it owned. The original marketplace dialog remains available.
 
