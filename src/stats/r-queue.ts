@@ -48,12 +48,17 @@ export function createEvalQueue(onChange?: (snapshot: RQueueSnapshot) => void) {
    *  deciding the interrupt is the canceller's to make. */
   let runningId: unknown;
   /** Entries still waiting for their turn, in order — what `cancel` drops. */
-  const waiting: { id: unknown; cancelled: boolean }[] = [];
+  const waiting: { id: unknown; cancelled: boolean; controller: AbortController }[] = [];
+  /** The running entry's controller, while one runs — `cancel` aborts it so
+   *  a task still booting (its first await is the R boot, before any
+   *  watchdog entry exists) can skip its evaluation when the boot lands
+   *  instead of running a calculation nobody is waiting for. */
+  let runningController: AbortController | undefined;
   const snapshot = (): RQueueSnapshot => ({ running, queued: waiting.length });
   const emit = () => onChange?.(snapshot());
   return {
-    enqueue<T>(task: () => Promise<T>, id?: unknown): Promise<T> {
-      const entry = { id, cancelled: false };
+    enqueue<T>(task: (signal: AbortSignal) => Promise<T>, id?: unknown): Promise<T> {
+      const entry = { id, cancelled: false, controller: new AbortController() };
       waiting.push(entry);
       emit();
       const run = tail.then(async () => {
@@ -64,12 +69,14 @@ export function createEvalQueue(onChange?: (snapshot: RQueueSnapshot) => void) {
         }
         running = true;
         runningId = entry.id;
+        runningController = entry.controller;
         emit();
         try {
-          return await task();
+          return await task(entry.controller.signal);
         } finally {
           running = false;
           runningId = undefined;
+          runningController = undefined;
           emit();
         }
       });
@@ -97,9 +104,16 @@ export function createEvalQueue(onChange?: (snapshot: RQueueSnapshot) => void) {
         }
       }
       if (cancelledQueued) emit();
+      const runningCancelled = runningId !== undefined && wanted.has(runningId);
+      // Record the cancel for the running request too: its task may still be
+      // in a pre-watchdog await (the R boot), where interrupt + live-eval
+      // abort cannot reach it. Aborting its signal lets it skip the work
+      // when that await lands; a task already evaluating sees the watchdog
+      // path as before.
+      if (runningCancelled) runningController?.abort();
       return {
         cancelledQueued,
-        runningCancelled: runningId !== undefined && wanted.has(runningId),
+        runningCancelled,
       };
     },
     snapshot,
