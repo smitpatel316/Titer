@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { ProjectProvider } from "./store/use-project-store";
 import { LayoutProvider } from "./store/use-layout";
 import { AiChatProvider } from "./store/use-ai-chat";
@@ -74,17 +75,27 @@ async function mount(): Promise<void> {
   } catch {
     // A failed hydration must never break startup — the dialog reports it plainly.
   }
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <ProjectProvider>
-        <LayoutProvider>
-          <AiChatProvider>
-            <AppShell />
-          </AiChatProvider>
-        </LayoutProvider>
-      </ProjectProvider>
-    </StrictMode>,
-  );
+  // flushSync (Lane B review): the initial commit must land before
+  // mount() resolves. The rollback watcher keys its clean-launch
+  // confirmation off that resolution; confirming before AppShell has
+  // actually rendered would discard the rollback backup for a build
+  // whose first render then throws. Forcing the commit here means a
+  // failed initial render rejects mount() instead — the watcher never
+  // starts, and probation (backup + markers) survives to offer the
+  // rollback on a later launch.
+  flushSync(() => {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <ProjectProvider>
+          <LayoutProvider>
+            <AiChatProvider>
+              <AppShell />
+            </AiChatProvider>
+          </LayoutProvider>
+        </ProjectProvider>
+      </StrictMode>,
+    );
+  });
   // Cold start (Lane C): module load → first rendered frame. Bucketed
   // and consent-checked inside the recorder; fail-silent.
   noteColdStartInteractive();
