@@ -7,9 +7,9 @@
 // verified separately under Xvfb.
 //
 // Run: node --import tsx tests/linux-smoke.ts
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parsePzfx } from "../src/lib/pzfx";
 import { runAnalysis } from "../src/stats";
@@ -33,12 +33,16 @@ const fixtures = [
 // process.exit() at the end terminates the process.)
 const REPO_DIR = fileURLToPath(new URL("../webr-repo/", import.meta.url));
 if (existsSync(`${REPO_DIR}MANIFEST.json`)) {
+  // Confine to the bundled repo by REAL path (Low#11): a lexical
+  // resolve+prefix check passes a symlink inside webr-repo/ that points
+  // outside it, and readFileSync follows the link. Resolve the root and
+  // any existing target before comparing, with a separator boundary.
+  const root = realpathSync(REPO_DIR);
   const server = createServer((req, res) => {
     const path = decodeURIComponent(req.url!.split("?")[0]).replace(/^\/+/, "");
-    // Confine to the bundled repo: a crafted `../` in the request path must
-    // not escape REPO_DIR (the resolve + prefix check is the barrier).
-    const file = resolve(REPO_DIR, path);
-    if (!path || !file.startsWith(REPO_DIR) || !existsSync(file) || !statSync(file).isFile()) {
+    const requested = resolve(root, path);
+    const file = existsSync(requested) ? realpathSync(requested) : requested;
+    if (!path || (file !== root && !file.startsWith(root + sep)) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404);
       res.end();
       return;

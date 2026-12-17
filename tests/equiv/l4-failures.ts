@@ -115,18 +115,28 @@ function headlessStore() {
   // linkage, stored params, and cached-result presence — a route that
   // parents the analysis elsewhere, stores different params, or
   // caches on failure must not compare equal. (Node ids themselves
-  // are excluded; parentId is normalized by compareRoutes.)
+  // are excluded. Low#211: the linkage is the parent's structural
+  // "type:name" ref, resolved in this state — a raw parentId alone
+  // normalizes to <generated-id:1> on every route (it is the only
+  // generated id in the payload), so an analysis parented to the
+  // wrong table used to pass assertInventoriesEqual. Names/types are
+  // route-stable where generated ids are not, and an unresolvable
+  // parentId reads "<unresolved-parent>" instead of vanishing.)
   const inventory = () =>
     Object.values(s.nodes)
-      .map((node) => ({
-        type: node.type,
-        name: node.name,
-        tableType: node.tableType ?? null,
-        analysisType: node.analysisType ?? null,
-        parentId: node.parentId ?? null,
-        analysisParams: node.analysisParams ?? null,
-        hasCachedResult: node.cachedResult != null,
-      }))
+      .map((node) => {
+        const parent = node.parentId != null ? s.nodes[node.parentId] : undefined;
+        return {
+          type: node.type,
+          name: node.name,
+          tableType: node.tableType ?? null,
+          analysisType: node.analysisType ?? null,
+          parentRef:
+            node.parentId == null ? null : parent ? `${parent.type}:${parent.name}` : "<unresolved-parent>",
+          analysisParams: node.analysisParams ?? null,
+          hasCachedResult: node.cachedResult != null,
+        };
+      })
       .sort((a, b) => `${a.name}|${a.type}`.localeCompare(`${b.name}|${b.type}`));
   return { state: () => s, dispatch, createTableWithData, createAnalysis, deps, published, cached, inventory };
 }

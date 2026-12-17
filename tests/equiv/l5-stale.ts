@@ -357,6 +357,10 @@ interface UiScenarioResult {
   firstCallFp: number | null;
   secondCallFp: number | null;
   oldSnapshotIntact: boolean;
+  /** Cache fingerprint seeded before the pending run (mutate only). */
+  cachedBeforeMutate: number | null;
+  /** Cache fingerprint immediately after the mutation edit (mutate only). */
+  cachedAfterMutate: number | null;
 }
 
 async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Promise<UiScenarioResult> {
@@ -366,6 +370,17 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
   const analysisId = h.createAnalysisNode(tableId, PARAMS);
   const data0 = tableDataOf(h.active(), tableId)!;
   equal(fingerprint(data0), FP_BEFORE);
+  // Low#78: seed the cache a completed pre-mutation run would have left
+  // (the stub's own outcomeFor at FP_BEFORE — exactly what resolving a
+  // finished first run caches via onCache below), so the mutate branch's
+  // post-edit "cache is empty" assertion exercises updateTable's
+  // invalidation instead of passing vacuously on a never-filled cache.
+  let cachedBeforeMutate: number | null = null;
+  if (opts.mutate) {
+    h.dispatch({ type: "cacheAnalysisResult", id: analysisId, result: outcomeFor(ANALYSIS_TYPE, FP_BEFORE) });
+    cachedBeforeMutate = cachedFpOf(h.tabState("tabA"), analysisId);
+    equal(cachedBeforeMutate, FP_BEFORE, "seeded cache holds the pre-mutation fingerprint");
+  }
   const runner = new StubRunner();
   const onCache = (outcome: AnalysisOutcome) => {
     if (!("error" in outcome)) h.dispatch({ type: "cacheAnalysisResult", id: analysisId, result: outcome });
@@ -375,8 +390,10 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
   await waitForCalls(runner, 1);
 
   let live: UiSession = session;
+  let cachedAfterMutate: number | null = null;
   if (opts.mutate) {
     const data1 = h.mutateTable(tableId);
+    cachedAfterMutate = cachedFpOf(h.tabState("tabA"), analysisId);
     ok(tableDataOf(h.active(), tableId) !== data0, "mutation replaces the data object");
     live = session.restart(data1);
     await waitForCalls(runner, 2);
@@ -408,6 +425,8 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
     firstCallFp: runner.calls[0]?.fp ?? null,
     secondCallFp: runner.calls[1]?.fp ?? null,
     oldSnapshotIntact: data0.rows[MUTATED_CELL.row]![MUTATED_CELL.col] !== MUTATED_CELL.value,
+    cachedBeforeMutate,
+    cachedAfterMutate,
   };
 }
 
@@ -619,6 +638,11 @@ test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot,
 
 test("UI route: a mutation mid-run discards the stale outcome; the fresh run then caches", async () => {
   const r = await runUiScenario({ mutate: true });
+  // Low#78: the seeded cache was really there before the edit and the
+  // edit really cleared it — updateTable invalidation is exercised, not
+  // vacuous (the classification below still pins the settled state).
+  equal(r.cachedBeforeMutate, FP_BEFORE);
+  equal(r.cachedAfterMutate, null);
   equal(r.firstCallFp, FP_BEFORE);
   equal(r.secondCallFp, FP_AFTER);
   ok(r.oldSnapshotIntact, "the pre-mutation data object is untouched by the edit");
