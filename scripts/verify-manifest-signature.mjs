@@ -8,6 +8,11 @@
 //   --allow-unsigned              Missing signature = WARN (compat-window
 //                                 inspection of a legacy manifest). Bad or
 //                                 malformed signatures still FAIL.
+//   --allow-no-legacy             All-mode only: a missing legacy `update`
+//                                 entry is accepted (default: FAIL — pre-
+//                                 per-arch clients read only that entry).
+//   --allow-paused                `startup.enabled: false` is WARN instead
+//                                 of FAIL (intentional emergency pause).
 //   --pubkey-b64 <base64>         TEST-ONLY raw 32-byte Ed25519 public key
 //                                 override for ephemeral fixtures. Never use
 //                                 for a real ceremony check.
@@ -51,6 +56,8 @@ function parseArgs(argv) {
     manifest: null,
     arch: "all",
     allowUnsigned: false,
+    allowNoLegacy: false,
+    allowPaused: false,
     pubkeyB64: null,
     channelTs: join(here, "..", "src", "lib", "channel.ts"),
     updaterRs: join(here, "..", "src-tauri", "src", "updater.rs"),
@@ -61,6 +68,8 @@ function parseArgs(argv) {
     if (a === "--help" || a === "-h") return { help: true };
     else if (a === "--arch") opts.arch = argv[++i] ?? "";
     else if (a === "--allow-unsigned") opts.allowUnsigned = true;
+    else if (a === "--allow-no-legacy") opts.allowNoLegacy = true;
+    else if (a === "--allow-paused") opts.allowPaused = true;
     else if (a === "--pubkey-b64") opts.pubkeyB64 = argv[++i] ?? "";
     else if (a === "--channel-ts") opts.channelTs = argv[++i] ?? "";
     else if (a === "--updater-rs") opts.updaterRs = argv[++i] ?? "";
@@ -195,7 +204,7 @@ function main() {
     return 2;
   }
   if (opts.help) {
-    usage("Usage: node scripts/verify-manifest-signature.mjs <manifest.json> [--arch arm64|x64|legacy|all] [--allow-unsigned] [--pubkey-b64 <b64: TEST ONLY>] [--channel-ts <path>] [--updater-rs <path>] [--print-payloads]");
+    usage("Usage: node scripts/verify-manifest-signature.mjs <manifest.json> [--arch arm64|x64|legacy|all] [--allow-unsigned] [--allow-no-legacy] [--allow-paused] [--pubkey-b64 <b64: TEST ONLY>] [--channel-ts <path>] [--updater-rs <path>] [--print-payloads]");
     return 0;
   }
 
@@ -286,6 +295,14 @@ function main() {
     } else {
       if (startup.enabled !== undefined && typeof startup.enabled !== "boolean") {
         fail("startup.enabled: not a boolean");
+      } else if (startup.enabled === false) {
+        // Sweep 136 L1: a paused channel offers no updates at all, so
+        // a PASS here would let a draft carrying the emergency-pause
+        // block sign/publish clean. Fail unless the pause is the
+        // explicit, intentional point of this manifest.
+        const paused = "startup.enabled: false (channel paused — no update offers; pass --allow-paused only for an intentional emergency pause)";
+        if (opts.allowPaused) warn(paused);
+        else fail(paused);
       }
       if (
         startup.disabledMessage !== undefined &&
@@ -323,6 +340,28 @@ function main() {
   } catch (e) {
     fail(`manifest: ${e.message}`);
     installable = [];
+  }
+  // Sweep 136 M1 coverage: presence, not just signatures of what is
+  // present. When `updateByArch` exists, clients select ONLY their own
+  // arch's entry from it (`assetForArch` / `parse_channel_manifest_
+  // for_arch`) — a signed flat `updateX64`/`updateArm64` or legacy
+  // `update` entry is shadowed and must not mask a missing per-arch
+  // entry, in all-mode or under `--arch`. And all-mode requires the
+  // legacy entry pre-per-arch clients read, unless explicitly waived.
+  const byArch = manifest.updateByArch;
+  if (typeof byArch === "object" && byArch !== null && !Array.isArray(byArch)) {
+    for (const arch of ["arm64", "x64"]) {
+      if (byArch[arch] === undefined) {
+        fail(
+          `manifest: updateByArch.${arch} is missing — with updateByArch present, ${arch} clients select only that entry (flat/legacy entries are shadowed and do not substitute)`,
+        );
+      }
+    }
+  }
+  if (opts.arch === "all" && manifest.update === undefined && !opts.allowNoLegacy) {
+    fail(
+      "manifest: legacy update entry is missing — pre-per-arch clients read only that entry (pass --allow-no-legacy only when dropping them is intentional)",
+    );
   }
   const selected = opts.arch === "all" ? installable : installable.filter((e) => e.archLabel === opts.arch);
   if (selected.length === 0) {
@@ -389,7 +428,7 @@ function main() {
   }
   console.log(
     `verify-manifest-signature: PASS (${verified} verified, ${warnings} warning(s))` +
-      (warnings > 0 ? " — compat window: unsigned accepted only because --allow-unsigned was passed" : ""),
+      (warnings > 0 ? " — compat window / explicit allowance: warnings accepted only because an --allow-* flag was passed" : ""),
   );
   return 0;
 }

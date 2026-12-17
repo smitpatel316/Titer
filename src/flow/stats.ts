@@ -274,6 +274,27 @@ export function resolvePopulationIndices(
         // Resolve every referenced sibling (each in its own right, so a
         // referenced population's own parent still bounds it), combine
         // the masks, then intersect with this population's parent.
+        // Boolean arity (Round 25): refuse by the validator's own
+        // wording here too — production callers (mcp-flow stats,
+        // viewer) reach this resolver without validateGatingTree, and
+        // base behaviour was a raw TypeError for NOT-over-empty and
+        // silent degeneration for every other bad arity.
+        const operandIds = pop.predicate.populationIds;
+        if (pop.predicate.op === "not" && operandIds.length !== 1) {
+          throw new Error(
+            `Population "${pop.name}" uses NOT over ${operandIds.length} populations — NOT takes exactly one.`,
+          );
+        }
+        if (pop.predicate.op !== "not" && operandIds.length < 2) {
+          throw new Error(
+            `Population "${pop.name}" uses ${pop.predicate.op.toUpperCase()} over ${operandIds.length} populations — AND / OR need at least two.`,
+          );
+        }
+        if (new Set(operandIds).size !== operandIds.length) {
+          throw new Error(
+            `Population "${pop.name}" repeats a boolean operand — each population may appear only once.`,
+          );
+        }
         const sets = pop.predicate.populationIds.map((refId) => {
           const ref = byId.get(refId);
           if (!ref) throw new Error(`Population "${pop.name}" references unknown population "${refId}".`);

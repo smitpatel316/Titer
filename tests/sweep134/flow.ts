@@ -196,7 +196,7 @@ await pin("CONTROL fcsExportFileName ordinary names unchanged", () => {
 await pin("arcsinh T=1e308 subnormal-ratio inverse is exact, not 52% high", () => {
   const t = resolveTransform("arcsinh", { T: 1e308, M: 4.5, A: 0 });
   const v = invertTransformValue(t, 1000 * Number.MIN_VALUE);
-  ok(near(v, 3.2378612996647404e-16), `inverse ${v}`);
+  ok(near(v, 3.237746596029222e-16), `inverse ${v}`);
   strictEqual(invertTransformValue(t, 0), 0);
 });
 

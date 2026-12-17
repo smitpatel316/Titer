@@ -567,6 +567,26 @@ export class MarketplaceStore {
     // `entrySha256`) with no launch path, and reinstall reproduced
     // the identical record. Only an under-cap source is persisted
     // on the record; an over-cap one is re-downloaded per open.
+    // Sweep 136 L3: the awaits above (index refresh, download, hash,
+    // parse) are a window in which the user can disable, uninstall,
+    // or update this plugin. Re-read the live record before writing
+    // or launching anything from the stale snapshot: a missing,
+    // no-longer-enabled, or replaced record (any store mutation
+    // installs a fresh object, so identity catches grant/version
+    // changes the field checks would miss) aborts the recovery
+    // instead of resurrecting the record or running entry code for
+    // a plugin that is no longer enabled as snapshotted.
+    const current = this.installed.get(id);
+    if (
+      current === undefined ||
+      current !== record ||
+      current.status !== "enabled" ||
+      current.manifest.version !== record.manifest.version
+    ) {
+      return {
+        error: `Could not recover “${record.manifest.name}”’s panel: the plugin was disabled, uninstalled, or changed while its panel was downloading. Reopen the panel to try again.`,
+      };
+    }
     const persisted = persistedEntrySource(downloaded);
     const updated: PluginRecord =
       persisted !== undefined ? { ...record, entrySource: persisted } : record;

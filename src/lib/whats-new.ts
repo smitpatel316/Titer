@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.5",
+    title: "Titer 2.7.5 \u2014 sweeps 136/139, FlowJo spillover duplicates",
+    items: [
+      "Flow: duplicate spillover keyword variants collapse to the last value with a named conflict note, every bare SPILL variant is handled, WSP entity and bound handling is fixed, and arcsinh subnormal, ellipse and FCS stem edge cases are corrected.",
+      "Plugins, updater and workflows: plugin verifier coverage and recovery races are fixed, duplicate-name type refresh and linked-paste handling are corrected, and fractional series indices and trailing-caret parse streams are refused instead of silently misread.",
+      "Testing: plane25 pin suites and a fourth FlowJo compensation E2E join the gate. Seq 750 remains open \u2014 narrowed, not a proven fix.",
+    ],
+  },
+  {
     version: "2.7.4",
     title: "Titer 2.7.4 \u2014 sweep 138, FlowJo spillover spellings",
     items: [

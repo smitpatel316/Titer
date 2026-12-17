@@ -460,10 +460,13 @@ export async function handoffPngToKeynote(
   dpi: number,
 ): Promise<string> {
   if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed.");
+  // Size first (sweep 139): an invalid size used to throw only after
+  // the temp PNG was staged, orphaning it — the shell deletes temps
+  // only on the send path.
+  const { widthPt, heightPt } = keynoteSizePoints(widthPx, heightPx, dpi);
   const tmp = await appTempDir();
   const pngPath = await join(tmp, `titer-keynote-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
   await writeFile(pngPath, png);
-  const { widthPt, heightPt } = keynoteSizePoints(widthPx, heightPx, dpi);
   return sendToKeynote(pngPath, outPath, title, widthPt, heightPt);
 }
 
@@ -484,13 +487,18 @@ export interface KeynoteHandoffImage {
 export async function handoffPngsToKeynote(images: KeynoteHandoffImage[], outPath: string): Promise<string> {
   if (!isMacOs()) throw new Error("Send to Keynote needs macOS with Keynote installed.");
   if (images.length === 0) throw new Error("Send to Keynote needs at least one graph.");
+  // Every size first (sweep 139): one bad image used to throw after
+  // the earlier temps were staged, orphaning all of them.
+  const sized = images.map((image) => ({
+    ...image,
+    ...keynoteSizePoints(image.widthPx, image.heightPx, image.dpi),
+  }));
   const tmp = await appTempDir();
   const staged = await Promise.all(
-    images.map(async (image) => {
+    sized.map(async (image) => {
       const pngPath = await join(tmp, `titer-keynote-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
       await writeFile(pngPath, image.png);
-      const { widthPt, heightPt } = keynoteSizePoints(image.widthPx, image.heightPx, image.dpi);
-      return { pngPath, title: image.title, widthPt, heightPt };
+      return { pngPath, title: image.title, widthPt: image.widthPt, heightPt: image.heightPt };
     }),
   );
   return invoke<string>("send_images_to_keynote", { images: staged, path: outPath });

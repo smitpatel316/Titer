@@ -417,6 +417,27 @@ fn log_sinh(s: f64) -> f64 {
     }
 }
 
+// Sweep 136 (TS mirror): log(sinh(s)) when s itself must not be
+// formed — s is a subnormal product (M·ln10 at M = 5e-324 rounds
+// 2.302 quanta to 2, a 13% error; (M+A)·ln10·delta likewise) but
+// log|s| is known exactly from the factors' logs.
+fn log_sinh_from_log_abs(log_abs: f64) -> f64 {
+    if log_abs <= -20.0 {
+        log_abs
+    } else {
+        log_sinh(log_abs.exp())
+    }
+}
+
+// log(sinh(M·ln10)) without forming the subnormal product M·ln10.
+fn log_sinh_m_ln10(m: f64) -> f64 {
+    if m * LN10 < f64::MIN_POSITIVE {
+        log_sinh_from_log_abs(m.ln() + LN10.ln())
+    } else {
+        log_sinh(m * LN10)
+    }
+}
+
 fn asinh_from_log_abs(log_abs: f64) -> f64 {
     if log_abs > 20.0 {
         log_abs + std::f64::consts::LN_2
@@ -450,16 +471,30 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             // subnormal x/T intermediate whose arg is normal again
             // after the huge sinh factor (TS mirror).
             let ratio = x / t.t;
-            let arg = ratio * (t.m * LN10).sinh();
+            let sinh_m = (t.m * LN10).sinh();
+            let arg = ratio * sinh_m;
+            // Sweep 136 (TS mirror): a subnormal sinh(M·ln10) factor
+            // quantises arg by 13% when A >> M stops it cancelling
+            // against the divisor — log domain.
             let asinh_arg = if arg.is_finite()
                 && (arg.abs() >= f64::MIN_POSITIVE || x == 0.0)
                 && (ratio == 0.0 || ratio.abs() >= f64::MIN_POSITIVE)
+                && (sinh_m.abs() >= f64::MIN_POSITIVE || x == 0.0)
             {
                 arg.asinh()
             } else {
-                x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh(t.m * LN10))
+                x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh_m_ln10(t.m))
             };
-            asinh_arg / ((t.m + t.a) * LN10) + t.a / (t.m + t.a)
+            // Sweep 136 (TS mirror): the divisor (M+A)·ln10 can
+            // itself be subnormal — divide in the log domain.
+            let denom = (t.m + t.a) * LN10;
+            let quotient = if denom > 0.0 && denom < f64::MIN_POSITIVE && asinh_arg != 0.0 {
+                asinh_arg.signum()
+                    * (asinh_arg.abs().ln() - (t.m + t.a).ln() - LN10.ln()).exp()
+            } else {
+                asinh_arg / denom
+            };
+            quotient + t.a / (t.m + t.a)
         }
         TransformKind::Logicle => {
             let p = logicle_coeffs(t.t, t.w, t.m, t.a);
@@ -501,7 +536,12 @@ pub fn invert_transform_value(t: &ResolvedTransform, y: f64) -> f64 {
             }
         }
         TransformKind::Arcsinh => {
-            let p = (t.m + t.a) * LN10 * (y - t.a / (t.m + t.a));
+            let delta = y - t.a / (t.m + t.a);
+            if delta == 0.0 {
+                return 0.0;
+            }
+            let denom = (t.m + t.a) * LN10;
+            let p = denom * delta;
             // Ratio before scaling by T, log domain when the ratio
             // itself over/underflows (sinh(p) past ~710, or a ratio
             // underflowing to 0 that a huge T would have brought
@@ -509,18 +549,30 @@ pub fn invert_transform_value(t: &ResolvedTransform, y: f64) -> f64 {
             // as underflow — at T=1e308 it rounded to one quantum
             // and the direct form was 52% too large (TS mirror).
             let sinh_p = p.sinh();
-            let ratio = sinh_p / (t.m * LN10).sinh();
+            let sinh_m = (t.m * LN10).sinh();
+            let ratio = sinh_p / sinh_m;
             let direct = t.t * ratio;
             // Sweep 135: a subnormal sinh(p) numerator takes the
-            // log domain too (TS mirror).
+            // log domain too (TS mirror). Sweep 136: so do a
+            // subnormal p itself (quantised before log_sinh sees
+            // it), a subnormal sinh(M·ln10) denominator, and a
+            // subnormal (M+A)·ln10 factor in p (TS mirror).
             if direct.is_finite()
-                && (ratio.abs() >= f64::MIN_POSITIVE || p == 0.0)
-                && (sinh_p == 0.0 || sinh_p.abs() >= f64::MIN_POSITIVE)
+                && ratio.abs() >= f64::MIN_POSITIVE
+                && sinh_p.abs() >= f64::MIN_POSITIVE
+                && sinh_m.abs() >= f64::MIN_POSITIVE
+                && p.abs() >= f64::MIN_POSITIVE
+                && denom.abs() >= f64::MIN_POSITIVE
             {
                 direct
             } else {
-                let log_abs = t.t.ln() + log_sinh(p.abs()) - log_sinh(t.m * LN10);
-                p.signum() * log_abs.exp()
+                let log_sinh_p = if p.abs() < f64::MIN_POSITIVE || denom.abs() < f64::MIN_POSITIVE {
+                    log_sinh_from_log_abs(delta.abs().ln() + (t.m + t.a).ln() + LN10.ln())
+                } else {
+                    log_sinh(p.abs())
+                };
+                let log_abs = t.t.ln() + log_sinh_p - log_sinh_m_ln10(t.m);
+                delta.signum() * log_abs.exp()
             }
         }
         TransformKind::Logicle => {
@@ -814,11 +866,14 @@ mod tests {
         // Sweep 134 (TS mirror): at T=1e308, y = 1000 quanta
         // (≈4.94e-321) the sinh ratio is subnormal and rounds to one
         // quantum, so the direct form returned ≈4.94e-16 — 52% above
-        // the true ≈3.24e-16. The log-domain form is exact.
+        // the true ≈3.24e-16. Sweep 136: p itself is subnormal here
+        // and quantised before the log domain, so the first oracle
+        // (the implementation's own output, 3.5e-5 high) is replaced
+        // by the high-precision value.
         let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 1e308, "M": 4.5, "A": 0 })).unwrap();
         let y = 1000.0 * f64::from_bits(1);
         let v = invert_transform_value(&t, y);
-        assert!((v / 3.2378612996647404e-16 - 1.0).abs() < 1e-9, "subnormal-ratio inverse: {v}");
+        assert!((v / 3.237746596029222e-16 - 1.0).abs() < 1e-9, "subnormal-ratio inverse: {v}");
         assert_eq!(invert_transform_value(&t, 0.0), 0.0, "zero still inverts to zero");
     }
 
@@ -835,6 +890,40 @@ mod tests {
             "subnormal-intermediate forward: {v}"
         );
         assert_eq!(transform_value(&t, 0.0), 0.0, "zero still maps to zero");
+    }
+
+    #[test]
+    fn sweep136_arcsinh_subnormal_factor_and_p_use_log_domain() {
+        // Sweep 136 (TS mirror): M = 5e-324 (one quantum) makes
+        // M·ln10 = 2.302 quanta, rounding to 2 — sinh(M·ln10) 13%
+        // low. With A >> M nothing cancels it: forward was 13% low,
+        // inverse ~15% high. Oracles are high-precision values of
+        // the exact expression at the double inputs.
+        let t = resolve_transform(
+            "arcsinh",
+            &serde_json::json!({ "T": 1e-308, "M": 5e-324, "A": 1e-300 }),
+        )
+        .unwrap();
+        let fwd = transform_value(&t, 1.0);
+        assert!(
+            (fwd / 4.940656458412466e284 - 1.0).abs() < 1e-9,
+            "subnormal-factor forward: {fwd}"
+        );
+        let inv = invert_transform_value(&t, 4.342944819032518e299);
+        assert!(
+            (inv / 1.033027489002169e15 - 1.0).abs() < 1e-9,
+            "subnormal-factor inverse: {inv}"
+        );
+        // CONTROL A = 0: the subnormal divisor (M+A)·ln10 must not
+        // quantise the quotient either (exact forward is 1e308).
+        let t0 = resolve_transform(
+            "arcsinh",
+            &serde_json::json!({ "T": 1e-308, "M": 5e-324, "A": 0 }),
+        )
+        .unwrap();
+        let fwd0 = transform_value(&t0, 1.0);
+        assert!((fwd0 / 1e308 - 1.0).abs() < 1e-9, "A=0 control forward: {fwd0}");
+        assert_eq!(invert_transform_value(&t0, 0.0), 0.0, "zero still inverts to zero");
     }
 
     #[test]
