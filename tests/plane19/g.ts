@@ -7,16 +7,16 @@
 // every row below is NEW against that file (its findCells rows predate the
 // {matches, truncated} shape findCells has on this base).
 //
-// PIN rows (FAIL on base, PASS on this head — the fix is in
-// src/views/tables/table-data.ts, the carry-forward of #293's P1/P2 onto
-// the current base; both defects are still live on 83f3fc1e):
-//   P1 setRowGroupCount must keep EVERY band at >= 1 row (its own doc),
-//      including the neighbour that absorbs the delta. Base drives the
-//      neighbour to 0 at the table-view Stepper maximum.
-//   P2 shiftRowGroupsForInsert on an empty band list must not throw
-//      (returns undefined, the "no third factor" storage convention).
-// All other rows are COVERAGE tests: they pin current correct behaviour
-// on both base and head; they are not defect pins.
+// TRANSPLANT NOTE (Round 20 Lane R): this file is transplanted verbatim
+// from origin/plane19/coverage-ratchets (#304) onto a5307ccc (2.6.5),
+// header only. The src fix it originally pinned (setRowGroupCount
+// neighbour cap + shiftRowGroupsForInsert empty-list guard in
+// src/views/tables/table-data.ts) already landed on main via 2.6.5
+// (#304-original hunks, staging/2.6.5 merge) and #293 was deduped in
+// Round 19. Every row below therefore passes on BOTH base a5307ccc and
+// this head — these are coverage rows preserved for their behaviour
+// coverage, not FAIL-base defect pins (verified by Lane R R20 pin runs
+// on head + detached base, both full-pass; see the transplant PR).
 //
 // Coverage measurement itself lives in scripts/coverage-report.mjs on
 // main (Chromium JS coverage from the headless E2E suite, innermost-range,
