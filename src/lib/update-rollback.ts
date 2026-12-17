@@ -14,7 +14,7 @@ import {
   alert,
   askToRollbackUpdate,
   discardPendingUpdate,
-  firstLaunchCheck,
+  firstLaunchCheckForRollback,
   isNative,
   markCleanLaunch,
   quitApp,
@@ -47,10 +47,12 @@ export function decideLaunchUpdate(state: UpdatePendingState): LaunchUpdateDecis
 export interface UpdateRollbackDeps {
   isNative: boolean;
   /** Whether this window is the launch's first (the shell's
-   *  first-launch check): the watch runs there alone, so a restored
-   *  multi-window session cannot stack rollback dialogs or race the
-   *  clean-launch confirmation. Optional so older fakes keep
-   *  compiling; absent means "run" (single-window tests). */
+   *  rollback first-launch check — its own per-launch claim,
+   *  independent of the daily update check's, so the daily check
+   *  asking first can never starve the watch): the watch runs there
+   *  alone, so a restored multi-window session cannot stack rollback
+   *  dialogs or race the clean-launch confirmation. Optional so older
+   *  fakes keep compiling; absent means "run" (single-window tests). */
   isFirstWindow?: () => Promise<boolean>;
   pendingState: () => Promise<UpdatePendingState>;
   markCleanLaunch: () => Promise<void>;
@@ -64,7 +66,7 @@ export interface UpdateRollbackDeps {
 
 const defaultDeps: UpdateRollbackDeps = {
   isNative,
-  isFirstWindow: firstLaunchCheck,
+  isFirstWindow: firstLaunchCheckForRollback,
   pendingState: updatePendingState,
   markCleanLaunch,
   discardPending: discardPendingUpdate,

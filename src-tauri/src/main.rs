@@ -394,6 +394,21 @@ fn first_launch_check() -> bool {
     !ASKED.swap(true, Ordering::Relaxed)
 }
 
+/// The rollback watch's OWN first-window token (Lane B review): the
+/// daily update check and the clean-launch watcher used to share
+/// `first_launch_check`'s single per-process claim, and the daily
+/// check — which asks first at module load — always took it, so with
+/// automatic checks on (the default) the watcher saw "not first" on
+/// every launch and never confirmed a clean launch or offered a
+/// crash-loop rollback. Independent claim, same semantics: only the
+/// first window to ask runs the watch.
+#[tauri::command]
+fn first_launch_check_for_rollback() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    !ASKED.swap(true, Ordering::Relaxed)
+}
+
 /// The sample project, which ships inside the app, opened as a new document.
 #[tauri::command]
 async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -845,6 +860,7 @@ fn main() {
             set_document,
             open_projects,
             first_launch_check,
+            first_launch_check_for_rollback,
             open_sample,
             new_project,
             choose_project,

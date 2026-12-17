@@ -1563,6 +1563,9 @@ export const openProjects = (paths: string[]) => invoke("open_projects", { paths
 /** True for the first window that asks in this launch: the one that checks for updates. */
 export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check") : Promise.resolve(false));
 
+/** True for the first window that asks in this launch: the one that runs the rollback watch. Its OWN call in the shell, independent of `firstLaunchCheck` above — the two used to share one per-process token, the daily update check always asked first at module load and took it, and the watcher then saw "not first" on every launch and never confirmed a clean launch or offered a crash-loop rollback. */
+export const firstLaunchCheckForRollback = () => (isNative ? invoke<boolean>("first_launch_check_for_rollback") : Promise.resolve(false));
+
 /** The sample project, which ships inside the app, as a new document. */
 export const openSample = () => invoke("open_sample");
 
