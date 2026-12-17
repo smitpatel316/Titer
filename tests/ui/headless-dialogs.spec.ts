@@ -104,16 +104,9 @@ test("a destroyed window's span cannot wedge survivors (forgetWindow)", async ({
 test("mock gate passes exempt and slot id through (sweep 133)", async ({ page }) => {
   const result = await e2e(page, async (app) => {
     app.mock.reset();
-    // Another window's dialog holds the slot; an exempt span from
-    // this window must PARK (Rust semantics), not register at once
-    // — the mock used to drop `exempt`, and the twin granted it.
-    const slotId = await app.mock.beginRenderAs("project-2", "hold").then(async () => {
-      // beginRenderAs is a span; use the dialog slot via a queued
-      // answer instead: acquire through the bridge directly.
-      await app.mock.endRenderAs("project-2", "hold");
-      return null;
-    });
-    void slotId;
+    // This window's dialog holds the slot; an exempt span nested
+    // in it registers at once — the mock used to drop `exempt`
+    // (and the release's slot id) on the floor.
     const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     const id = (await internals.invoke("dialog_gate_acquire", { label: "alert" })) as number;
     let exemptSettled = false;
