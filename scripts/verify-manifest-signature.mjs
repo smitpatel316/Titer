@@ -103,22 +103,28 @@ function parsePinned(text, label) {
   return { pubkeyB64: [...keys][0], require: requires.size === 1 ? [...requires][0] : null };
 }
 
-// Mirrors `is_semver_shape` in updater.rs: digits-and-dots core, optional
-// `-prerelease`, optional `+build`, nothing else.
+// Mirrors the web client's `isValidVersion` (src/lib/version.ts):
+// digits-and-dots core (each segment 1–20 digits), optional
+// `-prerelease`, optional `+build`, dot-separated alphanumeric-hyphen
+// identifiers with no empty segment, at most 100 characters total.
+// Anything looser here can PASS a version clients then reject.
 function isSemverShape(version) {
+  if (typeof version !== "string" || version.length === 0 || version.length > 100) return false;
   const plus = version.split("+");
   if (plus.length > 2) return false;
   const build = plus.length === 2 ? plus[1] : null;
   const dash = plus[0].split("-");
   const core = dash[0];
   const pre = dash.length > 1 ? dash.slice(1).join("-") : null;
-  const segOk = (s) => s.length > 0 && [...s].every((c) => c >= "0" && c <= "9");
-  const preOk = (s) => s.length > 0 && [...s].every((c) => /[A-Za-z0-9.-]/.test(c));
+  const coreSegOk = (s) =>
+    s.length >= 1 && s.length <= 20 && [...s].every((c) => c >= "0" && c <= "9");
+  const idOk = (s) => s.length > 0 && [...s].every((c) => /[A-Za-z0-9-]/.test(c));
+  const idsOk = (s) => s.split(".").every(idOk);
   return (
     core.length > 0 &&
-    core.split(".").every(segOk) &&
-    (pre === null || preOk(pre)) &&
-    (build === null || preOk(build))
+    core.split(".").every(coreSegOk) &&
+    (pre === null || idsOk(pre)) &&
+    (build === null || idsOk(build))
   );
 }
 
@@ -262,7 +268,24 @@ function main() {
   }
   console.log(`version: ${manifest.version} (canonical: ${version})`);
 
-  // --- startup platform blocks: shape only (never signature-covered) ---
+  // --- startup block: parent shape first (mirrors the web parser in
+  // channel.ts), then platform blocks. Shape only (never signed). ---
+  const startup = manifest.startup;
+  if (startup !== undefined) {
+    if (typeof startup !== "object" || startup === null || Array.isArray(startup)) {
+      fail("startup: not an object");
+    } else {
+      if (startup.enabled !== undefined && typeof startup.enabled !== "boolean") {
+        fail("startup.enabled: not a boolean");
+      }
+      if (
+        startup.disabledMessage !== undefined &&
+        typeof startup.disabledMessage !== "string"
+      ) {
+        fail("startup.disabledMessage: not a string");
+      }
+    }
+  }
   const platforms = manifest.startup?.platforms;
   if (platforms !== undefined) {
     if (typeof platforms !== "object" || platforms === null || Array.isArray(platforms)) {

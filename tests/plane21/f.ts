@@ -314,6 +314,46 @@ await check("plane21/f: startup windows block shape-checked (absent ok, malforme
   bad.startup!.platforms!.windows!.latestVersion = "not-a-version!";
   eq(runScript(writeManifest(bad), eph).status, 1, "malformed windows latestVersion refused");
 });
+await check("plane21/f: client-parity version shapes + startup parent fail closed (CR 6393052349)", () => {
+  // Properly sign manifests carrying client-invalid versions so the
+  // refusal can only come from the shape gate, never from bad crypto.
+  const resign = (m: ChannelManifest) => {
+    m.updateByArch!.arm64!.signature = signFor(m, m.updateByArch!.arm64!, "arm64");
+    m.updateByArch!.x64!.signature = signFor(m, m.updateByArch!.x64!, "x64");
+    m.update!.signature = signFor(m, m.update!, "legacy");
+    return m;
+  };
+  const emptyPre = resign(Object.assign(signedManifest(), { version: "9.9.9-rc..1" }));
+  eq(runScript(writeManifest(emptyPre), eph).status, 1, "empty prerelease identifier refused");
+  eq(
+    runScript(writeManifest(emptyPre), [...eph, "--allow-unsigned"]).status,
+    1,
+    "empty prerelease identifier refused even under --allow-unsigned",
+  );
+  const longCore = resign(Object.assign(signedManifest(), { version: "123456789012345678901.9.9" }));
+  eq(runScript(writeManifest(longCore), eph).status, 1, "21-digit core segment refused");
+  const overlong = resign(Object.assign(signedManifest(), { version: `9.9.9-${"a".repeat(120)}` }));
+  eq(runScript(writeManifest(overlong), eph).status, 1, "over-100-char version refused");
+  const goodPre = resign(Object.assign(signedManifest(), { version: "9.9.9-rc.1" }));
+  eq(runScript(writeManifest(goodPre), eph).status, 0, "valid prerelease version still passes");
+  const badPlatform = signedManifest();
+  badPlatform.startup!.platforms!.mac!.latestVersion = "9.9.9-rc..1";
+  eq(runScript(writeManifest(badPlatform), eph).status, 1, "empty prerelease identifier in platform version refused");
+  // Startup parent shape (unsigned block — mirrors channel.ts parser).
+  const rawOf = () => JSON.parse(JSON.stringify(signedManifest())) as Record<string, unknown>;
+  const enabledStr = rawOf();
+  (enabledStr.startup as Record<string, unknown>).enabled = "false";
+  eq(runScript(writeManifest(enabledStr), eph).status, 1, "startup.enabled non-boolean refused");
+  const nullStartup = rawOf();
+  nullStartup.startup = null;
+  eq(runScript(writeManifest(nullStartup), eph).status, 1, "startup null refused");
+  const badMsg = rawOf();
+  (badMsg.startup as Record<string, unknown>).disabledMessage = 5;
+  eq(runScript(writeManifest(badMsg), eph).status, 1, "startup.disabledMessage non-string refused");
+  const absentStartup = rawOf();
+  delete absentStartup.startup;
+  eq(runScript(writeManifest(absentStartup), eph).status, 0, "absent startup block remains valid");
+});
 
 // ── ceremony doc contract ───────────────────────────────────────────────
 await check("plane21/f: doc pins the contract (payload, custody, flip lines, rollback, held steps)", () => {

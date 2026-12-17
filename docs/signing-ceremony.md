@@ -140,10 +140,17 @@ Rules for every ceremony from now on:
 5. Rotation is a new ceremony, not an edit: generate the new keypair on the
    Mac, update **both** pins (same two lines), update the fingerprint in
    both pin comments and this document, ship a release carrying the new
-   pin with `REQUIRE_MANIFEST_SIGNATURE` still `false`, then sign with the
-   new key. Clients already shipped with `REQUIRE_MANIFEST_SIGNATURE=true`
-   trust only the old key (see §5 — rotation after the flip requires a
-   manual-download recovery release; plan it before it is needed).
+   pin with `REQUIRE_MANIFEST_SIGNATURE` still `false`, sign that bridge
+   release's manifest with the **old** key (so clients pinned to the old
+   key can install it), then sign with the new key.
+   `REQUIRE_MANIFEST_SIGNATURE=false` permits a *missing* signature, never
+   a signature from a different key: a client still pinned to the old key
+   — with enforcement on or off — refuses a new-key-signed manifest.
+   Clients that miss the bridge release therefore cannot update across
+   the rotation in place; their recovery is a manual download of a
+   re-keyed release (see §5 — rotation after the flip requires the same
+   manual-download recovery for old-pin clients; plan it before it is
+   needed).
 6. Suspected compromise or loss: say so in the release record immediately.
    Loss after the flip means no in-place update path exists for flipped
    clients until a re-key release reaches them by manual download (§5).
@@ -208,8 +215,10 @@ ceremony (fix forward in the same phase — never skip to publish).
       `updater.rs` line 470 print the same `PUBLISHER_PUBLIC_KEY_B64`.
 - [ ] `REQUIRE_MANIFEST_SIGNATURE` state recorded in both layers (§5 says
       when it may be `true`; expect `false` until flip day).
-- [ ] Private key present on this Mac under `~/.titer/` with mode 600
-      (directory and file); derived public fingerprint equals
+- [ ] Private key present on this Mac under `~/.titer/` with the
+      directory mode 700 and the key file mode 600 (600 on the directory
+      would remove search permission and lock the signing process out);
+      derived public fingerprint equals
       `b6c81ee5b31fbb11b2ce8d98a0a4c0530566bbc922606205ca42758c415d5ef9`.
       Do not print, copy, or `cat` the private key itself (§2 rule 2).
 
@@ -280,6 +289,15 @@ ceremony (fix forward in the same phase — never skip to publish).
       latter is for inspecting pre-signing legacy manifests only.
 - [ ] Confirm the verifier's `--print-payloads` output for the signed file
       is byte-identical to the Phase 2 payloads that were signed.
+- [ ] Confirm coverage, not just signatures: the full manifest carries a
+      signed entry for every asset clients select — `arm64`, `x64`, and
+      the legacy flat `update` (pre-Lane-B clients read only the flat
+      entry). The three commands above prove the signatures of entries
+      that are present; they do not prove a missing entry. A manifest
+      missing the legacy entry fails this check even when every present
+      signature verifies, and a signed flat entry does not substitute
+      for a missing per-arch entry (current clients prefer the per-arch
+      block).
 
 ### Phase 5 — Publish staging, then production (manifest last)
 
@@ -287,7 +305,10 @@ ceremony (fix forward in the same phase — never skip to publish).
       (`channel/staging-version.json`, via the publish script's
       `--staging` path once H2 lands). Fetch the staged manifest back to a
       file and re-run Phase 4 against the fetched bytes — verify what
-      clients will receive, not what you meant to send:
+      clients will receive, not what you meant to send. The fetched
+      file's sha256 must equal the signed Phase 3 artifact's recorded
+      digest; a mismatch means staging did not receive the approved
+      bytes — stop, do not proceed:
 
       ```
       curl -fsSL https://titer.smitpatel.net/channel/staging-version.json -o /tmp/staging-version.json
@@ -298,11 +319,24 @@ ceremony (fix forward in the same phase — never skip to publish).
       (each offered its own arch), plus one pre-Lane-B client (must read
       the legacy `update` asset and ignore the rest). An unsigned-compat
       client must still install a signed manifest; a signed-bad staging
-      manifest must refuse loud with nothing installed (§8).
+      manifest must refuse loud with nothing installed (§8). This
+      requires a staging-routed setup: in-repo clients fetch the
+      production URL (`CHANNEL_MANIFEST_URL` in `channel.ts`), so an
+      ordinary client does not exercise staging by default. Route both
+      the offer check and the native download/install path to staging
+      (including for the legacy client); without that setup, the fetch
+      + Phase 4 verification above proves the staged bytes only — do
+      not record the rehearsal as passed on that basis.
 - [ ] Publish production through the normal path (assets first, stored
       objects HEAD-verified, manifest last). Fetch
       `https://titer.smitpatel.net/channel/version.json` to a file and
       re-run Phase 4 on those exact bytes before announcing the release.
+      The fetched file's sha256 must equal the digest recorded in
+      Phase 3 for the approved manifest — signature validity alone does
+      not prove production received that manifest (an earlier valid
+      signed release, or one differing only in unsigned `startup`
+      policy, would otherwise pass). A mismatch means stop and
+      re-publish; do not announce.
 - [ ] Record: release commit, manifest sha256, verifier output, staging
       client results, production fetch verification. No private-key
       material, paths beyond `~/.titer/`, or payload signer internals in
@@ -325,8 +359,9 @@ Flip steps:
 2. `src-tauri/src/updater.rs` line 476:
    `const REQUIRE_MANIFEST_SIGNATURE: bool = false;` → `= true;`
 3. Update the pin comments' compat-window wording in both files and the
-   `REQUIRE_MANIFEST_SIGNATURE` pins in `tests/plane6/updater-hardening.ts`
-   and `tests/plane17/gate185.ts` (both currently pin `false`). The Rust
+   `REQUIRE_MANIFEST_SIGNATURE` pins in `tests/plane6/updater-hardening.ts`,
+   `tests/plane17/gate185.ts`, and `tests/plane21/f.ts` (all currently
+   pin `false`). The Rust
    `verify_asset_signature` tests likewise pin the compat behaviour —
    update them in the same PR, not after.
 4. Ship that change as its own release. From that release on, an unsigned
@@ -374,7 +409,15 @@ Channel rollback procedure:
    emergency stop-the-offer restore; prefer instead, once diagnosed,
    republishing a corrected manifest through the normal flow (which
    increments from the bad build) and keeping rebuild numbering monotonic.
-3. Re-run Phase 4 on the fetched restored bytes before announcing.
+3. Confirm the restored bytes before announcing. After enforcement has
+   shipped, re-run Phase 4 (strict) on the fetched restored bytes.
+   Before the flip, the last-known-good predecessor may be unsigned and
+   cannot pass strict Phase 4 by design: confirm that pre-enforcement
+   restore instead by (a) sha256 equality with the archived manifest
+   bytes the publish script saved, and (b) a `--allow-unsigned` shape
+   run, and announce it plainly as a pre-enforcement restore. (After
+   the flip, an unsigned restore no longer recovers in-place updates
+   for enforcement clients; say so if that is the situation.)
    Announce plainly: which version was withdrawn, that no client installed
    from it (verifier/client refusal), and what to do (nothing, or manual
    download if they attempted an install).
