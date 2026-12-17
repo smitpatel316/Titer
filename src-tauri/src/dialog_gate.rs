@@ -597,7 +597,10 @@ impl DialogGateState {
             inner.render_queue = kept_renders;
             if let Some(s) = &inner.showing {
                 if s.window == window {
-                    eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone)", s.label);
+                    // The slot frees, but an in-flight blocking_show
+                    // cannot be cancelled: its sheet may still be on
+                    // screen under the next grant (seq 750, 002525).
+                    eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone; in-flight presentation cannot be cancelled and may still be on screen)", s.label);
                     inner.showing = None;
                     noted = true;
                 }
@@ -739,7 +742,13 @@ pub(crate) async fn dialog_message(
     if let Some(kind) = kind {
         builder = builder.kind(kind);
     }
+    // Physical-presentation bracket (seq 750 narrowing): `granted`
+    // above marks the slot, these two lines mark the sheet itself,
+    // so a crash log can prove whether a presentation was live —
+    // or two overlapped — at the fault.
+    eprintln!("[titer/dialog] xwindow showing \"{label}\" (window={win}, id={id})");
     let result = builder.blocking_show_with_result();
+    eprintln!("[titer/dialog] xwindow shown \"{label}\" (window={win}, id={id})");
     gate.release_id(id, &win, &label);
     Ok(result)
 }
