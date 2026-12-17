@@ -183,8 +183,8 @@ await pin("fcsExportFileName windows-reserved chars, trailing dot, device stem, 
   strictEqual(fcsExportFileName('A:B*C?D"E<F>G|H'), "A-B-C-D-E-F-G-H.fcs");
   strictEqual(fcsExportFileName("Sample. "), "Sample.fcs");
   strictEqual(fcsExportFileName("CON"), "_CON.fcs");
-  strictEqual(fcsExportFileName("Sample", "^@^A"), "Sample.fcs");
-  strictEqual(fcsExportFileName("^@", "CD4+"), "CD4+.fcs");
+  strictEqual(fcsExportFileName("Sample", "\u0000\u0001"), "Sample.fcs");
+  strictEqual(fcsExportFileName("\u0000", "CD4+"), "CD4+.fcs");
 });
 await pin("CONTROL fcsExportFileName ordinary names unchanged", () => {
   strictEqual(fcsExportFileName("Fixture A", "CD4 hi"), "Fixture A - CD4 hi.fcs");
