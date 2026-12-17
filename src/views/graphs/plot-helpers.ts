@@ -1798,6 +1798,9 @@ export function applyScaleBars(fig: GraphFigure, options: GraphOptions, horizont
   const annotations: Record<string, unknown>[] = [];
   for (const row of axisOptionRows(options, horizontal)) {
     const bar = row.scaleBar;
+    // A hidden axis's furniture goes with it (seq 401): its scale bar
+    // measures that axis, so hiding the axis hides the bar and label.
+    if (row.hidden) continue;
     if (!bar || !Number.isFinite(bar.length) || bar.length <= 0) continue;
     const axis = fig.layout[row.key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object" || axis.type === "category") continue;
