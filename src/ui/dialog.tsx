@@ -196,7 +196,15 @@ export function Dialog({
       const active = document.activeElement;
       if (!active || active === document.body || !isLiveFocusCandidate(active)) {
         const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el));
-        if (target instanceof HTMLElement) target.focus();
+        // Defer past the layer-tree commit: focusing synchronously in
+        // the close span is the seq-750 crash shape (WebKit
+        // didCommitLayerTree SIGSEGV, reproduced 3/3 GUI gate runs
+        // on staging/2.7.1 vs 102/102 on v2.7.0).
+        if (target instanceof HTMLElement) {
+          requestAnimationFrame(() => {
+            if (isLiveFocusCandidate(target)) target.focus();
+          });
+        }
       }
     }
   }, [open]);
