@@ -209,8 +209,13 @@ export function PluginPanelDialog(): React.JSX.Element {
   // Seq 598: the frame should already be running (launched on enable,
   // relaunched on startup), but a pre-2.0.10 record has no persisted
   // entry source to relaunch from — recover it once, on Open, rather
-  // than showing an empty panel. Idempotent: a running frame is left
-  // alone, and a failed recovery falls through to the plain message.
+  // than showing an empty panel. Sweep 134: route through
+  // relaunchPanelFrame on EVERY open, even when a frame is running —
+  // its reuse rules return the running session only when the project
+  // binding (seq 756) still matches the open project, and recreate
+  // it otherwise; skipping the call for a running frame left a
+  // session bound to a project the user had since left serving this
+  // panel. A failed recovery falls through to the plain message.
   React.useEffect(() => {
     if (!open) {
       healAttempted.current = null;
@@ -219,7 +224,6 @@ export function PluginPanelDialog(): React.JSX.Element {
     if (pluginId === null || store === null) return;
     const rec = store.getInstalled(pluginId);
     if (rec === undefined || rec.status !== "enabled" || rec.manifest.entry === undefined) return;
-    if (getPluginWebview(pluginId) !== undefined) return;
     if (healAttempted.current === pluginId) return;
     healAttempted.current = pluginId;
     let cancelled = false;
