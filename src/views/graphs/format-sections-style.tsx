@@ -862,6 +862,24 @@ function ownStyle(context: SectionContext): React.ReactNode {
           onChange={(pieShowPercent) => set({ pieShowPercent })}
         />,
       );
+    case "venn":
+      return shapes(
+        "Circles",
+        <Toggle
+          label="Show counts"
+          checked={options.setShowCounts ?? true}
+          onChange={(setShowCounts) => set({ setShowCounts })}
+        />,
+      );
+    case "upset":
+      return shapes(
+        "Bars",
+        <Toggle
+          label="Show counts"
+          checked={options.setShowCounts ?? true}
+          onChange={(setShowCounts) => set({ setShowCounts })}
+        />,
+      );
     case "heatmap":
     case "covariance-heatmap":
       // Seq 357: the heatmap family's Cells group, completed — gap,

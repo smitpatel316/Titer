@@ -282,6 +282,8 @@ const OPTIONAL_OPTIONS = {
   fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  // Seq 939: the UpSet order / set-count labels (absent = their defaults).
+  upsetSort: "upsetSort", setShowCounts: "boolean",
   // Seq 721/723/726: error band, legend toggle, fixed-look lines.
   errorStyle: "errorStyle", errorFill: "color", errorBandOpacity: "number",
   showLegend: "boolean", lineColor: "color",
@@ -624,6 +626,8 @@ const READ_OPTION = {
   scaleBar: readScaleBar,
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
   boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
+  upsetSort: (v: unknown) =>
+    (GRAPH_CHOICES.upsetSort as readonly unknown[]).includes(v) ? (v as GraphOptions["upsetSort"]) : undefined,
   texts: (v: unknown) => {
     // A graph's significance pairs, keeping the usable ones (M6): one bad
     // entry used to drop the whole list.

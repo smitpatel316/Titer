@@ -40,6 +40,7 @@ import { groupedLines } from "./grouped-lines";
 import { groupedStacked } from "./grouped-stacked";
 import { groupedHbars } from "./grouped-hbars";
 import { pie, donut } from "./pie";
+import { upset, venn } from "./venn-upset";
 import { powStacked } from "./pow-stacked";
 import { schildPlot } from "./schild-plot";
 import { smoothCurve } from "./smooth-curve";
@@ -97,11 +98,23 @@ export function addToLayout(fig: GraphFigure, parts: { shapes?: unknown[]; annot
  *  "multiple" plots a Multiple Variables table's numeric columns (its graphs
  *  read a sibling analysis, not the columns directly — shared with plan 05's
  *  ROC work, not a one-off). */
-type GraphFamily = "column" | "xy" | "grouped" | "pie" | "heatmap" | "volcano" | "histogram" | "multiple";
+type GraphFamily =
+  | "column"
+  | "xy"
+  | "grouped"
+  | "pie"
+  | "heatmap"
+  | "volcano"
+  | "histogram"
+  | "multiple"
+  // Set diagrams (seq 939): Venn and UpSet — axis-less like a pie (their sets
+  // are the table's groups/columns, their counts the membership regions).
+  | "sets";
 
 /** Whether a graph has a value axis to draw reference lines across (a volcano has its own
  *  cutoffs; a pie and a heatmap have none). */
-export const hasValueAxis = (family: GraphFamily) => family !== "pie" && family !== "heatmap" && family !== "volcano";
+export const hasValueAxis = (family: GraphFamily) =>
+  family !== "pie" && family !== "heatmap" && family !== "volcano" && family !== "sets";
 
 /** Whether a graph shows (Format panel) and draws (graph view / figure
  *  builder) reference lines: the legacy family rule, plus any graph
@@ -336,6 +349,8 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "floating-bars": floatingBars,
   pie,
   donut,
+  venn,
+  upset,
   "pow-stacked": powStacked,
   "schild-plot": schildPlot,
   "smooth-curve": smoothCurve,
@@ -733,6 +748,9 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "qq-plot",
     "pie",
     "donut",
+    // Seq 939: each column a set, each row an element (1 = in the set).
+    "venn",
+    "upset",
     "bland-altman",
     "roc-curve",
     "monte-carlo-histogram",
@@ -785,6 +803,9 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "monte-carlo-histogram",
     // Seq 212: one bar per row × group, spanning the cell's min to max.
     "floating-bars",
+    // Seq 939: each group a set, each row an element (over 0 = in the set).
+    "venn",
+    "upset",
   ]),
   // A nested table's groups plot one series per group across the rows, as a
   // grouped table's do — the grouped builders read the groups through
@@ -855,6 +876,10 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
     case "pie":
     case "donut":
       return type;
+    case "venn":
+      return "pie"; // circles, like a pie's round glyph
+    case "upset":
+      return "bars";
     case "heatmap":
       return "cells";
     case "survival":

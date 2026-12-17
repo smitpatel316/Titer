@@ -412,6 +412,29 @@ function dataOptions(c: SectionContext): React.ReactNode {
           ]}
         />
       );
+    case "venn":
+      return (
+        <p className="text-small text-secondary">
+          Each set is a group (or column); a row is in a set when its value is over 0. Circle areas are the set
+          sizes and overlaps the pairwise counts. More than three sets: the first three draw — use an UpSet plot for
+          the rest.
+        </p>
+      );
+    case "upset":
+      return (
+        <Choice
+          label="Intersection order"
+          value={options.upsetSort ?? "size-desc"}
+          onChange={(upsetSort) => set({ upsetSort })}
+          items={[
+            { value: "size-desc", label: "Size, largest first" },
+            { value: "size-asc", label: "Size, smallest first" },
+            { value: "degree-desc", label: "Sets per intersection, most first" },
+            { value: "degree-asc", label: "Sets per intersection, fewest first" },
+            { value: "input", label: "Table order" },
+          ]}
+        />
+      );
     case "roc-curve": {
       // Which truth value counts as positive — the graph's own choice, so
       // it can match the ROC analysis's wizard answer instead of always

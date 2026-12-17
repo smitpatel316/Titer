@@ -78,6 +78,13 @@ export type GraphType =
   | "waterfall"
   | "qq-plot"
   | "residuals"
+  // Set diagrams (seq 939): a Venn diagram (2–3 sets, area-proportional
+  // circles) and an UpSet plot (3–12 sets, intersection bars over a
+  // membership matrix), both read from a membership table — each set a
+  // group/column, each row an element in or out of it (see
+  // views/graphs/venn-upset.ts).
+  | "venn"
+  | "upset"
   // Multiple Variables kinds (Prism 11.1 gallery, seq 209): Prism-named
   // variants of shapes Titer already draws for other tables — a strip plot
   // is Individual values, a summary symbol / bar chart is Mean-or-median-
@@ -118,6 +125,9 @@ export const GRAPH_CHOICES = {
   xDateFormat: ["16-jan-2004", "jan 16, 2004", "2024-01-16", "16 jan 2004", "jan 2004", "2004", "16-jan", "01/16/2004"],
   xElapsedFormat: ["h", "h:mm", "h:mm:ss", "h:mm:ss.ms"],
   stackAs: ["values", "percent"],
+  // UpSet intersection order (seq 939): by size or by degree (the number of
+  // sets in the combination), largest first or last, or table order.
+  upsetSort: ["size-desc", "size-asc", "degree-desc", "degree-asc", "input"],
   shape: ["bar", "point", "line"],
   kind: ["box", "violin"],
   // A box's whiskers: min to max, Tukey's 1.5×IQR fences (outliers as points),
@@ -452,6 +462,12 @@ export interface GraphOptions {
   // column's total (sum) or mean; percentages vs. raw values on the slice labels.
   pieValue: Choice<"pieValue">;
   pieShowPercent: boolean;
+  // Venn/UpSet (seq 939): the UpSet's intersection order, and whether the
+  // exact-region counts (Venn) / intersection sizes (UpSet bars) are labelled.
+  // Optional like sigEnds: absent reads as the defaults ("size-desc" / true),
+  // so a file written before these keys existed opens clean, never "updated".
+  upsetSort?: Choice<"upsetSort">;
+  setShowCounts?: boolean;
   // Grouped bars/scatter (interleaved bars, horizontal bars, interleaved scatter):
   // interleave groups within each row, give each group its own block of
   // categories (Prism's "Separated" arrangement), or draw every group's bar
