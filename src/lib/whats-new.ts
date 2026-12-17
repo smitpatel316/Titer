@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.4",
+    title: "Titer 2.7.4 \u2014 sweep 138, FlowJo spillover spellings",
+    items: [
+      "Imports and tables: oversized .prism replicate ranges and over-declared layouts are refused instead of fabricating columns, group and subcolumn renames keep their variable types, level order and label variable, and cell-background paint clamps negative range starts.",
+      "Export and flow: Keynote export refuses non-finite geometry, writing a ragged row wider than the table no longer crashes, and lone case or space variants of $SPILLOVER, $SPILL and $COMP are canonicalised so compensation is no longer silently absent.",
+      "Testing: plane24 pin suites, a mounted-frame plugin provenance E2E and a third FlowJo compensation E2E join the gate. Seq 750 remains open \u2014 narrowed, not a proven fix.",
+    ],
+  },
+  {
     version: "2.7.3",
     title: "Titer 2.7.3 \u2014 sweeps 135/137, FlowJo compensation shapes",
     items: [
