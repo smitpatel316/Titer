@@ -169,7 +169,7 @@ await check("N9: decoys outside the .prev-* pattern are never touched", () => {
   ok(names.includes("mac-dmg-proof-discovery-backup.json.bak"), "non-.prev sibling must survive");
 });
 
-await check("N9: hostile entries — directory archive fails logged, symlink target never harmed", () => {
+await check("N9: hostile entries — directory archive refused (non-regular), symlink target never harmed", () => {
   const dirName = "mac-dmg-proof-discovery-backup.json.prev-20260101000000";
   const linkName = "mac-dmg-proof-discovery-backup.json.prev-20260102000000";
   const seeds: Seed[] = [
@@ -181,7 +181,7 @@ await check("N9: hostile entries — directory archive fails logged, symlink tar
   ];
   const { stdout, names, symlinkTargetsIntact } = runRetention(seeds);
   ok(names.includes(dirName), "directory masquerading as an archive must survive rm -f");
-  ok(stdout.includes(`DMG_PROOF_BACKUP_PRUNE_FAIL ${dirName}`) || stdout.split("\n").some((l) => l.includes("PRUNE_FAIL") && l.includes(dirName)), "directory prune failure must be logged");
+  ok(!stdout.includes(`DMG_PROOF_BACKUP_PRUNED`) || !stdout.split("\n").some((l) => l.includes("PRUNED") && l.includes(dirName)), "directory archive must never be pruned (sweep133 non-regular refuse)");
   ok(symlinkTargetsIntact, "the file behind a symlinked archive must survive retention byte-for-byte");
   ok(stdout.includes("RETENTION-DONE"), "block must complete despite the hostile entries");
 });
