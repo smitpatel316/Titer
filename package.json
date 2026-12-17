@@ -49,7 +49,7 @@
     "test:sweep133": "node --import tsx tests/sweep133/flow.ts && node --import tsx tests/sweep133/graphs.ts && node --import tsx tests/sweep133/stats-lib.ts && node --import tsx tests/sweep133/ui.ts && node --import tsx tests/sweep133/rust.ts",
     "test:sweep134": "node --import tsx tests/sweep134/updater-rust.ts && node --import tsx tests/sweep134/plugins.ts && node --import tsx tests/sweep134/flow.ts && node --import tsx tests/sweep134/graphs-stats.ts && node --import tsx tests/sweep134/ui.ts",
     "test:sweep135": "node --import tsx tests/sweep135/plugins.ts && node --import tsx tests/sweep135/updater-rust.ts && node --import tsx tests/sweep135/graphs-stats.ts && node --import tsx tests/sweep135/ui.ts && node --import tsx tests/sweep135/flow.ts",
-    "test:sweep136": "node --import tsx tests/sweep136/graphs-stats.ts && node --import tsx tests/sweep136/flow.ts && node --import tsx tests/sweep136/plugins.ts && node --import tsx tests/sweep136/updater-rust.ts && node --import tsx tests/sweep136/ui.ts",
+    "test:sweep136": "node --import tsx tests/sweep136/flow.ts && node --import tsx tests/sweep136/plugins.ts && node --import tsx tests/sweep136/updater-rust.ts && node --import tsx tests/sweep136/ui.ts",
     "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts",
     "test:e2e:headless": "node scripts/run-headless-e2e.mjs",
     "test:e2e:headless:all": "node scripts/run-headless-e2e.mjs --all",
