@@ -187,6 +187,7 @@ impl DialogGateState {
     /// One render/export span began in `window`, registered at once.
     /// The command path uses `begin_wait`; this immediate form is the
     /// shared tail of it (and what the unit tests drive).
+    #[cfg(test)]
     pub(crate) fn begin(&self, window: &str, label: &str) {
         let mut inner = self.lock();
         if inner.forgotten.contains(window) {
@@ -233,6 +234,7 @@ impl DialogGateState {
     ///   parking behind it cannot deadlock — it only stops new work
     ///   starting under the presented sheet. (The JS twin already
     ///   parks this span; Rust joining it was the asymmetry.)
+    ///
     /// Parking behind a queued dialog is likewise safe: the queued
     /// dialog's grant waits on busy draining, and a parked span is
     /// not busy, so the dialog grants, presents, and releases, and
@@ -1082,7 +1084,7 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
-        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
         // Wrong id frees nothing.
         gate.picker_done(second, "project-1", "first");
         assert_eq!(
@@ -1106,8 +1108,8 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
-        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
-        let third = gate.enqueue_picker("project-3", "third", |_| recorder(&order, "third"));
+        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let _third = gate.enqueue_picker("project-3", "third", |_| recorder(&order, "third"));
         // Destroying the showing window frees the slot and the head
         // survivor picker presents from forget_window's own extraction.
         gate.forget_window("project-1");
@@ -1132,7 +1134,7 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
-        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
         // end() without a begin, and a second end() for a finished span,
         // are ignored — neither presents over the showing picker.
         gate.end("project-2", "never-began");
@@ -1150,7 +1152,7 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         gate.begin("project-1", "figure-svg");
-        let survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        let _survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
         gate.forget_window("project-9");
         assert_eq!(total_busy(&gate.lock()), 1, "forgetting an unknown window cleared a live span");
         assert!(order.lock().unwrap().is_empty(), "unknown-window forget presented over a busy span");
@@ -1163,7 +1165,7 @@ mod tests {
         let gate = DialogGateState::default();
         let order = Arc::new(Mutex::new(Vec::new()));
         gate.begin("project-1", "export-pdf");
-        let survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        let _survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
         gate.forget_window("project-1");
         gate.forget_window("project-1");
         assert_eq!(

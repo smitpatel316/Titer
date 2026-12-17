@@ -160,7 +160,7 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
             // every event maps to NaN. Finite-check the solved
             // coefficients (a must also stay positive) and refuse.
             let coeffs = hyperlog_coeffs(t, w, m, a);
-            if !(coeffs.a > 0.0)
+            if coeffs.a <= 0.0 || coeffs.a.is_nan()
                 || !coeffs.a.is_finite()
                 || !coeffs.b.is_finite()
                 || !coeffs.c.is_finite()
