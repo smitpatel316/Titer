@@ -59,7 +59,7 @@
     "test:plane18": "node --import tsx tests/plane18/c.ts && node --import tsx tests/plane18/d.ts && node --import tsx tests/plane18/e.ts && node --import tsx tests/plane18/f.ts && node --import tsx tests/plane18/g.ts",
     "test:plane19": "node --import tsx tests/plane19/c.ts && node --import tsx tests/plane19/d.ts && node --import tsx tests/plane19/e.ts && node --import tsx tests/plane19/f.ts && node --import tsx tests/plane19/g.ts && node --import tsx tests/plane19/gate132-cr.ts && node --import tsx tests/plane19/laneA19-cr185.ts",
     "test:plane20": "node --import tsx tests/plane20/d.ts && node --import tsx tests/plane20/e.ts && node --import tsx tests/plane20/f.ts && node --import tsx tests/plane20/laneB-cr185-followup.ts",
-    "test:plane21": "node --import tsx tests/plane21/a.ts && node --import tsx tests/plane21/b.ts && node --import tsx tests/plane21/d.ts && node --import tsx tests/plane21/f.ts && node --import tsx tests/plane21/seq750.ts"
+    "test:plane21": "node --import tsx tests/plane21/a.ts && node --import tsx tests/plane21/b.ts && node --import tsx tests/plane21/c.ts && node --import tsx tests/plane21/d.ts && node --import tsx tests/plane21/f.ts && node --import tsx tests/plane21/seq750.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
