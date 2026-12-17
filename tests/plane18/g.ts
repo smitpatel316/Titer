@@ -155,9 +155,9 @@ const bands = (...counts: number[]) => counts.map((count, i) => ({ name: `B${i}`
   // (The grid guards an empty query; the function itself matches every
   // filled cell for "" — pinned here as current behaviour.)
   const fc: TableData = { columns: ["Title", "A"], rows: [["Alpha", null], ["beta", "ALPHABET"]] };
-  ok(eq(findCells(fc, "alpha"), [{ r: 0, c: 0 }, { r: 1, c: 1 }]), "coverage findCells case-insensitive, row-major order");
-  ok(eq(findCells(fc, "zzz"), []), "coverage findCells no match is empty");
-  ok(findCells(fc, "").length === 3, "coverage findCells empty query matches every filled cell (grid guards this)");
+  ok(eq(findCells(fc, "alpha").matches, [{ r: 0, c: 0 }, { r: 1, c: 1 }]), "coverage findCells case-insensitive, row-major order");
+  ok(eq(findCells(fc, "zzz").matches, []), "coverage findCells no match is empty");
+  ok(findCells(fc, "").matches.length === 3, "coverage findCells empty query matches every filled cell (grid guards this)");
 
   // linkedPasteAfterInsert / Delete: boundary at the anchor itself.
   const link = { sourcePath: "/tmp/s.csv", sourceName: "s", kind: "csv" as const, row: 5, col: 3, rows: 2, cols: 2, autoUpdate: true };

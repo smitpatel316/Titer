@@ -162,12 +162,13 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
           off();
           try {
             if (!path) return;
+            const pickedPath = path;
             await convertPrismFile(
-              await withGuiReadTimeout(() => native.readPrismBytes(path), path),
-              fileTitle(path),
+              await withGuiReadTimeout(() => native.readPrismBytes(pickedPath), pickedPath),
+              fileTitle(pickedPath),
             );
           } catch (err) {
-            const recourse = tccImportRecourse(path, err, native.isMac);
+            const recourse = path ? tccImportRecourse(path, err, native.isMac) : null;
             setPrivacyRecourse(recourse !== null);
             setError(recourse?.message ?? `“${path}” couldn't be read.`);
           } finally {

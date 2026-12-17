@@ -213,7 +213,7 @@ export class SharedProcessGate implements ProcessGateBackend {
     });
   }
 
-  endRender(window: string, label: string): Promise<void> {
+  endRender(window: string, label: string, _opts?: RenderSpanOptions): Promise<void> {
     const busy = this.busyByWindow.get(window) ?? 0;
     if (busy <= 0) {
       this.log(`xwindow render end "${label}" (window=${window}) without a matching begin; ignoring`);
