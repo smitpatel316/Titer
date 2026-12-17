@@ -640,8 +640,10 @@ fn lookup<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
 }
 
 /// One warning per TEXT keyword repeated with the same spelling
-/// (modulo surrounding space): earlier values were silently shadowed
-/// by whichever occurrence `lookup`'s sweep-117/118 precedence keeps.
+/// (modulo surrounding space): some occurrences are not the one
+/// `lookup`'s sweep-117/118 precedence retains (CR follow-up: the
+/// exact-spelling tier can retain an early value, so "earlier
+/// values were shadowed" would misreport which occurrence won).
 /// Case-variant spellings are not named. The warning names only the
 /// key and its count — never a raw value: warnings are forwarded
 /// unchanged into the tool-facing import summary (CR #300 Minor), so
@@ -668,7 +670,7 @@ fn duplicate_keyword_warnings(pairs: &[(String, String)]) -> Vec<String> {
         .filter(|(_, count)| *count > 1)
         .map(|(key, count)| {
             format!(
-                "TEXT keyword \"{key}\" appears {count} times in this dataset — earlier values were shadowed."
+                "TEXT keyword \"{key}\" appears {count} times in this dataset — some values were shadowed."
             )
         })
         .collect()
@@ -2529,7 +2531,7 @@ mod tests {
         assert_eq!(
             warnings,
             vec![
-                "TEXT keyword \"$P1N\" appears 3 times in this dataset — earlier values were shadowed."
+                "TEXT keyword \"$P1N\" appears 3 times in this dataset — some values were shadowed."
             ],
             "exact-spelling repeats named once; case variant not counted: {warnings:?}"
         );
@@ -2559,8 +2561,8 @@ mod tests {
         assert_eq!(
             warnings,
             vec![
-                "TEXT keyword \"CUSTOM\" appears 2 times in this dataset — earlier values were shadowed.",
-                "TEXT keyword \"$P1R\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"CUSTOM\" appears 2 times in this dataset — some values were shadowed.",
+                "TEXT keyword \"$P1R\" appears 2 times in this dataset — some values were shadowed.",
             ],
             "count-only warnings in first-seen order: {warnings:?}"
         );
@@ -2577,8 +2579,8 @@ mod tests {
         assert_eq!(
             many_warnings,
             vec![
-                "TEXT keyword \"K0\" appears 2 times in this dataset — earlier values were shadowed.",
-                "TEXT keyword \"K199\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"K0\" appears 2 times in this dataset — some values were shadowed.",
+                "TEXT keyword \"K199\" appears 2 times in this dataset — some values were shadowed.",
             ],
             "distinct-key order preserved: {many_warnings:?}"
         );
