@@ -1823,6 +1823,8 @@ export interface ProjectNode {
   highlight?: SheetHighlight;
   tableType?: TableType;
   data?: TableData;
+  /** Original release attached at import. Remains with locally edited cells. */
+  releaseSource?: import("../lib/release-source").ReleaseSource;
   /** Tables computed from another only: how (their `data` is computed, never typed). */
   transform?: Transform;
   /** The user's note on the item (none: empty), in the right panel's Notes. */

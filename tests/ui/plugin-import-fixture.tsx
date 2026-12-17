@@ -1,0 +1,44 @@
+import { setTauriInvokeHandler } from "./tauri-internals-mock";
+import { createRoot } from "react-dom/client";
+import { useState } from "react";
+import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
+import { launchPluginWebview } from "../../src/plugins/isolation";
+import { PluginIsolationWebview } from "../../src/plugins/isolation-view";
+import { usePluginHostRouter } from "../../src/plugins/plugin-host-view";
+import type { PluginRecord } from "../../src/plugins/loader";
+
+const record: PluginRecord = {
+  manifest: { id: "test.csv", name: "CSV test", version: "1.0.0", apiVersion: "3.0", author: "Test", license: "MIT",
+    permissions: ["import-data"], networkHosts: ["https://test.invalid"], entry: "index.js" },
+  status: "enabled", grantedPermissions: ["import-data"], analyses: [], installedAt: new Date().toISOString(),
+  source: { kind: "zip", name: "test.zip" },
+};
+const launched = launchPluginWebview(record, { source: "document.body.textContent = 'Ready';", isEnabled: () => true });
+if ("error" in launched) throw new Error(launched.error);
+const session = launched.session;
+type Prompt = { message: string; finish: (answer: string) => void };
+let prompt: (value: Prompt | null) => void;
+setTauriInvokeHandler((command, args) => {
+  if (command === "plugin:dialog|message") return new Promise<string>(resolve => {
+    prompt({ message: (args as { message: string }).message, finish(answer) { prompt(null); resolve(answer); } });
+  });
+  return Promise.resolve(undefined);
+});
+
+function Fixture() {
+  const [pending, setPending] = useState<Prompt | null>(null);
+  prompt = setPending;
+  const store = useProjectStore();
+  const host = usePluginHostRouter(record.manifest);
+  const linked = Object.values(store.nodes).filter(node => node.releaseSource);
+  return <>
+    <button onClick={() => store.openTab()}>New tab</button>
+    <output>{linked.length} linked tables</output>
+    {pending && <div role="dialog">{pending.message}
+      <button onClick={() => pending.finish("Import")}>Import</button>
+      <button onClick={() => pending.finish("Cancel")}>Cancel</button>
+    </div>}
+    {host && <PluginIsolationWebview session={session} host={host} />}
+  </>;
+}
+createRoot(document.getElementById("root")!).render(<ProjectProvider><Fixture /></ProjectProvider>);

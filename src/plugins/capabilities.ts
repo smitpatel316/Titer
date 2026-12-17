@@ -34,6 +34,7 @@ export type TiterCommand =
   | "titer.openLink"
   | "titer.fetch"
   | "titer.importData"
+  | "titer.importCsv"
   | "titer.secureGet"
   | "titer.secureSet"
   | "titer.secureDelete";
@@ -48,6 +49,7 @@ export const KNOWN_COMMANDS: readonly TiterCommand[] = [
   "titer.openLink",
   "titer.fetch",
   "titer.importData",
+  "titer.importCsv",
   "titer.secureGet",
   "titer.secureSet",
   "titer.secureDelete",
@@ -65,6 +67,7 @@ export const COMMAND_PERMISSIONS: Record<TiterCommand, PluginPermission> = {
   "titer.openLink": "open-link",
   "titer.fetch": "network",
   "titer.importData": "import-data",
+  "titer.importCsv": "import-data",
   "titer.secureGet": "secure-storage",
   "titer.secureSet": "secure-storage",
   "titer.secureDelete": "secure-storage",
@@ -82,6 +85,7 @@ export const COMMAND_DESCRIPTIONS: Record<TiterCommand, string> = {
   "titer.openLink": "open a link in the browser",
   "titer.fetch": "access the network",
   "titer.importData": "import data into the open project",
+  "titer.importCsv": "import a verified CSV into the confirmed project",
   "titer.secureGet": "read its saved sign-in",
   "titer.secureSet": "save its sign-in",
   "titer.secureDelete": "forget its saved sign-in",
