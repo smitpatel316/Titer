@@ -494,10 +494,16 @@ function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
       // a tiny T, or underflow to 0 against a huge sinh factor).
       // Sweep 134: a subnormal arg is underflow too — it carries a
       // handful of quanta, so asinh(arg) inherits a large relative
-      // error the log domain does not have.
-      const arg = (x / t.T) * Math.sinh(t.M * LN10);
+      // error the log domain does not have. Sweep 135: the same for
+      // a subnormal x/T intermediate whose arg is normal again after
+      // the huge sinh factor (x=1e-10, T=1e308, M=130: x/T=1e-318,
+      // arg~5e-189, direct form 1.3e-6 low).
+      const ratio = x / t.T;
+      const arg = ratio * Math.sinh(t.M * LN10);
       const asinhArg =
-        Number.isFinite(arg) && (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0)
+        Number.isFinite(arg) &&
+        (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0) &&
+        (ratio === 0 || Math.abs(ratio) >= 2.2250738585072014e-308)
           ? Math.asinh(arg)
           : Math.sign(x) *
             asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinh(t.M * LN10));
@@ -546,9 +552,17 @@ export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): num
       // T=1e308, y≈4.94e-321 the ratio rounded to one quantum
       // (5e-324) and the direct form returned a value 52% too large,
       // where the log domain is exact.
-      const ratio = Math.sinh(p) / Math.sinh(t.M * LN10);
+      const sinhP = Math.sinh(p);
+      const ratio = sinhP / Math.sinh(t.M * LN10);
       const direct = t.T * ratio;
-      if (Number.isFinite(direct) && (Math.abs(ratio) >= 2.2250738585072014e-308 || p === 0)) return direct;
+      // Sweep 135: a subnormal sinh(p) numerator takes the log
+      // domain too, symmetric with the forward x/T intermediate.
+      if (
+        Number.isFinite(direct) &&
+        (Math.abs(ratio) >= 2.2250738585072014e-308 || p === 0) &&
+        (sinhP === 0 || Math.abs(sinhP) >= 2.2250738585072014e-308)
+      )
+        return direct;
       const logAbs = Math.log(t.T) + logSinh(Math.abs(p)) - logSinh(t.M * LN10);
       return Math.sign(p) * Math.exp(logAbs);
     }

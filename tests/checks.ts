@@ -28032,11 +28032,13 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   // Sweep 134 blind spot: the scan below is one level deep, so a pin
   // nested at tests/<dir>/<sub>/*.ts executed nowhere while the gate
   // stayed green. Any nested .ts must be named in the exclusion map.
+  // Sweep 135: .tsx/.mts too — a nested pin/helper in either was
+  // invisible to this walk and the one-level scan alike.
   const walkNested = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) walkNested(rel);
-      else if (entry.name.endsWith(".ts") && rel.split("/").length > 3)
+      else if (/\.(ts|tsx|mts)$/.test(entry.name) && rel.split("/").length > 3)
         ok(
           excluded.has(rel),
           `${rel} is nested below tests/<dir>/ where the seq-551 scan cannot wire it — flatten it or exclude it in the seq-551 map with its reason`,

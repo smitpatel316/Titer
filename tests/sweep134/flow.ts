@@ -22,7 +22,9 @@ async function pin(name: string, fn: () => void | Promise<void>): Promise<void> 
   passed++;
   console.log(`ok ${passed} - ${name}`);
 }
-const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
+// Relative, not floored at 1 (sweep 135): the floor made the sub-1
+// pins below vacuous — near(0, 3.2e-16) passed at eps=1e-9 absolute.
+const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps * Math.abs(b);
 
 // ── 1. XLSX: a PI holding markup is not rows
 const xlsx = async (sheetXml: string): Promise<Uint8Array> => {

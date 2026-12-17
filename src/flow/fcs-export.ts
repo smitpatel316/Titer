@@ -59,7 +59,8 @@ export interface FlowFcsExportArgs {
  *  the Windows-reserved characters (`<>:"|?*`) get the same dash, a
  *  trailing dot/space is trimmed (Windows strips it, renaming the
  *  file under the export), a reserved device stem (CON, PRN, …) is
- *  prefixed, and a part that cleans to empty (a control-only
+ *  prefixed (with any extension — Windows reserves `CON.txt` too,
+ *  sweep 135), and a part that cleans to empty (a control-only
  *  population name) leaves no dangling ` - ` separator. The extension
  *  is always `.fcs`. */
 export function fcsExportFileName(sampleName: string, populationName?: string | null): string {
@@ -72,7 +73,7 @@ export function fcsExportFileName(sampleName: string, populationName?: string | 
       .replace(/[. ]+$/, "");
   const parts = [clean(sampleName), populationName ? clean(populationName) : ""].filter(Boolean);
   let base = parts.join(" - ") || "export";
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base = `_${base}`;
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base)) base = `_${base}`;
   return `${base}.fcs`;
 }
 
