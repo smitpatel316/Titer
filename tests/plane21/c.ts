@@ -286,7 +286,7 @@ const src = (p: string) => readFileSync(join(root, p), "utf8");
 { // Low#146: normalized site copy; both forbidden claims absent.
   const norm = (t: string) => t.replace(/\s+/g, " ");
   const readme = norm(src("site/README.md"));
-  const stats = src("site/stats.html");
+  const stats = norm(src("site/stats.html"));
   check(
     "B146 Low146 site copy forbids both claims under whitespace normalization",
     !readme.includes("no external image") && readme.includes("AlternativeTo badge") &&
@@ -395,17 +395,19 @@ const src = (p: string) => readFileSync(join(root, p), "utf8");
       sPairs != null && JSON.stringify(sPairs.map((p) => p.pair).sort()) === JSON.stringify(["A-B", "A-C", "B-C"]) && sPairs.every((p) => p.ok),
       JSON.stringify(sPairs),
     );
-    for (const [label, params, want] of [
-      ["bonferroni", { posthoc: "bonferroni" }, 3],
-      ["sidak", { posthoc: "sidak" }, 3],
-      ["lsd", { posthoc: "lsd" }, 3],
-      ["dunnett", { posthoc: "dunnett", control: "A" }, 2],
+    for (const [label, params, wantPairs] of [
+      ["bonferroni", { posthoc: "bonferroni" }, ["A-B", "A-C", "B-C"]],
+      ["sidak", { posthoc: "sidak" }, ["A-B", "A-C", "B-C"]],
+      ["lsd", { posthoc: "lsd" }, ["A-B", "A-C", "B-C"]],
+      ["dunnett", { posthoc: "dunnett", control: "A" }, ["B-A", "C-A"]],
     ] as const) {
       const out = await runAnalysis("anova", table as never, params as never);
       const pairs = finitePairs(out);
       check(
-        `R125 Low125 ${label} has ${want} complete finite pairs`,
-        pairs != null && pairs.length === want && pairs.every((p) => p.ok),
+        `R125 Low125 ${label} has exactly ${wantPairs.join("/")} complete finite pairs`,
+        pairs != null &&
+          JSON.stringify(pairs.map((p) => p.pair).sort()) === JSON.stringify([...wantPairs].sort()) &&
+          pairs.every((p) => p.ok),
         JSON.stringify(pairs),
       );
     }
