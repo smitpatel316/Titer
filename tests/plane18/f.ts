@@ -2,9 +2,10 @@
 // Round 18 Lane F pins (plane18/cr-ui-bridge) — ui/dialogs/a11y/bridge/
 // host-fetch/plugins-live/rust-live OPEN rows not re-derived in Round 17,
 // each verified on origin/main 31fd7ca8 this lane:
-//  - Low#61 (plugins-live): isolation payload sizing walks invoke caller
-//    getters BEFORE revocation arming / AFTER the settle liveness check,
-//    so a getter teardown neither stops dispatch nor blocks delivery.
+//  - Low#61 (plugins-live): DEDUPED in Round 18 Lane R — #291
+//    (plane18/cr-stats) carries the stronger assertSessionLive() recheck
+//    after both payload walks; this lane's inline copy was removed so
+//    the two PRs no longer conflict in isolation.ts. #291 owns the pin.
 //  - Low#157 (bridge/updates): latestVersion races main.json() then calls
 //    body.cancel() on the locked stream — rejects, read continues.
 //  - Low#161 (bridge/updates): fallback offer compares isNewer before
@@ -28,15 +29,6 @@ import { strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { linkedImageMimeForBytes, pathBasename } from "../../src/lib/linked-image";
 import { latestVersion } from "../../src/lib/version";
-import { CapabilityDeniedError } from "../../src/plugins/capabilities";
-import {
-  clearLiveGrantedPermissions,
-  interceptPluginCall,
-  launchPluginWebview,
-  setLiveGrantedPermissions,
-  teardownAllPluginWebviews,
-  teardownPluginWebview,
-} from "../../src/plugins/isolation";
 import { validateHostFetchArgs } from "../../src/plugins/host-fetch";
 import { checkForUpdates, type UpdateDeps } from "../../src/updates";
 
@@ -77,130 +69,6 @@ const convertToNestedKeyAction = await loadHelper<ConvertKey>(
   "convertToNestedKeyAction",
   convertKeyBase,
 );
-
-// ── §A Low#61: liveness must survive payload-getter side effects ─────────
-const PID = "plane18-f61";
-function cleanup61(): void {
-  teardownAllPluginWebviews();
-  clearLiveGrantedPermissions(PID);
-}
-function launch61() {
-  cleanup61();
-  const record = {
-    manifest: {
-      id: PID,
-      name: "Plane18 F61",
-      version: "1.0.0",
-      apiVersion: "3.0",
-      author: "plane18",
-      license: "MIT",
-      permissions: ["read-table"],
-      entry: "entry.js",
-    },
-    status: "enabled",
-    grantedPermissions: ["read-table"],
-  } as unknown as Parameters<typeof launchPluginWebview>[0];
-  const launched = launchPluginWebview(record, { source: "// f61", isEnabled: () => true });
-  if (!("session" in launched)) throw new Error(`launch failed: ${launched.error}`);
-  return launched.session;
-}
-try {
-  // Control: an ordinary granted call delivers (pass base + head).
-  {
-    const session = launch61();
-    let calls = 0;
-    const host = async () => {
-      calls++;
-      return { ok: true };
-    };
-    const out = await interceptPluginCall(session, "titer.readTable", {}, host);
-    check("A1 control: ordinary granted call delivers", calls === 1 && (out as { ok: boolean }).ok === true);
-  }
-  // Args getter tears the session down during sizing: dispatch must not
-  // start. Base starts host work (host called) — the settle check only
-  // blocks delivery, not the side effect.
-  {
-    const session = launch61();
-    let calls = 0;
-    const host = async () => {
-      calls++;
-      return { ok: true };
-    };
-    const args: Record<string, unknown> = {};
-    Object.defineProperty(args, "boom", {
-      enumerable: true,
-      get() {
-        teardownPluginWebview(PID);
-        return 1;
-      },
-    });
-    let denied = false;
-    try {
-      await interceptPluginCall(session, "titer.readTable", args, host);
-    } catch (err) {
-      denied = err instanceof CapabilityDeniedError;
-    }
-    check("A2 args-getter teardown: host never dispatched, denial", denied && calls === 0, `calls=${calls} denied=${denied}`);
-  }
-  // Args getter narrows live grants during sizing: dispatch must use the
-  // refreshed grants, not the ctx captured before the walk.
-  {
-    const session = launch61();
-    let calls = 0;
-    const host = async () => {
-      calls++;
-      return { ok: true };
-    };
-    const args: Record<string, unknown> = {};
-    Object.defineProperty(args, "boom", {
-      enumerable: true,
-      get() {
-        setLiveGrantedPermissions(PID, []);
-        return 1;
-      },
-    });
-    let denied = false;
-    try {
-      await interceptPluginCall(session, "titer.readTable", args, host);
-    } catch (err) {
-      denied = err instanceof CapabilityDeniedError;
-    }
-    check("A3 args-getter grant-narrowing: refreshed grants deny pre-dispatch", denied && calls === 0, `calls=${calls} denied=${denied}`);
-  }
-  // Result getter tears the session down during result sizing (after the
-  // settle recheck): delivery must still be blocked.
-  {
-    const session = launch61();
-    const evil: Record<string, unknown> = {};
-    Object.defineProperty(evil, "boom", {
-      enumerable: true,
-      get() {
-        teardownPluginWebview(PID);
-        return 1;
-      },
-    });
-    const host = async () => evil;
-    let denied = false;
-    let delivered = false;
-    try {
-      await interceptPluginCall(session, "titer.readTable", {}, host);
-      delivered = true;
-    } catch (err) {
-      denied = err instanceof CapabilityDeniedError;
-    }
-    check("A4 result-getter teardown: result not delivered", denied && !delivered && session.calls === 0, `denied=${denied} delivered=${delivered} calls=${session.calls}`);
-  }
-  // Control: a benign enumerable getter (no side effect) still delivers.
-  {
-    const session = launch61();
-    const args: Record<string, unknown> = {};
-    Object.defineProperty(args, "fine", { enumerable: true, get: () => 2 });
-    const out = await interceptPluginCall(session, "titer.readTable", args, async () => ({ ok: true }));
-    check("A5 control: benign getter arg delivers", (out as { ok: boolean }).ok === true);
-  }
-} finally {
-  cleanup61();
-}
 
 // ── §B Low#157: timeout must cancel the underlying read ──────────────────
 // The fetch stub answers fast for controls; the hung-drip behaviour is
