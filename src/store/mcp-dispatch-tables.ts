@@ -1,3 +1,5 @@
+import { createdTableId, insertTable } from "../services/tables";
+import { requireOperation } from "../services/context";
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
 import { sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
@@ -211,8 +213,10 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
   const preState = deps.getState();
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
+  if (deps.context) requireOperation(deps.context, "create-table", true);
   const importedId = actions.createTableWithData(table.tableType, table.data, tableName, releaseSource);
   await settleAfterDispatch(deps, beforeRevision);
+  if (deps.context) requireOperation(deps.context, "create-table");
   const after = deps.getState();
   const createdId = importedId || (
     after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
@@ -267,6 +271,8 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
   const args = job.args as Record<string, unknown> | null | undefined;
+  if (deps.context) requireOperation(deps.context, "create-table");
+  let returned: string | void = undefined;
   if (!hasColumns && !hasRows) {
     // Marks/colors address cells of the supplied data — without it there
     // is nothing to mark, and silently dropping them is seq 757.
@@ -274,21 +280,19 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
       throw jobErr(job, "needs columns and rows with excluded, cell_backgrounds, or row_groups — pass them together, or omit all for an empty table.");
     }
     // The empty table of that type — Table ▸ New Table, with its defaults.
-    if (name !== undefined) actions.createTableWithData(type, TABLES[type].defaultData(), name);
+    if (name !== undefined) returned = insertTable(actions.createTableWithData, type, TABLES[type].defaultData(), name, deps.context);
     else actions.createTable(type);
   } else {
     if (!hasColumns || !hasRows) {
       throw jobErr(job, "needs columns and rows together — pass both, or neither for an empty table.");
     }
     const data = buildTableData(job, type, args?.columns, args?.rows, undefined, args?.excluded, args?.row_groups, args?.cell_backgrounds);
-    actions.createTableWithData(type, data, name ?? "Table");
+    returned = insertTable(actions.createTableWithData, type, data, name ?? "Table", deps.context);
   }
   await settleAfterDispatch(deps, beforeRevision);
   const after = deps.getState();
-  const createdId =
-    after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-      ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
+  if (deps.context) requireOperation(deps.context, "create-table");
+  const createdId = createdTableId(returned, before, after);
   if (!createdId) {
     throw jobErr(job, "created the table but its id could not be read back — ask titer_list_tables for the new table.");
   }

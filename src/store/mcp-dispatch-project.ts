@@ -1,3 +1,5 @@
+import { workflowContext } from "../services/context";
+import { infoSheetsOf } from "../lib/info-sheets";
 // Undo/redo, simulation, method/template/wand, script, and sample-size/power job handlers for MCP dispatch.
 import { ANALYSES } from "../stats";
 import { SIMULATION_DISTRIBUTIONS, type AnalysisParams, type AnalysisType, type SimulationDistribution, type SimulationSpec } from "../stats/types";
@@ -381,6 +383,8 @@ export function workflowHostDeps(job: McpJob, deps: JobDeps): WorkflowHostDeps {
     n: string,
   ) => string;
   return {
+    context: deps.context && workflowContext(deps.context),
+    getSheets: () => { const state = deps.getState(); return infoSheetsOf(state.nodes, state.rootOrder); },
     createTableWithData: (tableType, data, name) => createWithData(tableType, data, name),
     getNode: (id) => deps.getState().nodes[id],
     updateTable: (id, data, label) => actions.updateTable(id, data, label),

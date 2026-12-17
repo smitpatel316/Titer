@@ -1,3 +1,6 @@
+import { createTableOperation } from "../services/tables";
+import { workflowContext, operationContext } from "../services/context";
+import { infoSheetsOf } from "../lib/info-sheets";
 // The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
 // sidebar, the item shown, and project-wide Undo (the content before each change). A pure
 // reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
@@ -3402,7 +3405,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const actions = React.useMemo<ProjectActions>(() => {
     const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => {
       const id = genId("table");
-      dispatch({ type: "createTable", id, tableType, data, name, releaseSource, expectedProject });
+      dispatch(createTableOperation(id, tableType, data, name, releaseSource, expectedProject));
       return id;
     };
     // Tab-bound builders shared by the active-tab actions and runWorkflow:
@@ -3657,9 +3660,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return runWorkflowEngine(
           workflow,
           createProductionWorkflowHost({
+            context: workflowContext(operationContext("ui", () => ({ projectId: originTabId, revision: originState().revision }),
+              workflow.id, ["read-table", "create-table", "run-analysis", "write-analysis", "update-table", "create-graph", "create-figure", "export"])),
+            getSheets: () => infoSheetsOf(originState().nodes, originState().rootOrder),
             createTableWithData: (tableType, data, name) => {
               const id = genId("table");
-              sendToOrigin({ type: "createTable", id, tableType, data, name });
+              sendToOrigin(createTableOperation(id, tableType, data, name));
               return id;
             },
             getNode: (id) => latest.current.tabs[originTabId]?.nodes[id],

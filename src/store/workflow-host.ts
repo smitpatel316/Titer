@@ -1,3 +1,6 @@
+import { insertTable } from "../services/tables";
+import { prepareAnalysis, runPreparedAnalysis, sameInputs } from "../services/analyses";
+import { requireOperation, type OperationContext } from "../services/context";
 // The production WorkflowHost (seq 94 Phase 3 core): adapts the project
 // store's own actions to the workflow engine's host surface, so a workflow
 // run creates real nodes through the same dispatches the UI uses — visible
@@ -15,6 +18,8 @@ import type { GraphOptions, GraphType, ProjectNode, Resolution, TableData, Table
 /** The store-shaped surface the host needs. The project store's actions
  *  satisfy it directly; tests supply an in-memory equivalent. */
 export interface WorkflowHostDeps {
+  context?: OperationContext;
+  getSheets?: () => ProjectNode[];
   createTableWithData(tableType: TableType, data: TableData, name: string): string;
   getNode(id: string): ProjectNode | undefined;
   updateTable(id: string, data: TableData, label: string): void;
@@ -37,14 +42,19 @@ const settleCommit = (): Promise<void> => new Promise<void>((r) => setTimeout(r,
 
 export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHost {
   const run = deps.runAnalysis ?? runAnalysis;
+  const check = (op: Parameters<typeof requireOperation>[1]) => {
+    if (deps.context) requireOperation(deps.context, op);
+  };
   const actualName = (nodeId: string, fallback: string) => deps.getNode(nodeId)?.name ?? fallback;
   return {
     createTable: async (tableType, data, name) => {
-      const nodeId = deps.createTableWithData(tableType, data, name ?? "Imported data");
+      const nodeId = insertTable(deps.createTableWithData, tableType, data, name ?? "Imported data", deps.context);
       await settleCommit();
+      check("read-table");
       return { nodeId, name: actualName(nodeId, name ?? "Imported data") };
     },
     updateTable: async (nodeId, data, label) => {
+      check("update-table");
       deps.updateTable(nodeId, data, label ?? "Workflow clean");
       await settleCommit();
     },
@@ -55,10 +65,14 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
     // unchanged data, and a pre-mutation analysis outcome was
     // treated as fresh.
     readTableData: (nodeId) => {
+      check("read-table");
       const node = deps.getNode(nodeId);
       return node?.type === "table" ? node.data : undefined;
     },
     createAnalysis: async (tableNodeId, analysisType, params, name) => {
+      check("read-table");
+      check("write-analysis");
+      check("run-analysis");
       const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);
       // The rename decision below reads the node back; the production
       // store commits it only after React renders, so settle first or
@@ -67,21 +81,38 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       // The step's recorded name wins when the node's test-title differs;
       // the name read back is the node's real name (a refused rename —
       // a sibling already has it — reports the name it kept).
+      check("write-analysis");
       if (name !== undefined && actualName(nodeId, name) !== name) deps.renameNode(nodeId, name);
       const table = deps.getNode(tableNodeId);
-      const outcome: AnalysisOutcome = table?.data
-        ? await run(analysisType, table.data, params)
-        : { error: `table “${tableNodeId}” has no data to analyze.` };
+      const prepared = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
+      const initial = deps.getNode(nodeId);
+      let outcome: AnalysisOutcome;
+      if (!table?.data) outcome = { error: `table “${tableNodeId}” has no data to analyze.` };
+      else if (prepared.error !== undefined) outcome = { error: prepared.error };
+      else {
+        outcome = await runPreparedAnalysis(analysisType, table.data, prepared.params, run, deps.context);
+        const live = deps.getNode(nodeId);
+        const current = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
+        // The runner handles table replacement itself so it can refresh
+        // its input for a later independent step. Here we own parameter drift.
+        if ((initial && !live) || initial?.analysisParams !== live?.analysisParams ||
+            !sameInputs(initial?.analysisType, live?.analysisType, prepared.key, current.key)) {
+          outcome = { error: "The analysis inputs changed during execution. The stale result was discarded." };
+        }
+      }
       return { nodeId, name: actualName(nodeId, name ?? analysisType), outcome };
     },
     createGraph: async (tableNodeId, graphType, options) => {
+      check("create-graph");
       const nodeId = deps.createGraph(tableNodeId, graphType, options);
       await settleCommit();
       return { nodeId, name: actualName(nodeId, graphType) };
     },
     createFigure: async (graphNodeIds, opts) => {
+      check("create-figure");
       const nodeId = deps.createFigure(graphNodeIds);
       await settleCommit();
+      check("create-figure");
       const patch: Partial<{ figureTitle: string; dpi: Resolution }> = {};
       if (opts.title !== undefined) patch.figureTitle = opts.title;
       if (opts.dpi !== undefined) patch.dpi = opts.dpi;
@@ -89,6 +120,7 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       return { nodeId, name: actualName(nodeId, nodeId) };
     },
     exportFile: async (req) => {
+      check("export");
       if (!deps.exportFile) throw new Error(`no export writer is connected — “${req.fileName}” was not written.`);
       return deps.exportFile(req);
     },

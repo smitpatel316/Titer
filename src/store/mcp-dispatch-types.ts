@@ -47,6 +47,7 @@ export interface JobCompletion {
 /** What `executeJob` needs from the app, injected so tests can drive it
  *  without a webview. */
 export interface JobDeps {
+  context?: import("../services/context").OperationContext;
   /** Set by the plugin host only. Never derived from a remote MCP job. */
   releaseReference?: import("../lib/release-source").ReleaseReference;
   /** The project as it is now, for the job to look at. The undo stacks
