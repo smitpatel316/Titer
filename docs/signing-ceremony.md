@@ -114,7 +114,7 @@ warning to override.
 The private half was generated on Smit's Mac at the Dec 16, 2026 ceremony.
 As recorded in both pin comments (`channel.ts` lines 437–446,
 `updater.rs` lines 463–469): the private half is held only there
-(`~/.titer/`, mode 600) and backed up by Smit offline; it never enters this
+(`~/.titer/`, directory mode 700, key file mode 600) and backed up by Smit offline; it never enters this
 repo or any build. The exact private-key filename and on-disk format are
 Smit's offline record — they are not in this repo, and this ceremony does
 not invent or guess them.

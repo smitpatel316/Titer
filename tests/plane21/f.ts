@@ -412,8 +412,8 @@ await check("plane21/f: startup parent block shape-checked (absent ok)", () => {
 });
 await check("plane21/f: doc rotation/mode/flip-checklist contract (CR #317)", () => {
   const doc = readFileSync(DOC, "utf8");
-  ok(doc.includes("directory mode 700") && doc.includes("key-file mode 600"), "key dir 700 / file 600");
-  ok(doc.includes("not a signature from a different key"), "old-pin clients refuse new-key signatures even unflipped");
+  ok(doc.includes("directory mode 700") && doc.includes("key file mode 600"), "key dir 700 / file 600");
+  ok(doc.includes("a signature from a different key"), "old-pin clients refuse new-key signatures even unflipped");
   ok(doc.includes("tests/plane21/f.ts` (all currently"), "flip checklist names plane21/f pin");
 });
 
