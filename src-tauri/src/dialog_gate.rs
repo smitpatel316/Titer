@@ -1055,6 +1055,8 @@ mod tests {
         .await
         .expect("next dialog blocked by a dead parked render");
         assert!(granted.is_ok(), "next dialog refused: {granted:?}");
+    }
+
     // ── Round 16 Lane E: cross-window / destroy-race pins ─────────────
     // The three tests above cover the happy FIFO paths. These pin the
     // survivor-window races around them: a release naming the wrong
