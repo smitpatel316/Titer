@@ -272,9 +272,13 @@ export function regularizedIncompleteGammaP(a: number, x: number): number {
     // break test is unchanged, so calls that converged within 1000 terms
     // are bit-identical. Past a=1e8 the term count (hence cost) explodes
     // while the cube-root Wilson–Hilferty normal approximation is already
-    // accurate to ~1e-9, so huge shapes take it instead.
+    // accurate to ~1e-9, so huge shapes take it instead. The constants
+    // are for the gamma shape a (centre 1 − 1/(9a), variance 1/(9a) —
+    // the chi-square form 1 − 2/(9ν) with ν = 2a); sweep 135 found the
+    // chi-square constants used verbatim here, shrinking z by ~√2 and
+    // erring by up to ~0.08 within one SD of the mean.
     if (a > 1e8) {
-      const z = (Math.cbrt(x / a) - (1 - 2 / (9 * a))) / Math.sqrt(2 / (9 * a));
+      const z = (Math.cbrt(x / a) - (1 - 1 / (9 * a))) / Math.sqrt(1 / (9 * a));
       return normalCdf(z);
     }
     const maxN = Math.max(1000, Math.ceil(20 * Math.sqrt(a)) + 100);
@@ -310,7 +314,7 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
   // accurate to ~1e-9 and Q is O(1), so its complement loses nothing;
   // farther out the fraction converges in a few hundred steps.
   if (a > 1e8 && x < a + Math.sqrt(a)) {
-    const z = (Math.cbrt(x / a) - (1 - 2 / (9 * a))) / Math.sqrt(2 / (9 * a));
+    const z = (Math.cbrt(x / a) - (1 - 1 / (9 * a))) / Math.sqrt(1 / (9 * a));
     return 1 - normalCdf(z);
   }
   const FPMIN = 1e-300;
@@ -318,7 +322,16 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
   let c = 1 / FPMIN;
   let d = 1 / b;
   let h = d;
-  for (let i = 1; i <= 1000; i++) {
+  // Sweep 135: the Wilson–Hilferty gate above (a > 1e8) left the shapes
+  // just below it on this fraction, whose fixed 1000 cap already
+  // truncates there (Q(1e8, 1e8+1) read 0.5147 for a true 0.49995;
+  // convergence takes ~4k iterations). Scale the cap with √a like P's
+  // series, clamped at the series' a=1e8 value: past the gate the
+  // fraction only runs at x ≥ a+√a, where it converges in a few
+  // hundred steps, and the clamp keeps a non-converging huge-a call
+  // bounded. Calls that converged within 1000 steps are bit-identical.
+  const maxI = Math.max(1000, Math.ceil(20 * Math.sqrt(Math.min(a, 1e8))) + 100);
+  for (let i = 1; i <= maxI; i++) {
     const an = -i * (i - a);
     b += 2;
     d = an * d + b;
@@ -418,11 +431,26 @@ export function centralFCdf(x: number, df1: number, df2: number): number {
     // CDF at the median reading ~0.6 for a true 0.5), besides the
     // fraction needing O(sqrt(df)) iterations per bisection step.
     // log F is near-normal there: mean/variance from the digamma /
-    // trigamma expansions at df/2, error O(1/df) past this gate.
+    // trigamma expansions at df/2, plus the Edgeworth skewness term
+    // below; the remaining error is O(1/df) past this gate.
     const mean = -1 / df1 - 1 / (3 * df1 * df1) + 1 / df2 + 1 / (3 * df2 * df2);
     const variance =
       2 / df1 + 2 / (df1 * df1) + 4 / (3 * df1 ** 3) + 2 / df2 + 2 / (df2 * df2) + 4 / (3 * df2 ** 3);
-    return normalCdf((Math.log(x) - mean) / Math.sqrt(variance));
+    const z = (Math.log(x) - mean) / Math.sqrt(variance);
+    // Sweep 135: log F skewness is O(df^-1/2), not O(1/df) — the third
+    // cumulant is ψ″(df1/2) − ψ″(df2/2) with ψ″(df/2) ≈
+    // −(4/df² + 8/df³ + 8/df⁴). Dropping it read 0.50002821 at
+    // (1, 100000001, 1e16), 9.4e-6 off and discontinuous with the
+    // chi-square-limit branch just below the gate; symmetric dfs
+    // cancel it exactly, which is why the sweep-134 pin missed it.
+    // Past |z| = 40 φ underflows and Φ alone is the value; at dfs so
+    // huge that variance^1.5 underflows the skewness is far below
+    // double resolution, so a non-finite ratio drops the term.
+    if (Math.abs(z) > 40) return normalCdf(z);
+    const psi2 = (df: number) => -(4 / (df * df) + 8 / df ** 3 + 8 / df ** 4);
+    const skewness = (psi2(df1) - psi2(df2)) / variance ** 1.5;
+    const corr = Number.isFinite(skewness) ? (skewness / 6) * (z * z - 1) * normalPdf(z, 0, 1) : 0;
+    return Math.min(1, Math.max(0, normalCdf(z) - corr));
   }
   if (df2 > 1e8 && df1 <= 1e8) {
     // Large denominator df (entered n in sample-size power): the beta

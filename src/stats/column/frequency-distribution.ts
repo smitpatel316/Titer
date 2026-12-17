@@ -59,9 +59,10 @@ export function prettyBreaks(lo: number, hi: number, n: number): number[] {
   // 15-digit clean() resolution and far below any real range.
   const around = (c: number): [number, number] => {
     const d = Math.max(1, Math.abs(c) * 1e-12);
-    // Cap at MAX_VALUE: c + d overflows to Infinity at c = MAX_VALUE
-    // (sweep 134 gate), and a break must stay finite.
-    return [clean(c - d), clean(Math.min(c + d, Number.MAX_VALUE))];
+    // Cap at ±MAX_VALUE: c + d overflows to Infinity at c = MAX_VALUE
+    // (sweep 134 gate) and c − d underflows to −Infinity at
+    // c = −MAX_VALUE (sweep 135), and a break must stay finite.
+    return [clean(Math.max(c - d, -Number.MAX_VALUE)), clean(Math.min(c + d, Number.MAX_VALUE))];
   };
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) {
     const c = Number.isFinite(lo) ? lo : Number.isFinite(hi) ? hi : 0;
