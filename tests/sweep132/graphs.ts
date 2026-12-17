@@ -7,13 +7,14 @@
 // Standalone:
 //   node --import tsx tests/sweep132/graphs.ts
 // Exit 1 while any check fails (base pins FAIL, head pins PASS).
-// Wiring (test:sweep132 into `npm test`) is the flow lane's, not here.
+// Runs under `npm test` via test:sweep132.
 import { readFileSync } from "node:fs";
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readTable } from "../../src/lib/dataset";
 import { DEFAULT_GRAPH_OPTIONS, type DrawingObject, type GraphOptions, type TableData } from "../../src/store/types";
 import { GRAPHS, grandStatValues, newGraphOptions, type GraphFigure } from "../../src/views/graphs";
 import {
+  applyBarHover,
   applyPlotOrder,
   computedMinorTickvals,
   paintOf,
@@ -277,14 +278,20 @@ check("L7: rotated annotation carries height + valign top at the centre", () => 
   strictEqual(plain.annotations![0]!.height, undefined, "control: unrotated placement untouched");
 });
 
-// ── L8: bar hover runs before the inset capture in both pipelines ─────
-check("L8: applyBarHover precedes the preMaskData capture (view + figure)", () => {
-  for (const rel of ["views/graphs/graph-view.tsx", "views/graphs/graph-figure.ts"]) {
-    const s = src(rel);
-    const at = s.indexOf("const preMaskData = fig.data;");
-    ok(at > 0, `${rel}: capture found`);
-    ok(s.slice(Math.max(0, at - 800), at).includes("applyBarHover(fig);"), `${rel}: hover fixed before capture`);
-  }
+// ── L8 (sweep 133): bar hover is a main-panel pass ────────────────────
+// Bars never duplicate into the inset (graph-inset's duplicable() takes
+// scatter only), so the early pre-capture passes sweep 132 added were
+// no-ops for the copies; they are removed and the later pass in each
+// pipeline covers the main panel. Behavioural pin: applyBarHover names
+// a moved-baseline bar's original values, and is idempotent.
+check("L8: main-panel bar hover applied once, idempotently", () => {
+  const fig = { data: [{ type: "bar", base: 5, x: ["a", "b"], y: [6, 1] }] as Record<string, unknown>[] };
+  applyBarHover(fig);
+  deepStrictEqual(fig.data[0]!.customdata, [11, 6], "hover names values, not sizes over the baseline");
+  ok(String(fig.data[0]!.hovertemplate).includes("customdata"), "template reads the original values");
+  const once = JSON.stringify(fig.data);
+  applyBarHover(fig);
+  strictEqual(JSON.stringify(fig.data), once, "second pass (the surviving later one) changes nothing");
 });
 
 // ── L9: slopegraph equal typed limits space tied labels ───────────────
