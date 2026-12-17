@@ -168,23 +168,30 @@ ok("MED2 validateGatingTree refuses duplicate operands");
   ok("MED3 duplicate spillover row refuses");
 }
 
-// ── MED4: non-finite ellipse (Gating-ML) ─────────────────────────────
-throwsWith(
-  () =>
-    importGatingMl(
-      HEAD +
-        `<gating:EllipsoidGate gating:id="e">${dim("CD4")}${dim("CD8")}` +
-        `<gating:mean><gating:coordinate data-type:value="0"/><gating:coordinate data-type:value="0"/></gating:mean>` +
-        `<gating:covarianceMatrix>` +
-        `<gating:row><gating:entry data-type:value="1e308"/><gating:entry data-type:value="0"/></gating:row>` +
-        `<gating:row><gating:entry data-type:value="0"/><gating:entry data-type:value="1e308"/></gating:row>` +
-        `</gating:covarianceMatrix><gating:distanceSquare data-type:value="1"/></gating:EllipsoidGate>` +
-        TAIL,
-    ),
-  /non-finite ellipse/,
-  "gating ellipsoid overflow",
-);
-ok("MED4 EllipsoidGate cxx=cyy=1e308 refuses in Gating-ML");
+// ── MED4: ellipse scale extremes (Gating-ML) ─────────────────────────
+// Sweep 134 scale-normalised the eigen-decomposition: cxx=cyy=1e308
+// now imports with finite radius sqrt(1e308)=1e154 (the old refusal
+// was trace overflow, not a non-finite ellipse). A genuinely
+// non-finite radius still refuses in gating.ts.
+{
+  const imported = importGatingMl(
+    HEAD +
+      `<gating:EllipsoidGate gating:id="e">${dim("CD4")}${dim("CD8")}` +
+      `<gating:mean><gating:coordinate data-type:value="0"/><gating:coordinate data-type:value="0"/></gating:mean>` +
+      `<gating:covarianceMatrix>` +
+      `<gating:row><gating:entry data-type:value="1e308"/><gating:entry data-type:value="0"/></gating:row>` +
+      `<gating:row><gating:entry data-type:value="0"/><gating:entry data-type:value="1e308"/></gating:row>` +
+      `</gating:covarianceMatrix><gating:distanceSquare data-type:value="1"/></gating:EllipsoidGate>` +
+      TAIL,
+  );
+  const pop = imported.populations.find((x) => x.id === "e");
+  assert.ok(pop && pop.predicate?.kind === "ellipse", "ellipse population imported");
+  if (pop.predicate?.kind === "ellipse") {
+    assert.strictEqual(pop.predicate.rx, 1e154);
+    assert.strictEqual(pop.predicate.ry, 1e154);
+  }
+}
+ok("MED4 EllipsoidGate cxx=cyy=1e308 imports finite radius 1e154 (sweep 134)");
 
 // ── WSP helpers ──────────────────────────────────────────────────────
 function wsp(inner: string, extra = ""): string {
