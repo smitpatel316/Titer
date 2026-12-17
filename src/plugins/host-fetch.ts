@@ -394,6 +394,7 @@ export function validateHostFetchArgs(args: unknown): {
       // DEL in a value is header smuggling into downstream parsers
       // that strip or split on them. Tab stays legal (obs-fold
       // whitespace per RFC 9110 field values).
+      // eslint-disable-next-line no-control-regex -- rejecting control chars is the point
       if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) {
         throw plainError(`titer.fetch header “${name}” must not contain control characters or line breaks.`);
       }

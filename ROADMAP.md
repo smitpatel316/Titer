@@ -138,7 +138,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 - **Delivered:**
   - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (181 L), `src/views/graphs/format-sections-stats.tsx` (1094 L), `src/views/graphs/format-sections-data.tsx` (793 L), and `src/views/graphs/format-sections-style.tsx` (923 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
-  - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (122 L) (`registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
+  - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (125 L) (`registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
 - **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it was still a single file (4,875 L) at the time — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above.
 
 ---
