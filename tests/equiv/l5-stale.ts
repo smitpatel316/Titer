@@ -357,6 +357,10 @@ interface UiScenarioResult {
   firstCallFp: number | null;
   secondCallFp: number | null;
   oldSnapshotIntact: boolean;
+  /** Low#78 (mutate only): cache fingerprint seeded before the edit. */
+  seededCachedFp: number | null;
+  /** Low#78 (mutate only): cache fingerprint immediately after the edit. */
+  cachedAfterEditFp: number | null;
 }
 
 async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Promise<UiScenarioResult> {
@@ -371,21 +375,44 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
     if (!("error" in outcome)) h.dispatch({ type: "cacheAnalysisResult", id: analysisId, result: outcome });
   };
   const startRun = (data: TableData) => runner.run(ANALYSIS_TYPE, data, PARAMS);
+
+  // Low#78: in the mutate scenario, first complete a warm-up run so a
+  // successful result IS cached before the pending run starts. Without
+  // the seed, "cache empty after edit" passes even if updateTable
+  // stops clearing cached results. `pendingIndex` is the stub-call
+  // index of the session's first (pending) run after the warm-up.
+  let seededCachedFp: number | null = null;
+  let cachedAfterEditFp: number | null = null;
+  let pendingIndex = 0;
+  if (opts.mutate) {
+    const warm = runner.run(ANALYSIS_TYPE, data0, PARAMS);
+    await waitForCalls(runner, 1);
+    runner.resolveCall(0);
+    const warmOutcome = await warm;
+    if ("error" in warmOutcome) throw new Error(`warm-up run failed: ${warmOutcome.error}`);
+    onCache(warmOutcome);
+    seededCachedFp = cachedFpOf(h.active(), analysisId);
+    equal(seededCachedFp, FP_BEFORE, "seeded cache exists before the edit");
+    pendingIndex = 1;
+  }
+
   const session = new UiSession(startRun, onCache, data0);
-  await waitForCalls(runner, 1);
+  await waitForCalls(runner, pendingIndex + 1);
 
   let live: UiSession = session;
   if (opts.mutate) {
     const data1 = h.mutateTable(tableId);
     ok(tableDataOf(h.active(), tableId) !== data0, "mutation replaces the data object");
+    cachedAfterEditFp = cachedFpOf(h.active(), analysisId);
+    equal(cachedAfterEditFp, null, "the edit clears the seeded cache immediately");
     live = session.restart(data1);
-    await waitForCalls(runner, 2);
+    await waitForCalls(runner, pendingIndex + 2);
   } else if (opts.switchTab) {
     h.dispatch({ type: "activateTab", id: "tabB" });
     session.dispose();
   }
 
-  runner.resolveCall(0);
+  runner.resolveCall(pendingIndex);
   await flush();
   const classification: RouteClassification = {
     visibleFp: live.shownFp,
@@ -396,7 +423,7 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
   let eventualShownFp: number | null = null;
   let eventualCachedFp: number | null = null;
   if (opts.mutate) {
-    runner.resolveCall(1);
+    runner.resolveCall(pendingIndex + 1);
     await flush();
     eventualShownFp = live.shownFp;
     eventualCachedFp = cachedFpOf(h.tabState("tabA"), analysisId);
@@ -405,9 +432,11 @@ async function runUiScenario(opts: { mutate: boolean; switchTab?: boolean }): Pr
     classification,
     eventualShownFp,
     eventualCachedFp,
-    firstCallFp: runner.calls[0]?.fp ?? null,
-    secondCallFp: runner.calls[1]?.fp ?? null,
+    firstCallFp: runner.calls[pendingIndex]?.fp ?? null,
+    secondCallFp: runner.calls[pendingIndex + 1]?.fp ?? null,
     oldSnapshotIntact: data0.rows[MUTATED_CELL.row]![MUTATED_CELL.col] !== MUTATED_CELL.value,
+    seededCachedFp,
+    cachedAfterEditFp,
   };
 }
 
@@ -619,6 +648,11 @@ test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot,
 
 test("UI route: a mutation mid-run discards the stale outcome; the fresh run then caches", async () => {
   const r = await runUiScenario({ mutate: true });
+  // Low#78: the seeded cache existed before the edit and the edit
+  // itself cleared it (asserted in-scenario too) — a no-clear
+  // regression now fails instead of passing vacuously.
+  equal(r.seededCachedFp, FP_BEFORE);
+  equal(r.cachedAfterEditFp, null);
   equal(r.firstCallFp, FP_BEFORE);
   equal(r.secondCallFp, FP_AFTER);
   ok(r.oldSnapshotIntact, "the pre-mutation data object is untouched by the edit");
