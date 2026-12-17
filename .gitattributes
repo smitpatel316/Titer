@@ -10,3 +10,4 @@ public/plugin-isolation.js eol=lf
 qa/prism-11/seq701/SHA256SUMS.txt eol=lf
 qa/prism-11/seq701/*.md eol=lf
 qa/prism-11/seq701/results-text/*.txt eol=lf
+qa/prism-11/seq701/*.log eol=lf
