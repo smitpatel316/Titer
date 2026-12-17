@@ -87,6 +87,12 @@ pub enum StreamRepair {
     /// A valid handle was inherited (console, file, or pipe): put the
     /// pre-attach duplicate back, undoing AttachConsole's overwrite.
     RestoreSaved,
+    /// A valid handle was inherited but duplicating it failed
+    /// (sweep 135): put the ORIGINAL handle value back — the handle
+    /// object itself survives AttachConsole's std-table overwrite,
+    /// so restoring it undoes the diversion to the parent console
+    /// the duplicate was meant to prevent.
+    RestoreOriginal,
     /// The stream was missing and a console is now available: leave it
     /// pointed at the console (or, for an allocated console, open
     /// CONIN$/CONOUT$ explicitly in `ensure_windows_console`).
@@ -98,9 +104,20 @@ pub enum StreamRepair {
 /// The per-stream repair decision, extracted so it is unit-testable on
 /// every platform (the FFI that applies it is Windows-only).
 #[allow(dead_code)]
-pub fn stream_repair(saved_valid: bool, console_available: bool) -> StreamRepair {
+pub fn stream_repair(
+    saved_valid: bool,
+    inherited_valid: bool,
+    console_available: bool,
+) -> StreamRepair {
     if saved_valid {
         StreamRepair::RestoreSaved
+    } else if inherited_valid {
+        // Sweep 135: valid-but-unduplicable is not missing — the
+        // old two-way decision read it as UseConsole, and on an
+        // AttachConsole (not AllocConsole) success nothing restored
+        // it, so `--help > file` output went to the parent console
+        // and the file stayed empty.
+        StreamRepair::RestoreOriginal
     } else if console_available {
         StreamRepair::UseConsole
     } else {
@@ -173,10 +190,14 @@ pub fn ensure_windows_console(needs_console: bool) {
         // allocated a console window for output that already had a
         // redirected destination).
         let mut inherited_valid = [false; 3];
+        // Sweep 135: the original handle values, kept as the
+        // fallback restore target when DuplicateHandle fails.
+        let mut original: [Option<Handle>; 3] = [None, None, None];
         for (index, (slot, id)) in saved.iter_mut().zip(ids).enumerate() {
             let handle = GetStdHandle(id);
             inherited_valid[index] = valid(handle);
             if valid(handle) {
+                original[index] = Some(handle);
                 let mut copy: Handle = std::ptr::null_mut();
                 if DuplicateHandle(
                     GetCurrentProcess(),
@@ -209,11 +230,21 @@ pub fn ensure_windows_console(needs_console: bool) {
         }
         let console_available = console_attached || allocated;
         for (index, id) in ids.iter().enumerate() {
-            match stream_repair(saved[index].is_some(), console_available) {
+            match stream_repair(
+                saved[index].is_some(),
+                inherited_valid[index],
+                console_available,
+            ) {
                 StreamRepair::RestoreSaved => {
                     // The restored duplicate intentionally stays open
                     // for the life of the process, like a std handle.
                     let _ = SetStdHandle(*id, saved[index].expect("saved handle"));
+                }
+                StreamRepair::RestoreOriginal => {
+                    // DuplicateHandle failed (sweep 135): restore the
+                    // inherited handle itself, undoing the parent
+                    // console AttachConsole installed over it.
+                    let _ = SetStdHandle(*id, original[index].expect("original handle"));
                 }
                 StreamRepair::UseConsole if allocated => {
                     // AllocConsole creates the console; point the
@@ -1948,13 +1979,18 @@ mod tests {
     fn windows_console_stream_repair_matrix() {
         // Inherited valid handle (redirected file/pipe/console) is
         // always restored, whatever the attach outcome.
-        assert_eq!(stream_repair(true, true), StreamRepair::RestoreSaved);
-        assert_eq!(stream_repair(true, false), StreamRepair::RestoreSaved);
+        assert_eq!(stream_repair(true, true, true), StreamRepair::RestoreSaved);
+        assert_eq!(stream_repair(true, true, false), StreamRepair::RestoreSaved);
+        // Sweep 135: valid but the duplicate failed — restore the
+        // original handle, never divert to the parent console,
+        // whether or not a console is available.
+        assert_eq!(stream_repair(false, true, true), StreamRepair::RestoreOriginal);
+        assert_eq!(stream_repair(false, true, false), StreamRepair::RestoreOriginal);
         // Missing stream + available console: use the console.
-        assert_eq!(stream_repair(false, true), StreamRepair::UseConsole);
+        assert_eq!(stream_repair(false, false, true), StreamRepair::UseConsole);
         // Missing stream + no console: leave it missing (a later
         // allocated console is handled by the caller, not here).
-        assert_eq!(stream_repair(false, false), StreamRepair::LeaveMissing);
+        assert_eq!(stream_repair(false, false, false), StreamRepair::LeaveMissing);
     }
 
     #[test]
