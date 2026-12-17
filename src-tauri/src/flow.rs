@@ -668,7 +668,7 @@ fn duplicate_keyword_warnings(pairs: &[(String, String)]) -> Vec<String> {
         .filter(|(_, count)| *count > 1)
         .map(|(key, count)| {
             format!(
-                "TEXT keyword \"{key}\" appears {count} times in this dataset — earlier values were shadowed."
+                "TEXT keyword \"{key}\" appears {count} times in this dataset — some values were shadowed."
             )
         })
         .collect()
@@ -2529,7 +2529,7 @@ mod tests {
         assert_eq!(
             warnings,
             vec![
-                "TEXT keyword \"$P1N\" appears 3 times in this dataset — earlier values were shadowed."
+                "TEXT keyword \"$P1N\" appears 3 times in this dataset — some values were shadowed."
             ],
             "exact-spelling repeats named once; case variant not counted: {warnings:?}"
         );
@@ -2559,8 +2559,8 @@ mod tests {
         assert_eq!(
             warnings,
             vec![
-                "TEXT keyword \"CUSTOM\" appears 2 times in this dataset — earlier values were shadowed.",
-                "TEXT keyword \"$P1R\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"CUSTOM\" appears 2 times in this dataset — some values were shadowed.",
+                "TEXT keyword \"$P1R\" appears 2 times in this dataset — some values were shadowed.",
             ],
             "count-only warnings in first-seen order: {warnings:?}"
         );
@@ -2577,8 +2577,8 @@ mod tests {
         assert_eq!(
             many_warnings,
             vec![
-                "TEXT keyword \"K0\" appears 2 times in this dataset — earlier values were shadowed.",
-                "TEXT keyword \"K199\" appears 2 times in this dataset — earlier values were shadowed.",
+                "TEXT keyword \"K0\" appears 2 times in this dataset — some values were shadowed.",
+                "TEXT keyword \"K199\" appears 2 times in this dataset — some values were shadowed.",
             ],
             "distinct-key order preserved: {many_warnings:?}"
         );
