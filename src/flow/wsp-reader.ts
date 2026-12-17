@@ -660,7 +660,12 @@ function readGatePredicate(
         distanceSquare === undefined || distanceSquare <= 0
       ) break;
       const [[c11, c12], [c21, c22]] = rows as [[number, number], [number, number]];
-      if (Math.abs(c12 - c21) > 1e-9 * Math.max(1, Math.abs(c12), Math.abs(c21))) break;
+      // Sweep 134 (gating.ts mirror): asymmetry tolerance relative to
+      // the matrix's own scale, not floored at 1 — at display scale
+      // the floor admitted opposite-sign off-diagonals and read a
+      // rotated ellipse where the symmetric part is a circle.
+      const covScale = Math.max(Math.abs(c11), Math.abs(c22), Math.abs(c12), Math.abs(c21));
+      if (Math.abs(c12 - c21) > 1e-9 * covScale) break;
       const cxData = meanCoords[0];
       const cyData = meanCoords[1];
       // Low42: transform the covariance BEFORE decomposing it. Scaling
@@ -677,22 +682,34 @@ function readGatePredicate(
       const s11 = c11 * sx * sx;
       const s12 = c12 * sx * sy;
       const s22 = c22 * sy * sy;
-      // Eigen-decomposition of the symmetric display covariance: radii
-      // are sqrt(eigenvalue · distanceSquare), rotation the major axis.
-      const trace = s11 + s22;
-      const disc = Math.sqrt(Math.max(0, ((s11 - s22) / 2) ** 2 + s12 * s12));
+      // Eigen-decomposition of the symmetric display covariance, on
+      // scale-normalised entries (sweep 134): unscaled, s12² underflows
+      // to 0 for subnormal entries (a degenerate line reads as a
+      // circle) and the trace overflows near 1e308 (a finite radius
+      // drops). Radii are √λ · √scale · √distanceSquare, multiplied
+      // largest·smallest·middle so no intermediate over/underflows
+      // while the radius itself is representable.
+      const scale = Math.max(Math.abs(s11), Math.abs(s22), Math.abs(s12));
+      const n11 = s11 / scale;
+      const n12 = s12 / scale;
+      const n22 = s22 / scale;
+      const trace = n11 + n22;
+      const disc = Math.sqrt(Math.max(0, ((n11 - n22) / 2) ** 2 + n12 * n12));
       const l1 = trace / 2 + disc;
       const l2 = trace / 2 - disc;
-      if (l1 <= 0 || l2 <= 0) break;
-      const rotation = (Math.atan2(2 * s12, s11 - s22) / 2) * (180 / Math.PI);
+      if (!(l1 > 0) || !(l2 > 0)) break;
+      const rotation = (Math.atan2(2 * n12, n11 - n22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);
       const cy = displayValue(state, yParam, cyData);
-      const rx = Math.sqrt(l1 * distanceSquare);
-      const ry = Math.sqrt(l2 * distanceSquare);
-      // Finite covariance entries can overflow the eigen math (diag
-      // 1e308 → Infinity radii) and a finite centre can transform
-      // non-finite (sweep 129) — either JSON-persists as null and
-      // drops on reload, widening the population. Drop loudly.
+      const radius = (lambda: number): number => {
+        const factors = [Math.sqrt(lambda), Math.sqrt(scale), Math.sqrt(distanceSquare)].sort((a, b) => b - a);
+        return factors[0] * factors[2] * factors[1];
+      };
+      const rx = radius(l1);
+      const ry = radius(l2);
+      // A radius past f64, or a finite centre transforming non-finite
+      // (sweep 129), JSON-persists as null and drops on reload,
+      // widening the population. Drop loudly.
       if (![cx, cy, rx, ry, rotation].every(Number.isFinite)) {
         return dropGate("has a non-finite centre or radius");
       }
@@ -865,7 +882,10 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
         const key = kw.attrs.name.trim().toUpperCase();
         const value = kw.attrs.value ?? "";
         if (keywords.has(key)) {
-          warnings.push(`Sample "${name}": duplicate Keyword "${key}" — the last value "${value}" is kept.`);
+          // Sweep 134: "the last value is kept" was false for every
+          // repeat but the final one (three occurrences warned twice,
+          // the first naming a value the third then replaced).
+          warnings.push(`Sample "${name}": duplicate Keyword "${key}" — the later value "${value}" replaces the earlier one.`);
         }
         keywords.set(key, value);
       }
@@ -946,12 +966,17 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
       }
       const companion = (suffix: string) => {
         const canonical = keywords.get(`$P${nParam}${suffix}`);
-        if (canonical !== undefined) return canonical;
         const bySpelling = keywords.get(nameKey.replace(/N$/, suffix));
-        if (bySpelling !== undefined) return bySpelling;
         // A third spelling ($P001S) matches neither: the pre-pass
         // first value for this (index, suffix), O(1).
-        return firstCompanionByIndexSuffix.get(`${nParam}:${suffix}`);
+        const anySpelling = firstCompanionByIndexSuffix.get(`${nParam}:${suffix}`);
+        // Sweep 134: an empty canonical companion ($P1S="") beside a
+        // filled duplicate spelling ($P01S="FITC") dropped the stain,
+        // while the name above rescues the same shape ($P1N="" beside
+        // $P01N="CD4" reads CD4). An empty value carries no stain /
+        // range / bits, so the first non-empty spelling wins, in the
+        // same precedence order.
+        return [canonical, bySpelling, anySpelling].find((v) => v?.trim()) ?? canonical ?? bySpelling ?? anySpelling;
       };
       const stain = companion("S")?.trim() || undefined;
       const range = num(companion("R"));
