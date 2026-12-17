@@ -186,6 +186,10 @@ export function PluginPanelDialog(): React.JSX.Element {
   const [store, setStore] = React.useState<MarketplaceStore | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [startingPanel, setStartingPanel] = React.useState(false);
+  // Sweep 136 L4: a rejected heal (e.g. uninstall racing the relaunch
+  // into requireInstalled) surfaces here, tagged with its plugin so a
+  // later open of another plugin never shows a stale error.
+  const [healError, setHealError] = React.useState<{ pluginId: string; message: string } | null>(null);
   // Bumped when a relaunch settles so the render below re-reads the
   // live session (a replaced frame must be picked up even when no
   // starting state was shown — sweep 135).
@@ -223,8 +227,18 @@ export function PluginPanelDialog(): React.JSX.Element {
   React.useEffect(() => {
     if (!open) {
       healAttempted.current = null;
+      // Sweep 136 L4: closing mid-relaunch cancels the finally below,
+      // so clear the starting state here — a stale `true` would
+      // outrank a live frame (or stick forever on a disabled/no-entry
+      // plugin, whose heal returns early) on the next open.
+      setStartingPanel(false);
+      setHealError(null);
       return;
     }
+    // Same reset on open/plugin change, before any early return; the
+    // heal below re-sets starting only when no frame is live.
+    setStartingPanel(false);
+    setHealError(null);
     if (pluginId === null || store === null) return;
     const rec = store.getInstalled(pluginId);
     if (rec === undefined || rec.status !== "enabled" || rec.manifest.entry === undefined) return;
@@ -238,12 +252,20 @@ export function PluginPanelDialog(): React.JSX.Element {
     // the frame on every open. The relaunch call itself stays
     // unconditional (stale-binding heal, sweep 134).
     if (getPluginWebview(pluginId) === undefined) setStartingPanel(true);
-    store.relaunchPanelFrame(pluginId).finally(() => {
-      if (!cancelled) {
-        setStartingPanel(false);
-        setHealTick((tick) => tick + 1);
-      }
-    });
+    const healPluginId = pluginId;
+    store
+      .relaunchPanelFrame(pluginId)
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setHealError({ pluginId: healPluginId, message: err instanceof Error ? err.message : String(err) });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStartingPanel(false);
+          setHealTick((tick) => tick + 1);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -280,8 +302,9 @@ export function PluginPanelDialog(): React.JSX.Element {
         <p className="text-regular text-secondary">Starting the panel…</p>
       ) : session === undefined || router === null ? (
         <p className="text-regular text-secondary">
-          “{record.manifest.name}” isn’t running right now — its panel starts when the plugin is enabled. Disable
-          and re-enable it from the marketplace to start the panel.
+          {healError !== null && healError.pluginId === pluginId
+            ? `Could not start the panel: ${healError.message}`
+            : `“${record.manifest.name}” isn’t running right now — its panel starts when the plugin is enabled. Disable and re-enable it from the marketplace to start the panel.`}
         </p>
       ) : (
         <div className="h-[min(352px,60vh)]">
