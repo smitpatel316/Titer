@@ -1,19 +1,21 @@
 <!doctype html>
-<!-- Probe host page (Low#2, r4852196953): probe.swift loads this document
-  -- via tauri://localhost/index.html in every mode. host.js (external,
-  -- authorized by the shipped CSP script-src 'self') queries #plugin,
-  -- posts titer-plugin-init on frame load/ready, and guards replies on
-  -- event.source === frame.contentWindow. The frame is sandboxed
-  -- (allow-scripts, no allow-same-origin), mirroring isolation-view.tsx.
-  -- No inline <script>: script-src 'self' would block it. The host.js
-  -- tag must come AFTER the iframe (host.js queries #plugin at parse). -->
+<!-- Probe host page (Low#2): probe.swift loads tauri://localhost/index.html
+  in every mode, so this page is the entry the scheme handler must serve
+  first. It embeds the sandboxed plugin frame and plays the recorded
+  host side of the bridge (isolation-view.tsx): fetch the LabForge entry
+  source (host.js), then answer the frame's titer-plugin-ready with a
+  titer-plugin-init carrying that source verbatim. The frame bootstrap
+  executes it with new Function and host.js mounts #labforge-plugin,
+  which the probe's injected observer reports as complete.
+  The driver lives in probe-host.js (external) because this page is
+  served under the app CSP, which blocks inline scripts. -->
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>Plugin probe host</title>
+    <title>LabForge 598 probe host</title>
   </head>
   <body>
     <iframe id="plugin" sandbox="allow-scripts" src="./plugin-isolation.html"></iframe>
-    <script src="./host.js"></script>
+    <script src="./probe-host.js"></script>
   </body>
 </html>

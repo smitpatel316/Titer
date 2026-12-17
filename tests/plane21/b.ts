@@ -87,15 +87,19 @@ function hasInlineScript(html: string): boolean {
   return false;
 }
 
-check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + host.js, no inline script)", () => {
+check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + probe-host.js driver, no inline script)", () => {
   const rel = "qa/labforge-598/fixture/index.html";
   ok(existsSync(pathOf(rel)), `${rel} absent`);
   const html = read(rel);
-  includes(html, 'id="plugin"', "host page must provide the #plugin frame host.js queries");
+  includes(html, 'id="plugin"', "host page must provide the #plugin frame the driver posts to");
   ok(/sandbox="[^"]*allow-scripts/.test(html), "frame must be sandboxed with allow-scripts");
   includes(html, "plugin-isolation.html", "frame must load the isolation document");
-  includes(html, 'src="./host.js"', "host page must load host.js (external: CSP script-src 'self')");
+  includes(html, 'src="./probe-host.js"', "host page must load probe-host.js (external: CSP script-src 'self')");
   ok(!hasInlineScript(html), "no inline <script> allowed (shipped CSP has no script unsafe-inline)");
+  const driver = read("qa/labforge-598/fixture/probe-host.js");
+  includes(driver, 'fetch("./host.js")', "driver must fetch the host.js entry source verbatim");
+  includes(driver, "titer-plugin-init", "driver must answer frame-ready with titer-plugin-init (recorded host contract)");
+  includes(driver, "event.source !== frame.contentWindow", "driver must ignore messages from other sources");
   includes(read("qa/labforge-598/probe.swift"), "tauri://localhost/index.html", "probe entry load must stay index.html");
 });
 
@@ -110,6 +114,7 @@ check("Low#2 plugin-modified.html exists and its inline bootstrap differs from p
   const hashed = inlineScript(read("qa/labforge-598/fixture/plugin-hash.html"));
   ok(modified.length > 100 && hashed.length > 100, "both files must carry an inline bootstrap");
   ok(modified !== hashed, "modified bootstrap bytes must differ (sha256 CSP must reject it)");
+  ok(modified.length === hashed.length, "modified file must be the hash file with tampered bytes, not a resized copy");
   includes(modified, "titer-plugin-ready", "modified file is tampered, not amputated");
 });
 
