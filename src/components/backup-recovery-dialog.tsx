@@ -68,6 +68,11 @@ export function BackupRecoveryDialog({
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      // A native modal dialog opened over this sheet owns the keyboard:
+      // its keystrokes must never reach this listener (the guarded
+      // sibling sheets' contract) — Escape there must not also choose
+      // "keep" here, nor Return restore behind it.
+      if (document.querySelector("dialog[open]")) return;
       const action = recoverySheetKeyAction(e.key, e.target instanceof HTMLButtonElement);
       if (action) {
         e.preventDefault();
@@ -112,7 +117,7 @@ export function BackupRecoveryDialog({
         aria-modal="true"
         aria-labelledby="backup-recovery-title"
         aria-describedby="backup-recovery-description"
-        className="w-full max-w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="w-full max-w-[520px] max-h-[calc(100dvh_-_2rem)] overflow-y-auto rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

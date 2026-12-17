@@ -286,7 +286,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
+      onClose={progress ? undefined : closeSelector}
       title="Convert"
       description="Convert between Prism files and the open Titer format. The original file is never changed. Graphs and layouts don't transfer — Prism stores them in a binary format it doesn't document."
     >

@@ -2,12 +2,14 @@
 
 Reference install: GraphPad Prism 11.2.0 (build 337), macOS. Live capture started November 28, 2026. Use synthetic inputs or the public corpus.
 
+Most Prism-native artifacts named below (`*.tsv` pastes, `*.prism`, `*.pdf`) are proprietary captures and are **not committed to this repo** (Low #1) — they are named in plain text, not linked, because a clean checkout cannot resolve them. One exception: `prism11-linear-regression.prism` is committed under `tests/testdata/prism/` and its SHA-256 matches the hash recorded below. The values and hashes recorded in this file are the durable record for the rest; the missing captures themselves cannot be re-captured byte-for-byte from this record alone, because neither their contents nor their hashes are recorded here.
+
 ## Verified live
 
 - The Create screen offers XY, Column, Grouped, Contingency, Survival, Parts of Whole, Multiple Variables, and Nested tables.
 - XY tables offer individual Y values, replicates, and precomputed errors. X can be numeric, numeric with errors, date, or elapsed time.
 - The Navigator exposes data, info, results, graphs, and layouts. A new XY table gets a linked graph.
-- Pasting the six pairs in [linear-regression.tsv](linear-regression.tsv) into X and Y and running Simple Linear Regression with the unconstrained defaults produced the following displayed values.
+- Pasting the six pairs in `linear-regression.tsv` into X and Y and running Simple Linear Regression with the unconstrained defaults produced the following displayed values.
 
 | Statistic | Prism 11.2.0 |
 | --- | ---: |
@@ -24,7 +26,7 @@ Reference install: GraphPad Prism 11.2.0 (build 337), macOS. Live capture starte
 | F (df 1, 4) | 112.6 |
 | Slope p value | 0.0004 |
 
-The dialog used four significant digits, automatic fitted-line endpoints at X = 1 and 6, and enabled the confidence intervals at X = 0 and Y = 0. Runs test, residual plot, and confidence bands were off. After restarting Prism, I saved [the native project](prism11-linear-regression.prism), closed it, and reopened it from disk. Prism showed the linked analysis and reproduced the displayed R² and p value. The archive also passed an integrity check. SHA-256: `ef555389be0a0977f89a458a08cc9062adfce77dc0b37300f36316af61769491`. Titer import and export are separate checks.
+The dialog used four significant digits, automatic fitted-line endpoints at X = 1 and 6, and enabled the confidence intervals at X = 0 and Y = 0. Runs test, residual plot, and confidence bands were off. After restarting Prism, I saved [the native project](../../tests/testdata/prism/prism11-linear-regression.prism), closed it, and reopened it from disk. Prism showed the linked analysis and reproduced the displayed R² and p value. The archive also passed an integrity check. SHA-256: `ef555389be0a0977f89a458a08cc9062adfce77dc0b37300f36316af61769491`. Titer import and export are separate checks.
 
 ## Capture queue
 
@@ -40,11 +42,11 @@ The dialog used four significant digits, automatic fitted-line endpoints at X = 
 
 For each case, capture input, exact configuration, displayed/exported outputs, Prism build, and Titer revision when compared. Track the associated engineering work in Plane after confirming the gap. Menu presence alone is evidence of availability, and numerical parity requires a comparison.
 
-Sources: [Prism 11.2 release notes](https://www.graphpad.com/updates/prism-11-2-0-release-notes), [Prism 11 user guide](https://www.graphpad.com/guides/prism/latest/user-guide/index.htm), [existing Titer validation](../../VALIDATION.md).
+Sources: [Prism 11.2 release notes](https://www.graphpad.com/updates/prism-11-2-0-release-notes), [Prism 11 user guide](https://www.graphpad.com/guides/prism/latest/user-guide/index.htm), the Titer validation notes (repository root; no committed VALIDATION.md exists).
 
 ## One-way repeated measures with a missing value
 
-Paste [one-way-reml.tsv](one-way-reml.tsv) into a Column table with subjects matched across rows. Use One-Way ANOVA, choose matched rows and explicitly select mixed effects. Keep Gaussian distribution, GLM initial values, and retain zero-variance terms. No pairwise comparisons were requested.
+Paste `one-way-reml.tsv` (not committed) into a Column table with subjects matched across rows. Use One-Way ANOVA, choose matched rows and explicitly select mixed effects. Keep Gaussian distribution, GLM initial values, and retain zero-variance terms. No pairwise comparisons were requested.
 
 | Method | F | Numerator df | Denominator df | Displayed p |
 | --- | ---: | ---: | ---: | --- |
@@ -68,7 +70,7 @@ The current Titer guide reports an existing baseline of 397 fully covered items 
 
 ## Large-count odds-ratio confidence interval
 
-Paste [contingency-large-counts.tsv](contingency-large-counts.tsv) into a 2×2 Contingency table. Select Fisher's exact test, two-sided, enable Odds ratio, and select Baptista–Pike with 95% confidence and four significant digits. Prism showed Fisher p < 0.0001, odds ratio 1.137 (95% CI 1.074–1.202), and reciprocal 0.8798 (95% CI 0.8319–0.9309). The result explicitly identified Baptista–Pike. The installed license exposed this workflow, while the separate Phi option was restricted.
+Paste `contingency-large-counts.tsv` (not committed) into a 2×2 Contingency table. Select Fisher's exact test, two-sided, enable Odds ratio, and select Baptista–Pike with 95% confidence and four significant digits. Prism showed Fisher p < 0.0001, odds ratio 1.137 (95% CI 1.074–1.202), and reciprocal 0.8798 (95% CI 0.8319–0.9309). The result explicitly identified Baptista–Pike. The installed license exposed this workflow, while the separate Phi option was restricted.
 
 Titer's `src/stats/contingency/chi-square.ts` currently reports the conditional estimate and interval from R's `fisher.test`. Candidate gap: offer Baptista–Pike as an explicit choice in the existing contingency workflow. Preserve the conditional estimate/interval for existing saved analyses. Test the displayed precision against this case and add independent small-count, sparse, and row-swapped cases. Test Fisher's p value independently of the interval choice. [GraphPad contingency guide](https://graphpad.com/guides/prism/latest/statistics/stat_howto_contingency_tables.htm)
 
@@ -87,7 +89,7 @@ Public sources: [license feature inventory](https://www.graphpad.com/support/faq
 
 ## Cox regression with tied event times
 
-Paste [cox-tied-events.tsv](cox-tied-events.tsv) into a Multiple Variables table. Set A as time, B as outcome (0 censored, 1 event, other values missing), and C as the only continuous main effect. No interactions or transforms. Prism analyzed 12 rows, eight events, four censored observations and two events tied at time 2.
+Paste `cox-tied-events.tsv` (not committed) into a Multiple Variables table. Set A as time, B as outcome (0 censored, 1 event, other values missing), and C as the only continuous main effect. No interactions or transforms. Prism analyzed 12 rows, eight events, four censored observations and two events tied at time 2.
 
 | Ties setting | Coefficient | 95% profile interval | Hazard ratio | 95% profile interval | AIC |
 | --- | ---: | --- | ---: | --- | ---: |
@@ -103,11 +105,11 @@ The multi-sheet audit project now holds three input tables and three linked anal
 
 Created a populated portrait standard layout with two stacked linked graphs, starting with Data 1. Prism placed the matched-column plot above the contingency bars. The dialog also exposes an explicit grid, blank canvas, placeholders, page orientation, background and optional master title.
 
-Exported [prism11-layout.pdf](prism11-layout.pdf) with PDF, actual size, RGB and white background. Poppler identified one 448 × 692 pt page. Rendering showed both panels, axes and the lower legend. Prism also offered EPS, SVG, TIFF, JPEG, PNG and BMP. Their output bytes and options were not individually tested. PDF SHA-256: `a1d2ce0330e3c01d935fb238f2bec8983084fc2725463f594cc39661ab435e09`.
+Exported `prism11-layout.pdf` (not committed) with PDF, actual size, RGB and white background. Poppler identified one 448 × 692 pt page. Rendering showed both panels, axes and the lower legend. Prism also offered EPS, SVG, TIFF, JPEG, PNG and BMP. Their output bytes and options were not individually tested. PDF SHA-256: `a1d2ce0330e3c01d935fb238f2bec8983084fc2725463f594cc39661ab435e09`.
 
 ## Titer 2.0.9 regression project exchange
 
-Tested Titer source revision `269778360fc4d6136beae92b401a897ed8240e89` using its production Prism converter and writer. All six XY pairs transferred exactly, and Titer preserved the imported table cells on re-import of its own export. The [Titer-written project](titer209-regression.prism) also opened as a native project in Prism 11.2.0 and displayed the expected XY values. The Titer import and writer test suites both passed.
+Tested Titer source revision `269778360fc4d6136beae92b401a897ed8240e89` using its production Prism converter and writer. All six XY pairs transferred exactly, and Titer preserved the imported table cells on re-import of its own export. The Titer-written project (`titer209-regression.prism`, not committed) also opened as a native project in Prism 11.2.0 and displayed the expected XY values. The Titer import and writer test suites both passed.
 
 The converter recognized the source analysis as `SIMPLE_LINEAR_REGRESSION` but omitted it even though Titer has its own linear-regression analysis. The source fitted graph lists the original Y dataset and the derived regression line. The graph regeneration planner declined that graph with a missing-source reason. The second source graph is empty and has no dataset links. This is a verified gap in analysis transfer and fitted-graph regeneration on the fixture. TITER-291 tracks graph regeneration broadly; the Plane title scan did not find a dedicated simple-linear-regression transfer issue. The successful table-only exchange does not resolve the separate multi-sheet work tracked in TITER-186 and TITER-289.
 

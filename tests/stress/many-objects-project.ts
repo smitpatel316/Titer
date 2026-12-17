@@ -5,8 +5,10 @@
 //
 // What is pinned here:
 //  1. Save/load loses nothing at lane scale (200 tables / 600 objects):
-//     every node, the root order and every child order round-trip, and
-//     the file opens with no issues.
+//     every node's content, the root order and every child order
+//     round-trip, and the file opens with no issues. (Content, not just
+//     counts/order — Low #165: a loader that blanked cell data would
+//     previously have passed.)
 //  2. Search stays honest at scale: the UI search caps hits at
 //     MAX_HITS (the component announces "500 results or more"), a
 //     unique term still finds the last of 600 objects, and the
@@ -92,6 +94,7 @@ function buildProject(nTables: number, rowsPerTable = 10): ProjectFilePayload {
   const result = parseProjectFile(JSON.parse(serializeProjectFile(payload)));
   if ("error" in result) throw new Error(result.error);
   strictEqual(Object.keys(result.project.nodes).length, 600, "every object survives save/load");
+  deepStrictEqual(result.project.nodes, payload.nodes, "every node's content survives save/load (Low #165)");
   deepStrictEqual(result.issues, [], "a well-formed 600-object file opens with no issues");
   deepStrictEqual(result.project.rootOrder, payload.rootOrder, "root order preserved");
   for (const [tid, children] of Object.entries(payload.childOrder))

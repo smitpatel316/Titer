@@ -1,6 +1,6 @@
 {
   "name": "titer",
-  "version": "2.6.3",
+  "version": "2.6.4",
   "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -15,7 +15,7 @@
     "check": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "sample": "node --import tsx tests/sample-project.ts",
-    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:plane7 && npm run test:plane8 && npm run test:plane9 && npm run test:plane10 && npm run test:plane11 && npm run test:plane12 && npm run test:plane13 && npm run test:plane14 && npm run test:plane15 && npm run test:sweep131 && npm run test:gate-surface && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
+    "test": "node --import tsx tests/checks.ts && node --import tsx tests/cloud.ts && node --import tsx tests/prism.ts && node --import tsx tests/prism-regen.ts && node --import tsx tests/prism-write.ts && node --import tsx tests/pzfx-write.ts && node --import tsx tests/reference.ts && node --import tsx tests/parity.ts && node --import tsx tests/packages.ts && node --import tsx tests/mcp-coverage-180.ts && node --import tsx tests/sample-size-power.ts && node --import tsx tests/sweep-128-lib-import.ts && node --import tsx tests/sweep129-graphs-export.ts && node --import tsx tests/sweep129-store-ui.ts && node --import tsx tests/sweep-129-lib-flow.ts && node --import tsx tests/a11y-docs-truth.ts && node --import tsx tests/seq758-mcp-stale.ts && npm run test:plane && npm run test:plane2 && npm run test:plane3 && npm run test:plane4 && npm run test:plane5 && npm run test:plane6 && npm run test:parity-mediums && npm run test:sweep127 && npm run test:plane7 && npm run test:plane8 && npm run test:plane9 && npm run test:plane10 && npm run test:plane11 && npm run test:plane12 && npm run test:plane13 && npm run test:plane14 && npm run test:plane15 && npm run test:sweep131 && npm run test:sweep132 && npm run test:plane16 && npm run test:plane16b && npm run test:gate-surface && npm run test:workflows && npm run test:converter && npm run test:equiv && npm run test:updates && npm run test:parity2 && npm run test:stress",
     "gate:scope": "node scripts/scoped-gate.mjs",
     "test:e2e-conversion": "python3 -B e2e/mcp/suite.py --repo .",
     "test:converter": "npm --prefix converter test",
@@ -45,7 +45,13 @@
     "test:plane14": "node --import tsx tests/plane14/crash750.ts && node --import tsx tests/plane14/a.ts && node --import tsx tests/plane14/b.ts && node --import tsx tests/plane14/c.ts && node --import tsx tests/plane14/d.ts && node --import tsx tests/plane14/f.ts",
     "test:plane15": "node --import tsx tests/plane15/crash750.ts && node --import tsx tests/plane15/a.ts && node --import tsx tests/plane15/b.ts && node --import tsx tests/plane15/c.ts && node --import tsx tests/plane15/d.ts && node --import tsx tests/plane15/f.ts && node --import tsx tests/plane15/contract.ts",
     "test:sweep131": "node --import tsx tests/sweep131/views.ts && node --import tsx tests/sweep131/stats-lib.ts && node --import tsx tests/sweep131/flow.ts && node --import tsx tests/sweep131/ui-dialogs.ts",
-    "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts"
+    "test:sweep132": "node --import tsx tests/sweep132/dialogs.ts && node --import tsx tests/sweep132/graphs.ts && node --import tsx tests/sweep132/stats-lib.ts && node --import tsx tests/sweep132/flow.ts",
+    "test:gate-surface": "node --import tsx tests/plane9/gate-surface.ts",
+    "test:e2e:headless": "node scripts/run-headless-e2e.mjs",
+    "test:e2e:headless:all": "node scripts/run-headless-e2e.mjs --all",
+    "test:coverage": "node scripts/run-headless-e2e.mjs --all --coverage",
+    "test:plane16": "node --import tsx tests/plane16/a.ts && node --import tsx tests/plane16/b.ts && node --import tsx tests/plane16/c.ts && node --import tsx tests/plane16/d.ts && node --import tsx tests/plane16/e.ts && node --import tsx tests/plane16/f.ts",
+    "test:plane16b": "node --import tsx tests/plane16b/a.ts && node --import tsx tests/plane16b/b.ts && node --import tsx tests/plane16b/c.ts && node --import tsx tests/plane16b/d.ts && node --import tsx tests/plane16b/e.ts && node --import tsx tests/plane16b/f.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
@@ -86,6 +92,6 @@
     "tsx": "^4.23.15",
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.75.0",
-    "vite": "^8.3.3"
+    "vite": "^8.4.4"
   }
 }

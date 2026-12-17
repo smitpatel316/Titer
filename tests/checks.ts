@@ -27945,6 +27945,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/ui/global-setup.ts", "Playwright global setup named by playwright.config.ts, not a spec"],
     ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
+    ["tests/ui/headless-helpers.ts", "Playwright helper imported by tests/ui/headless-*.spec.ts"],
     ["tests/linux-smoke.ts", "manual Linux QA smoke (qa/QA-LOG-LINUX.md); falls back to the CDN when webr-repo/ is unbuilt, so it is not a gate pin"],
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
     ["tests/release-channel.ts", "live-network release verification run at publish via test:release-channel with version arguments, never in npm test"],
@@ -27975,6 +27976,9 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane14: "test:plane14",
     plane15: "test:plane15",
     sweep131: "test:sweep131",
+    sweep132: "test:sweep132",
+    plane16: "test:plane16",
+    plane16b: "test:plane16b",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -73395,50 +73399,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.6.3", "2.6.2", "2.6.1"],
+    ["2.6.4", "2.6.3", "2.6.2"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.6.3", "2.6.2", "2.6.1"],
+    ["2.6.4", "2.6.3", "2.6.2"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.6.3", "2.6.2", "2.6.1"],
+    ["2.6.4", "2.6.3", "2.6.2"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.6.3", "2.6.2", "2.6.1"],
+    ["2.6.4", "2.6.3", "2.6.2"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.6.3", "2.6.2", "2.6.1"],
+    ["2.6.4", "2.6.3", "2.6.2"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.3", "2.6.2", "2.6.1"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.4", "2.6.3", "2.6.2"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.2")), ["2.6.3"], "prev 2.6.2 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.3")), ["2.6.4"], "prev 2.6.3 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.6.1")),
-    ["2.6.3", "2.6.2"],
-    "prev 2.6.1 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.6.2")),
+    ["2.6.4", "2.6.3"],
+    "prev 2.6.2 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.3")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.3"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.4")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.4"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.6.3"],
+    ["2.6.4"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -87034,12 +87038,15 @@ check("csv-fuzz L4 fix: adjusted column names and skipped empty rows are noted",
     ["r1", "1"],
     ["r3", "3"],
   ]);
-  ok(blank.notes.some((n) => n.includes("empty row")), `empty-row note missing: ${JSON.stringify(blank.notes)}`);
+  ok(
+    blank.notes.some((n) => n.includes("1 empty row was skipped.")),
+    `one-empty-row note missing: ${JSON.stringify(blank.notes)}`,
+  );
   const trailing = await importTabularFile("x.csv", "Title,A\nr1,1\n\n\n");
   deepStrictEqual(trailing.data.rows, [["r1", "1"]]);
   ok(
-    trailing.notes.some((n) => n.includes("empty row")),
-    `trailing-empty-row note missing: ${JSON.stringify(trailing.notes)}`,
+    trailing.notes.some((n) => n.includes("2 empty rows were skipped.")),
+    `two-empty-rows note missing: ${JSON.stringify(trailing.notes)}`,
   );
 });
 
@@ -87369,9 +87376,10 @@ check("xlsx-fuzz: unresolvable shared-string references blank loudly (notes)", a
     if (ss !== null) zip.file("xl/sharedStrings.xml", ss);
     return zip.generateAsync({ type: "uint8array" });
   };
-  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si></sst>`;
+  const ss = `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Alpha</t></si><si><t>Beta</t></si><si><t>Two</t></si></sst>`;
   const parsed = await parseXlsx(await make(ss));
-  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2.
+  // E1/F1: non-decimal spellings must not truncate via parseInt to index 2
+  // (index 2 exists above, so a truncating parser would wrongly read "Two").
   deepStrictEqual(parsed.sheet.rows, [["Alpha", "", "", "", "", ""]]);
   deepStrictEqual(parsed.otherSheets, ["A & B"]);
   ok(

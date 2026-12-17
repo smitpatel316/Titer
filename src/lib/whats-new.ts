@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.4",
+    title: "Titer 2.6.4 \u2014 sweep 132, dialog gate FIFO, headless E2E",
+    items: [
+      "Native dialogs and figure rendering now share one FIFO across windows: a render span no longer registers under another window's showing dialog, queued dialogs cannot be starved or freed by a stale release, and a forced update whose quit is cancelled at a save prompt presents again instead of lapsing.",
+      "Bug sweep 132 landed across graphs, statistics, FlowJo, dialogs and Rust \u2014 duplicate-X gaps, weighted-fit overflow, density placement at extreme ranges, workspace spelling variants, and plugin fetch header hardening.",
+      "Two more CodeRabbit burn-down rounds (16 and 16b) fixed graph insets and axis breaks, ROC and proportion-interval extremes, flow transform collapse guards, converter/dialog lifecycle races, and host-fetch spelling variants.",
+      "Testing: a headless mocked-bridge E2E harness with coverage ratchet now gates the app in one command, alongside the new sweep-132 and round-16 pin suites. Seq 750 remains open \u2014 this release is further mitigation, not a proven fix.",
+    ],
+  },
+  {
     version: "2.6.3",
     title: "Titer 2.6.3 \u2014 render spans wait for dialogs, sweep 131 fixes",
     items: [

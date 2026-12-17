@@ -122,6 +122,7 @@ function parseXml(xml: string): XmlNode {
     const rawTag = xml.slice(tagStart, i);
     if (!rawTag) fail("empty element name");
     const node: XmlNode = { tag: localName(rawTag), attrs: {}, children: [], text: "" };
+    const seenAttrs = new Set<string>();
     for (;;) {
       while (i < n && /\s/.test(xml[i])) i++;
       if (xml.startsWith("/>", i)) {
@@ -139,7 +140,15 @@ function parseXml(xml: string): XmlNode {
       // the loop would repeat at the same offset forever — refuse the
       // malformed tag instead of hanging the import.
       if (i === nameStart) fail(`malformed attribute in <${rawTag}>`);
-      const attrName = localName(xml.slice(nameStart, i));
+      const rawAttrName = xml.slice(nameStart, i);
+      // Plane16b-C: the same attribute twice on one element is
+      // malformed XML — the later value silently won (a second
+      // `uri` replaced the DataSet path outright). Refuse by
+      // name; different prefixes sharing a local name stay legal
+      // (distinct expanded names, last-wins as before).
+      if (seenAttrs.has(rawAttrName)) fail(`duplicate attribute "${rawAttrName}" in <${rawTag}>`);
+      seenAttrs.add(rawAttrName);
+      const attrName = localName(rawAttrName);
       while (i < n && /\s/.test(xml[i])) i++;
       let attrValue = "";
       if (xml[i] === "=") {
@@ -863,21 +872,54 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     // the $PnN keys actually present (sorted, filtered to $PAR)
     // instead of counting 1..bound — a hostile $P1000000000N made
     // the counting walk spin a billion iterations on a one-key file.
-    const parCount = num(keywords.get("$PAR"));
+    let parCount = num(keywords.get("$PAR"));
+    // Plane16b-C: a $PAR below 1 contradicts the $PnN keywords the
+    // file carries — honouring it dropped every parameter silently
+    // (an empty parameter list, no warning). Ignore the bogus
+    // bound and read the keys present, saying so.
+    if (parCount !== undefined && parCount < 1) {
+      warnings.push(
+        `Sample "${name}": $PAR=${parCount} lists no parameters — reading the $PnN keywords present instead.`,
+      );
+      parCount = undefined;
+    }
     const namedIndices: number[] = [];
+    // Plane16b-C: remember the spelling each index actually arrived
+    // under ($P01N vs $P1N). Looking values up by the canonical
+    // $P<n>N spelling alone dropped a parameter keyed only as
+    // $P01N (and its $P01S/$P01B companions with it). The first
+    // spelling seen per index wins; $PnS/$PnR/$PnB try the
+    // canonical spelling first, then this index's own.
+    const nameKeyByIndex = new Map<number, string>();
     for (const key of keywords.keys()) {
       const m = /^\$P(\d+)N$/.exec(key);
       if (!m) continue;
       const nParam = Number(m[1]);
-      if (nParam >= 1 && (parCount === undefined || nParam <= parCount)) namedIndices.push(nParam);
+      if (nParam >= 1 && (parCount === undefined || nParam <= parCount) && !nameKeyByIndex.has(nParam)) {
+        nameKeyByIndex.set(nParam, key);
+        namedIndices.push(nParam);
+      }
     }
     namedIndices.sort((a, b) => a - b);
     for (const nParam of namedIndices) {
-      const paramName = keywords.get(`$P${nParam}N`);
+      const nameKey = nameKeyByIndex.get(nParam)!;
+      const paramName = keywords.get(nameKey);
       if (!paramName) continue;
-      const stain = keywords.get(`$P${nParam}S`)?.trim() || undefined;
-      const range = num(keywords.get(`$P${nParam}R`));
-      const bits = num(keywords.get(`$P${nParam}B`));
+      const companion = (suffix: string) => {
+        const canonical = keywords.get(`$P${nParam}${suffix}`);
+        if (canonical !== undefined) return canonical;
+        const bySpelling = keywords.get(nameKey.replace(/N$/, suffix));
+        if (bySpelling !== undefined) return bySpelling;
+        // A third spelling ($P001S) matches neither: scan by index.
+        for (const [k, v] of keywords) {
+          const cm = /^\$P(\d+)([NSRB])$/.exec(k);
+          if (cm && cm[2] === suffix && Number(cm[1]) === nParam) return v;
+        }
+        return undefined;
+      };
+      const stain = companion("S")?.trim() || undefined;
+      const range = num(companion("R"));
+      const bits = num(companion("B"));
       parameters.push({
         name: paramName,
         ...(stain ? { stain } : {}),

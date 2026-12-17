@@ -2,9 +2,9 @@
 //
 // Single-group, experimental. The writer serializes `FlowSampleRef` +
 // `FlowGatingRef` + per-population stats to the XML FlowJo v10 writes —
-// the community-documented structure, never decompiled FlowJo. There is
-// NO product `.wsp` reader in scope: the round-trip check lives in the
-// test (a test-only parser in tests/checks.ts).
+// the community-documented structure, never decompiled FlowJo. The
+// product `.wsp` reader is src/flow/wsp-reader.ts; writer/reader
+// round-trips are pinned in tests (e.g. tests/sweep131/flow.ts).
 //
 // ── Sources ─────────────────────────────────────────────────────────────
 // * FlowKit's `.wsp` parser + exporter
@@ -199,6 +199,10 @@ type GateId = string;
 interface SampleWriteState {
   sample: FlowSampleRef;
   transformsByParam: Map<string, ResolvedFlowTransform>;
+  /** Parameters whose declared transform failed to resolve (param ->
+   *  refusal message): gate geometry on them cannot be converted to
+   *  data space and must refuse, never write display values as data. */
+  unresolvableTransforms: Map<string, string>;
   matrixId: string | null;
   statsById: Map<string, PopulationStats>;
   compensated: boolean;
@@ -305,6 +309,12 @@ function writeSpilloverMatrix(
  *  .wsp file: invert the parameter's display transform when one is
  *  declared; no transform means the coordinate is already data-space. */
 function dataValue(state: SampleWriteState, param: string, display: number): number {
+  const unresolvable = state.unresolvableTransforms.get(param);
+  if (unresolvable !== undefined) {
+    throw new Error(
+      `Sample "${state.sample.name}": gate coordinate on "${param}" cannot be converted to data space — its transform does not resolve (${unresolvable}). Refusing to write display-space geometry as data space.`,
+    );
+  }
   const t = state.transformsByParam.get(param);
   // Hyperlog included: only its transform *declaration* has no .wsp
   // form (omitted with a warning below). The coordinates must still be
@@ -386,7 +396,12 @@ function writeGateElement(
       // display space inside an EllipsoidGate.
       const xT = state.transformsByParam.get(predicate.xParam);
       const yT = state.transformsByParam.get(predicate.yParam);
-      if (xT || yT) {
+      if (
+        xT ||
+        yT ||
+        state.unresolvableTransforms.has(predicate.xParam) ||
+        state.unresolvableTransforms.has(predicate.yParam)
+      ) {
         const theta0 = ((predicate.rotation ?? 0) * Math.PI) / 180;
         const vertices: [number, number][] = [];
         for (let i = 0; i < 64; i++) {
@@ -648,17 +663,21 @@ function writeSample(
     childrenByParent.set(pop.parentId, list);
   }
   const transformsByParam = new Map<string, ResolvedFlowTransform>();
+  const unresolvableTransforms = new Map<string, string>();
   for (const t of sample.transforms ?? []) {
     try {
       transformsByParam.set(t.parameter, transformFromRef(t));
-    } catch {
-      // The Transformations writer below warns; coordinates for this
-      // parameter are written as stored.
+    } catch (e) {
+      // The Transformations writer below warns and omits the
+      // declaration; gate geometry on this parameter refuses in
+      // dataValue instead of writing display values as data space.
+      unresolvableTransforms.set(t.parameter, e instanceof Error ? e.message : String(e));
     }
   }
   const state: SampleWriteState = {
     sample,
     transformsByParam,
+    unresolvableTransforms,
     matrixId: compensated ? matrixIdFor(sampleIdx) : null,
     statsById,
     compensated,
@@ -697,10 +716,32 @@ function writeSample(
         try {
           resolved = transformFromRef(t);
         } catch (e) {
-          warnings.push(
-            `Sample "${sample.name}": transform on "${t.parameter}" omitted (${e instanceof Error ? e.message : String(e)}).`,
-          );
+          const detail = e instanceof Error ? e.message : String(e);
+          // A log transform that cannot resolve (e.g. the M·ln(base)
+          // display-collapse cap) has no representable .wsp offset;
+          // omitting it would silently lose the floor pile-up.
+          if (t.kind === "log") {
+            throw new Error(
+              `Sample "${sample.name}": log transform on "${t.parameter}" has no representable .wsp offset (${detail}) — refusing to export a workspace whose reader would silently re-base it.`,
+            );
+          }
+          warnings.push(`Sample "${sample.name}": transform on "${t.parameter}" omitted (${detail}).`);
           continue;
+        }
+        // Sweep 132: the log offset T·base^(−M) can underflow to 0
+        // (log has no M cap: T=1e6, M=400) — written as offset="0" the
+        // reader re-bases T to its default, silently changing the
+        // transform; omitting the declaration instead loses the
+        // floor pile-up, so a gate bound at the floor re-imports
+        // admitting the negative events it excluded. Refuse the
+        // export by name rather than write either wrong form.
+        if (resolved.kind === "log") {
+          const offset = resolved.T * Math.pow(resolved.base, -resolved.M);
+          if (!(offset > 0) || !Number.isFinite(offset)) {
+            throw new Error(
+              `Sample "${sample.name}": log transform on "${t.parameter}" has no representable .wsp offset (T·base^(−M) underflows for T=${resolved.T}, M=${resolved.M}, base=${resolved.base}) — refusing to export a workspace whose reader would silently re-base it.`,
+            );
+          }
         }
         const names = [t.parameter];
         if (compensated && !isScatterOrTime(t.parameter)) names.push(`${compPrefix}${t.parameter}`);

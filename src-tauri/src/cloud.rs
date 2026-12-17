@@ -1152,6 +1152,25 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())
 }
 
+/// Delete after an existence check (sweep 132): the load only
+/// computes the `existed` return value, so a REFUSED read (locked
+/// keychain, legacy service error) must not abort the delete — the
+/// secret the user asked to forget would stay, even though the
+/// best-effort delete might well succeed. A refusal reports
+/// `existed = true` (unknown, assume present); the delete always
+/// runs.
+fn delete_after_existence_check<E>(
+    load: impl FnOnce() -> Result<Option<String>, E>,
+    delete: impl FnOnce(),
+) -> bool {
+    let existed = match load() {
+        Ok(value) => value.is_some(),
+        Err(_) => true,
+    };
+    delete();
+    existed
+}
+
 /// Delete a plugin's secret from the OS keychain. Returns whether
 /// anything was stored (`false` when the key was already absent).
 #[tauri::command]
@@ -1159,17 +1178,22 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
-    let existed = crate::identity::keychain_load_with_legacy(
-        PLUGIN_KEYCHAIN_SERVICE,
-        PLUGIN_KEYCHAIN_SERVICE_LEGACY,
-        &plugin_secure_account(&plugin_id, &key),
-    )
-    .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())?
-    .is_some();
-    crate::identity::keychain_delete_both(
-        PLUGIN_KEYCHAIN_SERVICE,
-        PLUGIN_KEYCHAIN_SERVICE_LEGACY,
-        &plugin_secure_account(&plugin_id, &key),
+    let account = plugin_secure_account(&plugin_id, &key);
+    let existed = delete_after_existence_check(
+        || {
+            crate::identity::keychain_load_with_legacy(
+                PLUGIN_KEYCHAIN_SERVICE,
+                PLUGIN_KEYCHAIN_SERVICE_LEGACY,
+                &account,
+            )
+        },
+        || {
+            crate::identity::keychain_delete_both(
+                PLUGIN_KEYCHAIN_SERVICE,
+                PLUGIN_KEYCHAIN_SERVICE_LEGACY,
+                &account,
+            );
+        },
     );
     Ok(existed)
 }
@@ -1177,6 +1201,35 @@ pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secure_delete_still_deletes_when_the_existence_read_is_refused() {
+        // Sweep 132 Low: a refused existence read aborted
+        // plugin_secure_delete before the delete, leaving the
+        // secret the user asked to forget in place.
+        use std::cell::Cell;
+        let deleted = Cell::new(false);
+        let existed = delete_after_existence_check(
+            || Err::<Option<String>, _>("keychain refused"),
+            || deleted.set(true),
+        );
+        assert!(deleted.get(), "delete attempted despite the refused read");
+        assert!(existed, "a refused read reports existed = true (unknown, assume present)");
+
+        let deleted = Cell::new(false);
+        let existed = delete_after_existence_check(
+            || Ok::<Option<String>, String>(None),
+            || deleted.set(true),
+        );
+        assert!(deleted.get() && !existed, "absent secret: delete runs, existed = false");
+
+        let deleted = Cell::new(false);
+        let existed = delete_after_existence_check(
+            || Ok::<Option<String>, String>(Some("secret".to_string())),
+            || deleted.set(true),
+        );
+        assert!(deleted.get() && existed, "present secret: delete runs, existed = true");
+    }
 
     #[tokio::test]
     async fn mock_upload_new_then_download_round_trips() {

@@ -1,4 +1,12 @@
 #!/bin/bash
+# REDUCED MAC CHECKLIST (Dec 16, 2026): Mac proof is native-only legs —
+# DMG install/launch + coalition, in-place update, real native dialog
+# presentation (seq-750 shape), keychain, session gate, identity
+# migration, native menus/TCC/quit, CLI/Finder open, macOS-cfg cargo.
+# Everything else gates headless: npm run test:e2e:headless
+# (docs/headless-e2e.md). This script still runs the full historical
+# leg set until the 102 MCP cases finish migrating; shrink it leg by
+# leg as headless replacements land, never ahead of them.
 # Titer Mac release gate — full leg: npm ci, cargo check/test, vite build,
 # debug build, Playwright, GUI E2E MCP suite (wrapper .app + open), aarch64
 # DMG + launch proof.
@@ -217,8 +225,28 @@ if [ "$FREE_GB" -ge 5 ]; then
     PROOF_BACKUP="$WT/mac-dmg-proof-discovery-backup.json"
     PROOF_BACKUP_PRESENT=0
     PROOF_BACKUP_FAILED=0
-    rm -f "$PROOF_BACKUP"
-    if [ -f "$LIVE_DISCOVERY" ]; then
+    PROOF_BACKUP_PRESERVE_FAILED=0
+    # Low #6: a leftover backup means a previous run ended before its
+    # restore (proof app still alive / killed mid-leg). Preserve it
+    # under a timestamped name instead of clobbering the only copy of
+    # the pre-proof profile; the fresh backup below then snapshots the
+    # current live file as usual.
+    if [ -f "$PROOF_BACKUP" ]; then
+      if mv "$PROOF_BACKUP" "$PROOF_BACKUP.prev-$(date +%Y%m%d%H%M%S)"; then
+        echo "DMG_PROOF_BACKUP_PRESERVED previous unresolved backup moved aside"
+      else
+        # N7: the move did not preserve the backup, so the rm and the
+        # fresh snapshot below would both destroy the only copy. Keep
+        # it, skip the snapshot, and abort the leg at the check below.
+        PROOF_BACKUP_PRESERVE_FAILED=1
+        echo "DMG_PROOF_BACKUP_PRESERVE_FAIL previous unresolved backup kept in place"
+        leg_fail 1
+      fi
+    fi
+    if [ "$PROOF_BACKUP_PRESERVE_FAILED" != "1" ]; then
+      rm -f "$PROOF_BACKUP"
+    fi
+    if [ "$PROOF_BACKUP_PRESERVE_FAILED" != "1" ] && [ -f "$LIVE_DISCOVERY" ]; then
       if cp "$LIVE_DISCOVERY" "$PROOF_BACKUP"; then
         PROOF_BACKUP_PRESENT=1
         echo "LIVE_PROFILE_BACKED_UP $LIVE_DISCOVERY"
@@ -229,12 +257,31 @@ if [ "$FREE_GB" -ge 5 ]; then
     else
       echo "LIVE_PROFILE_ABSENT_BEFORE_PROOF $LIVE_DISCOVERY"
     fi
+    # N9 retention: timestamped .prev-* preservation archives (created
+    # when an unresolved backup is moved aside before this leg's fresh
+    # snapshot) accumulate one per aborted run and hold copies of the
+    # live profile. Keep the newest 3, prune the rest. Best-effort
+    # hygiene: a failed prune logs DMG_PROOF_BACKUP_PRUNE_FAIL but does
+    # not fail the leg — the newest archives, the ones a human would
+    # restore from, are never the ones removed. ls -td is newest-first
+    # (-d: never expand a directory operand into its contents)
+    # and generated names are <backup>.prev-YYYYMMDDHHMMSS, so mtime
+    # order matches name order. With no preservation step landed yet
+    # there are no .prev-* files and this is a no-op.
+    PROOF_BACKUP_PREV_KEEP=3
+    ls -td "$PROOF_BACKUP".prev-* 2>/dev/null | tail -n +$((PROOF_BACKUP_PREV_KEEP + 1)) | while IFS= read -r prev_backup; do
+      if rm -f "$prev_backup"; then
+        echo "DMG_PROOF_BACKUP_PRUNED $prev_backup"
+      else
+        echo "DMG_PROOF_BACKUP_PRUNE_FAIL $prev_backup"
+      fi
+    done
     # F5: a failed backup is NOT "absent before" — the live file exists
     # but there is no copy to restore from. Abort this leg now, before
     # the proof app can clobber the live profile, and leave the live
     # file untouched.
-    if [ "$PROOF_BACKUP_FAILED" = "1" ]; then
-      echo "DMG_PROOF_ABORTED backup failed, live profile untouched"
+    if [ "$PROOF_BACKUP_FAILED" = "1" ] || [ "$PROOF_BACKUP_PRESERVE_FAILED" = "1" ]; then
+      echo "DMG_PROOF_ABORTED backup failed or unresolved backup unpreserved, live profile untouched"
       leg_fail 1
     else
       open "$PROOF_DIR/Titer.app"

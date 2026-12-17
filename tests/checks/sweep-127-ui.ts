@@ -43,7 +43,7 @@ export function registerSweep127UiChecks(check: CheckRegistrar): void {
     const native = read("src/native.ts");
     ok(!native.includes("manualDetail"), "the mis-parenthesised manualDetail branch is gone");
     ok(
-      native.includes(": manualUpdateInstructions(currentPlatform())"),
+      native.includes(": `${forcedPrefix}${manualUpdateInstructions(currentPlatform())}`"),
       "no manualReason means the platform instructions alone (SmartScreen / chmod +x)",
     );
   });

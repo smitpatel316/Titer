@@ -12,7 +12,11 @@
 // This state is the process-wide twin: one busy count and one dialog
 // slot for the whole process, shared by every window.
 // - JS render spans register begin/end (dialog_gate_begin/end), so a
-//   span in ANY window blocks dialog presentation in EVERY window.
+//   span in ANY window blocks dialog presentation in EVERY window —
+//   and symmetrically a span parks behind a dialog showing in
+//   another window or queued ahead of it (one FIFO sequence for
+//   dialogs and spans, sweep 132), so new work never starts under
+//   a presented sheet and a queued dialog cannot starve.
 // - Message dialogs present inside the gate (dialog_message): the
 //   busy check, the slot grant and blocking_show_with_result happen
 //   in one Rust command, so there is no IPC gap between grant and
@@ -61,17 +65,41 @@ struct Showing {
     label: String,
 }
 
+/// A render span parked in `begin_wait` (sweep 132): it arrived while
+/// a dialog was showing in another window or queued ahead of it, so
+/// it waits its FIFO turn instead of registering busy at once. `id`
+/// comes from the same counter as dialog ids, so one sequence orders
+/// dialogs and render spans against each other — the Rust twin of
+/// `SharedProcessGate`'s seq/FIFO in src/lib/dialog-gate.ts.
+struct QueuedRender {
+    id: u64,
+    window: String,
+    label: String,
+}
+
 struct Inner {
     /// Render/export spans in flight, per window label.
     busy: HashMap<String, u64>,
     showing: Option<Showing>,
     queue: VecDeque<Queued>,
-    /// Windows forgotten (destroyed) since their last gate call. A
-    /// `begin_wait` parked while its window is destroyed must not
-    /// register a busy span for a dead window when the showing dialog
-    /// finally clears — that span would never end and would wedge
-    /// every later dialog. Cleared when the label makes a fresh gate
-    /// call (a recreated window reusing the label).
+    /// Render spans parked behind a showing/queued dialog, in
+    /// arrival order (sweep 132). A dialog may not grant ahead of a
+    /// parked render with an earlier id that could register now.
+    render_queue: VecDeque<QueuedRender>,
+    /// Windows forgotten (destroyed) — a permanent tombstone for the
+    /// label (sweep 132). A `begin_wait` parked while its window is
+    /// destroyed must not register a busy span for a dead window when
+    /// the showing dialog finally clears — that span would never end
+    /// and would wedge every later dialog. The tombstone is NOT
+    /// cleared by later gate calls: an async command invoked by the
+    /// dying webview but first polled after Destroyed would clear it
+    /// and register busy / queue a dialog for a window that will
+    /// never end/release and never be forgotten again (Destroyed
+    /// fires once). Labels are never reused in this codebase —
+    /// project labels come from a monotonic counter (`reserve()` in
+    /// main.rs) and `engine` is fixed — so if label reuse ever
+    /// becomes real, clear the tombstone from an explicit
+    /// window-creation hook, never from a gate call.
     forgotten: HashSet<String>,
 }
 
@@ -84,7 +112,7 @@ pub(crate) struct DialogGateState {
 impl Default for DialogGateState {
     fn default() -> Self {
         Self {
-            inner: Mutex::new(Inner { busy: HashMap::new(), showing: None, queue: VecDeque::new(), forgotten: HashSet::new() }),
+            inner: Mutex::new(Inner { busy: HashMap::new(), showing: None, queue: VecDeque::new(), render_queue: VecDeque::new(), forgotten: HashSet::new() }),
             notify: Notify::new(),
             next_id: AtomicU64::new(1),
         }
@@ -93,6 +121,56 @@ impl Default for DialogGateState {
 
 fn total_busy(inner: &Inner) -> u64 {
     inner.busy.values().sum()
+}
+
+fn queued_id(queued: &Queued) -> u64 {
+    match queued {
+        Queued::Js { id, .. } | Queued::Picker { id, .. } => *id,
+    }
+}
+
+/// A dialog queued ahead of sequence `seq` (sweep 132): a render
+/// span arriving after it parks behind it, so a stream of new spans
+/// in other windows cannot starve the dialog's grant forever.
+fn queued_dialog_ahead(inner: &Inner, seq: u64) -> bool {
+    inner.queue.iter().any(|q| queued_id(q) < seq)
+}
+
+/// A parked render ahead of sequence `seq` that could register as
+/// soon as nothing shows (no dialog queued ahead of IT): a dialog
+/// must not grant past it, or the FIFO order the JS
+/// `SharedProcessGate` keeps would invert here. A parked render
+/// blocked by an earlier queued dialog does not block in turn —
+/// that dialog (or the queue head ahead of it) is what progresses
+/// the queue, and blocking on the render as well could deadlock
+/// the three against each other.
+fn registerable_parked_render_ahead(inner: &Inner, seq: u64) -> bool {
+    inner
+        .render_queue
+        .iter()
+        .any(|r| r.id < seq && !queued_dialog_ahead(inner, r.id))
+}
+
+/// Removes a parked render's queue entry if its `begin_wait` future
+/// is dropped while parked (webview destroyed, IPC cancelled), so a
+/// stale entry cannot block later dialogs forever. Disarmed once
+/// the span registers or is dropped as forgotten.
+struct ParkedRenderGuard<'a> {
+    gate: &'a DialogGateState,
+    id: u64,
+    armed: bool,
+}
+
+impl Drop for ParkedRenderGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            {
+                let mut inner = self.gate.lock();
+                inner.render_queue.retain(|r| r.id != self.id);
+            }
+            self.gate.notify.notify_waiters();
+        }
+    }
 }
 
 impl DialogGateState {
@@ -109,48 +187,78 @@ impl DialogGateState {
     /// One render/export span began in `window`, registered at once.
     /// The command path uses `begin_wait`; this immediate form is the
     /// shared tail of it (and what the unit tests drive).
+    #[cfg(test)]
     pub(crate) fn begin(&self, window: &str, label: &str) {
         let mut inner = self.lock();
-        inner.forgotten.remove(window);
+        if inner.forgotten.contains(window) {
+            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
+            return;
+        }
         *inner.busy.entry(window.to_string()).or_insert(0) += 1;
         eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
     }
 
-    /// Begin a render/export span, waiting while a dialog is SHOWING
-    /// in another window (sweep 131 boundary): registering busy at
-    /// once let the render start under an already-presented sheet —
-    /// the seq 750 overlap from the other direction. The wait is for
-    /// showing only, not for the queue: a queued dialog has not
-    /// presented, and registering busy simply delays its grant until
-    /// this span ends (the acquire loop already refuses to grant
-    /// while busy), so no overlap is created by jumping it.
+    /// Begin a render/export span, waiting its FIFO turn (sweep 132):
+    /// the span parks while a dialog is SHOWING in another window or
+    /// QUEUED ahead of it, exactly as the JS `SharedProcessGate`
+    /// orders dialogs and render spans by one sequence. Registering
+    /// busy at once let the render start under an already-presented
+    /// sheet (the seq 750 overlap from the other direction), and
+    /// jumping a queued dialog let a stream of spans in other
+    /// windows starve its grant forever. A span arriving while only
+    /// other spans run (no dialog showing or queued ahead) joins
+    /// them at once — renders may overlap each other.
     ///
-    /// Exemptions, both anti-deadlock and both logged:
-    /// - The showing dialog belongs to THIS window: a render span
-    ///   nested in that dialog's own callback (the slot releases only
-    ///   after the show resolves) would wait on itself forever. The
-    ///   pickers release before emitting/opening and `runDialog`
-    ///   releases before resolving, so this is a belt-and-braces path,
-    ///   not the normal one.
-    /// - A span is already in flight (`busy > 0`): the overlap, if
-    ///   any, already exists, and the showing dialog may be waiting
-    ///   on that work; parking a nested span behind it can deadlock
-    ///   where registering cannot make the crash class worse.
-    ///   A window destroyed while parked registers nothing (see
-    ///   `forgotten`).
+    /// The one exemption, anti-deadlock and logged: the showing
+    /// dialog belongs to THIS window. A render span nested in that
+    /// dialog's own callback would wait on itself forever (the slot
+    /// releases only after the show resolves). The pickers release
+    /// before emitting/opening and `runDialog` releases before
+    /// resolving, so this is a belt-and-braces path, not the normal
+    /// one.
+    ///
+    /// Two former exemptions are deliberately gone (sweep 132),
+    /// because neither can deadlock by parking:
+    /// - The TS `exempt` flag (nested in a dialog callback) when
+    ///   ANOTHER window's dialog is showing: the flag is per-window
+    ///   (`inDialogCallback`), but the callback runs after its own
+    ///   dialog released the slot — another window may have granted
+    ///   and presented since, and registering then is the seq 750
+    ///   overlap under that window's sheet. If this window's own
+    ///   dialog still held the slot, the same-window exemption above
+    ///   applies; otherwise parking waits only on the other
+    ///   window's user dismissing its dialog.
+    /// - A span already in flight (`busy > 0`) while another
+    ///   window's dialog shows: the showing dialog's release is
+    ///   user-driven, not busy-driven, so a cross-window span
+    ///   parking behind it cannot deadlock — it only stops new work
+    ///   starting under the presented sheet. (The JS twin already
+    ///   parks this span; Rust joining it was the asymmetry.)
+    ///
+    /// Parking behind a queued dialog is likewise safe: the queued
+    /// dialog's grant waits on busy draining, and a parked span is
+    /// not busy, so the dialog grants, presents, and releases, and
+    /// only then does this span register. A window destroyed while
+    /// parked registers nothing (see `forgotten`).
     pub(crate) async fn begin_wait(&self, window: &str, label: &str, exempt: bool) {
-        if exempt {
-            // Nested in the showing dialog's own callback (TS marks
-            // it): register at once, still counted busy so the next
-            // dialog waits for this span.
-            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) exempt: nested in dialog; registering without waiting");
-            self.begin(window, label);
-            return;
-        }
-        {
+        // Mint + enqueue under one lock hold so id order is arrival
+        // order against dialogs minting theirs the same way.
+        let id = {
             let mut inner = self.lock();
-            inner.forgotten.remove(window);
-        }
+            if inner.forgotten.contains(window) {
+                eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
+                return;
+            }
+            let id = self.fresh_id();
+            inner.render_queue.push_back(QueuedRender {
+                id,
+                window: window.to_string(),
+                label: label.to_string(),
+            });
+            id
+        };
+        let mut guard = ParkedRenderGuard { gate: self, id, armed: true };
+        let mut logged_wait = false;
         loop {
             let notified = self.notify.notified();
             tokio::pin!(notified);
@@ -158,28 +266,52 @@ impl DialogGateState {
             // Decide under the lock, act after dropping it: holding the
             // guard in a scope containing an await makes the future
             // !Send, which Tauri async commands reject.
-            enum Decision { Gone, Register(Option<String>), Wait }
+            enum Decision { Gone, Register(Option<String>), Wait(String) }
             let decision = {
                 let inner = self.lock();
-                if inner.forgotten.contains(window) {
+                let still_parked = inner.render_queue.iter().any(|r| r.id == id);
+                if inner.forgotten.contains(window) || !still_parked {
                     Decision::Gone
                 } else {
                     match &inner.showing {
-                        None => Decision::Register(None),
                         Some(s) if s.window == window => Decision::Register(Some(format!(
                             "nested under its own showing dialog \"{}\"; registering without waiting", s.label))),
-                        Some(s) if total_busy(&inner) > 0 => Decision::Register(Some(format!(
-                            "while \"{}\" shows (window={}) but a span is already in flight; registering without waiting", s.label, s.window))),
-                        Some(_) => Decision::Wait,
+                        Some(s) => Decision::Wait(format!(
+                            "while \"{}\" shows (window={}){}; parking",
+                            s.label,
+                            s.window,
+                            if exempt {
+                                " despite the exempt flag: the callback's own dialog already released the slot"
+                            } else if total_busy(&inner) > 0 {
+                                " (a span in flight does not exempt a cross-window span)"
+                            } else {
+                                ""
+                            }
+                        )),
+                        None if queued_dialog_ahead(&inner, id) => {
+                            Decision::Wait("behind a queued dialog (FIFO); parking".to_string())
+                        }
+                        None => Decision::Register(
+                            exempt.then(|| "exempt: nested in dialog; registering without waiting".to_string()),
+                        ),
                     }
                 }
             };
             match decision {
                 Decision::Gone => {
+                    {
+                        let mut inner = self.lock();
+                        inner.render_queue.retain(|r| r.id != id);
+                    }
+                    guard.armed = false;
                     eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window gone while waiting");
                     return;
                 }
-                Decision::Wait => {
+                Decision::Wait(why) => {
+                    if !logged_wait {
+                        logged_wait = true;
+                        eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {why}");
+                    }
                     notified.await;
                     continue;
                 }
@@ -192,17 +324,20 @@ impl DialogGateState {
                     let registered = {
                         let mut inner = self.lock();
                         let clear = match &inner.showing {
-                            None => true,
-                            Some(s) => s.window == window || total_busy(&inner) > 0,
+                            None => !queued_dialog_ahead(&inner, id),
+                            Some(s) => s.window == window,
                         };
                         if clear && !inner.forgotten.contains(window) {
-                            inner.forgotten.remove(window);
+                            inner.render_queue.retain(|r| r.id != id);
                             *inner.busy.entry(window.to_string()).or_insert(0) += 1;
                             eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
                             true
                         } else { false }
                     };
-                    if registered { return; }
+                    if registered {
+                        guard.armed = false;
+                        return;
+                    }
                     notified.await;
                     continue;
                 }
@@ -242,10 +377,18 @@ impl DialogGateState {
     /// the showing id; rejects when the waiting window is forgotten
     /// (destroyed) first.
     async fn acquire(&self, window: &str, label: &str) -> Result<u64, String> {
-        let id = self.fresh_id();
-        {
+        // Mint + enqueue under one lock hold so id order is arrival
+        // order against render spans minting theirs the same way.
+        let id = {
             let mut inner = self.lock();
-            inner.forgotten.remove(window);
+            if inner.forgotten.contains(window) {
+                // Late IPC from a destroyed window (sweep 132): queue
+                // nothing — a dead window's dialog at the FIFO head
+                // would block every later dialog forever.
+                eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window forgotten)");
+                return Err(format!("window {window} closed before \"{label}\" was queued"));
+            }
+            let id = self.fresh_id();
             inner.queue.push_back(Queued::Js { id, window: window.to_string(), label: label.to_string() });
             eprintln!(
                 "[titer/dialog] xwindow queued \"{label}\" (window={window}, busy={}, showing={}, queue={})",
@@ -257,7 +400,8 @@ impl DialogGateState {
                     .unwrap_or_else(|| "none".to_string()),
                 inner.queue.len()
             );
-        }
+            id
+        };
         loop {
             let notified = self.notify.notified();
             tokio::pin!(notified);
@@ -267,7 +411,7 @@ impl DialogGateState {
             {
                 let mut inner = self.lock();
                 let is_head_js = matches!(inner.queue.front(), Some(Queued::Js { id: head, .. }) if *head == id);
-                if is_head_js && inner.showing.is_none() && total_busy(&inner) == 0 {
+                if is_head_js && inner.showing.is_none() && total_busy(&inner) == 0 && !registerable_parked_render_ahead(&inner, id) {
                     inner.queue.pop_front();
                     inner.showing = Some(Showing { id, window: window.to_string(), label: label.to_string() });
                     eprintln!(
@@ -363,7 +507,13 @@ impl DialogGateState {
         let present = make_presenter(id);
         {
             let mut inner = self.lock();
-            inner.forgotten.remove(window);
+            if inner.forgotten.contains(window) {
+                // Late call for a destroyed window (sweep 132): drop
+                // the presenter unqueued — its panel must never
+                // present, and its slot would never release.
+                eprintln!("[titer/dialog] xwindow refused picker \"{label}\" (window={window}: window forgotten)");
+                return id;
+            }
             inner.queue.push_back(Queued::Picker { id, window: window.to_string(), label: label.to_string(), present });
             eprintln!(
                 "[titer/dialog] xwindow queued picker \"{label}\" (window={window}, busy={}, showing={}, queue={})",
@@ -417,6 +567,21 @@ impl DialogGateState {
                 }
             }
             inner.queue = kept;
+            let mut kept_renders = VecDeque::with_capacity(inner.render_queue.len());
+            for parked in inner.render_queue.drain(..) {
+                if parked.window == window {
+                    noted = true;
+                    eprintln!(
+                        "[titer/dialog] xwindow forget queued render \"{}\" (window={window}: window gone)",
+                        parked.label
+                    );
+                    // Its begin_wait wakes, sees the tombstone, and
+                    // registers nothing.
+                } else {
+                    kept_renders.push_back(parked);
+                }
+            }
+            inner.render_queue = kept_renders;
             if let Some(s) = &inner.showing {
                 if s.window == window {
                     eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone)", s.label);
@@ -450,6 +615,15 @@ impl DialogGateState {
             let mut inner = self.lock();
             if inner.showing.is_some() || total_busy(&inner) > 0 {
                 return;
+            }
+            // A parked render that arrived before the head picker
+            // registers first (sweep 132 FIFO); its end() re-pumps.
+            // The callers of pump() notify after it, so the render's
+            // begin_wait wakes to register.
+            if let Some(Queued::Picker { id, .. }) = inner.queue.front() {
+                if registerable_parked_render_ahead(&inner, *id) {
+                    return;
+                }
             }
             match inner.queue.pop_front() {
                 Some(Queued::Picker { id, window, label, present }) => {
@@ -685,5 +859,371 @@ mod tests {
         .await
         .expect("same-window begin_wait deadlocked");
         assert_eq!(total_busy(&gate.lock()), 1);
+    }
+
+    async fn wait_until(mut cond: impl FnMut() -> bool) {
+        for _ in 0..1_000 {
+            if cond() {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("condition never became true");
+    }
+
+    #[tokio::test]
+    async fn exempt_begin_wait_parks_under_another_windows_dialog() {
+        // Sweep 132 Med (Rust lane #1): the TS exempt flag is
+        // per-window, but the callback runs after its own dialog
+        // released the slot — another window's dialog may be showing
+        // by then, and registering busy under its sheet is the
+        // seq 750 overlap. Exempt parks cross-window, registers at
+        // once when nothing shows or its own window's dialog does.
+        let gate = Arc::new(DialogGateState::default());
+        let id = gate.acquire("project-1", "save").await.unwrap();
+        let beginner = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg", true).await })
+        };
+        wait_until(|| gate.lock().render_queue.len() == 1).await;
+        assert_eq!(total_busy(&gate.lock()), 0, "exempt span registered under another window's dialog");
+        gate.release_id(id, "project-1", "save");
+        tokio::time::timeout(std::time::Duration::from_secs(5), beginner)
+            .await
+            .expect("exempt begin_wait never registered after release")
+            .expect("beginner task panicked");
+        assert_eq!(total_busy(&gate.lock()), 1);
+
+        let gate = DialogGateState::default();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            gate.begin_wait("project-1", "figure-svg", true),
+        )
+        .await
+        .expect("exempt begin_wait with nothing showing parked");
+        assert_eq!(total_busy(&gate.lock()), 1, "exempt span with nothing showing registers at once");
+    }
+
+    #[tokio::test]
+    async fn busy_span_does_not_exempt_a_cross_window_render() {
+        // Sweep 132 High (dialogs lane #1): busy > 0 while a dialog
+        // shows used to let ANY window's render register under the
+        // presented sheet. The showing dialog's release is
+        // user-driven, so parking cannot deadlock; only the showing
+        // window's own nested span is exempt.
+        let gate = Arc::new(DialogGateState::default());
+        let id = gate.acquire("project-1", "save").await.unwrap();
+        gate.begin("project-1", "nested-export");
+        assert_eq!(total_busy(&gate.lock()), 1);
+        let beginner = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg", false).await })
+        };
+        wait_until(|| gate.lock().render_queue.len() == 1).await;
+        assert_eq!(total_busy(&gate.lock()), 1, "cross-window span joined under a showing dialog");
+        gate.release_id(id, "project-1", "save");
+        tokio::time::timeout(std::time::Duration::from_secs(5), beginner)
+            .await
+            .expect("begin_wait never registered after release")
+            .expect("beginner task panicked");
+        assert_eq!(total_busy(&gate.lock()), 2);
+    }
+
+    #[tokio::test]
+    async fn render_parks_behind_a_queued_dialog() {
+        // Sweep 132 Med (dialogs lane #2): a render arriving after a
+        // dialog queued must not jump it — a stream of such spans
+        // starved the dialog's grant. The dialog grants first; the
+        // span registers only after it releases.
+        let gate = Arc::new(DialogGateState::default());
+        gate.begin("project-1", "figure-svg");
+        let dialog = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.acquire("project-2", "save").await })
+        };
+        wait_until(|| gate.lock().queue.len() == 1).await;
+        let beginner = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.begin_wait("project-3", "figure-svg", false).await })
+        };
+        wait_until(|| gate.lock().render_queue.len() == 1).await;
+        assert_eq!(total_busy(&gate.lock()), 1, "render jumped a queued dialog");
+        gate.end("project-1", "figure-svg");
+        let granted = tokio::time::timeout(std::time::Duration::from_secs(5), dialog)
+            .await
+            .expect("queued dialog never granted")
+            .expect("dialog task panicked")
+            .expect("queued dialog refused");
+        assert_eq!(total_busy(&gate.lock()), 0, "render registered before the queued dialog released");
+        gate.release_id(granted, "project-2", "save");
+        tokio::time::timeout(std::time::Duration::from_secs(5), beginner)
+            .await
+            .expect("begin_wait never registered after the dialog released")
+            .expect("beginner task panicked");
+        assert_eq!(total_busy(&gate.lock()), 1);
+    }
+
+    #[tokio::test]
+    async fn render_ahead_of_a_queued_dialog_registers_first() {
+        // The FIFO cuts both ways: a span parked under a showing
+        // dialog arrived before a later-queued dialog, so when the
+        // showing dialog releases the span registers first and the
+        // dialog waits for it to end.
+        let gate = Arc::new(DialogGateState::default());
+        let id = gate.acquire("project-1", "save").await.unwrap();
+        let beginner = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg", false).await })
+        };
+        wait_until(|| gate.lock().render_queue.len() == 1).await;
+        let dialog = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.acquire("project-3", "open").await })
+        };
+        wait_until(|| gate.lock().queue.len() == 1).await;
+        gate.release_id(id, "project-1", "save");
+        tokio::time::timeout(std::time::Duration::from_secs(5), beginner)
+            .await
+            .expect("parked render never registered after release")
+            .expect("beginner task panicked");
+        assert_eq!(total_busy(&gate.lock()), 1, "earlier parked render registers first");
+        assert!(gate.lock().showing.is_none(), "later dialog granted ahead of the parked render");
+        gate.end("project-2", "figure-svg");
+        let granted = tokio::time::timeout(std::time::Duration::from_secs(5), dialog)
+            .await
+            .expect("queued dialog never granted after the render ended")
+            .expect("dialog task panicked");
+        assert!(granted.is_ok(), "queued dialog refused: {granted:?}");
+    }
+
+    #[tokio::test]
+    async fn forgotten_window_late_calls_register_nothing() {
+        // Sweep 132 Med (Rust lane #2): gate calls starting after
+        // Destroyed must not clear the tombstone and register busy /
+        // queue a dialog / queue a picker for a dead window — each
+        // would wedge every later dialog. A survivor still grants.
+        let gate = DialogGateState::default();
+        gate.forget_window("project-1");
+        let refused = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            gate.acquire("project-1", "save"),
+        )
+        .await
+        .expect("forgotten acquire parked instead of refusing");
+        assert!(refused.is_err(), "forgotten window's dialog queued");
+        gate.begin_wait("project-1", "figure-svg", false).await;
+        gate.begin_wait("project-1", "figure-svg", true).await;
+        gate.begin("project-1", "figure-svg");
+        assert_eq!(total_busy(&gate.lock()), 0, "forgotten window registered a busy span");
+        let presented = Arc::new(AtomicBool::new(false));
+        let seen = presented.clone();
+        gate.enqueue_picker("project-1", "chooseDataFile", move |_| {
+            Box::new(move || seen.store(true, AtomicOrdering::SeqCst))
+        });
+        assert!(!presented.load(AtomicOrdering::SeqCst), "forgotten window's picker presented");
+        assert!(gate.lock().queue.is_empty(), "forgotten window queued a dialog or picker");
+        let granted = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            gate.acquire("project-2", "save"),
+        )
+        .await
+        .expect("survivor acquire never granted");
+        assert!(granted.is_ok(), "survivor window refused: {granted:?}");
+    }
+
+    #[tokio::test]
+    async fn forget_window_drops_a_parked_render() {
+        // A span parked under another window's dialog whose window
+        // is destroyed registers nothing when the dialog clears,
+        // and does not block the next dialog.
+        let gate = Arc::new(DialogGateState::default());
+        let id = gate.acquire("project-1", "save").await.unwrap();
+        let beginner = {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.begin_wait("project-2", "figure-svg", false).await })
+        };
+        wait_until(|| gate.lock().render_queue.len() == 1).await;
+        gate.forget_window("project-2");
+        tokio::time::timeout(std::time::Duration::from_secs(5), beginner)
+            .await
+            .expect("parked render never woke after forget")
+            .expect("beginner task panicked");
+        gate.release_id(id, "project-1", "save");
+        assert_eq!(total_busy(&gate.lock()), 0, "dead window's parked span registered");
+        let granted = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            gate.acquire("project-3", "open"),
+        )
+        .await
+        .expect("next dialog blocked by a dead parked render");
+        assert!(granted.is_ok(), "next dialog refused: {granted:?}");
+    }
+
+    // ── Round 16 Lane E: cross-window / destroy-race pins ─────────────
+    // The three tests above cover the happy FIFO paths. These pin the
+    // survivor-window races around them: a release naming the wrong
+    // window/label, a late release from a destroyed window arriving
+    // after a survivor's picker presented, unbalanced end() calls, and
+    // forgetting a window the gate never knew. (The forget_window
+    // Js-head extraction race is owned by open PR #246 and deliberately
+    // not duplicated here.)
+
+    fn recorder(order: &Arc<Mutex<Vec<String>>>, label: &str) -> Presenter {
+        let order = order.clone();
+        let label = label.to_string();
+        Box::new(move || order.lock().unwrap().push(label))
+    }
+
+    #[test]
+    fn release_id_is_authoritative_and_window_label_release_is_matched() {
+        // Sweep-131 by-id semantics (#253): picker_done releases by id
+        // alone (window/label are log context), so the right id frees
+        // the slot even when the named window differs — a stale
+        // callback can never free with a wrong id. The legacy
+        // window+label release matches the showing entry exactly.
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        // Wrong id frees nothing.
+        gate.picker_done(second, "project-1", "first");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string()],
+            "wrong-id release presented the queued picker over the showing one"
+        );
+        // Right id frees even with a mismatched window name.
+        gate.picker_done(first, "project-2", "first");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+        // Legacy release naming the queued window/label frees nothing
+        // while second shows under project-2.
+        gate.release("project-1", "second");
+        assert_eq!(order.lock().unwrap().len(), 2, "mismatched legacy release presented over the showing picker");
+        gate.picker_done(second, "project-2", "second");
+        assert_eq!(order.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn late_picker_done_from_destroyed_window_does_not_free_survivor() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        let _third = gate.enqueue_picker("project-3", "third", |_| recorder(&order, "third"));
+        // Destroying the showing window frees the slot and the head
+        // survivor picker presents from forget_window's own extraction.
+        gate.forget_window("project-1");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+        // The destroyed window's pick callback now fires late; its
+        // release must not free the survivor's showing slot.
+        gate.picker_done(first, "project-1", "first");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string(), "second".to_string()],
+            "late destroy-window release presented over the survivor"
+        );
+        gate.picker_done(_second, "project-2", "second");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string(), "second".to_string(), "third".to_string()]
+        );
+    }
+
+    #[test]
+    fn unbalanced_and_double_end_do_not_present_over_showing() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first = gate.enqueue_picker("project-1", "first", |_| recorder(&order, "first"));
+        let _second = gate.enqueue_picker("project-2", "second", |_| recorder(&order, "second"));
+        // end() without a begin, and a second end() for a finished span,
+        // are ignored — neither presents over the showing picker.
+        gate.end("project-2", "never-began");
+        gate.begin("project-2", "span");
+        gate.end("project-2", "span");
+        gate.end("project-2", "span");
+        assert_eq!(total_busy(&gate.lock()), 0);
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string()]);
+        gate.picker_done(first, "project-1", "first");
+        assert_eq!(order.lock().unwrap().clone(), vec!["first".to_string(), "second".to_string()]);
+    }
+
+    #[test]
+    fn forget_unknown_window_leaves_other_windows_untouched() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        gate.begin("project-1", "figure-svg");
+        let _survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        gate.forget_window("project-9");
+        assert_eq!(total_busy(&gate.lock()), 1, "forgetting an unknown window cleared a live span");
+        assert!(order.lock().unwrap().is_empty(), "unknown-window forget presented over a busy span");
+        gate.end("project-1", "figure-svg");
+        assert_eq!(order.lock().unwrap().clone(), vec!["survivor".to_string()]);
+    }
+
+    #[test]
+    fn forget_busy_window_is_idempotent_and_presents_survivor_once() {
+        let gate = DialogGateState::default();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        gate.begin("project-1", "export-pdf");
+        let _survivor = gate.enqueue_picker("project-2", "survivor", |_| recorder(&order, "survivor"));
+        gate.forget_window("project-1");
+        gate.forget_window("project-1");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["survivor".to_string()],
+            "double forget presented the survivor picker other than once"
+        );
+        assert_eq!(total_busy(&gate.lock()), 0);
+        gate.picker_done(_survivor, "project-2", "survivor");
+    }
+
+    async fn wait_until_queued(gate: &DialogGateState, window: &str) {
+        for _ in 0..200 {
+            {
+                let inner = gate.lock();
+                if inner.queue.iter().any(|q| matches!(q, Queued::Js { window: w, .. } if w == window)) {
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("Js waiter for {window} never queued");
+    }
+
+    #[tokio::test]
+    async fn acquire_grants_after_other_window_span_ends() {
+        let gate = Arc::new(DialogGateState::default());
+        gate.begin("project-1", "figure-svg");
+        let waiting = gate.clone();
+        let task = tokio::spawn(async move { waiting.acquire("project-2", "msg").await });
+        wait_until_queued(&gate, "project-2").await;
+        assert!(!task.is_finished(), "acquire granted over a busy span in another window");
+        gate.end("project-1", "figure-svg");
+        let id = tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .expect("acquire never resolved after the span ended")
+            .expect("acquire task panicked")
+            .expect("acquire refused a live survivor window");
+        gate.release_id(id, "project-2", "msg");
+    }
+
+    #[tokio::test]
+    async fn acquire_refused_when_own_window_forgotten_while_queued() {
+        let gate = Arc::new(DialogGateState::default());
+        // A live busy span in project-1 keeps the gate shut while
+        // project-2's waiter sits queued, so the forget below drops
+        // exactly that waiter.
+        gate.begin("project-1", "figure-svg");
+        let waiting = gate.clone();
+        let task = tokio::spawn(async move { waiting.acquire("project-2", "msg").await });
+        wait_until_queued(&gate, "project-2").await;
+        gate.forget_window("project-2");
+        let err = tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .expect("acquire never resolved after its window was forgotten")
+            .expect("acquire task panicked")
+            .expect_err("acquire granted a dialog for a destroyed window");
+        assert!(err.contains("window project-2 closed while"), "unexpected refusal: {err}");
+        gate.end("project-1", "figure-svg");
     }
 }

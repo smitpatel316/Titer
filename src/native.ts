@@ -76,8 +76,14 @@ const processGateBackend: ProcessGateBackend = {
     invoke<void>("dialog_gate_begin", { label, exempt: opts?.exempt ?? false }),
   endRender: (_window, label, opts) =>
     invoke<void>("dialog_gate_end", { label, exempt: opts?.exempt ?? false }),
-  acquireDialog: (_window, label) => invoke<void>("dialog_gate_acquire", { label }),
-  releaseDialog: (_window, label) => invoke<void>("dialog_gate_release", { label }),
+  // Sweep 132: dialog_gate_acquire returns the grant's slot id and
+  // the release names it — a retried/watchdog release landing after
+  // a later same-label dialog took the slot must not free THAT
+  // dialog (the Rust release_id path existed; JS discarded the id
+  // and released by window+label, which same-label grants share).
+  acquireDialog: (_window, label) => invoke<number>("dialog_gate_acquire", { label }),
+  releaseDialog: (_window, label, slotId) =>
+    invoke<void>("dialog_gate_release", { label, id: slotId ?? null }),
 };
 if (isNative) dialogGate.setProcessGate(processGateBackend, windowLabel() ?? "window");
 
@@ -247,7 +253,7 @@ export async function askToUpdate(
   // (pre-fix a forced Windows dialog was only the download
   // instructions, with no word that this version must not run).
   const forcedPrefix = forced
-    ? "This version can no longer run — update to keep using Titer. Closing this dialog will quit Titer. "
+    ? "This version can no longer run — update to keep using Titer. Closing this dialog will quit Titer — if Titer asks about unsaved changes, cancelling that quit brings this dialog back. "
     : "";
   const detail = !installable
     ? manualReason
@@ -1108,7 +1114,17 @@ async function quiesceBeforeClose(): Promise<void> {
 export function onCloseRequested(canClose: () => Promise<boolean>) {
   if (!isNative) return () => {};
   const off = win().onCloseRequested(async (event) => {
-    if (await canClose()) {
+    // Fail closed: a rejected save question (an IPC failure inside
+    // canClose) must hold the window open, never destroy it unsaved —
+    // without this catch the rejection settled the handler with no
+    // preventDefault, and Tauri closed the window anyway.
+    let allowed = false;
+    try {
+      allowed = await canClose();
+    } catch {
+      allowed = false;
+    }
+    if (allowed) {
       await quiesceBeforeClose();
       return;
     }
@@ -1942,6 +1958,8 @@ type FallbackMenu = {
   invoker: Element | null;
   resolve: () => void;
   onOutside: (e: PointerEvent) => void;
+  onKeys: (e: KeyboardEvent) => void;
+  onResize: () => void;
 };
 let fallbackMenu: FallbackMenu | null = null;
 let lastPointer = { x: 16, y: 16 };
@@ -1965,6 +1983,8 @@ function closeFallback(restoreFocus: boolean, resolveIt = true) {
   if (!menu) return;
   fallbackMenu = null;
   document.removeEventListener("pointerdown", menu.onOutside, true);
+  document.removeEventListener("keydown", menu.onKeys, true);
+  window.removeEventListener("resize", menu.onResize);
   menu.el.remove();
   if (restoreFocus && menu.invoker instanceof HTMLElement && menu.invoker.isConnected) menu.invoker.focus();
   if (resolveIt) menu.resolve();
@@ -1997,14 +2017,65 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
         },
       });
       target.dispatchEvent(ev);
+      // Sweep 132: a synthetic paste has no default insertion, so a
+      // target that did not consume it (a plain text field, the grid
+      // while editing — its onPaste returns early) got nothing.
+      // Insert the text ourselves, as the browser's own paste would.
+      if (!ev.defaultPrevented && text) document.execCommand("insertText", false, text);
     };
     if (navigator.clipboard?.readText) void navigator.clipboard.readText().then(pasteWith, () => pasteWith(null));
     else pasteWith(null);
     return;
   }
+  // Sweep 132: the copy/cut event must CARRY a clipboardData the
+  // handler can write into — a bare synthetic ClipboardEvent's is
+  // null, so the grid's onCopy threw on setData before remembering
+  // or clearing anything, and the unconditional execCommand then
+  // copied/cut the focused input's own selection instead of the
+  // cell range. Capture what the handler sets and write that
+  // payload to the real clipboard; execCommand is only for a
+  // target that left the event alone (a plain text selection).
+  const captured = new Map<string, string>();
   const ev = new ClipboardEvent(kind.toLowerCase(), { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, "clipboardData", {
+    value: {
+      getData: (mime: string) => captured.get(mime) ?? "",
+      setData: (mime: string, data: string) => void captured.set(mime, data),
+      clearData: (mime?: string) => (mime ? captured.delete(mime) : captured.clear()),
+      get types() {
+        return [...captured.keys()];
+      },
+      files: [],
+      items: [],
+    },
+  });
   target.dispatchEvent(ev);
-  document.execCommand(kind.toLowerCase());
+  if (!ev.defaultPrevented && captured.size === 0) {
+    document.execCommand(kind.toLowerCase());
+    return;
+  }
+  const text = captured.get("text/plain");
+  if (text === undefined) return;
+  const html = captured.get("text/html");
+  // A refused write (permission) leaves the handler's own record
+  // (the grid's remembered cells) as the in-app paste source; an
+  // execCommand here would overwrite the clipboard with the
+  // focused input's selection, which is not what was copied. The
+  // Promise.resolve() wrap keeps a synchronous ClipboardItem/write
+  // throw from escaping into the menu's click handler, which still
+  // has the menu promise to resolve.
+  void Promise.resolve()
+    .then(() =>
+      html !== undefined && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write
+        ? navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": new Blob([text], { type: "text/plain" }),
+              "text/html": new Blob([html], { type: "text/html" }),
+            }),
+          ])
+        : navigator.clipboard?.writeText(text),
+    )
+    .catch(() => {});
 }
 
 /** The fallback popup at (x, y); resolves when it closes. Submenu items
@@ -2014,11 +2085,15 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
  *  after removal, document.activeElement is whatever survived, not the
  *  element that opened the first menu. */
 function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invokerOverride?: Element | null): Promise<void> {
-  const invoker = invokerOverride ?? fallbackMenu?.invoker ?? document.activeElement;
-  closeFallback(false);
   return new Promise<void>((resolve) => {
+    const invoker = invokerOverride ?? fallbackMenu?.invoker ?? document.activeElement;
+    closeFallback(false);
     const el = document.createElement("div");
     el.setAttribute("role", "menu");
+    // Focusable container: a menu with no enabled item (empty, separators
+    // only, every item disabled) still needs a focus home, or keyboard
+    // dismissal never reaches it (see onKeys below).
+    el.tabIndex = -1;
     el.style.cssText = MENU_CSS.el;
     el.style.left = `${Math.max(0, Math.min(at.x, window.innerWidth - 230))}px`;
     el.style.top = `${Math.max(0, Math.min(at.y, window.innerHeight - 320))}px`;
@@ -2158,20 +2233,46 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
     const onOutside = (e: PointerEvent) => {
       if (!el.contains(e.target as Node)) closeFallback(false);
     };
+    // Dismissal keys at document capture, not only on the menu element:
+    // the element handler below never fires when focus is outside the
+    // menu — a menu with no focusable item, or focus moved away while it
+    // stood — and Escape/Tab must still close it. A native modal dialog
+    // over the menu owns the keyboard (the sheets' guard).
+    const onKeys = (e: KeyboardEvent) => {
+      if (fallbackMenu?.el !== el || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeFallback(true);
+      } else if (e.key === "Tab") closeFallback(false);
+    };
+    // Keep the whole menu inside the viewport once measured — at open
+    // and again on resize/zoom, which otherwise strands the fixed menu
+    // clipped off-viewport while it stands.
+    const clampIntoViewport = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
+      if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
+      if (rect.left < 0) el.style.left = "0px";
+      if (rect.top < 0) el.style.top = "0px";
+    };
+    const onResize = () => clampIntoViewport();
     fallbackMenu = {
       el,
       buttons,
       invoker,
       resolve,
       onOutside,
+      onKeys,
+      onResize,
     };
     document.addEventListener("pointerdown", onOutside, true);
+    document.addEventListener("keydown", onKeys, true);
+    window.addEventListener("resize", onResize);
     document.body.appendChild(el);
-    // Keep the whole menu inside the viewport once measured.
-    const rect = el.getBoundingClientRect();
-    if (rect.bottom > window.innerHeight) el.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
-    if (rect.right > window.innerWidth) el.style.left = `${Math.max(0, window.innerWidth - rect.width - 4)}px`;
-    focusable()[0]?.focus();
+    clampIntoViewport();
+    const first = focusable()[0];
+    if (first) first.focus();
+    else el.focus();
   });
 }
 
@@ -2295,10 +2396,23 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
     onDismiss?.();
   };
   if (!isNative) {
-    const at = event
-      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
-      : lastPointer;
-    return openFallbackMenu(items, at).then(() => fireDismissed());
+    let at: { x: number; y: number };
+    try {
+      at = event
+        ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+        : lastPointer;
+    } catch (err) {
+      // Sweep 132: the menu never appeared, so onDismiss still
+      // fires (the contract above) before the failure propagates —
+      // a caller holding aria-expanded must not stick expanded.
+      fireDismissed();
+      throw err;
+    }
+    // Sweep 132: fire on BOTH settle branches — a fallback that
+    // rejects (its executor threw) previously left onDismiss
+    // unfired and the caller's expanded state stuck, where the
+    // native path's fallback already fired either way.
+    return openFallbackMenu(items, at).then(fireDismissed, fireDismissed);
   }
   const images: Image[] = [];
   // Each picture becomes an image the menu can show, freed once it has closed; in a menu
@@ -2337,10 +2451,21 @@ export async function popupMenu(items: PopupItem[], event?: { clientX: number; c
       if ("items" in item && Array.isArray(item.items)) copy.items = cloneItems(item.items as PopupItem[]);
       return copy;
     });
-  const snapshot = cloneItems(items);
-  const at = event
-    ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
-    : lastPointer;
+  // Sweep 132: the snapshot/position are computed before the
+  // fallback catch exists, so a throw here (a throwing item getter
+  // under cloneItems' spread) rejected popupMenu with onDismiss
+  // never fired. Fire it — the menu never appeared — then propagate.
+  let snapshot: PopupItem[];
+  let at: { x: number; y: number };
+  try {
+    snapshot = cloneItems(items);
+    at = event
+      ? { x: Math.min(Math.max(event.clientX, 0), window.innerWidth - 1), y: Math.min(Math.max(event.clientY, 0), window.innerHeight - 1) }
+      : lastPointer;
+  } catch (err) {
+    fireDismissed();
+    throw err;
+  }
   return inTurn(async () => {
     const menu = await Menu.new({ items: await withImages(items) });
     // Seq 750 round 13: a native menu popup is a presentation like a

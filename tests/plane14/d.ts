@@ -40,15 +40,15 @@ const appMenu = src("src/app-menu.ts");
     popup.includes("fireDismissed();\n  }).catch(") && popup.includes("() => fireDismissed()"),
   );
   check(
-    "L134 status bar clears expanded via the signal, not a finally",
-    statusBar.includes("() => setLinkedOpen(false)") && !statusBar.includes("} finally {"),
+    "L134 status bar clears expanded via the signal (finally is belt-and-braces)",
+    statusBar.includes("() => setLinkedOpen(false)") && statusBar.includes("} finally {"),
   );
   check("L134 control: aria-expanded still bound to linkedOpen", statusBar.includes("aria-expanded={linkedOpen}"));
 }
 
 // ── Low#230: submenu Escape returns focus to the ORIGINAL invoker ──
 {
-  const open = between(native, "function openFallbackMenu", "return new Promise<void>");
+  const open = between(native, "function openFallbackMenu", "const el = document.createElement");
   check(
     "L230 invoker captured before the entry closeFallback",
     open.includes("invokerOverride") &&

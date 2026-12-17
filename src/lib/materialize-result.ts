@@ -60,6 +60,26 @@ const validSourceIndex = (v: unknown, fallback: number): number =>
 const validSourceRows = (v: unknown): number =>
   typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, MAX_MATERIALIZED_ROWS) : 0;
 
+/** Each row's materialized position (sweep 132): a valid sourceIndex
+ *  stands; an invalid one falls back to its listed position — or the
+ *  next free position when that is another row's valid index, so the
+ *  fallback cannot overwrite (and silently drop) that row. */
+function sourcePositions(rows: readonly { sourceIndex?: unknown }[]): number[] {
+  const taken = new Set<number>();
+  for (const r of rows) {
+    const v = validSourceIndex(r.sourceIndex, -1);
+    if (v >= 0) taken.add(v);
+  }
+  return rows.map((r, i) => {
+    const v = validSourceIndex(r.sourceIndex, -1);
+    if (v >= 0) return v;
+    let p = i;
+    while (taken.has(p)) p++;
+    taken.add(p);
+    return p;
+  });
+}
+
 /** Title | value for Column sources, Title | X | value for XY ones — the
  *  shape an extracted XY table already uses (see extract-rearrange). The
  *  value column's name is uniquified against the fixed headers (Low
@@ -77,7 +97,8 @@ function titled<R extends TitledRow>(
   // every source position (blank where the runner produced no row), so a
   // row-indexed read lines up with the source. Results saved before
   // sourceIndex existed keep their listed order (enumerate positions).
-  const present = new Map<number, R>(rows.map((r, i) => [validSourceIndex(r.sourceIndex, i), r]));
+  const positions = sourcePositions(rows);
+  const present = new Map<number, R>(rows.map((r, i) => [positions[i]!, r]));
   let lastPresent = -1;
   for (const i of present.keys()) if (i > lastPresent) lastPresent = i;
   const total = rows.length ? Math.min(MAX_MATERIALIZED_ROWS, Math.max(validSourceRows(sourceRows), lastPresent + 1)) : 0;
@@ -151,8 +172,9 @@ export function materializeFractionsOfTotal(f: FractionOfTotalColumn): Materiali
   const base = titled(f.column, f.rows, (r) => [r.value], f.sourceRows);
   if (!withExtras) return base;
   // Extras follow the same source positions as the padded base rows.
+  const positions = sourcePositions(f.rows);
   const extra = (key: "rowValue" | "grandValue") =>
-    new Map(f.rows.map((r, i) => [validSourceIndex(r.sourceIndex, i), cell(r[key])]));
+    new Map(f.rows.map((r, i) => [positions[i]!, cell(r[key])]));
   const perRow = extra("rowValue");
   const perGrand = extra("grandValue");
   // Sweep 131: extras uniquify against the base headers (and each

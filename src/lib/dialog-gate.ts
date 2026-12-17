@@ -110,9 +110,15 @@ export interface ProcessGateBackend {
   beginRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
   endRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
   /** Wait for the process dialog slot (no window busy, nothing
-   *  showing, FIFO ahead of us), then hold it until release. */
-  acquireDialog(windowLabel: string, label: string): Promise<void>;
-  releaseDialog(windowLabel: string, label: string): Promise<void>;
+   *  showing, FIFO ahead of us), then hold it until release. Resolves
+   *  with the grant's slot id (sweep 132): the release must name it,
+   *  so a retried/watchdog release that lands late cannot free a
+   *  later same-label dialog's slot — labels repeat constantly
+   *  ("alert", "askToSave") and the legacy window+label match cannot
+   *  tell the two grants apart. A backend with no ids resolves void
+   *  and its release falls back to window+label. */
+  acquireDialog(windowLabel: string, label: string): Promise<number | void>;
+  releaseDialog(windowLabel: string, label: string, slotId?: number): Promise<void>;
 }
 
 export interface ProcessGateSnapshot {
@@ -127,7 +133,8 @@ interface QueuedAcquire {
   seq: number;
   window: string;
   label: string;
-  resolve: () => void;
+  /** Resolves with the grant's slot id (its seq — sweep 132). */
+  resolve: (slotId: number) => void;
   reject: (err: unknown) => void;
 }
 
@@ -205,8 +212,8 @@ export class SharedProcessGate implements ProcessGateBackend {
     return Promise.resolve();
   }
 
-  acquireDialog(window: string, label: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+  acquireDialog(window: string, label: string): Promise<number> {
+    return new Promise<number>((resolve, reject) => {
       const entry: QueuedAcquire = { seq: this.nextSeq++, window, label, resolve, reject };
       this.queue.push(entry);
       if (this.totalBusy() > 0 || this.showing !== null || this.queue.length > 1 || this.renderQueue.length > 0) {
@@ -222,8 +229,17 @@ export class SharedProcessGate implements ProcessGateBackend {
     });
   }
 
-  releaseDialog(window: string, label: string): Promise<void> {
-    if (this.showing && this.showing.window === window && this.showing.label === label) {
+  releaseDialog(window: string, label: string, slotId?: number): Promise<void> {
+    // By slot id when the caller has one (sweep 132, mirroring the
+    // Rust release_id): a stale release names its own grant and can
+    // never free a later same-label dialog. Window+label is the
+    // legacy fallback for a caller without an id.
+    const holds =
+      this.showing !== null &&
+      (slotId !== undefined
+        ? this.showing.seq === slotId
+        : this.showing.window === window && this.showing.label === label);
+    if (holds) {
       this.log(`xwindow release "${label}" (window=${window}, queued=${this.queue.length})`);
       this.showing = null;
       this.grant();
@@ -298,7 +314,7 @@ export class SharedProcessGate implements ProcessGateBackend {
     const next = this.queue.shift()!;
     this.showing = { seq: next.seq, window: next.window, label: next.label };
     this.log(`xwindow granted "${next.label}" (window=${next.window}, queue=${this.queue.length})`);
-    next.resolve();
+    next.resolve(next.seq);
   }
 }
 
@@ -656,7 +672,11 @@ export class DialogGate {
     if (!this.backend || next.skipProcessAcquire) return invokeShow();
     const backend = this.backend;
     this.log(`xwindow acquire "${next.label}" (window=${this.windowLabel})`);
-    await backend.acquireDialog(this.windowLabel, next.label);
+    // The grant's slot id (sweep 132): every release attempt below —
+    // retry and watchdog included — names THIS grant, so a release
+    // that lands after a later same-label dialog took the slot is a
+    // no-op in the backend instead of freeing that dialog's slot.
+    const slotId = (await backend.acquireDialog(this.windowLabel, next.label)) ?? undefined;
     this.log(`xwindow granted "${next.label}" (window=${this.windowLabel})`);
     try {
       return await invokeShow();
@@ -667,12 +687,12 @@ export class DialogGate {
       // Retry first; if that still fails, the watchdog reconciles.
       try {
         await this.backendWithRetry(`release "${next.label}"`, () =>
-          backend.releaseDialog(this.windowLabel, next.label),
+          backend.releaseDialog(this.windowLabel, next.label, slotId),
         );
         this.log(`xwindow released "${next.label}" (window=${this.windowLabel})`);
       } catch (err) {
         this.backendFailed("release", err);
-        this.watchdogReconcile(`release "${next.label}"`, () => backend.releaseDialog(this.windowLabel, next.label));
+        this.watchdogReconcile(`release "${next.label}"`, () => backend.releaseDialog(this.windowLabel, next.label, slotId));
       }
     }
   }

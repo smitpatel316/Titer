@@ -364,6 +364,11 @@ export function ImportDialog({
   }, []);
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // A native modal dialog opened over this sheet owns the keyboard:
+      // its keystrokes must never reach this listener (the guarded
+      // sibling sheets' contract) — Escape/Return there must not also
+      // cancel/confirm the import behind it.
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onCancelRef.current();
@@ -383,7 +388,12 @@ export function ImportDialog({
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (!focusable.includes(document.activeElement as HTMLElement) && document.activeElement !== panelRef.current) {
+        // Focus escaped the sheet (programmatic focus, a removed control):
+        // pull it back in instead of letting Tab walk the page behind.
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {

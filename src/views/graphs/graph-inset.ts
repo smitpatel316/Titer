@@ -76,16 +76,29 @@ function duplicable(trace: InsetTrace): trace is InsetTrace & { x: unknown[]; y:
  *  in-window subset at export. */
 function insetCopy(trace: InsetTrace, keep: number[], xId: string, yId: string): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...trace, xaxis: xId, yaxis: yId, showlegend: false };
-  // A `connectgaps: false` trace breaks its line at missing points; the
-  // copy must keep that break between retained runs (a null separator
-  // where the source points between two kept indices were missing), not
-  // join across it. Separator slots (-1) read null in the coordinates,
+  // A trace whose line breaks at missing points — `connectgaps: false`,
+  // and likewise unset, which is Plotly's default break and what most
+  // builders leave — must keep that break between retained runs (a null
+  // separator where the source points between two kept indices were
+  // missing), not join across it. Only an explicit `connectgaps: true`
+  // joins. Points merely outside the inset window are not missing: the
+  // copy joins across them as the main panel does, and Plotly clips at
+  // the inset bounds. Separator slots (-1) read null in the coordinates,
   // 0 in error arrays, and the previous point's value in style/text
   // arrays (the slot draws nothing, so its style is never seen).
+  const srcYs = trace.y as unknown[];
+  const missing = (trace.x as unknown[]).map(
+    (v, i) =>
+      !(typeof v === "number" && Number.isFinite(v)) ||
+      !(typeof srcYs[i] === "number" && Number.isFinite(srcYs[i] as number)),
+  );
   const slots: number[] = [];
   let prevKept = -1;
   for (const i of keep) {
-    if (trace.connectgaps === false && prevKept >= 0 && i > prevKept + 1) slots.push(-1);
+    if (trace.connectgaps !== true && prevKept >= 0 && i > prevKept + 1) {
+      const skippedMissing = missing.slice(prevKept + 1, i).some(Boolean);
+      if (trace.connectgaps === false || skippedMissing) slots.push(-1);
+    }
     slots.push(i);
     prevKept = i;
   }

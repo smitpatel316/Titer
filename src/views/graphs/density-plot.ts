@@ -164,14 +164,23 @@ function buildRidgeline(
     // Extreme values/bandwidths overflow the cut=3 reach to ±Infinity
     // (sweep 131): fall back to the data's own finite extent, padded,
     // so the grid stays finite instead of NaN-poisoning every ridge.
-    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+    // Opposite-extreme series (-1e308 beside +1e308) keep lo/hi finite
+    // while hi-lo overflows (sweep 132 L5), so the span itself is
+    // checked too, and the fallback pad stays 0 there — any pad
+    // computed from the infinite span would poison lo/hi themselves.
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(hi - lo) || hi <= lo) {
       lo = Math.min(...ready.map((r) => minOf(r.s.values)));
       hi = Math.max(...ready.map((r) => maxOf(r.s.values)));
-      const pad = Math.max(1, (hi - lo) * 0.05);
+      const pad = Number.isFinite(hi - lo) ? Math.max(1, (hi - lo) * 0.05) : 0;
       lo -= pad;
       hi += pad;
     }
-    const grid = Array.from({ length: 256 }, (_, i) => lo + (i * (hi - lo)) / 255);
+    // A span too wide for i*(hi-lo) to stay finite interpolates as
+    // lo*(1-t)+hi*t instead, which never leaves [lo, hi].
+    const span = hi - lo;
+    const grid = Array.from({ length: 256 }, (_, i) =>
+      span <= Number.MAX_VALUE / 255 ? lo + (i * span) / 255 : lo * (1 - i / 255) + hi * (i / 255),
+    );
     // The first series sits on top; draw bottom-first so each ridge's fill
     // covers the overlap of the one below it.
     const n = ready.length;

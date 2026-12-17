@@ -107,6 +107,10 @@ const HOST_FETCH_MAX_REDIRECTS = 20;
  *  code. `Authorization` is allowed — it is the plugin's own pairing
  *  token, set by the plugin itself, never ambient. */
 const BLOCKED_HEADERS = new Set([
+  // Blocked (sweep 132): the Rust hop transport has decompression
+  // off and forces identity, so a plugin asking for gzip would get
+  // raw compressed bytes back as if they were the body.
+  "accept-encoding",
   "host",
   "content-length",
   "connection",
@@ -117,6 +121,16 @@ const BLOCKED_HEADERS = new Set([
   "proxy-authorization",
   "te",
 ]);
+
+/** Header names must be RFC 7230 tokens. Anything else — leading/trailing
+ *  whitespace, a colon, controls, an empty name — is rejected here rather
+ *  than left for the transport: transports disagree on such names (fetch
+ *  `Headers` refuses them, the Rust hop transport trims then either drops
+ *  the header as blocked or errors the whole hop), and a name like
+ *  `" Cookie"` must never be able to reach a transport that trims
+ *  whitespace and forwards it — that is the ambient-cookie exfiltration
+ *  the blocklist exists to stop. */
+const HEADER_NAME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /** Largest response body the host will read (25 MB). */
 export const HOST_FETCH_MAX_BODY_BYTES = 25 * 1024 * 1024;
@@ -163,6 +177,20 @@ export function fetchUrlOrigin(url: string): string | null {
 
 function plainError(message: string): Error {
   return new Error(message);
+}
+
+/** Whether a caller-supplied header key names `expected`, across the
+ *  spellings a transport would normalise to it. The broker's strips
+ *  (cross-origin Authorization, 303 Content-Type/Content-Length, the
+ *  multipart/JSON Content-Type guards) must not depend on the exact
+ *  key spelling surviving validation: the Rust hop transport trims
+ *  header names before sending (`plugin_fetch.rs` lowercases
+ *  `name.trim()`), so `"authorization "` would reach the next origin
+ *  intact while an exact comparison let it through. Trim + lowercase
+ *  is a superset of both transports' normalisation, so nothing a
+ *  transport accepts as that header escapes the strip. */
+function headerKeyIs(name: string, expected: string): boolean {
+  return name.trim().toLowerCase() === expected;
 }
 
 /** A multipart part's name, filename or content type must not carry
@@ -350,6 +378,12 @@ export function validateHostFetchArgs(args: unknown): {
     }
     for (const [name, value] of Object.entries(a.headers as Record<string, unknown>)) {
       if (typeof value !== "string") throw plainError(`titer.fetch header “${name}” must be a string.`);
+      if (!HEADER_NAME_TOKEN.test(name)) {
+        throw plainError(`titer.fetch header name “${name}” is not a valid header name.`);
+      }
+      if (value.includes("\r") || value.includes("\n")) {
+        throw plainError(`titer.fetch header “${name}” must not contain line breaks.`);
+      }
       if (BLOCKED_HEADERS.has(name.toLowerCase())) {
         throw plainError(`titer.fetch cannot set the “${name}” header.`);
       }
@@ -365,7 +399,7 @@ export function validateHostFetchArgs(args: unknown): {
       // boundary lives in the Content-Type the host sets, so a
       // caller-supplied Content-Type would disagree with the wire
       // body and is rejected instead of silently overridden.
-      if (Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
+      if (Object.keys(headers).some((h) => headerKeyIs(h, "content-type"))) {
         throw plainError("titer.fetch sets the multipart Content-Type itself — do not set one on a multipart upload.");
       }
       const encoded = encodeMultipartBody(a.body);
@@ -377,7 +411,7 @@ export function validateHostFetchArgs(args: unknown): {
       } catch {
         throw plainError("titer.fetch body could not be sent as JSON.");
       }
-      if (!Object.keys(headers).some((h) => h.toLowerCase() === "content-type")) {
+      if (!Object.keys(headers).some((h) => headerKeyIs(h, "content-type"))) {
         headers["Content-Type"] = "application/json";
       }
     }
@@ -655,7 +689,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
         }
         if (nextOrigin !== origin) {
           for (const name of Object.keys(currentHeaders)) {
-            if (name.toLowerCase() === "authorization") delete currentHeaders[name];
+            if (headerKeyIs(name, "authorization")) delete currentHeaders[name];
           }
         }
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === "POST")) {
@@ -663,8 +697,7 @@ export function createHostFetchHandler(options: HostFetchOptions): PluginHostHan
             currentMethod = "GET";
             currentBody = undefined;
             for (const name of Object.keys(currentHeaders)) {
-              const lower = name.toLowerCase();
-              if (lower === "content-type" || lower === "content-length") delete currentHeaders[name];
+              if (headerKeyIs(name, "content-type") || headerKeyIs(name, "content-length")) delete currentHeaders[name];
             }
           }
         }

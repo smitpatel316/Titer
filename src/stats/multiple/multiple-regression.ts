@@ -242,12 +242,20 @@ export async function runMultipleRegression(
       p: null,
     },
   ];
+  // Factors applied sequentially (Low#106): coefFactor[i]*coefFactor[j]
+  // can overflow to Infinity before reaching a small scaled covariance
+  // whose rescaled variance is representable. Sweep 132: one order can
+  // still overflow/underflow to null/0 where the other lands finite,
+  // leaving an asymmetric matrix — try both, take the finite nonzero.
+  const applyCov = (x: number | null | undefined, i: number, j: number): number | null => {
+    const a = applyCoef(applyCoef(x, i), j);
+    if (a !== null && a !== 0) return a;
+    const b = applyCoef(applyCoef(x, j), i);
+    return b !== null && b !== 0 ? b : a;
+  };
   const covariance: CovarianceMatrix = {
     variables: terms,
-    // Factors applied sequentially (Low#106): coefFactor[i]*coefFactor[j]
-    // can overflow to Infinity before reaching a small scaled covariance
-    // whose rescaled variance is representable.
-    values: terms.map((_, i) => terms.map((_, j) => applyCoef(applyCoef(v[`cv${i}_${j}`], i), j))),
+    values: terms.map((_, i) => terms.map((_, j) => applyCov(v[`cv${i}_${j}`], i, j))),
   };
   // Per-row residuals, in complete-case order, keyed to their table rows
   // (sel.rows) so a flagged row can be found in the table.

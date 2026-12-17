@@ -214,8 +214,14 @@ function build(
     const rangeLo = Math.min(options.yMin ?? dataLo - span * 0.1, options.yMax ?? dataHi + span * 0.1);
     const rangeHi = Math.max(options.yMin ?? dataLo - span * 0.1, options.yMax ?? dataHi + span * 0.1);
     const range = rangeHi - rangeLo;
+    // Equal typed limits (yMin === yMax, sweep 132 L9) leave range 0
+    // and minGap 0, so tied labels stayed stacked with no omission
+    // note. Floor the spacing maths at the data span (Plotly expands
+    // the degenerate axis for display) and skip the clamp into the
+    // zero-height range below, which would collapse them again.
+    const effRange = range > 0 ? range : span;
     const plotH = Math.max(60, options.height - 110);
-    const minGap = (range * options.fontSize * 1.3) / plotH;
+    const minGap = (effRange * options.fontSize * 1.3) / plotH;
     for (const ci of [0, 1]) {
       const side = items
         .flatMap((it) => it.pts.filter((p) => p.ci === ci).map((p) => ({ v: p.v, row: it.row })))
@@ -224,13 +230,13 @@ function build(
         for (const s of side) labelYs.set(`${s.row}:${ci}`, s.v);
         continue;
       }
-      if ((side.length - 1) * minGap > range) {
+      if ((side.length - 1) * minGap > effRange) {
         labelled = false;
         break;
       }
       const ys = side.map((s) => s.v);
       for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + minGap);
-      if (ys[ys.length - 1] > rangeHi) {
+      if (range > 0 && ys[ys.length - 1] > rangeHi) {
         ys[ys.length - 1] = Math.min(ys[ys.length - 1], rangeHi);
         for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - minGap);
         if (ys[0] < rangeLo) {

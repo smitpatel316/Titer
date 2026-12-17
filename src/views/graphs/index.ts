@@ -184,6 +184,7 @@ export function grandStatValues(
   columns: Column[],
   options: GraphOptions,
   summary?: SummaryFormat,
+  tableType?: TableType,
 ): number[] {
   // The waterfall/Bland-Altman shapes pool below even though the panel
   // never offers the lines for them: a file that stores grandMean on
@@ -212,7 +213,16 @@ export function grandStatValues(
     // An X with no drawable Y pools nothing (sweep 131): the lone-
     // column fallback is only for a Column table with no X at all —
     // falling back with an X present pooled the X values themselves.
-    valueCols = firstY ? firstY.columns : x && columns.length > 1 ? [] : columns.slice(0, 1);
+    // splitXY cannot tell a lone X (every Y set hidden, sweep 132 L6)
+    // from a Column table's lone value column, so the table type
+    // decides: a table with an X column never falls back.
+    valueCols = firstY
+      ? firstY.columns
+      : tableType && hasXColumn(tableType)
+        ? []
+        : x && columns.length > 1
+          ? []
+          : columns.slice(0, 1);
   } else if (type === "slopegraph") {
     valueCols = columns.slice(0, 2);
   } else if (GRAPHS[type].family === "xy") {

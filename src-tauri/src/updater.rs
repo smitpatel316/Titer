@@ -617,17 +617,73 @@ fn release_armed_update(marker: &Path) {
     }
 }
 
+/// Download dirs with an apply in flight, by dir (sweep 132): two
+/// applies racing on the same downloaded asset share one download
+/// dir, and BEFORE either claims the armed slot a failing apply's
+/// cleanup deleted the shared zip out from under the other. Each
+/// apply registers its dir for its whole run; cleanup only removes
+/// a dir no OTHER apply is still using.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+static IN_FLIGHT_DOWNLOADS: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, usize>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn in_flight_downloads_lock(
+) -> std::sync::MutexGuard<'static, Option<std::collections::HashMap<PathBuf, usize>>> {
+    IN_FLIGHT_DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One apply's registration in `IN_FLIGHT_DOWNLOADS`; dropping it
+/// ends the registration. The count includes the cleaning apply
+/// itself, so a dir is shared exactly while the count exceeds one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct InFlightDownload {
+    download_dir: PathBuf,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn register_in_flight_download(download_dir: &Path) -> InFlightDownload {
+    let mut in_flight = in_flight_downloads_lock();
+    *in_flight
+        .get_or_insert_with(std::collections::HashMap::new)
+        .entry(download_dir.to_path_buf())
+        .or_insert(0) += 1;
+    InFlightDownload { download_dir: download_dir.to_path_buf() }
+}
+
+impl Drop for InFlightDownload {
+    fn drop(&mut self) {
+        let mut in_flight = in_flight_downloads_lock();
+        if let Some(counts) = in_flight.as_mut() {
+            match counts.get_mut(&self.download_dir) {
+                Some(count) if *count > 1 => *count -= 1,
+                Some(_) => {
+                    counts.remove(&self.download_dir);
+                }
+                None => {}
+            }
+        }
+    }
+}
+
 /// Removes a claim loser's download dir unless it IS the armed
-/// winner's (shared asset path) — the check and the removal happen
-/// under the claim lock, so a release/re-claim cannot interleave
-/// and put a new winner on the loser's archive mid-clean (CR on
-/// #229; preserves the Low #160 shared-download protection).
+/// winner's (shared asset path) or another apply is still in flight
+/// on it (sweep 132, the pre-claim half of the same race) — the
+/// check and the removal happen under the claim lock, so a
+/// release/re-claim cannot interleave and put a new winner on the
+/// loser's archive mid-clean (CR on #229; preserves the Low #160
+/// shared-download protection). Lock order is claim-then-in-flight;
+/// registration and drop take only the in-flight lock.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn clean_download_unless_armed(download_dir: &Path) {
     let armed = armed_update_lock();
     let shared = armed
         .as_ref()
-        .is_some_and(|a| a.download_dir == download_dir);
+        .is_some_and(|a| a.download_dir == download_dir)
+        || in_flight_downloads_lock()
+            .as_ref()
+            .and_then(|counts| counts.get(download_dir))
+            .is_some_and(|count| *count > 1);
     if !shared {
         let _ = std::fs::remove_dir_all(download_dir);
     }
@@ -987,9 +1043,16 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // exits — two applies racing on the same downloaded asset share
     // one download dir, and a pre-claim failure (manifest/sha/bundle
     // checks) in the loser must not delete the winner's zip from
-    // under its staging. On success this apply IS the armed winner,
-    // so the clean is a no-op and the helper script removes the
-    // download dir on its swap / called-off exits.
+    // under its staging. Sweep 132: that protection only held once
+    // the winner had CLAIMED; while both applies were still
+    // pre-claim, the first to fail deleted the shared dir. The
+    // in-flight registration covers the whole run, so a clean sees
+    // the other apply and leaves the dir to it (the last apply out
+    // cleans, or the armed winner's helper does). On success this
+    // apply IS the armed winner, so the clean is a no-op and the
+    // helper script removes the download dir on its swap /
+    // called-off exits.
+    let _in_flight = register_in_flight_download(download_dir);
     let clean_download = || clean_download_unless_armed(download_dir);
     // The channel's word on this version: the manifest must promise this
     // version, and the file must hash to the manifest's sha256.
@@ -1698,6 +1761,31 @@ mod tests {
         clean_download_unless_armed(&loser_download);
         assert!(!loser_download.exists(), "a distinct loser's download is cleaned");
         disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pre_claim_failure_keeps_a_shared_download_for_the_other_apply() {
+        // Sweep 132 Low: two applies racing on one asset, both still
+        // pre-claim — the first to fail (manifest fetch, sha check)
+        // cleaned the shared download dir out from under the second.
+        // While another apply is in flight on the dir the clean is a
+        // no-op; the last apply out reclaims it.
+        let base = std::env::temp_dir().join(format!("titer-updater-inflight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let download = base.join("shared-download");
+        std::fs::create_dir_all(&download).unwrap();
+        std::fs::write(download.join("Titer-update.zip"), b"zip").unwrap();
+        let first = register_in_flight_download(&download);
+        let second = register_in_flight_download(&download);
+        // First apply fails pre-claim and cleans: hands off.
+        clean_download_unless_armed(&download);
+        assert!(download.exists(), "pre-claim clean deleted a download another apply is using");
+        drop(first);
+        // Second apply fails too; now it is the last one out.
+        clean_download_unless_armed(&download);
+        assert!(!download.exists(), "the last apply out reclaims the download dir");
+        drop(second);
         let _ = std::fs::remove_dir_all(&base);
     }
 

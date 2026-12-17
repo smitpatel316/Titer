@@ -502,7 +502,10 @@ export function AiConnectionsDialog() {
   return (
     <Dialog
       open={open}
-      onClose={closeSelector}
+      // No dismiss while an IPC is in flight (the Export All contract):
+      // Escape must not close over a connect whose outcome line the
+      // user then never sees.
+      onClose={busy ? undefined : closeSelector}
       dismissLabel="Done"
       title="AI Connections"
       description="Connect AI apps to projects open in Titer through a local server."

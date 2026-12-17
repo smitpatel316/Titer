@@ -124,7 +124,7 @@ export function ConvertNestedImportDialog() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="convert-nested-import-title"
-        className="max-w-[calc(100vw_-_2rem)] w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="max-w-[calc(100vw_-_2rem)] max-h-[calc(100dvh_-_2rem)] overflow-y-auto w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

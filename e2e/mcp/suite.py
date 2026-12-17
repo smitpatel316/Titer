@@ -1,5 +1,12 @@
 # Titer CI regression suite (check/e2e-ci) — driven by MCP, not GUI clicks.
 #
+# Headless migration (Dec 16, 2026): 99/102 cases here are headless-able
+# on the mocked Tauri bridge (docs/headless-e2e.md has the audit +
+# reduced Mac checklist). Batch 1 migrated dialog serialization,
+# telemetry consent/queue, and the hlx round-trip/negative/invalid
+# shapes to tests/ui/headless-*.spec.ts. Do not delete a case here
+# until its headless replacement asserts the same pins.
+#
 # Every case runs against the built debug app through its in-process MCP
 # server (112 tools), the same driver pattern the readiness battery uses
 # (work/battery_driver.py): import, run analysis, export, reopen, assert.

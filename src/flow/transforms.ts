@@ -187,12 +187,72 @@ export function resolveTransform(
         `Transform parameters “M + A” must keep (M+A)·ln10 at or below 700 for ${kind} (exp overflow in the coefficient solve; got M=${M}, A=${A}).`,
       );
     }
+    if (kind === "hyperlog") {
+      // Sweep 132: a tiny positive W passes every range check above,
+      // but ca = exp(b·x0)/w overflows (W ≲ 1e-308 at the defaults)
+      // and fa/a collapse to NaN — every event maps to NaN, the same
+      // silent data loss the exp guard above closes. Finite-check
+      // the solved coefficients (a must also stay positive: a = 0
+      // maps every event to one constant) and refuse by name.
+      const coeffs = hyperlogCoeffs(T, W, M, A);
+      if (
+        !(coeffs.a > 0) ||
+        !Number.isFinite(coeffs.a) ||
+        !Number.isFinite(coeffs.b) ||
+        !Number.isFinite(coeffs.c) ||
+        !Number.isFinite(coeffs.f) ||
+        !Number.isFinite(coeffs.x1)
+      ) {
+        throw new Error(
+          `Hyperlog parameters collapse in the coefficient solve (got T=${T}, W=${W}, M=${M}, A=${A}) — W is too small for ca = exp(b·x0)/(W/(M+A)) to stay finite.`,
+        );
+      }
+    }
+    // Plane16b-C seed 2: the solved coefficient `a` is proportional
+    // to T (a = T/denominator, denominator ≈3.2e4 for the defaults),
+    // so a subnormal-tiny T (≤~1e-320) underflows `a` to exactly 0 —
+    // every coefficient collapses and every event maps to one
+    // constant display value. A tiny W overflows `ca` instead and
+    // `a` comes out NaN. Refuse both by name, like the overflow
+    // guards above; the T≥1e-200 solver-tolerance class is open
+    // PR #262's BUG16-C3, cited not duplicated here.
+    const solvedA = kind === "logicle" ? logicleCoeffs(T, W, M, A).a : hyperlogCoeffs(T, W, M, A).a;
+    if (!Number.isFinite(solvedA) || solvedA <= 0) {
+      throw new Error(
+        `Transform parameters “T”, “W”, “M” and “A” must keep the solved ${kind} coefficient “a” positive and finite (got T=${T}, W=${W}, M=${M}, A=${A}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.`,
+      );
+    }
   }
-  if (kind === "linear" && T + A <= 0) {
-    throw new Error(`Transform parameters “T + A” must be positive for linear (got T=${T}, A=${A}).`);
+  // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308 passes
+  // the > 0 test) — every event then maps to ~0 and the inverse is
+  // Inf/NaN. Reject a non-finite sum by name, like the arcsinh guard.
+  if (kind === "linear" && (T + A <= 0 || !Number.isFinite(T + A))) {
+    throw new Error(`Transform parameters “T + A” must be finite and positive for linear (got T=${T}, A=${A}).`);
   }
   if (kind === "log" && base <= 1) {
     throw new Error(`Transform parameter “base” must be above 1 (got ${base}).`);
+  }
+  if (kind === "log") {
+    // Plane16b-C seed 1: the inverse is T·base^(M·(y−1)) and the
+    // forward map divides the log-distance by M, so past
+    // M·ln(base) ≈ 700 the display step per decade (1/M) vanishes
+    // under f64 resolution near 1 — at M=1e308 every positive event
+    // maps to display exactly 1 and inverts to T. Same 700 bound
+    // the sibling kinds carry (their exp/sinh overflow point).
+    if (M * Math.log(base) > 700) {
+      throw new Error(
+        `Transform parameters “M” and “base” must keep M·ln(base) at or below 700 for log (display collapse in the forward map and pow overflow in the inverse; got M=${M}, base=${base}).`,
+      );
+    }
+    // The pile-up threshold T·base^(M·(floor−1)) reaches T itself
+    // at floor=1 (the top of scale): every event at or below T
+    // piles at the floor and inverts to 0 — a constant map. A
+    // floor below 1 piles only the bottom decades, by design.
+    if (floor >= 1) {
+      throw new Error(
+        `Transform parameter “floor” must be below 1 for log (got ${floor}) — at or past the top of scale every event piles at the floor and the map is constant.`,
+      );
+    }
   }
   if (kind === "arcsinh") {
     // Bug 127: the Stanford identity divides by (M + A)·ln10 and takes
@@ -350,7 +410,12 @@ function solveMonotonic(
   if (!Number.isFinite(x)) return NaN;
   let lo = -2;
   let hi = 2;
-  const tol = 1e-12 * Math.max(1, Math.abs(x));
+  // Bug16-C3: the tolerance is RELATIVE to |x| (floored only against
+  // underflow). The old absolute floor of 1 in data units made
+  // iteration 0 accept y=0 for every small x whenever the whole
+  // data range [0, T] sat far below 1 (a crafted T=1e-200 mapped
+  // data 0 to display 0 instead of x1).
+  const tol = 1e-12 * Math.max(Math.abs(x), 1e-300);
   let y = 0;
   for (let i = 0; i < 100; i++) {
     const f = forward(y) - x;

@@ -3,3 +3,10 @@
 # inliner's hash is bound to the exact bytes). Without this line a Windows
 # checkout hands the build CRLF bytes (CI run 46380296712, 2.0.13).
 public/plugin-isolation.js eol=lf
+
+# seq701 checksum inputs must keep their committed LF bytes under
+# core.autocrlf=true checkouts, or SHA256SUMS.txt stops matching the
+# blobs it lists (Low #18). Text files only — never the .prism/.pdf captures.
+qa/prism-11/seq701/SHA256SUMS.txt eol=lf
+qa/prism-11/seq701/*.md eol=lf
+qa/prism-11/seq701/results-text/*.txt eol=lf

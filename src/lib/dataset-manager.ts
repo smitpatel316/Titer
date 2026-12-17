@@ -292,7 +292,10 @@ function plottedSetNames(
     }
     if (family === "xy") {
       const [x, y] = variablePair(numeric, opts);
-      return [x?.name, y?.name].filter((n): n is string => Boolean(n));
+      // A sets filter on an XY graph still names shown sets (L266):
+      // union it with the picked pair. Sets-blind types above
+      // (bubble/CIF) keep ignoring a stale filter (sweep 132).
+      return [x?.name, y?.name, ...(opts.sets ?? [])].filter((n): n is string => Boolean(n));
     }
   }
   if (type === "volcano") {
@@ -330,8 +333,10 @@ export function graphsShowingDataSet(
     const node = nodes[id];
     if (!node || node.type !== "graph") continue;
     const plotted = plottedSetNames(node, tableType, tableNode?.data);
-    const sets = node.graphOptions?.sets ?? [];
-    if (plotted === null || plotted.includes(setName) || sets.includes(setName)) shown.push(id);
+    // Sweep 132: no `sets` OR here — types returning `opts.sets` already
+    // carry it in `plotted`, and sets-blind types ignore the filter when
+    // drawing, so a stale filter must not report them as showing it.
+    if (plotted === null || plotted.includes(setName)) shown.push(id);
   }
   return shown;
 }

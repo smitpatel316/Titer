@@ -23,6 +23,22 @@ const defaultLabels = (subgroups: number) => Array.from({ length: subgroups }, (
 /** The largest subgroup count ≤ 4 that tiles the rows, else 1 subgroup. */
 const defaultSubgroups = (rows: number) => [4, 3, 2].find((n) => rows % n === 0) ?? 1;
 
+/** What a keypress on the sheet does. Escape closes and Enter converts
+ *  (unless focus is on a button, which takes Enter itself) — but never
+ *  while an IME composition is in flight: the Enter that commits a
+ *  composition must not convert the table, and the Escape that cancels
+ *  the composition must not close the sheet and discard the labels. */
+export function convertSheetKeyAction(event: {
+  key: string;
+  isComposing: boolean;
+  targetIsButton: boolean;
+}): "close" | "convert" | null {
+  if (event.isComposing) return null;
+  if (event.key === "Escape") return "close";
+  if (event.key === "Enter" && !event.targetIsButton) return "convert";
+  return null;
+}
+
 export function ConvertToNestedDialog() {
   const { selector, closeSelector, nodes, convertTableToNested } = useProjectStore();
   const tableId = selector?.kind === "convert-to-nested" ? selector.tableId : null;
@@ -59,12 +75,17 @@ export function ConvertToNestedDialog() {
       // owns the keyboard: its keystrokes must never reach this listener —
       // Enter in its textarea used to convert the table behind it.
       if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape") {
+      const action = convertSheetKeyAction({
+        key: e.key,
+        isComposing: e.isComposing,
+        targetIsButton: e.target instanceof HTMLButtonElement,
+      });
+      if (action === "close") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
         return;
       }
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && panel?.contains(e.target as Node)) {
+      if (action === "convert" && panel?.contains(e.target as Node)) {
         e.preventDefault();
         keyActionRef.current.convert();
         return;
@@ -155,7 +176,7 @@ export function ConvertToNestedDialog() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="convert-to-nested-title"
-        className="max-w-[calc(100vw_-_2rem)] w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
+        className="max-w-[calc(100vw_-_2rem)] max-h-[calc(100dvh_-_2rem)] overflow-y-auto w-[520px] rounded-xl bg-surface p-5 text-primary shadow-2xl ring-1 ring-separator outline-none"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

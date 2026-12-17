@@ -1,42 +1,578 @@
-// The `__TAURI_INTERNALS__` mock for UI fixtures. This module MUST be the
-// first import in a fixture: ES imports evaluate in order, and the app's
-// `native` module reads `isNative` (whether `__TAURI_INTERNALS__` exists
-// on `window`) once, at load time. A fixture that defines the mock in its
-// own body — after its imports — loads `native` with `isNative: false`,
-// and every handler that gates on it (Move To, Rename, the linked-data
-// auto-update) silently no-ops. The invoke handler itself is registered
-// later by the fixture via `setTauriInvokeHandler`; until then invokes
-// resolve benignly — `native` registers event listeners at import time,
-// before any fixture body runs, and those must not reject.
-type InvokeFn = (command: string, args?: unknown) => Promise<unknown> | unknown;
+// The mocked Tauri bridge for headless E2E (docs/headless-e2e.md).
+//
+// This module MUST be the first import in a fixture: ES imports evaluate
+// in order, and the app's `native` module reads `isNative` (whether
+// `__TAURI_INTERNALS__` exists on `window`) once, at load time. A fixture
+// that defines the mock in its own body — after its imports — loads
+// `native` with `isNative: false`, and every handler that gates on it
+// silently no-ops.
+//
+// What the mock provides, deterministically and with no Mac/GUI:
+//   - `invoke` routing for the commands the app actually calls: file
+//     read/write/move against an in-memory FS, native dialogs answered
+//     from a scripted queue, the seq-750 process dialog gate backed by
+//     the real SharedProcessGate (so cross-window serialization pins run
+//     the production gate logic, not a stub), clipboard, updater
+//     channel/download/apply, MCP status/jobs bookkeeping, backups.
+//   - The event system: `plugin:event|listen` registers the callback id
+//     from `transformCallback`; specs emit events into the app through
+//     `window.__TITER_E2E__.emitEvent`.
+//   - A call log + unhandled-command list on `window.__TITER_E2E__`, so a
+//     spec can assert exactly what crossed the bridge — and fail when a
+//     new command appears that nobody taught the mock (that is the
+//     enforcement surface: new native surface needs a fake + a case).
+//
+// A fixture may still install a bespoke handler with
+// `setTauriInvokeHandler` (the older fixtures do); its result is used
+// as-is, except the `TAURI_MOCK_FALLTHROUGH` sentinel, which defers to
+// the default router below.
+import { SharedProcessGate } from "../../src/lib/dialog-gate";
 
-let handler: InvokeFn = () => Promise.resolve(undefined);
+type InvokeFn = (command: string, args?: unknown, options?: unknown) => Promise<unknown> | unknown;
+
+export const TAURI_MOCK_FALLTHROUGH = Symbol("tauri-mock-fallthrough");
+
+let customHandler: InvokeFn | null = null;
 
 export function setTauriInvokeHandler(fn: InvokeFn): void {
-  handler = fn;
+  customHandler = fn;
 }
 
+export interface MockCall {
+  command: string;
+  args: unknown;
+}
+
+interface DialogAnswer {
+  /** Matched against the dialog label/title when set. */
+  match?: string;
+  answer: unknown;
+}
+
+const state = {
+  calls: [] as MockCall[],
+  unhandled: [] as string[],
+  files: new Map<string, Uint8Array>(),
+  dialogAnswers: [] as DialogAnswer[],
+  clipboard: { text: "", html: "", pngBytes: 0, pdfBytes: 0 },
+  /** Answers for plugin:dialog|open / |save, FIFO; null = cancelled. */
+  pickAnswers: [] as (string | string[] | null)[],
+  channelManifest: null as unknown,
+  updateDownloadPath: "/mock/downloads/Titer-update.zip",
+  appliedUpdates: [] as { path: string; version: string }[],
+  shownDialogs: [] as { label: string; title: unknown; message: unknown }[],
+};
+
+const gate = new SharedProcessGate(() => {});
+// Mock native menu tree: rid -> child item specs, so menu.items()
+// returns the same shape installMenuBar built (Window/Help last).
+const menuChildren = new Map<number, unknown[]>();
+let nextMenuRid = 100;
+
+// Mock Rust flow event store: flow_import_fcs parses the FCS bytes the
+// spec seeded in the mock FS (FCS 3.x, float32/int, little/big endian —
+// the subset fixtures use; the real Rust parser stays cargo-tested).
+interface MockFlowSample {
+  name: string;
+  paramNames: string[];
+  columns: Float32Array[];
+  spillover: { fluorochromes: string[]; rows: number; cols: number; matrix: number[][] } | null;
+  instrument: string | null;
+  version: string;
+}
+const flowSamples = new Map<string, MockFlowSample>();
+
+function parseFcs(bytes: Uint8Array): MockFlowSample {
+  const text = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 65536)));
+  const version = text.slice(0, 6).trim();
+  const num = (from: number, to: number) => Number(text.slice(from, to).trim()) || 0;
+  const textBegin = num(10, 18), textEnd = num(18, 26);
+  const delim = text[textBegin];
+  const parts = text.slice(textBegin + 1, textEnd).split(delim);
+  const kw = new Map<string, string>();
+  for (let i = 0; i + 1 < parts.length; i += 2) kw.set(parts[i].toUpperCase(), parts[i + 1]);
+  const par = Number(kw.get("$PAR"));
+  const tot = Number(kw.get("$TOT"));
+  const beginData = Number(kw.get("$BEGINDATA")) || num(26, 34);
+  const little = (kw.get("$BYTEORD") ?? "1,2,3,4").startsWith("1");
+  const datatype = (kw.get("$DATATYPE") ?? "F").toUpperCase();
+  const paramNames: string[] = [];
+  const columns: Float32Array[] = [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = beginData;
+  const widths: number[] = [];
+  for (let i = 1; i <= par; i++) {
+    paramNames.push(kw.get(`$P${i}N`) ?? `P${i}`);
+    widths.push(Number(kw.get(`$P${i}B`) ?? 32) / 8);
+    columns.push(new Float32Array(tot));
+  }
+  for (let e = 0; e < tot; e++) {
+    for (let i = 0; i < par; i++) {
+      const w = widths[i];
+      columns[i][e] =
+        datatype === "F" ? view.getFloat32(offset, little)
+        : datatype === "D" ? view.getFloat64(offset, little)
+        : w === 2 ? view.getUint16(offset, little)
+        : w === 4 ? view.getUint32(offset, little)
+        : view.getUint8(offset);
+      offset += w;
+    }
+  }
+  let spillover: MockFlowSample["spillover"] = null;
+  const spillRaw = kw.get("$SPILLOVER") ?? kw.get("SPILL");
+  if (spillRaw) {
+    const cells = spillRaw.split(",").map((c) => c.trim());
+    const n = Number(cells[0]);
+    const fluorochromes = cells.slice(1, 1 + n);
+    const values = cells.slice(1 + n).map(Number);
+    const matrix = Array.from({ length: n }, (_, r) => values.slice(r * n, (r + 1) * n));
+    spillover = { fluorochromes, rows: n, cols: n, matrix };
+  }
+  return {
+    name: kw.get("$FIL") ?? "sample.fcs",
+    paramNames, columns, spillover,
+    instrument: kw.get("$CYT") ?? null,
+    version,
+  };
+}
+const callbacks = new Map<number, (data: unknown) => void>();
+let nextCallbackId = 1;
+const listeners = new Map<string, Set<number>>();
+let nextEventId = 1;
+const eventIds = new Map<number, string>();
+
+function takeDialogAnswer(label: string, title: unknown): unknown {
+  const idx = state.dialogAnswers.findIndex(
+    (a) => a.match === undefined || a.match === label || a.match === title,
+  );
+  if (idx >= 0) return state.dialogAnswers.splice(idx, 1)[0]!.answer;
+  return "Ok";
+}
+
+function decodeBytes(data: unknown): Uint8Array {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (Array.isArray(data)) return Uint8Array.from(data as number[]);
+  return new TextEncoder().encode(String(data ?? ""));
+}
+
+async function defaultInvoke(command: string, args?: unknown, options?: unknown): Promise<unknown> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  switch (command) {
+    // ── Events ──────────────────────────────────────────────────────
+    case "plugin:event|listen": {
+      const event = String(a.event);
+      const handlerId = a.handler as number;
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(handlerId);
+      const id = nextEventId++;
+      eventIds.set(id, event);
+      return id;
+    }
+    case "plugin:event|unlisten": {
+      const event = String(a.event ?? eventIds.get(a.eventId as number) ?? "");
+      listeners.get(event)?.delete(a.eventId as number);
+      return undefined;
+    }
+    case "plugin:event|emit":
+    case "plugin:event|emit_to":
+      emitEvent(String(a.event), a.payload);
+      return undefined;
+
+    // ── App / window / webview metadata ─────────────────────────────
+    case "plugin:app|version":
+      return "2.6.2";
+    case "plugin:app|name":
+      return "Titer";
+    case "plugin:app|identifier":
+      return "net.smitpatel.titer";
+    case "plugin:app|tauri_version":
+      return "2.0.0";
+    case "plugin:app|bundle_type":
+      return "dmg";
+    case "plugin:app|supports_multiple_windows":
+      return true;
+    case "plugin:window|is_focused":
+      return true;
+    case "plugin:window|is_visible":
+    case "plugin:window|is_maximized":
+    case "plugin:window|is_minimized":
+    case "plugin:window|is_fullscreen":
+    case "plugin:window|is_decorated":
+    case "plugin:window|is_resizable":
+      return command.endsWith("is_visible") || command.endsWith("is_decorated") || command.endsWith("is_resizable");
+    case "plugin:window|scale_factor":
+      return 1;
+    case "plugin:window|inner_size":
+    case "plugin:window|outer_size":
+      return { width: 1280, height: 800 };
+    case "plugin:window|inner_position":
+    case "plugin:window|outer_position":
+      return { x: 0, y: 0 };
+    case "plugin:window|theme":
+      return "light";
+    case "plugin:window|get_all_windows":
+      return ["main"];
+    case "plugin:menu|new": {
+      const rid = nextMenuRid++;
+      const opts = (a.options ?? {}) as { items?: unknown[] };
+      menuChildren.set(rid, opts.items ?? []);
+      return [rid, `mock-menu-${rid}`];
+    }
+    case "plugin:menu|create_default": {
+      const rid = nextMenuRid++;
+      menuChildren.set(rid, [{ text: "Window", items: [] }, { text: "Help", items: [] }]);
+      return [rid, "mock-menu-default"];
+    }
+    case "plugin:menu|is_enabled":
+    case "plugin:menu|is_checked":
+      return true;
+    case "plugin:menu|text":
+      return "";
+    case "plugin:menu|items": {
+      const children = menuChildren.get(a.rid as number) ?? [];
+      return children.map((child) => {
+        if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
+        const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown };
+        const rid = nextMenuRid++;
+        menuChildren.set(rid, spec.items ?? []);
+        const kind = spec.items ? "Submenu" : spec.checked !== undefined ? "Check" : spec.item !== undefined ? "Predefined" : "MenuItem";
+        return [rid, `mock-item-${rid}`, kind];
+      });
+    }
+    case "plugin:menu|get":
+      return null;
+    case "plugin:path|resolve_directory":
+      return "/mock/home";
+    case "plugin:path|join":
+    case "plugin:path|resolve":
+      return ((a.paths as string[]) ?? []).join("/").replace(/\/{2,}/g, "/");
+
+    // ── Native dialogs (scripted answers, gate-serialized) ──────────
+    case "dialog_message": {
+      // Mirrors the Rust command: acquire the process slot, present,
+      // release — atomically from the caller's point of view (seq 750).
+      const label = String(a.label ?? "dialog");
+      await gate.acquireDialog("main", label);
+      try {
+        state.shownDialogs.push({ label, title: a.title, message: a.message });
+        return takeDialogAnswer(label, a.title);
+      } finally {
+        await gate.releaseDialog("main", label);
+      }
+    }
+    case "plugin:dialog|message":
+    case "plugin:dialog|ask":
+    case "plugin:dialog|confirm": {
+      const opts = (a.options ?? a) as Record<string, unknown>;
+      state.shownDialogs.push({ label: command, title: opts.title, message: a.message });
+      const answer = takeDialogAnswer(command, opts.title);
+      return command.endsWith("message") ? answer : answer === true || answer === "Ok" || answer === "Yes";
+    }
+    case "plugin:dialog|open":
+    case "plugin:dialog|save": {
+      state.shownDialogs.push({
+        label: command,
+        title: (a.options as Record<string, unknown> | undefined)?.title,
+        message: undefined,
+      });
+      return state.pickAnswers.length > 0 ? state.pickAnswers.shift()! : null;
+    }
+    case "dialog_gate_begin":
+      return gate.beginRender("main", String(a.label));
+    case "dialog_gate_end":
+      return gate.endRender("main", String(a.label));
+    case "dialog_gate_acquire":
+      return gate.acquireDialog("main", String(a.label));
+    case "dialog_gate_release":
+      return gate.releaseDialog("main", String(a.label));
+
+    // ── In-memory filesystem ────────────────────────────────────────
+    case "write_file": {
+      const headers = (options as { headers?: Record<string, string> } | undefined)?.headers;
+      const path = decodeURIComponent(headers?.path ?? String(a.path ?? ""));
+      state.files.set(path, decodeBytes(args));
+      return undefined;
+    }
+    case "read_text":
+    case "read_data_text":
+    case "read_prism_text": {
+      const bytes = state.files.get(String(a.path));
+      if (!bytes) throw new Error(`mock fs: no such file ${String(a.path)}`);
+      return new TextDecoder().decode(bytes);
+    }
+    case "read_data_bytes":
+    case "read_prism_bytes":
+    case "read_image_bytes": {
+      const bytes = state.files.get(String(a.path));
+      if (!bytes) throw new Error(`mock fs: no such file ${String(a.path)}`);
+      return Array.from(bytes);
+    }
+    case "move_file": {
+      const bytes = state.files.get(String(a.from));
+      if (!bytes) throw new Error(`mock fs: no such file ${String(a.from)}`);
+      if (state.files.has(String(a.to))) throw new Error("mock fs: destination exists");
+      state.files.delete(String(a.from));
+      state.files.set(String(a.to), bytes);
+      return undefined;
+    }
+    case "list_template_files":
+      return [...state.files.keys()].filter((p) => p.startsWith(String(a.path)) && p.endsWith(".pzt"));
+    case "get_app_temp_dir":
+      return "/mock/tmp";
+    case "app_current_dir":
+      return "/mock/home";
+
+    // ── Clipboard ───────────────────────────────────────────────────
+    case "clipboard_text":
+      return state.clipboard.text;
+    case "copy_table_to_clipboard": {
+      // The shell reads the temp files the page wrote (seq 430).
+      const tsv = state.files.get(String(a.tsvPath));
+      const html = state.files.get(String(a.htmlPath));
+      state.clipboard.text = tsv ? new TextDecoder().decode(tsv) : String(a.tsv ?? "");
+      state.clipboard.html = html ? new TextDecoder().decode(html) : String(a.html ?? "");
+      return undefined;
+    }
+    case "copy_png_to_clipboard":
+      state.clipboard.pngBytes = state.files.get(String(a.pngPath))?.length ?? decodeBytes(a.png ?? args).length;
+      return undefined;
+    case "copy_pdf_to_clipboard":
+      state.clipboard.pdfBytes = state.files.get(String(a.pdfPath))?.length ?? decodeBytes(a.pdf ?? args).length;
+      return undefined;
+    case "read_clipboard_formats":
+      return { text: state.clipboard.text || null, html: state.clipboard.html || null, cells: null };
+
+    // ── Updater ─────────────────────────────────────────────────────
+    case "fetch_channel_manifest":
+      return state.channelManifest;
+    case "download_update":
+      return state.updateDownloadPath;
+    case "apply_update":
+      state.appliedUpdates.push({ path: String(a.path), version: String(a.version) });
+      return "applied";
+
+    // ── Flow (mock Rust event store) ────────────────────────────────
+    case "flow_import_fcs": {
+      const path = String(a.path);
+      const bytes = state.files.get(path);
+      if (!bytes) throw new Error(`mock flow: no such file ${path}`);
+      const sample = parseFcs(bytes);
+      const sampleId = String(a.sampleId ?? `flow-${flowSamples.size + 1}`);
+      flowSamples.set(sampleId, sample);
+      return {
+        sampleId,
+        name: String(a.name ?? sample.name),
+        sourcePath: path,
+        version: sample.version,
+        dataset: 0,
+        eventCount: sample.columns[0]?.length ?? 0,
+        parameters: sample.paramNames.map((name) => ({ name, bits: 32, range: 262144 })),
+        datasets: [{ index: 0, parameters: sample.paramNames.length, events: sample.columns[0]?.length ?? 0 }],
+        spillover: sample.spillover,
+        instrument: sample.instrument,
+        timeStep: null,
+        normalisations: [],
+        warnings: [],
+        store: { sampleId, eventCount: sample.columns[0]?.length ?? 0 },
+      };
+    }
+    case "flow_get_column": {
+      const sample = flowSamples.get(String(a.sampleId));
+      const idx = sample?.paramNames.indexOf(String(a.param)) ?? -1;
+      return sample && idx >= 0 ? Array.from(sample.columns[idx]) : null;
+    }
+    case "flow_list_samples":
+      return [...flowSamples.keys()];
+    case "flow_store_status":
+      return { samples: flowSamples.size, bytes: 0, budgetBytes: 536870912 };
+    case "flow_unload_sample":
+      return flowSamples.delete(String(a.sampleId));
+
+    // ── AI chat bookkeeping ─────────────────────────────────────────
+    case "ai_chat_list_threads":
+      return [];
+    case "ai_restore_hosted":
+      return null;
+    case "ai_chat_save_thread":
+    case "ai_chat_delete_thread":
+    case "ai_chat_stop":
+    case "ai_disconnect_hosted":
+    case "ai_set_hosted_consent":
+    case "ai_set_hosted_model":
+      return undefined;
+    case "ai_list_models":
+      return [];
+    case "ai_chat_tools_settings":
+    case "ai_chat_tools_set_groups":
+      return { groups: [], default_tools: [] };
+    case "cloud_status":
+      return { accounts: [], boxHasCredentials: false, boxHasBroker: false, boxBrokerReachable: false, boxPreferByo: false };
+
+    // ── MCP bookkeeping ─────────────────────────────────────────────
+    case "mcp_status":
+      return { enabled: true, running: true, port: 0, tools: 0 };
+    case "mcp_take_jobs":
+      return [];
+    case "mcp_publish_snapshot":
+    case "mcp_publish_result":
+    case "mcp_withdraw_result":
+    case "mcp_complete_job":
+      return undefined;
+    case "mcp_token":
+      return "mock-token";
+    case "mcp_activity":
+      return [];
+    case "mcp_feedback":
+    case "mcp_error_log":
+      return [];
+    case "mcp_allowlist":
+      return [];
+    case "mcp_feedback_consent":
+    case "mcp_error_log_consent":
+      return null;
+
+    // ── Backups / palettes / misc bookkeeping ───────────────────────
+    case "backup_write":
+      return { key: `backup:${String(a.identity ?? "mock")}` };
+    case "backup_list":
+      return [];
+    case "backup_status":
+      return null;
+    case "backup_read":
+      throw new Error("mock fs: no backup");
+    case "backup_delete":
+      return undefined;
+    case "read_my_palettes":
+      return "";
+    case "write_my_palettes":
+      return undefined;
+    case "take_opening":
+    case "take_new_project_window":
+      return null;
+    case "first_launch_check":
+      return { firstLaunch: false, migrated: false };
+    case "accent_color":
+      return null;
+    case "set_document":
+    case "set_recent_documents":
+    case "set_spinner":
+    case "open_projects":
+    case "new_project":
+    case "open_file":
+    case "open_sample":
+    case "open_url":
+    case "open_link":
+    case "open_support_email":
+    case "close_all":
+    case "quit_app":
+    case "cancel_quit":
+    case "cancel_r":
+    case "r_ready":
+    case "r_starting":
+      return undefined;
+    default:
+      if (
+        command.startsWith("plugin:window|") ||
+        command.startsWith("plugin:webview|") ||
+        command.startsWith("plugin:menu|") ||
+        command.startsWith("plugin:app|")
+      ) {
+        return undefined;
+      }
+      state.unhandled.push(command);
+      // eslint-disable-next-line no-console
+      console.warn(`[titer-e2e mock] unhandled invoke: ${command} — teach tests/ui/tauri-internals-mock.ts`);
+      return undefined;
+  }
+}
+
+function emitEvent(event: string, payload?: unknown): void {
+  for (const id of listeners.get(event) ?? []) {
+    callbacks.get(id)?.({ event, id, payload });
+  }
+}
+
+/** The driver surface specs use via page.evaluate. */
+export const tauriMock = {
+  calls: state.calls,
+  unhandled: state.unhandled,
+  shownDialogs: state.shownDialogs,
+  clipboard: state.clipboard,
+  appliedUpdates: state.appliedUpdates,
+  queueDialogAnswer(answer: unknown, match?: string) {
+    state.dialogAnswers.push({ answer, match });
+  },
+  queuePickAnswer(answer: string | string[] | null) {
+    state.pickAnswers.push(answer);
+  },
+  setFile(path: string, text: string) {
+    state.files.set(path, new TextEncoder().encode(text));
+  },
+  setFileBytes(path: string, bytes: number[]) {
+    state.files.set(path, Uint8Array.from(bytes));
+  },
+  getFile(path: string): string | null {
+    const bytes = state.files.get(path);
+    return bytes ? new TextDecoder().decode(bytes) : null;
+  },
+  listFiles(): string[] {
+    return [...state.files.keys()];
+  },
+  setChannelManifest(manifest: unknown) {
+    state.channelManifest = manifest;
+  },
+  emitEvent,
+  gateSnapshot: () => gate.snapshot(),
+  /** Simulate another window's render span / dialog slot (seq 750). */
+  beginRenderAs: (windowLabel: string, label: string) => gate.beginRender(windowLabel, label),
+  endRenderAs: (windowLabel: string, label: string) => gate.endRender(windowLabel, label),
+  forgetWindow: (windowLabel: string) => gate.forgetWindow(windowLabel),
+  callsFor: (command: string) => state.calls.filter((c) => c.command === command),
+  reset() {
+    state.calls.length = 0;
+    state.unhandled.length = 0;
+    state.shownDialogs.length = 0;
+    state.dialogAnswers.length = 0;
+    state.pickAnswers.length = 0;
+    state.appliedUpdates.length = 0;
+  },
+};
+
+export type TauriMock = typeof tauriMock;
+
 if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
-  // What the Tauri JS bindings need beyond `invoke`: `transformCallback`
-  // (the event system's callback registry) and `metadata` (the current
-  // window/webview labels `getCurrentWindow` / `getCurrentWebview` read).
-  // With only `invoke` mocked, mounting `useDocument` crashes in
-  // `onFocusChange` and the event listeners.
-  const callbacks = new Map<number, (data: unknown) => void>();
-  let nextCallbackId = 1;
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     value: {
-      invoke: (command: string, args?: unknown) => {
-        return handler(command, args);
+      invoke: async (command: string, args?: unknown, options?: unknown) => {
+        state.calls.push({ command, args });
+        if (customHandler) {
+          const result = await customHandler(command, args, options);
+          if (result !== TAURI_MOCK_FALLTHROUGH) return result;
+        }
+        return defaultInvoke(command, args, options);
       },
       transformCallback: (callback: (data: unknown) => void) => {
         const id = nextCallbackId++;
         callbacks.set(id, callback);
         return id;
       },
+      unregisterCallback: (id: number) => {
+        callbacks.delete(id);
+      },
+      convertFileSrc: (path: string) => `mock-file://${path}`,
       metadata: {
         currentWindow: { label: "main" },
         currentWebview: { label: "main", windowLabel: "main" },
+      },
+    },
+  });
+  Object.defineProperty(window, "__TITER_E2E__", { value: tauriMock });
+  // @tauri-apps/api/event's unlisten path calls this directly.
+  Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
+    value: {
+      unregisterListener: (event: string, eventId: number) => {
+        listeners.get(event)?.delete(eventId);
       },
     },
   });
