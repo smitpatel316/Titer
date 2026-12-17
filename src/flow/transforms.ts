@@ -492,9 +492,12 @@ function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
       // Divide before multiplying, and fall back to the log domain
       // when even that over/underflows (x/T itself can overflow for
       // a tiny T, or underflow to 0 against a huge sinh factor).
+      // Sweep 134: a subnormal arg is underflow too — it carries a
+      // handful of quanta, so asinh(arg) inherits a large relative
+      // error the log domain does not have.
       const arg = (x / t.T) * Math.sinh(t.M * LN10);
       const asinhArg =
-        Number.isFinite(arg) && (arg !== 0 || x === 0)
+        Number.isFinite(arg) && (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0)
           ? Math.asinh(arg)
           : Math.sign(x) *
             asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinh(t.M * LN10));
@@ -539,8 +542,13 @@ export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): num
       // Ratio before scaling by T, log domain when the ratio itself
       // over/underflows (sinh(p) past ~710, or a ratio underflowing
       // to 0 that a huge T would have brought back into range).
-      const direct = t.T * (Math.sinh(p) / Math.sinh(t.M * LN10));
-      if (Number.isFinite(direct) && (direct !== 0 || p === 0)) return direct;
+      // Sweep 134: a subnormal ratio counts as underflow — at
+      // T=1e308, y≈4.94e-321 the ratio rounded to one quantum
+      // (5e-324) and the direct form returned a value 52% too large,
+      // where the log domain is exact.
+      const ratio = Math.sinh(p) / Math.sinh(t.M * LN10);
+      const direct = t.T * ratio;
+      if (Number.isFinite(direct) && (Math.abs(ratio) >= 2.2250738585072014e-308 || p === 0)) return direct;
       const logAbs = Math.log(t.T) + logSinh(Math.abs(p)) - logSinh(t.M * LN10);
       return Math.sign(p) * Math.exp(logAbs);
     }

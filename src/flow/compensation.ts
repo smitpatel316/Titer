@@ -220,6 +220,15 @@ export function compensateColumns(
   fluorochromes: readonly string[],
   matrix: readonly (readonly number[])[],
 ): Float32Array[] {
+  // Sweep 134: more columns than parameters silently dropped the
+  // extras — the whole-sample form returns one column per parameter,
+  // so a surplus column is a caller misalignment, named like the
+  // missing-column case below.
+  if (columns.length > paramNames.length) {
+    throw new Error(
+      `Compensation got ${columns.length} column(s) for ${paramNames.length} parameter(s) — extra columns would be dropped.`,
+    );
+  }
   const seenNames = new Set<string>();
   for (const name of paramNames) {
     if (seenNames.has(name)) {

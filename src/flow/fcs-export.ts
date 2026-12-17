@@ -55,17 +55,25 @@ export interface FlowFcsExportArgs {
  *  not become a path — it is a dash, like the MCP default-path stem
  *  rule. Control characters (a NUL in a sample name, say) are dropped:
  *  no filesystem accepts them in a file name, so they would fail the
- *  export with an opaque error instead of naming the file. The
- *  extension is always `.fcs`. */
+ *  export with an opaque error instead of naming the file. Sweep 134:
+ *  the Windows-reserved characters (`<>:"|?*`) get the same dash, a
+ *  trailing dot/space is trimmed (Windows strips it, renaming the
+ *  file under the export), a reserved device stem (CON, PRN, …) is
+ *  prefixed, and a part that cleans to empty (a control-only
+ *  population name) leaves no dangling ` - ` separator. The extension
+ *  is always `.fcs`. */
 export function fcsExportFileName(sampleName: string, populationName?: string | null): string {
   const clean = (s: string) =>
     s
-      .replace(/[/\\]/g, "-")
+      .replace(/[/\\<>:"|?*]/g, "-")
       // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
       .replace(/[\u0000-\u001f\u007f]/g, "")
-      .trim();
-  const base = populationName ? `${clean(sampleName)} - ${clean(populationName)}` : clean(sampleName);
-  return `${base || "export"}.fcs`;
+      .trim()
+      .replace(/[. ]+$/, "");
+  const parts = [clean(sampleName), populationName ? clean(populationName) : ""].filter(Boolean);
+  let base = parts.join(" - ") || "export";
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base = `_${base}`;
+  return `${base}.fcs`;
 }
 
 /** Export one gated population (or the whole sample) as a new FCS 3.1
