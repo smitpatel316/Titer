@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.3",
+    title: "Titer 2.7.3 \u2014 sweeps 135/137, FlowJo compensation shapes",
+    items: [
+      "Statistics and flow: huge-shape gamma and F distributions are accurate off-centre again, WSP ellipse gates survive extreme display scales, arcsinh keeps subnormal intermediates, and FCS export escapes Windows reserved file names with extensions.",
+      "Plugins, imports and updates: attested panel plugins over the persistence cap launch from hash-verified recovered source, XLSX markup declarations no longer import as phantom rows, converter dialogs re-confirm only on real changes, and rollback staging no longer quits a forced update.",
+      "Search and testing: floating notes are findable, variable-type level reads no longer crash on short rows, and sweep135/plane23 pin suites plus a nested FlowJo compensation E2E join the gate. Seq 750 remains open \u2014 narrowed, not a proven fix.",
+    ],
+  },
+  {
     version: "2.7.2",
     title: "Titer 2.7.2 \u2014 sweeps 135\u2013136, security remainder, FlowJo compensation E2E",
     items: [
