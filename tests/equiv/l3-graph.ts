@@ -46,6 +46,8 @@ import { collectGeneratedIds, normalizeForCompare } from "./normalize";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import { GRAPHS, newGraphOptions } from "../../src/views/graphs";
+import { paintOf } from "../../src/views/graphs/plot-helpers";
+import { readTable } from "../../src/lib/dataset";
 import { loadAutocompleteTitles } from "../../src/lib/preferences";
 import { runWorkflow, type Workflow, type WorkflowHost } from "../../src/workflows";
 import type { GraphOptions, GraphType, TableData, TableType } from "../../src/store/types";
@@ -212,7 +214,10 @@ function headlessStore() {
 
 interface RouteOutcome {
   spec: Record<string, unknown>;
-  points: { perSeries: Record<string, number>; total: number };
+  plotted: {
+    coords: { perSeries: Record<string, number>; total: number };
+    drawable: { perSeries: Record<string, number>; total: number };
+  };
   tableId: string;
   analysisId: string;
   graphId: string;
@@ -232,29 +237,39 @@ function graphSpecOf(store: ReturnType<typeof headlessStore>, graphId: string): 
   };
 }
 
-/** Numeric-X table rows per Y series (rows with a numeric X and a
- *  numeric, non-excluded Y cell). This counts stored table rows, NOT
- *  plotted points: it never calls the xy-scatter builder, and it
- *  includes the X=0 standard a log10 axis cannot plot. It proves no
- *  route dropped table rows; series visibility/replicate pooling in
- *  the builder are out of scope. */
-function plottedPointCounts(data: TableData): RouteOutcome["points"] {
-  const excluded = new Set(data.excluded ?? []);
-  const perSeries: Record<string, number> = {};
-  let total = 0;
-  data.rows.forEach((row, r) => {
-    const x = row[1];
-    if (x == null || String(x).trim() === "" || Number.isNaN(Number(x))) return;
-    for (let c = 2; c < data.columns.length; c++) {
-      const cell = row[c];
-      if (cell == null || String(cell).trim() === "" || Number.isNaN(Number(cell))) continue;
-      if (excluded.has(`${r},${c}`)) continue;
-      const name = data.columns[c]!;
-      perSeries[name] = (perSeries[name] ?? 0) + 1;
-      total++;
-    }
-  });
-  return { perSeries, total };
+/** Plotted points derived through the PRODUCTION path (Low#75):
+ *  readTable (src/lib/dataset) → paintOf → the xy-scatter builder
+ *  (GRAPHS[GRAPH_TYPE].build) with the graph node's own stored
+ *  options — the same call graph-view makes, minus DOM/Plotly.
+ *  `coords` counts every trace coordinate the builder emits;
+ *  `drawable` drops coordinates a log10 X axis cannot draw
+ *  (x ≤ 0 — the graph view's atOrUnder0 accounting), so a builder
+ *  regression that drops or invents points fails here. */
+function plottedPointCounts(store: ReturnType<typeof headlessStore>, tableId: string, graphId: string): RouteOutcome["plotted"] {
+  const data = store.state().nodes[tableId]!.data!;
+  const options = store.state().nodes[graphId]!.graphOptions!;
+  const dataset = readTable(data);
+  const names = dataset.columns.map((c) => c.name);
+  const fig = GRAPHS[GRAPH_TYPE].build(dataset.columns, options, paintOf(options, names.length, names), dataset.titles, dataset.summary, "xy");
+  const coords: RouteOutcome["plotted"]["coords"] = { perSeries: {}, total: 0 };
+  const drawable: RouteOutcome["plotted"]["drawable"] = { perSeries: {}, total: 0 };
+  for (const trace of fig.data as Array<Record<string, unknown>>) {
+    const xs = trace.x as unknown[] | undefined;
+    const ys = trace.y as unknown[] | undefined;
+    if (!Array.isArray(xs) || !Array.isArray(ys)) continue;
+    const name = String(trace.name ?? "");
+    coords.perSeries[name] = (coords.perSeries[name] ?? 0) + xs.length;
+    coords.total += xs.length;
+    let drawn = 0;
+    xs.forEach((x, i) => {
+      if (typeof x !== "number" || typeof ys[i] !== "number") return;
+      if (options.xScale === "log10" && x <= 0) return;
+      drawn++;
+    });
+    drawable.perSeries[name] = (drawable.perSeries[name] ?? 0) + drawn;
+    drawable.total += drawn;
+  }
+  return { coords, drawable };
 }
 
 function outcomeOf(
@@ -265,7 +280,7 @@ function outcomeOf(
 ): RouteOutcome {
   return {
     spec: graphSpecOf(store, graphId),
-    points: plottedPointCounts(store.state().nodes[tableId]!.data!),
+    plotted: plottedPointCounts(store, tableId, graphId),
     tableId,
     analysisId,
     graphId,
@@ -412,9 +427,11 @@ test("explicit patch: ui-store = mcp-dispatch = workflow-host (xy-scatter from t
     equal(opts.regShowBand, false, `${route}: regShowBand`);
     equal(opts.regShowEquation, false, `${route}: regShowEquation`);
     deepEqual(opts.series, BASE_PATCH.series, `${route}: per-series styles`);
-    // No route silently drops table rows: 10 standards × 2 series
-    // (unknown rows have no X; see plottedPointCounts' scope note).
-    deepEqual(out.points, { perSeries: { Y1: 10, Y2: 10 }, total: 20 }, `${route}: plotted point counts`);
+    // Through the production builder: 10 standards × 2 series trace
+    // coordinates (unknown rows have no X), of which the X=0 standard
+    // is not drawable on the log10 X axis — 18 drawable (Low#75).
+    deepEqual(out.plotted.coords, { perSeries: { Y1: 10, Y2: 10 }, total: 20 }, `${route}: trace coordinates`);
+    deepEqual(out.plotted.drawable, { perSeries: { Y1: 9, Y2: 9 }, total: 18 }, `${route}: drawable points (log10 drops X=0)`);
     // Normalization really washed the generated ids out.
     deepEqual(collectGeneratedIds(normalizeForCompare(out.spec)), [], `${route}: no raw generated ids survive`);
   }
