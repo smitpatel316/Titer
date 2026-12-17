@@ -64,7 +64,7 @@
     "test:plane22": "node --import tsx tests/plane22/a.ts && node --import tsx tests/plane22/c.ts && node --import tsx tests/plane22/e.ts",
     "test:plane23": "node --import tsx tests/plane23/a.ts && node --import tsx tests/plane23/b.ts && node --import tsx tests/plane23/c.ts && node --import tsx tests/plane23/e.ts",
     "test:plane24": "node --import tsx tests/plane24/a.ts && node --import tsx tests/plane24/b.ts && node --import tsx tests/plane24/e.ts",
-    "test:plane25": "node --import tsx tests/plane25/b.ts"
+    "test:plane25": "node --import tsx tests/plane25/a.ts && node --import tsx tests/plane25/b.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
