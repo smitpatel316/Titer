@@ -861,7 +861,13 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     const keywordsEl = childOf(sampleEl, "Keywords");
     if (keywordsEl) {
       for (const kw of childrenOf(keywordsEl, "Keyword")) {
-        if (kw.attrs.name) keywords.set(kw.attrs.name.trim().toUpperCase(), kw.attrs.value ?? "");
+        if (!kw.attrs.name) continue;
+        const key = kw.attrs.name.trim().toUpperCase();
+        const value = kw.attrs.value ?? "";
+        if (keywords.has(key)) {
+          warnings.push(`Sample "${name}": duplicate Keyword "${key}" — the last value "${value}" is kept.`);
+        }
+        keywords.set(key, value);
       }
     }
     const parameters: FlowParameterMeta[] = [];

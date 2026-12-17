@@ -336,6 +336,9 @@ export type GatingMlCompensation =
 export interface GatingMlImport extends FlowGatingRef {
   transforms: FlowTransformRef[];
   compensation: GatingMlCompensation;
+  /** Non-fatal notes: definitions no gate dimension referenced, so
+   *  they were not imported (a gateless parameter's transform). */
+  warnings: string[];
 }
 
 const xmlEscape = (s: string): string =>
@@ -955,6 +958,8 @@ interface ImportContext {
   transformsByParam: Map<string, FlowTransformRef>;
   /** Matrix ids actually referenced by a dimension. */
   usedMatrices: Set<string>;
+  /** Transformation ids actually referenced by a dimension. */
+  usedTransforms: Set<string>;
   /** Synthetic population ids already taken (complement / dimension). */
   synthetic: Map<string, string>;
   /** Every real gate/quadrant id in the file, collected before any gate
@@ -1224,6 +1229,7 @@ function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dime
   const transformRef = attr(el, "gating:transformation-ref");
   if (transformRef !== undefined) {
     const def = parseTransformDefinition(ctx, transformRef);
+    ctx.usedTransforms.add(transformRef);
     const key = `${def.kind}|${JSON.stringify(def.params)}`;
     const existing = ctx.paramTransform.get(param);
     if (existing === "none") {
@@ -1698,6 +1704,7 @@ export function importGatingMl(xml: string): GatingMlImport {
     paramTransform: new Map(),
     transformsByParam: new Map(),
     usedMatrices: new Set(),
+    usedTransforms: new Set(),
     synthetic: new Map(),
     reservedIds: new Set(),
     populations: [],
@@ -1858,7 +1865,21 @@ export function importGatingMl(xml: string): GatingMlImport {
     );
   }
   validateGatingTree(populations);
-  return { populations, transforms: [...ctx.transformsByParam.values()], compensation };
+  // Definitions no dimension referenced (e.g. the transform of a
+  // parameter no gate uses, which export writes for every parameter)
+  // would vanish on round-trip with no trace; name them instead.
+  const warnings: string[] = [];
+  for (const defId of ctx.transformDefs.keys()) {
+    if (!ctx.usedTransforms.has(defId)) {
+      warnings.push(`Transformation "${defId}" is defined but no gate dimension references it — not imported.`);
+    }
+  }
+  for (const matrixId of ctx.matrixDefs.keys()) {
+    if (!ctx.usedMatrices.has(matrixId)) {
+      warnings.push(`Compensation matrix "${matrixId}" is defined but no gate dimension references it — not imported.`);
+    }
+  }
+  return { populations, transforms: [...ctx.transformsByParam.values()], compensation, warnings };
 }
 
 // ── Rust engine client ─────────────────────────────────────────────────
