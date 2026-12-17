@@ -393,7 +393,10 @@ export function ImportDialog({
         key: e.key,
         isComposing: e.isComposing,
         defaultPrevented: e.defaultPrevented,
-        targetIsButton: target instanceof HTMLButtonElement,
+        targetIsButton:
+          target instanceof HTMLButtonElement ||
+          (target instanceof Element &&
+            target.closest('a[href], summary, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"])') !== null),
         targetIsField:
           target instanceof HTMLInputElement ||
           target instanceof HTMLSelectElement ||
