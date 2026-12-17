@@ -117,7 +117,7 @@
   "plugins": {
     "cli": {
       "description": "Titer's command line tool: open projects, convert project files, and export tables without opening the app.",
-      "afterHelp": "Note: on Windows, production apps cannot write back to the calling console, so --help and --version output may not appear there; use the app's Help menu instead.",
+      "afterHelp": "Note: on Windows, CLI output goes to the invoking terminal — or to the file or pipe you redirect it to (`titer --help > help.txt` works as expected). Launching the app with no terminal and no CLI args opens no console window.",
       "args": [
         {
           "name": "file",

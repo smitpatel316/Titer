@@ -35,8 +35,12 @@ jobs:
       - run: npm run test:ui
         env:
           TITER_COVERAGE: "1"
+      # Guard (sweep 133): with no raw coverage (suite died before
+      # collecting) the ratchet exited 2 and masked the real
+      # failure; run it only when raw data exists. A failed suite
+      # still fails the job on its own step.
       - name: TS coverage ratchet
-        if: always()
+        if: always() && hashFiles('coverage/raw/*.json') != ''
         run: node scripts/coverage-report.mjs --check
       - uses: actions/upload-artifact@v4
         if: failure()

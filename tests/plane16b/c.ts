@@ -99,7 +99,7 @@ await check("CONTROL: log M=300 base=10 monotonic + round-trips; floor=-1e308 (G
 // ── Seed 2: subnormal-T coefficient underflow ───────────────────────────
 await check("SEED2: logicle/hyperlog T=1e-320 and T=5e-324 refused by name", () => {
   for (const kind of ["logicle", "hyperlog"] as const) {
-    throwsWith(() => resolveTransform(kind, { T: 1e-320, W: 0.5, M: 4.5, A: 0 }), "T");
+    throwsWith(() => resolveTransform(kind, { T: 1e-320, W: 0.5, M: 4.5, A: 0 }), "coefficient");
     throwsWith(() => resolveTransform(kind, { T: 5e-324, W: 0.5, M: 4.5, A: 0 }), "coefficient");
   }
 });
@@ -188,14 +188,18 @@ await check("COMP: ragged fluorochrome columns refuse by name (no silent NaN)", 
   );
 });
 await check("COMP: short columns[0] (non-fluor) no longer truncates fluorochrome output", () => {
-  const out = compensateColumns(
+  // Sweep 133: the whole-sample compensateColumns now refuses ragged
+  // non-fluorochrome columns by name, so this fluorochrome-length
+  // pin belongs to the fluorochrome-only form, whose contract
+  // ignores non-fluorochrome columns entirely.
+  const out = compensateFluorochromeColumns(
     [new Float32Array([9]), new Float32Array([100, 200]), new Float32Array([50, 60])],
     ["Time", "CD4", "CD8"],
     ["CD4", "CD8"],
     [[1, 0], [0, 1]],
   );
-  deepStrictEqual(Array.from(out[1]!), [100, 200]);
-  deepStrictEqual(Array.from(out[2]!), [50, 60]);
+  deepStrictEqual(Array.from(out[0]!), [100, 200]);
+  deepStrictEqual(Array.from(out[1]!), [50, 60]);
 });
 await check("COMP: missing fluorochrome column refuses by name", () => {
   throwsWith(

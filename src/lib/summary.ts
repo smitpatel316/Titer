@@ -15,7 +15,16 @@ export const mean = (v: number[]): number => {
   // the pre-divided values keeps the fallback finite; the naive path above
   // is unchanged whenever it is finite, so well-behaved results are
   // bit-identical. Empty input keeps the documented NaN (0/0).
-  return Number.isFinite(m) || v.length === 0 ? m : v.reduce((a, b) => a + b / v.length, 0);
+  if (Number.isFinite(m) || v.length === 0) return m;
+  const pre = v.reduce((a, b) => a + b / v.length, 0);
+  if (Number.isFinite(pre)) return pre;
+  // Second fallback (Low#119): three MAX_VALUE terms already overflow the
+  // pre-divided sum (each MAX/3 rounds up a hair, ×3 passes MAX). Summing
+  // magnitude-normalized values keeps every term ≤ 1; the scale restores
+  // exactly (MAX/MAX = 1 per term). A NaN scale (NaN input) keeps the NaN.
+  const scale = v.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+  if (!(scale > 0)) return pre;
+  return scale * (v.reduce((a, b) => a + b / scale, 0) / v.length);
 };
 
 /** The smallest and largest of numbers, any number of them (Math.min(...v) overflows the
@@ -30,13 +39,29 @@ export function sd(v: number[]): number {
   const naive = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1));
   if (Number.isFinite(naive)) return naive;
   // Overflow fallback only: squared deviations overflow at 1e308 magnitudes
-  // (and the mean itself may have needed its fallback). Scaling by the
-  // largest magnitude keeps every square finite; the scale cancels back
-  // out. Same estimator, scaled arithmetic — engaged only when the naive
-  // path is non-finite, so well-behaved results are bit-identical.
-  const scale = v.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+  // (and the mean itself may have needed its fallback). Deviations from the
+  // first value are formed BEFORE scaling (Low#121: scaling the raw values
+  // first quantizes tightly clustered huge values onto the coarse scaled
+  // grid); scaling by the largest deviation keeps every square finite and
+  // cancels back out. Same estimator, scaled arithmetic — engaged only
+  // when the naive path is non-finite, so well-behaved results are
+  // bit-identical. A NaN deviation (NaN input, or ∞ − ∞) propagates as
+  // NaN, never a silent 0 (Low#120).
+  const ref = v[0];
+  const dev = v.map((x) => x - ref);
+  const scale = dev.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+  if (Number.isNaN(scale)) return NaN;
+  if (scale === Infinity) {
+    // The deviations themselves overflowed (cross-sign extremes such as
+    // [1e308, −1e308], where x − ref passes the double range): fall back
+    // to scaling the raw values, the pre-Low#121 form — finite there.
+    const rawScale = v.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+    const u = v.map((x) => x / rawScale);
+    const mu = u.reduce((a, b) => a + b, 0) / u.length;
+    return rawScale * Math.sqrt(u.reduce((a, b) => a + (b - mu) ** 2, 0) / (v.length - 1));
+  }
   if (!(scale > 0)) return 0;
-  const u = v.map((x) => x / scale);
+  const u = dev.map((d) => d / scale);
   const mu = u.reduce((a, b) => a + b, 0) / u.length;
   return scale * Math.sqrt(u.reduce((a, b) => a + (b - mu) ** 2, 0) / (v.length - 1));
 }

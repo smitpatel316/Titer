@@ -172,8 +172,10 @@ function buildRidgeline(
       lo = Math.min(...ready.map((r) => minOf(r.s.values)));
       hi = Math.max(...ready.map((r) => maxOf(r.s.values)));
       const pad = Number.isFinite(hi - lo) ? Math.max(1, (hi - lo) * 0.05) : 0;
-      lo -= pad;
-      hi += pad;
+      // The pad itself can overflow past the finite range (sweep 133:
+      // data 1e308..MAX_VALUE pads hi to Infinity): clamp both ends.
+      lo = Math.max(-Number.MAX_VALUE, lo - pad);
+      hi = Math.min(Number.MAX_VALUE, hi + pad);
     }
     // A span too wide for i*(hi-lo) to stay finite interpolates as
     // lo*(1-t)+hi*t instead, which never leaves [lo, hi].

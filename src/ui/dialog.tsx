@@ -49,6 +49,12 @@ export function shouldRunDialogDefault(event: {
 let lastOutsideFocus: Element | null = null;
 let lastFocus: Element | null = null;
 let trackerInstalled = false;
+/** Inside a dialog for tracker purposes: a native <dialog>, or a
+ * hand-rolled sheet panel (role="dialog" div). Sheet focus/clicks must
+ * not overwrite the last outside control — the sheet is not outside. */
+function insideDialog(el: Element): Element | null {
+  return el.closest("dialog") ?? el.closest('[role="dialog"]');
+}
 function installFocusTracker() {
   if (trackerInstalled || typeof document === "undefined") return;
   trackerInstalled = true;
@@ -58,7 +64,7 @@ function installFocusTracker() {
       const t = e.target;
       if (!(t instanceof Element)) return;
       lastFocus = t;
-      if (!t.closest("dialog")) lastOutsideFocus = t;
+      if (!insideDialog(t)) lastOutsideFocus = t;
     },
     true,
   );
@@ -77,17 +83,38 @@ function installFocusTracker() {
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       if (top && top !== control && !control.contains(top)) return;
       lastFocus = control;
-      if (!control.closest("dialog")) lastOutsideFocus = control;
+      if (!insideDialog(control)) lastOutsideFocus = control;
     },
     true,
   );
 }
 
+/** Whether a tracked control can still take focus: connected, and not
+ * inside a closed native dialog (a closed dialog's contents are not
+ * rendered, so focusing one silently lands on <body>). The invoker of
+ * a sheet opened from a dialog that has since closed is exactly this. */
+export function isLiveFocusCandidate(el: Element | null): boolean {
+  if (!el || !el.isConnected) return false;
+  const dialog = el.closest("dialog");
+  return !dialog || (dialog as HTMLDialogElement).open;
+}
+
+/** The first live candidate, or null. */
+export function firstLiveFocusTarget(
+  candidates: readonly (Element | null)[],
+  isLive: (el: Element) => boolean,
+): Element | null {
+  for (const candidate of candidates) {
+    if (candidate && isLive(candidate)) return candidate;
+  }
+  return null;
+}
+
 /** Where a hand-rolled sheet returns focus on close: the last focused
- * or clicked control (see the tracker above). Read before the sheet
- * focuses its own panel. */
+ * or clicked control (see the tracker above), skipping candidates no
+ * longer able to take focus. Read before the sheet focuses its panel. */
 export function returnFocusTarget(): Element | null {
-  return lastFocus;
+  return firstLiveFocusTarget([lastFocus, lastOutsideFocus], isLiveFocusCandidate);
 }
 
 /** The first still-connected candidate, or null. A chained dialog opens

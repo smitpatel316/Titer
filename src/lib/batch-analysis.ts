@@ -62,8 +62,12 @@ export function planBatchAnalysis(
   idGen: (type: "analysis") => string = () =>
     `analysis_${Math.random().toString(36).slice(2, 10)}`,
 ): BatchResult {
-  const errors = validateAnalysisParams(analysisType, params).errors;
-  if (errors.length) throw new Error(errors.join(" "));
+  const validated = validateAnalysisParams(analysisType, params);
+  if (validated.errors.length) throw new Error(validated.errors.join(" "));
+  // The validator canonicalizes choice values (e.g. equation "GAUSSIAN" ->
+  // "gaussian"); the batch node must carry the canonical params, exactly as
+  // the single-analysis dispatcher does — the runner rejects the raw forms.
+  const canonicalParams = validated.params ?? params;
   const { nodes, childOrder } = content;
   const nextNodes: Record<string, ProjectNode> = { ...nodes };
   const nextChildOrder: Record<string, string[]> = Object.fromEntries(
@@ -72,7 +76,7 @@ export function planBatchAnalysis(
   const report: BatchReport = { analysisType, created: [], skipped: [] };
   let firstCreatedId: string | null = null;
   const { label, minColumns } = ANALYSES[analysisType];
-  const baseName = name ?? analysisTitle(analysisType, params);
+  const baseName = name ?? analysisTitle(analysisType, canonicalParams);
 
   for (const targetId of [...new Set(targetIds)]) {
     const target = nextNodes[targetId];
@@ -80,7 +84,10 @@ export function planBatchAnalysis(
       report.skipped.push({ tableId: targetId, tableName: target?.name ?? targetId, reason: "isn't a data table" });
       continue;
     }
-    if (numericColumns(target) === 0) {
+    // Analyses needing no columns (minColumns: 0, e.g. plot-function) run on
+    // an empty table — the table is only their home — so the numeric-data
+    // requirement applies only when the analysis requires numeric columns.
+    if (minColumns > 0 && numericColumns(target) === 0) {
       report.skipped.push({ tableId: targetId, tableName: target.name, reason: "has no numeric data" });
       continue;
     }
@@ -110,7 +117,7 @@ export function planBatchAnalysis(
       name: analysisName,
       parentId: targetId,
       analysisType,
-      analysisParams: deepCopy(params),
+      analysisParams: deepCopy(canonicalParams),
     };
     nextChildOrder[targetId] = [...(nextChildOrder[targetId] ?? []), id];
     firstCreatedId ??= id;
@@ -140,8 +147,12 @@ export function batchResultsTableData(
       status = `error: ${outcome.error}`;
     } else if (outcome !== null) {
       status = "ok";
+      // Select by the structured `p` marker, not label text: a Cox result's
+      // "Wald test P" carries p: true without matching /p value/, while
+      // unmarked labels that merely contain the words ("P values entered",
+      // a threshold) are not results.
       pValues = outcome.stats
-        .filter((s) => /p value/i.test(s.label) && typeof s.value === "number")
+        .filter((s) => s.p === true && typeof s.value === "number" && Number.isFinite(s.value))
         .map((s) => s.value as number)
         .join(", ");
     }

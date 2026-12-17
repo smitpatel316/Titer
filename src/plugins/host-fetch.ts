@@ -376,15 +376,29 @@ export function validateHostFetchArgs(args: unknown): {
     if (typeof a.headers !== "object" || a.headers === null || Array.isArray(a.headers)) {
       throw plainError("titer.fetch headers must be an object of name → value strings.");
     }
+    const seenHeaderNames = new Set<string>();
     for (const [name, value] of Object.entries(a.headers as Record<string, unknown>)) {
       if (typeof value !== "string") throw plainError(`titer.fetch header “${name}” must be a string.`);
       if (!HEADER_NAME_TOKEN.test(name)) {
         throw plainError(`titer.fetch header name “${name}” is not a valid header name.`);
       }
-      if (value.includes("\r") || value.includes("\n")) {
-        throw plainError(`titer.fetch header “${name}” must not contain line breaks.`);
+      // Sweep 133: case-variant duplicates ("X-A" + "x-a") both
+      // passed and the wire picked one unpredictably (or sent
+      // both) — reject the second spelling outright.
+      const lowerName = name.toLowerCase();
+      if (seenHeaderNames.has(lowerName)) {
+        throw plainError(`titer.fetch header “${name}” is set twice (header names are case-insensitive).`);
       }
-      if (BLOCKED_HEADERS.has(name.toLowerCase())) {
+      seenHeaderNames.add(lowerName);
+      // Sweep 133: any control character, not just CR/LF — NUL/ESC/
+      // DEL in a value is header smuggling into downstream parsers
+      // that strip or split on them. Tab stays legal (obs-fold
+      // whitespace per RFC 9110 field values).
+      // eslint-disable-next-line no-control-regex -- rejecting control chars is the point
+      if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) {
+        throw plainError(`titer.fetch header “${name}” must not contain control characters or line breaks.`);
+      }
+      if (BLOCKED_HEADERS.has(lowerName)) {
         throw plainError(`titer.fetch cannot set the “${name}” header.`);
       }
       headers[name] = value;

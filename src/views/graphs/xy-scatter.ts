@@ -97,10 +97,14 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, _titles?:
         for (const [occ, idxs] of [...strands.entries()].sort((a, b) => a[0] - b[0])) {
           let entries: { x: number; y: number | null }[];
           if (wide && !options.connectGaps) {
+            // A blank beside this strand's own valued duplicate X is not
+            // a gap (sweep 133, M2 residual): the null broke the strand
+            // past a present point, as in the single/normal branches.
+            const drawnX = new Set(idxs.map((k) => pts.x[k]!));
             const merged = [
               ...idxs.map((k) => ({ sx: pts.x[k]!, x: xs[k]!, y: ysv[k]! as number | null })),
               ...xCol.rows
-                .filter((r) => set.columns[occ]!.byRow[r] == null)
+                .filter((r) => !drawnX.has(xCol.byRow[r]!) && set.columns[occ]!.byRow[r] == null)
                 .map((r) => ({ sx: xCol.byRow[r]!, x: xCol.byRow[r]!, y: null as number | null })),
             ].sort((a, b) => a.sx - b.sx);
             // A gap before the strand's first or after its last point draws

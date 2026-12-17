@@ -189,7 +189,10 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
     // update to offer: the channel itself is unreachable, so there is
     // nothing to install in place, and the dialog says so.
     const latest = await deps.latestVersion();
-    if (typeof latest === "string" && isNewer(latest, current)) {
+    // Low#161: validate BEFORE comparing — isNewer reads a malformed core
+    // segment as 0, so "3.0.x" compared newer than any 2.x and was offered
+    // (and recorded) without ever reaching the malformed branch below.
+    if (typeof latest === "string" && isValidVersion(latest) && isNewer(latest, current)) {
       const reason = channelError
         ? `The update channel couldn't be reached (${channelError}), so Titer can't check for an in-place update.`
         : "The update channel couldn't be reached, so Titer can't check for an in-place update.";
@@ -341,11 +344,36 @@ function scheduleForcedReprompt(version: string, manifest: ChannelManifest, deps
   forcedRepromptPending = true;
   const timer = setTimeout(() => {
     forcedRepromptPending = false;
-    void presentForcedUpdate(version, manifest, deps).catch(() => {
-      // presentForcedUpdate handles its own presentation failures;
-      // anything escaping it (an install error it did not own) must
-      // not become an unhandled rejection from a timer.
-    });
+    // Sweep 133: the re-prompt used to present directly, bypassing
+    // both guards the first presentation ran under — a manual check
+    // started in the delay duplicated the forced dialog (two
+    // installs racing), and a launch dialog could stack under it.
+    // Route through the same in-flight claim + launch turn: wait
+    // out any running check, then claim the slot ourselves so a
+    // check started during the re-prompt joins instead of doubling.
+    void (async () => {
+      if (inFlightCheck) await inFlightCheck.catch(() => {});
+      if (forcedRepromptPending) return; // a newer schedule owns it
+      const run = (async () => {
+        const releaseTurn = deps.launchTurn ? await deps.launchTurn(true) : () => {};
+        try {
+          await presentForcedUpdate(version, manifest, deps);
+        } finally {
+          releaseTurn();
+        }
+        return true;
+      })();
+      inFlightCheck = run;
+      try {
+        await run;
+      } catch {
+        // presentForcedUpdate handles its own presentation failures;
+        // anything escaping it must not become an unhandled
+        // rejection from a timer.
+      } finally {
+        if (inFlightCheck === run) inFlightCheck = null;
+      }
+    })();
   }, deps.forcedRepromptDelayMs ?? 5000) as unknown as { unref?: () => void };
   // In the tests the timer must not hold the process open; in the
   // webview setTimeout returns a number and there is no unref.
@@ -382,7 +410,24 @@ async function presentForcedUpdate(version: string, manifest: ChannelManifest, d
     }
   }
   if (accepted) {
-    await installUpdate(version, manifest, true, deps);
+    // Sweep 133: the forced install's own throws (quitApp, the
+    // retry/manual asks, alerts) escaped here — on the quiet launch
+    // check that defeated the floor silently for the session, with
+    // no re-prompt. Catch, say so best-effort, quit, re-present.
+    try {
+      await installUpdate(version, manifest, true, deps);
+    } catch (err) {
+      if (isWindowGone(err)) return;
+      await deps
+        .alert(
+          "Update Required",
+          `Titer ${version} is required, but installing it failed (${String(err)}). Titer will quit; reopen it to try the update again.`,
+          "error",
+        )
+        .catch(() => {});
+      await deps.quitApp().catch(() => {});
+      scheduleForcedReprompt(version, manifest, deps);
+    }
     return;
   }
   // Declined/closed: quit — and re-present if that quit is
@@ -414,7 +459,8 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
   if (!deps.isMacOs()) {
     deps.openLink("releases");
     if (forced) {
-      await deps.quitApp();
+      // Sweep 133: a throwing quit must not skip the re-prompt.
+      await deps.quitApp().catch(() => {});
       // Sweep 132: that quit is cancellable at a save prompt;
       // re-present the forced dialog if Titer is still running.
       scheduleForcedReprompt(version, manifest, deps);
@@ -436,7 +482,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     }
     // A forced update has no usable app state without the update.
     if (forced) {
-      await deps.quitApp();
+      await deps.quitApp().catch(() => {});
       scheduleForcedReprompt(version, manifest, deps);
     }
     return;
@@ -513,8 +559,9 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // downloading case must not quit either (forced included):
     // quitting now kills the other window's download with the
     // process. The staged case quits when forced, because the quit
-    // is what installs it.
-    // The two "already …" refusals below record NO stage outcome:
+    // is what installs it — but only once its helper has started; the
+    // staging case (claimed, helper not yet spawned) must not quit.
+    // The "already …" refusals below record NO stage outcome:
     // they are not failures of this window's attempt — the first
     // window owns the download/install and counts the real outcome.
     if (detail.includes("already downloading")) {
@@ -525,6 +572,18 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       );
       return;
     }
+    if (detail.includes("already staging")) {
+      // Low#158: the other window claimed the armed slot but its swap
+      // helper has NOT started yet (extraction/stamp checks still run).
+      // Quitting now — forced included — exits the process mid-staging:
+      // the helper never spawns and the update is lost entirely. Never
+      // quit here; that window quits itself once its helper is armed.
+      await deps.alert(
+        "Update Already Staging",
+        `Titer ${version} is still being staged in another window. It will restart to install when staging finishes — keep Titer open until then.`,
+      );
+      return;
+    }
     if (detail.includes("already staged")) {
       await deps.alert(
         "Update Already Staged",
@@ -532,7 +591,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
         "info",
       );
       if (forced) {
-        await deps.quitApp();
+        await deps.quitApp().catch(() => {});
         scheduleForcedReprompt(version, manifest, deps);
       }
       return;
@@ -546,7 +605,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       // No retry: the manual download is the last way in — offered,
       // not opened — and then the app quits, as a forced update must.
       if (await deps.askToDownloadManually(version, detail)) deps.openLink("releases");
-      await deps.quitApp();
+      await deps.quitApp().catch(() => {});
       scheduleForcedReprompt(version, manifest, deps);
       return;
     }

@@ -1,8 +1,8 @@
 /// <reference types="node" />
 // Round 16b Lane A pins (graphs/export round 2): seed Low#319 long-format
-// multi-strand sub-scope re-verified on current main (31fd7ca8, 2.6.3 —
-// #242/#247 merged, #259 wide fix still OPEN as neighbour, #269 sweep-132
-// M2 explicitly leaves the blank-beside-duplicate unassigned). No spacer/
+// multi-strand sub-scope re-verified (the wide fix and sweep-132 M2 are
+// merged; sweep 133 closed the wide blank-beside-duplicate residual).
+// No spacer/
 // replicate-slot distinction exists in the data model (dataset.ts: titles
 // are free row labels; xyPoints pairs present points only), so the
 // cancel verdict STANDS: PIN-STILL below + cancel-ready entry in the PR.

@@ -20,6 +20,27 @@ import { useProjectStore } from "../store/use-project-store";
 /** Default subgroup labels for a count: S1, S2… — as in `newNestedTable`. */
 const defaultLabels = (subgroups: number) => Array.from({ length: subgroups }, (_, s) => `S${s + 1}`);
 
+/** What a keypress on the convert sheet does. The sheet carries text
+ *  fields (subgroup names, the subgroup count), so it takes the same
+ *  guards the import sheet uses: an IME composition keystroke (the
+ *  Escape that cancels composition, the Enter that confirms a candidate)
+ *  is never a sheet command, a key another handler already consumed is
+ *  left alone, and Enter confirms only off a field/button — plain Escape
+ *  still cancels from anywhere, plain Enter on the panel converts. */
+export function convertToNestedKeyAction(e: {
+  key: string;
+  isComposing: boolean;
+  defaultPrevented: boolean;
+  targetIsButton: boolean;
+  targetIsField: boolean;
+  inPanel: boolean;
+}): "cancel" | "convert" | null {
+  if (e.isComposing || e.defaultPrevented) return null;
+  if (e.key === "Escape") return "cancel";
+  if (e.key === "Enter" && !e.targetIsField && !e.targetIsButton && e.inPanel) return "convert";
+  return null;
+}
+
 /** The largest subgroup count ≤ 4 that tiles the rows, else 1 subgroup. */
 const defaultSubgroups = (rows: number) => [4, 3, 2].find((n) => rows % n === 0) ?? 1;
 
@@ -75,17 +96,24 @@ export function ConvertToNestedDialog() {
       // owns the keyboard: its keystrokes must never reach this listener —
       // Enter in its textarea used to convert the table behind it.
       if (document.querySelector("dialog[open]")) return;
-      const action = convertSheetKeyAction({
+      const target = e.target;
+      const action = convertToNestedKeyAction({
         key: e.key,
         isComposing: e.isComposing,
-        targetIsButton: e.target instanceof HTMLButtonElement,
+        defaultPrevented: e.defaultPrevented,
+        targetIsButton: target instanceof HTMLButtonElement,
+        targetIsField:
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement,
+        inPanel: panel ? panel.contains(target as Node) : false,
       });
-      if (action === "close") {
+      if (action === "cancel") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
         return;
       }
-      if (action === "convert" && panel?.contains(e.target as Node)) {
+      if (action === "convert") {
         e.preventDefault();
         keyActionRef.current.convert();
         return;

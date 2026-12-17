@@ -1,0 +1,18 @@
+{
+  "tool": "cargo-llvm-cov",
+  "toolVersion": "0.9.4",
+  "rustc": "1.99.1",
+  "metric": "lines",
+  "includes": "src-tauri/src/**",
+  "measuredPercent": 66.0521,
+  "regionsPercent": 66.3989,
+  "functionsPercent": 57.6526,
+  "coveredLines": 18916,
+  "countedLines": 28638,
+  "files": 35,
+  "tests": "511 passed, 0 failed, 1 ignored",
+  "measuredAtCommit": "31fd7ca83326912ae727f9ddb1997d67ddf7687a",
+  "measured": true,
+  "floorPercent": 66.0,
+  "note": "Floor is the measured line percent rounded down to one decimal. Reproduce: cargo install cargo-llvm-cov --locked && rustup component add llvm-tools && node scripts/rust-coverage.mjs --measure"
+}

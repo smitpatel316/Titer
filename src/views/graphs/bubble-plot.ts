@@ -34,10 +34,12 @@ function build(columns: Column[], options: GraphOptions, paint: Paint, titles?: 
   // The file reader and the MCP validator already keep this within its
   // limits (4–200), but a script-built options object can carry anything:
   // a non-finite or non-positive max would leak NaN/negative marker sizes
-  // into the figure, so fall back to the default, as the point cap does.
+  // into the figure, so fall back to the default, as the point cap does;
+  // a finite one clamps to the documented 4–200 (sweep 133: 1e9 drew
+  // plot-filling bubbles, 0.001 invisible ones).
   const maxSize =
     Number.isFinite(options.bubbleMaxSize) && options.bubbleMaxSize > 0
-      ? options.bubbleMaxSize
+      ? Math.min(200, Math.max(4, options.bubbleMaxSize))
       : DEFAULT_GRAPH_OPTIONS.bubbleMaxSize;
 
   // One point per row holding X and Y; a row whose size is not a positive number

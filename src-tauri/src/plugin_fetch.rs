@@ -110,6 +110,21 @@ fn unsupported_content_encoding(value: &str) -> bool {
         .any(|coding| !coding.is_empty() && !coding.eq_ignore_ascii_case("identity"))
 }
 
+/// Whether ANY Content-Encoding field line names an unsupported
+/// coding (sweep 133 Low): a response may carry the header as
+/// several field lines (`identity` on one, `gzip` on the next),
+/// and checking only the first (`headers().get(...)`) let the
+/// compressed line through. A non-UTF-8 value is unsupported.
+fn headers_have_unsupported_content_encoding(headers: &reqwest::header::HeaderMap) -> bool {
+    headers
+        .get_all(reqwest::header::CONTENT_ENCODING)
+        .iter()
+        .any(|encoding| match encoding.to_str() {
+            Ok(value) => unsupported_content_encoding(value),
+            Err(_) => true,
+        })
+}
+
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -234,19 +249,13 @@ pub async fn plugin_fetch_hop(
     // bytes are not the body, and neither the hop nor the broker
     // could tell. Bodyless statuses and HEAD read no body, so a
     // would-be-200 Content-Encoding on a 304 is not refused.
-    if !is_head && !is_bodyless_status(status) {
-        if let Some(encoding) = response.headers().get(reqwest::header::CONTENT_ENCODING) {
-            let unsupported = match encoding.to_str() {
-                Ok(value) => unsupported_content_encoding(value),
-                Err(_) => true,
-            };
-            if unsupported {
-                return Err(
-                    "plugin fetch: server sent a compressed body despite an identity request"
-                        .to_string(),
-                );
-            }
-        }
+    if !is_head
+        && !is_bodyless_status(status)
+        && headers_have_unsupported_content_encoding(response.headers())
+    {
+        return Err(
+            "plugin fetch: server sent a compressed body despite an identity request".to_string(),
+        );
     }
 
     // A declared Content-Length past the cap truncates without
@@ -308,6 +317,36 @@ mod tests {
         assert!(unsupported_content_encoding("gzip"));
         assert!(unsupported_content_encoding("gzip, br"));
         assert!(unsupported_content_encoding("identity, gzip"));
+    }
+
+    #[test]
+    fn multiple_content_encoding_field_lines_are_all_checked() {
+        // Sweep 133 Low: only the first Content-Encoding field line
+        // was checked, so `identity` + `gzip` as two lines passed
+        // and raw compressed bytes were handed back as the body.
+        use reqwest::header::{HeaderMap, HeaderValue, CONTENT_ENCODING};
+        let mut headers = HeaderMap::new();
+        assert!(!headers_have_unsupported_content_encoding(&headers), "no header passes");
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        assert!(!headers_have_unsupported_content_encoding(&headers), "identity passes");
+        headers.append(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert!(
+            headers_have_unsupported_content_encoding(&headers),
+            "a second, compressed field line is refused"
+        );
+
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        headers.append(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        assert!(
+            headers_have_unsupported_content_encoding(&headers),
+            "order does not matter: any compressed line is refused"
+        );
+
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        headers.append(CONTENT_ENCODING, HeaderValue::from_static("Identity"));
+        assert!(!headers_have_unsupported_content_encoding(&headers), "all-identity passes");
     }
 
     #[test]

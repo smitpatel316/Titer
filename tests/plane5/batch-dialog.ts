@@ -32,7 +32,7 @@ const report: BatchReport = {
 };
 
 const okOutcome = (p: number): AnalysisOutcome =>
-  ({ stats: [{ label: "P value", value: p }], groups: [] }) as unknown as AnalysisOutcome;
+  ({ stats: [{ label: "P value", value: p, p: true }], groups: [] }) as unknown as AnalysisOutcome;
 
 // ── 1. Collector: ok / error-outcome / throw / vanished-table ────────────
 {

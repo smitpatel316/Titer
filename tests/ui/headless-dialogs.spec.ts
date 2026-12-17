@@ -101,6 +101,37 @@ test("a destroyed window's span cannot wedge survivors (forgetWindow)", async ({
   expect(result.gate.showing).toBeNull();
 });
 
+test("mock gate passes exempt and slot id through (sweep 133)", async ({ page }) => {
+  const result = await e2e(page, async (app) => {
+    app.mock.reset();
+    // This window's dialog holds the slot; an exempt span nested
+    // in it registers at once — the mock used to drop `exempt`
+    // (and the release's slot id) on the floor.
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const id = (await internals.invoke("dialog_gate_acquire", { label: "alert" })) as number;
+    let exemptSettled = false;
+    const exemptSpan = internals
+      .invoke("dialog_gate_begin", { label: "nested", exempt: true })
+      .then(() => { exemptSettled = true; });
+    await new Promise((r) => setTimeout(r, 50));
+    const settledUnderOwnDialog = exemptSettled;
+    const busyUnderOwnDialog = app.mock.gateSnapshot().busy;
+    await internals.invoke("dialog_gate_end", { label: "nested", exempt: true });
+    // Stale release by wrong slot id must not free the slot.
+    await internals.invoke("dialog_gate_release", { label: "alert", id: id + 999 });
+    const showingAfterStale = app.mock.gateSnapshot().showing;
+    await internals.invoke("dialog_gate_release", { label: "alert", id });
+    await exemptSpan;
+    return { id, settledUnderOwnDialog, busyUnderOwnDialog, showingAfterStale, gate: app.mock.gateSnapshot() };
+  });
+  expect(typeof result.id).toBe("number");
+  expect(result.settledUnderOwnDialog).toBe(true);
+  expect(result.busyUnderOwnDialog).toBe(1);
+  expect(result.showingAfterStale).toEqual({ window: "main", label: "alert" });
+  expect(result.gate.showing).toBeNull();
+  expect(result.gate.busy).toBe(0);
+});
+
 test("save picker answers through the gate and ensures the extension", async ({ page }) => {
   const result = await e2e(page, async (app) => {
     app.mock.reset();

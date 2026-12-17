@@ -32,7 +32,7 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,7 +247,19 @@ await check("Low6: mac-gate.sh preserves a leftover proof backup before clearing
       ].join("\n");
       const harness = join(dir, "harness.sh");
       writeFileSync(harness, script);
-      const out = execFileSync("bash", [harness], { encoding: "utf8" });
+      // N8b: fail ONLY the mv (PATH stub exiting 1) while the directory
+      // stays writable, so rm CAN unlink — the pin now fails if the
+      // preserve guard is removed (a chmod-blocked dir would mask it).
+      let env = process.env;
+      if (failMove) {
+        const stubDir = join(dir, "stubbin");
+        mkdirSync(stubDir);
+        const stub = join(stubDir, "mv");
+        writeFileSync(stub, "#!/bin/sh\nexit 1\n");
+        chmodSync(stub, 0o755);
+        env = { ...process.env, PATH: `${stubDir}:${process.env.PATH ?? ""}` };
+      }
+      const out = execFileSync("bash", [harness], { encoding: "utf8", env });
       const flag = /FLAG=(\S+)/.exec(out)?.[1] ?? "";
       const preserved = readdirSync(dir)
         .filter((f) => f.startsWith("backup.json.prev-"))

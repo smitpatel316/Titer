@@ -572,6 +572,11 @@ fn armed_marker_path(stage: &Path) -> PathBuf {
 struct ArmedUpdate {
     marker: PathBuf,
     download_dir: PathBuf,
+    /// False from claim until the swap helper actually spawns: the
+    /// claim precedes extraction, so a second apply refused in that
+    /// window is "already staging", not "already staged" — quitting
+    /// then kills staging before any helper exists (Low#158).
+    helper_started: bool,
 }
 
 static ARMED_UPDATE: std::sync::Mutex<Option<ArmedUpdate>> = std::sync::Mutex::new(None);
@@ -586,6 +591,28 @@ fn update_already_armed() -> bool {
     armed_update_lock().is_some()
 }
 
+/// Whether the held claim's helper has actually started: `Some(true)`
+/// staged (quit installs it), `Some(false)` still staging (quit would
+/// kill extraction before any helper spawns — Low#158), `None` free.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn armed_helper_started() -> Option<bool> {
+    armed_update_lock().as_ref().map(|a| a.helper_started)
+}
+
+/// The refusal a second apply hears for the state it found, worded so
+/// the frontend can tell "quit installs it" (helper started) from
+/// "keep Titer open" (still staging) by substring.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn armed_refusal(helper_started: bool) -> String {
+    if helper_started {
+        "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
+            .to_string()
+    } else {
+        "an update is already staging in another window and its installer has not started yet; keep Titer open until staging finishes, then quit to install it"
+            .to_string()
+    }
+}
+
 /// Claims the armed slot for `marker`, or refuses when a helper is
 /// already armed. The claim is taken before the helper is spawned, so
 /// two racing applies cannot both arm a helper: the loser is refused
@@ -593,15 +620,13 @@ fn update_already_armed() -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
     let mut armed = armed_update_lock();
-    if armed.is_some() {
-        return Err(
-            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
-                .to_string(),
-        );
+    if let Some(existing) = armed.as_ref() {
+        return Err(armed_refusal(existing.helper_started));
     }
     *armed = Some(ArmedUpdate {
         marker,
         download_dir,
+        helper_started: false,
     });
     Ok(())
 }
@@ -669,24 +694,43 @@ impl Drop for InFlightDownload {
 /// Removes a claim loser's download dir unless it IS the armed
 /// winner's (shared asset path) or another apply is still in flight
 /// on it (sweep 132, the pre-claim half of the same race) — the
-/// check and the removal happen under the claim lock, so a
-/// release/re-claim cannot interleave and put a new winner on the
-/// loser's archive mid-clean (CR on #229; preserves the Low #160
-/// shared-download protection). Lock order is claim-then-in-flight;
-/// registration and drop take only the in-flight lock.
+/// check and the removal happen under BOTH locks, so neither a
+/// release/re-claim (claim lock, CR on #229; preserves the Low #160
+/// shared-download protection) nor a fresh in-flight registration
+/// can interleave and put a new apply on the loser's archive
+/// mid-clean (sweep 133: the in-flight guard used to drop at the
+/// end of the `shared` check, before `remove_dir_all`, so a
+/// registering apply could slip in during the removal and have its
+/// zip deleted under it). Lock order is claim-then-in-flight;
+/// registration and drop take only the in-flight lock, so holding
+/// both here cannot deadlock against them — they simply wait out
+/// the removal.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn clean_download_unless_armed(download_dir: &Path) {
+    clean_download_unless_armed_with(download_dir, |dir| {
+        let _ = std::fs::remove_dir_all(dir);
+    });
+}
+
+/// `clean_download_unless_armed` with the removal injected, so the
+/// sweep-133 pin can prove both locks are still held while the
+/// removal runs.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn clean_download_unless_armed_with(download_dir: &Path, remove: impl FnOnce(&Path)) {
     let armed = armed_update_lock();
+    let in_flight = in_flight_downloads_lock();
     let shared = armed
         .as_ref()
         .is_some_and(|a| a.download_dir == download_dir)
-        || in_flight_downloads_lock()
+        || in_flight
             .as_ref()
             .and_then(|counts| counts.get(download_dir))
             .is_some_and(|count| *count > 1);
     if !shared {
-        let _ = std::fs::remove_dir_all(download_dir);
+        remove(download_dir);
     }
+    drop(in_flight);
+    drop(armed);
 }
 
 /// Writes the still-wanted marker and starts the swap helper, but
@@ -710,7 +754,7 @@ fn arm_update_helper_if_still_claimed(
     marker: &Path,
     start_helper: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let armed = armed_update_lock();
+    let mut armed = armed_update_lock();
     if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker) {
         return Err(
             "the update was called off while it was being staged; check for updates again to retry"
@@ -719,6 +763,16 @@ fn arm_update_helper_if_still_claimed(
     }
     std::fs::write(marker, b"").map_err(|e| format!("couldn't arm the update helper: {e}"))?;
     let outcome = start_helper();
+    // Low#158: from a successful spawn the claim is "staged" — a quit
+    // now installs. Recorded under the same lock, before dropping it,
+    // so a racing refusal never reads started=false for a live helper.
+    if outcome.is_ok() {
+        if let Some(a) = armed.as_mut() {
+            if a.marker == marker {
+                a.helper_started = true;
+            }
+        }
+    }
     drop(armed);
     outcome
 }
@@ -1013,10 +1067,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // cancelled quit the slot is free again — `cancel_quit` disarms —
     // so a manual check can stage the update afresh.)
     if update_already_armed() {
-        return Err(
-            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
-                .to_string(),
-        );
+        // Low#158: worded by helper state — still-staging applies must
+        // not talk the frontend into quitting before the helper spawns.
+        return Err(armed_refusal(armed_helper_started().unwrap_or(false)));
     }
     let asset = Path::new(&path);
     if !asset.is_file() {
@@ -1684,6 +1737,16 @@ mod tests {
         claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first claim arms the helper");
         let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
             .expect_err("a second apply while armed must be refused");
+        // Low#158: claimed but helper not yet spawned (extraction still
+        // running) is "already staging" — quitting then would kill
+        // staging before any helper exists, so the frontend must not
+        // hear "already staged" (its quit-to-install cue) yet.
+        assert!(err.contains("already staging"), "{err}");
+        assert!(!err.contains("already staged"), "{err}");
+        arm_update_helper_if_still_claimed(&marker, || Ok(()))
+            .expect("the winner's helper starts once staging succeeds");
+        let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
+            .expect_err("a second apply while staged must be refused");
         assert!(err.contains("already staged"), "{err}");
         // The cancelled quit: marker gone, slot free, re-apply allowed.
         disarm_armed_update();
@@ -1786,6 +1849,47 @@ mod tests {
         clean_download_unless_armed(&download);
         assert!(!download.exists(), "the last apply out reclaims the download dir");
         drop(second);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn clean_download_holds_the_in_flight_lock_across_removal() {
+        // Sweep 133 Low: the in-flight guard dropped before
+        // remove_dir_all, so register_in_flight_download could slip
+        // a new apply onto the dir mid-removal. The injected removal
+        // runs exactly where remove_dir_all runs: the in-flight lock
+        // must still be held there (a registration would block),
+        // and free again once the clean returns.
+        let base = std::env::temp_dir().join(format!("titer-updater-cleanlock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let download = base.join("loser-download");
+        std::fs::create_dir_all(&download).unwrap();
+        let own = register_in_flight_download(&download);
+        let mut removal_ran = false;
+        clean_download_unless_armed_with(&download, |dir| {
+            removal_ran = true;
+            assert_eq!(dir, download.as_path());
+            assert!(
+                matches!(
+                    IN_FLIGHT_DOWNLOADS.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                ),
+                "in-flight lock released before the removal ran"
+            );
+        });
+        assert!(removal_ran, "an unshared download dir is removed");
+        // Freed after the clean (retry: a parallel test may hold the
+        // lock for its own register/drop in the same instant).
+        let mut freed = false;
+        for _ in 0..100 {
+            if IN_FLIGHT_DOWNLOADS.try_lock().is_ok() {
+                freed = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(freed, "in-flight lock freed after the clean");
+        drop(own);
         let _ = std::fs::remove_dir_all(&base);
     }
 

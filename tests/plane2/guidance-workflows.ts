@@ -146,15 +146,29 @@ const prismOneWayMixed: TableData = {
     { ...lmeParams, dfMethod: "auto" });
   check("181: mixed-effects auto runs", !("error" in lmeAuto),
     "error" in lmeAuto ? lmeAuto.error : "");
-  const lmeStat = (label: string) => {
-    const find = (o: typeof lmeKr) => "stats" in o ? o.stats.find((s) => s.label === label)?.value : undefined;
-    return find(lmeAuto) === find(lmeKr);
+  // Parity is judged on the coefficient rows themselves (t, df, p): the
+  // stats table has no "Condition (B vs A) p" row to compare (comparing two
+  // undefineds passes vacuously), and AIC comes from the same fit either
+  // way, so it cannot establish DF-method parity.
+  const coefParity = (a: typeof lmeAuto, b: typeof lmeKr) => {
+    if (!("coefficients" in a) || !("coefficients" in b)) return false;
+    const ca = a.coefficients ?? [];
+    const cb = b.coefficients ?? [];
+    if (ca.length === 0 || ca.length !== cb.length) return false;
+    return ca.every((row, i) => {
+      const other = cb[i];
+      const finite = (n: number | null | undefined) => typeof n === "number" && Number.isFinite(n);
+      return other !== undefined
+        && row.term === other.term
+        && finite(row.t) && finite(row.df) && finite(row.p)
+        && row.t === other.t && row.df === other.df && row.p === other.p;
+    });
   };
-  check("181: mixed-effects auto ≡ kenward-roger bit-identical (F term row)",
-    !("error" in lmeAuto) && !("error" in lmeKr) && (lmeStat("Condition (B vs A) p") || lmeStat("AIC")),
+  check("181: mixed-effects auto ≡ kenward-roger bit-identical (coefficients)",
+    !("error" in lmeAuto) && !("error" in lmeKr) && coefParity(lmeAuto, lmeKr),
     `auto AIC=${"stats" in lmeAuto ? lmeAuto.stats.find((s) => s.label === "AIC")?.value : "?"} kr AIC=${"stats" in lmeKr ? lmeKr.stats.find((s) => s.label === "AIC")?.value : "?"}`);
-  check("181: mixed-effects auto notes name the method used",
-    !("error" in lmeAuto) && /[Aa]uto/.test(lmeAuto.notes ?? ""),
+  check("181: mixed-effects auto notes identify Kenward-Roger as the method used",
+    !("error" in lmeAuto) && /Auto used Kenward-Roger/.test(lmeAuto.notes ?? ""),
     "error" in lmeAuto ? lmeAuto.error : (lmeAuto.notes ?? "").slice(0, 200));
 }
 
@@ -204,7 +218,7 @@ const prismOneWayMixed: TableData = {
 
   const outcomes = new Map<string, AnalysisOutcome | { error: string } | null>([
     [planned.report.created[0].analysisId,
-      { stats: [{ label: "P value", value: 0.03 }] } as unknown as AnalysisOutcome],
+      { stats: [{ label: "P value", value: 0.03, p: true }] } as unknown as AnalysisOutcome],
   ]);
   const table = batchResultsTableData(planned.report, outcomes);
   check("batch results: ok row carries the P value",

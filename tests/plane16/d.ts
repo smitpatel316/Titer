@@ -68,9 +68,10 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
 // ── FIX 3: picker hover highlights without stealing keyboard focus ────
 {
   const modal = src("src/components/universal-modal.tsx");
-  check("F3 row hover no longer focuses on mousemove", !modal.includes("onMouseMove"));
-  check("F3 row hover sets the shown detail instead",
-    modal.includes("onMouseEnter={() => setShown(opt.value)}"));
+  check("F3 row hover no longer focuses on mousemove",
+    !/onMouseMove=\{[^}]*\.focus\(\)/.test(modal));
+  check("F3 row hover sets the shown detail on real pointer movement (sweep133)",
+    modal.includes("if (e.movementX !== 0 || e.movementY !== 0) setShown(opt.value)"));
   check("F3 row hover paints the focus highlight",
     modal.includes("hover:bg-accent hover:text-on-accent"));
   check("F3 filter input and ArrowDown handoff kept (control)",

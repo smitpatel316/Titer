@@ -49,7 +49,10 @@ export function registerCliChecks(check: CheckRegistrar): void {
     const cli = readFileSync(fileURLToPath(new URL("../../src-tauri/src/cli.rs", import.meta.url)), "utf8");
     ok(cli.includes('arg_string(&matches, "help")'), "cli.rs must detect clap's help match");
     ok(cli.includes('args.contains_key("version")'), "cli.rs must detect clap's version match");
-    ok(cli.includes("app.exit(0)"), "help/version must exit 0");
+    ok(
+      cli.includes("exit_app(app, 0)") && cli.includes("flush_stdio();\n    app.exit(code)"),
+      "help/version must flush stdio then exit 0 (sweep133/#283 exit_app)",
+    );
     ok(cli.includes("CARGO_PKG_VERSION"), "the version printed comes from the crate version");
   });
 

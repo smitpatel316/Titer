@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.6.5",
+    title: "Titer 2.6.5 \u2014 sweep 133, CodeRabbit rounds 17\u201318, coverage ratchets",
+    items: [
+      "Bug sweep 133 landed across graphs, FlowJo, statistics, dialogs and Rust \u2014 wide spaghetti duplicate-X, logicle/arcsinh overflow, frequency bins at extreme ranges, fallback-menu hangs, forced-update throws, and updater/plugin-fetch races.",
+      "Two more CodeRabbit burn-down rounds (17 and 18) fixed hidden-axis scale bars, summary overflow fallbacks, Windows CLI console handles, import-sheet IME keys, gating-ML naming, and plugin liveness checks.",
+      "Testing: plane17/plane18 and sweep-133 pin suites are wired into the gate, Rust and TypeScript coverage baselines ratchet against regression, and the headless mocked-bridge E2E batch grows to 18 cases. Seq 750 remains open \u2014 this release is further mitigation, not a proven fix.",
+    ],
+  },
+  {
     version: "2.6.4",
     title: "Titer 2.6.4 \u2014 sweep 132, dialog gate FIFO, headless E2E",
     items: [

@@ -3,6 +3,7 @@
 // graphs' titles, reference lines' and drawings' texts. Analyses' results are R's, computed
 // again each time: not searched. Any case, anywhere in the text. Filters typed anywhere in
 // it, any case (`FILTERS`: "#t Ki", "ki #T"), keep some items or texts; alone, they list them.
+import { ANALYSES } from "../stats";
 import { isGrouped, leadOf } from "./dataset";
 import { seriesKeyOf } from "./columns";
 import { TAG_COLORS, type NodeType, type ProjectNode, type TagColor } from "../store/types";
@@ -78,11 +79,19 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
     }
     if (any) add(id, "Name", node.name);
     // An analysis is findable by its test's name too (seq 347): a node renamed
-    // "Untitled" still answers to "anova". One hit carrying both spellings —
-    // the spaced words and the raw type id — so either query form matches once.
+    // "Untitled" still answers to "anova". One hit carrying the displayed test
+    // label, the spaced words, and the raw type id — so "One-way ANOVA",
+    // "one way anova", and "anova" each match once.
     if (any && node.type === "analysis") {
       const raw = node.analysisType ?? node.pluginAnalysisId ?? "";
-      if (raw) add(id, "Analysis", `${raw.replace(/-/g, " ")} (${raw})`);
+      if (raw) {
+        const spaced = raw.replace(/-/g, " ");
+        const label = raw in ANALYSES ? ANALYSES[raw as keyof typeof ANALYSES].label : undefined;
+        const labelSpaced = label?.replace(/-/g, " ");
+        add(id, "Analysis", label && labelSpaced && label.toLowerCase() !== labelSpaced.toLowerCase()
+          ? `${label} / ${labelSpaced} (${raw})`
+          : `${label ?? spaced} (${raw})`);
+      }
     }
     if (any || notes) add(id, "Note", node.notes);
     const data = node.data;

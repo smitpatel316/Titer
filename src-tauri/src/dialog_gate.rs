@@ -185,8 +185,10 @@ impl DialogGateState {
     }
 
     /// One render/export span began in `window`, registered at once.
-    /// The command path uses `begin_wait`; this immediate form is the
-    /// shared tail of it (and what the unit tests drive).
+    /// Test-only immediate form (sweep 133 comment fix): the command
+    /// path uses `begin_wait`, which registers inline after its FIFO
+    /// wait — this is not its shared tail, just what the unit tests
+    /// drive to set up a busy span without parking.
     #[cfg(test)]
     pub(crate) fn begin(&self, window: &str, label: &str) {
         let mut inner = self.lock();
@@ -497,23 +499,33 @@ impl DialogGateState {
     /// presenter is built by `make_presenter` with the picker's id,
     /// so its callback can release by id (sweep 131 Low #8). Returns
     /// the picker's id.
+    ///
+    /// Mint + presenter + enqueue happen under one lock hold
+    /// (sweep 133 Low): minting outside the lock let a picker that
+    /// arrived first (smaller id) enqueue BEHIND a `begin_wait` /
+    /// `acquire` / picker that minted later but reached the lock
+    /// first while `make_presenter` ran — a FIFO inversion against
+    /// the id order the parked-render checks compare. The factory
+    /// therefore runs under the lock: it must stay cheap and must
+    /// never call back into the gate (every production factory
+    /// only clones captures into the presenter closure).
     pub(crate) fn enqueue_picker(
         &self,
         window: &str,
         label: &str,
         make_presenter: impl FnOnce(u64) -> Presenter,
     ) -> u64 {
-        let id = self.fresh_id();
-        let present = make_presenter(id);
-        {
+        let id = {
             let mut inner = self.lock();
+            let id = self.fresh_id();
             if inner.forgotten.contains(window) {
-                // Late call for a destroyed window (sweep 132): drop
-                // the presenter unqueued — its panel must never
-                // present, and its slot would never release.
+                // Late call for a destroyed window (sweep 132): build
+                // no presenter and queue nothing — its panel must
+                // never present, and its slot would never release.
                 eprintln!("[titer/dialog] xwindow refused picker \"{label}\" (window={window}: window forgotten)");
                 return id;
             }
+            let present = make_presenter(id);
             inner.queue.push_back(Queued::Picker { id, window: window.to_string(), label: label.to_string(), present });
             eprintln!(
                 "[titer/dialog] xwindow queued picker \"{label}\" (window={window}, busy={}, showing={}, queue={})",
@@ -525,7 +537,8 @@ impl DialogGateState {
                     .unwrap_or_else(|| "none".to_string()),
                 inner.queue.len()
             );
-        }
+            id
+        };
         self.pump();
         self.notify.notify_waiters();
         id
@@ -1060,13 +1073,16 @@ mod tests {
     }
 
     // ── Round 16 Lane E: cross-window / destroy-race pins ─────────────
-    // The three tests above cover the happy FIFO paths. These pin the
-    // survivor-window races around them: a release naming the wrong
-    // window/label, a late release from a destroyed window arriving
-    // after a survivor's picker presented, unbalanced end() calls, and
-    // forgetting a window the gate never knew. (The forget_window
-    // Js-head extraction race is owned by open PR #246 and deliberately
-    // not duplicated here.)
+    // The tests above cover the happy FIFO paths. The five tests
+    // below pin the survivor-window races around them: a release
+    // naming the wrong window/label, a late release from a destroyed
+    // window arriving after a survivor's picker presented,
+    // unbalanced end() calls, forgetting a window the gate never
+    // knew, and double-forgetting a busy window. (Sweep 133 comment
+    // fix: this header used to say "three tests above" and cite the
+    // long-closed PR #246 for the forget_window Js-head race, which
+    // `forget_window_keeps_queued_js_head_for_survivor` above now
+    // covers directly.)
 
     fn recorder(order: &Arc<Mutex<Vec<String>>>, label: &str) -> Presenter {
         let order = order.clone();
@@ -1175,6 +1191,69 @@ mod tests {
         );
         assert_eq!(total_busy(&gate.lock()), 0);
         gate.picker_done(_survivor, "project-2", "survivor");
+    }
+
+    #[test]
+    fn enqueue_picker_mints_and_enqueues_atomically_under_the_lock() {
+        // Sweep 133 Low: enqueue_picker minted its id and ran the
+        // presenter factory OUTSIDE the lock, so a competing picker
+        // could mint a larger id and enqueue first while the factory
+        // ran — queue order inverted against id order. While the
+        // first factory runs (under the lock now), a competing
+        // enqueue must block; afterwards ids and queue order agree.
+        let gate = Arc::new(DialogGateState::default());
+        gate.begin("project-1", "figure-svg");
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (tx, rx) = std::sync::mpsc::channel::<u64>();
+        let rx = Arc::new(Mutex::new(rx));
+        let handle_slot: Arc<Mutex<Option<std::thread::JoinHandle<()>>>> =
+            Arc::new(Mutex::new(None));
+        let first = {
+            let factory_gate = gate.clone();
+            let factory_order = order.clone();
+            let handle_slot = handle_slot.clone();
+            let factory_rx = rx.clone();
+            gate.enqueue_picker("project-2", "first", move |_| {
+                let competitor = {
+                    let gate = factory_gate.clone();
+                    let order = factory_order.clone();
+                    std::thread::spawn(move || {
+                        let second =
+                            gate.enqueue_picker("project-3", "second", |_| recorder(&order, "second"));
+                        let _ = tx.send(second);
+                    })
+                };
+                *handle_slot.lock().unwrap() = Some(competitor);
+                assert!(
+                    factory_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_millis(200))
+                        .is_err(),
+                    "competing picker minted/enqueued while the first factory ran (FIFO inversion)"
+                );
+                recorder(&factory_order, "first")
+            })
+        };
+        let second = rx
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("competing picker never enqueued after the first");
+        if let Some(handle) = handle_slot.lock().unwrap().take() {
+            handle.join().expect("competitor thread panicked");
+        }
+        assert!(first < second, "the first picker keeps the smaller id");
+        let queued: Vec<u64> = gate.lock().queue.iter().map(queued_id).collect();
+        assert_eq!(queued, vec![first, second], "queue order matches id order");
+        gate.end("project-1", "figure-svg");
+        gate.picker_done(first, "project-2", "first");
+        gate.picker_done(second, "project-3", "second");
+        assert_eq!(
+            order.lock().unwrap().clone(),
+            vec!["first".to_string(), "second".to_string()],
+            "pickers present in enqueue order"
+        );
     }
 
     async fn wait_until_queued(gate: &DialogGateState, window: &str) {

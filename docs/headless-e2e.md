@@ -14,7 +14,7 @@ never drops release over release.
 npm run test:e2e:headless          # headless batch (mocked Tauri bridge)
 npm run test:e2e:headless:all      # whole Playwright UI suite, headless
 npm run test:coverage              # whole suite + TS coverage + ratchet check
-npm run test:e2e:headless -- --coverage   # batch + coverage report
+npm run test:e2e:headless -- --coverage   # batch + coverage report (no ratchet: baseline is whole-suite)
 ```
 
 Runs on Hatch, XPS, macOS, and CI (`.github/workflows/ui-smoke.yml`
