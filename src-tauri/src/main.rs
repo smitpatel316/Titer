@@ -394,6 +394,21 @@ fn first_launch_check() -> bool {
     !ASKED.swap(true, Ordering::Relaxed)
 }
 
+/// The rollback watch's OWN first-window token (Lane B review): the
+/// daily update check and the clean-launch watcher used to share
+/// `first_launch_check`'s single per-process claim, and the daily
+/// check — which asks first at module load — always took it, so with
+/// automatic checks on (the default) the watcher saw "not first" on
+/// every launch and never confirmed a clean launch or offered a
+/// crash-loop rollback. Independent claim, same semantics: only the
+/// first window to ask runs the watch.
+#[tauri::command]
+fn first_launch_check_for_rollback() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    !ASKED.swap(true, Ordering::Relaxed)
+}
+
 /// The sample project, which ships inside the app, opened as a new document.
 #[tauri::command]
 async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -817,6 +832,13 @@ fn main() {
                     prev_hook(info);
                 }));
             }
+            // Lane B crash-loop accounting: a GUI launch that finds a
+            // post-update pending marker bumps its counter here, before
+            // any window — launches dying before the frontend loads
+            // still count toward the rollback offer. (After the CLI
+            // dispatch and GUI gate above, so headless invocations
+            // never count.)
+            updater::note_launch_for_update_rollback();
             ask_before_quitting(app.handle());
             show_menu_pictures();
             open_cli_files(app.handle(), cli_files);
@@ -838,6 +860,7 @@ fn main() {
             set_document,
             open_projects,
             first_launch_check,
+            first_launch_check_for_rollback,
             open_sample,
             new_project,
             choose_project,
@@ -856,6 +879,11 @@ fn main() {
             updater::fetch_channel_manifest,
             updater::download_update,
             updater::apply_update,
+            updater::update_host_arch,
+            updater::update_pending_state,
+            updater::update_mark_clean_launch,
+            updater::update_discard_pending,
+            updater::rollback_update,
             read_text,
             read_prism_text,
             read_prism_bytes,

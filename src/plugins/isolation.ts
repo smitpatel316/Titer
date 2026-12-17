@@ -84,6 +84,7 @@
 // paths, never to a component cleanup that React may run speculatively.
 
 import { dispatchPluginCommand, requirePluginCommand } from "./ipc-guard";
+import { verifyRecordAttestation, type PinnedPublisherKey } from "./publisher-attestation";
 import { checkCapability, CapabilityDeniedError, KNOWN_COMMANDS, type TiterCommand } from "./capabilities";
 import type { PluginPermission } from "./manifest";
 import type { PluginRecord } from "./loader";
@@ -246,6 +247,13 @@ export interface PluginWebviewSession {
    *  tampered record) grants nothing beyond it. Optional only for
    *  hand-built test sessions; every launched session carries it. */
   declaredPermissions?: readonly PluginPermission[];
+  /** The project the host bound this session to (seq 756), fixed at
+   *  launch from the app's open project — never from frame-supplied
+   *  args. The interceptor passes it to the guard on every call; a
+   *  call naming a foreign project denies there. Optional only for
+   *  hand-built test sessions; launched sessions carry the binding
+   *  the launcher supplied. */
+  boundProjectId?: string;
   status: "running" | "torn-down";
   launchedAt: string;
   calls: number;
@@ -267,6 +275,13 @@ export interface PluginWebviewLaunchOptions {
   /** The plugin's entry source. Defaults to "" (an analysis-only plugin
    *  with no entry file — the frame runs the bridge and nothing else). */
   source?: string;
+  /** The host-bound project for this session (seq 756): the app's open
+   *  project at launch. Enforced at the guard on every call — never
+   *  updatable from frame args. Omit only in tests/legacy launches. */
+  boundProjectId?: string;
+  /** Trust root override for the launch attestation re-verification
+   *  (seq 755; tests pin an ephemeral root). Defaults to pinned. */
+  trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>>;
   /** Override for the live enabled check (tests, or a host with its own
    *  plugin store). Without one the live registry decides. */
   isEnabled?: () => boolean;
@@ -358,14 +373,46 @@ export function launchPluginWebview(
     () => ({ version: record.manifest.version, enabled: record.status === "enabled" }),
   );
   if (!dep.ok) return { error: dep.notice };
+  // Publisher attestation re-verification at LOAD (seq 755): the
+  // payload is rebuilt from the installed record (manifest +
+  // analyses + stored entry hash/source) and the signature checked
+  // again — a record swapped in storage after install/enable never
+  // reaches a frame. This closes the verify→load TOCTOU.
+  const attestation = verifyRecordAttestation(
+    record.manifest,
+    record.analyses,
+    record.entrySource,
+    record.entrySha256,
+    opts.trustRoot,
+  );
+  if (!attestation.ok) return { error: attestation.reason };
+  // Tie the executed source to the verdict (CodeRabbit #132): the
+  // attestation above describes the RECORD's entry source, so an
+  // attested launch must run exactly that source — a caller-supplied
+  // substitute that disagrees with the verified record is refused,
+  // and a launch that supplies no source runs the record's.
+  const attestedSource = attestation.attested ? (record.entrySource ?? "") : undefined;
+  if (attestedSource !== undefined && opts.source !== undefined && opts.source !== attestedSource) {
+    return {
+      error:
+        `Refusing to launch “${record.manifest.id}”: the source to run does not match the ` +
+        `entry file its publisher signature attests. Launch the installed record source instead.`,
+    };
+  }
+  const launchSource = attestedSource !== undefined ? attestedSource : opts.source;
   const existing = activeWebviews.get(record.manifest.id);
   if (existing && existing.status === "running") {
     const samePermissions = sameGrantedPermissions(existing.grantedPermissions, record.grantedPermissions);
     const sameDeclared =
       existing.declaredPermissions !== undefined &&
       sameGrantedPermissions(existing.declaredPermissions, record.manifest.permissions);
-    const sameSource = opts.source === undefined || opts.source === existing.source;
-    if (samePermissions && sameDeclared && sameSource) return { session: existing };
+    const sameSource = launchSource === undefined || launchSource === existing.source;
+    // Project binding is part of session identity (CodeRabbit #132):
+    // a session launched bound to one project (or unbound) must never
+    // be handed back as the result of a launch for another binding —
+    // recreate it, including bound↔unbound transitions.
+    const sameProject = existing.boundProjectId === opts.boundProjectId;
+    if (samePermissions && sameDeclared && sameSource && sameProject) return { session: existing };
     teardownPluginWebview(record.manifest.id);
   }
   const pluginId = record.manifest.id;
@@ -375,9 +422,10 @@ export function launchPluginWebview(
     pluginId,
     pluginName: record.manifest.name,
     ...(record.manifest.entry !== undefined ? { entry: record.manifest.entry } : {}),
-    source: opts.source ?? "",
+    source: launchSource ?? "",
     grantedPermissions: [...record.grantedPermissions],
     declaredPermissions: [...record.manifest.permissions],
+    ...(opts.boundProjectId !== undefined ? { boundProjectId: opts.boundProjectId } : {}),
     status: "running",
     launchedAt: new Date().toISOString(),
     calls: 0,
@@ -820,8 +868,12 @@ export async function interceptPluginCall(
       pluginId: session.pluginId,
       grantedPermissions: resolveLiveGrantedPermissions(session),
       declaredPermissions: resolveLiveDeclared(session),
+      // Host-bound project scope (seq 756): from the session the host
+      // launched, never from the call's args. requirePluginCommand
+      // checks the args' named project against it at the guard.
+      ...(session.boundProjectId !== undefined ? { boundProjectId: session.boundProjectId } : {}),
     };
-    requirePluginCommand(ctx, command);
+    requirePluginCommand(ctx, command, args);
     assertPayloadWithinCap(args, maxPayloadChars, "arguments");
     // The argument walk may have run caller getters: the session may be
     // torn down now, and the live grants may have changed under it.
@@ -862,7 +914,7 @@ export async function interceptPluginCall(
             );
           });
     timedOut?.catch(() => {});
-    const hostPromise = dispatchPluginCommand(ctx, command, () => host(command, args));
+    const hostPromise = dispatchPluginCommand(ctx, command, () => host(command, args), args);
     // Side branch so a late host rejection (after timeout/revocation
     // won the race) is never unhandled.
     hostPromise.catch(() => {});

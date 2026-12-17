@@ -297,8 +297,12 @@ async function runMcpRoute(): Promise<RouteRun & { published: unknown }> {
 }
 
 /** A WorkflowHost backed by the headless store, mirroring the app:
- *  createAnalysis creates the node, runs the fit, and persists it. */
-function workflowHost(store: Store): WorkflowHost {
+ *  createAnalysis creates the node, runs the fit, and persists it.
+ *  `recordOutcome`, when given, receives the exact outcome the host
+ *  returns to the engine (Low#77) — the workflow route reads its
+ *  outcome back from there, never from the persisted node cache, so
+ *  the returned-vs-persisted comparison stays able to diverge. */
+function workflowHost(store: Store, recordOutcome?: (outcome: AnalysisOutcome) => void): WorkflowHost {
   const never = (what: string) => async (): Promise<never> => {
     throw new Error(`${what} is unused in this lane`);
   };
@@ -318,6 +322,7 @@ function workflowHost(store: Store): WorkflowHost {
       const data = store.tableNode(tableNodeId).data!;
       const outcome = await runAnalysis(analysisType, data, params);
       if (!("error" in outcome)) store.cacheAnalysisResult(nodeId, outcome);
+      recordOutcome?.(outcome);
       return { nodeId, name: store.analysisNode(nodeId).name, outcome };
     },
     createGraph: never("createGraph"),
@@ -344,15 +349,19 @@ async function runWorkflowRoute(): Promise<RouteRun & { reportStatus: string }> 
       },
     ],
   };
-  const report = await runWorkflow(workflow, workflowHost(store), { inputs: [fx.workflowHostArgs.data] });
+  // Low#77: the outcome comes from what the host RETURNED to the
+  // engine, recorded at the createAnalysis boundary — not from the
+  // persisted cache (readBack still reads `persisted` from the node,
+  // so a host returning B while persisting A now diverges).
+  let returnedOutcome: AnalysisOutcome | undefined;
+  const report = await runWorkflow(workflow, workflowHost(store, (o) => { returnedOutcome = o; }), { inputs: [fx.workflowHostArgs.data] });
   equal(report.status, "succeeded", `workflow run succeeds (flags: ${report.flags.join("; ")})`);
   const importStep = report.steps.find((s) => s.stepId === "s1")!;
   const analyzeStep = report.steps.find((s) => s.stepId === "s2")!;
   const tableId = importStep.nodeId!;
   const analysisId = analyzeStep.nodeId!;
-  const persisted = store.analysisNode(analysisId).cachedResult ?? null;
-  if (persisted === null || typeof persisted !== "object") throw new Error("workflow analysis persisted no result");
-  return { ...readBack(store, tableId, analysisId, persisted as AnalysisOutcome), reportStatus: report.status };
+  if (returnedOutcome === undefined) throw new Error("workflow host returned no analysis outcome");
+  return { ...readBack(store, tableId, analysisId, returnedOutcome), reportStatus: report.status };
 }
 
 // ── Reading the fit ─────────────────────────────────────────────────────

@@ -27982,6 +27982,8 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane16b: "test:plane16b",
     plane17: "test:plane17",
     plane18: "test:plane18",
+    plane19: "test:plane19",
+    plane20: "test:plane20",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -31756,15 +31758,18 @@ check("updater-2.0.32: the swap helper waits out a slow quit instead of deleting
     "the cancelled-quit cleanup runs before any bundle is moved",
   );
   ok(helperBody.includes("marker = sh_quote(&armed_marker_path(stage))"), "the marker checked is the armed still-wanted marker");
-  // The stage is removed exactly five times: the cancelled-quit
-  // cleanup above, once on each of the three failure exits (sweep
+  // The stage is removed exactly six times: the cancelled-quit
+  // cleanup above, once on each of the four failure exits (sweep
   // 127 — a failed swap must not leak the extracted stage or the
   // download dir, and a restore-gated cleanup runs only after its
-  // restore `mv` succeeds), and once after the swap + relaunch. Any
+  // restore `mv` succeeds — plus the Lane B probation-record exit,
+  // CR185: a failed crash-counter reset / pending-marker write
+  // restores the backup and exits before launch), and once after
+  // the swap + relaunch. Any
   // further removal — e.g. a timeout branch deleting the stage
   // mid-wait — fails here.
-  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 5, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
-  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 5, "the download dir is removed on cancelled quit, on each failure exit, and after the swap (sweep 131 Low #9)");
+  strictEqual((helperBody.match(/rm -rf \{stage\}/g) ?? []).length, 6, "the stage is removed on cancelled quit, on each failure exit, and after the swap");
+  strictEqual((helperBody.match(/rm -rf \{download_dir\}/g) ?? []).length, 6, "the download dir is removed on cancelled quit, on each failure exit, and after the swap (sweep 131 Low #9)");
   // The backup lifecycle is unchanged: the old bundle is kept aside
   // until the new one is in place, and restored if the new bundle
   // cannot be moved in. (The helper script is a Rust string literal,
@@ -43782,9 +43787,10 @@ check("telemetry: the update check carries version and platform", () => {
   strictEqual(currentPlatform(), "linux");
   // And the production fetch actually uses the parameterized URL: the
   // shell validates the params before curl runs, so a bare fetch is
-  // gone from the default path.
+  // gone from the default path. (Lane B adds the arch param, a=arm64|x64,
+  // when known; the literal below tracks the production call shape.)
   const channel = readFileSync(fileURLToPath(new URL("../src/lib/channel.ts", import.meta.url)), "utf8");
-  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform(), await currentArch()))"));
   const updater = readFileSync(fileURLToPath(new URL("../src-tauri/src/updater.rs", import.meta.url)), "utf8");
   ok(updater.includes("fn update_check_url()"), "the shell builds the same URL for the download path");
   ok(updater.includes("fn is_manifest_fetch_url(url: &str) -> bool"), "the shell validates the params before curl runs");
@@ -44728,7 +44734,7 @@ check("the channel manifest is fetched through the shell, the GitHub fallback th
   // curl answered 200 (P0, Nov 19 2026). No fetch at all is left in
   // channel.ts, and the shell command is registered. The production
   // fetch carries the version + platform params (telemetry, Dec 2026).
-  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform()))"));
+  ok(channel.includes("fetchChannelManifestText(updateCheckUrl(await appVersion(), currentPlatform(), await currentArch()))"));
   ok(!/await fetch\(/.test(channel), "no fetch left in channel.ts");
   ok(native.includes('invoke<string>("fetch_channel_manifest"'));
   ok(main.includes("updater::fetch_channel_manifest"), "the command is registered");
@@ -68877,7 +68883,9 @@ check("plugin-rehydrate-518: startup awaits the marketplace store before mountin
   const main = readFileSync("src/main.tsx", "utf8");
   ok(!/void getMarketplaceStore\(\)/.test(main), "startup must not fire the marketplace store fire-and-forget (seq 518)");
   const awaitAt = main.indexOf("await getMarketplaceStore()");
-  const renderAt = main.indexOf('createRoot(document.getElementById("root")!).render(');
+  // Prefix form: Lane B's root-error gate passes createRoot options
+  // (onUncaughtError) between the container and .render(.
+  const renderAt = main.indexOf('createRoot(document.getElementById("root")!');
   ok(
     awaitAt !== -1 && renderAt !== -1 && awaitAt < renderAt,
     "startup must await the marketplace store hydration before mounting <AppShell /> (seq 518)",
@@ -69273,13 +69281,17 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
   teardownAllPluginWebviews();
   // The LabForge shape: panel-only (no analyses), entry "index.js", the
   // four permissions, the LabForge network host — the shape the real
-  // titer.labforge 0.1.1 zip has. The entry source carries the form
-  // strings the LabForge E2E looks for in the panel.
+  // LabForge zip has, under a non-reserved fixture id: since seq 755 an
+  // unsigned package claiming the reserved titer-prefix id is refused at
+  // parse (signed fixtures live in tests/plane/plugin-security.ts), and
+  // this check pins legacy-record recovery mechanics, not attestation.
+  // The entry source carries the form strings the LabForge E2E looks for
+  // in the panel.
   const entrySource =
     "const form = ['Pairing code', 'LabForge server address', 'Your user ID', 'Submit run', 'Experiment name'];\n" +
     "window.titer && window.titer.call(\"titer.readTable\", {});";
   const built = await m2EntryPluginZip(entrySource, {
-    id: "titer.labforge",
+    id: "example.labforge",
     name: "LabForge",
     version: "0.1.1",
     entryFile: "index.js",
@@ -69288,9 +69300,9 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
     networkHosts: ["https://labforge.smitpatel.net"],
   });
   const downloadUrl =
-    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/labforge-0.1.1.zip";
+    "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.labforge/0.1.1/example-labforge-0.1.1.zip";
   const listing: MarketplaceListing = {
-    id: "titer.labforge",
+    id: "example.labforge",
     name: "LabForge",
     version: "0.1.1",
     apiVersion: "3.0",
@@ -69300,7 +69312,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
     downloadUrl,
     sha256: built.sha256,
     readme:
-      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/titer.labforge/0.1.1/README.md",
+      "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/plugins/example.labforge/0.1.1/README.md",
     screenshots: [],
     versions: [
       {
@@ -69320,7 +69332,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
   // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
   // no entrySource persisted.
   const seedLegacy = async (storage: ReturnType<typeof createMemoryStorage>) => {
-    const parsed = await port.loadPluginFromZip(built.bytes, "labforge-0.1.1.zip");
+    const parsed = await port.loadPluginFromZip(built.bytes, "example-labforge-0.1.1.zip");
     if ("errors" in parsed) throw new Error(`labforge fixture failed to parse: ${parsed.errors.join(" ")}`);
     storage.setItem(
       MARKETPLACE_INSTALLED_KEY,
@@ -69331,7 +69343,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
           status: "enabled",
           installedAt: new Date(M2_NOW).toISOString(),
           grantedPermissions: ["network", "read-table", "save-file", "open-link"],
-          source: { kind: "zip", name: "titer.labforge-0.1.1.zip" },
+          source: { kind: "zip", name: "example-labforge-0.1.1.zip" },
         },
       ]),
     );
@@ -69359,32 +69371,32 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       }),
     );
     store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
-    strictEqual(store.getInstalled("titer.labforge")?.status, "enabled");
+    strictEqual(store.getInstalled("example.labforge")?.status, "enabled");
     strictEqual(
-      store.getInstalled("titer.labforge")?.entrySource,
+      store.getInstalled("example.labforge")?.entrySource,
       undefined,
       "the seeded legacy record must carry no entry source",
     );
     strictEqual(
-      isPluginWebviewRunning("titer.labforge"),
+      isPluginWebviewRunning("example.labforge"),
       false,
       "a legacy record has no source to relaunch from on restart",
     );
-    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    const recovered = await store.relaunchPanelFrame("example.labforge");
     ok("session" in recovered, `recovery failed: ${JSON.stringify(recovered)}`);
     if ("session" in recovered) {
       strictEqual(recovered.session.source, built.source, "the recovered frame must run the entry source");
     }
     strictEqual(fetchTextCalls, 1, "recovery must fetch the live index exactly once");
     strictEqual(fetchBytesCalls, 1, "recovery must re-download the plugin exactly once");
-    strictEqual(isPluginWebviewRunning("titer.labforge"), true, "recovery must start the frame");
+    strictEqual(isPluginWebviewRunning("example.labforge"), true, "recovery must start the frame");
     strictEqual(
-      getPluginWebview("titer.labforge")?.source,
+      getPluginWebview("example.labforge")?.source,
       built.source,
       "the recovered frame must run the entry source",
     );
     strictEqual(
-      store.getInstalled("titer.labforge")?.entrySource,
+      store.getInstalled("example.labforge")?.entrySource,
       built.source,
       "recovery must persist the entry source on the record",
     );
@@ -69414,7 +69426,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       }),
     );
     store.loadIndexFromText(JSON.stringify(m2SampleIndex()));
-    const recovered = await store.relaunchPanelFrame("titer.labforge");
+    const recovered = await store.relaunchPanelFrame("example.labforge");
     ok("error" in recovered, "an offline recovery must report an error, not a session");
     if ("error" in recovered) {
       ok(
@@ -69423,7 +69435,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
       );
     }
     strictEqual(fetchBytesCalls, 0, "an offline recovery must not download anything");
-    strictEqual(isPluginWebviewRunning("titer.labforge"), false, "an offline recovery starts no frame");
+    strictEqual(isPluginWebviewRunning("example.labforge"), false, "an offline recovery starts no frame");
     teardownAllPluginWebviews();
     clearPluginRegistry();
   }
@@ -73402,50 +73414,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.6.5", "2.6.4", "2.6.3"],
+    ["2.7.0", "2.6.5", "2.6.4"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.6.5", "2.6.4", "2.6.3"],
+    ["2.7.0", "2.6.5", "2.6.4"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.6.5", "2.6.4", "2.6.3"],
+    ["2.7.0", "2.6.5", "2.6.4"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.6.5", "2.6.4", "2.6.3"],
+    ["2.7.0", "2.6.5", "2.6.4"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.6.5", "2.6.4", "2.6.3"],
+    ["2.7.0", "2.6.5", "2.6.4"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.6.5", "2.6.4", "2.6.3"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.7.0", "2.6.5", "2.6.4"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.4")), ["2.6.5"], "prev 2.6.3 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.5")), ["2.7.0"], "prev 2.6.5 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.6.3")),
-    ["2.6.5", "2.6.4"],
-    "prev 2.6.3 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.6.4")),
+    ["2.7.0", "2.6.5"],
+    "prev 2.6.4 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.6.5")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.6.5"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.7.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.7.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.6.5"],
+    ["2.7.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

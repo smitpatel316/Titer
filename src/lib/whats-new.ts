@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.0",
+    title: "Titer 2.7.0 \u2014 plugin publisher attestation, updater hardening",
+    items: [
+      "Plugins: reserved plugin ids now require publisher attestation signed with the Titer publisher key, and project scope is guarded so a plugin cannot reach outside the project it was opened for.",
+      "Updates: per-architecture update assets, publisher-signature verification, and clean-launch rollback \u2014 an update that fails its first launch rolls back instead of stranding the install.",
+      "CodeRabbit rounds 19\u201320 and coverage ratchets: huge-shape distribution caps, duplicate import naming, dialog focus fallbacks for disconnected or disabled invokers, and equivalence-harness identity fixes. Seq 750 remains open \u2014 not a proven fix.",
+    ],
+  },
+  {
     version: "2.6.5",
     title: "Titer 2.6.5 \u2014 sweep 133, CodeRabbit rounds 17\u201318, coverage ratchets",
     items: [

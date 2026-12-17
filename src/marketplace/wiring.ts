@@ -15,6 +15,7 @@ import {
   rehydrateEnabledPlugin,
   requestEnable,
 } from "../plugins/loader";
+import { currentOpenProjectId } from "../plugins/open-project";
 import sampleIndex from "./fixtures/sample-index.json";
 import hello100Url from "./fixtures/hello-analysis-1.0.0.zip?url";
 import hello110Url from "./fixtures/hello-analysis-1.1.0.zip?url";
@@ -63,6 +64,10 @@ async function createMarketplaceStore(): Promise<MarketplaceStore> {
       return new Uint8Array(await res.arrayBuffer());
     },
     appVersion: await appVersion(),
+    // Seq 756: bind every launched plugin session to the host's open
+    // project (registered by the ProjectProvider; mirrors the plugin
+    // host router's project identity).
+    openProjectId: currentOpenProjectId,
   });
   // The bundled sample index is loaded first, so the store works offline;
   // the dialog offers a refresh from the GitHub index.

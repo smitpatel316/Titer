@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { ProjectProvider } from "./store/use-project-store";
 import { LayoutProvider } from "./store/use-layout";
 import { AiChatProvider } from "./store/use-ai-chat";
@@ -8,6 +9,7 @@ import { connectR } from "./stats/webr";
 import { accentColor, cancelR, evalR, isNative, onEngineReset, onFocusChange, setSpinner, windowLabel } from "./native";
 import { detectTerminalPlatform } from "./lib/terminal";
 import { checkForUpdatesDaily } from "./updates";
+import { watchUpdateRollbackOnLaunch } from "./lib/update-rollback";
 import { installErrorCapture, startStartupErrorFlush } from "./lib/error-log";
 import { beginTelemetrySession, noteColdStartInteractive } from "./lib/telemetry-reliability";
 import { flushTelemetryQueue } from "./lib/telemetry-flush";
@@ -73,20 +75,50 @@ async function mount(): Promise<void> {
   } catch {
     // A failed hydration must never break startup — the dialog reports it plainly.
   }
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <ProjectProvider>
-        <LayoutProvider>
-          <AiChatProvider>
-            <AppShell />
-          </AiChatProvider>
-        </LayoutProvider>
-      </ProjectProvider>
-    </StrictMode>,
-  );
+  // flushSync (Lane B review): the initial commit must land before
+  // mount() resolves. The rollback watcher keys its clean-launch
+  // confirmation off that resolution; confirming before AppShell has
+  // actually rendered would discard the rollback backup for a build
+  // whose first render then throws. Forcing the commit here means a
+  // failed initial render rejects mount() instead — the watcher never
+  // starts, and probation (backup + markers) survives to offer the
+  // rollback on a later launch. React 19 REPORTS an uncaught render
+  // error instead of rethrowing it — including under flushSync — so
+  // the root's onUncaughtError is captured here and rethrown below:
+  // without that, mount() would still resolve after a failed first
+  // render and the watcher would confirm over a tree that never
+  // committed.
+  let initialRenderError: unknown = null;
+  flushSync(() => {
+    createRoot(document.getElementById("root")!, {
+      onUncaughtError: (error) => {
+        initialRenderError ??= error;
+      },
+    }).render(
+      <StrictMode>
+        <ProjectProvider>
+          <LayoutProvider>
+            <AiChatProvider>
+              <AppShell />
+            </AiChatProvider>
+          </LayoutProvider>
+        </ProjectProvider>
+      </StrictMode>,
+    );
+  });
+  if (initialRenderError !== null) {
+    throw initialRenderError instanceof Error
+      ? initialRenderError
+      : new Error(String(initialRenderError));
+  }
   // Cold start (Lane C): module load → first rendered frame. Bucketed
   // and consent-checked inside the recorder; fail-silent.
   noteColdStartInteractive();
 }
 
-void mount();
+void mount().then(() => {
+  // Clean-launch confirmation (Lane B): reaching interactive use is
+  // what ends a post-update backup's probation — and what surfaces a
+  // crash loop's rollback offer when launches keep dying before here.
+  if (isNative) void watchUpdateRollbackOnLaunch();
+});

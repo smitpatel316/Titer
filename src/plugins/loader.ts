@@ -43,6 +43,14 @@ import {
   unregisterPluginAnalysis,
 } from "./registry";
 import { clearLiveGrantedPermissions, onPluginDisabled, setLiveGrantedPermissions } from "./isolation";
+import {
+  attestedHashes,
+  isReservedPluginId,
+  MAX_CANONICAL_JSON_DEPTH,
+  verifyPublisherAttestation,
+  verifyRecordAttestation,
+  type PinnedPublisherKey,
+} from "./publisher-attestation";
 
 /** Install lifecycle state. */
 export type PluginStatus = "disabled" | "pending-review" | "enabled" | "incompatible";
@@ -68,6 +76,12 @@ export interface PluginRecord {
    * run). Analysis-only plugins have no entry and carry none.
    */
   entrySource?: string;
+  /** SHA-256 hex of the entry source at install, for attested plugins
+   *  (seq 755): persisted so enable/rehydrate/launch can rebuild the
+   *  signed payload from the installed record and refuse a swapped
+   *  entry file (TOCTOU) even when the source itself dropped out of
+   *  storage over the persistence cap. Absent for unsigned plugins. */
+  entrySha256?: string;
 }
 
 /** A parsed plugin package, before install. */
@@ -81,6 +95,30 @@ export interface ParsedPluginPackage {
    *  marketplace store can launch the frame when the plugin is enabled
    *  (diff (5)). An analysis-only plugin (no entry) has none. */
   entrySource?: string;
+  /** Entry-source SHA-256 at parse, for attested packages (seq 755) —
+   *  persisted onto the record by installPlugin for the
+   *  enable/launch re-verification. Absent for unsigned packages. */
+  entrySha256?: string;
+  /** Whether the package carried a verified publisher attestation. */
+  attested?: boolean;
+}
+
+/** Nesting depth of parsed JSON content (scalars 0; each array/object
+ *  level +1), computed iteratively so hostile depth cannot overflow
+ *  the stack while being measured. */
+function jsonNestingDepth(value: unknown): number {
+  let max = 0;
+  const stack: [unknown, number][] = [[value, 0]];
+  while (stack.length > 0) {
+    const [v, depth] = stack.pop() as [unknown, number];
+    if (depth > max) max = depth;
+    if (Array.isArray(v)) {
+      for (const item of v) stack.push([item, depth + 1]);
+    } else if (typeof v === "object" && v !== null) {
+      for (const item of Object.values(v)) stack.push([item, depth + 1]);
+    }
+  }
+  return max;
 }
 
 /**
@@ -91,6 +129,7 @@ export interface ParsedPluginPackage {
  */
 export function parsePluginPackage(
   files: ReadonlyMap<string, string>,
+  trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>>,
 ): { package: ParsedPluginPackage } | { errors: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -124,6 +163,18 @@ export function parsePluginPackage(
       ],
     };
   }
+  // Nesting-depth guard (CodeRabbit #132): deeply nested choice-option
+  // objects must be a plain validation error here, before spec
+  // validation recurses or the attestation hash traverses the content
+  // (which would overflow the stack instead of refusing cleanly).
+  // Iterative walk — the check itself must not recurse.
+  if (rawAnalyses !== undefined && jsonNestingDepth(rawAnalyses) > MAX_CANONICAL_JSON_DEPTH) {
+    return {
+      errors: [
+        `Plugin “analyses” nest deeper than ${MAX_CANONICAL_JSON_DEPTH} levels — refusing excessively nested analysis content.`,
+      ],
+    };
+  }
   const analyses: PluginAnalysisSpecJson[] = [];
   (rawAnalyses ?? []).forEach((specValue, i) => {
     const result = validatePluginAnalysisSpec(specValue, { allowTypeScriptCompute: false });
@@ -153,12 +204,55 @@ export function parsePluginPackage(
   // The entry file was validated to exist above; its text is carried
   // through so the marketplace store can launch the isolation webview
   // when the plugin is enabled (diff (5)) without re-reading the zip.
+  // Publisher attestation (seq 755): verify HERE, at parse — every
+  // install path (zip via loadPluginFromZip, folder via
+  // loadPluginFromFiles, marketplace store via the loader port) goes
+  // through this function, so no caller can skip it. Reserved ids
+  // without an attestation already failed structurally in
+  // validatePluginManifest; a present attestation must verify over the
+  // entry source and analyses actually parsed above. Enable /
+  // rehydrate / launch re-verify from the installed record (below +
+  // isolation.ts), closing the verify→load TOCTOU.
+  const entrySource = manifest.entry !== undefined ? files.get(manifest.entry) : undefined;
+  // CR #132 classification: attestation hashing/verification only runs
+  // when the package needs it (carries an attestation, or claims a
+  // reserved id — unsigned reserved already failed structurally in
+  // validatePluginManifest, repeated here so no path skips it).
+  // Unsigned third-party analyses keep pre-attestation behaviour: a
+  // numeric max of 1e999 (Infinity, which parameter validation keeps)
+  // or other un-canonicalisable content must not refuse a package
+  // whose hash nobody will check. The nesting-depth guard above
+  // stays unconditional — it precedes spec validation itself.
+  const needsAttestation =
+    manifest.publisherAttestation !== undefined || isReservedPluginId(manifest.id);
+  let hashes: ReturnType<typeof attestedHashes> | undefined;
+  if (needsAttestation) {
+    try {
+      hashes = attestedHashes(entrySource, analyses);
+    } catch (err) {
+      // Un-canonicalisable content (non-finite numbers — JSON text such
+      // as 1e999 parses to Infinity — or nesting past the depth limit)
+      // is a parse refusal, never an escaping throw: marketplace update
+      // recovery restores the old record on this rejection shape.
+      return {
+        errors: [
+          `Plugin "${manifest.id}" has analyses that cannot be verified: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+      };
+    }
+  }
+  const verdict = needsAttestation
+    ? verifyPublisherAttestation(manifest, hashes!.entrySha256, hashes!.analysesSha256, trustRoot)
+    : ({ ok: true, attested: false } as const);
+  if (!verdict.ok) return { errors: [verdict.reason] };
+
   return {
     package: {
       manifest,
       analyses,
       warnings,
-      entrySource: manifest.entry !== undefined ? files.get(manifest.entry) : undefined,
+      entrySource,
+      ...(verdict.attested ? { entrySha256: hashes!.entrySha256, attested: true } : {}),
     },
   };
 }
@@ -312,6 +406,7 @@ async function readZipEntryTextBounded(
 export async function loadPluginFromZip(
   bytes: Uint8Array | ArrayBuffer,
   name: string,
+  trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>>,
 ): Promise<{ package: ParsedPluginPackage } | { errors: string[] }> {
   let zip: JSZip;
   try {
@@ -398,7 +493,7 @@ export async function loadPluginFromZip(
     }
     files.set(path, text);
   }
-  return parsePluginPackage(files);
+  return parsePluginPackage(files, trustRoot);
 }
 
 /** Load a plugin from a folder's files (folder picked by the user). */
@@ -435,8 +530,30 @@ export function installPlugin(
       grantedPermissions: [],
       source,
       ...(entrySource !== undefined ? { entrySource } : {}),
+      ...(parsed.attested && parsed.entrySha256 !== undefined ? { entrySha256: parsed.entrySha256 } : {}),
     },
   };
+}
+
+/** Re-verify an installed record's publisher attestation from the
+ *  record itself (seq 755): rebuilds the signed payload from the
+ *  record's manifest + analyses + stored entry hash, so a swapped
+ *  manifest, analyses, or entry source in storage fails loud at
+ *  enable / rehydrate / launch instead of running tampered code.
+ *  Unsigned records (third-party, no attestation) pass with
+ *  `attested: false` — unchanged behaviour. Exported for
+ *  isolation.ts's launch check. */
+export function verifyInstalledAttestation(
+  record: PluginRecord,
+  trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>>,
+): { ok: true; attested: boolean } | { ok: false; reason: string } {
+  return verifyRecordAttestation(
+    record.manifest,
+    record.analyses,
+    record.entrySource,
+    record.entrySha256,
+    trustRoot,
+  );
 }
 
 /** Start the enable review: "disabled" → "pending-review". Invalid
@@ -470,10 +587,16 @@ export function confirmEnable(
   record: PluginRecord,
   granted: readonly PluginPermission[],
   appVersion: string,
-  opts: { allowZeroGrants?: boolean } = {},
+  opts: { allowZeroGrants?: boolean; trustRoot?: Readonly<Record<string, readonly PinnedPublisherKey[]>> } = {},
 ): PluginRecord {
   if (record.status !== "pending-review")
     throw new Error(`Plugin “${record.manifest.id}” is not awaiting review — call requestEnable first.`);
+  // Publisher attestation re-verification (seq 755): the record is
+  // re-checked at enable, not trusted from install time — a manifest,
+  // entry file, or analyses swapped in storage after install fails
+  // here, before anything registers or runs.
+  const attestation = verifyInstalledAttestation(record, opts.trustRoot);
+  if (!attestation.ok) throw new Error(attestation.reason);
   const undeclared = granted.filter((p) => !record.manifest.permissions.includes(p));
   if (undeclared.length)
     throw new Error(
@@ -554,6 +677,13 @@ export function recheckPluginCompatibility(record: PluginRecord, appVersion: str
 export function rehydrateEnabledPlugin(record: PluginRecord, appVersion: string): PluginRecord {
   const checked = recheckPluginCompatibility(record, appVersion);
   if (checked.status !== "enabled") return checked;
+  // Publisher attestation (seq 755): a stored record whose signature
+  // no longer verifies (tampered storage, revoked key) rehydrates
+  // DISABLED with the reason on the record — never silently enabled.
+  const attestation = verifyInstalledAttestation(record);
+  if (!attestation.ok) {
+    return { ...record, status: "disabled", incompatibility: attestation.reason, grantedPermissions: [] };
+  }
   const registered: string[] = [];
   for (const spec of record.analyses) {
     const id = pluginAnalysisId(record.manifest.id, spec.id);

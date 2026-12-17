@@ -259,9 +259,15 @@ async function main(): Promise<void> {
       eq(decideUpdate("2.4.0", m!, platform === "macos", platform), { kind: "quiet" }, `${platform} future quiet`);
     }
   });
-  await check("compat: shipped parser ignores even a malformed signature field (unknown-field tolerance; #185 rejects loud)", async () => {
+  // Lane B (#185): this parser validates a present signature as
+  // canonical padded 64-byte base64 and rejects the manifest loud
+  // when malformed — the shipped-parser unknown-field tolerance
+  // above remains the main-branch pin for old builds. Flipped from
+  // the main pin (which asserted tolerance through THIS parser)
+  // when the drain exposed it via CI on c692b7ad.
+  await check("compat: malformed signature rejects loud in the #185 parser (shipped builds tolerate it)", async () => {
     const m = await fetchCase({ ...LIVE, update: { ...LIVE.update, signature: "AA==" } });
-    eq(m?.version, LIVE_VERSION, "malformed signature does not reject the manifest for shipped clients");
+    eq(m, null, "malformed signature must reject the manifest loud");
   });
   await check("compat: Rust shipped manifest structs carry no deny_unknown_fields (serde default tolerates additive fields)", () => {
     const rs = read("src-tauri/src/updater.rs");

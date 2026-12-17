@@ -111,7 +111,7 @@ const removalIndexForName = await loadHelper<RemovalIndex>(
     firstConnected([null, live], connected) === live);
   const dialog = src("src/ui/dialog.tsx");
   check("G3 invoker capture skips disconnected candidates",
-    dialog.includes("firstConnected(") && dialog.includes("(el) => el.isConnected"));
+    dialog.includes("firstConnected(") && (dialog.includes("(el) => el.isConnected") || dialog.includes("(el) => isLiveFocusCandidate(el)")));
 }
 
 // ── G4: hand-rolled sheets scroll instead of clipping at 200% zoom ───

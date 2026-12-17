@@ -16,8 +16,8 @@
 //     roving tabindex + TabBar Alt+Arrow keyboard reorder. Both FAIL on
 //     base (absent) and pass here; UI behaviour is pinned in
 //     tests/ui/pinned-followups8.spec.ts.
-//   - Shipped-state source pins for the audit trail: 755/756 absent on
-//     main (HELD/blocked on #132), 759 engine present + production host
+//   - Shipped-state source pins for the audit trail: 755/756 shipped
+//     with #132 (this branch; absent on main by design), 759 engine present + production host
 //     still missing readTableData on main (fix on open #190), 779
 //     Ctrl+Shift+F2 nested rename, 784 zero bare text-red-600, 787
 //     merge .pzf in GUI + MCP executors, 778 descriptive scaling.
@@ -165,11 +165,11 @@ function testBuilds(): void {
 // ── Shipped-state source pins (audit trail) ────────────────────────────
 
 function testAuditTrail(): void {
-  // 755/756: implemented on open #132 only — absent on main by design
-  // (key ceremony HELD; this lane must not touch #132 or generate keys).
-  check("755/756: publisher attestation ABSENT on main (held on #132)", !existsSync(join(process.cwd(), "src/plugins/publisher-attestation.ts")));
-  const guardFiles = ["src/plugins/ipc-guard.ts", "src/store/mcp-dispatch.ts"];
-  check("756: boundProjectId ABSENT on main (guard scope lives on #132)", guardFiles.every((f) => !src(f).includes("boundProjectId")));
+  // 755/756: SHIPPED with #132 (this branch — the drain flips these
+  // audit-trail pins from their held-on-main ABSENT form; on main
+  // without #132 they read absent by design).
+  check("755/756: publisher attestation shipped (#132)", existsSync(join(process.cwd(), "src/plugins/publisher-attestation.ts")));
+  check("756: boundProjectId in ipc-guard (project scope shipped, #132)", src("src/plugins/ipc-guard.ts").includes("boundProjectId"));
 
   // 759: engine verification + production host readTableData both
   // shipped in 2.5.0 (#190 + sweep 129 M2).

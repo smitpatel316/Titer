@@ -124,7 +124,7 @@ const escapePlotlyText = (s: string): string =>
 const FORMATTED_TAG = /^(<\/?(?:sup|sub|br|b|i)\s*\/?>)/;
 // Entities this formatter emits. A raw `&` that is not one of these is
 // unescaped user text, not already-formatted output.
-const FORMATTED_ENTITY = /^(&(?:amp|lt|gt|#94|#95);)/;
+const FORMATTED_ENTITY = /^(&(?:amp|lt|gt|#42|#94|#95);)/;
 
 /** True when `label` is already this formatter's output: it carries at
  *  least one formatted tag/entity, and every `<` starts an allowlisted
@@ -212,6 +212,18 @@ export function richTitleSegments(label: string): RichSegment[] {
   };
   const wordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
   const space = (ch: string | undefined) => ch === undefined || /\s/.test(ch);
+  /** Index just past the `}` of the braced script `^{...}` / `_{...}`
+   *  at `k` (the non-empty group `labelRuns` parses), or -1 when `k`
+   *  opens none. Stars inside such a group are script content, never
+   *  rich markers: `x^{*}` keeps its star for `labelRuns` instead of
+   *  pairing it with a later star (Low#233). */
+  const braceEnd = (k: number): number => {
+    if ((label[k] === "^" || label[k] === "_") && label[k + 1] === "{") {
+      const close = label.indexOf("}", k + 2);
+      if (close > k + 2) return close + 1;
+    }
+    return -1;
+  };
   /** The close of a pair opened at `i`, or -1: the next unescaped
    *  marker that can end the span (for italics, one a word could end
    *  at — not before a letter/digit, not after whitespace). */
@@ -219,6 +231,16 @@ export function richTitleSegments(label: string): RichSegment[] {
     for (let j = i + mark.length; j < label.length; j++) {
       if (label[j] === "\\" && label[j + 1] === "*") {
         j++;
+        continue;
+      }
+      const brace = braceEnd(j);
+      if (brace > 0) {
+        j = brace - 1;
+        continue;
+      }
+      if (label[j] === "\\" && (label[j + 1] === "^" || label[j + 1] === "_")) {
+        const escBrace = braceEnd(j + 1);
+        j = escBrace > 0 ? escBrace - 1 : j + 1;
         continue;
       }
       if (!label.startsWith(mark, j) || j === i + mark.length) continue;
@@ -232,6 +254,19 @@ export function richTitleSegments(label: string): RichSegment[] {
     if (label[i] === "\\" && label[i + 1] === "*") {
       buf += "\\*";
       i += 2;
+      continue;
+    }
+    if (label[i] === "\\" && (label[i + 1] === "^" || label[i + 1] === "_")) {
+      const escBrace = braceEnd(i + 1);
+      const end = escBrace > 0 ? escBrace : i + 2;
+      buf += label.slice(i, end);
+      i = end;
+      continue;
+    }
+    const brace = braceEnd(i);
+    if (brace > 0) {
+      buf += label.slice(i, brace);
+      i = brace;
       continue;
     }
     const bold = label[i] === "*" && label[i + 1] === "*";
@@ -263,12 +298,17 @@ const formatText = (text: string): string =>
     .map((seg) => {
       const inner = labelRuns(seg.text)
         .map((run) => {
-          const t = run.text.replace(/\\\*/g, "*");
+          // An escaped star is literal text, but emitted bare it would
+          // re-read as an italic marker on a second format pass, breaking
+          // the double-formatting guarantee (Low#234). Emit it as the
+          // `&#42;` entity instead (recognized above, so a second pass
+          // preserves it verbatim); Plotly decodes it to `*`.
+          const esc = run.text.split("\\*").map(escapePlotlyText).join("&#42;");
           return run.script === "super"
-            ? `<sup>${escapePlotlyText(t)}</sup>`
+            ? `<sup>${esc}</sup>`
             : run.script === "sub"
-              ? `<sub>${escapePlotlyText(t)}</sub>`
-              : escapePlotlyText(t);
+              ? `<sub>${esc}</sub>`
+              : esc;
         })
         .join("");
       return seg.bold ? `<b>${inner}</b>` : seg.italic ? `<i>${inner}</i>` : inner;
@@ -291,7 +331,7 @@ function formatRawLabel(label: string): string {
 
 // The allowlisted tags/entities, as one splitter: the text between two
 // matches of this is a plain segment of an already-formatted label.
-const FORMATTED_PART = /<\/?(?:sup|sub|br|b|i)\s*\/?>|&(?:amp|lt|gt|#94|#95);/g;
+const FORMATTED_PART = /<\/?(?:sup|sub|br|b|i)\s*\/?>|&(?:amp|lt|gt|#42|#94|#95);/g;
 
 /** An already-formatted label with raw content left in it (bug #82):
  *  format the text segments between its tags/entities, preserving those
