@@ -91,7 +91,11 @@ await pin("wsp ellipse cov 1e-320 under sx=sy=1e-5 keeps radius 1e-165", () => {
   const pred = ellipseOf(
     wspEllipse("1e-320", "0", "0", "1e-320", transforms(linear("CD4", "100000") + linear("CD8", "100000"))),
   );
-  ok(nearRel(pred.rx, 1e-165) && nearRel(pred.ry, 1e-165), `radii ${pred.rx}, ${pred.ry}`);
+  // 1e-320 is subnormal: the parsed double is already 1.1e-5 relative
+  // off the decimal, so the exact expectation is sqrt(parsed) * sx,
+  // not the decimal 1e-165 (which no double covariance can produce).
+  const want = Math.sqrt(Number("1e-320")) * 1e-5;
+  ok(nearRel(pred.rx, want) && nearRel(pred.ry, want), `radii ${pred.rx}, ${pred.ry}`);
 });
 await pin("wsp ellipse one transformed axis at each extreme keeps both radii", () => {
   // sx=10, sy=1: s11 overflowed unscaled; radii 1e155 and 1.
@@ -100,7 +104,7 @@ await pin("wsp ellipse one transformed axis at each extreme keeps both radii", (
   // sx=1e-5, sy=1: s11 underflowed to 0 unscaled; radii 1 (y, major)
   // and 1e-165 (x, minor), rotated 90 degrees.
   const small = ellipseOf(wspEllipse("1e-320", "0", "0", "1", transforms(linear("CD4", "100000"))));
-  ok(nearRel(small.rx, 1) && nearRel(small.ry, 1e-165), `radii ${small.rx}, ${small.ry}`);
+  ok(nearRel(small.rx, 1) && nearRel(small.ry, Math.sqrt(Number("1e-320")) * 1e-5), `radii ${small.rx}, ${small.ry}`);
   ok(Math.abs((small.rotation ?? 0) - 90) < 1e-9, `rotation ${small.rotation}`);
 });
 await pin("CONTROL wsp ellipse ordinary transformed covariance unchanged", () => {
