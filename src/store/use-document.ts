@@ -3004,7 +3004,12 @@ export function useDocument() {
         setOpeningStatus(`Opening ${target.displayName}…`);
         try {
           parsed = await parseProjectTextAsync(text, { allowEmpty: target.allowEmpty ?? true }, {
-            onProgress: (f) => setOpeningStatus(`Opening ${target.displayName}… ${Math.round(f * 100)}%`),
+            // Guarded by generation (Low#44): a superseded worker open's
+            // late progress must not overwrite the newer open's status.
+            onProgress: (f) => {
+              if (parseGens.isCurrent(genKey, gen))
+                setOpeningStatus(`Opening ${target.displayName}… ${Math.round(f * 100)}%`);
+            },
           });
         } finally {
           // Only the latest open clears the status: a stale parse finishing
@@ -3018,6 +3023,13 @@ export function useDocument() {
       // failed parse: the text was never shown unreadable (a backup
       // restore keeps its snapshot on this outcome).
       if (!parseGens.isCurrent(genKey, gen)) return { status: "cancelled" };
+      // This open is current and owns the opening status now (Low#44): a
+      // small-file or foreign open that superseded a worker open clears
+      // the worker's "Opening…" line here — the worker's finally stays
+      // silent for a stale generation, so without this the line would
+      // outlive both opens. The worker path already cleared in its
+      // finally; clearing null again is a no-op.
+      setOpeningStatus(null);
       if ("error" in parsed) {
         // The MCP server reads this from the snapshot: the same message the
         // GUI shows, so `titer_open_project` errors instead of reporting

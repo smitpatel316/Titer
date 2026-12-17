@@ -362,6 +362,18 @@ async function parseViaWorker(
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       failure = new Error("parse worker timed out");
+      // Discard the wedged worker (Low#43): keeping it in the singleton
+      // would make every later large open reuse the unresponsive worker
+      // and pay the same inactivity timeout before falling back.
+      // Terminate it, clear the singleton so the next call builds a fresh
+      // worker, and fail every other in-flight parse the same way (they
+      // fall back to the synchronous path too). Idempotent when a second
+      // request's timer fires after the first discard: the singleton no
+      // longer points at w and pending is already settled.
+      if (worker === w) worker = null;
+      w.terminate();
+      for (const p of pending.values()) p.fail(failure);
+      pending.clear();
       poke();
     }, WORKER_INACTIVITY_TIMEOUT_MS);
   };
