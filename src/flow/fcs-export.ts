@@ -67,7 +67,8 @@ export function fcsExportFileName(sampleName: string, populationName?: string | 
   const clean = (s: string) =>
     s
       .replace(/[/\\<>:"|?*]/g, "-")
-      .replace(/[^@-^_\u007f]/g, "")
+      // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
+      .replace(/[\u0000-\u001f\u007f]/g, "")
       .trim()
       .replace(/[. ]+$/, "");
   const parts = [clean(sampleName), populationName ? clean(populationName) : ""].filter(Boolean);

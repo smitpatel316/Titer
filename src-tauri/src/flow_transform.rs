@@ -906,7 +906,7 @@ mod tests {
         .unwrap();
         let fwd = transform_value(&t, 1.0);
         assert!(
-            (fwd / 4.9406564584124658e284 - 1.0).abs() < 1e-9,
+            (fwd / 4.940656458412466e284 - 1.0).abs() < 1e-9,
             "subnormal-factor forward: {fwd}"
         );
         let inv = invert_transform_value(&t, 4.342944819032518e299);
