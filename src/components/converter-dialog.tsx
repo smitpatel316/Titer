@@ -25,6 +25,7 @@ import { Dialog } from "../ui/dialog";
 import * as native from "../native";
 import { useProjectStore } from "../store/use-project-store";
 import { clearLoadWarnings } from "../lib/load-warnings";
+import { confirmDiscardDirty } from "../lib/dirty-confirm";
 import { convertPrism, formatReport, loadPrismZip, type ConvertResult } from "../lib/prism";
 import {
   getRegenPlans,
@@ -96,6 +97,12 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     }
   };
   const open = selector?.kind === "converter";
+  // Sweep 135: the live active tab, readable after an await — the
+  // render-time `activeTabId` goes stale while a native confirm is
+  // queued, and a tab switch in that window must abort the discard
+  // instead of retargeting it (see lib/dirty-confirm).
+  const activeTabIdRef = React.useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
 
   // A fresh dialog every time it opens.
   React.useEffect(() => {
@@ -300,20 +307,25 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     // Sweep 134: re-check after the confirm — an edit landing while
     // it queued (MCP, another path) made the project dirty (or
     // dirtier) after the confirm named the stakes; confirm again
-    // against the new snapshot instead of discarding unnamed work.
-    let snapshot = get();
-    while (snapshot.isDirty) {
-      const discard = await native.confirmDelete(
-        "Open Converted Project?",
-        "The current project has unsaved changes. Opening the converted project discards them.",
-      );
-      if (!discard) return false;
-      const now = get();
-      if (now === snapshot) break;
-      snapshot = now;
-    }
+    // instead of discarding unnamed work. Sweep 135: the re-check
+    // keys on the content revision + tab identity, bounded — whole-
+    // state identity re-confirmed on any non-mutating replacement,
+    // unbounded, and a tab switch retargeted the discard.
+    const tabId = activeTabIdRef.current;
+    const discard = await confirmDiscardDirty({
+      snapshot: () => {
+        const s = get();
+        return { revision: s.revision, isDirty: s.isDirty, tabId: activeTabIdRef.current };
+      },
+      confirm: () =>
+        native.confirmDelete(
+          "Open Converted Project?",
+          "The current project has unsaved changes. Opening the converted project discards them.",
+        ),
+    });
+    if (!discard) return false;
     loadProject({ ...done.project, filePath: null, edited: true });
-    clearLoadWarnings(activeTabId); // seq 728: a different project, no carried-over load warnings
+    clearLoadWarnings(tabId); // seq 728: a different project, no carried-over load warnings
     if (done.graphPlans?.length) setRegenPlans(null, done.graphPlans);
     closeSelector();
     return true;

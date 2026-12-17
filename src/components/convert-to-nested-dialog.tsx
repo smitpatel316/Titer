@@ -16,6 +16,11 @@ import * as React from "react";
 import { Button, Field, Input, NumberInput } from "../ui/controls";
 import { returnFocusTarget } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
+import {
+  MAX_NESTED_SUBGROUPS,
+  nestedLabelAllocation,
+  nestedSubgroupCountProblem,
+} from "../lib/convert-to-nested";
 
 /** Default subgroup labels for a count: S1, S2… — as in `newNestedTable`. */
 const defaultLabels = (subgroups: number) => Array.from({ length: subgroups }, (_, s) => `S${s + 1}`);
@@ -150,34 +155,35 @@ export function ConvertToNestedDialog() {
   const datasets = table.data.columns.slice(1);
   const replicates = subgroups !== null && subgroups >= 1 ? rows / subgroups : NaN;
   const tiles = Number.isInteger(replicates) && replicates >= 1;
+  // Sweep 135: the count rules (including the subgroup cap that
+  // keeps a tiling 100000 from rendering 100k label fields) live in
+  // lib/convert-to-nested, pinned as behaviour.
+  const countProblem = nestedSubgroupCountProblem(rows, subgroups);
   const problem =
     table.frozen
       ? `Table “${table.name}” is frozen — unfreeze it before converting it.`
-      : subgroups === null
-        ? "Choose how many subgroups each group splits into."
-        : subgroups < 1
-          ? "Needs at least 1 subgroup per group."
-          : !tiles
-            ? `${rows} rows don't split into ${subgroups} equal subgroups — pick a subgroup count that divides ${rows}.`
-            : labels.length !== subgroups
-              ? `Needs ${subgroups} subgroup labels, one per subgroup.`
-              : labels.some((l) => !l.trim())
-                ? "A subgroup label must not be empty."
-                : labels.some((l) => l.includes(":"))
-                  ? "A subgroup label must not contain “:” — a nested column name uses “:” to separate group, subgroup and replicate."
-                  : new Set(labels.map((l) => l.trim())).size !== labels.length
-                    ? "The subgroups of a group need distinct labels."
-                    : null;
+      : countProblem !== null
+        ? countProblem
+        : labels.length !== subgroups
+          ? `Needs ${subgroups} subgroup labels, one per subgroup.`
+          : labels.some((l) => !l.trim())
+            ? "A subgroup label must not be empty."
+            : labels.some((l) => l.includes(":"))
+              ? "A subgroup label must not contain “:” — a nested column name uses “:” to separate group, subgroup and replicate."
+              : new Set(labels.map((l) => l.trim())).size !== labels.length
+                ? "The subgroups of a group need distinct labels."
+                : null;
 
   const changeSubgroups = (n: number | null) => {
     setSubgroups(n);
     setError(null);
     if (n !== null && n >= 1) {
       // Sweep 134: cap the allocation — a typed 999999999 allocated a
-      // billion-entry labels array and froze the sheet. More subgroups
-      // than rows can never tile, so labels past `rows` are dead weight;
-      // the tiling problem message still names the real count.
-      const alloc = Math.min(Math.floor(n), Math.max(rows, 1));
+      // billion-entry labels array and froze the sheet. Sweep 135:
+      // the cap is also MAX_NESTED_SUBGROUPS, so a tiling count on a
+      // huge table cannot allocate (or render) 100k labels either;
+      // the problem message still names the real count.
+      const alloc = nestedLabelAllocation(rows, n);
       setLabels((prev) => Array.from({ length: alloc }, (_, s) => prev[s] ?? `S${s + 1}`));
     }
   };
@@ -232,7 +238,7 @@ export function ConvertToNestedDialog() {
           <Field label="Subgroups per group">
             <NumberInput value={subgroups} onChange={changeSubgroups} />
           </Field>
-          {tiles && (
+          {tiles && subgroups !== null && subgroups <= MAX_NESTED_SUBGROUPS && (
             <div className="grid grid-cols-2 gap-2">
               {labels.map((label, s) => (
                 <Field key={s} label={`Subgroup ${s + 1} name`}>
