@@ -190,6 +190,25 @@ function SkipRow({
   );
 }
 
+/** What a keypress on the sheet does — the Dialog's contract: Escape
+ * cancels, Return imports (unless focus is on a button or a field,
+ * which takes Return itself). A keypress an IME composition is still
+ * consuming, or one another control already handled (defaultPrevented),
+ * is not the sheet's: Escape mid-composition cancels the composition,
+ * never the sheet and its choices. Pure, so checks pin it. */
+export function importSheetKeyAction(e: {
+  key: string;
+  isComposing: boolean;
+  defaultPrevented: boolean;
+  targetIsButton: boolean;
+  targetIsField: boolean;
+}): "cancel" | "confirm" | null {
+  if (e.isComposing || e.defaultPrevented) return null;
+  if (e.key === "Escape") return "cancel";
+  if (e.key === "Enter" && !e.targetIsButton && !e.targetIsField) return "confirm";
+  return null;
+}
+
 export function ImportDialog({
   offer,
   insertionPoint,
@@ -369,12 +388,23 @@ export function ImportDialog({
       // sibling sheets' contract) — Escape/Return there must not also
       // cancel/confirm the import behind it.
       if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape") {
+      const target = e.target;
+      const action = importSheetKeyAction({
+        key: e.key,
+        isComposing: e.isComposing,
+        defaultPrevented: e.defaultPrevented,
+        targetIsButton: target instanceof HTMLButtonElement,
+        targetIsField:
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLSelectElement ||
+          target instanceof HTMLTextAreaElement,
+      });
+      if (action === "cancel") {
         e.preventDefault();
         onCancelRef.current();
         return;
       }
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLSelectElement)) {
+      if (action === "confirm") {
         e.preventDefault();
         confirmRef.current();
         return;
