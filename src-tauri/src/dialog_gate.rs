@@ -1122,7 +1122,7 @@ mod tests {
             vec!["first".to_string(), "second".to_string()],
             "late destroy-window release presented over the survivor"
         );
-        gate.picker_done(second, "project-2", "second");
+        gate.picker_done(_second, "project-2", "second");
         assert_eq!(
             order.lock().unwrap().clone(),
             vec!["first".to_string(), "second".to_string(), "third".to_string()]
@@ -1174,7 +1174,7 @@ mod tests {
             "double forget presented the survivor picker other than once"
         );
         assert_eq!(total_busy(&gate.lock()), 0);
-        gate.picker_done(survivor, "project-2", "survivor");
+        gate.picker_done(_survivor, "project-2", "survivor");
     }
 
     async fn wait_until_queued(gate: &DialogGateState, window: &str) {
