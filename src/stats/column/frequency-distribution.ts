@@ -63,7 +63,11 @@ export function prettyBreaks(lo: number, hi: number, n: number): number[] {
   };
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) {
     const c = Number.isFinite(lo) ? lo : Number.isFinite(hi) ? hi : 0;
-    return hi === lo && Number.isFinite(lo) ? around(c) : [clean(c), around(c)[1]];
+    const pair = around(c);
+    // Sweep 134: at c = MAX_VALUE the upper half of around() rounds
+    // back to c itself, so [c, pair[1]] was two identical breaks;
+    // the full pair (whose lower half is distinct) is the span there.
+    return hi === lo && Number.isFinite(lo) ? pair : pair[1] > c ? [clean(c), pair[1]] : pair;
   }
   if (hi === lo) return around(lo);
   // A span that overflows ([-1e308, 1e308] is 2e308 = Infinity) made
@@ -215,7 +219,13 @@ function binEdges(values: number[], p: FrequencyDistributionParams): {
       clean(Number.isFinite(width) ? start + i * width : start * (1 - i / count) + end * (i / count)),
     );
     edges[count] = end;
-    return { edges, binWidth: Number.isFinite(width) ? width : end / count - start / count };
+    // Sweep 134: at count 1 over an extreme span the fallback width
+    // itself overflows (MAX - -MAX); cap it like computeFrequencyBins
+    // caps its reported width, never Infinity.
+    return {
+      edges,
+      binWidth: Number.isFinite(width) ? width : Math.min(end / count - start / count, Number.MAX_VALUE),
+    };
   }
   const k = sturgesCount(values.length);
   return { edges: prettyBreaks(min, max, k), binWidth: 0, requestedBins: k };
