@@ -3163,7 +3163,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let marker = dir.join("still-wanted");
         std::fs::write(&marker, b"").unwrap();
-        claim_armed_update(marker).expect("stage a swap helper");
+        claim_armed_update(marker, dir.join("rollback-download")).expect("stage a swap helper");
         let err = rollback_update_sync().expect_err("rollback must refuse while a swap is armed");
         assert!(err.contains("already staged"), "{err}");
         disarm_armed_update();

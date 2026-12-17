@@ -420,8 +420,8 @@ export function assetForArch(manifest: ChannelManifest, arch: ArchLabel): Select
   // Flat per-arch fields (Dec 16 2026, main): this arch's entry when
   // named, else the legacy `update` fallback — main's shell picks the
   // same way (`parse_channel_manifest_for_arch` in updater.rs).
-  const flat = arch === "arm64" ? manifest.updateArm64 : arch === "x64" ? manifest.updateX64 : undefined;
-  if (flat) return { asset: flat, archLabel: arch };
+  if (arch === "arm64" && manifest.updateArm64) return { asset: manifest.updateArm64, archLabel: "arm64" };
+  if (arch === "x64" && manifest.updateX64) return { asset: manifest.updateX64, archLabel: "x64" };
   return manifest.update ? { asset: manifest.update, archLabel: "legacy" } : null;
 }
 
