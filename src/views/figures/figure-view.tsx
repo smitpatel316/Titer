@@ -618,6 +618,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
   // panel or cell opens the same menu.
   const imageInputRef = React.useRef<HTMLInputElement>(null);
   const imageTargetRef = React.useRef<{ row: number; col: number } | undefined>(undefined);
+  // Low#53: the cell menu marks its pick so the input's click handler
+  // keeps that explicit target; an inspector (label) open clears any
+  // target a canceled menu pick left behind instead of inheriting it.
+  const imagePickFromMenuRef = React.useRef(false);
   const runMenuItem = (id: string, panel?: FigurePanel, at?: { row: number; col: number }) => {
     if (id.startsWith("add-graph:")) {
       const graphId = id.slice("add-graph:".length);
@@ -630,6 +634,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
     else if (id === "locate-image" && panel) void locateImage(panel);
     else if (id === "add-image") {
       imageTargetRef.current = at;
+      imagePickFromMenuRef.current = true;
       imageInputRef.current?.click();
     } else if (id === "add-linked-image") void linkImage(at);
     else if (id === "add-blank") addBlankPanel(at);
@@ -859,6 +864,16 @@ export function FigureView({ node }: { node: ProjectNode }) {
                 accept="image/*,.tif,.tiff"
                 className="hidden"
                 aria-label="Add an image panel"
+                onClick={() => {
+                  // Low#53: a menu open arrives marked (keep its target);
+                  // any other open (the inspector label) starts clean, so
+                  // a canceled menu pick's cell is never reused here.
+                  if (imagePickFromMenuRef.current) {
+                    imagePickFromMenuRef.current = false;
+                  } else {
+                    imageTargetRef.current = undefined;
+                  }
+                }}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";

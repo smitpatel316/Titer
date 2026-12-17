@@ -803,6 +803,27 @@ export async function interceptPluginCall(
     };
     requirePluginCommand(ctx, command);
     assertPayloadWithinCap(args, maxPayloadChars, "arguments");
+    // Low#61: the sizing walk invokes property getters on caller values,
+    // and a getter can tear this session down or narrow the live grants
+    // mid-walk. Recheck both before arming/dispatch — the pre-walk checks
+    // above ran before that caller code, and dispatching on stale grants
+    // (or into a dead session) starts host work nobody observes.
+    if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
+      throw new CapabilityDeniedError(
+        command,
+        `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+      );
+    }
+    if (!session.checkEnabled()) {
+      teardownPluginWebview(session.pluginId);
+      throw new CapabilityDeniedError(
+        command,
+        `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
+      );
+    }
+    ctx.grantedPermissions = resolveLiveGrantedPermissions(session);
+    ctx.declaredPermissions = resolveLiveDeclared(session);
+    requirePluginCommand(ctx, command);
     // Arm revocation (and the timeout, when one applies) before the
     // host starts, so no host work runs unobserved.
     let rejectRevoked: (err: Error) => void = () => {};
@@ -856,6 +877,22 @@ export async function interceptPluginCall(
         );
       }
       assertPayloadWithinCap(result, maxPayloadChars, "result");
+      // Low#61: result sizing invokes getters on host-result values AFTER
+      // the settle recheck above — a teardown there must still block
+      // delivery (and the success count), exactly as at settle time.
+      if (session.status !== "running" || activeWebviews.get(session.pluginId) !== session) {
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is not running — its webview was torn down, so no call gets through.`,
+        );
+      }
+      if (!session.checkEnabled()) {
+        teardownPluginWebview(session.pluginId);
+        throw new CapabilityDeniedError(
+          command,
+          `Plugin “${session.pluginId}” is disabled — its webview was torn down, so no call gets through.`,
+        );
+      }
       session.calls++;
       return result;
     } finally {

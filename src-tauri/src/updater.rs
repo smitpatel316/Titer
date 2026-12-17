@@ -572,6 +572,11 @@ fn armed_marker_path(stage: &Path) -> PathBuf {
 struct ArmedUpdate {
     marker: PathBuf,
     download_dir: PathBuf,
+    /// False from claim until the swap helper actually spawns: the
+    /// claim precedes extraction, so a second apply refused in that
+    /// window is "already staging", not "already staged" — quitting
+    /// then kills staging before any helper exists (Low#158).
+    helper_started: bool,
 }
 
 static ARMED_UPDATE: std::sync::Mutex<Option<ArmedUpdate>> = std::sync::Mutex::new(None);
@@ -586,6 +591,28 @@ fn update_already_armed() -> bool {
     armed_update_lock().is_some()
 }
 
+/// Whether the held claim's helper has actually started: `Some(true)`
+/// staged (quit installs it), `Some(false)` still staging (quit would
+/// kill extraction before any helper spawns — Low#158), `None` free.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn armed_helper_started() -> Option<bool> {
+    armed_update_lock().as_ref().map(|a| a.helper_started)
+}
+
+/// The refusal a second apply hears for the state it found, worded so
+/// the frontend can tell "quit installs it" (helper started) from
+/// "keep Titer open" (still staging) by substring.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn armed_refusal(helper_started: bool) -> String {
+    if helper_started {
+        "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
+            .to_string()
+    } else {
+        "an update is already staging in another window and its installer has not started yet; keep Titer open until staging finishes, then quit to install it"
+            .to_string()
+    }
+}
+
 /// Claims the armed slot for `marker`, or refuses when a helper is
 /// already armed. The claim is taken before the helper is spawned, so
 /// two racing applies cannot both arm a helper: the loser is refused
@@ -593,15 +620,13 @@ fn update_already_armed() -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
     let mut armed = armed_update_lock();
-    if armed.is_some() {
-        return Err(
-            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
-                .to_string(),
-        );
+    if let Some(existing) = armed.as_ref() {
+        return Err(armed_refusal(existing.helper_started));
     }
     *armed = Some(ArmedUpdate {
         marker,
         download_dir,
+        helper_started: false,
     });
     Ok(())
 }
@@ -654,7 +679,7 @@ fn arm_update_helper_if_still_claimed(
     marker: &Path,
     start_helper: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    let armed = armed_update_lock();
+    let mut armed = armed_update_lock();
     if armed.as_ref().map(|a| a.marker.as_path()) != Some(marker) {
         return Err(
             "the update was called off while it was being staged; check for updates again to retry"
@@ -663,6 +688,16 @@ fn arm_update_helper_if_still_claimed(
     }
     std::fs::write(marker, b"").map_err(|e| format!("couldn't arm the update helper: {e}"))?;
     let outcome = start_helper();
+    // Low#158: from a successful spawn the claim is "staged" — a quit
+    // now installs. Recorded under the same lock, before dropping it,
+    // so a racing refusal never reads started=false for a live helper.
+    if outcome.is_ok() {
+        if let Some(a) = armed.as_mut() {
+            if a.marker == marker {
+                a.helper_started = true;
+            }
+        }
+    }
     drop(armed);
     outcome
 }
@@ -957,10 +992,9 @@ fn apply_update_sync(path: String, version: String) -> Result<String, String> {
     // cancelled quit the slot is free again — `cancel_quit` disarms —
     // so a manual check can stage the update afresh.)
     if update_already_armed() {
-        return Err(
-            "an update is already staged and waiting for Titer to quit; quit to install it, or cancel the quit and check again"
-                .to_string(),
-        );
+        // Low#158: worded by helper state — still-staging applies must
+        // not talk the frontend into quitting before the helper spawns.
+        return Err(armed_refusal(armed_helper_started().unwrap_or(false)));
     }
     let asset = Path::new(&path);
     if !asset.is_file() {
@@ -1621,6 +1655,16 @@ mod tests {
         claim_armed_update(marker.clone(), dir.join("winner-download")).expect("first claim arms the helper");
         let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
             .expect_err("a second apply while armed must be refused");
+        // Low#158: claimed but helper not yet spawned (extraction still
+        // running) is "already staging" — quitting then would kill
+        // staging before any helper exists, so the frontend must not
+        // hear "already staged" (its quit-to-install cue) yet.
+        assert!(err.contains("already staging"), "{err}");
+        assert!(!err.contains("already staged"), "{err}");
+        arm_update_helper_if_still_claimed(&marker, || Ok(()))
+            .expect("the winner's helper starts once staging succeeds");
+        let err = claim_armed_update(dir.join("other-still-wanted"), dir.join("loser-download"))
+            .expect_err("a second apply while staged must be refused");
         assert!(err.contains("already staged"), "{err}");
         // The cancelled quit: marker gone, slot free, re-apply allowed.
         disarm_armed_update();
