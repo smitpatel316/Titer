@@ -544,14 +544,26 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     // space (prism.ts cleanText — Prism's own model). Name it at write
     // time so the coming-back-different value is never a surprise
     // (fuzz/770).
-    const breakCount =
-      (/[\r\n]/.test(name) ? 1 : 0) +
-      data.columns.filter((c) => /[\r\n]/.test(c)).length +
-      data.rows.reduce((n, row) => n + row.filter((c) => typeof c === "string" && /[\r\n]/.test(c)).length, 0);
+    // The row-title heading (columns[0]) is not written — the reader
+    // restores "Title" — so its break is never counted as written
+    // (Low#208); it gets its own sentence below. A value holding only
+    // breaks/whitespace cleans to "" and reads back empty, not a
+    // space (Low#209, prism.ts cleanText/csvCol), so blanks are named.
+    const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
+    const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+    if (hasBreak(data.columns[0])) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} row-title heading has a line break — the heading is not written to .prism, so it reads back as “Title”.`,
+      });
+    }
+    const writtenValues = [name, ...data.columns.slice(1), ...data.rows.flat()];
+    const breakCount = writtenValues.filter(hasBreak).length;
+    const blankCount = writtenValues.filter(breakOnly).length;
     if (breakCount > 0) {
       issues.push({
         severity: "warning",
-        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.`,
+        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.${blankCount > 0 ? ` ${blankCount} value${blankCount === 1 ? "" : "s"} holding only line breaks read${blankCount === 1 ? "s" : ""} back blank instead of a space.` : ""}`,
       });
     }
     // A day-first date X reading has no .prism home: the dates are written

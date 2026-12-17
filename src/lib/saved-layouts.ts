@@ -26,7 +26,7 @@ import {
   type SavedLayout,
   type SeriesStyle,
 } from "../store/types";
-import { PALETTES } from "./palettes";
+import { PALETTES, withoutColors } from "./palettes";
 import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 
 /** A new layout's id, in the codebase's `<type>_<random>` shape. */
@@ -507,5 +507,23 @@ export function builtinLayoutById(id: string): BuiltInLayout | undefined {
  *  fits, the graph's title — stays as it was, as with applyLayoutStyle. */
 export function applyBuiltInLayout(options: GraphOptions, layout: BuiltInLayout): GraphOptions {
   const { xLabel: _xLabel, yLabel: _yLabel, ...style } = layout.style;
-  return { ...options, ...style };
+  // Grayscale for print (Low#177): a hand-picked series or point color
+  // beats the palette in paintOf, and the preset's style carries no
+  // series/points of its own — so applying it left a red series red.
+  // Clear the colors (non-color styles stay), as the palette selector
+  // already does for series.
+  if (layout.id !== "builtin:grayscale-print") return { ...options, ...style };
+  const points = options.points
+    ? Object.fromEntries(
+        Object.entries(options.points).flatMap(([key, { color: _color, ...rest }]) =>
+          Object.keys(rest).length ? [[key, rest]] : [],
+        ),
+      )
+    : undefined;
+  return {
+    ...options,
+    ...style,
+    series: withoutColors(options.series),
+    ...(points && Object.keys(points).length ? { points: points as GraphOptions["points"] } : { points: undefined }),
+  };
 }
