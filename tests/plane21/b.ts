@@ -63,6 +63,30 @@ function before(haystack: string, first: string, second: string, msg: string): v
 }
 
 // ── Low#2: probe fixture assets ────────────────────────────────────────────
+function stripHtmlComments(html: string): string {
+  let out = "";
+  let rest = html;
+  for (;;) {
+    const start = rest.indexOf("<!--");
+    if (start === -1) return out + rest;
+    const end = rest.indexOf("-->", start);
+    if (end === -1) return out + rest;
+    out += rest.slice(0, start);
+    rest = rest.slice(end + 3);
+  }
+}
+function hasInlineScript(html: string): boolean {
+  const markup = stripHtmlComments(html).toLowerCase();
+  let at = markup.indexOf("<script");
+  while (at !== -1) {
+    const tagEnd = markup.indexOf(">", at);
+    if (tagEnd === -1) return true;
+    if (!markup.slice(at, tagEnd).includes("src=")) return true;
+    at = markup.indexOf("<script", tagEnd);
+  }
+  return false;
+}
+
 check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + host.js, no inline script)", () => {
   const rel = "qa/labforge-598/fixture/index.html";
   ok(existsSync(pathOf(rel)), `${rel} absent`);
@@ -71,8 +95,7 @@ check("Low#2 index.html commits the probe host page (sandboxed #plugin frame + h
   ok(/sandbox="[^"]*allow-scripts/.test(html), "frame must be sandboxed with allow-scripts");
   includes(html, "plugin-isolation.html", "frame must load the isolation document");
   includes(html, 'src="./host.js"', "host page must load host.js (external: CSP script-src 'self')");
-  const markupOnly = html.replace(/<!--[\s\S]*?-->/g, "");
-  ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(markupOnly), "no inline <script> allowed (shipped CSP has no script unsafe-inline)");
+  ok(!hasInlineScript(html), "no inline <script> allowed (shipped CSP has no script unsafe-inline)");
   includes(read("qa/labforge-598/probe.swift"), "tauri://localhost/index.html", "probe entry load must stay index.html");
 });
 
