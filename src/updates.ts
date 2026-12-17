@@ -344,14 +344,23 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
     // Selection is the installable test, flat and nested alike; an
     // unknown arch against a flat-only manifest likewise gets the
     // manual path, truthfully, instead of a guess.
+    // Both flat fields present (the real channel): the shell picks
+    // its own arch even when the page's arch probe failed, so the
+    // offer stays installable. A single flat field with no selection
+    // may be the other processor's — manual, truthfully.
+    const flatBoth =
+      manifest.updateByArch === undefined &&
+      manifest.updateArm64 !== undefined &&
+      manifest.updateX64 !== undefined;
     const archMissing =
       deps.isMacOs() &&
       !selection &&
+      !flatBoth &&
       (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
     const manualReason = archMissing
       ? `Titer ${state.version} has no installable app for this Mac's processor yet.`
       : undefined;
-    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && selection !== null, manualReason))) {
+    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && (selection !== null || flatBoth), manualReason))) {
       // An optional offer's Later keeps running, as before.
       return;
     }
@@ -457,14 +466,19 @@ async function presentForcedUpdate(version: string, manifest: ChannelManifest, d
   // Sweep 134: selection is the installable test (see the optional
   // path) — a flat-only manifest for the other arch is not an
   // in-place offer, forced included.
+  const flatBoth =
+    manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined;
   const archMissing =
     deps.isMacOs() &&
     !selection &&
+    !flatBoth &&
     (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
   const manualReason = archMissing
     ? `Titer ${version} has no installable app for this Mac's processor yet.`
     : undefined;
-  const installable = deps.isMacOs() && selection !== null;
+  const installable = deps.isMacOs() && (selection !== null || flatBoth);
   let accepted: boolean;
   try {
     accepted = await deps.askToUpdate(version, true, installable, manualReason);
@@ -578,7 +592,13 @@ async function installUpdate(version: string, manifest: ChannelManifest, selecti
   // `updateArm64 ?? updateX64` when selection is null guarded on an
   // asset that may be the other processor's, which the shell then
   // refused after an installable offer. No selection, no install.
-  const asset = selection?.asset ?? null;
+  const asset =
+    selection?.asset ??
+    (manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined
+      ? manifest.updateArm64
+      : null);
   if (!asset) {
     // No installable asset for this Mac. On a per-arch manifest that
     // names the processor plainly (the channel has no build for this

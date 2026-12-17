@@ -197,11 +197,11 @@ await test("17: case-variant duplicate and control-char headers reject", () => {
     /set twice/,
   );
   assert.throws(
-    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a^@b" } }),
+    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\u0000b" } }),
     /control characters/,
   );
   assert.throws(
-    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a^[b" } }),
+    () => validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\u001bb" } }),
     /control characters/,
   );
   const ok = validateHostFetchArgs({ url: "https://example.com", headers: { "X-A": "a\tb" } });
