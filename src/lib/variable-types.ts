@@ -148,9 +148,12 @@ export function refreshVariableTypes(data: TableData): TableData {
     // the `kept` guard above), so an earlier same-named column detecting
     // differently is not a change — counting it (or the key-count check
     // below, which compared unique keys to a column list holding the
-    // duplicate twice) made every edit mint a fresh table object.
-    const uniqueName = columns.indexOf(name) === columns.lastIndexOf(name);
-    if (uniqueName && (!stored || stored.type !== type)) changed = true;
+    // duplicate twice) made every edit mint a fresh table object. The
+    // LAST occurrence does own the stored reading, though (sweep 136):
+    // skipping it too meant a duplicated name's stored type never
+    // updated when its last column's detection changed.
+    const ownsStored = columns.lastIndexOf(name) === i;
+    if (ownsStored && (!stored || stored.type !== type)) changed = true;
   }
   const oldKeys = Object.keys(data.variableTypes ?? {});
   const uniqueNames = [...new Set(columns)];
