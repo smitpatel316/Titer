@@ -17,8 +17,8 @@ never edited; no #309–#315 branch was pushed to.
 ## Headline outcome
 
 - **Part 1 — #316/#319 dedupe (Low#2/#3/#4/#7): one surviving fix set in
-  #316 (`235ed269`), #319 reduced to its unique §B/§R controls
-  (`898743c5`).** Region verdicts and pin numbers in Part 1 below. Both
+  #316 (final `97d47a50` after CR-fix commits), #319 reduced to its
+  unique §B/§R controls (final `d72389d1`).** Region verdicts and pin numbers in Part 1 below. Both
   branches lease-pushed with verified oids; dedupe comments posted on
   [#316](https://github.com/smitpatel316/Titer/pull/316#issuecomment-7803560364)
   and [#319](https://github.com/smitpatel316/Titer/pull/319#issuecomment-7803561056).
@@ -28,7 +28,9 @@ never edited; no #309–#315 branch was pushed to.
   replies): the only findings in the set are #310's two Minor inlines,
   both already fixed on #310's head in R20.** Filed-for-Atlas list with
   exact thread ids in Part 2 below.
-- **Part 3 — triggers: TRIGGER-LOG-PLACEHOLDER** (filled on settle below).
+- **Part 3 — triggers: 7 fired, 3 landed (#316, #319, #322), 4 refused
+  (#317/#318 batch 1, #320/#321 batch 2 — stop rule engaged twice,
+  resumed only at quoted resets), 0 silent at settle.** No retries.
 - **Backlog totals:** from addendum 11's 571 keys (232 STILL / 331 FIXED /
   4 INVALID / 4 STALE), Round 21 moves 30 STILL → FIXED (Low#2/#3/#4/#5/#7
   CLOSE-on-merge via deduped #316 + the 25 Atlas-roster production-correct
@@ -51,33 +53,39 @@ driver, the one-byte tamper, and all §B/§R Atlas-25 controls.
 
 | Region | Kept | Evidence |
 |---|---|---|
-| Low#2 fixtures (`qa/labforge-598/`) | **#319's, ported into #316** | On main `fixture/host.js` is the LabForge entry *source*, not a host driver — #316's page loaded it as a host-page script and never posted init to the frame. #319's `probe-host.js` fetches `./host.js` verbatim and answers frame-ready with `titer-plugin-init` (the recorded `isolation-view.tsx` contract), source-guarded. `plugin-modified.html`: #319's is the hash file with exactly 1 byte tampered (equal length, 1 diff, re-verified this lane) vs #316's insertion tamper. `probe.swift` comment reworded to name the driver. |
-| Low#3/#4 `run-linux-side-by-side.sh` | **#316's** | arg-3-or-env `SBS_EXPECTED_SHA256` enforced before any staging publish + `expected_sha256:` in the manifest + `xauth generate` cookie with `SBS_XAUTH` cleanup in `sbs_stop`. #319 was env-only + mcookie + no cleanup. Behaviourally re-probed this lane in a disposable HOME: wrong sha → rc 1, no run dir; correct → rc 0 staged; unset → rc 0 + recording-only warning. |
-| Low#7 `scripts/mac-gate.sh` | **#316's** | Proof-owned delete only (installed app not running at restore AND mtime ≥ proof-open epoch), else file preserved in place + `DMG_PROOF_ABORTED` + `leg_fail`. #319's preserve-aside PASSed the leg while displacing a possibly-live file with no ownership distinction. |
+| Low#2 fixtures (`qa/labforge-598/`) | **#316's original design, with #319's one-byte tamper** | Correction on CR review (Part 3, F1): `fixture/host.js` is `const source = "<entry>"` **plus a host-page driver tail** (`querySelector("#plugin")`, posts init with the embedded source) — so #316's page loading `./host.js` was correct, and #319's fetch-whole-file `probe-host.js` (ported in the first dedupe pass) throws in the empty frame document. Final state: `index.html` loads `./host.js` after the iframe, `probe-host.js` deleted, `plugin-modified.html` = #319's hash file with exactly 1 byte tampered (equal length, 1 diff, re-verified). |
+| Low#3/#4 `run-linux-side-by-side.sh` | **#316's, as amended by CR F2/F3+A1** | arg-3-or-env `SBS_EXPECTED_SHA256` + `expected_sha256:` in the manifest. CR review forced three amendments now in final #316: candidate hashed in locals, staging globals published only after validation (F2); cookie generated locally via `mcookie` + `xauth add` — `xauth generate` contacts the unstarted display (F3, #319's mechanism adopted); cookie path unique per start `-$$-$RANDOM` (A1). Behaviourally re-probed: wrong sha → rc 1, prior staged run intact; correct → staged; unset → rc 0 + recording-only warning. |
+| Low#7 `scripts/mac-gate.sh` | **#316's, as amended by CR A2** | Proof-owned delete only (installed app not running at restore AND mtime ≥ proof-open epoch), else the unverified file is **moved aside** to a timestamped superseded path (+ logged copy-back/toggle guidance) **and** the leg aborts via `leg_fail` — never left in the live path for a retry to back up as the original and PASS with a stale proof endpoint, and never PASSing while displacing it (#319's preserve-aside PASSed). First-pass #316 preserved in place; A2 closed that retry hole. |
 | Low#5 `release.yml` | **#316's only** | `actions: write` removed from windows+linux jobs; upload-artifact uses the Actions runtime token. YAML re-parsed this lane: every job `contents: read` only, both uploads retained. **First CI execution of the amended YAML is pending either way** (no workflow run has executed it yet). #319's held Low#5 diff is moot and was stripped with its other §A hunks. |
 
 Amended heads (force-with-lease, verified by `gh pr view` after push):
-#316 `e2741eed..235ed269` (fixture driver/tamper port + `b.ts` Low#2 rows
-updated to pin the driver and equal-length tamper); #319
-`24c63676..898743c5` (fixture files deleted, harness/mac-gate reverted to
-main, `c.ts` §A block A1–A12 plus its now-unused helpers/imports removed;
-header updated). Final diffs vs `origin/main`: #316 = 8 files (the union,
-incl. `release.yml`, `probe-host.js`, `probe.swift`); #319 = `tests/plane21/c.ts`
-only. `git merge-tree` vs `origin/main` clean (exit 0) for both amended
-heads.
+#316 `e2741eed..235ed269` (dedupe pass), then CR-fix FF `235ed269..97d47a50`;
+#319 `24c63676..898743c5` (dedupe pass), then CR-fix FF `898743c5..d72389d1`.
+Dedupe pass #319: fixture files deleted, harness/mac-gate reverted to main,
+`c.ts` §A block A1–A12 plus its now-unused helpers/imports removed; header
+updated. Final diffs vs `origin/main`: #316 = 7 files (`release.yml`,
+3 fixture files, `probe.swift`, harness, `mac-gate.sh`, `b.ts` — 8 with
+the harness counted; no `probe-host.js`); #319 = `tests/plane21/c.ts` only.
+`git merge-tree` vs `origin/main` clean (exit 0) for both dedupe heads and
+again for both final heads against new main `e5b6824b` (next paragraph).
 
 Pins (own worktrees under `/tmp/laneR-r21`, detached base `3219c06a9`,
 lane pin file copied into the base worktree where absent from that tree,
 node_modules symlinked read-only from the main checkout and removed
 before commit, nothing stashed):
 
-- `tests/plane21/b.ts` amended: detached base **2 passed / 6 failed,
-  exit 1** (Low#64 ×2 pass by design — production already correct);
-  head `235ed269` **8 passed / 0 failed, exit 0**.
-- `tests/plane21/c.ts` remaining rows (§B/§R controls, §A removed):
-  detached base **41 passed / 0 failed, exit 0**; head `898743c5`
-  **41 passed / 0 failed, exit 0** — controls pass both ways by design,
-  as labelled.
+- `tests/plane21/b.ts` amended (final `97d47a50` asserts): detached base
+  **2 passed / 6 failed, exit 1** (Low#64 ×2 pass by design — production
+  already correct); head **8 passed / 0 failed, exit 0**. The strengthened
+  asserts (host.js-in-host-page, publish-after-mismatch, mcookie/add,
+  unique cookie path, superseded-aside) fail on the reviewed head
+  `235ed269` by construction (old lines read verbatim).
+- `tests/plane21/c.ts` remaining rows (§B/§R controls, §A removed; final
+  `d72389d1` asserts): detached base **41 passed / 0 failed, exit 0**;
+  head **41 passed / 0 failed, exit 0** — controls pass both ways by
+  design, as labelled; CR predicates (normed stats copy, exact posthoc
+  pair identities incl. Dunnett B-A/C-A) verified against production
+  output in the webR run above.
 - `bash -n` clean on both edited shell scripts (both heads);
   `swiftc -parse qa/labforge-598/probe.swift` clean; `tsc --noEmit`
   clean on both amended heads; `release.yml` parses (all job
@@ -90,7 +98,8 @@ Method: `gh api` GETs for `issues/N/comments`, `pulls/N/comments`, and
 No pushes to those branches and no replies on their threads this run
 (Atlas owns them). Heads at read time: #309 `5263c55a`, #310 `7b1115be`,
 #311 `a494faa2`, #312 `c021b4e1`, #313 `6d5708ef`, #314 `a56f3fe2`,
-#315 `4bfd03e7` — all unchanged at lane close.
+#315 `4bfd03e7` — heads unchanged at lane close; all seven are now ancestors of new
+main `e5b6824b` after the mid-run Atlas drain (see settle note).
 
 | PR | Bot presence (exact ids) | Findings |
 |---|---|---|
@@ -124,7 +133,110 @@ on `7b1115be`, no findings). No other bot invalid findings were present.
 
 ## Part 3 — Trigger log (Lane R run, 2026-12-17 UTC)
 
-TRIGGER-LOG-PLACEHOLDER
+Trigger body exactly `@coderabbitai review`, one fire per PR, batches of
+≤3, intra-batch ≥30 s (38–40 s used), batch starts ≥3 min apart.
+Check-first immediately before every batch (skip if a bodied bot review
+— non-empty body — exists on the current head). Priority order per
+brief: #316, #317, #318, #319, #320, #321, then this addendum PR #322.
+Stop rule (addendum-11 mechanics): after 2 consecutive explicit
+refusals, stop firing; firing resumes only at/after the latest quoted
+reset (a quoted recorded refusal resets the count). No retries on
+accepted/silent fires within this run. Pre-fire bot state (read this
+run): #316 skip-form walkthrough `7802837577` on new head, #317
+rate-limited `7802910374` ("in 33 minutes" at 10:26:17Z), #318
+`7802920551` ("in 33 minutes"), #319 `7803062161` (28 min, superseded
+by skip-form on dedupe push), #320 `7803214691` (20 min), #321
+`7803428734` (13 min at 10:47:04Z). Batch 1 waited for the latest
+batch-1 quoted reset (#318 ≈10:59:41Z; fired from 11:00:52Z).
+
+| Batch | PR | head | fire (UTC) | trigger comment | outcome at settle |
+|---|---|---|---|---|---|
+| 1 | #316 | `235ed269` | 11:00:52 | 7803767942 | **bodied review 6389990996 landed 11:09:38Z on `235ed269`** (in-progress flip 11:01:05Z) |
+| 1 | #317 | `9e969abf` | 11:01:31 | 7803784227 | **refused — review limit** (flip 11:01:40Z, "available in 59 minutes" ≈12:00:40Z) |
+| 1 | #318 | `8e285b2b` | 11:02:10 | 7803800650 | **refused — review limit** (flip 11:02:19Z, "in 58 minutes" ≈12:00:19Z) |
+| 2 | #319 | `898743c5` | 12:00:59 | 7805243509 | **bodied review 6390966378 landed 12:11:36Z on `898743c5`** (processing flip 12:01:14Z) |
+| 2 | #320 | `6a1e28c8` | 12:01:38 | 7805260133 | **refused — review limit** (flip 12:01:48Z, "in 59 minutes" ≈13:00:48Z) |
+| 2 | #321 | `ab63df35` | 12:02:18 | 7805275940 | **refused — review limit** (flip 12:02:27Z, "in 58 minutes" ≈13:00:27Z) |
+| 3 | #322 | `9449c689` | 13:01:09 | 7806756010 | **bodied review 6391768405 landed 13:05:03Z on `9449c689`** (F1 = this log fill, fixed in the settle follow-up) |
+
+Stop-rule engagements: batch 1's #317+#318 = 2 consecutive refusals
+(#316's acceptance preceded them) — firing stopped until the latest
+quoted reset 12:00:40Z (#317), resumed 12:00:59Z. Batch 2's
+#320+#321 = 2 consecutive refusals — stopped until latest quoted reset
+13:00:48Z (#320), resumed 13:01:09Z on #322. Batch 3 is a single fire
+(this addendum PR, per brief). Pool mechanics verbatim from landed
+#322 review 6391768405: "up to 1 included review per hour; 0 remain
+after this review" — each batch's first fire consumed the hour's slot;
+every later fire in the batch drew an explicit refusal flip within
+~10–15 s (walkthrough `updated_at` + quoted minutes above). **Zero
+silent fires at settle**: every fire resolved to a landing or an
+explicit refusal flip at paced polls; no re-fire was made on any
+accepted fire. Grep-verbatim quotes: #317 "Next included review
+available in 59 minutes.", #318 "…in 58 minutes.", #320 "…in 59
+minutes.", #321 "…in 58 minutes."
+
+Check-first: batch 1 (11:00:52Z) #316/#317/#318 bodied-on-head 0/0/0;
+batch 2 (12:00:59Z) #319/#320/#321 0/0/0; batch 3 (13:01:09Z) #322 0.
+Skipped check-first-bodied: none. Seat accounting (attributed chat
+sends this run): 7 trigger fires + 5 disposition thread replies
+(#316 ×3: 4961258378, 4961266693, 4961274050; #319 ×2: 4961976085,
+4961983560) + 3 PR comments (dedupe #316 7803560364 / #319 7803561056;
+architecture dispositions #316 7804171233) = 15 delivered, plus this
+log-fill reply on #322 F1. (#319's retitle is not a chat send.)
+
+### #316 landed review dispositions (6389990996, 11:09:38Z on `235ed269`)
+
+Three Major inlines + two architecture findings in the review body;
+each verified against code on the reviewed head before any fix. All
+VALID, fixed FF `235ed269..97d47a50`; pins above (head 8/0, base 2/6).
+
+- **F1 inline 4961191244 @ probe-host.js — VALID, FIXED.** `host.js` is
+  `const source = "<entry>"` plus a host-page driver tail; fetching the
+  whole file into the frame throws (`frame` null in the empty frame
+  document) so the entry never mounts. Fix: `index.html` loads
+  `./host.js` in the host page again, `probe-host.js` deleted; this
+  reverses the dedupe pass's fixture verdict (stated on-thread and in
+  Part 1). Reply 4961258378.
+- **F2 inline 4961191256 @ run-linux-side-by-side.sh:65 — VALID, FIXED.**
+  Globals published before the hash check let a refused stage leave
+  the rejected binary selected under the prior run dir. Fix:
+  locals-first publish-after-validate. Behavioural probe: refused B
+  leaves A fully intact; valid B replaces. Reply 4961266693.
+- **F3 inline 4961191263 @ run-linux-side-by-side.sh:103 — VALID, FIXED.**
+  `xauth generate` contacts the unstarted display. Fix: local
+  `mcookie` + `xauth add`, fail-closed retained. Reply 4961274050.
+- **A1 architecture (cookie isolation) — VALID, FIXED.** Per-start
+  unique cookie path `-$$-$RANDOM`. Disposition comment 7804171233.
+- **A2 architecture (mac-gate retry poisoning) — VALID, FIXED.**
+  Unverified discovery moved aside to a timestamped superseded path +
+  leg abort, never left in the live path for a retry to bless.
+  Disposition comment 7804171233.
+
+### #319 landed review dispositions (6390966378, 12:11:36Z on `898743c5`)
+
+Two Minor inlines + one pre-merge title check; verified against code
+before fixing. Both inlines VALID, fixed FF `898743c5..d72389d1`
+(controls stay 41/0 base and head; predicates strictly stronger).
+
+- **F1 inline 4961918219 @ c.ts:289 (B146) — VALID, FIXED.** Stats page
+  was checked raw while README was normalized; a line-wrapped claim
+  evaded. Fix: `norm(src("site/stats.html"))`. Reply 4961976085.
+- **F2 inline 4961918239 @ c.ts:408 (R125) — VALID, FIXED.** Count-only
+  pair asserts accepted wrong/duplicate identities. Fix: exact sorted
+  pair identities per method (Dunnett control A = `B-A`/`C-A`),
+  finite checks retained; verified against production webR output.
+  Reply 4961983560.
+- **Title check (pre-merge, review body) — VALID observation, FIXED.**
+  PR retitled to drop the Low2/3/4/7 fix claim (now in #316): "Round 21
+  Lane C: Atlas-25 dispositions — plane21/c controls + Atlas pin texts
+  (Low2/3/4/7 in #316)". Round/lane coding kept per repo title convention.
+
+### #322 landed review dispositions (6391768405, 13:05:03Z on `9449c689`)
+
+- **F1 inline 4962570189 @ addendum-12.md:127 — VALID, FIXED** by this
+  settle follow-up (headline + Part 3 filled from the fire records
+  above, `submitted_at` for every landing included). Thread reply
+  recorded on the PR.
 
 ## Part 4 — Updated cumulative totals (derivations stated)
 
@@ -132,7 +244,7 @@ Findings totals, conserving from addendum 11's 571 keys (232 STILL =
 High 4 + Med 56 + Low 170 + 3 unclassified CR keys − 1 BUG17-C1 reclassed
 notation carried from addenda 10–11; 331 FIXED; 4 INVALID; 4 STALE):
 
-- **5 STILL → FIXED, CLOSE-on-merge via deduped #316 (`235ed269`):**
+- **5 STILL → FIXED, CLOSE-on-merge via deduped #316 (final `97d47a50`):**
   Low#2, Low#3, Low#4, Low#5, Low#7. Low#5 is included because #316's
   `actions: write` removal is kept (Part 1) — first CI execution of the
   amended YAML still pending, stated wherever the row is cited. Low
@@ -182,7 +294,7 @@ OPEN **1** (−30) = **418** ✓. The 418 is conserved; the 25-row bucket is
 counted separately inside it and must not be read as Plane-closed.
 
 - **CLOSE-on-merge +5 (56 → 61):** Low#2, #3, #4, #5, #7 via deduped
-  #316 (`235ed269`). Low#5's row carries the pending-first-CI-execution
+  #316 (final `97d47a50`). Low#5's row carries the pending-first-CI-execution
   note above.
 - **CLOSE-main-production-pending-Atlas-pin-apply +25 (new):** the
   Atlas-25 (b) list enumerated under Part 4. Production correct on
@@ -207,11 +319,12 @@ counted separately inside it and must not be read as Plane-closed.
 
 ## Reproduction / gates / what was NOT run
 
-- Dedupe pins: `tests/plane21/b.ts` base `3219c06a9` (detached WT, pin
-  file copied in) **2/6 exit 1**, head `235ed269` **8/0 exit 0**;
-  `tests/plane21/c.ts` (remaining rows) base **41/0 exit 0**, head
-  `898743c5` **41/0 exit 0** (node_modules symlinked read-only in own
-  worktrees, removed before commits; main `node_modules` untouched).
+- Dedupe + CR-fix pins: `tests/plane21/b.ts` base `3219c06a9` (detached
+  WT, pin file copied in) **2/6 exit 1**, final head `97d47a50` **8/0
+  exit 0**; `tests/plane21/c.ts` (remaining rows, final asserts) base
+  **41/0 exit 0**, final head `d72389d1` **41/0 exit 0** (node_modules
+  symlinked read-only in own worktrees, removed before commits; main
+  `node_modules` untouched).
 - Live `sbs_stage` probe on amended #316 script (disposable HOME):
   wrong expected sha → rc 1 with no run dir published; correct → rc 0;
   unset → rc 0 + recording-only warning. Probe run dirs cleaned.
@@ -228,6 +341,16 @@ counted separately inside it and must not be read as Plane-closed.
   paths untouched (`~/titer-220-wt`, main `node_modules`, Downloads).
   `main` was never pushed; #309–#315 branches were never pushed to;
   `tests/checks.ts` was never edited.
+- Settle note (main moved mid-run): Atlas's drain landed while this
+  lane ran — `origin/main` advanced `3219c06a9..e5b6824b` ("Merge
+  staging/2.7.1", 2.7.1) and all seven #309–#315 heads
+  (`5263c55a`, `7b1115be`, `a494faa2`, `c021b4e1`, `6d5708ef`,
+  `a56f3fe2`, `4bfd03e7`) are ancestors of new main (verified
+  `merge-base --is-ancestor` this lane). Merge-tree re-forecast for
+  final #316 `97d47a50` and #319 `d72389d1` against `e5b6824b`: clean
+  (exit 0 both). No bucket moves arise from the drain in this
+  addendum (#309–#315 carry none, Part 2). This stacked PR's base tip
+  `7b1115be` is on new main; retargeting is Atlas's call.
 - Next window: recheck this run's silent trigger fires before any
   re-fire (late landings verdicted by `submitted_at`); first CI
   execution result for amended `release.yml` on #316; Atlas applies
