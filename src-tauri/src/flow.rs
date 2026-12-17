@@ -1123,7 +1123,7 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Canonicalised {renamed} parameter keyword spelling(s) to the exact $Pn* form the reader requires"
         ));
     }
-    // Round 24 Lane E: a LONE case/space variant of a spillover keyword
+    // Round 24 Lane E / Round 25 Lane C: a LONE case/space variant of a spillover keyword
     // (no exact twin survived above) is canonicalised to the exact
     // spelling the crate's exact-key spillover lookup requires —
     // otherwise variant $spillover/$spill/$comp files import with the
@@ -1184,6 +1184,35 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Canonicalised spillover keyword spelling(s) to the exact $SPILLOVER/$SPILL/$COMP form the reader requires"
                 .to_string(),
         );
+        // Two lone variants of one spillover keyword canonicalise to
+        // duplicate exact keys. Collapse to the LAST occurrence: that
+        // is the sweep-117 last-wins value `lookup` reads from the
+        // variants and the crate's hash map keeps, so staging must
+        // not resurrect an earlier duplicate beside it. (Only runs
+        // when a canonicalisation happened; a file with no spillover
+        // variant at all is staged exactly as before.)
+        let mut spill_deduped = 0;
+        for canonical in ["$SPILLOVER", "$SPILL", "$COMP"] {
+            let mut kept = false;
+            let mut i = out.len();
+            while i > 0 {
+                i -= 1;
+                if out[i].0 == canonical {
+                    if kept {
+                        out.remove(i);
+                        spill_deduped += 1;
+                    } else {
+                        kept = true;
+                    }
+                }
+            }
+        }
+        if spill_deduped > 0 {
+            notes.push(
+                "Dropped duplicate spillover keyword variant(s) canonicalised to the same exact spelling (last value kept)"
+                    .to_string(),
+            );
+        }
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).
@@ -1198,13 +1227,43 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
     let has_spill = out.iter().any(|(k, _)| {
         k.trim().eq_ignore_ascii_case("$SPILL") || k.trim().eq_ignore_ascii_case("$SPILLOVER")
     });
-    if let Some(pos) = out.iter().position(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")) {
+    // Round 25 Lane C: handle EVERY bare variant, not just the first.
+    // Padded/mixed-case bares (" spill ", "SpIlL") survive sweep 118
+    // together (no exact "SPILL" twin existed for it to drop beside),
+    // and renaming only the first both strands the rest as bare
+    // keywords in the staged copy and promotes the FIRST value over
+    // the last-wins value `lookup` reads. Drop all bares when a
+    // $ spill key is present; otherwise rename the LAST bare to
+    // $SPILL and drop the earlier ones. A single bare behaves exactly
+    // as before (same notes).
+    let bare_count = out
+        .iter()
+        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL"))
+        .count();
+    if bare_count > 0 {
         if has_spill {
-            out.remove(pos);
+            out.retain(|(k, _)| !k.trim().eq_ignore_ascii_case("SPILL"));
             notes.push("Dropped bare SPILL keyword (a $SPILL/$SPILLOVER is already present)".to_string());
         } else {
-            out[pos].0 = "$SPILL".to_string();
+            let mut renamed_bare = false;
+            let mut i = out.len();
+            while i > 0 {
+                i -= 1;
+                if out[i].0.trim().eq_ignore_ascii_case("SPILL") {
+                    if renamed_bare {
+                        out.remove(i);
+                    } else {
+                        out[i].0 = "$SPILL".to_string();
+                        renamed_bare = true;
+                    }
+                }
+            }
             notes.push("Normalised bare SPILL keyword to $SPILL".to_string());
+            if bare_count > 1 {
+                notes.push(
+                    "Dropped duplicate bare SPILL variant(s) beside the last occurrence".to_string(),
+                );
+            }
         }
     }
     (out, notes)
@@ -3686,6 +3745,141 @@ mod tests {
             out.iter().any(|(k, _)| k == "$SPILL"),
             "bare spill must become $SPILL: {out:?}"
         );
+    }
+
+    // ── Round 25 Lane C: spillover shapes beyond #345 ───────────────────
+    // #345 (frozen) canonicalises a lone $spillover/$spill/$comp variant
+    // via `canonical_spill_key` (trim + case-fold). The CONTROL test
+    // below pins shapes #345's code already covers but its test did not
+    // list (padded $SPILL/$COMP, tab padding, random case): FAIL on
+    // main, PASS under #345. The BEYOND test pins shapes #345 leaves
+    // wrong: duplicate lone variants staged as duplicate exact keys,
+    // and duplicate bare variants where only the first was handled.
+
+    #[test]
+    fn spillover_case_space_variants_canonicalised_beyond_345() {
+        for (variant, exact) in [
+            (" $spill ", "$SPILL"),
+            ("\t$SpIlL\t", "$SPILL"),
+            ("$SPILL ", "$SPILL"),
+            ("$SpIlL", "$SPILL"),
+            (" $comp", "$COMP"),
+            ("$COMP ", "$COMP"),
+            ("$sPiLlOvEr", "$SPILLOVER"),
+        ] {
+            let (out, notes) =
+                normalise_pairs(&bug124_pairs(&[(variant, "2,FL1,FL2,1,0,0,1")]));
+            assert_eq!(
+                out.iter().filter(|(k, _)| k == exact).count(),
+                1,
+                "{variant:?} must canonicalise to exactly one {exact}: {out:?}"
+            );
+            assert_eq!(lookup(&out, exact), Some("2,FL1,FL2,1,0,0,1"));
+            assert!(
+                notes.iter().any(|n| n.contains("spillover keyword")),
+                "rename must be recorded for {variant:?}: {notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn spillover_duplicate_variants_collapse_to_last() {
+        // Two lone variants of one keyword (no exact twin for sweep 118
+        // to drop beside) must stage as ONE exact key carrying the LAST
+        // value — the sweep-117 last-wins value `lookup` already reads
+        // from the variants.
+        for (pairs, exact, want) in [
+            (
+                vec![("$spillover", "2,FL1,FL2,1,0,0,1"), ("$SpillOver", "2,FL1,FL2,1,0.5,0,1")],
+                "$SPILLOVER",
+                "2,FL1,FL2,1,0.5,0,1",
+            ),
+            (
+                vec![(" $SPILLOVER ", "2,FL1,FL2,1,0,0,1"), ("$spillover", "2,FL1,FL2,1,0.5,0,1")],
+                "$SPILLOVER",
+                "2,FL1,FL2,1,0.5,0,1",
+            ),
+            (
+                vec![("$spill", "2,FL1,FL2,1,0,0,1"), (" $Spill ", "2,FL1,FL2,1,0.5,0,1")],
+                "$SPILL",
+                "2,FL1,FL2,1,0.5,0,1",
+            ),
+            (
+                vec![("$comp", "2,FL1,FL2,1,0,0,1"), (" $COMP", "2,FL1,FL2,1,0.5,0,1")],
+                "$COMP",
+                "2,FL1,FL2,1,0.5,0,1",
+            ),
+        ] {
+            let (out, notes) = normalise_pairs(&bug124_pairs(&pairs));
+            assert_eq!(
+                out.iter().filter(|(k, _)| k == exact).count(),
+                1,
+                "duplicate variants must collapse to one {exact}: {out:?}"
+            );
+            assert_eq!(lookup(&out, exact), Some(want), "last variant wins: {out:?}");
+            assert!(
+                notes.iter().any(|n| n.contains("spillover")),
+                "collapse must be recorded: {notes:?}"
+            );
+        }
+        // Duplicate bare variants: the LAST bare wins as $SPILL and no
+        // bare spelling remains staged.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[
+            ("spill", "2,FL1,FL2,1,0,0,1"),
+            ("SpIlL", "2,FL1,FL2,1,0.5,0,1"),
+        ]));
+        assert_eq!(lookup(&out, "$SPILL"), Some("2,FL1,FL2,1,0.5,0,1"), "{out:?}");
+        assert!(
+            !out.iter().any(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")),
+            "no bare spill may remain: {out:?}"
+        );
+        // Duplicate bares beside a $spillover variant: both dropped.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[
+            (" spill ", "2,FL1,FL2,1,0,0,1"),
+            ("SpIlL", "2,FL1,FL2,1,0.5,0,1"),
+            ("$spillover", "2,FL1,FL2,1,0,0,1"),
+        ]));
+        assert!(
+            !out.iter().any(|(k, _)| k.trim().eq_ignore_ascii_case("SPILL")),
+            "no bare spill may remain: {out:?}"
+        );
+        assert_eq!(lookup(&out, "$SPILLOVER"), Some("2,FL1,FL2,1,0,0,1"), "{out:?}");
+    }
+
+    #[test]
+    fn spillover_bare_case_guards() {
+        // BASE-CONTROL: main's bare rule already trims and case-folds,
+        // so mixed-case/padded lone bares pass before and after.
+        for variant in ["SpIlL", " spill "] {
+            let (out, _) = normalise_pairs(&bug124_pairs(&[(variant, "2,FL1,FL2,1,0,0,1")]));
+            assert_eq!(
+                lookup(&out, "$SPILL"),
+                Some("2,FL1,FL2,1,0,0,1"),
+                "lone bare {variant:?} must become $SPILL: {out:?}"
+            );
+        }
+        // Neighbours are not spillover keywords: untouched, no rename.
+        let (out, notes) = normalise_pairs(&bug124_pairs(&[
+            ("$ SPILLOVER", "a"),
+            ("$SPILLOVERS", "b"),
+            ("comp", "c"),
+        ]));
+        assert!(out.iter().any(|(k, _) | k == "$ SPILLOVER"), "{out:?}");
+        assert!(out.iter().any(|(k, _) | k == "$SPILLOVERS"), "{out:?}");
+        assert!(out.iter().any(|(k, _) | k == "comp"), "{out:?}");
+        assert!(
+            !notes.iter().any(|n| n.contains("Canonicalised spillover")),
+            "no spillover rename may be recorded: {notes:?}"
+        );
+        // Documented unchanged shape: bare SPILL beside $COMP renames
+        // to $SPILL (the crate's $SPILL-over-$COMP preference then
+        // governs); has_spill deliberately excludes $COMP.
+        let (out, _) = normalise_pairs(&bug124_pairs(&[
+            ("spill", "2,FL1,FL2,1,0.5,0,1"),
+            ("$COMP", "2,FL1,FL2,1,0,0,1"),
+        ]));
+        assert_eq!(lookup(&out, "$SPILL"), Some("2,FL1,FL2,1,0.5,0,1"), "{out:?}");
+        assert_eq!(lookup(&out, "$COMP"), Some("2,FL1,FL2,1,0,0,1"), "{out:?}");
     }
 
     #[test]
