@@ -27983,6 +27983,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane17: "test:plane17",
     plane18: "test:plane18",
     plane19: "test:plane19",
+    plane20: "test:plane20",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -68882,7 +68883,9 @@ check("plugin-rehydrate-518: startup awaits the marketplace store before mountin
   const main = readFileSync("src/main.tsx", "utf8");
   ok(!/void getMarketplaceStore\(\)/.test(main), "startup must not fire the marketplace store fire-and-forget (seq 518)");
   const awaitAt = main.indexOf("await getMarketplaceStore()");
-  const renderAt = main.indexOf('createRoot(document.getElementById("root")!).render(');
+  // Prefix form: Lane B's root-error gate passes createRoot options
+  // (onUncaughtError) between the container and .render(.
+  const renderAt = main.indexOf('createRoot(document.getElementById("root")!');
   ok(
     awaitAt !== -1 && renderAt !== -1 && awaitAt < renderAt,
     "startup must await the marketplace store hydration before mounting <AppShell /> (seq 518)",
