@@ -2002,6 +2002,20 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
   if (!target) return;
   if (kind === "Paste") {
     const pasteWith = (text: string | null) => {
+      // Sweep 133: the clipboard read is async — by delivery the
+      // invoker may be unmounted (tab closed, grid re-rendered) or
+      // focus may have moved. Re-resolve the target now: a live
+      // invoker wins, else the current focus; never dispatch into a
+      // detached node (the paste vanished) and refocus the target so
+      // the insertText fallback lands in it, not wherever focus went.
+      const live =
+        target instanceof HTMLElement && target.isConnected
+          ? target
+          : document.activeElement instanceof HTMLElement && document.activeElement.isConnected
+            ? document.activeElement
+            : null;
+      if (!live) return;
+      if (document.activeElement !== live && typeof live.focus === "function") live.focus();
       if (text === null) {
         document.execCommand("paste");
         return;
@@ -2016,7 +2030,7 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
           items: [],
         },
       });
-      target.dispatchEvent(ev);
+      live.dispatchEvent(ev);
       // Sweep 132: a synthetic paste has no default insertion, so a
       // target that did not consume it (a plain text field, the grid
       // while editing — its onPaste returns early) got nothing.
@@ -2036,12 +2050,20 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
   // payload to the real clipboard; execCommand is only for a
   // target that left the event alone (a plain text selection).
   const captured = new Map<string, string>();
+  // Sweep 133: handlers spell formats loosely ("Text/Plain",
+  // "text/plain;charset=utf-8", legacy "Text") — normalize on the
+  // way in and out, or the payload below reads as absent and the
+  // copy silently does nothing.
+  const normalizeMime = (mime: string): string => {
+    const base = mime.trim().toLowerCase().split(";")[0].trim();
+    return base === "text" ? "text/plain" : base === "url" ? "text/uri-list" : base;
+  };
   const ev = new ClipboardEvent(kind.toLowerCase(), { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "clipboardData", {
     value: {
-      getData: (mime: string) => captured.get(mime) ?? "",
-      setData: (mime: string, data: string) => void captured.set(mime, data),
-      clearData: (mime?: string) => (mime ? captured.delete(mime) : captured.clear()),
+      getData: (mime: string) => captured.get(normalizeMime(mime)) ?? "",
+      setData: (mime: string, data: string) => void captured.set(normalizeMime(mime), data),
+      clearData: (mime?: string) => (mime ? captured.delete(normalizeMime(mime)) : captured.clear()),
       get types() {
         return [...captured.keys()];
       },
@@ -2054,9 +2076,17 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
     document.execCommand(kind.toLowerCase());
     return;
   }
-  const text = captured.get("text/plain");
-  if (text === undefined) return;
   const html = captured.get("text/html");
+  // Sweep 133: a handler that set only text/html (or a custom
+  // format) used to fall through silently — the user copied and got
+  // nothing. Derive the plain leg from the html, else carry the
+  // first custom payload as text so the copy is never a no-op.
+  const text =
+    captured.get("text/plain") ??
+    (html !== undefined
+      ? html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")
+      : [...captured.values()][0]);
+  if (text === undefined) return;
   // A refused write (permission) leaves the handler's own record
   // (the grid's remembered cells) as the in-app paste source; an
   // execCommand here would overwrite the clipboard with the
@@ -2174,14 +2204,20 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
         // Detach without resolving: a submenu's promise resolves the
         // parent when IT closes; a leaf action resolves it right away.
         closeFallback(clipboardKind !== null, false);
-        if (clipboardKind) {
-          runPredefinedClipboard(clipboardKind, originalInvoker);
-          resolve();
-        } else if (submenu) {
-          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }, originalInvoker).then(resolve, resolve);
-        } else {
-          spec.action?.();
-          resolve();
+        // Sweep 133: a leaf action (or the clipboard leg) that throws
+        // must still resolve — the menu is already detached, so an
+        // escaping throw left popupMenu pending forever and onDismiss
+        // never fired. The submenu leg resolves via its own promise.
+        try {
+          if (clipboardKind) {
+            runPredefinedClipboard(clipboardKind, originalInvoker);
+          } else if (submenu) {
+            void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }, originalInvoker).then(resolve, resolve);
+          } else {
+            spec.action?.();
+          }
+        } finally {
+          if (!submenu) resolve();
         }
       });
       el.appendChild(btn);
@@ -2199,6 +2235,9 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
       list[(i + dir + list.length) % list.length].focus();
     };
     el.addEventListener("keydown", (e) => {
+      // Sweep 133: an IME composition keystroke is not a menu command
+      // (Escape cancels the composition, letters compose) — leave it.
+      if (e.isComposing || e.keyCode === 229) return;
       const current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -2213,10 +2252,18 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
         e.preventDefault();
         focusable().at(-1)?.focus();
       } else if (e.key === "Escape") {
+        // Sweep 133: stopPropagation too — the document-capture twin
+        // below (and any app-level Escape handler) must not also act
+        // on the keystroke that closed this menu.
         e.preventDefault();
+        e.stopPropagation();
         closeFallback(true);
       } else if (e.key === "Tab") {
-        closeFallback(false);
+        // Sweep 133: land focus on the invoker, not <body> (the
+        // focused button is about to be removed).
+        e.preventDefault();
+        e.stopPropagation();
+        closeFallback(true);
       } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const list = focusable();
         const start = current ? list.indexOf(current) : -1;
@@ -2240,10 +2287,16 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
     // over the menu owns the keyboard (the sheets' guard).
     const onKeys = (e: KeyboardEvent) => {
       if (fallbackMenu?.el !== el || document.querySelector("dialog[open]")) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         closeFallback(true);
-      } else if (e.key === "Tab") closeFallback(false);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFallback(true);
+      }
     };
     // Keep the whole menu inside the viewport once measured — at open
     // and again on resize/zoom, which otherwise strands the fixed menu

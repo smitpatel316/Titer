@@ -35,8 +35,16 @@ if (!existsSync(rawDir) || readdirSync(rawDir).length === 0) {
   process.exit(2);
 }
 
-// Union covered byte ranges per served module.
-const modules = new Map(); // path -> { source, ranges: [start,end][] }
+// Covered lines per served module, unioned per entry (sweep 133).
+// The old shape merged every entry's ranges into one list and took
+// the innermost range per line: when one test covered a block and
+// another did not, both innermost ranges tied on size and the
+// winner was whichever entry was read first — coverage depended on
+// raw-file order. Source variants of one path (HMR rebuilds, query
+// variants) also shared the first-seen source, so later offsets
+// mapped into the wrong text. Now: key by path+source, compute each
+// entry's covered lines on its own, union the line sets.
+const modules = new Map(); // path + "\0" + source -> { path, source, entries: ranges[][] }
 for (const file of readdirSync(rawDir)) {
   if (!file.endsWith(".json")) continue;
   const entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
@@ -45,13 +53,16 @@ for (const file of readdirSync(rawDir)) {
     if (!match || !entry.source) continue;
     const path = `src/${match[1]}`;
     if (!/\.(ts|tsx)$/.test(path)) continue;
-    const mod = modules.get(path) ?? { source: entry.source, ranges: [] };
+    const key = `${path}\0${entry.source}`;
+    const mod = modules.get(key) ?? { path, source: entry.source, entries: [] };
+    const ranges = [];
     for (const fn of entry.functions ?? []) {
       for (const range of fn.ranges ?? []) {
-        mod.ranges.push([range.startOffset, range.endOffset, range.count]);
+        ranges.push([range.startOffset, range.endOffset, range.count]);
       }
     }
-    modules.set(path, mod);
+    mod.entries.push(ranges);
+    modules.set(key, mod);
   }
 }
 
@@ -62,8 +73,9 @@ try {
   // Generated-line fallback below; still a consistent ratchet metric.
 }
 
-const perFile = new Map(); // path -> { covered, total }
-for (const [path, mod] of modules) {
+const perVariant = new Map(); // path -> [{ coveredSet, total, mapped }]
+for (const mod of modules.values()) {
+  const path = mod.path;
   const lines = mod.source.split("\n");
   const lineStarts = [];
   let offset = 0;
@@ -75,16 +87,18 @@ for (const [path, mod] of modules) {
   // whole body). A line is covered only when the INNERMOST range
   // containing it executed — otherwise every served module reads 100%.
   const coveredGenLines = new Set();
-  const ranges = mod.ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim().length === 0) continue;
-    const at = lineStarts[i] + (lines[i].length - lines[i].trimStart().length);
-    let best = null;
-    for (const range of ranges) {
-      if (range[0] > at) break;
-      if (range[1] > at && (best === null || range[1] - range[0] < best[1] - best[0])) best = range;
+  for (const entryRanges of mod.entries) {
+    const ranges = [...entryRanges].sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trim().length === 0) continue;
+      const at = lineStarts[i] + (lines[i].length - lines[i].trimStart().length);
+      let best = null;
+      for (const range of ranges) {
+        if (range[0] > at) break;
+        if (range[1] > at && (best === null || range[1] - range[0] < best[1] - best[0])) best = range;
+      }
+      if (best && best[2] > 0) coveredGenLines.add(i + 1);
     }
-    if (best && best[2] > 0) coveredGenLines.add(i + 1);
   }
   const mapMatch = /sourceMappingURL=data:application\/json;base64,([A-Za-z0-9+/=]+)/.exec(mod.source);
   if (SourceMapConsumer && mapMatch) {
@@ -99,7 +113,9 @@ for (const [path, mod] of modules) {
         if (coveredGenLines.has(m.generatedLine)) coveredOrigLines.add(m.originalLine);
       });
       if (mappedLines.size > 0) {
-        perFile.set(path, { covered: coveredOrigLines.size, total: mappedLines.size, mapped: true });
+        const list = perVariant.get(path) ?? [];
+        list.push({ coveredSet: coveredOrigLines, total: mappedLines.size, mapped: true });
+        perVariant.set(path, list);
         continue;
       }
     } catch {
@@ -107,7 +123,25 @@ for (const [path, mod] of modules) {
     }
   }
   const total = lines.filter((l) => l.trim().length > 0).length;
-  perFile.set(path, { covered: coveredGenLines.size, total, mapped: false });
+  const list = perVariant.get(path) ?? [];
+  list.push({ coveredSet: coveredGenLines, total, mapped: false });
+  perVariant.set(path, list);
+}
+
+// Merge source variants of one path: union the covered line sets
+// (mapped variants win — their lines are original TS lines), total
+// is the largest variant's denominator.
+const perFile = new Map(); // path -> { covered, total, mapped }
+for (const [path, variants] of perVariant) {
+  const mapped = variants.filter((v) => v.mapped);
+  const pool = mapped.length > 0 ? mapped : variants;
+  const coveredSet = new Set();
+  for (const v of pool) for (const line of v.coveredSet) coveredSet.add(line);
+  perFile.set(path, {
+    covered: coveredSet.size,
+    total: Math.max(...pool.map((v) => v.total)),
+    mapped: mapped.length > 0,
+  });
 }
 
 const allSrc = srcFiles(join(root, "src"));

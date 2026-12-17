@@ -71,6 +71,30 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   const [privacyRecourse, setPrivacyRecourse] = React.useState(false);
   const [done, setDone] = React.useState<Done | null>(null);
   const [copied, setCopied] = React.useState(false);
+  // Sweep 133: one busy flag for every async leg (pick, convert,
+  // save, open, regenerate). The progress line gated only the
+  // convert buttons, so during a save panel / open confirm the
+  // dialog could be closed, re-picked, or double-saved underneath.
+  const [busy, setBusy] = React.useState(false);
+  const busyRef = React.useRef(false);
+  const beginBusy = (): boolean => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = false;
+    setBusy(false);
+  };
+  const runBusy = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (!beginBusy()) return undefined;
+    try {
+      return await fn();
+    } finally {
+      endBusy();
+    }
+  };
   const open = selector?.kind === "converter";
 
   // A fresh dialog every time it opens.
@@ -82,6 +106,8 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     setPrivacyRecourse(false);
     setDone(null);
     setCopied(false);
+    setBusy(false);
+    busyRef.current = false;
   }, [open]);
 
   if (!open) return null;
@@ -124,24 +150,34 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   };
 
   const pickPrismFile = async () => {
+    // Busy spans the panel itself, not just opening it: the picked
+    // callback lands later, and a second click meanwhile stacked a
+    // second listener/panel (sweep 133).
+    if (!beginBusy()) return;
     if (native.isNative) {
       // Listen first, then open the panel — the same non-blocking pattern
       // as Import Prism File (Nov 9 deadlock fix).
-      const off = await native.onPrismFilePicked(async (path) => {
-        off();
-        if (!path) return;
-        try {
-          await convertPrismFile(
-            await withGuiReadTimeout(() => native.readPrismBytes(path), path),
-            fileTitle(path),
-          );
-        } catch (err) {
-          const recourse = tccImportRecourse(path, err, native.isMac);
-          setPrivacyRecourse(recourse !== null);
-          setError(recourse?.message ?? `“${path}” couldn't be read.`);
-        }
-      });
-      await native.choosePrismFile(defaultSaveFolder("projects", ""));
+      try {
+        const off = await native.onPrismFilePicked(async (path) => {
+          off();
+          try {
+            if (!path) return;
+            await convertPrismFile(
+              await withGuiReadTimeout(() => native.readPrismBytes(path), path),
+              fileTitle(path),
+            );
+          } catch (err) {
+            const recourse = tccImportRecourse(path, err, native.isMac);
+            setPrivacyRecourse(recourse !== null);
+            setError(recourse?.message ?? `“${path}” couldn't be read.`);
+          } finally {
+            endBusy();
+          }
+        });
+        await native.choosePrismFile(defaultSaveFolder("projects", ""));
+      } catch {
+        endBusy();
+      }
       return;
     }
     const input = document.createElement("input");
@@ -149,16 +185,26 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     input.accept = ".prism";
     input.onchange = () => {
       const file = input.files?.[0];
-      if (!file) return;
+      if (!file) {
+        endBusy();
+        return;
+      }
       const reader = new FileReader();
-      reader.onload = () => void convertPrismFile(new Uint8Array(reader.result as ArrayBuffer), file.name);
-      reader.onerror = () => setError(`“${file.name}” couldn't be read.`);
+      reader.onload = () => {
+        void convertPrismFile(new Uint8Array(reader.result as ArrayBuffer), file.name).finally(endBusy);
+      };
+      reader.onerror = () => {
+        setError(`“${file.name}” couldn't be read.`);
+        endBusy();
+      };
       reader.readAsArrayBuffer(file);
     };
+    input.oncancel = () => endBusy();
     input.click();
   };
 
-  const convertCurrentProject = async (format: "prism" | "pzfx") => {
+  const convertCurrentProject = (format: "prism" | "pzfx") =>
+    runBusy(async () => {
     setError(null);
     setDone(null);
     const project = get();
@@ -187,7 +233,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     } finally {
       setProgress(null);
     }
-  };
+    });
 
   /** The extension, save-panel title and filter label for a done direction. */
   const doneFormat = (direction: Direction): { ext: string; title: string; label: string } =>
@@ -197,7 +243,8 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         ? { ext: "prism", title: "Save as Prism", label: "GraphPad Prism File" }
         : { ext: "pzfx", title: "Save as .pzfx", label: "GraphPad Prism File" };
 
-  const saveDone = async () => {
+  const saveDone = () =>
+    runBusy(async () => {
     if (!done) return;
     const format = doneFormat(done.direction);
     const fallback = `${baseName(done.sourceName)}.${format.ext}`;
@@ -235,7 +282,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     a.click();
     URL.revokeObjectURL(url);
     setDone({ ...done, savedPath: fallback });
-  };
+    });
 
   /** Load the converted project (Prism → Titer), with the same dirty
    *  check "Open in Titer" uses. The load clears the regen registry, so
@@ -258,20 +305,22 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     return true;
   };
 
-  const openInTiter = async () => {
-    if (!done?.project) return;
-    await openConvertedProject();
-  };
+  const openInTiter = () =>
+    runBusy(async () => {
+      if (!done?.project) return;
+      await openConvertedProject();
+    });
 
   /** "Regenerate graphs…" on the done panel: open the converted project
    *  (it must be open before graphs can be built into it), then open the
    *  regen preview on it. */
-  const regenerateGraphs = async () => {
-    if (!done?.graphPlans?.length) return;
-    if (!(await openConvertedProject())) return;
-    setRegenPlans(null, done.graphPlans);
-    onOpenRegenerate?.();
-  };
+  const regenerateGraphs = () =>
+    runBusy(async () => {
+      if (!done?.graphPlans?.length) return;
+      if (!(await openConvertedProject())) return;
+      setRegenPlans(null, done.graphPlans);
+      onOpenRegenerate?.();
+    });
 
   const copyReport = async () => {
     if (!done) return;
@@ -286,7 +335,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
   return (
     <Dialog
       open={open}
-      onClose={progress ? undefined : closeSelector}
+      onClose={progress || busy ? undefined : closeSelector}
       title="Convert"
       description="Convert between Prism files and the open Titer format. The original file is never changed. Graphs and layouts don't transfer — Prism stores them in a binary format it doesn't document."
     >
@@ -338,16 +387,20 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
           </pre>
           {done.savedPath && <p className="text-regular text-secondary">Saved to “{done.savedPath}”.</p>}
           <div className="flex flex-wrap gap-2">
-            <Button variant="accent" onClick={() => void saveDone()}>
+            <Button variant="accent" disabled={busy} onClick={() => void saveDone()}>
               {done.direction === "prism-to-hlx"
                 ? "Save .hlx…"
                 : done.direction === "hlx-to-prism"
                   ? "Save .prism…"
                   : "Save .pzfx…"}
             </Button>
-            {done.direction === "prism-to-hlx" && <Button onClick={() => void openInTiter()}>Open in Titer</Button>}
+            {done.direction === "prism-to-hlx" && (
+              <Button disabled={busy} onClick={() => void openInTiter()}>
+                Open in Titer
+              </Button>
+            )}
             {done.direction === "prism-to-hlx" && liveRegenPlans?.some((p) => p.reconstructible) && (
-              <Button variant="accent" onClick={() => void regenerateGraphs()}>
+              <Button variant="accent" disabled={busy} onClick={() => void regenerateGraphs()}>
                 Regenerate graphs…
               </Button>
             )}
@@ -358,13 +411,13 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       {!done && (
         <div className="flex gap-2">
           {direction === "prism-to-hlx" ? (
-            <Button variant="accent" disabled={progress !== null} onClick={() => void pickPrismFile()}>
+            <Button variant="accent" disabled={progress !== null || busy} onClick={() => void pickPrismFile()}>
               Choose .prism file…
             </Button>
           ) : (
             <Button
               variant="accent"
-              disabled={progress !== null}
+              disabled={progress !== null || busy}
               onClick={() => void convertCurrentProject(direction === "hlx-to-prism" ? "prism" : "pzfx")}
             >
               Convert this project…

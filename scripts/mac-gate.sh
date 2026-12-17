@@ -231,8 +231,18 @@ if [ "$FREE_GB" -ge 5 ]; then
     # under a timestamped name instead of clobbering the only copy of
     # the pre-proof profile; the fresh backup below then snapshots the
     # current live file as usual.
+    # Sweep 133: a directory (or other non-regular file) at the
+    # backup path is not a backup — refuse instead of mv/rm/cp
+    # treating it as one and destroying whatever it holds.
+    if [ -e "$PROOF_BACKUP" ] && [ ! -f "$PROOF_BACKUP" ]; then
+      echo "DMG_PROOF_BACKUP_NOT_REGULAR $PROOF_BACKUP exists and is not a regular file; refusing"
+      PROOF_BACKUP_PRESERVE_FAILED=1
+      leg_fail 1
+    fi
     if [ -f "$PROOF_BACKUP" ]; then
-      if mv "$PROOF_BACKUP" "$PROOF_BACKUP.prev-$(date +%Y%m%d%H%M%S)"; then
+      # Sweep 133: unique suffix — two runs in the same second used
+      # to overwrite the preserved archive.
+      if mv "$PROOF_BACKUP" "$PROOF_BACKUP.prev-$(date +%Y%m%d%H%M%S)-$$-$RANDOM"; then
         echo "DMG_PROOF_BACKUP_PRESERVED previous unresolved backup moved aside"
       else
         # N7: the move did not preserve the backup, so the rm and the
@@ -254,6 +264,12 @@ if [ "$FREE_GB" -ge 5 ]; then
         PROOF_BACKUP_FAILED=1
         echo "LIVE_PROFILE_BACKUP_FAIL $LIVE_DISCOVERY"
       fi
+    elif [ "$PROOF_BACKUP_PRESERVE_FAILED" = "1" ]; then
+      # Sweep 133: snapshot skipped is not "absent" — log the truth.
+      echo "LIVE_PROFILE_SNAPSHOT_SKIPPED preserve failed; live profile untouched"
+    elif [ -e "$LIVE_DISCOVERY" ]; then
+      echo "LIVE_PROFILE_NOT_REGULAR $LIVE_DISCOVERY exists and is not a regular file"
+      PROOF_BACKUP_FAILED=1
     else
       echo "LIVE_PROFILE_ABSENT_BEFORE_PROOF $LIVE_DISCOVERY"
     fi
@@ -269,7 +285,35 @@ if [ "$FREE_GB" -ge 5 ]; then
     # order matches name order. With no preservation step landed yet
     # there are no .prev-* files and this is a no-op.
     PROOF_BACKUP_PREV_KEEP=3
-    ls -td "$PROOF_BACKUP".prev-* 2>/dev/null | tail -n +$((PROOF_BACKUP_PREV_KEEP + 1)) | while IFS= read -r prev_backup; do
+    # Sweep 133: glob array + mtime insertion sort, not ls|read —
+    # a newline in the worktree path split one archive into two
+    # bogus rm targets. Non-regular entries are never pruned.
+    prev_backups=()
+    for prev_backup in "$PROOF_BACKUP".prev-*; do
+      [ -f "$prev_backup" ] || continue
+      prev_backups+=("$prev_backup")
+    done
+    # Newest first (bash 3.2 on macOS: no mapfile/sort -z).
+    sorted_prev=()
+    for prev_backup in ${prev_backups[@]+"${prev_backups[@]}"}; do
+      prev_mtime=$(stat -f %m "$prev_backup" 2>/dev/null || stat -c %Y "$prev_backup" 2>/dev/null || echo 0)
+      inserted=0
+      next_sorted=()
+      for kept in ${sorted_prev[@]+"${sorted_prev[@]}"}; do
+        kept_mtime=$(stat -f %m "$kept" 2>/dev/null || stat -c %Y "$kept" 2>/dev/null || echo 0)
+        if [ "$inserted" = "0" ] && [ "$prev_mtime" -ge "$kept_mtime" ]; then
+          next_sorted+=("$prev_backup")
+          inserted=1
+        fi
+        next_sorted+=("$kept")
+      done
+      [ "$inserted" = "0" ] && next_sorted+=("$prev_backup")
+      sorted_prev=("${next_sorted[@]}")
+    done
+    prev_index=0
+    for prev_backup in ${sorted_prev[@]+"${sorted_prev[@]}"}; do
+      prev_index=$((prev_index + 1))
+      [ "$prev_index" -le "$PROOF_BACKUP_PREV_KEEP" ] && continue
       if rm -f "$prev_backup"; then
         echo "DMG_PROOF_BACKUP_PRUNED $prev_backup"
       else
