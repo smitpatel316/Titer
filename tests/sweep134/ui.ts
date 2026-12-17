@@ -127,7 +127,7 @@ await test("project-parse: stale worker cannot fail replacement's parses", () =>
 await test("dialogs/sheets: focus fallback, IME, allocation, reset guards", () => {
   const dialog = read("src/ui/dialog.tsx");
   assert.ok(dialog.includes('[aria-hidden="true"]'), "aria-hidden candidates rejected");
-  assert.ok(dialog.includes("active === document.body"), "controlled close falls back past dead invoker");
+  assert.ok(dialog.includes("controlled-close focus fallback REMOVED"), "controlled-close fallback removed (seq750 gate crash)");
   assert.ok(read("src/views/tables/grid.tsx").includes("e.isComposing || e.keyCode === 229"), "paste Escape IME guard");
   assert.ok(read("src/views/tables/import-dialog.tsx").includes('[role="button"]'), "import Enter skips role=button");
   const convert = read("src/components/convert-to-nested-dialog.tsx");
