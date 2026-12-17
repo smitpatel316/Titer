@@ -47,8 +47,8 @@
 //   signed bytes, replaying a signature onto a different id, version,
 //   manifest, entry file or analysis set fails verification; swapping
 //   any of them after signing fails too. Stripping the attestation
-//   field from a reserved-id manifest fails earlier, structurally
-//   (manifest.ts requires it for reserved ids).
+//   field from a reserved-id manifest fails at parse-time
+//   verification in the loader (manifest.ts checks only its shape).
 //
 // ── Key storage and rotation (honest story) ─────────────────────────────
 //   - The pinned root below ships PUBLIC keys only. Rotation = pin a
@@ -444,9 +444,10 @@ export type AttestationVerdict =
  * Verify a manifest's publisher attestation against a trust root
  * (defaults to the pinned root above; tests pin their own).
  *
- *   - reserved id, no attestation → fail (structural rejection in
- *     manifest.ts normally catches this first; repeated here so no
- *     caller can skip it by hand-building a manifest);
+ *   - reserved id, no attestation → fail (manifest.ts checks only
+ *     the attestation's shape, so this is the rejection every
+ *     install path goes through — no caller can skip it by
+ *     hand-building a manifest);
  *   - reserved id, attestation publisher ≠ "titer" → fail;
  *   - attestation present, publisher unpinned → fail (never ignored);
  *   - attestation names an unpinned keyId → fail (revoked/unknown);
