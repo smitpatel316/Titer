@@ -327,7 +327,11 @@ struct ChannelManifestDoc {
     /// per-arch fields above, else the legacy single `update` asset,
     /// as shipped clients always did.
     #[serde(rename = "updateByArch")]
-    update_by_arch: Option<std::collections::BTreeMap<String, ChannelUpdateAsset>>,
+    // Entries ride as opaque JSON: only the SELECTED arch's entry is
+    // deserialized as an asset (see parse_channel_manifest_for_arch),
+    // so a malformed entry for another/future arch cannot reject a
+    // manifest this client could install from.
+    update_by_arch: Option<std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 /// The manifest's promised version + the installable asset selected
@@ -354,6 +358,7 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
     // a manifest WITH per-arch entries resolves only this arch's entry
     // (never the legacy zip, which may be the other processor); only a
     // manifest with no per-arch block at all falls back to `update`.
+    let selected: ChannelUpdateAsset;
     let (asset, arch_label) = match &doc.update_by_arch {
         Some(by_arch) => {
             let label = match arch {
@@ -362,10 +367,13 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
                 _ => None,
             }
             .ok_or("channel manifest is per-architecture but this app's architecture is unknown")?;
-            let asset = by_arch
+            let value = by_arch
                 .get(label)
                 .ok_or("channel manifest names no installable update for this architecture")?;
-            (asset, label.to_string())
+            selected = serde_json::from_value(value.clone()).map_err(|e| {
+                format!("channel manifest's {label} update asset is malformed: {e}")
+            })?;
+            (&selected, label.to_string())
         }
         None => {
             // Flat per-arch fields (Dec 16 2026, main): this arch's
@@ -420,6 +428,10 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
 
 /// The manifest's promised version + installable asset for this build's
 /// arch, validated (the pre-Lane B entry point, kept for its pins).
+/// Test-only: the production resolver calls
+/// `parse_channel_manifest_for_arch` directly, and an un-gated wrapper
+/// is dead code in the non-test binary (the clippy gate refused it).
+#[cfg(test)]
 fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), String> {
     let parsed = parse_channel_manifest_for_arch(text, host_arch_label())?;
     Ok((parsed.version, parsed.url, parsed.sha256, parsed.size))
@@ -432,7 +444,9 @@ fn parse_channel_manifest(text: &str) -> Result<(String, String, String, u64), S
 /// asset, and either falls back to the single `update` asset when the
 /// channel names no per-arch asset for it. Delegates to
 /// `parse_channel_manifest_for_arch` (Lane B) so both manifest shapes
-/// select through one code path.
+/// select through one code path. Test-only, like
+/// `parse_channel_manifest` above: no production caller remains.
+#[cfg(test)]
 fn parse_channel_manifest_for_host(
     text: &str,
     host: u32,
@@ -769,6 +783,10 @@ struct ArmedUpdate {
     /// window is "already staging", not "already staged" — quitting
     /// then kills staging before any helper exists (Low#158).
     helper_started: bool,
+    /// True when the claim belongs to the rollback helper (Lane B
+    /// review): apply and rollback share this one slot, so either
+    /// operation refuses while the other is claimed — in either order.
+    rollback: bool,
 }
 
 static ARMED_UPDATE: std::sync::Mutex<Option<ArmedUpdate>> = std::sync::Mutex::new(None);
@@ -811,14 +829,45 @@ fn armed_refusal(helper_started: bool) -> String {
 /// here and stages nothing.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn claim_armed_update(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
+    claim_armed_as(marker, download_dir, false)
+}
+
+/// The rollback twin of `claim_armed_update`: the SAME slot, so a
+/// rollback claimed first makes a following apply refuse (and vice
+/// versa) — one helper waiting on this PID at a time, whoever armed
+/// first. Released on setup failure by the caller, like apply's.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn claim_armed_rollback(marker: PathBuf, download_dir: PathBuf) -> Result<(), String> {
+    claim_armed_as(marker, download_dir, true)
+}
+
+fn claim_armed_as(
+    marker: PathBuf,
+    download_dir: PathBuf,
+    rollback: bool,
+) -> Result<(), String> {
     let mut armed = armed_update_lock();
     if let Some(existing) = armed.as_ref() {
-        return Err(armed_refusal(existing.helper_started));
+        return Err(if existing.rollback {
+            if rollback {
+                "a rollback is already under way".to_string()
+            } else {
+                "a rollback is already under way; restart into the rolled-back version before updating again"
+                    .to_string()
+            }
+        } else if rollback {
+            "an update is already staged and waiting for Titer to quit; let it install, or cancel the quit and check again, before rolling back"
+                .to_string()
+        } else {
+            armed_refusal(existing.helper_started)
+        });
+
     }
     *armed = Some(ArmedUpdate {
         marker,
         download_dir,
         helper_started: false,
+        rollback,
     });
     Ok(())
 }
@@ -1230,7 +1279,12 @@ pub async fn apply_update(path: String, version: String) -> Result<String, Strin
 /// mounted app, which is also what accepts updates), so it only ever
 /// clears leftovers of a finished cycle -- never a pending rollback
 /// copy. If the markers somehow outlive their backup, the app says
-/// so loudly and discards only the markers.
+/// so loudly and discards only the markers. If the crash-counter
+/// reset or the pending-marker write itself fails, the helper
+/// restores the backup and exits without launching: a new bundle
+/// opened without its probation marker could neither be confirmed
+/// clean nor rolled back, so probation must be recorded before the
+/// new app ever starts.
 ///
 /// Compiled on every platform (dead off macOS) so the script's tests
 /// run on every gate, not just the Mac's.
@@ -1255,8 +1309,7 @@ fn swap_helper_script(
          rm -rf \"$BACKUP\"\n\
          if ! mv \"$OLD\" \"$BACKUP\"; then rm -rf {stage}; rm -rf {download_dir}; exit 1; fi\n\
          if ! mv {new_bundle} \"$OLD\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
-         rm -f {counter}\n\
-         printf '%s\\n' {version} > {pending}\n\
+         if ! rm -f {counter} || ! printf '%s\\n' {version} > {pending}; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then rm -rf {stage}; rm -rf {download_dir}; fi; exit 1; fi\n\
          xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n\
          open \"$OLD\"\n\
          rm -rf {download_dir}\n\
@@ -1609,6 +1662,10 @@ fn discard_pending_markers(bundle: &Path) -> Result<(), String> {
 /// the swap helper. Failure exits restore or leave files in place —
 /// nothing is deleted on a failed rollback except a fully-restored
 /// rejected bundle's staging:
+/// - quit cancelled before the helper woke (its still-wanted marker
+///   gone — `cancel_quit` disarmed the claim) → stage cleaned, exit 0,
+///   bundle untouched: the user called the rollback off, and a later
+///   unrelated quit must not restore the old bundle unprompted;
 /// - can't set the current bundle aside → exit 1, nothing moved;
 /// - backup won't move in → the rejected bundle goes back first
 ///   (best effort), exit 1, backup and rejected copy left in place;
@@ -1620,6 +1677,7 @@ fn rollback_helper_script(pid: u32, stage: &Path, bundle: &Path) -> String {
          # Titer rollback helper: restore the previous bundle once the\n\
          # crashing app has exited.\n\
          while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
+         if [ ! -f {marker} ]; then rm -rf {stage}; exit 0; fi\n\
          OLD={bundle}\n\
          BACKUP=\"$OLD.titer-update-backup\"\n\
          REJECTED=\"$OLD.titer-update-rejected\"\n\
@@ -1632,6 +1690,7 @@ fn rollback_helper_script(pid: u32, stage: &Path, bundle: &Path) -> String {
          rm -rf {stage}\n",
         pid = pid,
         stage = sh_quote(stage),
+        marker = sh_quote(&armed_marker_path(stage)),
         bundle = sh_quote(bundle),
         pending = sh_quote(&pending_marker_path(bundle)),
         counter = sh_quote(&crash_counter_path(bundle)),
@@ -1705,45 +1764,61 @@ pub async fn rollback_update() -> Result<String, String> {
 #[cfg(target_os = "macos")]
 fn rollback_update_sync() -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
-    // A staged swap helper waiting on this PID and a rollback helper
-    // waiting on the same PID would race the bundle renames on quit.
-    // Refuse while armed: the staged update installs (or is disarmed
-    // by a cancelled quit) first; rollback is then armed cleanly.
-    if update_already_armed() {
-        return Err(
-            "an update is already staged and waiting for Titer to quit; let it install, or cancel the quit and check again, before rolling back"
-                .to_string(),
-        );
-    }
-    let bundle = current_bundle()?;
-    if !backup_bundle_path(&bundle).is_dir() {
-        return Err(
-            "the previous version's backup is missing, so Titer can't roll back automatically — nothing was changed"
-                .to_string(),
-        );
-    }
-    let rejected = PathBuf::from(format!("{}.titer-update-rejected", bundle.display()));
-    if rejected.exists() {
-        return Err("a rollback is already under way".to_string());
-    }
+    // One armed claim for BOTH helpers (Lane B review): a staged swap
+    // helper and a rollback helper waiting on this PID would race the
+    // bundle renames on quit. The old code only CHECKED the slot
+    // (`update_already_armed`) without claiming it, so a rollback
+    // followed by an apply — whose rejected-bundle check passes
+    // because the rejected copy does not exist until after exit —
+    // armed a second helper on the same quit. Claim first,
+    // atomically, in either order; the loser refuses. The claim also
+    // precedes bundle resolution, so the refusal stays the armed
+    // error even where no bundle can be resolved (its tests).
     let stage = create_staging_dir("rollback")?;
+    let marker = armed_marker_path(&stage);
+    if let Err(e) = claim_armed_rollback(marker.clone(), stage.clone()) {
+        cleanup_staging_dir(&stage);
+        return Err(e);
+    }
     let outcome = (|| -> Result<String, String> {
-        let helper = stage.join("rollback.sh");
-        let script = rollback_helper_script(std::process::id(), &stage, &bundle);
-        std::fs::write(&helper, script)
-            .map_err(|e| format!("couldn't write the rollback helper: {e}"))?;
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("couldn't make the rollback helper executable: {e}"))?;
-        Command::new("/bin/sh")
-            .arg(&helper)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("couldn't start the rollback helper: {e}"))?;
-        Ok("restarting".to_string())
+        let bundle = current_bundle()?;
+        if !backup_bundle_path(&bundle).is_dir() {
+            return Err(
+                "the previous version's backup is missing, so Titer can't roll back automatically — nothing was changed"
+                    .to_string(),
+            );
+        }
+        let rejected = PathBuf::from(format!("{}.titer-update-rejected", bundle.display()));
+        if rejected.exists() {
+            return Err("a rollback is already under way".to_string());
+        }
+        // Arm under the slot lock, as apply does: a quit cancelled
+        // while staging disarms the claim (`cancel_quit` removes the
+        // marker and frees the slot), and the arm step then aborts
+        // instead of writing the marker and spawning a helper a later
+        // unrelated quit would wake. A cancel AFTER arming removes
+        // the marker the helper re-checks after the PID exits, so it
+        // no-ops the same way the swap helper does.
+        arm_update_helper_if_still_claimed(&marker, || {
+            let helper = stage.join("rollback.sh");
+            let script = rollback_helper_script(std::process::id(), &stage, &bundle);
+            std::fs::write(&helper, script)
+                .map_err(|e| format!("couldn't write the rollback helper: {e}"))?;
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("couldn't make the rollback helper executable: {e}"))?;
+            Command::new("/bin/sh")
+                .arg(&helper)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("couldn't start the rollback helper: {e}"))?;
+            Ok(())
+        })
+        .map(|()| "restarting".to_string())
     })();
     if outcome.is_err() {
+        release_armed_update(&marker);
         cleanup_staging_dir(&stage);
     }
     outcome
@@ -1949,6 +2024,31 @@ mod tests {
             "b04cbff806def5a34b2304ff2a5b6c5a76228366f7582be9959721d0e3af7875"
         );
         assert_eq!(size, 137190059);
+    }
+
+    // Lane B review: only the SELECTED arch's entry is deserialized
+    // as an asset. A malformed entry under another/future arch key
+    // (`ia64: "garbage-from-the-future"`, as the frontend pin feeds)
+    // must not reject a manifest this client can install from.
+    // Pre-fix FAIL: serde deserialized every map value, so the whole
+    // document was refused before selection. A malformed SELECTED
+    // entry, or a map with no selected entry, still refuses.
+    #[test]
+    fn parse_ignores_a_malformed_entry_for_another_arch() {
+        let sha = "a".repeat(64);
+        let text = format!(
+            r#"{{"version":"2.6.2","updateByArch":{{"arm64":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.6.2.zip","sha256":"{sha}","size":137190059}},"ia64":"garbage-from-the-future"}}}}"#
+        );
+        let parsed = parse_channel_manifest_for_arch(&text, "arm64")
+            .expect("selected arch parses despite a malformed ia64 entry");
+        assert_eq!(parsed.version, "2.6.2");
+        assert!(parsed.url.ends_with("Titer-2.6.2.zip"), "{}", parsed.url);
+        let bad_selected = format!(
+            r#"{{"version":"2.6.2","updateByArch":{{"arm64":"garbage","ia64":"garbage"}}}}"#
+        );
+        assert!(parse_channel_manifest_for_arch(&bad_selected, "arm64").is_err());
+        let missing = r#"{"version":"2.6.2","updateByArch":{"ia64":"garbage"}}"#;
+        assert!(parse_channel_manifest_for_arch(missing, "arm64").is_err());
     }
 
     // Per-arch assets (Dec 16 2026 audit): each Mac host downloads its
@@ -2163,7 +2263,8 @@ mod tests {
         // cancelled-quit marker check (pinned in detail below). The
         // stage is removed on the disarm branch, on each failure exit
         // below (sweep 127: a failed swap must not leak the extracted
-        // stage), and after the swap and the relaunch — five removals,
+        // stage), after the swap and the relaunch, and on the
+        // probation-record failure exit below — six removals,
         // none reachable while the app is still running. A slow quit
         // reaches none of them early: it waits, marker in place.
         assert_eq!(script.matches("exit 0").count(), 1, "{script}");
@@ -2171,7 +2272,7 @@ mod tests {
             script
                 .matches("rm -rf \"/tmp/titer-update-2.0.32-abcdefghijklmnop\"")
                 .count(),
-            5,
+            6,
             "{script}"
         );
         // Backup lifecycle: the old bundle is moved aside, restored if
@@ -2207,9 +2308,20 @@ mod tests {
         );
         assert_eq!(
             script.matches("rm -rf \"/tmp/titer-update-download-abcdefghijklmnop\"").count(),
-            5,
+            6,
             "{script}"
         );
+        // Lane B review: probation is recorded before the new bundle
+        // opens — if the crash-counter reset or the pending-marker
+        // write fails, the helper restores the backup and exits
+        // without launching. Pre-fix FAIL: both writes were unchecked
+        // and the script opened the new bundle regardless.
+        let probation_guard = "if ! rm -f \"/Applications/Titer.app.titer-update-crashes\" || ! printf '%s\\n' \"2.0.32\" > \"/Applications/Titer.app.titer-update-pending\"; then rm -rf \"$OLD\"; if mv \"$BACKUP\" \"$OLD\"; then";
+        assert!(script.contains(probation_guard), "{script}");
+        let guard_at = script.find(probation_guard).unwrap();
+        let open_at = script.find("open \"$OLD\"").unwrap();
+        let swap_in_at = script.find("mv \"/tmp/titer-update-2.0.32-abcdefghijklmnop/Titer.app\"").unwrap();
+        assert!(swap_in_at < guard_at && guard_at < open_at, "{script}");
         assert!(script.contains("open \"$OLD\""), "{script}");
     }
 
@@ -2252,10 +2364,19 @@ mod tests {
     // marker file the helper checks and frees the slot, so a later
     // manual check can stage the update again. The old helper then
     // finds no marker and no-ops, so re-applying never races it.
+    // Lane B review: tests that mutate the process-wide ARMED_UPDATE
+    // slot must not interleave — one test's disarm could free another
+    // test's claim mid-assertion and flake its expect_err. Serialise
+    // the whole bodies under one lock.
+    static ARMED_STATE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn armed_state_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        ARMED_STATE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn armed_update_refuses_a_second_claim_until_disarmed() {
-        // Serialised with any other armed-state test via the state
-        // itself: start from a clean slate whatever ran before.
+        let _armed_guard = armed_state_test_guard();
+        // Start from a clean slate whatever ran before.
         disarm_armed_update();
         let dir = std::env::temp_dir().join(format!("titer-updater-armed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2328,6 +2449,7 @@ mod tests {
 
     #[test]
     fn claim_loser_cleans_only_a_distinct_download() {
+        let _armed_guard = armed_state_test_guard();
         // CR on #229: a loser whose download dir is not the armed
         // winner's reclaims it; the winner's own (shared) download
         // dir is never touched by the loser's cleanup.
@@ -2729,6 +2851,30 @@ mod tests {
         }
     }
 
+    // Lane B review: probation must be recorded BEFORE the new bundle
+    // launches. With the pending-marker path unwritable (a directory
+    // sits there), the helper restores the previous bundle and exits
+    // nonzero without opening anything. Pre-fix FAIL: the write
+    // result was ignored, the new bundle opened with no marker, and
+    // the script exited 0.
+    #[cfg(unix)]
+    #[test]
+    fn swap_helper_restores_the_backup_when_the_probation_marker_cannot_be_written() {
+        let fx = swap_fixture("probation-write-fails", true, true, false);
+        std::fs::create_dir_all(pending_marker_path(&fx.bundle)).unwrap();
+        let mut helper = run_swap_script(&fx, dead_pid());
+        let status =
+            wait_child(&mut helper, 10).expect("helper exits after the failed marker write");
+        assert!(!status.success(), "an unrecorded probation must fail loud: {status}");
+        assert!(fx.bundle.join("OLD").is_file(), "previous bundle restored in place");
+        assert!(
+            !fx.bundle.join("NEW").exists(),
+            "new bundle must not stay swapped in without probation"
+        );
+        assert!(!fx.open_log.exists(), "helper must not launch the unprobated bundle");
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
     #[cfg(unix)]
     #[test]
     fn swap_helper_survives_a_slow_quit_then_swaps() {
@@ -3063,6 +3209,15 @@ mod tests {
             "{script}"
         );
         let aside_at = script.find("mv \"$OLD\" \"$REJECTED\"").unwrap();
+        // Cancelled-quit check (Lane B review): after the PID exits
+        // and before the bundle is touched, a missing still-wanted
+        // marker (the quit was cancelled and the claim disarmed)
+        // cleans the stage and exits without restoring anything.
+        let marker_check = "if [ ! -f \"/tmp/titer-rollback-abcdefghijklmnop/still-wanted\" ]; then rm -rf \"/tmp/titer-rollback-abcdefghijklmnop\"; exit 0; fi";
+        assert!(script.contains(marker_check), "{script}");
+        let wait_at = script.find("while kill -0 777").unwrap();
+        let marker_at = script.find(marker_check).unwrap();
+        assert!(wait_at < marker_at && marker_at < aside_at, "{script}");
         let restore_at = script.find("mv \"$BACKUP\" \"$OLD\"").unwrap();
         let markers_at = script.find("rm -f \"/Applications/Titer.app.titer-update-pending\"").unwrap();
         let open_at = script.find("open \"$OLD\"").unwrap();
@@ -3095,6 +3250,9 @@ mod tests {
         std::fs::write(crash_counter_path(&bundle), "3").unwrap();
         let stage = root.join("stage");
         std::fs::create_dir_all(&stage).unwrap();
+        // The armed claim's still-wanted marker: production writes it
+        // when the rollback helper is armed, before spawning it.
+        std::fs::write(armed_marker_path(&stage), b"").unwrap();
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let open_log = root.join("open.log");
@@ -3116,6 +3274,30 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap()
+    }
+
+    // Lane B review: a rollback whose quit was cancelled (the
+    // still-wanted marker removed by `cancel_quit`'s disarm) no-ops
+    // when the process eventually exits — bundle untouched, backup
+    // kept, stage cleaned, nothing relaunched. Pre-fix FAIL: the
+    // script had no marker check, so a later unrelated quit restored
+    // the old bundle unprompted.
+    #[cfg(unix)]
+    #[test]
+    fn rollback_helper_disarmed_by_a_cancelled_quit_leaves_the_bundle() {
+        let (root, bundle, stage, bin) = rollback_fixture("cancelled-quit", true);
+        std::fs::remove_file(armed_marker_path(&stage)).unwrap();
+        let mut helper = run_rollback_script(&root, &stage, &bundle, &bin, dead_pid());
+        let status = wait_child(&mut helper, 10).expect("disarmed rollback helper exits");
+        assert!(status.success(), "{status}");
+        assert!(bundle.join("NEW").is_file(), "current bundle untouched by a disarmed rollback");
+        assert!(
+            backup_bundle_path(&bundle).is_dir(),
+            "backup kept for a later, deliberate rollback"
+        );
+        assert!(!root.join("open.log").exists(), "disarmed helper must not relaunch");
+        assert!(!stage.exists(), "rollback stage cleaned");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg(unix)]
@@ -3150,6 +3332,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Lane B review: ONE armed claim for apply and rollback, in
+    // either order. A claimed rollback refuses a following apply and
+    // a second rollback; releasing frees the slot for apply again.
+    // Pre-fix FAIL: rollback only checked the slot, never claimed it,
+    // so apply-after-rollback armed a second helper on the same quit.
+    #[test]
+    fn rollback_claim_refuses_apply_and_second_rollback() {
+        let _armed_guard = armed_state_test_guard();
+        disarm_armed_update();
+        let dir =
+            std::env::temp_dir().join(format!("titer-laneb-rbclaim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("still-wanted");
+        std::fs::write(&marker, b"").unwrap();
+        claim_armed_rollback(marker.clone(), dir.join("rollback-stage"))
+            .expect("rollback claims the slot");
+        let err = claim_armed_update(dir.join("apply-still-wanted"), dir.join("apply-download"))
+            .expect_err("apply must refuse while a rollback is claimed");
+        assert!(err.contains("rollback is already under way"), "{err}");
+        let err = claim_armed_rollback(
+            dir.join("other-still-wanted"),
+            dir.join("other-stage"),
+        )
+        .expect_err("a second rollback must refuse while one is claimed");
+        assert!(err.contains("rollback is already under way"), "{err}");
+        release_armed_update(&marker);
+        claim_armed_update(marker.clone(), dir.join("apply-download"))
+            .expect("apply claims the freed slot");
+        disarm_armed_update();
+        claim_armed_rollback(marker.clone(), dir.join("rollback-stage"))
+            .expect("rollback claims the freed slot");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // Lane B: a rollback must not arm while a swap helper is already
     // waiting on this PID — two helpers would race the bundle renames
     // on quit. (macOS-only entry point; the guard runs before bundle
@@ -3157,6 +3375,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn rollback_refuses_while_a_swap_is_armed() {
+        let _armed_guard = armed_state_test_guard();
         disarm_armed_update();
         let dir = std::env::temp_dir().join(format!("titer-laneb-armed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
