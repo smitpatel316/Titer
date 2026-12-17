@@ -2043,10 +2043,9 @@ mod tests {
             .expect("selected arch parses despite a malformed ia64 entry");
         assert_eq!(parsed.version, "2.6.2");
         assert!(parsed.url.ends_with("Titer-2.6.2.zip"), "{}", parsed.url);
-        let bad_selected = format!(
-            r#"{{"version":"2.6.2","updateByArch":{{"arm64":"garbage","ia64":"garbage"}}}}"#
-        );
-        assert!(parse_channel_manifest_for_arch(&bad_selected, "arm64").is_err());
+        let bad_selected =
+            r#"{"version":"2.6.2","updateByArch":{"arm64":"garbage","ia64":"garbage"}}"#;
+        assert!(parse_channel_manifest_for_arch(bad_selected, "arm64").is_err());
         let missing = r#"{"version":"2.6.2","updateByArch":{"ia64":"garbage"}}"#;
         assert!(parse_channel_manifest_for_arch(missing, "arm64").is_err());
     }
