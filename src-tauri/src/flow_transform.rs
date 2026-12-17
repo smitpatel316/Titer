@@ -445,9 +445,10 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             // Divide before multiplying, and fall back to the log
             // domain when even that over/underflows (x/T itself can
             // overflow for a tiny T, or underflow to 0 against a
-            // huge sinh factor). Mirrors the TS sweep-133 form.
+            // huge sinh factor). Sweep 134: a subnormal arg counts
+            // as underflow (TS mirror).
             let arg = (x / t.t) * (t.m * LN10).sinh();
-            let asinh_arg = if arg.is_finite() && (arg != 0.0 || x == 0.0) {
+            let asinh_arg = if arg.is_finite() && (arg.abs() >= f64::MIN_POSITIVE || x == 0.0) {
                 arg.asinh()
             } else {
                 x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh(t.m * LN10))
@@ -498,9 +499,12 @@ pub fn invert_transform_value(t: &ResolvedTransform, y: f64) -> f64 {
             // Ratio before scaling by T, log domain when the ratio
             // itself over/underflows (sinh(p) past ~710, or a ratio
             // underflowing to 0 that a huge T would have brought
-            // back into range).
-            let direct = t.t * (p.sinh() / (t.m * LN10).sinh());
-            if direct.is_finite() && (direct != 0.0 || p == 0.0) {
+            // back into range). Sweep 134: a subnormal ratio counts
+            // as underflow — at T=1e308 it rounded to one quantum
+            // and the direct form was 52% too large (TS mirror).
+            let ratio = p.sinh() / (t.m * LN10).sinh();
+            let direct = t.t * ratio;
+            if direct.is_finite() && (ratio.abs() >= f64::MIN_POSITIVE || p == 0.0) {
                 direct
             } else {
                 let log_abs = t.t.ln() + log_sinh(p.abs()) - log_sinh(t.m * LN10);
@@ -791,6 +795,19 @@ mod tests {
             let back = invert_transform_value(&t, transform_value(&t, x));
             assert!((back - x).abs() < 1e-9, "{x} round-trips: {back}");
         }
+    }
+
+    #[test]
+    fn sweep134_arcsinh_subnormal_ratio_uses_log_domain() {
+        // Sweep 134 (TS mirror): at T=1e308, y = 1000 quanta
+        // (≈4.94e-321) the sinh ratio is subnormal and rounds to one
+        // quantum, so the direct form returned ≈4.94e-16 — 52% above
+        // the true ≈3.24e-16. The log-domain form is exact.
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 1e308, "M": 4.5, "A": 0 })).unwrap();
+        let y = 1000.0 * f64::from_bits(1);
+        let v = invert_transform_value(&t, y);
+        assert!((v / 3.2378612996647404e-16 - 1.0).abs() < 1e-9, "subnormal-ratio inverse: {v}");
+        assert_eq!(invert_transform_value(&t, 0.0), 0.0, "zero still inverts to zero");
     }
 
     #[test]
