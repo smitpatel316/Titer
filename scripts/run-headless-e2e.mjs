@@ -20,8 +20,11 @@ const specs = all ? passthrough : [...batch, ...passthrough];
 const run = spawnSync("npx", ["playwright", "test", ...specs], { stdio: "inherit", env, shell: process.platform === "win32" });
 if (run.status !== 0) process.exit(run.status ?? 1);
 if (coverage) {
-  const reportArgs = all ? ["scripts/coverage-report.mjs", "--check"] : ["scripts/coverage-report.mjs"];
-  if (!all) console.log("coverage: batch report only — ratchet check needs the whole suite (--all --coverage)");
+  // Sweep 134: --all with passthrough filters (--grep, one spec) is
+  // not the whole suite either; ratchet only the unfiltered run.
+  const wholeSuite = all && passthrough.length === 0;
+  const reportArgs = wholeSuite ? ["scripts/coverage-report.mjs", "--check"] : ["scripts/coverage-report.mjs"];
+  if (!wholeSuite) console.log("coverage: batch report only — ratchet check needs the whole suite (--all --coverage)");
   const report = spawnSync(process.execPath, reportArgs, { stdio: "inherit" });
   process.exit(report.status ?? 1);
 }
