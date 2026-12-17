@@ -484,8 +484,11 @@ const PT_PER_INCH = 72;
 
 /** An image's size in points at its physical size (pixels / DPI × 72). */
 export function keynoteSizePoints(widthPx: number, heightPx: number, dpi: number): { widthPt: number; heightPt: number } {
-  if (!(widthPx > 0 && heightPx > 0)) throw new Error("Send to Keynote needs a positive image size.");
-  if (!(dpi > 0)) throw new Error("Send to Keynote needs a positive DPI.");
+  // Finite as well as positive (sweep 138): Infinity passed `> 0` and
+  // reached the AppleScript as a literal "Infinity" slide size, and an
+  // infinite DPI silently sized the slide to 0 pt.
+  if (!(widthPx > 0 && heightPx > 0) || !Number.isFinite(widthPx) || !Number.isFinite(heightPx)) throw new Error("Send to Keynote needs a positive image size.");
+  if (!(dpi > 0) || !Number.isFinite(dpi)) throw new Error("Send to Keynote needs a positive DPI.");
   return { widthPt: (widthPx / dpi) * PT_PER_INCH, heightPt: (heightPx / dpi) * PT_PER_INCH };
 }
 
