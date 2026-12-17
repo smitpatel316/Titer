@@ -743,19 +743,18 @@ use r_engine::*;
 use session::*;
 
 fn main() {
-    // GUI-subsystem Windows builds start with no console: attach to the
-    // parent's, if it has one, so CLI output (`titer --help`, convert,
-    // export) reaches the invoking terminal. Launched from Explorer
-    // there is no parent console, the call fails, and no console window
-    // is created — the point of the windows_subsystem attribute above.
-    #[cfg(windows)]
-    unsafe {
-        extern "system" {
-            fn AttachConsole(dw_process_id: u32) -> i32;
-        }
-        // ATTACH_PARENT_PROCESS
-        AttachConsole(0xFFFF_FFFF);
-    }
+    // GUI-subsystem Windows builds start with no console and no valid
+    // standard handles. Repair them before anything prints (cli.rs
+    // `ensure_windows_console`): inherited redirected handles are
+    // duplicated and restored around the parent-console attach (the
+    // attach overwrites the handle table, which would otherwise
+    // divert `titer --help > file` output back to the console), and a
+    // console is allocated only for headless CLI args that would
+    // otherwise have nowhere to write. Launched from Explorer with no
+    // CLI args, nothing is allocated and no console window appears —
+    // the point of the windows_subsystem attribute above.
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    cli::ensure_windows_console(cli::argv_needs_console(&argv));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_cli::init())
