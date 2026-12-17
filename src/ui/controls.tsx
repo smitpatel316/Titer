@@ -154,11 +154,13 @@ export function RadioList<T extends string>({
   onChange,
   options,
   label,
+  disabled,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: Option<T>[];
   label?: string;
+  disabled?: boolean;
 }) {
   const groupName = React.useId().replace(/[^a-zA-Z0-9-]/g, "");
   return (
@@ -170,6 +172,7 @@ export function RadioList<T extends string>({
             name={groupName}
             className="accent-accent focus-visible:ring-2 focus-visible:ring-accent"
             checked={value === o.value}
+            disabled={disabled}
             onChange={() => onChange(o.value)}
           />
           {o.label}
