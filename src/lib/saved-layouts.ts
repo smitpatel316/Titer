@@ -515,7 +515,7 @@ export function applyBuiltInLayout(options: GraphOptions, layout: BuiltInLayout)
   if (layout.id !== "builtin:grayscale-print") return { ...options, ...style };
   const points = options.points
     ? Object.fromEntries(
-        Object.entries(options.points).flatMap(([key, { color: _color, ...rest }]) =>
+        Object.entries(options.points).flatMap(([key, { color: _color, outlineColor: _outlineColor, ...rest }]) =>
           Object.keys(rest).length ? [[key, rest]] : [],
         ),
       )

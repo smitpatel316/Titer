@@ -20,6 +20,7 @@ import { writePrism } from "../../src/lib/prism-write";
 import { graphsShowingDataSet } from "../../src/lib/dataset-manager";
 import { linkedImageMimeForBytes, resolveLinkedPath } from "../../src/lib/linked-image";
 import { paintOf } from "../../src/views/graphs/plot-helpers";
+import { propagateUnifyStyle } from "../../src/lib/graph-unify";
 import type { ProjectFilePayload } from "../../src/lib/project-file";
 import type { GraphOptions, ProjectNode, TableData } from "../../src/store/types";
 
@@ -143,6 +144,60 @@ await check("Low208/209 CONTROL: ordinary break keeps the seq-770 wording", asyn
   const named = res.report.issues.filter((i) => /with a line break/.test(i.message));
   strictEqual(named.length, 1);
   ok(/becomes one space when the file is read back\. The breaks were written as-is\./.test(named[0].message), named[0].message);
+});
+
+// ── CR290 (CodeRabbit review 02:09:52Z on 6d90651e) finding fixes ──
+await check("CR290-F3: grayscale preset clears per-point outlineColor too", () => {
+  const layout = builtinLayoutById("builtin:grayscale-print")!;
+  const opts = {
+    series: { Y1: { color: "#ff0000" } },
+    points: { r1: { color: "#00ff00", outlineColor: "#ff0000", size: 9 } },
+  } as unknown as GraphOptions;
+  const out = applyBuiltInLayout(opts, layout) as Trace;
+  strictEqual(out.points?.r1?.outlineColor, undefined, "outlineColor override survives grayscale");
+  strictEqual(out.points?.r1?.color, undefined);
+  strictEqual(out.points?.r1?.size, 9, "non-color point style kept");
+});
+await check("CR290-F4: break-only titles report the reader fallback, not blank readback", async () => {
+  const res = await writePrism(mkProject({ columns: ["Title", "\n"], rows: [["r1", "1.5"]] }), "2.2.0");
+  const named = res.report.issues.filter((i) => /with a line break/.test(i.message));
+  strictEqual(named.length, 1, named.map((i) => i.message).join(" | "));
+  ok(/fallback name/.test(named[0].message), named[0].message);
+  ok(!/read back blank instead of a space/.test(named[0].message), named[0].message);
+  const res2 = await writePrism(mkProject({ columns: ["Title", "A"], rows: [["r1", "1"]] }, "\n"), "2.2.0");
+  const named2 = res2.report.issues.filter((i) => /with a line break/.test(i.message));
+  strictEqual(named2.length, 1, named2.map((i) => i.message).join(" | "));
+  ok(/fallback name/.test(named2[0].message), named2[0].message);
+});
+await check("CR290-F1: color-only unify edit preserves peer marks (and vice versa)", () => {
+  const table = {
+    id: "t1", type: "table", name: "T", parentId: null, tableType: "xy",
+    data: { columns: ["Title", "X", "Y1"], rows: [["r1", "1", "2"], ["r2", "3", "4"]] },
+  } as unknown as ProjectNode;
+  const mkGraph = (id: string, series: Record<string, unknown>) =>
+    ({
+      id, type: "graph", name: id, parentId: "t1", graphType: "xy-scatter",
+      unifyGroup: "grp", graphOptions: { series },
+    }) as unknown as ProjectNode;
+  const nodes = {
+    t1: table,
+    g1: mkGraph("g1", { Y1: { color: "#ff0000", shape: "circle" } }),
+    g2: mkGraph("g2", { Y1: { color: "#0000ff", shape: "square" } }),
+  } as Record<string, ProjectNode>;
+  const oldOpts = { series: { Y1: { color: "#ff0000", shape: "circle" } } } as unknown as GraphOptions;
+  // Color-only edit (grayscale clearing the hand color): peer color
+  // follows, peer shape stays its own.
+  const colorOnly = { series: { Y1: { shape: "circle" } } } as unknown as GraphOptions;
+  const out1 = propagateUnifyStyle(nodes, "g1", oldOpts, colorOnly);
+  const peer1 = (out1.g2.graphOptions as unknown as Trace).series?.Y1;
+  strictEqual(peer1?.shape, "square", "marks overwritten by a color-only edit");
+  strictEqual(peer1?.color, undefined, "cleared color did not propagate");
+  // Marks-only edit: peer shape follows, peer color stays its own.
+  const marksOnly = { series: { Y1: { color: "#ff0000", shape: "diamond" } } } as unknown as GraphOptions;
+  const out2 = propagateUnifyStyle(nodes, "g1", oldOpts, marksOnly);
+  const peer2 = (out2.g2.graphOptions as unknown as Trace).series?.Y1;
+  strictEqual(peer2?.shape, "diamond", "mark change did not propagate");
+  strictEqual(peer2?.color, "#0000ff", "color overwritten by a marks-only edit");
 });
 
 // ── Low#266 CONTROL: dataset dialog counts only plotted sets ──

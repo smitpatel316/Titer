@@ -557,13 +557,21 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         message: `${displayName} row-title heading has a line break — the heading is not written to .prism, so it reads back as “Title”.`,
       });
     }
-    const writtenValues = [name, ...data.columns.slice(1), ...data.rows.flat()];
+    // Titles and cells read back differently when break-only: a blank
+    // cell becomes empty, but the reader substitutes a fallback name
+    // for a blank title ("Y" for a data set, "Imported table" for the
+    // table — prism.ts). Count and report them separately so the
+    // warning never claims a title reads back blank.
+    const titleValues = [name, ...data.columns.slice(1)];
+    const cellValues = data.rows.flat();
+    const writtenValues = [...titleValues, ...cellValues];
     const breakCount = writtenValues.filter(hasBreak).length;
-    const blankCount = writtenValues.filter(breakOnly).length;
+    const blankCells = cellValues.filter(breakOnly).length;
+    const blankTitles = titleValues.filter(breakOnly).length;
     if (breakCount > 0) {
       issues.push({
         severity: "warning",
-        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.${blankCount > 0 ? ` ${blankCount} value${blankCount === 1 ? "" : "s"} holding only line breaks read${blankCount === 1 ? "s" : ""} back blank instead of a space.` : ""}`,
+        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank instead of a space.` : ""}${blankTitles > 0 ? ` ${blankTitles} title${blankTitles === 1 ? "" : "s"} holding only line breaks take${blankTitles === 1 ? "s" : ""} the reader's fallback name (“Y” for a data set, “Imported table” for the table) instead.` : ""}`,
       });
     }
     // A day-first date X reading has no .prism home: the dates are written
