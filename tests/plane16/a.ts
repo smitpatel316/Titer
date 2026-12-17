@@ -3,14 +3,14 @@
 // (PR153 r4938033386) — provable wide subcase fixed here (replicate =
 // column identity, blank cell = that strand's missing entry); the
 // single-column long-format assignment stays undecided (PIN-STILL) and is
-// CANCEL-recommended in the PR (open #247 owns the single-strand fix).
+// CANCEL-recommended (the single-strand fix merged with sweep 132 M2).
 // Plus the derived remainder PR154 drawing rows Low#320–#325/#327,
 // re-verified on current main (all already fixed there via #228/staging —
 // pinned as controls, not re-fixed), and adversarial probes (hostile
 // numerics, duplicate X/column names, huge counts, legacy options).
 // Standalone: node --import tsx tests/plane16/a.ts
 // FIX checks fail on base, PASS on head; CONTROL/PIN-STILL pass on both.
-// test:plane16 wiring into `npm test` is deferred to the drain (Atlas).
+// Runs under `npm test` via test:plane16.
 import { readFileSync } from "node:fs";
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readTable } from "../../src/lib/dataset";
@@ -89,7 +89,7 @@ check("Low319 wide FIX: duplicate X rows gap their own column's strand", () => {
     rows: [[null, "1", "10", "100"], [null, "1", "", "200"], [null, "2", "30", ""]],
     groups: 1, replicates: 2,
   } as TableData));
-  deepStrictEqual(l.y, [10, null, 30, null, 100, 200]);
+  deepStrictEqual(l.y, [10, 30, null, 100, 200], "blank beside the strand's valued duplicate X is no gap (sweep 133)");
 });
 check("Low319 CONTROL: gap-free wide spaghetti is unchanged", () => {
   const l = lines(spaghetti({
@@ -133,7 +133,8 @@ check("ADV huge wide: 60k rows build without throw, no NaN, one separator", () =
   for (let i = 0; i < 60000; i++) rows.push([null, String(i % 1000), i % 7 === 0 ? "" : String(i), String(i * 2)]);
   const l = lines(spaghetti({ columns: ["Title", "X", "A:Y1", "A:Y2"], rows, groups: 1, replicates: 2 } as TableData));
   ok(l.y.every((v: any) => v === null || Number.isFinite(v)));
-  strictEqual(l.y.filter((v: any) => v === null && false).length, 0);
+  strictEqual(l.x.length, l.y.length, "x/y stay aligned");
+  ok(l.y.includes(null), "blank cells still break strands at scale");
   ok(l.x.length > 100000, `trace length ${l.x.length}`);
 });
 check("ADV duplicate column names: occurrence fallback, no crash", () => {
@@ -142,7 +143,7 @@ check("ADV duplicate column names: occurrence fallback, no crash", () => {
     rows: [[null, "1", "10", "100"], [null, "2", "", "200"]],
     groups: 1, replicates: 2,
   } as TableData));
-  ok(Array.isArray(l.y), "fallback path produced a trace");
+  deepStrictEqual(l.y, [10, 200, null, 100], "occurrence strands over present points");
 });
 check("ADV legacy stored options (JSON round-trip) still build spaghetti", () => {
   const stored = JSON.parse(JSON.stringify({ ...newGraphOptions("xy-scatter"), xyStyle: "spaghetti" }));
