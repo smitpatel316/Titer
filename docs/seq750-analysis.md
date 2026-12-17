@@ -5,7 +5,10 @@ No repeated native GUI E2E passes exist, and no post-change `.ips`
 absence can be claimed. This document ranks hypotheses from the four
 crash reports and the code at base `3219c06a9` (2.7.0), records the
 reproduction attempts verbatim, and ships a small trace/ordering
-patch whose pin proves the ordering, not the crash.
+patch whose pin proves the ordering, not the crash. Round 22
+(§7) re-verifies this patch against `e5b6824b` (2.7.1), records
+the sweep-134 focus bisect and four new `.ips` files, and ships
+no code.
 
 ## 1. What the four `.ips` files prove
 
@@ -292,3 +295,177 @@ Per lane standard, seq 750 may be called fixed only after:
   spec) green at that commit.
 
 Until then: **seq 750 is narrowed and instrumented, not fixed.**
+
+## 7. Round 22 addendum (plane22 lane D) — still NOT a fix
+
+This addendum is docs-only. It re-verifies the plane21 patch
+against current main `e5b6824b` (2.7.1, which merged sweep 134
+via staging/2.7.1), sharpens §1–§2 with four new crash reports,
+and records why no further code was taken this round. §6's
+proof bar is unchanged and unmet.
+
+### 7.1 Sweep-134 focus bisect: interaction verdict
+
+Dialog history `3219c06a..e5b6824b` (`src/ui/dialog.tsx` only):
+`af806529` added a controlled-close focus fallback (focus the
+invoker synchronously after `dialog.close()` when native
+restore landed on `<body>`), `236a1d04` deferred it via
+`requestAnimationFrame`, then `e32f5b85` **removed it** — Atlas
+bisect evidence recorded in that commit and in an in-situ
+comment on main: the fallback reproduced the
+`didCommitLayerTree` SIGSEGV 3/3 GUI gate runs on staging/2.7.1
+(steps 13/32/62 of 102) vs 102/102 on v2.7.0 and 102/102 with
+the fallback removed; rAF deferral did not cure it.
+
+Interaction with this patch:
+
+- **No focus-after-close was reintroduced.** On `e5b6824b`,
+  `grep -n '\.focus()' src/ui/dialog.tsx` returns exactly one
+  site — line 210, the unmount cleanup (§7.5). The
+  controlled-close block is `dialog.close()` plus the removal
+  comment, with no focus call. The other sweep-134 dialog
+  changes (broader Enter-target selector in
+  `shouldRunDialogDefault`; hidden/inert/aria-hidden rejection
+  in `isLiveFocusCandidate`) route Enter and judge focus
+  eligibility; neither focuses anything after a close.
+- **Files are disjoint.** `3219c06a..e5b6824b` over this
+  patch's files changes only `src/ui/dialog.tsx` (12+/1−).
+  The three exporters and `dialog_gate.rs` are unchanged —
+  the floating `void loadPlotly().then((Plotly) =>
+  Plotly.purge(el)); el.remove();` still sits at
+  `mcp-export.ts:522`, `figure-export.ts:201`,
+  `script-graph-export.ts:135` on main, i.e. the sub-gap §2
+  H1 closes is still open on main and this patch still
+  applies at identical anchors.
+
+### 7.2 Compose proof vs `e5b6824b` (exact, this lane)
+
+Detached worktree at `e5b6824b`, `node_modules` symlinked from
+the main checkout for the pin runs only (removed with the
+worktree; main's tree untouched):
+
+- Pin copied in pre-patch: `plane21 seq750: 2 passed,
+  9 failed`, exit 1 — reproduces the plane21 base result on
+  current main, so the narrowing is still missing upstream.
+- `git cherry-pick --no-commit 8e285b2b`: exit 0, clean (the
+  same six files, no conflicts).
+- Post-cherry-pick: `tests/plane21/seq750.ts` →
+  `11 passed, 0 failed`, exit 0; `tests/plane14/crash750.ts`
+  → `13 passed, 0 failed`, exit 0; `tsc --noEmit` → exit 0.
+- NOT-run this lane: cargo test/check (18 GiB free at every
+  decision point — deferred under the lane disk rule, same as
+  plane21); Playwright headless-dialogs spec; native GUI.
+
+Verdict: the plane21 purge-await + trace narrowing **still
+composes cleanly with current dialog code** and remains
+correct as far as it goes. It does not address the §7.3
+trigger split beyond the purge sub-gap.
+
+### 7.3 Four new `.ips` files (2.7.1): the trigger splits
+
+`~/Library/Logs/DiagnosticReports` now holds eight `titer`
+reports. The four new ones (`ls` 2026-12-17 05:15 PST) are all
+app 2.7.1, `EXC_BAD_ACCESS` SIGSEGV `KERN_INVALID_ADDRESS at
+0x10`, faulting at the identical WebKit imageOffset 11787216
+in `RemoteLayerTreeDrawingAreaProxyMac::didCommitLayerTree`:
+
+| File | Parked message-dialog pair |
+|---|---|
+| `titer-2026-12-17-024419.ips` (02:44:19) | **none** — zero occurrences of `blocking_show` / `message_dialog` / `MessageDialog` / `show_message` in the raw report; tokio workers idle-generic |
+| `titer-2026-12-17-031718.ips` (03:17:18) | single pair, indistinguishable from §1 singles |
+| `titer-2026-12-17-032307.ips` (03:23:07) | single pair, same |
+| `titer-2026-12-17-034908.ips` (03:49:08) | single pair, same |
+
+No report after 034908 as of the `ls` above. Absence is
+consistent with the post-removal clean gate runs but proves
+nothing alone (no run manifest exists in the reports).
+
+Hypothesis update:
+
+- **H2 unchanged and strengthened**: seven SIGSEGVs now share
+  the fault offset across four app versions (2.6.4–2.7.1) on
+  macOS 27.3 (26C62). The defect is in OS WebKit; app code
+  supplies trigger conditions only.
+- **Triggers split into two families sharing the H2 fault.**
+  T-A: layer commits while a native message sheet is parked
+  (the §1 SIGSEGVs plus 031718/032307/034908). T-B: HTML
+  `<dialog>` teardown/focus layer commits with **no native
+  sheet required** — established for the controlled-close
+  fallback by the Atlas bisect (3/3 crash, 102/102 clean
+  without it, rAF no cure). `024419` is *consistent* with T-B
+  (same fault, nothing parked) but a `.ips` cannot attribute
+  a JS-side cause, so this lane states consistency, not
+  attribution. Mapping individual new reports to individual
+  gate runs is likewise not claimed.
+- **H1 narrowed**: ungated commits (live `Plotly.react`,
+  floating purges, ordinary re-renders) remain T-A trigger
+  candidates, and the purge-await still closes its proven
+  sub-gap. But §5 mitigation 2 (gate live views behind the
+  parked-dialog slot) is **demoted as a general mitigation**:
+  `024419` faulted with nothing parked, so parked-gating
+  cannot prevent the T-B class however it is built.
+- **H3 unchanged**: no new report shows the 002525 double
+  pair. **H4/H5 unchanged.**
+
+### 7.4 `dialog_gate` showing-slot lifecycle (re-read on main)
+
+Unchanged since `3219c06a`; sharpening only:
+
+- `acquire` grants the **slot** (FIFO head, `showing` none,
+  busy 0, under one lock) and `dialog_message` presents
+  *after* it returns (`blocking_show_with_result`, then
+  `release_id`). `granted` ≠ sheet on screen — exactly the
+  observability gap this patch's `showing`/`shown` bracket
+  closes. Still absent on main.
+- `release_id` frees only on id match; a stale release (the
+  `forget_window` orphan returning late) logs and is ignored
+  without pumping, so it cannot free a successor's slot.
+  Orphan overlap therefore requires the `forget_window` path
+  alone: it frees `Showing` unconditionally
+  (`dialog_gate.rs:598-602` on main) while that dialog's
+  `blocking_show_with_result` thread stays parked presenting,
+  then `pump()` can grant/present a successor over it. The
+  mechanism is intact on main; this patch only makes it
+  visible in trace. The JS twin (`forgetWindow`) has the same
+  shape (covered by the plane14 pin, §7.2).
+
+### 7.5 Why no code change in round 22 (held, with reasons)
+
+- **Unmount-path focus — flagged, not removed.** The sole
+  remaining `.focus()` in `dialog.tsx` (line 210, unmount
+  cleanup) is byte-identical in v2.7.0, `3219c06a`, and
+  `e5b6824b`: it coexisted with the clean v2.7.0 gate and
+  with the post-removal 102/102 runs, its shape differs from
+  the proven T-B trigger (no preceding `dialog.close()`
+  commit; the element leaves the DOM modal-open), and no
+  `.ips` attributes a fault to it specifically. Removing it
+  would trade a proven accessibility restore (owner renders
+  null on close, e.g. RenameDialog) for an unproven crash
+  gain. It is now the **first suspect site** if T-B recurs
+  on 2.7.1, and the only focus-after-teardown left in the
+  file — recorded here so that decision is deliberate.
+- **Live-view gating — not taken.** Demoted in §7.3, medium
+  risk, unprovable headless (§7.6).
+- **Proof bar (§6) held.** Repeated trusted-AX GUI E2E with
+  zero new `.ips` plus overlap-free `showing`/`shown` trace
+  remains the only path to calling seq 750 fixed.
+
+### 7.6 Headless repro re-verification (verbatim)
+
+No headless path to the fault exists, re-verified this lane:
+
+- Mock bridge (`tests/ui/tauri-internals-mock.ts:267ff` on
+  `e5b6824b`): `dialog_message` is a scripted-answer queue
+  behind an instant acquire/release; `grep` for `WKWebView` /
+  `WebKit` / `AppKit` in the mock returns nothing. There is
+  no remote layer tree to fault.
+- Accessibility trust on this host, verbatim (ctypes probe
+  this lane; Swift probe in §3 agrees):
+
+```
+False
+```
+
+GUI repro therefore remains **NOT-run** in round 22, exactly
+as in plane21. Until then: **seq 750 is narrowed and
+instrumented, not fixed.**
