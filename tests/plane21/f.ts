@@ -334,11 +334,21 @@ await check("plane21/f: client-parity version shapes + startup parent fail close
   eq(runScript(writeManifest(longCore), eph).status, 1, "21-digit core segment refused");
   const overlong = resign(Object.assign(signedManifest(), { version: `9.9.9-${"a".repeat(120)}` }));
   eq(runScript(writeManifest(overlong), eph).status, 1, "over-100-char version refused");
+  // 100-char limit applies to the ORIGINAL string (`v` included), like
+  // the web client — checking only the normalized string would pass a
+  // 101-char v-prefixed version (normalized length 100).
+  const vOverlong = resign(Object.assign(signedManifest(), { version: `v9.9.9-${"a".repeat(94)}` }));
+  eq(runScript(writeManifest(vOverlong), eph).status, 1, "101-char v-prefixed version refused on original length");
+  const vBoundary = resign(Object.assign(signedManifest(), { version: `v9.9.9-${"a".repeat(93)}` }));
+  eq(runScript(writeManifest(vBoundary), eph).status, 0, "100-char v-prefixed version still passes");
   const goodPre = resign(Object.assign(signedManifest(), { version: "9.9.9-rc.1" }));
   eq(runScript(writeManifest(goodPre), eph).status, 0, "valid prerelease version still passes");
   const badPlatform = signedManifest();
   badPlatform.startup!.platforms!.mac!.latestVersion = "9.9.9-rc..1";
   eq(runScript(writeManifest(badPlatform), eph).status, 1, "empty prerelease identifier in platform version refused");
+  const vPlatform = signedManifest();
+  vPlatform.startup!.platforms!.mac!.latestVersion = `v9.9.9-${"a".repeat(94)}`;
+  eq(runScript(writeManifest(vPlatform), eph).status, 1, "101-char v-prefixed platform version refused on original length");
   // Startup parent shape (unsigned block — mirrors channel.ts parser).
   const rawOf = () => JSON.parse(JSON.stringify(signedManifest())) as Record<string, unknown>;
   const enabledStr = rawOf();

@@ -132,6 +132,15 @@ function normalizeVersion(v) {
   return typeof v === "string" ? v.replace(/^v/i, "") : "";
 }
 
+// Client-parity version gate: `isValidVersion` applies the 100-char
+// limit to the ORIGINAL string (optional `v` included), so length is
+// checked before normalization at both call sites (manifest +
+// startup platforms). Checking only the normalized string would PASS
+// a 101-char `v`-prefixed version the web client rejects.
+function isClientVersion(v) {
+  return typeof v === "string" && v.length <= 100 && isSemverShape(normalizeVersion(v));
+}
+
 // Mirrors `is_channel_host_url` in updater.rs: https only, authority
 // exactly the channel host (no port, no userinfo, no lookalike suffix).
 function isChannelHostUrl(url) {
@@ -261,7 +270,7 @@ function main() {
     return 1;
   }
   const version = normalizeVersion(manifest.version);
-  if (!isSemverShape(version)) {
+  if (!isClientVersion(manifest.version)) {
     fail(`manifest: version is malformed: ${JSON.stringify(manifest.version)}`);
     console.log(`verify-manifest-signature: FAIL (${failures} failure(s))`);
     return 1;
@@ -299,7 +308,7 @@ function main() {
           continue;
         }
         for (const key of ["latestVersion", "minVersion"]) {
-          if (block[key] !== undefined && !isSemverShape(normalizeVersion(block[key]))) {
+          if (block[key] !== undefined && !isClientVersion(block[key])) {
             fail(`startup.platforms.${name}.${key}: malformed version ${JSON.stringify(block[key])}`);
           }
         }
