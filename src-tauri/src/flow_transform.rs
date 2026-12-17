@@ -179,16 +179,35 @@ pub fn resolve_transform(kind: &str, params: &serde_json::Value) -> Result<Resol
         // overflows `ca` and `a` comes out NaN. Refuse both by
         // name (mirrors the TS guard). The T≥1e-200
         // solver-tolerance class is open PR #262's BUG16-C3.
-        let solved_a = if kind == TransformKind::Logicle {
-            logicle_coeffs(t, w, m, a).a
+        //
+        // Sweep 133 (TS mirror): checking `a` alone is not enough
+        // for logicle — at T=1e308, W=0.35, M=0.7, A=0 the solved
+        // `a` stays finite (≈1.8e307) but `c = ca·a` overflows to
+        // Infinity and B(y) collapses to a constant map. Finite-
+        // check every solved logicle coefficient (`a` must also
+        // stay positive, per the seed-2 note above).
+        if kind == TransformKind::Logicle {
+            let coeffs = logicle_coeffs(t, w, m, a);
+            if !(coeffs.a > 0.0)
+                || !coeffs.a.is_finite()
+                || !coeffs.b.is_finite()
+                || !coeffs.c.is_finite()
+                || !coeffs.d.is_finite()
+                || !coeffs.f.is_finite()
+                || !coeffs.x1.is_finite()
+            {
+                return Err(format!(
+                    "Transform parameters “T”, “W”, “M” and “A” must keep every solved logicle coefficient positive/finite (got T={t}, W={w}, M={m}, A={a}) — a tiny T underflows coefficient “a” to 0 and a huge T overflows coefficient “c” to Infinity, and every event would map to a constant display value."
+                ));
+            }
         } else {
-            hyperlog_coeffs(t, w, m, a).a
-        };
-        if !solved_a.is_finite() || solved_a <= 0.0 {
-            return Err(format!(
-                "Transform parameters “T”, “W”, “M” and “A” must keep the solved {} coefficient “a” positive and finite (got T={t}, W={w}, M={m}, A={a}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.",
-                kind.as_str()
-            ));
+            let solved_a = hyperlog_coeffs(t, w, m, a).a;
+            if !solved_a.is_finite() || solved_a <= 0.0 {
+                return Err(format!(
+                    "Transform parameters “T”, “W”, “M” and “A” must keep the solved {} coefficient “a” positive and finite (got T={t}, W={w}, M={m}, A={a}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.",
+                    kind.as_str()
+                ));
+            }
         }
     }
     // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308),
@@ -379,7 +398,32 @@ fn solve_monotonic(forward: &dyn Fn(f64) -> f64, derivative: &dyn Fn(f64) -> f64
     y
 }
 
-// ── Forward ───────────────────────────────────────────────────────────────
+// ── Forward / inverse ─────────────────────────────────────────────────────
+
+// Sweep 133 (TS mirror): arcsinh multiply-before-divide overflow.
+// The Stanford identity evaluated naively overflows long before the
+// true result does — at T=1e308, apply(T) formed x·sinh(M·ln10) =
+// Infinity (true display 1) and invert(1) likewise; at M=300,
+// invert(1.1) formed sinh(760…) = Infinity (true ≈2.62e35).
+// Evaluate in the log domain whenever the direct form
+// over/underflows: log(sinh(s)) for s ≥ 0 stays finite for every s
+// the resolve guard admits (and far past it), and asinh(z) for
+// large z is ln(2z).
+fn log_sinh(s: f64) -> f64 {
+    if s > 20.0 {
+        s - std::f64::consts::LN_2 + (-(-2.0 * s).exp()).ln_1p()
+    } else {
+        s.sinh().ln()
+    }
+}
+
+fn asinh_from_log_abs(log_abs: f64) -> f64 {
+    if log_abs > 20.0 {
+        log_abs + std::f64::consts::LN_2
+    } else {
+        log_abs.exp().asinh()
+    }
+}
 
 /// One data value → display units.
 pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
@@ -398,7 +442,17 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             }
         }
         TransformKind::Arcsinh => {
-            ((x * (t.m * LN10).sinh()) / t.t).asinh() / ((t.m + t.a) * LN10) + t.a / (t.m + t.a)
+            // Divide before multiplying, and fall back to the log
+            // domain when even that over/underflows (x/T itself can
+            // overflow for a tiny T, or underflow to 0 against a
+            // huge sinh factor). Mirrors the TS sweep-133 form.
+            let arg = (x / t.t) * (t.m * LN10).sinh();
+            let asinh_arg = if arg.is_finite() && (arg != 0.0 || x == 0.0) {
+                arg.asinh()
+            } else {
+                x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh(t.m * LN10))
+            };
+            asinh_arg / ((t.m + t.a) * LN10) + t.a / (t.m + t.a)
         }
         TransformKind::Logicle => {
             let p = logicle_coeffs(t.t, t.w, t.m, t.a);
@@ -418,6 +472,57 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
                 2.0 * p.x1 - solve_monotonic(&|y| hyperlog_eh(y, &p), &|y| hyperlog_deh(y, &p), -x)
             } else {
                 solve_monotonic(&|y| hyperlog_eh(y, &p), &|y| hyperlog_deh(y, &p), x)
+            }
+        }
+    }
+}
+
+/// One display value → data units (the exact inverse, except log
+/// at/below the floor — see the TS `invertTransformValue`). Mirrors
+/// the TS inverse, including the sweep-133 arcsinh log-domain form;
+/// no Rust consumer calls it yet (gating/export still invert on the
+/// TS side), so it is pinned by the unit tests below.
+#[allow(dead_code)]
+pub fn invert_transform_value(t: &ResolvedTransform, y: f64) -> f64 {
+    match t.kind {
+        TransformKind::Linear => y * (t.t + t.a) - t.a,
+        TransformKind::Log => {
+            if y <= t.floor {
+                0.0
+            } else {
+                t.t * t.base.powf(t.m * (y - 1.0))
+            }
+        }
+        TransformKind::Arcsinh => {
+            let p = (t.m + t.a) * LN10 * (y - t.a / (t.m + t.a));
+            // Ratio before scaling by T, log domain when the ratio
+            // itself over/underflows (sinh(p) past ~710, or a ratio
+            // underflowing to 0 that a huge T would have brought
+            // back into range).
+            let direct = t.t * (p.sinh() / (t.m * LN10).sinh());
+            if direct.is_finite() && (direct != 0.0 || p == 0.0) {
+                direct
+            } else {
+                let log_abs = t.t.ln() + log_sinh(p.abs()) - log_sinh(t.m * LN10);
+                p.signum() * log_abs.exp()
+            }
+        }
+        TransformKind::Logicle => {
+            let p = logicle_coeffs(t.t, t.w, t.m, t.a);
+            // Legacy convention: the unreflected inverse evaluates
+            // B(y) directly below x1.
+            if y < p.x1 && t.convention != 1 {
+                -logicle_b(2.0 * p.x1 - y, &p)
+            } else {
+                logicle_b(y, &p)
+            }
+        }
+        TransformKind::Hyperlog => {
+            let p = hyperlog_coeffs(t.t, t.w, t.m, t.a);
+            if y < p.x1 && t.convention != 1 {
+                -hyperlog_eh(2.0 * p.x1 - y, &p)
+            } else {
+                hyperlog_eh(y, &p)
             }
         }
     }
@@ -631,6 +736,61 @@ mod tests {
             (transform_value(&t, 262144.0) - 1.0).abs() < 1e-9,
             "hyperlog W=1e-300 must still map T -> 1"
         );
+    }
+
+    #[test]
+    fn sweep133_logicle_coefficient_overflow_rejected() {
+        // Sweep 133 (TS mirror, PR #296): at T=1e308, W=0.35,
+        // M=0.7, A=0 the solved `a` stays finite but c = ca·a
+        // overflows to Infinity and B(y) collapses to a constant
+        // map — the old a-only guard admitted it.
+        let err = resolve_transform(
+            "logicle",
+            &serde_json::json!({ "T": 1e308, "W": 0.35, "M": 0.7, "A": 0 }),
+        )
+        .expect_err("logicle c-overflow must refuse");
+        assert!(err.contains("coefficient"), "refusal names the coefficients: {err}");
+        // One decade down every coefficient stays finite and the
+        // anchors hold.
+        let t = resolve_transform(
+            "logicle",
+            &serde_json::json!({ "T": 1e307, "W": 0.35, "M": 0.7, "A": 0, "convention": 2 }),
+        )
+        .unwrap();
+        assert!((transform_value(&t, 1e307) - 1.0).abs() < 1e-9, "T maps to display 1");
+        assert!((transform_value(&t, 0.0) - 0.5).abs() < 1e-9, "0 maps to x1 = (A+W)/(M+A)");
+        let back = invert_transform_value(&t, 1.0);
+        assert!((back / 1e307 - 1.0).abs() < 1e-9, "display 1 inverts to T: {back}");
+    }
+
+    #[test]
+    fn sweep133_arcsinh_log_domain_anchors_stay_finite() {
+        // Sweep 133 (TS mirror, PR #296): multiply-before-divide
+        // overflowed at T=1e308 (apply(T) and invert(1) both
+        // Infinity) and at M=300 invert(1.1). The log-domain form
+        // keeps every anchor finite and exact.
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 1e308, "M": 4.5, "A": 0 })).unwrap();
+        let applied = transform_value(&t, 1e308);
+        assert!(applied.is_finite() && (applied - 1.0).abs() < 1e-9, "apply(T) must be 1: {applied}");
+        let inverted = invert_transform_value(&t, 1.0);
+        assert!(
+            inverted.is_finite() && (inverted / 1e308 - 1.0).abs() < 1e-9,
+            "invert(1) must be T: {inverted}"
+        );
+
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 300, "A": 0 })).unwrap();
+        let v = invert_transform_value(&t, 1.1);
+        assert!(v.is_finite(), "M=300 invert(1.1) must be finite: {v}");
+        assert!((v / 2.62144e35 - 1.0).abs() < 1e-9, "invert(1.1) ≈ 262144·10^30: {v}");
+        assert!((transform_value(&t, v) - 1.1).abs() < 1e-9, "and it round-trips");
+
+        // Ordinary arcsinh is unchanged.
+        let t = resolve_transform("arcsinh", &serde_json::json!({ "T": 262144, "M": 4.5, "A": 0 })).unwrap();
+        assert!((transform_value(&t, 262144.0) - 1.0).abs() < 1e-9, "T maps to display 1");
+        for x in [1000.0, -1000.0] {
+            let back = invert_transform_value(&t, transform_value(&t, x));
+            assert!((back - x).abs() < 1e-9, "{x} round-trips: {back}");
+        }
     }
 
     #[test]
