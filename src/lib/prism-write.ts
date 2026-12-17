@@ -604,8 +604,14 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     }
     if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
     if (data.errorFormat === "sd") droppedTableBits.push("its SD error format (the SEM default applies on open)");
-    if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
-      droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
+    // The row-title heading is not written (the reader restores "Title"):
+    // named whether it lives in rowTitleHeader (the imported-heading
+    // sentinel under a "Title" columns[0]) or in a renamed columns[0] —
+    // the sentinel-only check used to let a renamed heading vanish
+    // unnamed (mirrors the .pzfx writer).
+    const rowTitleHeading = data.columns[0] === "Title" ? data.rowTitleHeader : data.columns[0];
+    if (rowTitleHeading && rowTitleHeading !== "Title") {
+      droppedTableBits.push(`its row-title heading “${rowTitleHeading}”`);
     }
     if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
     if (droppedTableBits.length) {

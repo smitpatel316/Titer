@@ -418,8 +418,31 @@ export function wrapDrawingText(text: string, maxWidth: number, measure: (s: str
   return lines;
 }
 
+/** Drop characters XML 1.0 cannot hold (C0 controls other than tab/LF/CR,
+ *  U+FFFE/U+FFFF, lone surrogates): written raw they make the SVG invalid
+ *  XML. Mirrors `stripInvalidXmlChars` in store/mcp-export.ts — keep the
+ *  two in step. */
+const stripInvalidXmlChars = (text: string): string => {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdfff) {
+      const next = text.charCodeAt(i + 1);
+      if (code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i] + text[i + 1];
+        i++;
+      }
+      continue;
+    }
+    if (code === 0xfffe || code === 0xffff) continue;
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) continue;
+    out += text[i];
+  }
+  return out;
+};
+
 const escapeXml = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  stripInvalidXmlChars(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Where the objects land in the target: sheet px × `scale`, shifted by
  *  the offset (a figure's title strip). `grayscale` turns the inks gray
