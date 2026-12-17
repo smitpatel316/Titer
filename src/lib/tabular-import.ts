@@ -370,14 +370,32 @@ const sanitizeXmlPart = (xml: string): string => {
   // No comment/CDATA marker anywhere (a marker inside a PI still counts
   // here): nothing to sanitize, and the common part passes untouched —
   // unless a processing instruction is unterminated, which refuses
-  // below; PIs alone never need the copy.
+  // below. Sweep 134: a PI whose data holds markup (`<?p <row …> ?>`)
+  // is not character data either — copied verbatim, the row/cell scans
+  // read its contents as phantom rows, with matched and declared
+  // counts agreeing. Such a PI is stripped; a PI with no `<` in its
+  // data (the `<?xml …?>` declaration every part carries) cannot hold
+  // markup, so the common part still passes through with no copy.
   if (comment < 0 && cdata < 0) {
+    let dangerous = false;
     for (let at = pi; at >= 0; ) {
       const end = xml.indexOf("?>", at + 2);
       if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
+      if (xml.slice(at + 2, end).includes("<")) dangerous = true;
       at = xml.indexOf("<?", end + 2);
     }
-    return xml;
+    if (!dangerous) return xml;
+    let stripped = "";
+    let i = 0;
+    for (let at = pi; at >= 0; ) {
+      const end = xml.indexOf("?>", at + 2);
+      if (xml.slice(at + 2, end).includes("<")) {
+        stripped += xml.slice(i, at);
+        i = end + 2;
+      }
+      at = xml.indexOf("<?", end + 2);
+    }
+    return stripped + xml.slice(i);
   }
   // Index-of scan, not a regex: a part full of unterminated comment
   // markers must not make the sanitizer quadratic on crafted input.
@@ -386,17 +404,18 @@ const sanitizeXmlPart = (xml: string): string => {
   // read the trailing markup as real rows — a phantom row out of a
   // comment the file never closed, with matched and declared counts
   // agreeing because both scans saw the same unsanitized text.
-  // A processing instruction is copied verbatim: a comment marker in
+  // A processing instruction is consumed whole: a comment marker in
   // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
   // it as one would strip through the next real comment's end and
-  // delete the rows between.
+  // delete the rows between. Sweep 134: a PI holding markup is
+  // stripped, not copied — its contents are not rows (see above).
   let out = "";
   let i = 0;
   for (;;) {
     if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
       const end = xml.indexOf("?>", pi + 2);
       if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
-      out += xml.slice(i, end + 2);
+      out += xml.slice(i, xml.slice(pi + 2, end).includes("<") ? pi : end + 2);
       i = end + 2;
       pi = xml.indexOf("<?", i);
       if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
