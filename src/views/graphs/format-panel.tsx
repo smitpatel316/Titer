@@ -43,6 +43,8 @@ import {
   RESOLUTIONS,
   exportFinalWidthIn,
   exportPreset,
+  journalSizeOptions,
+  parseJournalSizeValue,
   type ExportFormat,
   type ExportPreset,
   type ExportSizePreset,
@@ -246,7 +248,7 @@ function readExport(): ExportChoice {
       depth: COLOR_DEPTHS.some((d) => d.value === saved.depth) ? saved.depth : "24bit",
       transparentBackground: saved.transparentBackground === true,
       preset: EXPORT_PRESETS.some((p) => p.value === saved.preset) ? saved.preset : "custom",
-      size: EXPORT_SIZE_PRESETS.some((p) => p.value === saved.size) ? saved.size : "graph",
+      size: [...EXPORT_SIZE_PRESETS, ...journalSizeOptions()].some((p) => p.value === saved.size) ? saved.size : "graph",
       customWidth:
         typeof saved.customWidth === "number" && saved.customWidth > 0 ? saved.customWidth : undefined,
       customUnit: saved.customUnit === "cm" ? "cm" : "in",
@@ -1399,9 +1401,16 @@ export function FormatPanel(props: Props) {
           label="Size (final width)"
           value={exported.size}
           onChange={(size) => chooseExport({ size })}
-          items={[...EXPORT_SIZE_PRESETS]}
+          items={[...EXPORT_SIZE_PRESETS, ...journalSizeOptions()]}
           wrap
         />
+        {parseJournalSizeValue(exported.size) ? (
+          <p className="text-small text-secondary">
+            {parseJournalSizeValue(exported.size)!.preset.label} label guidance at final size:{" "}
+            {parseJournalSizeValue(exported.size)!.preset.tickLabelPt}–{parseJournalSizeValue(exported.size)!.preset.axisLabelPt}{" "}
+            pt; raster at {parseJournalSizeValue(exported.size)!.preset.recommendedDpi} DPI.
+          </p>
+        ) : null}
         {exported.size === "custom" && (
           <>
             <NumRow

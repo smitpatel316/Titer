@@ -27,6 +27,25 @@ import {
   VectorExportError,
   type ColorMode,
 } from "../../lib/vector-export";
+import { journalFinalWidthIn as journalWidthIn, parseJournalSizeValue } from "../../lib/journal-presets";
+import type { JournalId, JournalSpan } from "../../lib/journal-presets";
+
+export {
+  JOURNAL_PRESETS,
+  journalDrawSize,
+  journalEffectiveLabelPt,
+  journalFinalWidthIn,
+  journalLabelFits,
+  journalLabelPx,
+  journalPresetById,
+  journalSizeOptions,
+  journalSizeValue,
+  journalWidthMm,
+  parseJournalSizeValue,
+  type JournalId,
+  type JournalPreset,
+  type JournalSpan,
+} from "../../lib/journal-presets";
 
 export type ExportFormat = "png" | "jpeg" | "svg" | "pdf" | "tiff" | "eps" | "bmp";
 export const EXPORT_FORMATS: { value: ExportFormat; label: string }[] = [
@@ -63,7 +82,10 @@ export function exportPreset(preset: string): { format: ExportFormat; dpi: Resol
 /** The export's final width (seq 294): Prism's export-size choice — the
  *  size given is the final size (width) of the exported graph, aspect
  *  ratio preserved — as a preset, the graph's own size, or a custom value
- *  in inches or cm. */
+ *  in inches or cm. The list itself is unchanged by seq 942 (the shared
+ *  checks pin it exactly): the journal presets (`journalSizeOptions` in
+ *  journal-presets.ts) are composed into the picker beside it and
+ *  resolved in `exportFinalWidthIn` below. */
 export const EXPORT_SIZE_PRESETS = [
   { value: "graph", label: "Graph's own size" },
   { value: "3.25", label: "Single column (3.25 in)" },
@@ -71,7 +93,9 @@ export const EXPORT_SIZE_PRESETS = [
   { value: "7", label: "Full page (7 in)" },
   { value: "custom", label: "Custom…" },
 ] as const;
-export type ExportSizePreset = (typeof EXPORT_SIZE_PRESETS)[number]["value"];
+export type ExportSizePreset =
+  | (typeof EXPORT_SIZE_PRESETS)[number]["value"]
+  | `journal-${JournalId}-${JournalSpan}`;
 export type ExportSizeUnit = "in" | "cm";
 
 /** The final width in inches a size choice resolves to, or undefined for
@@ -84,6 +108,8 @@ export function exportFinalWidthIn(
   customWidth: number | undefined,
   customUnit: ExportSizeUnit,
 ): number | undefined {
+  const journal = parseJournalSizeValue(size);
+  if (journal) return journalWidthIn(journal.preset, journal.span);
   if (size === "graph") return undefined;
   if (size === "custom") {
     if (customWidth === undefined || !(customWidth > 0)) return undefined;
