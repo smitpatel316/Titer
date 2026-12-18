@@ -8,7 +8,9 @@
 // TypeScript rewrite of that structure for Titer's TableData, under Titer's
 // own rules where they differ (numbers are the exact doubles, as a calculated
 // variable's are — no 15-significant-digit snap; AVERAGE of nothing is
-// #DIV/0!, not 0; a range used as an arithmetic operand is #VALUE!). The
+// #DIV/0!, not 0; a range used as an arithmetic operand is #VALUE!; a
+// reference past the table's edge is #REF! and text in arithmetic is
+// #VALUE!, never a silent 0 — plane31 lane B). The
 // dependency graph is explicit (dependenciesOf / dependentsOf / cycleCells /
 // lastRecalculated) so a cycle is named loudly instead of spinning.
 // Graphitix's vendored xlsx/pako blobs and test fixtures are NOT included.
@@ -31,9 +33,11 @@ export interface CellRef {
   col: number;
 }
 
-/** The formula error values a cell can resolve to. */
-export type FormulaError = "#ERROR!" | "#DIV/0!" | "#NAME?" | "#CYCLE!" | "#VALUE!";
-const FORMULA_ERRORS: ReadonlySet<string> = new Set(["#ERROR!", "#DIV/0!", "#NAME?", "#CYCLE!", "#VALUE!"]);
+/** The formula error values a cell can resolve to. `#REF!` (plane31 lane B)
+ *  names a reference to a cell outside the table — bad refs fail loudly in
+ *  the cell instead of silently reading as the blank-cell 0. */
+export type FormulaError = "#ERROR!" | "#DIV/0!" | "#NAME?" | "#CYCLE!" | "#VALUE!" | "#REF!";
+const FORMULA_ERRORS: ReadonlySet<string> = new Set(["#ERROR!", "#DIV/0!", "#NAME?", "#CYCLE!", "#VALUE!", "#REF!"]);
 export const isFormulaError = (v: string): boolean => FORMULA_ERRORS.has(v);
 
 const cellKey = (row: number, col: number): string => `${row},${col}`;
@@ -619,16 +623,33 @@ export class FormulaModel {
 
   private evaluateNode(node: FormulaExpr, readCell: (row: number, col: number) => EvalValue): EvalValue | EvalValue[] {
     if (node.kind === "num") return node.value;
-    if (node.kind === "cell") return readCell(node.ref.row, node.ref.col);
-    if (node.kind === "range") {
-      return enumerateRange(node.start, node.end, this.rowCount, this.colCount).map((c) => readCell(c.row, c.col));
+    if (node.kind === "cell") {
+      // A reference past the table's edge is a bad ref: #REF!, loudly in
+      // the cell, never the silent 0 a blank in-bounds cell reads as. It
+      // heals on its own if the grid later grows to hold the cell (the
+      // store funnel re-resolves against the new bounds).
+      if (node.ref.row >= this.rowCount || node.ref.col >= this.colCount) return "#REF!";
+      return readCell(node.ref.row, node.ref.col);
     }
+    if (node.kind === "range") {
+      const cells = enumerateRange(node.start, node.end, this.rowCount, this.colCount);
+      // A range reaching past the edge clips to the grid (seq 944), but a
+      // range lying wholly outside it names no cell there is: #REF!.
+      if (!cells.length) return "#REF!";
+      return cells.map((c) => readCell(c.row, c.col));
+    }
+    // Arithmetic operands: a number, or a blank reads as 0 (seq 944); any
+    // other text is #VALUE! — a text cell in `+`/`*` must fail loudly
+    // rather than silently contribute 0. Aggregates keep seq 944's rule
+    // (text in a range is skipped) in the call branch below.
+    const operand = (v: EvalValue): number | "#VALUE!" =>
+      typeof v === "number" ? v : v === "" ? 0 : "#VALUE!";
     if (node.kind === "unary") {
       const value = this.evaluateNode(node.expr, readCell);
       if (typeof value === "string" && isFormulaError(value)) return value;
       if (Array.isArray(value)) return "#VALUE!";
-      const n = typeof value === "number" ? value : 0;
-      return node.op === "-" ? -n : n;
+      const n = operand(value);
+      return n === "#VALUE!" ? "#VALUE!" : node.op === "-" ? -n : n;
     }
     if (node.kind === "binary") {
       const left = this.evaluateNode(node.left, readCell);
@@ -636,8 +657,10 @@ export class FormulaModel {
       const right = this.evaluateNode(node.right, readCell);
       if (typeof right === "string" && isFormulaError(right)) return right;
       if (Array.isArray(left) || Array.isArray(right)) return "#VALUE!";
-      const l = typeof left === "number" ? left : 0;
-      const r = typeof right === "number" ? right : 0;
+      const l = operand(left);
+      if (l === "#VALUE!") return "#VALUE!";
+      const r = operand(right);
+      if (r === "#VALUE!") return "#VALUE!";
       if (node.op === "+") return l + r;
       if (node.op === "-") return l - r;
       if (node.op === "*") return l * r;
