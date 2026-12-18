@@ -597,9 +597,12 @@ function buildCorrelationMatrix(
       // raw values past ~1e140 overflow cor.test's sums of squares to
       // Inf/NaN (and underflow below ~1e-140), while r and P are
       // scale-invariant. Spearman/Kendall read ranks and stay raw —
-      // scaling at extreme spreads would invent ties.
+      // scaling at extreme spreads would invent ties. The
+      // .Machine$double.xmin floor keeps a constant-zero column at 0
+      // (cor.test then answers NA under suppressWarnings) instead of
+      // 0/0 = NaN, which errors and kills the whole script.
       method === "pearson"
-        ? `a_${i}_${j} <- dat[[${rStr(header[i])}]][ok_${i}_${j}]; b_${i}_${j} <- dat[[${rStr(header[j])}]][ok_${i}_${j}]; ct_${i}_${j} <- suppressWarnings(cor.test(a_${i}_${j} / max(abs(a_${i}_${j})), b_${i}_${j} / max(abs(b_${i}_${j})), method=${rStr(method)}))`
+        ? `a_${i}_${j} <- dat[[${rStr(header[i])}]][ok_${i}_${j}]; b_${i}_${j} <- dat[[${rStr(header[j])}]][ok_${i}_${j}]; ct_${i}_${j} <- suppressWarnings(cor.test(a_${i}_${j} / max(abs(a_${i}_${j}), .Machine$double.xmin), b_${i}_${j} / max(abs(b_${i}_${j}), .Machine$double.xmin), method=${rStr(method)}))`
         : `ct_${i}_${j} <- suppressWarnings(cor.test(dat[[${rStr(header[i])}]][ok_${i}_${j}], dat[[${rStr(header[j])}]][ok_${i}_${j}], method=${rStr(method)}))`,
     );
   }

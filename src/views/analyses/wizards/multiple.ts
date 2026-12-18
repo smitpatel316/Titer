@@ -732,7 +732,11 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         dependent: a.dependent as string,
         predictors: a.predictors as string[],
         quasi: a.quasi === "yes",
-        ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
+        // Profile intervals assume the Poisson likelihood, so the
+        // runner refuses them under quasi-Poisson: a stale profile
+        // answer left after switching quasi on must not ride along
+        // and make the run refuse itself.
+        ...(a.quasi !== "yes" && a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
       },
     }),
     checklist: () => CHECKLISTS["poisson-regression"],

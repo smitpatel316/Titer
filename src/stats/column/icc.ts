@@ -99,11 +99,14 @@ export function computeIcc(matrix: number[][]): IccStats {
   const ssb = k * rowMean.reduce((s, m) => s + (m - grand) ** 2, 0);
   const ssj = n * colMean.reduce((s, m) => s + (m - grand) ** 2, 0);
   const sst = matrix.reduce((s, r) => s + r.reduce((a, v) => a + (v - grand) ** 2, 0), 0);
-  const sse = sst - ssb - ssj;
+  // Clamped at 0: at extreme magnitudes the subtraction can leave a
+  // small negative residue for a perfectly additive table, and a
+  // negative mean square would poison every form below.
+  const sse = Math.max(0, sst - ssb - ssj);
   const msb = ssb / (n - 1);
   const msj = ssj / (k - 1);
   const mse = sse / ((n - 1) * (k - 1));
-  const msw = (sst - ssb) / (n * (k - 1));
+  const msw = Math.max(0, sst - ssb) / (n * (k - 1));
   const base = { n, k, msBetweenSubjects: msb, msBetweenRaters: msj, msError: mse, msWithin: msw };
   if (!(msb > 0)) {
     // No between-subject variation (every subject's mean is the grand
@@ -162,10 +165,26 @@ export function computeIcc(matrix: number[][]): IccStats {
     const b21 = fBounds(f, n - 1, dfStar21);
     const t21 = (x: number): number => (x - 1) / (x + k - 1 + (k * (j - 1)) / n);
     icc21 = form((msb - mse) / (msb + (k - 1) * mse + (k * (msj - mse)) / n), [t21(b21.fl), t21(b21.fu)]);
-    const dfStar2k = satterthwaiteDf(1, -1 / n, 1 / n, msb, mse, msj, n, k);
-    const b2k = fBounds(f, n - 1, dfStar2k);
-    const t2k = (x: number): number => (x - 1) / (x + (j - 1) / n);
-    icc2k = form((msb - mse) / (msb + (msj - mse) / n), [t2k(b2k.fl), t2k(b2k.fu)]);
+    // ICC(2,k) is the one form whose denominator can cross zero
+    // (MSB + (MSJ−MSE)/n ≤ 0 when the residual dwarfs the subject
+    // signal): the plug-in ratio then flips sign through a pole and
+    // reports values like 11 with an inverted interval. That form is
+    // undefined there — report it blank, like the no-signal case.
+    // Short of the pole, the lower F bound can still cross it
+    // (fl + (j−1)/n ≤ 0): the transform tends to −∞ at the pole, so
+    // that bound is unbounded (null), never a large positive number.
+    if (msb + (msj - mse) / n <= 0) {
+      icc2k = nullForm();
+    } else {
+      const dfStar2k = satterthwaiteDf(1, -1 / n, 1 / n, msb, mse, msj, n, k);
+      const b2k = fBounds(f, n - 1, dfStar2k);
+      const t2k = (x: number): number => (x - 1) / (x + (j - 1) / n);
+      const point = (msb - mse) / (msb + (msj - mse) / n);
+      icc2k =
+        b2k.fl + (j - 1) / n <= 0
+          ? { icc: point, lo: null, hi: t2k(b2k.fu) }
+          : form(point, [t2k(b2k.fl), t2k(b2k.fu)]);
+    }
   }
   return { ...base, icc11, icc1k, icc21, icc2k, icc31, icc3k };
 }
@@ -232,8 +251,11 @@ export async function runIcc(columns: Column[]): Promise<AnalysisOutcome> {
       (s.icc21.icc !== null && s.icc21.icc < 0
         ? `The ICC(2,1) is negative (${num(s.icc21.icc)}) — the raters disagree more than subjects differ, so these ratings carry no usable subject signal.`
         : "") +
-      (s.icc21.icc !== null && s.icc21.lo === null
-        ? " The ICC(2,·) confidence intervals could not be computed (there is no residual variation to scale them by), so only the point values are reported."
+      (s.icc21.icc !== null && s.icc2k.icc === null
+        ? " The ICC(2,k) could not be computed: the residual variation dwarfs the subject signal, so that form's denominator is not positive."
+        : "") +
+      (s.icc21.icc !== null && (s.icc21.lo === null || (s.icc2k.icc !== null && s.icc2k.lo === null))
+        ? " An ICC(2,·) confidence bound shown blank could not be computed on these data, so only the point value is reported there."
         : "") +
       undefinedNote,
   };
