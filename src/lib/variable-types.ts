@@ -87,6 +87,28 @@ const resolvedCache = new WeakMap<
 >();
 const refreshedCache = new WeakMap<TableData, Record<string, VariableTypeInfo>>();
 
+// Column names are user text, so they can collide with Object.prototype
+// members ("toString", "constructor", "__proto__", …). Every record
+// keyed by column name must therefore be read own-property-only —
+// `record[name]` otherwise returns an inherited function/object for a
+// column with no entry — and written with defineProperty, because
+// `record["__proto__"] = value` sets the prototype instead of creating
+// the entry (which then vanishes from keys/entries/JSON).
+const ownValue = <T>(record: Record<string, T> | undefined, name: string): T | undefined =>
+  record && Object.prototype.hasOwnProperty.call(record, name) ? record[name] : undefined;
+const setOwnValue = <T>(record: Record<string, T>, name: string, value: T): void => {
+  Object.defineProperty(record, name, { value, enumerable: true, writable: true, configurable: true });
+};
+/** The column a name-based reading belongs to: the LAST data column of
+ *  that name, matching refreshVariableTypes' stored-reading ownership
+ *  (sweep 136). Name-based helpers resolving the first duplicate read
+ *  a different column than the one whose type is stored. -1 when the
+ *  name is absent or only the Title column carries it. */
+const lastDataColumnIndex = (data: TableData, name: string): number => {
+  const c = data.columns.lastIndexOf(name);
+  return c < 1 ? -1 : c;
+};
+
 /** Drop a version's cached type readings (undo-window eviction). The
  *  next read recomputes them; nothing about the table itself changes. */
 export function evictVariableTypeCaches(data: TableData): void {
@@ -102,10 +124,14 @@ export function variableTypesOf(data: TableData): Record<string, VariableTypeInf
   if (hit && hit.source === data.variableTypes) return hit.out;
   const out: Record<string, VariableTypeInfo> = {};
   data.columns.slice(1).forEach((name, i) => {
-    out[name] = data.variableTypes?.[name] ?? {
-      type: detectColumnType(data, i + 1),
-      manual: false,
-    };
+    setOwnValue(
+      out,
+      name,
+      ownValue(data.variableTypes, name) ?? {
+        type: detectColumnType(data, i + 1),
+        manual: false,
+      },
+    );
   });
   resolvedCache.set(data, { source: data.variableTypes, out });
   rememberTableVersion(data);
@@ -124,26 +150,38 @@ export function variableTypesOf(data: TableData): Record<string, VariableTypeInf
  *  manual is always re-detected when it turns auto again. */
 export function refreshVariableTypes(data: TableData): TableData {
   const columns = data.columns.slice(1);
-  if (columns.length === 0) return data;
+  if (columns.length === 0) {
+    // No data columns: every stored entry names a column that is gone,
+    // so the drop-entries rule still applies — returning `data` here
+    // kept stale entries that resurrected (manual type included) when
+    // a same-named column was added back.
+    if (!data.variableTypes || Object.keys(data.variableTypes).length === 0) return data;
+    const result = { ...data, variableTypes: undefined };
+    refreshedCache.set(data, {});
+    refreshedCache.set(result, {});
+    resolvedCache.set(result, { source: result.variableTypes, out: {} });
+    rememberTableVersion(result);
+    return result;
+  }
   const diff = tableDiffFromRecent(data, (prev) => refreshedCache.has(prev));
   const prevTypes = diff ? refreshedCache.get(diff.prev) : undefined;
   const next: Record<string, VariableTypeInfo> = {};
   let changed = false;
   for (const [i, name] of columns.entries()) {
-    const stored = data.variableTypes?.[name];
+    const stored = ownValue(data.variableTypes, name);
     if (stored?.manual) {
-      next[name] = stored;
+      setOwnValue(next, name, stored);
       continue;
     }
     // A duplicated name's stored reading belongs to its last column, so
     // only a uniquely-named unchanged column may keep its type.
     const kept =
       diff && prevTypes && !diff.changedByColumn.has(i + 1) && columns.indexOf(name) === columns.lastIndexOf(name)
-        ? prevTypes[name]
+        ? ownValue(prevTypes, name)
         : undefined;
     const type =
       kept && !kept.manual ? kept.type : detectColumnType(data, i + 1);
-    next[name] = { type, manual: false };
+    setOwnValue(next, name, { type, manual: false });
     // A duplicated name's stored reading belongs to its last column (see
     // the `kept` guard above), so an earlier same-named column detecting
     // differently is not a change — counting it (or the key-count check
@@ -176,7 +214,7 @@ export function refreshVariableTypes(data: TableData): TableData {
  *  the manual type already holds. */
 export function setVariableType(data: TableData, name: string, type: VariableType): TableData {
   if (!data.columns.slice(1).includes(name)) return data;
-  const current = data.variableTypes?.[name];
+  const current = ownValue(data.variableTypes, name);
   if (current?.type === type && current.manual) return data;
   return { ...data, variableTypes: { ...data.variableTypes, [name]: { type, manual: true } } };
 }
@@ -186,15 +224,15 @@ export function setVariableType(data: TableData, name: string, type: VariableTyp
  *  edit). Off: the current type becomes the manual one. Returns `data`
  *  unchanged when the column doesn't exist or the state already holds. */
 export function setVariableTypeAuto(data: TableData, name: string, auto: boolean): TableData {
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   if (c < 1) return data;
   if (auto) {
     const type = detectColumnType(data, c);
-    const current = data.variableTypes?.[name];
+    const current = ownValue(data.variableTypes, name);
     if (current && !current.manual && current.type === type) return data;
     return { ...data, variableTypes: { ...data.variableTypes, [name]: { type, manual: false } } };
   }
-  const current = variableTypesOf(data)[name];
+  const current = ownValue(variableTypesOf(data), name)!;
   if (current.manual) return data;
   return { ...data, variableTypes: { ...data.variableTypes, [name]: { type: current.type, manual: true } } };
 }
@@ -230,7 +268,7 @@ export const levelKey = (value: string): string => {
  *  rows top to bottom, blanks skipped. Type-agnostic: the raw entry record,
  *  which the stored order is built from. */
 export function entryLevelKeys(data: TableData, name: string): string[] {
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   if (c < 1) return [];
   const seen = new Set<string>();
   const keys: string[] = [];
@@ -253,9 +291,9 @@ export function entryLevelKeys(data: TableData, name: string): string[] {
  *  it, in Entry order — so a new level always appends at the end. A column
  *  that isn't categorical, or has no levels, has no order. */
 export function orderedLevelKeys(data: TableData, name: string): string[] {
-  if (variableTypesOf(data)[name]?.type !== "categorical") return [];
+  if (ownValue(variableTypesOf(data), name)?.type !== "categorical") return [];
   const entry = entryLevelKeys(data, name);
-  const stored = data.levelOrder?.[name];
+  const stored = ownValue(data.levelOrder, name);
   if (!stored) return entry;
   const resolved = stored.filter((k) => entry.includes(k));
   for (const k of entry) if (!resolved.includes(k)) resolved.push(k);
@@ -263,7 +301,7 @@ export function orderedLevelKeys(data: TableData, name: string): string[] {
 }
 
 export function categoricalLevels(data: TableData, name: string): VariableLevel[] {
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   if (c < 1) return [];
   const excluded = new Set(data.excluded ?? []);
   const byKey = new Map<string, VariableLevel>();
@@ -287,10 +325,10 @@ export function categoricalLevels(data: TableData, name: string): VariableLevel[
  *  order, so a set can never lose a level. Returns `data` unchanged when
  *  the column doesn't exist, has no levels, or the order already holds. */
 export function setLevelOrder(data: TableData, name: string, order: string[]): TableData {
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   if (c < 1) return data;
   const entry = entryLevelKeys(data, name);
-  const stored = data.levelOrder?.[name];
+  const stored = ownValue(data.levelOrder, name);
   if (entry.length === 0) {
     if (!stored) return data;
     const { [name]: _dropped, ...rest } = data.levelOrder!;
@@ -317,6 +355,10 @@ export function setLevelOrder(data: TableData, name: string, order: string[]): T
  *  either index is out of range or the move goes nowhere. */
 export function moveLevel(data: TableData, name: string, from: number, to: number): TableData {
   const order = orderedLevelKeys(data, name);
+  // Whole-number indices only (sweep 139's moveStep rule): a fractional
+  // or NaN index passed the bounds comparisons and splice truncated /
+  // coerced it, silently moving a level the caller never named.
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return data;
   if (from < 0 || from >= order.length || to < 0 || to >= order.length || from === to) return data;
   const next = [...order];
   const [moved] = next.splice(from, 1);
@@ -342,7 +384,7 @@ export function sortLevelOrder(
 ): TableData {
   const entry = entryLevelKeys(data, name);
   if (entry.length === 0) return data;
-  if (variableTypesOf(data)[name]?.type !== "categorical") return data;
+  if (ownValue(variableTypesOf(data), name)?.type !== "categorical") return data;
   const dir = direction === "desc" ? -1 : 1;
   let order: string[];
   switch (preset) {
@@ -404,7 +446,7 @@ export function refreshLevelOrder(data: TableData): TableData {
       changed = true;
       continue;
     }
-    next[name] = resolved;
+    setOwnValue(next, name, resolved);
     if (resolved.length !== stored.length || resolved.some((k, i) => k !== stored[i])) changed = true;
   }
   return changed ? { ...data, levelOrder: Object.keys(next).length ? next : undefined } : data;
@@ -431,7 +473,7 @@ export function readLevelOrder(raw: unknown, columns: string[]): Record<string, 
         keys.push(k);
       }
     }
-    if (keys.length) out[name] = keys;
+    if (keys.length) setOwnValue(out, name, keys);
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -445,7 +487,7 @@ export function readLevelOrder(raw: unknown, columns: string[]): Record<string, 
  *  Returns `data` unchanged when the column or the level doesn't exist, or
  *  the new name is blank or the same level in another case. */
 export function renameLevel(data: TableData, name: string, oldLevel: string, newLevel: string): TableData {
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   const clean = newLevel.trim();
   if (c < 1 || !clean || clean.toLowerCase() === oldLevel.trim().toLowerCase()) return data;
   let changed = false;
@@ -460,7 +502,7 @@ export function renameLevel(data: TableData, name: string, oldLevel: string, new
     return row;
   });
   if (!changed) return data;
-  const order = data.levelOrder?.[name];
+  const order = ownValue(data.levelOrder, name);
   let levelOrder = data.levelOrder;
   if (order) {
     const oldKey = levelKey(oldLevel);
@@ -488,7 +530,7 @@ export function labelVariableOf(data: TableData): string | undefined {
   if (data.variableTypes === undefined) return undefined;
   const name = data.labelVariable;
   if (name === undefined) return undefined;
-  return variableTypesOf(data)[name]?.type === "label" ? name : undefined;
+  return ownValue(variableTypesOf(data), name)?.type === "label" ? name : undefined;
 }
 
 /** The values a graph shows beside its points: the chosen label variable's
@@ -497,7 +539,7 @@ export function labelVariableOf(data: TableData): string | undefined {
 export function rowLabelsOf(data: TableData): (string | null)[] {
   const name = labelVariableOf(data);
   if (name === undefined) return data.rows.map((row) => row[0] ?? null);
-  const c = data.columns.indexOf(name);
+  const c = lastDataColumnIndex(data, name);
   return data.rows.map((row) => row[c] ?? null);
 }
 
@@ -510,7 +552,7 @@ export function setLabelVariable(data: TableData, name: string | undefined): Tab
     return data.labelVariable === undefined ? data : { ...data, labelVariable: undefined };
   }
   if (data.variableTypes === undefined) return data;
-  if (variableTypesOf(data)[name]?.type !== "label") return data;
+  if (ownValue(variableTypesOf(data), name)?.type !== "label") return data;
   return data.labelVariable === name ? data : { ...data, labelVariable: name };
 }
 
@@ -520,7 +562,7 @@ export function setLabelVariable(data: TableData, name: string | undefined): Tab
  *  suggested back, and a non-categorical or unknown column suggests nothing. */
 export function levelSuggestions(data: TableData, name: string, prefix: string): string[] {
   if (data.variableTypes === undefined) return [];
-  if (variableTypesOf(data)[name]?.type !== "categorical") return [];
+  if (ownValue(variableTypesOf(data), name)?.type !== "categorical") return [];
   const clean = prefix.trim().toLowerCase();
   return categoricalLevels(data, name)
     .map((l) => l.name)
@@ -539,7 +581,7 @@ export function readVariableTypes(raw: unknown, columns: string[]): Record<strin
     if (typeof v !== "object" || v === null || Array.isArray(v)) continue;
     const type = (v as Record<string, unknown>).type;
     if (!isVariableType(type)) continue;
-    out[name] = { type, manual: (v as Record<string, unknown>).manual === true };
+    setOwnValue(out, name, { type, manual: (v as Record<string, unknown>).manual === true });
   }
   return Object.keys(out).length ? out : undefined;
 }

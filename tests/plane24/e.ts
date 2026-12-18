@@ -30,11 +30,10 @@
 // everywhere else. The FIX below canonicalises lone spillover
 // variants to the exact $SPILLOVER/$SPILL/$COMP spellings (mirroring
 // the $Pn* rule, exact twins still win by the sweep-118 drop).
-// The headless MOCK uppercases every TEXT key, so it recognises
+// The headless MOCK once uppercased every TEXT key, so it recognised
 // lowercase-$ spellings the pre-fix production reader missed — a
 // mock/production divergence DOCUMENTED here and in the spec, never
-// asserted as production truth in the E2E (the shared mock is not
-// edited by this lane). Sweep 136: the mock now mirrors production
+// asserted as production truth in the E2E. Sweep 136: the mock now mirrors production
 // lookup tiers (trim + exact-wins) and comp3 (a) asserts the
 // lowercase-$/padded outcomes; the divergence is closed.
 import { ok } from "node:assert/strict";
@@ -382,7 +381,16 @@ run("lane-e-comp3", () => {
   // satisfy pinned comp3 only; comp/comp2 had no wiring pin at all
   // and could leave the default batch unnoticed).
   const batchMatch = /const batch = \[([^\]]*)\]/.exec(runner);
-  const batch = batchMatch ? [...batchMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+  // Strip comments inside the array first: a quoted spec named only in
+  // a comment is not wired. (comp4's batch inclusion is pinned by the
+  // sweep137 ui/test-infra lanes; this lane pins comp–comp3.)
+  const batchBody = (batchMatch?.[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const batch = [...batchBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  check(
+    "FIX: headless runner executes the batch array",
+    /\[\.\.\.batch, \.\.\.passthrough\]/.test(runner),
+    "specs must spread batch, not merely define it",
+  );
   for (const spec of [
     "tests/ui/headless-flow-comp.spec.ts",
     "tests/ui/headless-flow-comp2.spec.ts",

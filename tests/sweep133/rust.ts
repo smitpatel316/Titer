@@ -150,6 +150,19 @@ pin("arcsinh apply/invert evaluate in the log domain past overflow", () => {
     flow.includes("let ratio = x / t.t;") && flow.includes("let arg = ratio * sinh_m;"),
     "divide before multiplying (sweep135 named-ratio, sweep136 sinh_m factor)",
   );
+  // Sweep 137: the gate275 form-following update left sinh_m itself
+  // unpinned — a wrong factor definition, or losing the inverse /
+  // log-domain legs, passed this source pin. Pin both definitions
+  // (apply + invert) and the subnormal/log-domain routes by name.
+  ok(
+    flow.split("let sinh_m = (t.m * LN10).sinh();").length - 1 >= 2,
+    "sinh_m is (M·ln10).sinh() in both apply and invert",
+  );
+  ok(flow.includes("let ratio = sinh_p / sinh_m;"), "inverse divides by the same sinh_m factor");
+  ok(
+    flow.includes("log_sinh_from_log_abs(delta.abs().ln()") && flow.includes("log_sinh_m_ln10(t.m)"),
+    "subnormal inverse stays in the log domain (no quantised p)",
+  );
   ok(!flow.includes("(x * (t.m * LN10).sinh()) / t.t"), "multiply-before-divide is gone");
   ok(flow.includes("pub fn invert_transform_value"), "the TS inverse is mirrored");
   ok(

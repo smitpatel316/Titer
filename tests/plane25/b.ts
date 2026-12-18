@@ -239,7 +239,7 @@ check(
   eq(popOf(wspDoc(quadrantGate(1, "<![CDATA[5]]>").replace(`location="3"`, `location="99"`)), "Q")?.predicate, {
     kind: "quadrant", xParam: "CD4", yParam: "CD8", xThreshold: 5, yThreshold: 7, quadrant: "Q1",
   }),
-  J(popOf(wspDoc(quadrantGate(1, "<![CDATA[5]]>")), "Q")?.predicate),
+  J(popOf(wspDoc(quadrantGate(1, "<![CDATA[5]]>").replace(`location="3"`, `location="99"`)), "Q")?.predicate),
 );
 {
   const xml = wspDoc(
