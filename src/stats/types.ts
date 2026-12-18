@@ -3139,9 +3139,9 @@ export interface MonteCarloResult {
  *  differences, in the data's units; `log-difference` = the difference of the
  *  log means (unpaired lognormal t test), on the natural-log scale (its
  *  exponential is the ratio of geometric means); `ratio` = the geometric
- *  mean ratio (paired ratio t test), plotted on a log axis against 1. Only a
- *  two-tailed parametric t test reports one: a non-parametric test computes
- *  no CI, and a one-tailed test's CI is one-sided (one bound infinite). */
+ *  mean ratio (paired ratio t test), plotted on a log axis against 1. A
+ *  rank test reports its Hodges-Lehmann difference with wilcox.test's CI;
+ *  a one-tailed test reports none (its CI is one-sided, one bound infinite). */
 export interface DifferenceResult {
   mode: "difference" | "log-difference" | "ratio";
   estimate: number;

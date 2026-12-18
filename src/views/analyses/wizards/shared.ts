@@ -394,16 +394,29 @@ export const twoGroupsTail = (
         ["no", "No"],
         ["yes", "Yes — two one-sided equivalence tests"],
       ]),
+    // Sweep 139: ask the bound scale — finish/params-to-answers already
+    // carried eqScale, but no question ever set it.
+    a.tost === "yes" &&
+      choice("eqScale", "In what units are the equivalence bounds?", [
+        ["raw", "Raw units — on the tested scale"],
+        ["standardized", "Standardized — Cohen's d (δ) units"],
+      ]),
     a.tost === "yes" && {
       id: "eqLower",
-      ask: "Lower equivalence bound, on the tested scale (the difference, or the log-ratio for ratio/lognormal tests):",
+      ask:
+        a.eqScale === "standardized"
+          ? "Lower equivalence bound, in standardized (Cohen's d) units:"
+          : "Lower equivalence bound, on the tested scale (the difference, or the log-ratio for ratio/lognormal tests):",
       kind: "number",
       label: "Lower bound",
       initial: -0.5,
     },
     a.tost === "yes" && {
       id: "eqUpper",
-      ask: "Upper equivalence bound, on the tested scale:",
+      ask:
+        a.eqScale === "standardized"
+          ? "Upper equivalence bound, in standardized (Cohen's d) units:"
+          : "Upper equivalence bound, on the tested scale:",
       kind: "number",
       label: "Upper bound",
       initial: 0.5,
