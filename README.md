@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.9.0/Titer-2.9.0-x64.dmg) is v2.9.0.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.10.0/Titer-2.10.0-x64.dmg) is v2.10.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -245,7 +245,8 @@ reference-result, parity and package suites — and is green.
   in place, drag an axis title closer or further, resize by dragging an axis or typing a size,
   set each axis's range and step (labels never overlap; a time course's rows on a true time
   axis), draw reference lines (a control's level, a threshold) with
-  their text, gridlines (none, major, or major + minor, per axis) and tick
+  their text and an optional shaded band (a typed ± amount, or ± SD, SEM
+  or 95% CI of one of the table's groups), gridlines (none, major, or major + minor, per axis) and tick
   direction, length and interval, white or transparent background
 - **Export** as PNG, JPG, SVG, PDF, TIFF, EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI (vector formats have no DPI), at their true
   printed size; or copy and paste into Keynote, PowerPoint or Word; or send a graph

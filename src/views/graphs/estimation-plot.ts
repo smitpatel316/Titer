@@ -13,9 +13,14 @@
 // the two-group difference as a half-violin, the mean/median difference
 // as its diamond, and the bootstrap CI as its whiskers — Hedges' g and
 // Cliff's delta ride along in a note. The t-test interval stays the
-// default and is unchanged. A Cumming panel against a shared control
-// (one difference slot per non-control group) is not drawn yet; the
-// bootstrap compares the first two groups, like the linked t test.
+// default and is unchanged. Round 28 fallthrough: the bootstrap also
+// covers the log-difference (on the ln scale, raw points logged like
+// the t path) and paired-ratio (on the right log axis) modes, and a
+// table with more than two groups draws a Cumming panel — one seeded
+// difference slot per non-first group, each against the first group
+// (shared control) or its predecessor (adjacent), in the linked t
+// test's direction (first minus second). The t method still draws
+// only the linked test's own single difference.
 //
 // The three modes of the linked result's `difference` (see DifferenceResult
 // in stats/types):
@@ -39,7 +44,12 @@ import { addNote, baseLayout, CATEGORY_AXES, GUIDE, INK, type Paint, scatterOffs
 import { num } from "../../lib/format";
 import { pointKeyOf } from "../../lib/columns";
 import type { GraphFigure, GraphModule } from ".";
-import { estimationBootstrap, type EstimationBootstrapResult } from "../../stats/estimation-bootstrap";
+import {
+  cummingBootstrapPanels,
+  type CummingPanelResult,
+  type EstimationBootstrapResult,
+  type EstimationPanelGroup,
+} from "../../stats/estimation-bootstrap";
 
 /** One difference's label: "Difference between means 2.40 (95% CI 1.10–3.70)". */
 export function estimationDiffLabel(estimate: number, low: number, high: number, label: string): string {
@@ -52,38 +62,49 @@ export function estimationBootstrapLabel(result: EstimationBootstrapResult, labe
   return `${label} ${num(result.estimate)} (95% ${method} bootstrap CI ${num(result.low)}–${num(result.high)}, ${result.reps} resamples, seed ${result.seed})`;
 }
 
-/** The two groups the linked t test compares, pair-aligned by row when
- *  paired — the same reduction the column stats use, so the bootstrap
- *  panel and the t test always run on the same values. The result's own
- *  group names win when the columns carry them (a Multiple Variables
- *  test's groups are levels, not columns — those columns must not be
- *  bootstrapped under the t test's difference); otherwise the first two
- *  columns holding data, exactly the pair the column-family t test
+/** The columns in bootstrap order: the linked result's own group order
+ *  when every named group is a column (a Multiple Variables test's
+ *  groups are levels, not columns — those columns must not be
+ *  bootstrapped under the t test's difference, so the fallback below
+ *  applies), with any further data columns appended in table order for
+ *  a Cumming panel; otherwise every column holding data, in table
+ *  order — the first two are exactly the pair the column-family t test
  *  compares. A summaries table's columns hold means, not values, and
- *  are refused: resampling typed means would draw a distribution the
- *  t interval never claimed. */
-function bootstrapGroups(
-  columns: Column[],
-  paired: boolean,
-  groupNames: string[],
-): { a: number[]; b: number[]; names: [string, string] } | undefined {
-  const byName = groupNames.map((n) => columns.find((c) => c.name === n && c.values.length > 0));
-  const named = byName[0] && byName[1] ? ([byName[0], byName[1]] as const) : undefined;
+ *  are refused by the caller: resampling typed means would draw a
+ *  distribution the t interval never claimed. */
+function bootstrapColumns(columns: Column[], groupNames: string[]): Column[] {
   const withData = columns.filter((c) => c.values.length > 0);
-  const [ca, cb] = named ?? withData.slice(0, 2);
-  if (!ca || !cb) return undefined;
-  if (ca.spread || cb.spread) throw new Error("a summaries table holds means, not values to resample");
-  if (!paired) return { a: ca.values, b: cb.values, names: [ca.name, cb.name] };
-  const a: number[] = [];
-  const b: number[] = [];
-  ca.values.forEach((v, i) => {
-    const other = cb.byRow[ca.rows[i]];
-    if (other != null) {
-      a.push(v);
-      b.push(other);
-    }
-  });
-  return { a, b, names: [ca.name, cb.name] };
+  const named = groupNames.map((n) => withData.find((c) => c.name === n));
+  if (named.length >= 2 && named.every((c) => c !== undefined)) {
+    const ordered = named as Column[];
+    for (const c of withData) if (!ordered.includes(c)) ordered.push(c);
+    return ordered;
+  }
+  return withData;
+}
+
+/** The panel groups for `cummingBootstrapPanels`. Paired: every group
+ *  restricted to the rows holding a value in all of them (for two
+ *  groups, exactly the pair alignment the t test uses), so each panel
+ *  resamples the same subjects. Unpaired: the values themselves. */
+function panelGroups(cols: Column[], paired: boolean): EstimationPanelGroup[] {
+  if (cols.some((c) => c.spread)) throw new Error("a summaries table holds means, not values to resample");
+  if (!paired) return cols.map((c) => ({ name: c.name, values: c.values }));
+  const rows = cols[0].rows.filter((r) => cols.every((c) => c.byRow[r] != null));
+  return cols.map((c) => ({ name: c.name, values: rows.map((r) => c.byRow[r]!) }));
+}
+
+/** The estimand's label for a bootstrap panel in this difference mode. */
+function estimandLabel(
+  diff: { mode: string; label: string },
+  effect: "mean" | "median",
+  paired: boolean,
+): string {
+  if (diff.mode === "ratio") return effect === "median" ? "Median ratio" : "Geometric mean ratio";
+  if (diff.mode === "log-difference")
+    return effect === "median" ? "Median difference of log means" : "Difference of log means";
+  if (effect === "median") return paired ? "Median of differences" : "Median difference";
+  return diff.label;
 }
 
 function build(columns: Column[], options: GraphOptions, paint: Paint): GraphFigure {
@@ -144,6 +165,44 @@ function addShape(fig: GraphFigure, shape: Record<string, unknown>): void {
   layout.shapes = [...((layout.shapes as unknown[]) ?? []), shape];
 }
 
+/** Put a figure on the ln scale for a log-difference: the raw traces'
+ *  values become their natural logs (values at or under 0 leave out,
+ *  named on the figure) and a log Y axis goes linear with its props
+ *  cleared — a log axis would log the ln values twice. Shared by the
+ *  t-interval path and the bootstrap log panels; call it before any
+ *  log-scale difference traces are pushed. */
+function applyLogScale(fig: GraphFigure, columns: Column[], options: GraphOptions): void {
+  const layout = fig.layout as Record<string, unknown>;
+  const dropped = columns
+    .filter((c) => c.values.some((v) => v <= 0))
+    .map((c) => `“${c.name}” (${c.values.filter((v) => v <= 0).length})`);
+  for (const trace of fig.data as { y?: (number | null)[] }[]) {
+    if (trace.y) trace.y = trace.y.map((v) => (v != null && v > 0 ? Math.log(v) : null));
+  }
+  if (dropped.length) {
+    addNote(
+      fig,
+      `${dropped.join(", ")} left out: values at or under 0 have no logarithm, so they cannot be drawn on the log scale.`,
+      options,
+    );
+  }
+  const yaxis = layout.yaxis as Record<string, unknown>;
+  if (yaxis.type === "log") {
+    yaxis.type = "linear";
+    delete yaxis.tickmode;
+    delete yaxis.tickvals;
+    delete yaxis.ticktext;
+    delete yaxis.minor;
+    delete yaxis.range;
+    delete yaxis.autorange;
+    // The log axis's single typed bound rides `autorangeoptions` in log10
+    // units; left behind on the linear ln axis it would clamp the range at
+    // that log10 value instead of ln(bound) — cleared with the range above.
+    delete yaxis.autorangeoptions;
+  }
+  if (!options.yLabel) yaxis.title = { text: "Log value", standoff: options.yTitleGap };
+}
+
 /** Draw the linked t test's difference with its 95% CI onto an
  *  estimation-plot figure (its build's raw data). A result with no
  *  difference — a non-parametric test computes no CI, a one-tailed test's
@@ -167,90 +226,127 @@ export function addEstimationPlot(
   const slot = columns.length;
   const layout = fig.layout as Record<string, unknown>;
 
-  // Seq 940: a seeded bootstrap difference panel (Gardner-Altman) in
-  // place of the t interval. Only the plain difference mode has a
-  // bootstrap here — the log-difference and ratio modes keep their t
-  // interval and say so. Any failure (too little data, a degenerate
-  // BCa) falls back to the t interval with the reason on the figure,
-  // never a silent substitution.
+  // Seq 940 + Round 28 fallthrough: a seeded bootstrap panel
+  // (Gardner-Altman for two groups, Cumming slots for more) in place
+  // of the t interval, for every difference mode — raw difference,
+  // log-difference on the ln scale, paired ratio on its log axis. Any
+  // failure (too little data, a degenerate BCa, a summaries table)
+  // falls back to the t interval with the reason on the figure,
+  // never a silent substitution; the t method (the default) is
+  // untouched.
   const method = options.estimationMethod ?? "t";
-  if (method !== "t" && diff.mode !== "difference") {
-    addNote(
-      fig,
-      "The bootstrap difference panel applies to a mean or median difference; this log-scale difference keeps its 95% CI from the t test.",
-      options,
-      "estimation-bootstrap",
-    );
-  }
-  if (method !== "t" && diff.mode === "difference") {
-    const paired = diff.paired ?? diff.label === "Mean of differences";
+  if (method !== "t") {
+    const paired =
+      diff.mode === "ratio" ? true : diff.mode === "log-difference" ? false : (diff.paired ?? diff.label === "Mean of differences");
     const effect = options.estimationEffect ?? "mean";
-    const estimand =
-      effect === "median" ? (paired ? "Median of differences" : "Median difference") : diff.label;
+    const estimand = estimandLabel(diff, effect, paired);
+    const scale = diff.mode === "difference" ? "raw" : "log";
+    const statistic = diff.mode === "ratio" ? "ratio" : "difference";
     try {
-      const groups = bootstrapGroups(columns, paired, (outcome.groups ?? []).map((g) => g.name));
-      if (!groups) throw new Error("the bootstrap needs two groups holding values");
-      const result = estimationBootstrap(groups.a, groups.b, {
+      const cols = bootstrapColumns(columns, (outcome.groups ?? []).map((g) => g.name));
+      if (cols.length < 2) throw new Error("the bootstrap needs two groups holding values");
+      const panels = cummingBootstrapPanels(panelGroups(cols, paired), {
         paired,
         effect,
         method,
         reps: options.estimationReps ?? 2000,
         seed: options.estimationSeed ?? 940,
+        scale,
+        statistic,
+        layout: options.estimationLayout ?? "shared-control",
       });
-      addDifferenceSlot(fig, slot, estimand);
-      fig.data.push({
-        type: "violin",
-        name: estimand,
-        x: result.distribution.map(() => slot),
-        y: result.distribution,
-        side: "positive",
-        fillcolor: paint.fill(estimand, slot),
-        line: { color: INK, width: 1 },
-        points: false,
-        meanline: { visible: true },
-        spanmode: "hard",
-        hoverinfo: "y",
-        showlegend: false,
+      // The ln scale rewrites the raw traces, so it runs before any
+      // log-scale difference traces are pushed (their values are
+      // already on the ln scale).
+      if (diff.mode === "log-difference") applyLogScale(fig, columns, options);
+      if (diff.mode === "ratio") {
+        const lo = Math.min(1, ...panels.map((p) => p.result.low)) * 0.7;
+        const hi = Math.max(1, ...panels.map((p) => p.result.high)) * 1.4;
+        layout.yaxis2 = {
+          type: "log",
+          range: [Math.log10(lo), Math.log10(hi)],
+          autorange: false,
+          overlaying: "y",
+          side: "right",
+          showgrid: false,
+          zeroline: false,
+          linecolor: INK,
+          linewidth: options.axisWidth,
+          ticks: "outside",
+          tickwidth: options.axisWidth,
+          fixedrange: true,
+          automargin: true,
+          title: { text: estimand, standoff: options.yTitleGap },
+        };
+      }
+      const multi = panels.length > 1;
+      panels.forEach((panel, i) => {
+        const s = slot + i;
+        const result = panel.result;
+        const lbl = multi ? `${panel.control} − ${panel.group}` : estimand;
+        const hover = multi ? `${estimand} (“${panel.control}” minus “${panel.group}”)` : estimand;
+        addDifferenceSlot(fig, s, lbl);
+        fig.data.push({
+          type: "violin",
+          name: hover,
+          x: result.distribution.map(() => s),
+          y: result.distribution,
+          ...(diff.mode === "ratio" ? { yaxis: "y2" } : {}),
+          side: "positive",
+          fillcolor: paint.fill(hover, s),
+          line: { color: INK, width: 1 },
+          points: false,
+          meanline: { visible: true },
+          spanmode: "hard",
+          hoverinfo: "y",
+          showlegend: false,
+        });
+        fig.data.push({
+          type: "scatter",
+          mode: "markers",
+          name: hover,
+          x: [s],
+          y: [result.estimate],
+          ...(diff.mode === "ratio" ? { yaxis: "y2" } : {}),
+          marker: { color: INK, size: 9, symbol: "diamond" },
+          error_y: {
+            type: "data",
+            symmetric: false,
+            array: [result.high - result.estimate],
+            arrayminus: [result.estimate - result.low],
+            color: INK,
+            thickness: 1.5,
+            width: 6,
+          },
+          text: [estimationBootstrapLabel(result, hover)],
+          hoverinfo: "text+y",
+          showlegend: false,
+        });
       });
-      fig.data.push({
-        type: "scatter",
-        mode: "markers",
-        name: estimand,
-        x: [slot],
-        y: [result.estimate],
-        marker: { color: INK, size: 9, symbol: "diamond" },
-        error_y: {
-          type: "data",
-          symmetric: false,
-          array: [result.high - result.estimate],
-          arrayminus: [result.estimate - result.low],
-          color: INK,
-          thickness: 1.5,
-          width: 6,
-        },
-        text: [estimationBootstrapLabel(result, estimand)],
-        hoverinfo: "text+y",
-        showlegend: false,
-      });
-      addShape(fig, {
-        type: "line",
-        x0: 0,
-        x1: 1,
-        xref: "paper",
-        y0: 0,
-        y1: 0,
-        line: { color: GUIDE, width: 1.5, dash: "dash" },
-      });
-      const withData = columns.filter((c) => c.values.length > 0);
+      addShape(
+        fig,
+        diff.mode === "ratio"
+          ? { type: "line", x0: 0, x1: 1, xref: "paper", y0: 1, y1: 1, yref: "y2", line: { color: GUIDE, width: 1.5, dash: "dash" } }
+          : { type: "line", x0: 0, x1: 1, xref: "paper", y0: 0, y1: 0, line: { color: GUIDE, width: 1.5, dash: "dash" } },
+      );
+      const modeSuffix =
+        diff.mode === "log-difference"
+          ? " The bootstrap ran on the natural logarithms, like the t test."
+          : diff.mode === "ratio"
+            ? " The bootstrap resamples pairs; Hedges' g is for the log ratios."
+            : "";
+      const panelNote = (panel: CummingPanelResult) =>
+        `Hedges' g ${num(panel.result.hedgesG)}` +
+        `${panel.result.cliffsDelta !== undefined ? ` · Cliff's δ ${num(panel.result.cliffsDelta)}` : ""}` +
+        ` · bootstrap SE ${num(panel.result.bootstrapSe)} — “${panel.control}” minus “${panel.group}”, ` +
+        `${panel.result.reps} resamples, seed ${panel.result.seed}.`;
       addNote(
         fig,
-        `Hedges' g ${num(result.hedgesG)}` +
-          `${result.cliffsDelta !== undefined ? ` · Cliff's δ ${num(result.cliffsDelta)}` : ""}` +
-          ` · bootstrap SE ${num(result.bootstrapSe)} — “${groups.names[0]}” minus “${groups.names[1]}”, ` +
-          `${result.reps} resamples, seed ${result.seed}.` +
-          (withData.length > 2
-            ? ` A shared-control Cumming panel (one difference per group) is not drawn yet.`
-            : ""),
+        multi
+          ? `Cumming panels (${(options.estimationLayout ?? "shared-control") === "adjacent" ? "adjacent groups" : `each group against the first (“${panels[0].control}”)`}): ` +
+              panels.map(panelNote).join(" ") +
+              modeSuffix
+          : panelNote(panels[0]) + modeSuffix,
         options,
         "estimation-bootstrap",
       );
@@ -267,43 +363,7 @@ export function addEstimationPlot(
 
   addDifferenceSlot(fig, slot, diff.label);
 
-  if (diff.mode === "log-difference") {
-    // The test ran on the logs: draw the raw values as their natural logs.
-    // A value at or under 0 has no log — it becomes a null Plotly skips,
-    // keeping every trace's arrays aligned, and is named on the figure.
-    const dropped = columns
-      .filter((c) => c.values.some((v) => v <= 0))
-      .map((c) => `“${c.name}” (${c.values.filter((v) => v <= 0).length})`);
-    for (const trace of fig.data as { y?: (number | null)[] }[]) {
-      if (trace.y) trace.y = trace.y.map((v) => (v != null && v > 0 ? Math.log(v) : null));
-    }
-    if (dropped.length) {
-      addNote(
-        fig,
-        `${dropped.join(", ")} left out: values at or under 0 have no logarithm, so they cannot be drawn on the log scale.`,
-        options,
-      );
-    }
-    // The ln scale is itself logarithmic: a log Y scale would log the values
-    // twice (and ln values at or under 0 have no place on one), so the axis
-    // goes linear, with the log scale's ticks cleared. A linear axis the user
-    // ranged stays as it is — only a log axis's props are cleared.
-    const yaxis = layout.yaxis as Record<string, unknown>;
-    if (yaxis.type === "log") {
-      yaxis.type = "linear";
-      delete yaxis.tickmode;
-      delete yaxis.tickvals;
-      delete yaxis.ticktext;
-      delete yaxis.minor;
-      delete yaxis.range;
-      delete yaxis.autorange;
-      // The log axis's single typed bound rides `autorangeoptions` in log10
-      // units; left behind on the linear ln axis it would clamp the range at
-      // that log10 value instead of ln(bound) — cleared with the range above.
-      delete yaxis.autorangeoptions;
-    }
-    if (!options.yLabel) yaxis.title = { text: "Log value", standoff: options.yTitleGap };
-  }
+  if (diff.mode === "log-difference") applyLogScale(fig, columns, options);
 
   if (diff.mode === "ratio") {
     // A ratio lives on its own log axis, on the right: the raw groups keep

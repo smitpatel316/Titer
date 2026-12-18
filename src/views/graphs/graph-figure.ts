@@ -45,6 +45,7 @@ import {
   type TableData,
 } from "../../store/types";
 import { groupsOf, readTable, splitXY, type Column, type Dataset } from "../../lib/dataset";
+import { refLineBandHalfWidth } from "../../lib/reference-band";
 import { computeGroupedDEG } from "../../lib/deg";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
 import { xZeroMs } from "../../lib/date-time";
@@ -1017,7 +1018,9 @@ export async function buildGraphFigure(
         ).map((label) => labelOnAxes(label, scaled, options, !!horizontal));
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
-    const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type);
+    const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type, (line) =>
+      refLineBandHalfWidth(line, dataset.sets, dataset.summary),
+    );
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];
   }

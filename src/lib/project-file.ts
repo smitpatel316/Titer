@@ -42,6 +42,9 @@ import {
   type PointStyle,
   type ProjectNode,
   type ProjectScript,
+  REF_BAND_KINDS,
+  type RefBand,
+  type RefBandKind,
   type RefLine,
   type RowGroup,
   type SavedLayout,
@@ -483,7 +486,7 @@ const readPlace = (v: unknown): Place | undefined =>
  *  breaking the open — an unknown format is not a format at all. */
 const readNumberFormat = (v: unknown): AxisNumberFormat | undefined => {
   if (!isObj(v)) return undefined;
-  const format = oneOf(["auto", "decimal", "scientific"] as const, v.format);
+  const format = oneOf(["auto", "decimal", "scientific", "power", "scientificE"] as const, v.format);
   if (!format) return undefined;
   const decimals =
     typeof v.decimals === "number" && Number.isInteger(v.decimals)
@@ -491,6 +494,36 @@ const readNumberFormat = (v: unknown): AxisNumberFormat | undefined => {
       : undefined;
   return defined({ format, decimals });
 };
+
+/** A reference line's band (seq 947): a known kind with the field that kind
+ *  reads (a typed amount > 0, or a group name), an optional hex fill and an
+ *  opacity within the fill limits. Anything else — an unknown kind, a
+ *  missing field, a fill that is not a colour, an opacity out of range —
+ *  drops the band alone; the line it sat on stays. */
+function readRefBand(v: unknown): RefBand | undefined {
+  if (!isObj(v)) return undefined;
+  const b = canonical(v, ["kind", "amount", "group", "fill", "opacity"]);
+  const kind = oneOf(REF_BAND_KINDS, b.kind) as RefBandKind | undefined;
+  if (!kind) return undefined;
+  if (b.fill !== undefined && !isHex(b.fill)) return undefined;
+  if (b.opacity !== undefined && !(isFiniteNumber(b.opacity) && b.opacity >= 0 && b.opacity <= 1)) return undefined;
+  if (kind === "plusminus") {
+    if (!isFiniteNumber(b.amount) || b.amount <= 0) return undefined;
+    return defined({
+      kind,
+      amount: b.amount as number,
+      fill: isHex(b.fill) ? (b.fill as string) : undefined,
+      opacity: b.opacity as number | undefined,
+    }) as RefBand;
+  }
+  if (typeof b.group !== "string" || !b.group) return undefined;
+  return defined({
+    kind,
+    group: b.group,
+    fill: isHex(b.fill) ? (b.fill as string) : undefined,
+    opacity: b.opacity as number | undefined,
+  }) as RefBand;
+}
 
 /** Reference lines: each at a finite value, its dashes one of the list (else dashed), its
  *  thickness within the lines' limits, a color or none, a text or none; ten at most. Valid
@@ -510,7 +543,7 @@ function readRefLines(v: unknown, issues?: ProjectIssue[], label?: string, capCu
   const out = valid
     .slice(0, MAX_REF_LINES)
     .map((raw) => {
-      const l = canonical(raw, ["value", "dash", "width", "color", "label", "labelPlace"]);
+      const l = canonical(raw, ["value", "dash", "width", "color", "label", "labelPlace", "band"]);
       return defined({
         ...l,
         value: l.value as number,
@@ -519,6 +552,7 @@ function readRefLines(v: unknown, issues?: ProjectIssue[], label?: string, capCu
         color: isHex(l.color) ? l.color : undefined,
         label: typeof l.label === "string" && l.label ? l.label : undefined,
         labelPlace: oneOf(REF_LABEL_PLACES, l.labelPlace),
+        band: readRefBand(l.band),
       }) as RefLine;
     });
   return out.length ? out : undefined;

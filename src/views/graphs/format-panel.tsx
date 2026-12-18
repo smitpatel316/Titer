@@ -24,6 +24,7 @@ import {
   clamp,
   GRAPH_LIMITS,
   MAX_REF_LINES,
+  REF_BAND_KINDS,
   REF_LABEL_PLACES,
   SAME_AS_FILL,
   type AxisBreak,
@@ -32,9 +33,12 @@ import {
   type GraphOptions,
   type GraphPalette,
   type PointStyle,
+  type RefBand,
   type RefLine,
   type SeriesStyle,
 } from "../../store/types";
+import { readTable } from "../../lib/dataset";
+import { bandGroupNames } from "../../lib/reference-band";
 import { axisKind, GRAPHS, graphHasGrandStat, graphHasValueAxis, newGraphOptions } from ".";
 import {
   EXPORT_FORMATS,
@@ -303,6 +307,18 @@ export function FormatPanel(props: Props) {
     return parent?.data?.xFormat;
   }, [nodes, props.graphId]);
   const isDateX = xFormat === "date" || xFormat === "elapsed";
+  // The groups a reference-line band can be taken from (seq 947): the
+  // parent table's data sets holding at least two numbers.
+  const bandGroups = React.useMemo(() => {
+    const graph = nodes[props.graphId];
+    const parent = graph?.parentId ? nodes[graph.parentId] : undefined;
+    // The graph's effective dataset, as GraphView draws it: a frozen
+    // graph's snapshot, else the live parent table.
+    const data = graph?.frozen && graph.frozenData ? graph.frozenData : parent?.data;
+    if (!data) return [];
+    const dataset = readTable(data);
+    return bandGroupNames(dataset.sets, dataset.summary);
+  }, [nodes, props.graphId]);
   // The data set on the right Y axis, if the pick is still a series (a stale or
   // renamed name silently falls back to the left axis — see rightYDataset).
   const right = family === "xy" ? rightYDataset(options, seriesNames) : undefined;
@@ -858,6 +874,7 @@ export function FormatPanel(props: Props) {
               axis={horizontal ? "X" : "Y"}
               at={props.newLineAt}
               palette={paletteOf(options)}
+              bandGroups={bandGroups}
               onChange={(lines) => set({ refLines: lines.length ? lines : undefined })}
             />
           )}
@@ -1716,18 +1733,33 @@ function HookRow({
 }
 
 /** The reference lines across the plot: for each, where (on the value axis, `axis`), its
- *  text, dashes, thickness and color (none: the axes'); added at `at`, removed one by one. */
+ *  text, dashes, thickness, color (none: the axes') and band (seq 947: a typed ± amount or
+ *  a group spread, with its fill); added at `at`, removed one by one. */
+const REF_BAND_LABELS: Record<RefBand["kind"], string> = {
+  sd: "± SD of group",
+  sem: "± SEM of group",
+  ci95: "± 95% CI of group",
+  plusminus: "± Typed amount",
+};
+const REF_BAND_OPTIONS: { value: RefBand["kind"] | "none"; label: string }[] = [
+  { value: "none", label: "No band" },
+  ...REF_BAND_KINDS.map((kind) => ({ value: kind, label: REF_BAND_LABELS[kind] })),
+];
+
 function RefLines({
   lines,
   axis,
   at,
   palette,
+  bandGroups,
   onChange,
 }: {
   lines: RefLine[];
   axis: "X" | "Y";
   at: number;
   palette: GraphPalette;
+  /** The parent table's group names a band can be taken from (seq 947). */
+  bandGroups: string[];
   onChange: (lines: RefLine[]) => void;
 }) {
   const change = (i: number, line: Partial<RefLine>) =>
@@ -1766,6 +1798,76 @@ function RefLines({
             same="Same as Axes"
             onChange={(color) => change(i, { color: color === SAME_AS_FILL ? undefined : color })}
           />
+          <Row label="Band">
+            <Select
+              ariaLabel="Band"
+              value={l.band?.kind ?? "none"}
+              onChange={(kind) => {
+                if (kind === "none") {
+                  change(i, { band: undefined });
+                  return;
+                }
+                const shared = { fill: l.band?.fill, opacity: l.band?.opacity };
+                const band: RefBand =
+                  kind === "plusminus"
+                    ? { kind, amount: l.band?.amount ?? 1, ...shared }
+                    : {
+                        kind: kind as RefBand["kind"],
+                        group:
+                          l.band?.group && bandGroups.includes(l.band.group) ? l.band.group : (bandGroups[0] ?? l.band?.group),
+                        ...shared,
+                      };
+                change(i, { band });
+              }}
+              options={REF_BAND_OPTIONS}
+            />
+          </Row>
+          {l.band?.kind === "plusminus" && (
+            <NumRow
+              label="Band ±"
+              value={l.band.amount}
+              required
+              accept={(v) => v > 0}
+              onChange={(amount) =>
+                amount !== undefined && amount > 0 && l.band && change(i, { band: { ...l.band, amount } })
+              }
+            />
+          )}
+          {l.band && l.band.kind !== "plusminus" && (
+            <Row label="Band from group">
+              <Select
+                ariaLabel="Band from group"
+                value={l.band.group ?? ""}
+                onChange={(group) => l.band && change(i, { band: { ...l.band, group: group || undefined } })}
+                options={[
+                  ...(l.band.group && !bandGroups.includes(l.band.group)
+                    ? [{ value: l.band.group, label: l.band.group }]
+                    : []),
+                  ...bandGroups.map((g) => ({ value: g, label: g })),
+                ]}
+                placeholder="None"
+              />
+            </Row>
+          )}
+          {l.band && (
+            <>
+              <ColorRow
+                label="Band fill"
+                palette={palette}
+                color={l.band.fill}
+                same="Same as Line"
+                onChange={(fill) =>
+                  l.band && change(i, { band: { ...l.band, fill: fill === SAME_AS_FILL ? undefined : fill } })
+                }
+              />
+              <PercentRow
+                label="Band opacity"
+                value={l.band.opacity ?? 0.25}
+                limits={GRAPH_LIMITS.bandFill}
+                onChange={(opacity) => l.band && change(i, { band: { ...l.band, opacity } })}
+              />
+            </>
+          )}
           <Button onClick={() => onChange(lines.filter((_, k) => k !== i))}>Remove Line</Button>
         </Group>
       ))}
@@ -1777,8 +1879,11 @@ function RefLines({
 }
 
 /** An axis's number format: automatic, a fixed number of decimal places,
- *  or scientific notation. Back to Automatic clears the format (the file
- *  stays lean — an absent format reads as automatic). */
+ *  scientific notation, powers of 10 (10⁶), or E notation (1E+6) — seq 946.
+ *  Back to Automatic clears the format (the file stays lean — an absent
+ *  format reads as automatic). The decimal-places stepper counts places for
+ *  Decimal/Scientific only; the power/E formats are written by Plotly's
+ *  exponent format, which takes no places count. */
 function NumberFormat({
   axis,
   value,
@@ -1799,9 +1904,11 @@ function NumberFormat({
           { value: "auto", label: "Automatic" },
           { value: "decimal", label: "Decimal places" },
           { value: "scientific", label: "Scientific" },
+          { value: "power", label: "Powers of 10" },
+          { value: "scientificE", label: "Scientific (E)" },
         ]}
       />
-      {format !== "auto" && (
+      {(format === "decimal" || format === "scientific") && (
         <Stepper
           label="Decimal places"
           value={value?.decimals ?? 2}

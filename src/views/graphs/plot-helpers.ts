@@ -1501,11 +1501,24 @@ export function curveXs(xs: number[], scale: GraphOptions["xScale"], steps: numb
 
 /** An axis number format as a Plotly `tickformat` string: fixed decimals
  *  (".2f") or scientific (".2e"); automatic (or absent) draws Plotly's own
- *  ticks. `decimals` clamps to 0–15 — beyond that Plotly would print noise. */
+ *  ticks. The power (10⁶) and E (1E+6) formats (seq 946) have no tickformat
+ *  — Plotly writes them from `exponentformat` (see `numberExponentformat`).
+ *  `decimals` clamps to 0–15 — beyond that Plotly would print noise. */
 export function numberTickformat(fmt: AxisNumberFormat | undefined): string | undefined {
-  if (!fmt || fmt.format === "auto") return undefined;
+  if (!fmt || fmt.format === "auto" || fmt.format === "power" || fmt.format === "scientificE") return undefined;
   const decimals = Math.max(0, Math.min(15, Math.floor(fmt.decimals ?? 2)));
   return `.${decimals}${fmt.format === "decimal" ? "f" : "e"}`;
+}
+
+/** The Plotly `exponentformat` an axis number format takes (seq 946):
+ *  powers of 10 and uppercase-E notation, which no d3 `tickformat` writes
+ *  (".2e" is lowercase only). Undefined for every other format — those keep
+ *  the builder's exponent format (written out in full, never SI suffixes)
+ *  alongside their tickformat. */
+export function numberExponentformat(fmt: AxisNumberFormat | undefined): string | undefined {
+  if (fmt?.format === "power") return "power";
+  if (fmt?.format === "scientificE") return "E";
+  return undefined;
 }
 
 /** Applies each axis's number format to a built figure's numeric axes
@@ -1535,7 +1548,8 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       ];
   for (const [key, fmt] of axes) {
     const tickformat = numberTickformat(fmt);
-    if (!tickformat) continue;
+    const exponentformat = numberExponentformat(fmt);
+    if (!tickformat && !exponentformat) continue;
     const axis = fig.layout[key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
     if (axis.type === "category") continue;
@@ -1548,7 +1562,15 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       continue;
     }
     if (axis.tickmode === "array") continue;
-    axis.tickformat = tickformat;
+    if (exponentformat) {
+      // Seq 946: powers of 10 / uppercase E ride Plotly's exponent format.
+      // A builder-set tickformat would fight it (Plotly applies the
+      // tickformat as written), so the exponent format replaces it.
+      axis.exponentformat = exponentformat;
+      delete axis.tickformat;
+    } else if (tickformat) {
+      axis.tickformat = tickformat;
+    }
   }
 }
 
@@ -1558,7 +1580,10 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
 function addedTickLabel(v: number, fmt: AxisNumberFormat | undefined): string {
   if (fmt && fmt.format !== "auto") {
     const decimals = Math.max(0, Math.min(15, Math.floor(fmt.decimals ?? 2)));
-    return fmt.format === "scientific" ? v.toExponential(decimals) : v.toFixed(decimals);
+    if (fmt.format === "power") return powerLabel(v, 10);
+    if (fmt.format === "scientific") return v.toExponential(decimals);
+    if (fmt.format === "scientificE") return v.toExponential(decimals).replace("e", "E");
+    return v.toFixed(decimals);
   }
   return num(v);
 }
@@ -2575,28 +2600,55 @@ const FORCED_LINEAR_VALUE_AXIS: readonly GraphType[] = [
 /** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
  *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
  *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. `graphType`
- *  names the builder-forced scale when the stored one was overridden (above). */
+ *  names the builder-forced scale when the stored one was overridden (above).
+ *  `bandHalf` (seq 947) resolves a line's band half-width from the graph's table;
+ *  a banded line draws its shaded rect under the line (layer below the traces,
+ *  so the data stays readable over it), skipped when it cannot be resolved or
+ *  when a log axis would cut it at zero — the line itself still draws. */
 export function refLineParts(
   options: GraphOptions,
   horizontal: boolean,
   graphType?: GraphType,
+  bandHalf?: (line: RefLine) => number | undefined,
 ): { shapes: unknown[]; annotations: unknown[] } {
   const yScale =
     graphType !== undefined && FORCED_LINEAR_VALUE_AXIS.includes(graphType) ? "linear" : options.yScale;
   const lines = (options.refLines ?? []).filter((l) => yScale === "linear" || l.value > 0);
   const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
+  const bandShapes = (lines ?? []).flatMap((l) => {
+    const half = l.band && bandHalf ? bandHalf(l) : undefined;
+    if (half === undefined || !(half > 0) || (yScale !== "linear" && l.value - half <= 0)) return [];
+    const ink = l.band?.fill ?? l.color ?? INK;
+    return [
+      {
+        type: "rect",
+        [`${across}ref`]: "paper",
+        [`${across}0`]: 0,
+        [`${across}1`]: 1,
+        [`${value}ref`]: value,
+        [`${value}0`]: l.value - half,
+        [`${value}1`]: l.value + half,
+        fillcolor: withOpacity(ink, l.band?.opacity ?? 0.25),
+        line: { color: ink, width: 0 },
+        layer: "below",
+      },
+    ];
+  });
   return {
-    shapes: lines.map((l) => ({
-      type: "line",
-      [`${across}ref`]: "paper",
-      [`${across}0`]: 0,
-      [`${across}1`]: 1,
-      [`${value}ref`]: value,
-      [`${value}0`]: l.value,
-      [`${value}1`]: l.value,
-      line: { color: l.color ?? INK, width: l.width, dash: l.dash },
-      layer: "above",
-    })),
+    shapes: [
+      ...bandShapes,
+      ...lines.map((l) => ({
+        type: "line",
+        [`${across}ref`]: "paper",
+        [`${across}0`]: 0,
+        [`${across}1`]: 1,
+        [`${value}ref`]: value,
+        [`${value}0`]: l.value,
+        [`${value}1`]: l.value,
+        line: { color: l.color ?? INK, width: l.width, dash: l.dash },
+        layer: "above",
+      })),
+    ],
     annotations: lines
       .filter((l) => l.label)
       .map((l) => ({

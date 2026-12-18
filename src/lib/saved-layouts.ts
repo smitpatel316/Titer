@@ -207,7 +207,7 @@ function readSeries(v: unknown): Record<string, SeriesStyle> | undefined {
  *  reader): an unknown format is no format; decimals clamp to 0–15. */
 function readNumberFormat(v: unknown): AxisNumberFormat | undefined {
   if (!isObj(v)) return undefined;
-  const format = oneOf(["auto", "decimal", "scientific"] as const, v.format);
+  const format = oneOf(["auto", "decimal", "scientific", "power", "scientificE"] as const, v.format);
   if (!format) return undefined;
   const decimals =
     typeof v.decimals === "number" && Number.isInteger(v.decimals)

@@ -10,15 +10,20 @@
 // @ 880a45f342d5facd24ee2bc08427fcdd26785c01, GPL-3.0); this implementation is
 // written for Titer and shares no code with it. See THIRD-PARTY-NOTICES.md.
 //
-// Slice 1 covers: t tests (unpaired/paired/one-sample, Gaussian), the ordinary
-// one-way ANOVA's omnibus quantities, correlation (Pearson/Spearman), simple
-// linear regression, the log-rank survival comparison, and contingency tests
-// (Pearson's chi-square, Yates', Fisher's exact on a 2×2). Anything else —
-// including variants whose Titer numbers come from Titer-specific R helpers
-// rather than a standard R call (Gehan–Breslow, Baptista–Pike odds ratios,
-// effect-size intervals…) — is refused with a reason, never silently checked
-// against a different computation. The verification is presentation/export
-// only: it never changes a reported number.
+// Slices 1–2 cover: t tests (unpaired/paired/one-sample, Gaussian — Student
+// and Welch), the non-parametric rank tests on the same tables (Mann–Whitney,
+// Wilcoxon matched-pairs and one-sample signed-rank), one-way ANOVA (ordinary
+// and Welch's, omnibus quantities only), correlation (Pearson/Spearman/Kendall,
+// two-datasets, X-vs-every-Y and the correlation matrix), simple linear
+// regression (unweighted and weighted, one Y data set), the log-rank survival
+// comparison, and contingency tests (Pearson's chi-square, Yates', Fisher's
+// exact on a 2×2 — with the Baptista–Pike sample odds ratio when that interval
+// method was chosen). Anything else — including variants whose Titer numbers
+// come from Titer-specific R helpers rather than a standard R call
+// (Gehan–Breslow, trend tests, Baptista–Pike and effect-size intervals,
+// multi-Y fits…) — is refused with a reason, never silently checked against a
+// different computation. The verification is presentation/export only: it
+// never changes a reported number.
 import type {
   AnalysisResult,
   AnovaParams,
@@ -31,12 +36,13 @@ import type {
 } from "../stats/types";
 import { pairUp, splitXY, xyDataSetAt, xyPoints, type Column } from "./dataset";
 
-/** The analyses Check-in-R slice 1 can recompute (seq 941). */
+/** The analyses Check-in-R slices 1–2 can recompute (seq 941). */
 export const CHECKIN_R_TEST_TYPES = [
   "compare-two-groups",
   "one-sample-t",
   "anova",
   "correlation",
+  "correlation-matrix",
   "linear-regression",
   "survival",
   "chi-square",
@@ -226,16 +232,71 @@ function buildTwoGroups(result: AnalysisResult, columns: Column[], params: unkno
     tails: "two-sided",
   };
   if (p.response !== undefined || p.groupBy !== undefined)
-    return unsupported("Check-in-R slice 1 covers two data columns, not a Multiple Variables response/grouping assignment yet.");
-  if (!p.gaussian)
-    return unsupported("Check-in-R slice 1 covers Gaussian t tests; this run was non-parametric (Mann-Whitney / Wilcoxon), whose numbers come from a different R call.");
-  if (p.paired && p.ratio)
-    return unsupported("Check-in-R slice 1 does not cover the ratio paired t test (a t test on log-ratios) yet.");
-  if (!p.paired && p.lognormal)
-    return unsupported("Check-in-R slice 1 does not cover the lognormal t test (a t test on logarithms) yet.");
+    return unsupported("Check-in-R covers two data columns, not a Multiple Variables response/grouping assignment yet.");
+  // The runner resolves the ratio/lognormal forms only on the Gaussian path;
+  // a non-parametric run ignores those flags, exactly as mirrored here.
+  if (p.gaussian && p.paired && p.ratio)
+    return unsupported("Check-in-R does not cover the ratio paired t test (a t test on log-ratios) yet.");
+  if (p.gaussian && !p.paired && p.lognormal)
+    return unsupported("Check-in-R does not cover the lognormal t test (a t test on logarithms) yet.");
   const cols = dataColumns(columns);
   if (cols.length < 2) return unsupported("This result needs two data columns holding numbers.");
   const alt = rAlt(p.tails);
+  if (!p.gaussian) {
+    // Mann–Whitney (unpaired) / Wilcoxon matched-pairs (paired): the runner's
+    // own call is wilcox.test(..., conf.int=TRUE) with R defaults for the
+    // exact/asymptotic choice, so the check mirrors it verbatim — same data,
+    // same call, same P. The Hodges–Lehmann estimate is wilcox.test's; the
+    // median difference is the difference of the (paired) medians, as the
+    // runner reports it. Rank-biserial/AUC effect sizes and the interval are
+    // not part of this check.
+    const npQuantities: CheckInRQuantity[] = [
+      q("test_statistic", "Test statistic", "statistic", statValue(result, "Test statistic")),
+      q("p_value", "P value", "pvalue", statValue(result, "P value")),
+      q("hodges_lehmann", "Hodges-Lehmann difference", "estimate", statValue(result, "Hodges-Lehmann difference")),
+      q("median_difference", "Median difference", "estimate", statValue(result, "Median difference")),
+    ];
+    if (p.paired) {
+      const [a, b] = [cols[0], cols[1]];
+      const { x, y } = pairUp(a, b);
+      return {
+        header: ["x", "y"],
+        rows: x.map((v, i) => [v, y[i]]),
+        webRDataLines: [`dat <- data.frame(x=${rVec(x)}, y=${rVec(y)})`],
+        computeLines: [
+          `wt <- suppressWarnings(wilcox.test(dat$x, dat$y, paired=TRUE, alternative=${rStr(alt)}, conf.int=TRUE))`,
+          `r_values <- c(test_statistic=unname(wt$statistic), p_value=wt$p.value, hodges_lehmann=unname(wt$estimate), median_difference=median(dat$x) - median(dat$y))`,
+        ],
+        quantities: npQuantities,
+        requiredPackages: [],
+        notes: [
+          "Wilcoxon matched-pairs signed-rank test on the complete pairs (rows holding a value in both columns), with the Hodges–Lehmann pseudo-median difference and the median difference.",
+          `R: wilcox.test(x, y, paired=TRUE, alternative="${alt}", conf.int=TRUE). The interval and rank-biserial effect size Titer reports are not part of this check.`,
+        ],
+      };
+    }
+    const [a, b] = [cols[0], cols[1]];
+    if (a.name === b.name) return duplicateGroupError(a.name);
+    const groups = [a, b];
+    return {
+      header: ["value", "group"],
+      rows: groups.flatMap((g) => g.values.map((v) => [v, g.name])),
+      webRDataLines: [
+        `dat <- data.frame(value=${rVec(groups.flatMap((g) => g.values))}, group=${rVecStr(groups.flatMap((g) => g.values.map(() => g.name)))})`,
+      ],
+      computeLines: [
+        `lvl <- unique(dat$group)`,
+        `wt <- suppressWarnings(wilcox.test(dat$value[dat$group == lvl[1]], dat$value[dat$group == lvl[2]], alternative=${rStr(alt)}, conf.int=TRUE))`,
+        `r_values <- c(test_statistic=unname(wt$statistic), p_value=wt$p.value, hodges_lehmann=unname(wt$estimate), median_difference=median(dat$value[dat$group == lvl[1]]) - median(dat$value[dat$group == lvl[2]]))`,
+      ],
+      quantities: npQuantities,
+      requiredPackages: [],
+      notes: [
+        "Mann–Whitney test of the first two data columns, with the Hodges–Lehmann difference and the median difference.",
+        `R: wilcox.test(g0, g1, alternative="${alt}", conf.int=TRUE). The interval and AUC/rank-biserial effect sizes Titer reports are not part of this check.`,
+      ],
+    };
+  }
   const quantities: CheckInRQuantity[] = [
     q("t_statistic", "t", "statistic", statValue(result, "t")),
     q("df", "df", "df", statValue(result, "df")),
@@ -286,15 +347,64 @@ function buildTwoGroups(result: AnalysisResult, columns: Column[], params: unkno
 
 function buildOneSampleT(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
   const p = (params as OneSampleTParams | undefined) ?? { hypotheticalValue: 0, tails: "two-sided", gaussian: true };
-  if (!p.gaussian)
-    return unsupported("Check-in-R slice 1 covers the Gaussian one-sample t test; this run was the Wilcoxon signed-rank test.");
-  if (p.lognormal)
-    return unsupported("Check-in-R slice 1 does not cover the lognormal one-sample t test yet.");
+  if (p.gaussian && p.lognormal)
+    return unsupported("Check-in-R does not cover the lognormal one-sample t test yet.");
   const cols = dataColumns(columns);
   if (!cols.length) return unsupported("This result needs a data column holding numbers.");
   const dupOneSample = duplicateName(cols.map((c) => c.name));
   if (dupOneSample !== undefined) return duplicateGroupError(dupOneSample);
   const alt = rAlt(p.tails);
+  if (!p.gaussian) {
+    // Wilcoxon signed-rank against the hypothetical value: the runner's call
+    // is wilcox.test(g, mu=..., conf.int=TRUE) with R defaults (exact, or the
+    // tie-corrected normal approximation), mirrored verbatim. The median vs.
+    // hypothetical is median(g) − μ as reported; the Hodges–Lehmann
+    // pseudo-median vs. hypothetical is wilcox.test's estimate − μ, included
+    // only when the result reports it (effect sizes on).
+    const npQuantities: CheckInRQuantity[] = [];
+    cols.forEach((g, i) => {
+      npQuantities.push(
+        q(`g${i}_statistic`, `${g.name} — Test statistic (V)`, "statistic", statValue(result, `${g.name} — Test statistic (V)`)),
+        q(`g${i}_p_value`, `${g.name} — P value`, "pvalue", statValue(result, `${g.name} — P value`)),
+        q(`g${i}_median_difference`, `${g.name} — Median vs. hypothetical`, "estimate", statValue(result, `${g.name} — Median vs. hypothetical`)),
+      );
+      if (hasStat(result, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`))
+        npQuantities.push(
+          q(`g${i}_hodges_lehmann`, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`, "estimate", statValue(result, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`)),
+        );
+    });
+    const npCompute: string[] = [`lvl <- unique(dat$group)`];
+    cols.forEach((_, i) => {
+      npCompute.push(
+        `wt${i} <- suppressWarnings(wilcox.test(dat$value[dat$group == lvl[${i + 1}]], mu=${rNum(p.hypotheticalValue)}, alternative=${rStr(alt)}, conf.int=TRUE))`,
+      );
+    });
+    const npParts: string[] = [];
+    cols.forEach((g, i) => {
+      npParts.push(
+        `g${i}_statistic=unname(wt${i}$statistic)`,
+        `g${i}_p_value=wt${i}$p.value`,
+        `g${i}_median_difference=median(dat$value[dat$group == lvl[${i + 1}]]) - ${rNum(p.hypotheticalValue)}`,
+      );
+      if (hasStat(result, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`))
+        npParts.push(`g${i}_hodges_lehmann=unname(wt${i}$estimate) - ${rNum(p.hypotheticalValue)}`);
+    });
+    npCompute.push(`r_values <- c(${npParts.join(", ")})`);
+    return {
+      header: ["value", "group"],
+      rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
+      webRDataLines: [
+        `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
+      ],
+      computeLines: npCompute,
+      quantities: npQuantities,
+      requiredPackages: [],
+      notes: [
+        `Wilcoxon signed-rank test of each data column against ${p.hypotheticalValue} (alternative="${alt}"), with the median and Hodges–Lehmann pseudo-median vs. the hypothetical value.`,
+        "R: wilcox.test(x, mu=<value>, conf.int=TRUE). The interval and rank-biserial effect size Titer reports are not part of this check.",
+      ],
+    };
+  }
   const quantities: CheckInRQuantity[] = [];
   cols.forEach((g, i) => {
     quantities.push(
@@ -333,18 +443,47 @@ function buildOneSampleT(result: AnalysisResult, columns: Column[], params: unkn
 
 function buildAnova(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
   const p = params as AnovaParams | undefined;
-  if (p?.equalSd === false)
-    return unsupported("Check-in-R slice 1 covers the ordinary (equal-SD) one-way ANOVA; this run was Welch's ANOVA with Brown–Forsythe, which needs its own recomputation.");
   if (p?.lognormal)
-    return unsupported("Check-in-R slice 1 does not cover the lognormal ANOVA (on logarithms) yet.");
+    return unsupported("Check-in-R does not cover the lognormal ANOVA (on logarithms) yet.");
   if (p?.trend)
-    return unsupported("Check-in-R slice 1 verifies the omnibus ANOVA quantities, not the linear-trend test; rerun without the trend test to check this analysis in R.");
-  if (!hasStat(result, "F"))
-    return unsupported("Check-in-R slice 1 covers the ordinary one-way ANOVA; this result's F is not the ordinary ANOVA's.");
+    return unsupported("Check-in-R verifies the omnibus ANOVA quantities, not the linear-trend test; rerun without the trend test to check this analysis in R.");
   const cols = dataColumns(columns);
   if (cols.length < 2) return unsupported("This result needs at least two data columns holding numbers.");
   const dupAnova = duplicateName(cols.map((c) => c.name));
   if (dupAnova !== undefined) return duplicateGroupError(dupAnova);
+  if (p?.equalSd === false) {
+    // Welch's ANOVA: the runner's F is oneway.test's (var.equal=FALSE), its
+    // parameter the two Welch dfs. The Brown–Forsythe F Titer reports beside
+    // it is Titer's own closed form, and post-hocs are not checked — only the
+    // Welch omnibus quantities oneway.test returns.
+    if (!hasStat(result, "F (Welch)"))
+      return unsupported("This result's F is not Welch's ANOVA F (oneway.test); it cannot be checked in R yet.");
+    return {
+      header: ["value", "group"],
+      rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
+      webRDataLines: [
+        `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
+      ],
+      computeLines: [
+        `ot <- oneway.test(value ~ group, data=dat, var.equal=FALSE)`,
+        `r_values <- c(f_statistic=unname(ot$statistic), df_numerator=unname(ot$parameter[1]), df_denominator=unname(ot$parameter[2]), p_value=ot$p.value)`,
+      ],
+      quantities: [
+        q("f_statistic", "F (Welch)", "statistic", statValue(result, "F (Welch)")),
+        q("df_numerator", "DFn", "df", statValue(result, "DFn")),
+        q("df_denominator", "DFd", "df", statValue(result, "DFd")),
+        q("p_value", "P value", "pvalue", statValue(result, "P value")),
+      ],
+      requiredPackages: [],
+      notes: [
+        "Welch's one-way ANOVA (unequal SDs): the omnibus F, its degrees of freedom and P value.",
+        "The Brown–Forsythe F and any post-hoc comparisons in Titer's result are not part of this check.",
+        "R: oneway.test(value ~ group, var.equal=FALSE).",
+      ],
+    };
+  }
+  if (!hasStat(result, "F"))
+    return unsupported("This result's F is not the ordinary ANOVA's F; it cannot be checked in R yet.");
   const quantities: CheckInRQuantity[] = [
     q("f_statistic", "F", "statistic", statValue(result, "F")),
     q("df_numerator", "DFn", "df", statValue(result, "DFn")),
@@ -375,23 +514,96 @@ function buildAnova(result: AnalysisResult, columns: Column[], params: unknown):
 
 // ── Correlation ──────────────────────────────────────────────────────────────
 
+/** The correlation matrix (XY mode among the Y sets, or a Multiple Variables
+ *  correlation-matrix result): one cor.test per pair on pairwise-complete
+ *  rows, exactly as both runners compute it. Only the reported upper-triangle
+ *  entries are quantities (blank cells and the diagonal are not); the 95% CIs
+ *  are not part of this check. */
+function buildCorrelationMatrix(
+  result: AnalysisResult,
+  vars: Column[],
+  methodRaw: string | undefined,
+): FamilyBuild | { error: string } {
+  const method = methodRaw === "spearman" ? "spearman" : methodRaw === "kendall" ? "kendall" : "pearson";
+  const methodLabel = method === "spearman" ? "Spearman" : method === "kendall" ? "Kendall's tau" : "Pearson";
+  const rWord = method === "kendall" ? "tau" : "r";
+  if (vars.some((c) => c.spread))
+    return unsupported("Check-in-R needs the values themselves; this correlation matrix ran on a table of summaries.");
+  if (vars.length < 2) return unsupported("A correlation matrix needs at least two variables holding numbers.");
+  const matrix = result.matrix;
+  if (!matrix || matrix.variables.length !== vars.length)
+    return unsupported("This result's correlation matrix could not be read back for a check.");
+  const quantities: CheckInRQuantity[] = [];
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < vars.length; i++) {
+    for (let j = i + 1; j < vars.length; j++) {
+      const r = matrix.r[i]?.[j] ?? null;
+      if (r == null) continue;
+      pairs.push([i, j]);
+      quantities.push(
+        q(`r_${i}_${j}`, `${vars[i].name} × ${vars[j].name} — ${rWord}`, "estimate", r),
+        q(`p_${i}_${j}`, `${vars[i].name} × ${vars[j].name} — P value`, "pvalue", matrix.p[i]?.[j] ?? null),
+      );
+    }
+  }
+  if (!quantities.length)
+    return unsupported("Titer computed no correlation-matrix entry to check (too few complete pairs, or a constant variable).");
+  const used = new Set<string>();
+  const header = vars.map((v) => sanitizeName(v.name, used));
+  const rowIdx = [...new Set(vars.flatMap((v) => v.rows))].sort((a, b) => a - b);
+  const rows: (string | number)[][] = rowIdx.map((r) => vars.map((v) => v.byRow[r] ?? "NA"));
+  const colVec = (v: Column): string => `c(${rowIdx.map((r) => rNum(v.byRow[r])).join(",")})`;
+  const computeLines: string[] = [];
+  for (const [i, j] of pairs) {
+    computeLines.push(
+      `ok_${i}_${j} <- complete.cases(dat[[${rStr(header[i])}]], dat[[${rStr(header[j])}]])`,
+      `ct_${i}_${j} <- suppressWarnings(cor.test(dat[[${rStr(header[i])}]][ok_${i}_${j}], dat[[${rStr(header[j])}]][ok_${i}_${j}], method=${rStr(method)}))`,
+    );
+  }
+  computeLines.push(
+    `r_values <- c(${pairs.map(([i, j]) => `r_${i}_${j}=unname(ct_${i}_${j}$estimate), p_${i}_${j}=ct_${i}_${j}$p.value`).join(", ")})`,
+  );
+  return {
+    header,
+    rows,
+    webRDataLines: [`dat <- data.frame(${vars.map((v, k) => `${header[k]}=${colVec(v)}`).join(", ")})`],
+    computeLines,
+    quantities,
+    requiredPackages: [],
+    notes: [
+      `${methodLabel} correlation between every pair of variables, on pairwise-complete rows (the diagonal and blank cells are not checked).`,
+      `R: cor.test(x, y, method="${method}") per pair. The 95% CIs Titer reports are not part of this check.`,
+    ],
+  };
+}
+
+function buildCorrelationMatrixResult(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
+  const p = params as { method?: string } | undefined;
+  return buildCorrelationMatrix(result, dataColumns(columns), p?.method);
+}
+
 function buildCorrelation(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
   const p = params as XYCorrelationParams | undefined;
-  const method = p?.method === "spearman" ? "spearman" : "pearson";
-  const methodLabel = method === "spearman" ? "Spearman" : "Pearson";
+  const method = p?.method === "spearman" ? "spearman" : p?.method === "kendall" ? "kendall" : "pearson";
+  const methodLabel = method === "spearman" ? "Spearman" : method === "kendall" ? "Kendall's tau" : "Pearson";
   const mode = p?.mode ?? "x-vs-every-y";
   if (columns.some((c) => c.spread))
-    return unsupported("Check-in-R slice 1 needs the values themselves; this correlation ran on a table of summaries.");
-  if (mode === "matrix")
-    return unsupported("Check-in-R slice 1 covers a correlation between two data sets and of X against each Y; the correlation matrix mode is a later slice.");
+    return unsupported("Check-in-R needs the values themselves; this correlation ran on a table of summaries.");
+  if (mode === "matrix") {
+    const { ys } = splitXY(columns);
+    if (ys.some((y) => y.columns.length > 1))
+      return unsupported("A correlation matrix among Y data sets needs one value per row; this table has replicates.");
+    return buildCorrelationMatrix(result, ys.map((y) => y.columns[0]).filter((c): c is Column => c !== undefined), p?.method);
+  }
   if (mode === "two-datasets") {
     const [nameA, nameB] = p?.datasets ?? [];
     const a = columns.find((c) => c.name === nameA);
     const b = columns.find((c) => c.name === nameB);
     if (!a || !b) return unsupported("Choose two data sets to correlate before checking this analysis in R.");
     const { x, y } = pairUp(a, b);
+    const rLabel = method === "kendall" ? "Kendall's tau" : `${methodLabel} r`;
     const quantities: CheckInRQuantity[] = [
-      q("r", `${methodLabel} r`, "estimate", statValue(result, `${methodLabel} r`)),
+      q("r", rLabel, "estimate", statValue(result, rLabel)),
       q("p_value", "P value", "pvalue", statValue(result, "P value")),
     ];
     if (method === "pearson" && hasStat(result, "R squared"))
@@ -461,13 +673,15 @@ function buildCorrelation(result: AnalysisResult, columns: Column[], params: unk
 function buildLinearRegression(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
   const p = params as LinearRegressionParams | undefined;
   if (p?.compareSlopes)
-    return unsupported("Check-in-R slice 1 covers a single line, not the slopes-and-intercepts comparison.");
+    return unsupported("Check-in-R covers a single line, not the slopes-and-intercepts comparison; that comparison is a later slice.");
   if ((p?.ys?.length ?? 0) > 1)
-    return unsupported("Check-in-R slice 1 covers a single Y data set's line; this result fitted several.");
-  if ((p?.weights ?? "none") !== "none")
-    return unsupported("Check-in-R slice 1 covers the unweighted line; this fit was weighted.");
+    return unsupported("Check-in-R covers a single Y data set's line; fitting several Y data sets is a later slice.");
+  if (p?.fixedPoint && !(p.fixedPoint.x === 0 && p.fixedPoint.y === 0))
+    return unsupported("Check-in-R does not cover a line constrained through a fixed point yet; rerun unconstrained (or through the origin) to check this analysis in R.");
+  if (p?.replicates === "means")
+    return unsupported("Check-in-R fits each replicate as its own point; the replicates-averaged fit is a later slice.");
   if (columns.some((c) => c.spread))
-    return unsupported("Check-in-R slice 1 needs the values themselves; this line ran on a table of summaries.");
+    return unsupported("Check-in-R needs the values themselves; this line ran on a table of summaries.");
   // The fitted pairs, mirroring the runner's pickXY.
   let points: { x: number[]; y: number[] } | undefined;
   let names: [string, string] = ["", ""];
@@ -489,7 +703,23 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
   }
   if (!points || points.x.length < 3)
     return unsupported("This result's fitted X/Y pairs could not be read back for a check.");
-  const origin = p?.forceOrigin === true;
+  // Weighted line (1/Y, 1/Y², 1/X, 1/X²): the runner's schemes, with the same
+  // positivity preconditions — lm's weights are the reciprocal powers
+  // themselves (the runner's max-scaling cancels in the fit). R² from
+  // summary() is then the weighted R², as Titer reports.
+  const weights = p?.weights ?? "none";
+  const weightBad =
+    (weights === "1/y" && points.y.some((v) => v <= 0)) ||
+    (weights === "1/y2" && points.y.some((v) => v === 0)) ||
+    (weights === "1/x" && points.x.some((v) => v <= 0)) ||
+    (weights === "1/x2" && points.x.some((v) => v === 0));
+  if (weightBad)
+    return unsupported(`This fit was weighted by ${weights}, which needs ${weights === "1/y" || weights === "1/x" ? "positive" : "non-zero"} values; the fitted pairs do not allow it.`);
+  const wExpr =
+    weights === "1/y" ? "1/dat$y" : weights === "1/y2" ? "1/dat$y^2" : weights === "1/x" ? "1/dat$x" : weights === "1/x2" ? "1/dat$x^2" : "";
+  const wLabel =
+    weights === "1/y" ? "1/Y" : weights === "1/y2" ? "1/Y²" : weights === "1/x" ? "1/X" : weights === "1/x2" ? "1/X²" : "";
+  const origin = p?.forceOrigin === true || (p?.fixedPoint !== undefined && p.fixedPoint.x === 0 && p.fixedPoint.y === 0);
   const quantities: CheckInRQuantity[] = [
     q("slope", "Slope", "estimate", statValue(result, "Slope")),
     q("intercept", "Y-intercept", "estimate", statValue(result, "Y-intercept")),
@@ -506,7 +736,8 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
     rows: points.x.map((v, i) => [v, points!.y[i]]),
     webRDataLines: [`dat <- data.frame(x=${rVec(points.x)}, y=${rVec(points.y)})`],
     computeLines: [
-      `fit <- lm(${formula}, data=dat)`,
+      ...(wExpr ? [`w <- ${wExpr}`] : []),
+      `fit <- lm(${formula}, data=dat${wExpr ? ", weights=w" : ""})`,
       `cf <- coef(fit)`,
       `sm <- summary(fit)`,
       `r_values <- c(slope=unname(cf[length(cf)]), intercept=${interceptExpr}, r_squared=sm$r.squared, p_value=sm$coefficients[length(cf), 4]${rLine})`,
@@ -514,8 +745,8 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
     quantities,
     requiredPackages: [],
     notes: [
-      `Ordinary least-squares line of "${names[1]}" on "${names[0]}"${origin ? ", forced through the origin" : ""}.`,
-      `R: lm(${formula}). Standard errors and confidence intervals Titer reports are not part of this check.`,
+      `${wExpr ? "Weighted least-squares" : "Ordinary least-squares"} line of "${names[1]}" on "${names[0]}"${origin ? ", forced through the origin" : ""}${wExpr ? `, weighted by ${wLabel} (R² is weighted)` : ""}.`,
+      `R: lm(${formula}${wExpr ? ", weights=w" : ""}). Standard errors and confidence intervals Titer reports are not part of this check.`,
     ],
   };
 }
@@ -526,11 +757,11 @@ function buildSurvival(result: AnalysisResult, columns: Column[], params: unknow
   const p = params as SurvivalParams | undefined;
   const curveTest = p?.curveTest ?? "logrank";
   if (curveTest === "gehan")
-    return unsupported("Check-in-R slice 1 covers the log-rank test; the Gehan–Breslow–Wilcoxon numbers come from Titer's own R code (survdiff has no such weights), so there is no standard R call to check them against yet.");
+    return unsupported("Check-in-R covers the log-rank test; the Gehan–Breslow–Wilcoxon numbers come from Titer's own R code (survdiff has no such weights), so there is no standard R call to check them against yet.");
   if (curveTest === "trend")
-    return unsupported("Check-in-R slice 1 covers the log-rank test; the trend test is a later slice.");
+    return unsupported("Check-in-R covers the log-rank test; the trend test is a later slice.");
   if (p?.time !== undefined || p?.status !== undefined || p?.groupBy !== undefined)
-    return unsupported("Check-in-R slice 1 covers a Survival table's groups, not a Multiple Variables time/status/grouping assignment yet.");
+    return unsupported("Check-in-R covers a Survival table's groups, not a Multiple Variables time/status/grouping assignment yet.");
   const { x: xCol, ys: yCols } = splitXY(columns);
   if (!xCol) return unsupported("This survival analysis needs a Survival table (times with one event-code column per group).");
   if (yCols.some((y) => y.columns.length > 1))
@@ -570,9 +801,7 @@ function buildSurvival(result: AnalysisResult, columns: Column[], params: unknow
 function buildContingency(result: AnalysisResult, columns: Column[], params: unknown): FamilyBuild | { error: string } {
   const p = params as ChiSquareParams | undefined;
   if (p?.test === "trend")
-    return unsupported("Check-in-R slice 1 covers Fisher's exact test, Pearson's chi-square and Yates' correction; the chi-square test for trend is a later slice.");
-  if (p?.oddsRatio === "baptista-pike" && (p.test ?? "fisher") === "fisher")
-    return unsupported("Check-in-R slice 1 checks the Fisher P value and chi-square quantities; the Baptista–Pike odds-ratio interval is Titer's own computation and is not checked yet.");
+    return unsupported("Check-in-R covers Fisher's exact test, Pearson's chi-square and Yates' correction; the chi-square test for trend is a later slice.");
   const cols = dataColumns(columns);
   if (cols.length < 2) return unsupported("A contingency table needs at least two group columns holding counts.");
   // Complete rows only: a count in every group column (the runner's matrix).
@@ -584,17 +813,24 @@ function buildContingency(result: AnalysisResult, columns: Column[], params: unk
   if ((test === "fisher" || test === "yates") && !is2x2)
     return unsupported("Fisher's exact test and Yates' correction are for a 2 × 2 table; this one is not.");
   const correct = test === "yates";
+  // Baptista–Pike interval method (Fisher runs only): the reported point is
+  // the sample odds ratio a·d/b·c — checked here — while the Baptista–Pike
+  // interval itself is Titer's mid-p inversion and stays unchecked (noted in
+  // the script). Without it, the conditional estimate is fisher.test's.
+  const bpSample = test === "fisher" && p?.oddsRatio === "baptista-pike" && hasStat(result, "Odds ratio (Baptista–Pike)");
   const quantities: CheckInRQuantity[] = [];
   const computeLines: string[] = [`m <- as.matrix(dat)`];
   const cr = (expr: string) => `suppressWarnings(chisq.test(m, correct=${expr}))`;
   if (test === "fisher") {
     computeLines.push(`ft <- fisher.test(m)`, `ct <- ${cr("FALSE")}`);
     computeLines.push(
-      `r_values <- c(p_value=ft$p.value, odds_ratio=unname(ft$estimate), chi_square=unname(ct$statistic), df=unname(ct$parameter))`,
+      `r_values <- c(p_value=ft$p.value, odds_ratio=${bpSample ? "unname((m[1,1]*m[2,2])/(m[1,2]*m[2,1]))" : "unname(ft$estimate)"}, chi_square=unname(ct$statistic), df=unname(ct$parameter))`,
     );
     quantities.push(
       q("p_value", "P value (Fisher's exact test)", "pvalue", statValue(result, "P value (Fisher's exact test)")),
-      q("odds_ratio", "Odds ratio (conditional estimate)", "estimate", statValue(result, "Odds ratio (conditional estimate)")),
+      bpSample
+        ? q("odds_ratio", "Odds ratio (Baptista–Pike)", "estimate", statValue(result, "Odds ratio (Baptista–Pike)"))
+        : q("odds_ratio", "Odds ratio (conditional estimate)", "estimate", statValue(result, "Odds ratio (conditional estimate)")),
       q("chi_square", "Chi-square (for reference)", "statistic", statValue(result, "Chi-square (for reference)")),
       q("df", "df", "df", statValue(result, "df")),
     );
@@ -623,6 +859,9 @@ function buildContingency(result: AnalysisResult, columns: Column[], params: unk
     notes: [
       `Contingency table ${matrix.length} × ${cols.length} (complete rows only): ${test === "fisher" ? "Fisher's exact test (with the uncorrected chi-square for reference)" : test === "yates" ? "Pearson's chi-square with Yates' correction" : "Pearson's chi-square test"}.`,
       "R: " + (test === "fisher" ? "fisher.test(m) and chisq.test(m, correct=FALSE)." : `chisq.test(m, correct=${correct ? "TRUE" : "FALSE"}).`),
+      ...(bpSample
+        ? ["The Baptista–Pike odds-ratio interval Titer reports is its own mid-p computation and is not part of this check; the sample odds ratio a·d/b·c is."]
+        : []),
       "Effect sizes and intervals Titer reports (odds-ratio interval, relative risk, Phi…) are not part of this check.",
     ],
   };
@@ -635,6 +874,7 @@ const BUILDERS: Record<CheckInRTestType, (r: AnalysisResult, c: Column[], p: unk
   "one-sample-t": buildOneSampleT,
   anova: buildAnova,
   correlation: buildCorrelation,
+  "correlation-matrix": buildCorrelationMatrixResult,
   "linear-regression": buildLinearRegression,
   survival: buildSurvival,
   "chi-square": buildContingency,
@@ -643,7 +883,7 @@ const BUILDERS: Record<CheckInRTestType, (r: AnalysisResult, c: Column[], p: unk
 /**
  * Build the Check-in-R pair (script + companion CSV) and the in-app webR twin
  * for a finished analysis result, or explain why this result cannot be checked
- * in R (slice 1 covers the families in `CHECKIN_R_TEST_TYPES`).
+ * in R (slices 1–2 cover the families in `CHECKIN_R_TEST_TYPES`).
  */
 export function prepareCheckInR(input: {
   result: AnalysisResult;
@@ -654,10 +894,10 @@ export function prepareCheckInR(input: {
   const { result, columns } = input;
   if (!isCheckInRTestType(result.testType))
     return unsupported(
-      `Check-in-R slice 1 covers t tests, one-way ANOVA, correlation, linear regression, the log-rank survival test and contingency tests. “${result.testType}” is a later slice.`,
+      `Check-in-R (slices 1-2) covers t tests and rank tests, one-way ANOVA, correlation, linear regression, the log-rank survival test and contingency tests. “${result.testType}” is a later slice.`,
     );
   if (columns.some((c) => c.spread) && result.testType !== "correlation" && result.testType !== "linear-regression")
-    return unsupported("Check-in-R slice 1 recomputes from the values themselves; this result ran on a table of summaries (means, SDs and Ns).");
+    return unsupported("Check-in-R recomputes from the values themselves; this result ran on a table of summaries (means, SDs and Ns).");
   const built = BUILDERS[result.testType](result, columns, input.params);
   if ("error" in built) return built;
   const title = result.subtitle ?? result.testType;

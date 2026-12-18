@@ -27,6 +27,7 @@ import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-z
 import { graphSourceDropDecision, zoomKeyAction } from "../../lib/navigator-zoom";
 import { registerGraphSourceDropHandler, useGraphSourceDrag } from "../../lib/graph-source-drag";
 import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyProblem, type Column } from "../../lib/dataset";
+import { refLineBandHalfWidth } from "../../lib/reference-band";
 import { xZeroMs } from "../../lib/date-time";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
 import { summaryTableProblem } from "../../lib/summary-format";
@@ -1440,7 +1441,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
             ).map((label) => labelOnAxes(label, curScaled, curOptions, !!curHorizontal));
       addToLayout(fig, { annotations: labels });
       if (graphHasValueAxis(type, curOptions, curAtValues) && curOptions.refLines?.length)
-        addToLayout(fig, refLineParts(curOptions, !!curHorizontal, type));
+        addToLayout(
+          fig,
+          refLineParts(curOptions, !!curHorizontal, type, (line) =>
+            refLineBandHalfWidth(line, curDataset?.sets ?? [], curDataset?.summary),
+          ),
+        );
       // Grand mean/median lines (seq 369) over the drawn data values
       // on the left value axis (`grandStatValues` — sweep 129 M6), as
       // the export builder draws them.

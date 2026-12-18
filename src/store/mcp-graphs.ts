@@ -75,6 +75,7 @@ import {
   GRAPH_LIMITS,
   MAX_PICTURE_BYTES,
   PALETTE_KINDS,
+  REF_BAND_KINDS,
   REF_LABEL_PLACES,
   type ArrangeOp,
   type AxisBreak,
@@ -91,6 +92,7 @@ import {
   type InfoSheetData,
   type LabelPosition,
   type ProjectNode,
+  type RefBandKind,
   type RefLine,
   type Resolution,
   type SavedLayout,
@@ -249,6 +251,7 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   scatterStyle: "scatterStyle",
   estimationMethod: "estimationMethod",
   estimationEffect: "estimationEffect",
+  estimationLayout: "estimationLayout",
   xyStyle: "xyStyle",
   xyReplicates: "xyReplicates",
   pieValue: "pieValue",
@@ -688,8 +691,11 @@ function validatedNumberFormat(job: McpJob, key: string, value: unknown): AxisNu
     if (!["format", "decimals"].includes(field))
       throw jobErr(job, `unknown number-format field “${field}” on “${key}” — use format or decimals.`);
   const format = value.format ?? "auto";
-  if (typeof format !== "string" || !["auto", "decimal", "scientific"].includes(format))
-    throw jobErr(job, `option “${key}.format” must be one of: auto, decimal, scientific — got ${JSON.stringify(format)}.`);
+  if (typeof format !== "string" || !["auto", "decimal", "scientific", "power", "scientificE"].includes(format))
+    throw jobErr(
+      job,
+      `option “${key}.format” must be one of: auto, decimal, scientific, power, scientificE — got ${JSON.stringify(format)}.`,
+    );
   const out: AxisNumberFormat = { format: format as AxisNumberFormat["format"] };
   if (value.decimals !== undefined) {
     if (typeof value.decimals !== "number" || !Number.isInteger(value.decimals) || value.decimals < 0 || value.decimals > 15)
@@ -702,7 +708,11 @@ function validatedNumberFormat(job: McpJob, key: string, value: unknown): AxisNu
 /** Reference lines as the tool spells them: `{ value }` each, with the
  *  panel's defaults (`dash`, width 1) where left out. */
 function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
-  if (!Array.isArray(value)) throw jobErr(job, `“refLines” must be a list of { value, dash?, width?, color?, label?, labelPlace? }.`);
+  if (!Array.isArray(value))
+    throw jobErr(
+      job,
+      `“refLines” must be a list of { value, dash?, width?, color?, label?, labelPlace?, band? }.`,
+    );
   return value.map((line, i) => {
     if (!isPlainObject(line) || !isFiniteNumber(line.value))
       throw jobErr(job, `“refLines[${i}].value” must be a number (the value on the value axis).`);
@@ -722,10 +732,32 @@ function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
       throw jobErr(job, `“refLines[${i}].label” must be a string.`);
     if (line.labelPlace !== undefined && !((REF_LABEL_PLACES as readonly string[]).includes(line.labelPlace as string)))
       throw jobErr(job, `“refLines[${i}].labelPlace” must be one of: ${REF_LABEL_PLACES.join(", ")}.`);
+    let band: RefLine["band"];
+    if (line.band !== undefined) {
+      if (!isPlainObject(line.band))
+        throw jobErr(job, `“refLines[${i}].band” must be an object { kind, amount?, group?, fill?, opacity? }.`);
+      const b = line.band;
+      if (!((REF_BAND_KINDS as readonly string[]).includes(b.kind as string)))
+        throw jobErr(job, `“refLines[${i}].band.kind” must be one of: ${REF_BAND_KINDS.join(", ")}.`);
+      if (b.kind === "plusminus" && (!isFiniteNumber(b.amount) || (b.amount as number) <= 0))
+        throw jobErr(job, `“refLines[${i}].band.amount” must be a number greater than 0 for a “plusminus” band.`);
+      if (b.kind !== "plusminus" && (typeof b.group !== "string" || !b.group))
+        throw jobErr(job, `“refLines[${i}].band.group” must be a data set name for a “${String(b.kind)}” band.`);
+      if (b.fill !== undefined && (typeof b.fill !== "string" || !/^#[0-9a-f]{6}$/i.test(b.fill)))
+        throw jobErr(job, `“refLines[${i}].band.fill” must be a #rrggbb color (the saved-file format).`);
+      if (b.opacity !== undefined && (!isFiniteNumber(b.opacity) || (b.opacity as number) < 0 || (b.opacity as number) > 1))
+        throw jobErr(job, `“refLines[${i}].band.opacity” must be between 0 and 1.`);
+      band = { kind: b.kind as RefBandKind };
+      if (b.kind === "plusminus") band.amount = b.amount as number;
+      else band.group = b.group as string;
+      if (b.fill !== undefined) band.fill = b.fill as string;
+      if (b.opacity !== undefined) band.opacity = b.opacity as number;
+    }
     const out: RefLine = { value: line.value, dash: (line.dash as RefLine["dash"]) ?? "dash", width: line.width ?? 1 };
     if (line.color !== undefined) out.color = line.color as string;
     if (line.label !== undefined) out.label = line.label as string;
     if (line.labelPlace !== undefined) out.labelPlace = line.labelPlace as RefLine["labelPlace"];
+    if (band !== undefined) out.band = band;
     return out;
   });
 }

@@ -526,6 +526,10 @@ export interface CompareTwoGroupsParams {
   /** TOST equivalence bounds on the tested scale (the mean/log-ratio difference);
    *  both bounds together switch the equivalence test on (seq 938). */
   equivalenceLower?: number;
+  /** "standardized" puts the bounds in Cohen's-d units (δ) and runs the
+   *  noncentral-t standardized TOST; absent/"raw" (the default) keeps the
+   *  tested-scale bounds bit-identical (Round 28 fallthrough). */
+  equivalenceScale?: "raw" | "standardized";
   equivalenceUpper?: number;
   /** TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI). */
   equivalenceAlpha?: number;
@@ -549,6 +553,8 @@ export interface OneSampleTParams {
   /** TOST equivalence bounds on the tested scale (mean, or log geometric mean);
    *  both bounds together switch the equivalence test on (seq 938). */
   equivalenceLower?: number;
+  /** "standardized" puts the bounds in Cohen's-d units (δ); default "raw". */
+  equivalenceScale?: "raw" | "standardized";
   equivalenceUpper?: number;
   /** TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI). */
   equivalenceAlpha?: number;

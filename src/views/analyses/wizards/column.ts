@@ -147,6 +147,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
                 equivalenceLower: a.eqLower as number,
                 equivalenceUpper: a.eqUpper as number,
                 equivalenceAlpha: (a.eqAlpha as number | undefined) ?? 0.05,
+                ...(a.eqScale === "standardized" ? { equivalenceScale: "standardized" as const } : {}),
               }
             : {}),
         }),
@@ -569,6 +570,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               equivalenceLower: a.eqLower as number,
               equivalenceUpper: a.eqUpper as number,
               equivalenceAlpha: (a.eqAlpha as number | undefined) ?? 0.05,
+              ...(a.eqScale === "standardized" ? { equivalenceScale: "standardized" as const } : {}),
             }
           : {}),
       }),

@@ -149,6 +149,10 @@ export const GRAPH_CHOICES = {
   // Estimation plot (seq 940): the bootstrap difference's estimand —
   // the mean difference, or the median difference.
   estimationEffect: ["mean", "median"],
+  // Estimation plot (Round 28 fallthrough): a Cumming panel's pairing —
+  // each group against the first (shared control), or against its
+  // predecessor (adjacent). One difference slot per non-first group.
+  estimationLayout: ["shared-control", "adjacent"],
   // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
   xyStyle: ["points", "line", "points+line", "spaghetti"],
   // Bar value annotations (seq 360): each bar's value written outside or inside it.
@@ -308,10 +312,14 @@ export const GRAPH_LIMITS = {
 } as const;
 
 /** An axis's number format (Prism's Format Axes "Number format"): automatic
- *  (Plotly's own ticks), a fixed number of decimal places, or scientific
- *  notation with that many decimals. `decimals` 0–15; omitted, 2. */
+ *  (Plotly's own ticks), a fixed number of decimal places, scientific notation
+ *  with that many decimals, powers of 10 (10⁶), or E notation (1E+6) —
+ *  seq 946, the Helix 1.1.6 axis formats. `decimals` 0–15; omitted, 2. It
+ *  counts places for decimal/scientific (and for a log axis's relabelled E
+ *  ticks); power and E take no tickformat on a linear axis — Plotly's
+ *  `exponentformat` writes them — so decimals do not count there. */
 export interface AxisNumberFormat {
-  format: "auto" | "decimal" | "scientific";
+  format: "auto" | "decimal" | "scientific" | "power" | "scientificE";
   decimals?: number;
 }
 
@@ -438,6 +446,9 @@ export interface GraphOptions {
   // interval exactly as before.
   estimationMethod: Choice<"estimationMethod">;
   estimationEffect: Choice<"estimationEffect">;
+  // Cumming pairing for a table with more than two groups (bootstrap
+  // methods only): shared-control (default) or adjacent differences.
+  estimationLayout: Choice<"estimationLayout">;
   estimationSeed: number;
   estimationReps: number;
   // XY scatter: markers only, connecting line only, both, or spaghetti
@@ -1063,6 +1074,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   estimationViolin: false,
   estimationMethod: "t",
   estimationEffect: "mean",
+  estimationLayout: "shared-control",
   estimationSeed: 940,
   estimationReps: 2000,
   xyStyle: "points",
@@ -1418,6 +1430,30 @@ export interface RefLine {
   /** Where its text sits (none: top right): above or below a horizontal line, at its right
    *  or left end; at the top or bottom of a vertical one, right or left of it. */
   labelPlace?: RefLabelPlace;
+  /** The shaded band centred on the line (seq 947): a typed ± amount, or
+   *  a spread (± SD, ± SEM or ± 95% CI) of one group of the graph's table.
+   *  None: the line alone, as before. */
+  band?: RefBand;
+}
+
+/** What a reference line's band spans around its value (seq 947): one of a
+ *  group's spreads, or an amount typed in the value axis's units. */
+export const REF_BAND_KINDS = ["sd", "sem", "ci95", "plusminus"] as const;
+export type RefBandKind = (typeof REF_BAND_KINDS)[number];
+
+/** A reference line's band (seq 947): where its half-width comes from, and
+ *  how it is filled. `plusminus` reads `amount`; the group kinds read
+ *  `group` (a data set name in the graph's table — a sham/control group
+ *  bands the line at its own level, for instance). `fill` none is the
+ *  line's colour; `opacity` none is 0.25. */
+export interface RefBand {
+  kind: RefBandKind;
+  /** `plusminus` only: the typed ± amount (value-axis units, ≥ 0). */
+  amount?: number;
+  /** The group kinds only: the data set whose numbers set the half-width. */
+  group?: string;
+  fill?: string;
+  opacity?: number;
 }
 
 export const REF_LABEL_PLACES = ["top-right", "top-left", "bottom-right", "bottom-left"] as const;

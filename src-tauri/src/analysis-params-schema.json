@@ -447,6 +447,16 @@
         "type": "number",
         "required": false,
         "description": "TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI)."
+      },
+      {
+        "name": "equivalenceScale",
+        "type": "string",
+        "enum": [
+          "raw",
+          "standardized"
+        ],
+        "required": false,
+        "description": "\"standardized\" puts the bounds in Cohen's-d units (δ) and runs the noncentral-t standardized TOST; absent/\"raw\" (the default) keeps the tested-scale bounds bit-identical (Round 28 fallthrough)."
       }
     ]
   },
@@ -2665,6 +2675,16 @@
         "type": "number",
         "required": false,
         "description": "TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI)."
+      },
+      {
+        "name": "equivalenceScale",
+        "type": "string",
+        "enum": [
+          "raw",
+          "standardized"
+        ],
+        "required": false,
+        "description": "\"standardized\" puts the bounds in Cohen's-d units (δ); default \"raw\"."
       }
     ]
   },

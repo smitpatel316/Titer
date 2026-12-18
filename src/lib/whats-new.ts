@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.10.0",
+    title: "Titer 2.10.0 \u2014 estimation panels, reference bands, bulk export",
+    items: [
+      "Estimation: Cumming multi-group estimation panels, log-difference and paired-ratio bootstrap intervals, and standardized-d TOST equivalence bounds.",
+      "Graphs: reference lines can carry a band (typed \u00b1, or group SD / SEM / 95% CI), plus power and E-notation axis number formats.",
+      "Export: bulk table-data export for the whole project, from the menu and MCP.",
+      "Check-in-R slice 2: rank tests, Welch ANOVA, correlation matrices, weighted lines and Kendall now recompute in R.",
+    ],
+  },
+  {
     version: "2.9.0",
     title: "Titer 2.9.0 \u2014 Check-in-R, Prism import loss report",
     items: [

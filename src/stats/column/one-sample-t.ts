@@ -11,6 +11,7 @@ import {
   contrastSe,
   hasEquivalenceBounds,
   tostRows,
+  tostStandardizedRows,
 } from "../bayes-tost";
 import { ciRows, declareGroups, extremeScale, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
 
@@ -42,17 +43,31 @@ function bayesTostRows(
     );
   }
   if (p.gaussian && hasEquivalenceBounds(p)) {
-    rows.push(
-      ...tostRows({
-        estimate,
-        se: contrastSe(estimate, t, df, ciLo, ciHi),
-        df,
-        lower: p.equivalenceLower,
-        upper: p.equivalenceUpper,
-        alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
-        prefix,
-      }),
-    );
+    if (p.equivalenceScale === "standardized") {
+      rows.push(
+        ...tostStandardizedRows({
+          t,
+          df,
+          deltaPerT: n > 0 ? 1 / Math.sqrt(n) : null,
+          lower: p.equivalenceLower,
+          upper: p.equivalenceUpper,
+          alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+          prefix,
+        }),
+      );
+    } else {
+      rows.push(
+        ...tostRows({
+          estimate,
+          se: contrastSe(estimate, t, df, ciLo, ciHi),
+          df,
+          lower: p.equivalenceLower,
+          upper: p.equivalenceUpper,
+          alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+          prefix,
+        }),
+      );
+    }
   }
   return rows;
 }
@@ -233,7 +248,9 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         ? ` Bayes factor: the two-sided JZS BF10 uses a Cauchy prior-scale r = ${Number((p.bayesPriorScaleR ?? JZS_DEFAULT_PRIOR_SCALE_R).toFixed(4))} on the standardized effect (BF10 > 1 favours the alternative; BF01 = 1/BF10 favours the null); BF10 across r in [0.1, 2.0] is tabled as a robustness curve.`
         : "") +
       (hasEquivalenceBounds(p)
-        ? ` Equivalence (TOST): two one-sided tests at alpha = ${p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA} against bounds [${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${p.lognormal ? "log" : "difference"} scale; the effect is equivalent when the ${Number(((1 - 2 * (p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA)) * 100).toFixed(2))}% CI lies inside the bounds.`
+        ? p.equivalenceScale === "standardized"
+          ? ` Equivalence (TOST): two one-sided noncentral-t tests at alpha = ${p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA} against bounds [${p.equivalenceLower}, ${p.equivalenceUpper}] in standardized (Cohen's d) units on the ${p.lognormal ? "log" : "difference"} scale; the effect is equivalent when the ${Number(((1 - 2 * (p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA)) * 100).toFixed(2))}% CI for the standardized effect lies inside the bounds.`
+          : ` Equivalence (TOST): two one-sided tests at alpha = ${p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA} against bounds [${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${p.lognormal ? "log" : "difference"} scale; the effect is equivalent when the ${Number(((1 - 2 * (p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA)) * 100).toFixed(2))}% CI lies inside the bounds.`
         : "");
     if (p.lognormal)
       return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}${extra}`;
