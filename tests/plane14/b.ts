@@ -145,7 +145,7 @@ const main = async () => {
     const after = readFileSync(jsonPath, "utf8");
     strictEqual(after, before);
     const schema = JSON.parse(after) as Record<string, { params: { name: string; enum?: string[]; description?: string }[] }>;
-    strictEqual(Object.keys(schema).length, 62);
+    strictEqual(Object.keys(schema).length, 64);
     const t = schema["competing-risks"]?.params.find((p) => p.name === "time");
     ok(t?.description?.includes("follow-up-time"), `competing-risks time description lost: ${t?.description}`);
     const df = schema["rm-anova"]?.params.find((p) => p.name === "dfMethod");

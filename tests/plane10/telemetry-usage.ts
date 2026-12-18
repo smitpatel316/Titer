@@ -387,7 +387,7 @@ function storedJson(store: Map<string, string>): string {
     unionMembers("src/store/types.ts", "GraphType"),
     "graph allowlist equals the GraphType union",
   );
-  strictEqual(TELEMETRY_ANALYSIS_TYPES.length, 62);
+  strictEqual(TELEMETRY_ANALYSIS_TYPES.length, 64);
   const marketplaceSource = readFileSync(resolve(repoRoot, "src/marketplace/store.ts"), "utf8");
   ok(
     marketplaceSource.includes('"titer.marketplace.installed.v1"'),

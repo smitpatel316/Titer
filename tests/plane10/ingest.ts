@@ -53,7 +53,7 @@ const base = (): TelemetryPayload => ({
     refusedLaunches: 0,
   },
 });
-// "t-test" is not in the 62-type union; the valid fixture uses only real keys.
+// "t-test" is not in the 64-type union; the valid fixture uses only real keys.
 function validPayload(): TelemetryPayload {
   const p = base();
   p.usage!.analysesRunByType = { anova: 3, correlation: 1 };
@@ -145,7 +145,7 @@ check("validator key mirrors match the source unions exactly (drift pin)", () =>
     return [...m![1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]!);
   };
   deepStrictEqual([...ANALYSIS_TYPE_KEYS].sort(), extract("src/stats/types.ts", "AnalysisType").sort());
-  equal(ANALYSIS_TYPE_KEYS.length, 62);
+  equal(ANALYSIS_TYPE_KEYS.length, 64);
   deepStrictEqual([...GRAPH_TYPE_KEYS].sort(), extract("src/store/types.ts", "GraphType").sort());
 });
 
