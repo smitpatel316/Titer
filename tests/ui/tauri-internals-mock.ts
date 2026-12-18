@@ -66,6 +66,8 @@ const state = {
   updateDownloadPath: "/mock/downloads/Titer-update.zip",
   appliedUpdates: [] as { path: string; version: string }[],
   shownDialogs: [] as { label: string; title: unknown; message: unknown }[],
+  /** Queued `take_opening` answers (Finder/Open With launch), FIFO. */
+  openings: [] as ({ path: string; untitled: boolean } | null)[],
 };
 
 const gate = new SharedProcessGate(() => {});
@@ -252,6 +254,28 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return "light";
     case "plugin:window|get_all_windows":
       return ["main"];
+    case "plugin:menu|append":
+    case "plugin:menu|prepend": {
+      // Keep the mock tree in step: update() removes all then appends
+      // the new shape, and the next update reads items() back — a stale
+      // tree misaligns indices and hands back MenuItems for submenus.
+      const rid = a.rid as number;
+      const items = (a.items ?? []) as unknown[];
+      const children = menuChildren.get(rid) ?? [];
+      menuChildren.set(rid, command.endsWith("append") ? [...children, ...items] : [...items, ...children]);
+      return undefined;
+    }
+    case "plugin:menu|remove": {
+      const rid = a.rid as number;
+      const item = a.item as unknown[] | undefined;
+      const children = menuChildren.get(rid) ?? [];
+      menuChildren.set(rid, children.filter((c) => {
+        if (!item) return true;
+        if (Array.isArray(c)) return c[0] !== item[0];
+        return (c as { __mockRid?: number }).__mockRid !== item[0];
+      }));
+      return undefined;
+    }
     case "plugin:menu|new": {
       const rid = nextMenuRid++;
       const opts = (a.options ?? {}) as { items?: unknown[] };
@@ -272,11 +296,15 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       const children = menuChildren.get(a.rid as number) ?? [];
       return children.map((child) => {
         if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
-        const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown };
-        const rid = nextMenuRid++;
-        menuChildren.set(rid, spec.items ?? []);
+        const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown; __mockRid?: number };
+        // Stable rid per child: remove(old) must find the same child
+        // items() handed out, or the tree never shrinks on update.
+        if (spec.__mockRid === undefined) {
+          spec.__mockRid = nextMenuRid++;
+          menuChildren.set(spec.__mockRid, spec.items ?? []);
+        }
         const kind = spec.items ? "Submenu" : spec.checked !== undefined ? "Check" : spec.item !== undefined ? "Predefined" : "MenuItem";
-        return [rid, `mock-item-${rid}`, kind];
+        return [spec.__mockRid, `mock-item-${spec.__mockRid}`, kind];
       });
     }
     case "plugin:menu|get":
@@ -497,6 +525,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "write_my_palettes":
       return undefined;
     case "take_opening":
+      return state.openings.shift() ?? null;
     case "take_new_project_window":
       return null;
     case "first_launch_check":
@@ -504,6 +533,12 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "accent_color":
       return null;
     case "set_document":
+    case "choose_project":
+    case "choose_prism_file":
+    case "choose_data_file":
+    case "choose_fcs_file":
+    case "choose_method_file":
+    case "choose_merge_file":
     case "set_recent_documents":
     case "set_spinner":
     case "open_projects":
@@ -548,6 +583,7 @@ const KNOWN_PLUGIN_COMMANDS = new Set([
   ...["clear_all_browsing_data","close_devtools","create_webview","create_webview_window","get_all_webviews","internal_toggle_devtools","is_devtools_open","open_devtools","print","set_auto_resize","set_background_color","set_focus","set_position","set_size","webview_close","webview_hide","webview_position","webview_show","webview_size","zoom"].map((c) => `plugin:webview|${c}`),
   ...["append","get","insert","popup","prepend","remove","remove_at","set_accelerator","set_as_app_menu","set_as_help_menu_for_nsapp","set_as_window_menu","set_as_windows_menu_for_nsapp","set_checked","set_enabled","set_text"].map((c) => `plugin:menu|${c}`),
   ...["default_window_icon","fetch_data_store_identifiers","remove_data_store","set_app_theme","set_dock_visibility"].map((c) => `plugin:app|${c}`),
+  "plugin:resources|close",
 ]);
 
 function emitEvent(event: string, payload?: unknown): void {
@@ -568,6 +604,9 @@ export const tauriMock = {
   },
   queuePickAnswer(answer: string | string[] | null) {
     state.pickAnswers.push(answer);
+  },
+  queueOpening(opening: { path: string; untitled: boolean } | null) {
+    state.openings.push(opening);
   },
   setFile(path: string, text: string) {
     state.files.set(path, new TextEncoder().encode(text));

@@ -13,7 +13,9 @@
 import { tauriMock } from "./tauri-internals-mock";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ProjectProvider } from "../../src/store/use-project-store";
+import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
+import { createDocumentImportActions } from "../../src/store/document-import";
+import { useRef } from "react";
 import { LayoutProvider } from "../../src/store/use-layout";
 import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { AppShell } from "../../src/components/app-shell";
@@ -81,9 +83,42 @@ window.__TITER_E2E_APP__ = {
   },
 };
 
+/** Exposes the FCS import actions (File ▸ Import FCS File…) on the
+ *  driver handle — the native menu has no DOM to click headless. Shares
+ *  the real store; only the import actions are constructed here. */
+function DocProbe() {
+  const store = useProjectStore();
+  const latest = useRef(store);
+  latest.current = store;
+  const actions = useRef<ReturnType<typeof createDocumentImportActions> | null>(null);
+  if (!actions.current) {
+    actions.current = createDocumentImportActions({
+      latest,
+      prismOrigin: { current: false },
+      prompted: { current: false },
+      pendingImportRef: { current: null },
+      report: () => {},
+      confirmDiscard: async () => true,
+      setUntitled: () => {},
+      setRemote: () => {},
+      setPrismImported: () => {},
+      setDataImported: () => {},
+      setPendingImport: () => {},
+      setProjectMerged: () => {},
+      recordRegenPlans: () => {},
+    });
+  }
+  (window.__TITER_E2E_APP__ as { doc?: unknown }).doc = {
+    importFcs: () => actions.current!.importFcs(),
+    importFcsFile: (path: string) => actions.current!.importFcsFile(path),
+  };
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ProjectProvider>
+      <DocProbe />
       <LayoutProvider>
         <AiChatProvider>
           <AppShell />

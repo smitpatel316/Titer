@@ -454,6 +454,7 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
                 .file()
                 .set_title("Open Project")
                 .add_filter("Titer Project", &["hlx", "pzt"])
+                .add_filter("Flow Cytometry (FCS)", &["fcs"])
                 .pick_file(move |file| {
                     callback_app
                         .state::<dialog_gate::DialogGateState>()
@@ -535,6 +536,36 @@ fn choose_data_file(app: AppHandle, window: WebviewWindow, folder: Option<String
                     .picker_done(picker_id, &callback_label, "chooseDataFile");
                 let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                 let _ = callback_app.emit_to(callback_label.as_str(), "data-file-picked", picked);
+            });
+        }));
+}
+
+/// File ▸ Import FCS File…: the Open panel for a flow-cytometry file
+/// (`.fcs`). Non-blocking, like choose_data_file; the event carries the
+/// path, or null on Cancel.
+#[tauri::command]
+fn choose_fcs_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
+    let label = window.label().to_string();
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseFcsFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import FCS File")
+                .add_filter("Flow Cytometry (FCS)", &["fcs"]);
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(picker_id, &callback_label, "chooseFcsFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "fcs-file-picked", picked);
             });
         }));
 }
@@ -866,6 +897,7 @@ fn main() {
             choose_project,
             choose_prism_file,
             choose_data_file,
+            choose_fcs_file,
             choose_method_file,
             choose_merge_file,
             dialog_gate::dialog_gate_begin,
