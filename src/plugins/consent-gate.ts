@@ -14,6 +14,14 @@
 // the caller's denied value without the dialog ever showing.
 // A throwing validity check denies (fail closed), like the dialog
 // surfaces' other fail-closed paths.
+//
+// Distinct intents are capped too: at most MAX_PENDING_CONSENTS
+// different dialogs may be in flight per panel. A further distinct
+// request resolves denied immediately instead of queueing another
+// dialog behind them — consent fatigue is itself the harm, and a
+// panel that wants more can ask again once the user has answered.
+// Duplicates of an in-flight intent still coalesce onto it.
+export const MAX_PENDING_CONSENTS = 4;
 
 /** The slice of the dialog gate this layer needs: run one dialog
  *  behind the shared FIFO queue and resolve with its answer. */
@@ -36,6 +44,7 @@ export function createPanelConsentGate(runDialog: ConsentRunDialog): PanelConsen
     run<T>(key: string, label: string, stillValid: () => boolean, denied: T, show: () => Promise<T>): Promise<T> {
       const existing = pending.get(key);
       if (existing) return existing as Promise<T>;
+      if (pending.size >= MAX_PENDING_CONSENTS) return Promise.resolve(denied);
       const presented = runDialog(label, async (): Promise<T> => {
         let valid = false;
         try {

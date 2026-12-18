@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
-import { dockSelection, menuCapture, menuCaptureLive, type DockOpen } from "./workspace";
+import { dockSelection, menuCapture, menuCaptureLive, workspaceRecords, type DockOpen } from "./workspace";
+export { workspaceRecords };
 import { XIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
 import { getMarketplaceStore } from "../marketplace/wiring";
@@ -15,17 +16,22 @@ const Panel = React.lazy(() => import("./plugin-host-view").then((m) => ({ defau
 // previous project already launched the extension. Never mount a stale frame.
 function BoundPanel({ record }: { record: PluginRecord }) {
   const [session, setSession] = React.useState<PluginWebviewSession | null>();
+  // Keyed by plugin id + version, not record identity: an installed-list
+  // refresh (marketplace open, unrelated lifecycle change) replaces the
+  // record object and must not tear down the live frame.
+  const pluginId = record.manifest.id;
+  const pluginVersion = record.manifest.version;
   React.useEffect(() => {
     let active = true;
     void getMarketplaceStore()
-      .then(store => active ? store.relaunchPanelFrame(record.manifest.id) : null)
+      .then(store => active ? store.relaunchPanelFrame(pluginId) : null)
       .then(result => {
         if (active) setSession(result && "session" in result ? result.session : null);
       }, () => {
         if (active) setSession(null);
       });
     return () => { active = false; };
-  }, [record]);
+  }, [pluginId, pluginVersion]);
   if (session === undefined) return <p className="p-3" role="status">Starting extension…</p>;
   if (!session || session !== getPluginWebview(record.manifest.id)) {
     return <p className="p-3" role="alert">Could not start this extension. Check it in the marketplace.</p>;
@@ -33,21 +39,6 @@ function BoundPanel({ record }: { record: PluginRecord }) {
   return <Panel record={record} />;
 }
 
-export function workspaceRecords(installed: PluginRecord[], node?: ProjectNode) {
-  return installed.filter(({ status, manifest }) => {
-    if (status !== "enabled" || !manifest.entry) return false;
-    switch (manifest.workspacePanel) {
-      case "flow":
-        return !!node?.flowSample;
-      case "table":
-        return node?.type === "table";
-      case "project":
-        return true;
-      default:
-        return false;
-    }
-  });
-}
 
 function ReleaseStatus({ node }: { node: ProjectNode }) {
   const [checked, set] = React.useState<{ node: ProjectNode; status: string }>();
@@ -87,6 +78,7 @@ export function useWorkspacePanels() {
   const [installed, setInstalled] = React.useState<PluginRecord[]>([]);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [opened, set] = React.useState<DockOpen>();
+  const [menuError, setMenuError] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
     let unsubscribe: (() => void) | undefined;
@@ -110,12 +102,16 @@ export function useWorkspacePanels() {
       unsubscribe?.();
     };
   }, [marketOpen]);
-  const records = workspaceRecords(installed, node);
+  const records = workspaceRecords(installed, node, nodes);
   const live = dockSelection(opened, records, activeTabId);
   const selected = live && selector?.kind !== "plugin-panel" ? live : undefined;
   React.useEffect(() => {
-    if (opened && !selected) set(undefined);
-  }, [opened, selected]);
+    // Only a genuinely gone dock (tab switch, disable, uninstall)
+    // clears the open state. A selector opening over it — marketplace
+    // or the plugin's own dialog — hides it at most; closing the
+    // selector brings the same dock back (M9).
+    if (opened && !live) set(undefined);
+  }, [opened, live]);
   const linked = records.find((r) => r.manifest.id === node?.releaseSource?.pluginId);
   const close = () => set(undefined);
   const open = (record: PluginRecord) => set({ pluginId: record.manifest.id, tab: activeTabId });
@@ -132,16 +128,26 @@ export function useWorkspacePanels() {
               // Native menus can outlive their tab, node and frame.
               // Revalidate the capture live, relaunch the frame
               // through the store's checks, then revalidate again
-              // across the await before opening the dock.
-              if (!menuCaptureLive(capture, currentTabId(), get().nodes[nodeId])) return;
+              // across the await before opening the dock. Every
+              // failure surfaces in the toolbar — a menu item that
+              // silently does nothing reads as a broken app (M9).
+              const fail = (why: string) => setMenuError(
+                `Could not open ${record.manifest.name}: ${why}`);
+              if (!menuCaptureLive(capture, currentTabId(), get().nodes[nodeId])) {
+                return fail("the project changed while the menu was open.");
+              }
               const store = await getMarketplaceStore().catch(() => null);
-              if (!store) return;
+              if (!store) return fail("extensions are unavailable.");
               const stillLive = () =>
                 menuCaptureLive(capture, currentTabId(), get().nodes[nodeId],
-                  workspaceRecords(store.listInstalled(), get().nodes[nodeId]));
-              if (!stillLive()) return;
+                  workspaceRecords(store.listInstalled(), get().nodes[nodeId], get().nodes));
+              if (!stillLive()) return fail("the extension is no longer available for this sheet.");
               const launched = await store.relaunchPanelFrame(capture.pluginId).catch(() => null);
-              if (!launched || !("session" in launched) || !stillLive()) return;
+              if (!launched || !("session" in launched)) {
+                return fail("it could not start. Check it in the marketplace.");
+              }
+              if (!stillLive()) return fail("the project changed while it was starting.");
+              setMenuError(null);
               setActiveNode(nodeId);
               set({ pluginId: capture.pluginId, tab: capture.tab });
             })();
@@ -149,7 +155,11 @@ export function useWorkspacePanels() {
         };
       });
     },
-    actions: loadError ? (
+    actions: menuError ? (
+      <p role="alert" className="ml-auto min-w-0 truncate text-small" title={menuError}>
+        {menuError}
+      </p>
+    ) : loadError ? (
       <p role="alert" className="ml-auto min-w-0 truncate text-small" title={loadError}>
         Extensions unavailable — {loadError}
       </p>

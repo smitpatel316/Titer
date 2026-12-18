@@ -46,7 +46,7 @@ declare global {
 }
 
 // Let the flow extension tests select an imported sample through the real store.
-let selection: Pick<ReturnType<typeof useProjectActions>, "createFlowSample" | "setActiveNode" | "get"> | undefined;
+let selection: Pick<ReturnType<typeof useProjectActions>, "createFlowSample" | "setActiveNode" | "get" | "createGraph" | "openSelector" | "closeSelector"> | undefined;
 function FlowSelectionFixture() {
   const actions = useProjectActions();
   useLayoutEffect(() => {
@@ -87,6 +87,22 @@ window.__TITER_E2E_APP__ = {
     selectNode(id: string | null) {
       if (!selection) throw new Error("Project not mounted");
       selection.setActiveNode(id);
+    },
+    // Lane B (#373 M9): child navigation + selector survival for the
+    // workspace dock, through the real store.
+    createChildGraph() {
+      if (!selection) throw new Error("Project not mounted");
+      const tableId = selection.get().activeNodeId;
+      if (!tableId) throw new Error("No active table");
+      return selection.createGraph(tableId, "individual");
+    },
+    openMarketplace() {
+      if (!selection) throw new Error("Project not mounted");
+      selection.openSelector({ kind: "marketplace" });
+    },
+    closeSelector() {
+      if (!selection) throw new Error("Project not mounted");
+      selection.closeSelector();
     },
     importFcs, buildFlowSampleRef, loadSample, getColumn, applyCompensation,
     sampleStats, resolvePopulationIndices, computePopulationStats,

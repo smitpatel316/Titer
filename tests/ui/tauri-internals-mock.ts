@@ -358,7 +358,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return "";
     case "plugin:menu|items": {
       const children = menuChildren.get(a.rid as number) ?? [];
-      return children.map((child, index) => {
+      return children.map((child) => {
         if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
         const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown; __mockRid?: number };
         // Stable rid per child: remove(old) must find the same child
