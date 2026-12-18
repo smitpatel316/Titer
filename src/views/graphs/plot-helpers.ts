@@ -2575,28 +2575,55 @@ const FORCED_LINEAR_VALUE_AXIS: readonly GraphType[] = [
 /** Reference lines across the plot at values of its value axis (Y; X when `horizontal`):
  *  Plotly shapes at their values, their texts at their end, at the log10 of the value on a
  *  log axis (`onAxis`); a value a log axis can't show (0 and under) isn't drawn. `graphType`
- *  names the builder-forced scale when the stored one was overridden (above). */
+ *  names the builder-forced scale when the stored one was overridden (above).
+ *  `bandHalf` (seq 947) resolves a line's band half-width from the graph's table;
+ *  a banded line draws its shaded rect under the line (layer below the traces,
+ *  so the data stays readable over it), skipped when it cannot be resolved or
+ *  when a log axis would cut it at zero — the line itself still draws. */
 export function refLineParts(
   options: GraphOptions,
   horizontal: boolean,
   graphType?: GraphType,
+  bandHalf?: (line: RefLine) => number | undefined,
 ): { shapes: unknown[]; annotations: unknown[] } {
   const yScale =
     graphType !== undefined && FORCED_LINEAR_VALUE_AXIS.includes(graphType) ? "linear" : options.yScale;
   const lines = (options.refLines ?? []).filter((l) => yScale === "linear" || l.value > 0);
   const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
+  const bandShapes = (lines ?? []).flatMap((l) => {
+    const half = l.band && bandHalf ? bandHalf(l) : undefined;
+    if (half === undefined || !(half > 0) || (yScale !== "linear" && l.value - half <= 0)) return [];
+    const ink = l.band?.fill ?? l.color ?? INK;
+    return [
+      {
+        type: "rect",
+        [`${across}ref`]: "paper",
+        [`${across}0`]: 0,
+        [`${across}1`]: 1,
+        [`${value}ref`]: value,
+        [`${value}0`]: l.value - half,
+        [`${value}1`]: l.value + half,
+        fillcolor: withOpacity(ink, l.band?.opacity ?? 0.25),
+        line: { color: ink, width: 0 },
+        layer: "below",
+      },
+    ];
+  });
   return {
-    shapes: lines.map((l) => ({
-      type: "line",
-      [`${across}ref`]: "paper",
-      [`${across}0`]: 0,
-      [`${across}1`]: 1,
-      [`${value}ref`]: value,
-      [`${value}0`]: l.value,
-      [`${value}1`]: l.value,
-      line: { color: l.color ?? INK, width: l.width, dash: l.dash },
-      layer: "above",
-    })),
+    shapes: [
+      ...bandShapes,
+      ...lines.map((l) => ({
+        type: "line",
+        [`${across}ref`]: "paper",
+        [`${across}0`]: 0,
+        [`${across}1`]: 1,
+        [`${value}ref`]: value,
+        [`${value}0`]: l.value,
+        [`${value}1`]: l.value,
+        line: { color: l.color ?? INK, width: l.width, dash: l.dash },
+        layer: "above",
+      })),
+    ],
     annotations: lines
       .filter((l) => l.label)
       .map((l) => ({
