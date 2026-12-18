@@ -601,6 +601,13 @@ export function useAppMenu(doc: DocumentActions) {
             enabled: Object.values(nodes).some((n) => n.type === "graph" || n.type === "figure"),
             action: () => latest.current.store.openSelector({ kind: "export-all-graphs" }),
           },
+          {
+            // Seq 946: every data table at once (one workbook, or one
+            // CSV/TXT per table) — the bulk sibling of Export Table Data.
+            text: "Export All Table Data…",
+            enabled: Object.values(nodes).some((n) => n.type === "table"),
+            action: () => latest.current.store.openSelector({ kind: "export-all-data" }),
+          },
           sep,
           { item: "CloseWindow" },
           // Close All (seq 235, macOS only): every project window, each

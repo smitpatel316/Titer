@@ -483,7 +483,7 @@ const readPlace = (v: unknown): Place | undefined =>
  *  breaking the open — an unknown format is not a format at all. */
 const readNumberFormat = (v: unknown): AxisNumberFormat | undefined => {
   if (!isObj(v)) return undefined;
-  const format = oneOf(["auto", "decimal", "scientific"] as const, v.format);
+  const format = oneOf(["auto", "decimal", "scientific", "power", "scientificE"] as const, v.format);
   if (!format) return undefined;
   const decimals =
     typeof v.decimals === "number" && Number.isInteger(v.decimals)

@@ -2023,25 +2023,30 @@ export const XLSX_MAX_CELL_CHARS = 32_767;
  *  Excel cannot hold — more than XLSX_MAX_ROWS sheet rows (titles row
  *  included), more than XLSX_MAX_COLUMNS columns, or a cell longer
  *  than XLSX_MAX_CELL_CHARS — instead of writing an invalid workbook. */
-export async function tableToXlsx(
+/** One worksheet's `<row>` XML — the sheet body `tableToXlsx` writes:
+ *  numeric cells as numbers (`<v>`, so Excel SUM/charts/statistics see
+ *  them), the rest inline strings, empty cells omitted (sparse). Excel's
+ *  limits are checked first (row/column counts need nothing else, so a
+ *  refusal throws in milliseconds, before the text rows are built) and an
+ *  over-long cell after them. `label` names the sheet in a refusal (the
+ *  bulk workbook, seq 946); the single-table writer passes none and keeps
+ *  its original wording. */
+function xlsxSheetRowsXml(
   data: TableData,
-  name: string,
-  separator: DecimalSeparator = ".",
-  options: TableDataExportOptions = {},
-): Promise<Uint8Array> {
+  separator: DecimalSeparator,
+  options: TableDataExportOptions,
+  label?: string,
+): string {
   const header = exportColumnTitles(data);
-  // Excel's limits, checked before the text rows are built (the row and
-  // column counts need nothing else): a refusal here throws in
-  // milliseconds instead of after minutes of string building — and
-  // never writes a workbook Excel would drop or repair silently.
+  const subject = label ? `“${label}”` : "This table";
   const sheetRowCount = data.rows.length + (options.includeColumnTitles === false ? 0 : 1);
   if (sheetRowCount > XLSX_MAX_ROWS)
     throw new Error(
-      `This table has ${sheetRowCount.toLocaleString()} rows — an Excel sheet holds at most ${XLSX_MAX_ROWS.toLocaleString()} (column titles included), so it can't be saved as .xlsx without losing rows. Export CSV or TXT instead, or split the table.`,
+      `${subject} has ${sheetRowCount.toLocaleString()} rows — an Excel sheet holds at most ${XLSX_MAX_ROWS.toLocaleString()} (column titles included), so it can't be saved as .xlsx without losing rows. Export CSV or TXT instead, or split the table.`,
     );
   if (header.length > XLSX_MAX_COLUMNS)
     throw new Error(
-      `This table has ${header.length.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it can't be saved as .xlsx without losing columns. Export CSV or TXT instead, or split the table.`,
+      `${subject} has ${header.length.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it can't be saved as .xlsx without losing columns. Export CSV or TXT instead, or split the table.`,
     );
   // XLSX writes numbers as numbers: no `e0` disambiguation in its text rows.
   const rows = tableTextRows(data, separator, options.excludedValues ?? "blank", { xlsx: true });
@@ -2052,7 +2057,7 @@ export async function tableToXlsx(
     for (const cell of row)
       if (cell.length > XLSX_MAX_CELL_CHARS)
         throw new Error(
-          `One cell has ${cell.length.toLocaleString()} characters — an Excel cell holds at most ${XLSX_MAX_CELL_CHARS.toLocaleString()}, so the table can't be saved as .xlsx without truncating that cell. Shorten the cell, or export CSV or TXT instead.`,
+          `${label ? `“${label}”: ` : ""}One cell has ${cell.length.toLocaleString()} characters — an Excel cell holds at most ${XLSX_MAX_CELL_CHARS.toLocaleString()}, so the table can't be saved as .xlsx without truncating that cell. Shorten the cell, or export CSV or TXT instead.`,
         );
   // A numeric cell is written as a number, not text, so spreadsheets can
   // sum and chart it. The text rows carry the requested decimal separator;
@@ -2078,7 +2083,7 @@ export async function tableToXlsx(
     if (/^[+-]?\d+$/.test(dot) && dot.replace(/^[+-]?/, "").length > 15) return null;
     return dot;
   };
-  const sheetRows = out
+  return out
     .map((row, r) => {
       // Column 0 holds row titles and the first row (when written) the
       // column titles: labels, never numbers. A numeric-looking title
@@ -2100,11 +2105,32 @@ export async function tableToXlsx(
       return `<row r="${r + 1}">${cells}</row>`;
     })
     .join("");
-  const sheet = sheetName(name);
+}
+
+/** Assemble worksheet bodies into a minimal .xlsx workbook (JSZip + inline
+ *  strings, the same hand-built pattern as `office-export.ts`): one
+ *  worksheet part per sheet, in order, names as given — callers sanitize
+ *  (`sheetName`) and dedupe. Opens in Excel, LibreOffice and Sheets. */
+async function xlsxWorkbook(sheets: { name: string; rowsXml: string }[]): Promise<Uint8Array> {
+  const overrides = sheets
+    .map(
+      (_, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("");
+  const sheetTags = sheets
+    .map((s, i) => `<sheet name="${escapeXmlAttr(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join("");
+  const sheetRels = sheets
+    .map(
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+    )
+    .join("");
   const zip = new JSZip();
   zip.file(
     "[Content_Types].xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
   );
   zip.file(
     "_rels/.rels",
@@ -2112,21 +2138,56 @@ export async function tableToXlsx(
   );
   zip.file(
     "xl/workbook.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXmlAttr(sheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetTags}</sheets></workbook>`,
   );
   zip.file(
     "xl/_rels/workbook.xml.rels",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetRels}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
   );
-  zip.file(
-    "xl/worksheets/sheet1.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`,
-  );
+  sheets.forEach((s, i) => {
+    zip.file(
+      `xl/worksheets/sheet${i + 1}.xml`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${s.rowsXml}</sheetData></worksheet>`,
+    );
+  });
   zip.file(
     "xl/styles.xml",
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts><font><sz val="11"/><name val="Calibri"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs><cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
   );
   return zip.generateAsync({ type: "uint8array" });
+}
+
+export async function tableToXlsx(
+  data: TableData,
+  name: string,
+  separator: DecimalSeparator = ".",
+  options: TableDataExportOptions = {},
+): Promise<Uint8Array> {
+  return xlsxWorkbook([{ name: sheetName(name), rowsXml: xlsxSheetRowsXml(data, separator, options) }]);
+}
+
+/** Several tables as ONE minimal .xlsx workbook (seq 946, bulk data export):
+ *  one sheet per table, in the order given. Each sheet name is sanitized
+ *  with `sheetName` and deduped here (`dedupedSheetName` — Excel rejects a
+ *  workbook with colliding sheet names, and sanitizing can collide names
+ *  that differed before it, "A/B" and "AB"); the planner dedupes the same
+ *  way, so the preview's names are the file's. The per-sheet rules are
+ *  `tableToXlsx`'s — Excel's limits refuse loudly, naming the sheet — and
+ *  an empty list is refused: there is no workbook with no sheets to write. */
+export async function tablesToXlsx(
+  tables: { sheetName: string; data: TableData }[],
+  separator: DecimalSeparator = ".",
+  options: TableDataExportOptions = {},
+): Promise<Uint8Array> {
+  if (!tables.length)
+    throw new Error("The bulk export has no tables to write into a workbook — add a data table first.");
+  const used = new Set<string>();
+  return xlsxWorkbook(
+    tables.map((t) => {
+      const name = dedupedSheetName(sheetName(t.sheetName), used);
+      return { name, rowsXml: xlsxSheetRowsXml(t.data, separator, options, name) };
+    }),
+  );
 }
 
 /** The table as a Prism XML document (.xml) — the same Prism-XML dialect
@@ -2231,4 +2292,293 @@ export async function executeExportTableData(job: McpJob, deps: ExportJobDeps): 
       include_column_titles: options.includeColumnTitles,
     },
   };
+}
+
+// ── Bulk table-data export (seq 946) ──────────────────────────────────────
+// Every data table in the project at once: one Excel workbook with a sheet
+// per table, or one CSV/TXT file per table in a folder. The plan is pure
+// (no IO) so the node harness can pin it; the batch runner below writes
+// through the same serializers (and, for xlsx, the same worksheet builder)
+// as the one-table export, so a bulk file matches its one-at-a-time file.
+// A table Excel cannot hold (too many rows/columns for a sheet, or a cell
+// past Excel's text limit) is skipped by name with the reason — never
+// silently dropped, and never allowed to sink the rest of the batch.
+
+/** The bulk data export's formats: one workbook, or one text file per table. */
+export type ExportAllDataFormat = "xlsx" | "csv" | "txt";
+
+/** One table the batch will write. */
+export interface ExportAllDataItem {
+  id: string;
+  name: string;
+  /** The Excel sheet name: sanitized with `sheetName`, deduped
+   *  case-insensitively, at most 31 UTF-16 units (Excel's limit). */
+  sheetName: string;
+  /** The per-table file name (csv/txt); filled for xlsx too, unused there. */
+  fileName: string;
+}
+
+/** One table the batch leaves out, with the reason shown to the user. */
+export interface ExportAllDataSkipped {
+  id: string;
+  name: string;
+  reason: string;
+}
+
+/** The bulk plan: the tables to write, in sidebar order, and the skips.
+ *  With `singleFile` (xlsx) the items are the workbook's sheets and
+ *  `combinedFileName` is that one file's name. */
+export interface ExportAllDataPlan {
+  items: ExportAllDataItem[];
+  skipped: ExportAllDataSkipped[];
+  format: ExportAllDataFormat;
+  singleFile: boolean;
+  combinedFileName: string | null;
+}
+
+/** The project as the bulk plan sees it: the store state, nothing more. */
+export interface ExportAllDataState {
+  nodes: Record<string, ProjectNode>;
+  rootOrder: string[];
+  childOrder: Record<string, string[]>;
+}
+
+export interface PlanExportAllDataOptions {
+  format: ExportAllDataFormat;
+  /** Whether column titles take a sheet row (xlsx row-limit accounting;
+   *  the serializers read the same flag). Default true. */
+  includeColumnTitles?: boolean;
+  /** The one workbook's name (default "All tables"); ".xlsx" is added
+   *  when missing. Only used with format "xlsx". */
+  combinedFileName?: string;
+}
+
+/** Table nodes in sidebar order (mirrors `exportableNodesInOrder` in
+ *  `src/lib/export-all.ts`, for tables): each root item, then its children;
+ *  a table the orders never mention is appended at the end. */
+function tablesInOrder(state: ExportAllDataState): ProjectNode[] {
+  const seen = new Set<string>();
+  const ordered: ProjectNode[] = [];
+  const take = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const node = state.nodes[id];
+    if (node?.type === "table") ordered.push(node);
+  };
+  for (const id of state.rootOrder) {
+    take(id);
+    for (const childId of state.childOrder[id] ?? []) take(childId);
+  }
+  for (const node of Object.values(state.nodes)) take(node.id);
+  return ordered;
+}
+
+/** Cut `s` to at most `maxUnits` UTF-16 code units without splitting a
+ *  surrogate pair (Excel's 31-unit sheet limit counts units, not points —
+ *  see `sheetName`). */
+function cutToUnits(s: string, maxUnits: number): string {
+  let out = "";
+  for (const ch of s) {
+    if (out.length + ch.length > maxUnits) break;
+    out += ch;
+  }
+  return out;
+}
+
+/** `base`, or `base (n)` for the first suffix whose folded key is unused —
+ *  folded NFC + lowercase, so names a case-insensitive disk or Excel would
+ *  collide still get distinct entries (mirrors `planExportAll`). The
+ *  result (suffix included) stays within `maxUnits`. */
+function dedupedSheetName(base: string, used: Set<string>): string {
+  const key = (v: string) => v.normalize("NFC").toLowerCase();
+  if (!used.has(key(base))) {
+    used.add(key(base));
+    return base;
+  }
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    const candidate = `${cutToUnits(base, 31 - suffix.length)}${suffix}`;
+    if (!used.has(key(candidate))) {
+      used.add(key(candidate));
+      return candidate;
+    }
+  }
+}
+
+/** The bulk plan for a project: which tables export, to which sheet/file
+ *  names, and which an Excel sheet cannot hold. Same-named tables get
+ *  " (2)", " (3)", … — a batch never overwrites its own earlier entry.
+ *  Throws when there is nothing to export. */
+export function planExportAllData(state: ExportAllDataState, options: PlanExportAllDataOptions): ExportAllDataPlan {
+  if (options.format !== "xlsx" && options.format !== "csv" && options.format !== "txt") {
+    throw new Error(`Unknown export format “${options.format}” — the formats are xlsx, csv, txt.`);
+  }
+  const format = options.format;
+  const singleFile = format === "xlsx";
+  const withTitles = options.includeColumnTitles !== false;
+  const usedSheets = new Set<string>();
+  const usedFiles = new Set<string>();
+  const items: ExportAllDataItem[] = [];
+  const skipped: ExportAllDataSkipped[] = [];
+  for (const node of tablesInOrder(state)) {
+    if (singleFile && node.data) {
+      const rowCount = node.data.rows.length + (withTitles ? 1 : 0);
+      if (rowCount > XLSX_MAX_ROWS) {
+        skipped.push({
+          id: node.id,
+          name: node.name,
+          reason: `“${node.name}” has ${rowCount.toLocaleString()} rows — an Excel sheet holds at most ${XLSX_MAX_ROWS.toLocaleString()} (column titles included), so it is left out of the workbook. Export CSV or TXT instead, or split the table.`,
+        });
+        continue;
+      }
+      const colCount = Math.max(1, node.data.columns.length);
+      if (colCount > XLSX_MAX_COLUMNS) {
+        skipped.push({
+          id: node.id,
+          name: node.name,
+          reason: `“${node.name}” has ${colCount.toLocaleString()} columns — an Excel sheet holds at most ${XLSX_MAX_COLUMNS.toLocaleString()}, so it is left out of the workbook. Export CSV or TXT instead, or split the table.`,
+        });
+        continue;
+      }
+    }
+    const stem = sanitizeExportAllStem(node.name, "table");
+    let fileName = `${stem}.${format}`;
+    let n = 2;
+    while (usedFiles.has(fileName.normalize("NFC").toLowerCase())) {
+      fileName = `${stem} (${n}).${format}`;
+      n++;
+    }
+    usedFiles.add(fileName.normalize("NFC").toLowerCase());
+    items.push({ id: node.id, name: node.name, sheetName: dedupedSheetName(sheetName(node.name), usedSheets), fileName });
+  }
+  if (!items.length && !skipped.length) {
+    throw new Error("Nothing to export — this project has no data tables yet. Add a data table first.");
+  }
+  if (!items.length) {
+    throw new Error(
+      "Nothing to export — every data table is too large for an Excel sheet. Export CSV or TXT instead, or split a table.",
+    );
+  }
+  const combinedFileName = singleFile
+    ? `${sanitizeExportAllStem((options.combinedFileName ?? "All tables").replace(/\.xlsx$/i, ""), "All tables")}.xlsx`
+    : null;
+  return { items, skipped, format, singleFile, combinedFileName };
+}
+
+/** What one bulk data batch reports, per table: written, skipped (named,
+ *  with the reason), or failed — a failed write never stops the rest. */
+export interface ExportAllDataBatchOutcome {
+  folder: string;
+  format: ExportAllDataFormat;
+  exported: { id: string; name: string; path: string }[];
+  skipped: ExportAllDataSkipped[];
+  failed: { id: string; name: string; error: string }[];
+  exported_count: number;
+  skipped_count: number;
+  failed_count: number;
+  /** The one workbook, when the batch wrote it (xlsx). */
+  combined_path?: string;
+}
+
+export interface RunExportAllDataOptions {
+  folder: string;
+  format: ExportAllDataFormat;
+  /** The one workbook's name (xlsx; default "All tables"). */
+  combinedFileName?: string;
+  /** The one-table Export dialog's options, applied per table: excluded
+   *  values, decimal separator, column titles. */
+  excludedValues?: ExcludedValuesExport;
+  decimalSeparator?: DecimalSeparator;
+  includeColumnTitles?: boolean;
+}
+
+/** Run a bulk data batch: plan the tables, then write the workbook (xlsx —
+ *  a table with a cell past Excel's limit is skipped by name here, its
+ *  siblings still export) or one file per table (csv/txt — a failed write
+ *  is listed per item and the batch goes on). Shared by the File-menu
+ *  dialog; the serializers are the one-table export's, so a bulk file
+ *  matches its one-at-a-time file. */
+export async function runExportAllDataBatch(
+  state: ExportAllDataState,
+  options: RunExportAllDataOptions,
+  deps: Pick<ExportJobDeps, "io">,
+): Promise<ExportAllDataBatchOutcome> {
+  // An empty folder would land files in "/" after the trailing-slash trim
+  // below — refuse it here (mirrors `runExportAllBatch`).
+  const folder = options.folder.trim().replace(/\/+$/, "");
+  if (!folder) throw new Error("Export-all-data needs a folder to write into.");
+  const plan = planExportAllData(state, {
+    format: options.format,
+    includeColumnTitles: options.includeColumnTitles,
+    combinedFileName: options.combinedFileName,
+  });
+  const resolved = resolveTableDataExportOptions({
+    excludedValues: options.excludedValues,
+    decimalSeparator: options.decimalSeparator,
+    includeColumnTitles: options.includeColumnTitles,
+  });
+  const io = deps.io ?? defaultExportIo;
+  const outcome: ExportAllDataBatchOutcome = {
+    folder,
+    format: plan.format,
+    exported: [],
+    skipped: [...plan.skipped],
+    failed: [],
+    exported_count: 0,
+    skipped_count: 0,
+    failed_count: 0,
+  };
+  const dataOf = (id: string): TableData => state.nodes[id]?.data ?? { columns: ["Title"], rows: [] };
+  if (plan.singleFile) {
+    const included: { sheetName: string; data: TableData }[] = [];
+    const includedItems: ExportAllDataItem[] = [];
+    for (const item of plan.items) {
+      const data = dataOf(item.id);
+      // The over-long-cell check `xlsxSheetRowsXml` makes, per table, so
+      // one such table is skipped by name instead of refusing the workbook.
+      const rows = tableTextRows(data, resolved.decimalSeparator, resolved.excludedValues, { xlsx: true });
+      const out = resolved.includeColumnTitles === false ? rows : [exportColumnTitles(data), ...rows];
+      let longest = 0;
+      for (const row of out) for (const cell of row) if (cell.length > longest) longest = cell.length;
+      if (longest > XLSX_MAX_CELL_CHARS) {
+        outcome.skipped.push({
+          id: item.id,
+          name: item.name,
+          reason: `“${item.name}” has a cell with ${longest.toLocaleString()} characters — an Excel cell holds at most ${XLSX_MAX_CELL_CHARS.toLocaleString()}, so it is left out of the workbook. Shorten the cell, or export CSV or TXT instead.`,
+        });
+        continue;
+      }
+      included.push({ sheetName: item.sheetName, data });
+      includedItems.push(item);
+    }
+    if (included.length) {
+      const combinedPath = `${folder}/${plan.combinedFileName!}`;
+      await io.writeFile(combinedPath, await tablesToXlsx(included, resolved.decimalSeparator, resolved));
+      outcome.combined_path = combinedPath;
+      outcome.exported = includedItems.map((item) => ({ id: item.id, name: item.name, path: combinedPath }));
+    }
+  } else {
+    for (const item of plan.items) {
+      try {
+        const data = dataOf(item.id);
+        const text =
+          plan.format === "csv"
+            ? tableToCsv(data, resolved.decimalSeparator, resolved)
+            : tableToTxt(data, resolved.decimalSeparator, resolved);
+        const path = `${folder}/${item.fileName}`;
+        await io.writeFile(path, text);
+        outcome.exported.push({ id: item.id, name: item.name, path });
+      } catch (err) {
+        outcome.failed.push({
+          id: item.id,
+          name: item.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+  outcome.exported_count = outcome.exported.length;
+  outcome.skipped_count = outcome.skipped.length;
+  outcome.failed_count = outcome.failed.length;
+  return outcome;
 }

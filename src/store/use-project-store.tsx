@@ -139,6 +139,9 @@ type Selector =
   | { kind: "plugin-panel"; pluginId: string }
   | { kind: "preferences"; section?: PreferenceSection }
   | { kind: "export-all-graphs" }
+  // Bulk table-data export (seq 946): every table at once, opened from
+  // File ▸ Export All Table Data.
+  | { kind: "export-all-data" }
   // Table-data export (seq 164 remainder): the Export dialog for one
   // table, opened from File ▸ Export Table Data with the format the
   // menu item chose.
