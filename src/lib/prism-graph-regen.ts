@@ -501,10 +501,15 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       tableFormat: first.table.format,
       tableDataFormat: first.table.dataFormat,
       datasetFormat: first.set.format ?? "",
+      // The importer's resolved width wins: a dataset whose count was
+      // inferred (malformed ranges, or an unusable table replicatesCount)
+      // re-derives as 0 / null from the original metadata, which would
+      // misplan its error bars (CodeRabbit #359).
       subcolumnCount:
-        replicateRangeProblems(first.set).length > 0
+        first.table.datasetSubcolumnCounts?.[first.uid] ??
+        (replicateRangeProblems(first.set).length > 0
           ? null
-          : replicateCount(first.set, { replicatesCount: first.table.replicatesCount }),
+          : replicateCount(first.set, { replicatesCount: first.table.replicatesCount })),
       isAutoCreated: true,
       hasInputDatasets: true,
       sourceResolvable: true,
