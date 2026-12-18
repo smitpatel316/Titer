@@ -18,6 +18,7 @@
 
 import { hasXColumn, type GraphOptions, type GraphType, type NodeType, type ProjectNode, type TableData, type TableType } from "../store/types";
 import type { ProjectFilePayload } from "./project-file";
+import { withoutImportOperationId } from "./release-source";
 
 /** Which data and titles the clone keeps: Prism's defaults delete the Y
  *  values and keep the X values and titles. */
@@ -167,6 +168,9 @@ function buildClonedFamily(
     data: table.data ? clearedData(table.data, table.tableType ?? "column", options) : undefined,
   };
   if (!newTable.floatingNotes?.length) delete newTable.floatingNotes;
+  // Same rule as the store's duplicate actions: the clone keeps the
+  // release provenance but never the import operation id.
+  if (newTable.releaseSource) newTable.releaseSource = withoutImportOperationId(newTable.releaseSource);
 
   // The analyses embedded on the graph: linked from its options and
   // children of the same table, in the table's own order. The rest of the

@@ -10,6 +10,7 @@
 
 /** What a plugin may ask to do (documented allowlist, manifest.ts). */
 export type PluginPermission =
+  | "read-flow-summary"
   | "read-table"
   | "run-analysis"
   | "write-analysis"
@@ -36,6 +37,7 @@ export interface PluginManifest {
   entry?: string;
   minAppVersion?: string;
   networkHosts?: string[];
+  workspacePanel?: "project" | "table" | "flow" | "off";
   /** Publisher attestation (seq 755, mirrored sweep 134 — this port
    *  drifted when the field landed): present on signed packages,
    *  required for reserved ids, verified by the loader. */

@@ -1,3 +1,7 @@
+import { createTableOperation } from "../services/tables";
+import { withoutImportOperationId } from "../lib/release-source";
+import { workflowContext, operationContext } from "../services/context";
+import { infoSheetsOf } from "../lib/info-sheets";
 // The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
 // sidebar, the item shown, and project-wide Undo (the content before each change). A pure
 // reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
@@ -638,7 +642,7 @@ export type Action =
    *  and createTableWithData all share. `data`/`name` are the caller's
    *  (createTableWithData's filled data / base name); absent, the type's
    *  defaults and "Table". */
-  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary }
+  | { type: "createTable"; id: string; tableType: TableType; data?: TableData; name?: string; summary?: Summary; releaseSource?: ProjectNode["releaseSource"]; expectedProject?: ProjectState }
   /** A new data table with its first graph, as one change (seq 232): the
    *  graph is the first type the table offers, with its defaults. */
   | { type: "createTableWithGraph"; tableType: TableType }
@@ -809,6 +813,11 @@ function uniqueName(base: string, taken: string[]): string {
   let name = base;
   for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
   return name;
+}
+
+/** Preview the same table name the confirmed import will commit. */
+export function availableTableName(state: ProjectState, proposed: string): string {
+  return uniqueName(proposed, state.rootOrder.map(id => state.nodes[id]?.name ?? ""));
 }
 
 /** A node id that does not collide with any node in `nodes`: `base`, or
@@ -1212,7 +1221,16 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const siblings = pid === null ? state.rootOrder : (state.childOrder[pid] ?? []);
       // "Tumor volume copy", "Tumor volume copy 2"…, as the Finder names copies.
       const taken = siblings.map((s) => state.nodes[s]?.name ?? "");
-      const nodes = { ...state.nodes, [id]: { ...source, id, name: uniqueName(`${source.name} copy`, taken) } };
+      const nodes = {
+        ...state.nodes,
+        // A duplicate keeps the release provenance but never the import
+        // operation id — that id names the one delivery that created the
+        // original, and receipt reconciliation requires exactly one match.
+        [id]: {
+          ...source, id, name: uniqueName(`${source.name} copy`, taken),
+          ...(source.releaseSource && { releaseSource: withoutImportOperationId(source.releaseSource) }),
+        },
+      };
       const after = siblings.indexOf(source.id) + 1;
       const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
       if (pid !== null)
@@ -1430,6 +1448,9 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       // A frozen table's copy starts editable: freezing is the source's
       // state, not the copy's (seq 165).
       delete copy.frozen;
+      // The copy keeps the release provenance but never the import
+      // operation id (see the `duplicate` case).
+      if (copy.releaseSource) copy.releaseSource = withoutImportOperationId(copy.releaseSource);
       // Every child (analysis or graph, in sidebar order) is cloned with a
       // fresh id and re-parented to the copy; its params/options are deep
       // copies, so editing the copy's family never touches the source's.
@@ -1496,6 +1517,9 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       return { ...state, nodes, rootOrder, childOrder, activeNodeId: newTableId, isDirty: true };
     }
     case "createTable": {
+      // Check at reduction time too. A queued tab switch or reload may
+      // have landed between confirmation and this dispatch.
+      if (action.expectedProject && action.expectedProject !== state) return state;
       // One change (bug 142): a new data table, as ⌘N, Sidebar + Table,
       // Insert ▸ New Data Table… and createTableWithData all make it — with
       // a linked Info sheet when `Create an Info sheet with each new data
@@ -1505,10 +1529,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const table: ProjectNode = {
         id: action.id,
         type: "table",
-        name: nextName(action.name ?? "Table", taken),
+        name: action.expectedProject && action.name ? availableTableName(state, action.name) : nextName(action.name ?? "Table", taken),
         parentId: null,
         tableType: action.tableType,
         data: action.data ?? TABLES[action.tableType].defaultData(action.summary),
+        ...(action.releaseSource && { releaseSource: action.releaseSource }),
       };
       const nodes = { ...state.nodes, [action.id]: table };
       let infoId: string | null = null;
@@ -1594,6 +1619,9 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // children, even for a table (its family stays behind).
       const clone: ProjectNode = JSON.parse(JSON.stringify(source));
       clone.id = genId(source.type);
+      // The clone keeps the release provenance but never the import
+      // operation id (see the `duplicate` case).
+      if (clone.releaseSource) clone.releaseSource = withoutImportOperationId(clone.releaseSource);
       const siblings =
         source.parentId === null ? state.rootOrder : (state.childOrder[source.parentId] ?? []);
       clone.name = uniqueName(
@@ -3022,7 +3050,7 @@ interface ProjectActions {
    *  new table): `name` is the base the reducer numbers ("Extracted data 1",
    *  "Extracted data 2"… — root tables are numbered from 1). Returns the new
    *  table's id, so a caller can open graphs under it (a template apply). */
-  createTableWithData: (tableType: TableType, data: TableData, name: string) => string;
+  createTableWithData: (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => string;
   /** A table computed from `from`'s values (Transform or Normalize). */
   createTransformed: (from: string, transform: Omit<Transform, "from">) => void;
   createAnalysis: (parentId: string, analysisType: AnalysisType, analysisParams?: AnalysisParams) => string;
@@ -3412,9 +3440,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const actions = React.useMemo<ProjectActions>(() => {
-    const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
+    const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => {
       const id = genId("table");
-      dispatch({ type: "createTable", id, tableType, data, name });
+      dispatch(createTableOperation(id, tableType, data, name, releaseSource, expectedProject));
       return id;
     };
     // Tab-bound builders shared by the active-tab actions and runWorkflow:
@@ -3669,9 +3697,12 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         return runWorkflowEngine(
           workflow,
           createProductionWorkflowHost({
+            context: workflowContext(operationContext("ui", () => ({ projectId: originTabId, revision: originState().revision }),
+              workflow.id, ["read-table", "create-table", "run-analysis", "write-analysis", "update-table", "create-graph", "create-figure", "export"])),
+            getSheets: () => infoSheetsOf(originState().nodes, originState().rootOrder),
             createTableWithData: (tableType, data, name) => {
               const id = genId("table");
-              sendToOrigin({ type: "createTable", id, tableType, data, name });
+              sendToOrigin(createTableOperation(id, tableType, data, name));
               return id;
             },
             getNode: (id) => latest.current.tabs[originTabId]?.nodes[id],

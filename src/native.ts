@@ -1493,6 +1493,8 @@ export const closeAll = () => invoke("close_all");
 /** Opens a URL in the default browser. Only provider authorize hosts are
  *  allowed (the shell refuses anything else) — used for OAuth sign-in, so
  *  the webview never sees credentials. */
+export const managedExtension = () => isNative ? invoke<import("./marketplace/managed").ManagedBundle | null>("managed_extension") : Promise.resolve(null);
+export const openPluginReview = (origin: string, reviewId: string) => invoke<void>("open_plugin_review", { origin, reviewId });
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
 
 // ── Cloud storage (v2 item 75, Box first) ────────────────────────────────
@@ -1690,8 +1692,8 @@ export async function onFcsFilePicked(handler: (path: string | null) => void) {
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */
 export const readDataText = (path: string) => invoke<string>("read_data_text", { path });
 
-/** A data file's (`.xlsx`) bytes, for import — an `.xlsx` file is a ZIP, so
- *  text won't do. The shell returns base64; this decodes it. */
+/** Raw workbook or CSV bytes. Release imports hash the exact CSV bytes
+ *  before decoding, including any byte-order mark. */
 export async function readDataBytes(path: string): Promise<Uint8Array> {
   const base64 = await invoke<string>("read_data_bytes", { path });
   const binary = atob(base64);

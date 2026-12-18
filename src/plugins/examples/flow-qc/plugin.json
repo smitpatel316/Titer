@@ -1,0 +1,12 @@
+{
+  "id": "example.flow-qc",
+  "name": "Flow QC",
+  "description": "Inspect the selected sample's recorded event count and channel labels locally.",
+  "workspacePanel": "flow",
+  "entry": "index.js",
+  "version": "1.0.0",
+  "apiVersion": "3.0",
+  "author": "Titer contributors",
+  "license": "GPL-3.0-or-later",
+  "permissions": ["read-flow-summary"]
+}

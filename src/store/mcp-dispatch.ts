@@ -77,6 +77,7 @@ import {
 } from "../native";
 import { publishMcpSnapshotNow } from "./mcp-publish";
 import { recordMcpToolUsed } from "../lib/telemetry-usage";
+import { operationContext } from "../services/context";
 import { useProjectActions, useProjectStore } from "./use-project-store";
 
 export { waitForRevision, type JobCompletion, type JobDeps } from "./mcp-dispatch-types";
@@ -481,6 +482,9 @@ export function useMcpJobDispatcher() {
             const revBefore = getState().revision;
             try {
               const { result, created } = await executeJob(job, {
+                context: operationContext("mcp", () => ({
+                  projectId: actions.getTabEntries().find(t => t.active)?.id ?? "", revision: getState().revision,
+                }), job.job_id, ["create-table", "read-table", "run-analysis", "write-analysis", "update-table", "create-graph", "create-figure"]),
                 getState,
                 cacheAnalysisResult,
                 isJobCancelled: (jobId) => cancelledRef.current.has(jobId),

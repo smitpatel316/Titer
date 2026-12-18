@@ -1,4 +1,7 @@
+import { createdTableId, insertTable } from "../services/tables";
+import { requireOperation } from "../services/context";
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
+import { isImportOperationId, sameReleaseSource, sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
 import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
@@ -186,27 +189,71 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
   const io = deps.io ?? defaultDocumentIo;
   let table;
   try {
-    const content =
-      ext === "xlsx"
+    let content: string | Uint8Array;
+    if (deps.releaseReference) {
+      const bytes = await readFileWithTimeout(() => io.readDataBytes(path), path);
+      if (ext !== "csv" || await sha256(bytes) !== deps.releaseReference.csvSha256) {
+        throw new Error("The saved CSV differs from the released file. Download the approved table again.");
+      }
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } else {
+      content = ext === "xlsx"
         ? await readFileWithTimeout(() => io.readDataBytes(path), path)
         : await readFileWithTimeout(() => io.readDataText(path), path);
+    }
     table = await importTabularFile(path, content, forcedTableType, false);
   } catch (err) {
     if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
     throw new Error(err instanceof Error ? err.message : String(err));
   }
+  if (deps.releaseOperationId !== undefined &&
+      (!deps.releaseReference || !isImportOperationId(deps.releaseOperationId))) {
+    throw jobErr(job, "this import operation needs a valid release reference and operation id from the plugin host.");
+  }
+  const releaseSource = deps.releaseReference && {
+    ...deps.releaseReference, tableSha256: await tableDigest(table.tableType, table.data),
+    ...(deps.releaseOperationId && { importOperationId: deps.releaseOperationId }),
+  };
+  // Idempotent retry: the same operation id with the same release returns
+  // the one table it already created instead of importing a second copy.
+  // The same id for a different release, or several matches, is refused —
+  // reconciliation never guesses and never recreates.
+  if (releaseSource && deps.releaseOperationId) {
+    const matches = Object.values(deps.getState().nodes).filter((node) =>
+      node.type === "table" && node.releaseSource?.importOperationId === deps.releaseOperationId);
+    if (matches.length > 0) {
+      const existing = matches[0];
+      if (matches.length !== 1 || !sameReleaseSource(existing.releaseSource, releaseSource)) {
+        throw jobErr(job, "this import operation was already used for a different release — start a new import instead.");
+      }
+      return {
+        result: {
+          project_id: job.project_id,
+          table_id: existing.id,
+          name: existing.name,
+          table_type: existing.tableType ? TABLES[existing.tableType].label : "",
+          rows: existing.data?.rows.length ?? 0,
+          data_columns: (existing.data?.columns.length ?? 1) - 1,
+          release_source: existing.releaseSource,
+        },
+        created: { table_id: existing.id },
+      };
+    }
+  }
   const tableName = name?.trim() ? name.trim() : fileTitle(path);
   const preState = deps.getState();
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
-  actions.createTableWithData(table.tableType, table.data, tableName);
+  if (deps.context) requireOperation(deps.context, "create-table", true);
+  const importedId = actions.createTableWithData(table.tableType, table.data, tableName, releaseSource);
   await settleAfterDispatch(deps, beforeRevision);
+  if (deps.context) requireOperation(deps.context, "create-table");
   const after = deps.getState();
-  const createdId =
+  const createdId = importedId || (
     after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
       ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
-  if (!createdId) {
+      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table"));
+  if (!createdId || !after.nodes[createdId]) {
     throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
   }
   const created = after.nodes[createdId]!;
@@ -237,6 +284,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
       rows: created.data?.rows.length ?? 0,
       data_columns: (created.data?.columns.length ?? 1) - 1,
       notes: table.notes,
+      ...(created.releaseSource && { release_source: created.releaseSource }),
       ...(workflowReports ? { workflow_reports: workflowReports } : {}),
     },
     created: { table_id: createdId },
@@ -254,6 +302,8 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
   const args = job.args as Record<string, unknown> | null | undefined;
+  if (deps.context) requireOperation(deps.context, "create-table");
+  let returned: string | void = undefined;
   if (!hasColumns && !hasRows) {
     // Marks/colors address cells of the supplied data — without it there
     // is nothing to mark, and silently dropping them is seq 757.
@@ -261,21 +311,19 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
       throw jobErr(job, "needs columns and rows with excluded, cell_backgrounds, or row_groups — pass them together, or omit all for an empty table.");
     }
     // The empty table of that type — Table ▸ New Table, with its defaults.
-    if (name !== undefined) actions.createTableWithData(type, TABLES[type].defaultData(), name);
+    if (name !== undefined) returned = insertTable(actions.createTableWithData, type, TABLES[type].defaultData(), name, deps.context);
     else actions.createTable(type);
   } else {
     if (!hasColumns || !hasRows) {
       throw jobErr(job, "needs columns and rows together — pass both, or neither for an empty table.");
     }
     const data = buildTableData(job, type, args?.columns, args?.rows, undefined, args?.excluded, args?.row_groups, args?.cell_backgrounds);
-    actions.createTableWithData(type, data, name ?? "Table");
+    returned = insertTable(actions.createTableWithData, type, data, name ?? "Table", deps.context);
   }
   await settleAfterDispatch(deps, beforeRevision);
   const after = deps.getState();
-  const createdId =
-    after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-      ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
+  if (deps.context) requireOperation(deps.context, "create-table");
+  const createdId = createdTableId(returned, before, after);
   if (!createdId) {
     throw jobErr(job, "created the table but its id could not be read back — ask titer_list_tables for the new table.");
   }

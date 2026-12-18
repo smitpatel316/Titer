@@ -26,6 +26,8 @@ import type { PluginPermission } from "./manifest";
  *  (fail closed), never passed through to the host. */
 export type TiterCommand =
   | "titer.readTable"
+  | "titer.captureTable"
+  | "titer.flowSummary"
   | "titer.readColumns"
   | "titer.runAnalysis"
   | "titer.createAnalysis"
@@ -34,12 +36,15 @@ export type TiterCommand =
   | "titer.openLink"
   | "titer.fetch"
   | "titer.importData"
+  | "titer.importCsv"
   | "titer.secureGet"
   | "titer.secureSet"
   | "titer.secureDelete";
 
 export const KNOWN_COMMANDS: readonly TiterCommand[] = [
   "titer.readTable",
+  "titer.captureTable",
+  "titer.flowSummary",
   "titer.readColumns",
   "titer.runAnalysis",
   "titer.createAnalysis",
@@ -48,6 +53,7 @@ export const KNOWN_COMMANDS: readonly TiterCommand[] = [
   "titer.openLink",
   "titer.fetch",
   "titer.importData",
+  "titer.importCsv",
   "titer.secureGet",
   "titer.secureSet",
   "titer.secureDelete",
@@ -57,6 +63,8 @@ export const KNOWN_COMMANDS: readonly TiterCommand[] = [
  *  install-time review line maps exactly onto what the plugin can do. */
 export const COMMAND_PERMISSIONS: Record<TiterCommand, PluginPermission> = {
   "titer.readTable": "read-table",
+  "titer.captureTable": "read-table",
+  "titer.flowSummary": "read-flow-summary",
   "titer.readColumns": "read-table",
   "titer.runAnalysis": "run-analysis",
   "titer.createAnalysis": "write-analysis",
@@ -65,6 +73,7 @@ export const COMMAND_PERMISSIONS: Record<TiterCommand, PluginPermission> = {
   "titer.openLink": "open-link",
   "titer.fetch": "network",
   "titer.importData": "import-data",
+  "titer.importCsv": "import-data",
   "titer.secureGet": "secure-storage",
   "titer.secureSet": "secure-storage",
   "titer.secureDelete": "secure-storage",
@@ -74,6 +83,8 @@ export const COMMAND_PERMISSIONS: Record<TiterCommand, PluginPermission> = {
  *  for denial messages, never a raw command string. */
 export const COMMAND_DESCRIPTIONS: Record<TiterCommand, string> = {
   "titer.readTable": "read the open table",
+  "titer.captureTable": "confirm and capture the selected table",
+  "titer.flowSummary": "read the selected flow sample channel names and event count",
   "titer.readColumns": "read the table's columns",
   "titer.runAnalysis": "run an analysis",
   "titer.createAnalysis": "add a new analysis to the project",
@@ -82,6 +93,7 @@ export const COMMAND_DESCRIPTIONS: Record<TiterCommand, string> = {
   "titer.openLink": "open a link in the browser",
   "titer.fetch": "access the network",
   "titer.importData": "import data into the open project",
+  "titer.importCsv": "import a verified CSV into the confirmed project",
   "titer.secureGet": "read its saved sign-in",
   "titer.secureSet": "save its sign-in",
   "titer.secureDelete": "forget its saved sign-in",

@@ -204,6 +204,24 @@ async fn mcp_smoke_job_plumbing_over_http() {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
     }
 
+    // A table reference is visible through the existing read-only tool,
+    // with neither the data dump nor a new write capability.
+    assert!(names.contains(&"titer_read_table_summary"));
+    state.lock().snapshots.get_mut("project-1").unwrap()["nodes"]["t1"]["releaseSource"] = json!({
+        "pluginId": "example.results", "origin": "https://example.invalid",
+        "labId": "lab-1", "runId": "run-2", "packageId": "pkg-3",
+        "version": 3, "csvSha256": "a".repeat(64), "tableSha256": "b".repeat(64)
+    });
+    let (summary, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(1200, "titer_read_table_summary", json!({ "project_id": "project-1", "table_id": "t1" })),
+    )
+    .await;
+    assert_eq!(call_text(&summary)["release_source"]["packageId"], "pkg-3");
+    assert!(call_text(&summary).get("values").is_none());
+
     // create (via enqueue_job above) → read → list → cancel → read.
     let (read, _) =
         mcp_post(&client, &url, Some(&session), tools_call(3, "titer_read_job", json!({ "job_id": job.job_id })))

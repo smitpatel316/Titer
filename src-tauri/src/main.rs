@@ -952,6 +952,8 @@ fn main() {
             open_file,
             set_spinner,
             open_url,
+            open_plugin_review,
+            managed_extension,
             cloud_status,
             cloud_set_box_prefer_byo,
             cloud_save_box_credentials,
