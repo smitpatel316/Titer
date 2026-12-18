@@ -52,6 +52,7 @@
 
 import { createPluginHostRouter, type PluginHostHandler, type PluginHostHandlers } from "./isolation";
 import { createHostFetchHandler, type HostFetchHopTransport } from "./host-fetch";
+import { IMPORT_CSV_COMMAND } from "./host-import-csv";
 import { IMPORT_DATA_COMMAND, createImportDataHandler, type PluginDispatchFn } from "./host-import";
 import {
   SECURE_DELETE_COMMAND,
@@ -75,13 +76,18 @@ export interface PluginHostIdentity {
 export interface PluginHostDeps {
   /** The dispatch seam, bound to the open project: `(action, args) => result`. */
   dispatch: PluginDispatchFn;
+  /** Bound to this panel session, including confirmations across rerenders. */
+  captureTable?: (args: unknown) => Promise<unknown>;
+  flowSummary?: () => Promise<unknown>;
+  importCsv?: (args: unknown) => Promise<unknown>;
   /** Read a table from the live store: `{ tableId? }` → the table
    *  (`{ tableId, name, columns: string[], rows }`); no `tableId`
    *  means the active table. */
   readTable: (args: { tableId?: string }) => Promise<unknown>;
   /** Read a table's columns: `{ tableId? }` → `{ tableName, name,
    *  columns: Array<{ id, name }> }`; no `tableId` means the active
-   *  table. This is what the LabForge plugin calls. */
+   *  table. For the importing plugin only, a linked table also returns
+   *  releaseSource with the original reference and a local modified flag. */
   readColumns: (args: { tableId?: string }) => Promise<unknown>;
   /** Save a file: `{ filename, dataBase64?, contentType? }` (or
    *  `data` as an ArrayBuffer) → `{ path }`. The app shows the save
@@ -105,6 +111,8 @@ export interface PluginHostDeps {
  *  land (8 catalogue + 4 LabForge). */
 export const PLUGIN_HOST_COMMANDS: readonly string[] = [
   "titer.readTable",
+  "titer.captureTable",
+  "titer.flowSummary",
   "titer.readColumns",
   "titer.runAnalysis",
   "titer.createAnalysis",
@@ -113,6 +121,7 @@ export const PLUGIN_HOST_COMMANDS: readonly string[] = [
   "titer.openLink",
   "titer.fetch",
   IMPORT_DATA_COMMAND,
+  IMPORT_CSV_COMMAND,
   SECURE_GET_COMMAND,
   SECURE_SET_COMMAND,
   SECURE_DELETE_COMMAND,
@@ -218,7 +227,7 @@ export function buildPluginHostRouterFor(identity: PluginHostIdentity, deps: Plu
     allowedOrigins: identity.networkHosts ?? [],
     ...(deps.fetchHopTransport ? { hopTransport: deps.fetchHopTransport } : {}),
   });
-  const importHandler = createImportDataHandler(deps.dispatch);
+  const importHandler = createImportDataHandler(deps.dispatch, identity);
   const secure = createSecureStorageHandlers(pluginId, deps.invokeImpl);
 
   const catalogueHandlers: PluginHostHandlers = {
@@ -239,6 +248,18 @@ export function buildPluginHostRouterFor(identity: PluginHostIdentity, deps: Plu
 
   return async (command: string, args: unknown): Promise<unknown> => {
     if (command === "titer.fetch") return fetchHandler(command, args);
+    if (command === "titer.captureTable") {
+      if (!deps.captureTable) throw plainError("Table capture is unavailable in this panel.");
+      return deps.captureTable(args);
+    }
+    if (command === "titer.flowSummary") {
+      if (!deps.flowSummary) throw plainError("Flow summary is unavailable in this panel.");
+      return deps.flowSummary();
+    }
+    if (command === IMPORT_CSV_COMMAND) {
+      if (!deps.importCsv) throw plainError("Direct CSV import is unavailable in this panel.");
+      return deps.importCsv(args);
+    }
     if (command === IMPORT_DATA_COMMAND) return importHandler(command, args);
     if (command === SECURE_GET_COMMAND) return secure.secureGet(command, args);
     if (command === SECURE_SET_COMMAND) return secure.secureSet(command, args);

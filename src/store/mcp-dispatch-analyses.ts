@@ -1,7 +1,9 @@
 // Analysis, plugin-analysis, freeze, clone, and repoint job handlers for MCP dispatch.
 import { ANALYSES, runAnalysis } from "../stats";
 import type { AnalysisParams, AnalysisType } from "../stats/types";
-import { infoSheetsOf, resolveAnalysisParams } from "../lib/info-sheets";
+import { prepareAnalysis, runPreparedAnalysis, sameInputs } from "../services/analyses";
+import { requireOperation } from "../services/context";
+import { infoSheetsOf } from "../lib/info-sheets";
 import { repointCandidates } from "../lib/repoint-analysis";
 import { validateAnalysisParams } from "../lib/project-file";
 import {
@@ -128,6 +130,7 @@ export async function executeCreatePluginAnalysis(job: McpJob, deps: JobDeps): P
 }
 
 export async function executeCreateAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  if (deps.context) requireOperation(deps.context, "write-analysis");
   // L4: create the analysis node (the `titer_run_analysis` tool awaits
   // this job — creation is synchronous store work, so param errors
   // surface as tool errors — then enqueues `run-analysis` separately,
@@ -285,7 +288,7 @@ function checkFreshness(
   if (now.frozen) return "frozen";
   const parent = now.parentId ? deps.getState().nodes[now.parentId] : undefined;
   const currentData = parent?.type === "table" ? parent.data : undefined;
-  if (currentData !== capturedData) return "stale";
+  if (!sameInputs(capturedData, currentData)) return "stale";
   return stillCurrent && !stillCurrent() ? "stale" : "fresh";
 }
 function staleError(name: string): Error {
@@ -302,6 +305,7 @@ async function withdrawPublished(deps: JobDeps, analysisId: string, outcome: unk
 }
 
 export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  if (deps.context) requireOperation(deps.context, "run-analysis");
   const args = (job.args as { analysis_id?: unknown; params?: unknown } | null | undefined) ?? {};
   const analysisId = args.analysis_id;
   if (typeof analysisId !== "string" || !analysisId) {
@@ -365,6 +369,7 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
       if (deps.isJobCancelled?.(job.job_id)) {
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
       }
+      if (deps.context) requireOperation(deps.context, "run-analysis");
       const fresh = checkFreshness(deps, analysisId, pluginData, pluginStillCurrent);
       if (fresh === "frozen") {
         throw new Error(`Analysis “${node.name}” was frozen while it ran — its frozen result was left untouched.`);
@@ -379,6 +384,10 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
       // the outcome — the pre-publish check above cannot see it.
       if (deps.isJobCancelled?.(job.job_id)) {
         return { result: pluginOutcome, created: { analysis_id: analysisId } };
+      }
+      if (deps.context) {
+        try { requireOperation(deps.context, "run-analysis"); }
+        catch (err) { await withdrawPublished(deps, analysisId, pluginOutcome); throw err; }
       }
       const afterPublish = checkFreshness(deps, analysisId, pluginData, pluginStillCurrent);
       if (afterPublish === "stale") {
@@ -438,26 +447,26 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     // does — a hook that can't resolve is an error, never a guessed number.
     // Re-resolved per attempt, so a rerun sees current constants.
     const sheets = infoSheetsOf(liveState.nodes, liveState.rootOrder);
-    const resolved = resolveAnalysisParams(storedParams, type, sheets);
+    const resolved = prepareAnalysis(type, storedParams, sheets);
     if ("error" in resolved) throw new Error(resolved.error);
     // The params/info half of the freshness token (sweep 129 M3): the
     // stored-params object identity, plus the resolved values — an
     // info constant edited mid-run changes the resolution even though
     // neither the data nor the params object moved.
     const paramsAtStart = liveNode?.type === "analysis" ? liveNode.analysisParams : storedParams;
-    const resolvedAtStart = JSON.stringify(resolved.params ?? null);
+    const resolvedAtStart = resolved.key;
     const stillCurrent = () => {
       const nowState = deps.getState();
       const now = nowState.nodes[analysisId];
       if (now?.type !== "analysis" || now.analysisParams !== paramsAtStart) return false;
-      const reResolved = resolveAnalysisParams(
-        storedParams,
+      const reResolved = prepareAnalysis(
         type,
+        storedParams,
         infoSheetsOf(nowState.nodes, nowState.rootOrder),
       );
-      return !("error" in reResolved) && JSON.stringify(reResolved.params ?? null) === resolvedAtStart;
+      return !("error" in reResolved) && reResolved.key === resolvedAtStart;
     };
-    const outcome = await (deps.run ?? runAnalysis)(type, data, resolved.params);
+    const outcome = await runPreparedAnalysis(type, data, resolved.params, deps.run ?? runAnalysis, deps.context);
     // A cancel that landed mid-run discards the outcome: publishing or
     // caching it would resurrect a result for a cancelled job
     // (state_q16_cancel_job — Rust purges the session entry on cancel,
@@ -485,6 +494,10 @@ export async function executeRunAnalysis(job: McpJob, deps: JobDeps): Promise<Jo
     // (sweep 129 M3) before the rerun — or the failure — reports.
     if (deps.isJobCancelled?.(job.job_id)) {
       return { result: outcome, created: { analysis_id: analysisId } };
+    }
+    if (deps.context) {
+      try { requireOperation(deps.context, "run-analysis"); }
+      catch (err) { await withdrawPublished(deps, analysisId, outcome); throw err; }
     }
     const afterPublish = checkFreshness(deps, analysisId, data, stillCurrent);
     if (afterPublish === "stale") {

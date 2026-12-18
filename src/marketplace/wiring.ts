@@ -3,7 +3,9 @@
 // The loader is imported dynamically with a literal specifier so the
 // bundler includes it once M1 lands; until then the import fails and the
 // dialog reports plainly that the plugin loader is not available yet.
-import { appVersion } from "../native";
+import { managedChannel } from "./managed";
+import { defaultStorage } from "./storage";
+import { appVersion, managedExtension } from "../native";
 import { MarketplaceStore } from "./store";
 import type { PluginLoaderPort } from "./loader-port";
 import {
@@ -54,6 +56,18 @@ async function createMarketplaceStore(): Promise<MarketplaceStore> {
     rehydrateEnabledPlugin,
     pluginReviewLines,
   };
+  const bundle = await managedExtension();
+  const version = await appVersion();
+  if (bundle) {
+    const managed = await managedChannel(bundle, version, port, defaultStorage());
+    return new MarketplaceStore({
+      loader: port,
+      storage: managed.storage,
+      appVersion: version,
+      openProjectId: currentOpenProjectId,
+      managed,
+    });
+  }
   const store = new MarketplaceStore({
     loader: port,
     loadBundledZip: async (name) => {
@@ -63,7 +77,7 @@ async function createMarketplaceStore(): Promise<MarketplaceStore> {
       if (!res.ok) throw new Error(`Bundled plugin “${name}” could not be loaded (${res.status}).`);
       return new Uint8Array(await res.arrayBuffer());
     },
-    appVersion: await appVersion(),
+    appVersion: version,
     // Seq 756: bind every launched plugin session to the host's open
     // project (registered by the ProjectProvider; mirrors the plugin
     // host router's project identity).

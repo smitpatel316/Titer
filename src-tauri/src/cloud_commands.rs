@@ -357,6 +357,38 @@ pub(crate) fn cloud_mock_reset(mock: tauri::State<'_, cloud::MockProvider>) {
     mock.reset();
 }
 
+/// Deployment settings come only from the process environment. A webview
+/// cannot supply a path or turn this into a general file reader.
+#[tauri::command]
+pub(crate) fn managed_extension() -> Result<Option<serde_json::Value>, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let var = |name: &str| std::env::var(name).map_err(|_| format!("Missing managed setting {name}"));
+    let settings = ["TITER_MANAGED_ZIP", "TITER_MANAGED_SHA256", "TITER_MANAGED_VERSION", "TITER_MANAGED_GRANTS"];
+    if settings.iter().all(|k| std::env::var_os(k).is_none()) {
+        return Ok(None);
+    }
+    let file = fs::File::open(var(settings[0])?).map_err(|_| "Cannot open managed ZIP")?;
+    let mut bytes = Vec::new();
+    let limit = 8 * 1024 * 1024;
+    file.take(limit + 1).read_to_end(&mut bytes).map_err(|_| "Cannot read managed ZIP")?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    if bytes.len() as u64 > limit || digest != var(settings[1])? {
+        return Err("Managed ZIP exceeds 8 MiB or failed integrity verification".into());
+    }
+    let grants = var(settings[3])?;
+    Ok(Some(serde_json::json!({
+        "bytes": BASE64.encode(bytes), "sha256": digest, "appVersion": var(settings[2])?,
+        "grants": grants.split(',').map(str::trim).collect::<Vec<_>>()
+    })))
+}
+
+/// A fixed review route only. OAuth provider permissions stay separate.
+#[tauri::command]
+pub(crate) fn open_plugin_review(origin: String, review_id: String) -> Result<(), cloud::CloudError> {
+    cloud::open_plugin_review(&origin, &review_id)
+}
+
 /// Opens a URL in the system browser. Only provider authorize hosts are
 /// allowed (see cloud.rs) — the page can never open an arbitrary URL.
 #[tauri::command]

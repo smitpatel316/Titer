@@ -8,7 +8,8 @@ import type { PluginAnalysisOutcome, PluginParamValues } from "../../plugins";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../../stats/types";
 import type { TableData } from "../../store/types";
 import { useProjectStore } from "../../store/use-project-store";
-import { infoSheetsOf, resolveAnalysisParams } from "../../lib/info-sheets";
+import { prepareAnalysis, runPreparedAnalysis, sameInputs } from "../../services/analyses";
+import { infoSheetsOf } from "../../lib/info-sheets";
 import { getRQueueSnapshot, onRQueueSnapshot, type RQueueSnapshot } from "../../stats/r-queue";
 import { getEngineStatus, onEngineStatus, setEngineStatus } from "../../stats/engine-status";
 import type { EngineBootStatus } from "../../stats/webr";
@@ -69,10 +70,10 @@ export function useAnalysis(
   // run re-runs) whenever a constant changes.
   const { nodes, rootOrder } = useProjectStore();
   const sheets = React.useMemo(() => infoSheetsOf(nodes, rootOrder), [nodes, rootOrder]);
-  const resolved = resolveAnalysisParams(params, type, sheets);
+  const resolved = prepareAnalysis(type, params, sheets);
   const runParams = "params" in resolved ? resolved.params : undefined;
   const resolveError = "error" in resolved ? resolved.error : undefined;
-  const key = `${type} ${JSON.stringify(runParams ?? null)}${resolveError ? ` !${resolveError}` : ""}`;
+  const key = resolved.key;
   const retryKey = opts?.retryKey;
   const runParamsRef = React.useRef(runParams);
   runParamsRef.current = runParams;
@@ -91,13 +92,13 @@ export function useAnalysis(
       setDone({ key, data, outcome: { error: err } });
       return;
     }
-    void runAnalysis(type, data, runParamsRef.current).then((outcome) => current && setDone({ key, data, outcome }));
+    void runPreparedAnalysis(type, data, runParamsRef.current, runAnalysis).then((outcome) => current && setDone({ key, data, outcome }));
     return () => {
       current = false;
     };
   }, [type, data, key, retryKey]);
 
-  return done && done.key === key && done.data === data ? done.outcome : null;
+  return done && sameInputs(done.data, data, done.key, key) ? done.outcome : null;
 }
 
 /** The plugin side of `useAnalysis`: runs a plugin analysis on a table
@@ -128,7 +129,7 @@ export function usePluginAnalysis(
     };
   }, [id, data, key, retryKey]);
 
-  return done && done.key === key && done.data === data ? done.outcome : null;
+  return done && sameInputs(done.data, data, done.key, key) ? done.outcome : null;
 }
 
 // A TableData's stable number, so a list of runs serializes to one key: the
@@ -165,7 +166,7 @@ export function useAnalyses(requests: AnalysisRequest[]): (AnalysisOutcome | nul
   const sheets = React.useMemo(() => infoSheetsOf(nodes, rootOrder), [nodes, rootOrder]);
   const key = requests
     .map((r) => {
-      const resolved = resolveAnalysisParams(r.params, r.type, sheets);
+      const resolved = prepareAnalysis(r.type, r.params, sheets);
       const runParams = "params" in resolved ? resolved.params : undefined;
       const resolveError = "error" in resolved ? resolved.error : undefined;
       return JSON.stringify([
@@ -193,10 +194,10 @@ export function useAnalyses(requests: AnalysisRequest[]): (AnalysisOutcome | nul
     setDone(null);
     const currentSheets = sheetsRef.current;
     const runs = reqs.map((r) => {
-      const resolved = resolveAnalysisParams(r.params, r.type, currentSheets);
+      const resolved = prepareAnalysis(r.type, r.params, currentSheets);
       if ("error" in resolved) return Promise.resolve({ error: resolved.error } as AnalysisOutcome);
       if (!r.type || !r.data) return Promise.resolve(null);
-      return runAnalysis(r.type, r.data, "params" in resolved ? resolved.params : undefined);
+      return runPreparedAnalysis(r.type, r.data, resolved.params, runAnalysis);
     });
     void Promise.all(runs).then((outcomes) => current && setDone({ key, outcomes }));
     return () => {

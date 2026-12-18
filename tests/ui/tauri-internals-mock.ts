@@ -331,6 +331,15 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       }));
       return undefined;
     }
+    case "plugin:resources|close": {
+      // Changing between sample and table rebuilds the menu. Release only
+      // handles that this mock created. Other resources still need a model.
+      if (typeof a.rid !== "number" || !menuChildren.delete(a.rid)) {
+        state.unhandled.push(command);
+        throw new Error("Unknown mock resource " + String(a.rid));
+      }
+      return undefined;
+    }
     case "plugin:menu|new": {
       const rid = nextMenuRid++;
       const opts = (a.options ?? {}) as { items?: unknown[] };
