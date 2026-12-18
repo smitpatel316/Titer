@@ -29,7 +29,7 @@ assert.deepEqual(c.unknown, ["/a/unknown.xyz"]); n++;
 // Every entry path is wired (source pins — native dialog/association
 // cannot run headless; the Playwright spec covers the frontend paths).
 const main = readFileSync("src-tauri/src/main.rs", "utf8");
-ok(main.includes('.add_filter("Flow Cytometry (FCS)", &["fcs"])'), "Open + Import FCS dialog filters include fcs");
+ok((main.match(/\.add_filter\("Flow Cytometry \(FCS\)", &\["fcs"\]\)/g) ?? []).length === 2, "Open + Import FCS dialog filters both include fcs (counted: one shared string must not vouch for both)");
 ok(main.includes("choose_fcs_file"), "choose_fcs_file command exists");
 ok(main.includes("fcs-file-picked"), "fcs picker event emitted");
 const conf = readFileSync("src-tauri/tauri.conf.json", "utf8");

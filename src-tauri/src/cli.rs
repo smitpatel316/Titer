@@ -11,8 +11,11 @@
 //!   opens (the plugin turns clap's DisplayHelp/DisplayVersion into
 //!   `help`/`version` matches — see `handle_cli`). A parse error prints
 //!   clap's message to stderr and exits 2.
-//! - `open <file...>` validates its files (`.hlx` / `.pzt`, must exist)
-//!   and hands them to the normal GUI launch. A Prism file is refused
+//! - `open <file...>` validates its files (`.hlx` / `.pzt` / `.fcs`,
+//!   must exist) and hands them to the normal GUI launch — an `.fcs`
+//!   imports as a flow sample there (the frontend routes it), which
+//!   is also how a Windows/Linux file-association double-click on an
+//!   `.fcs` arrives (argv, no Finder Opened event). A Prism file is refused
 //!   with a pointer at File > Import Prism File — the frontend refuses
 //!   one opened straight from the Finder the same way (FF-F15), so the
 //!   CLI does not pretend it can open one either.
@@ -497,9 +500,13 @@ fn extension_of(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The `.hlx` / `.pzt` files among the `open` arguments: a missing file
-/// or a wrong extension is an error, never a silent skip, and the path is
-/// canonicalized so the window's stored path is absolute.
+/// The `.hlx` / `.pzt` / `.fcs` files among the `open` arguments: a
+/// missing file or a wrong extension is an error, never a silent skip,
+/// and the path is canonicalized so the window's stored path is
+/// absolute. `.fcs` is accepted (sweep 138): the GUI launch routes it
+/// to the flow import, never the project opener — refusing it here
+/// broke the Windows/Linux `.fcs` file association, whose double-click
+/// arrives as a bare argv path.
 pub fn validate_open_path(path: &str) -> Result<String, String> {
     let ext = extension_of(path);
     if ext == "prism" || ext == "pzfx" || ext == "pzf" {
@@ -507,9 +514,9 @@ pub fn validate_open_path(path: &str) -> Result<String, String> {
             "\"{path}\" is not a .hlx or .pzt project file — Prism files open with File > Import Prism File in the app, not from the command line."
         ));
     }
-    if ext != "hlx" && ext != "pzt" {
+    if ext != "hlx" && ext != "pzt" && ext != "fcs" {
         return Err(format!(
-            "\"{path}\" is not a .hlx or .pzt project file — open a .hlx project or a .pzt template."
+            "\"{path}\" is not a .hlx or .pzt project file or .fcs flow-cytometry file — open a .hlx project, a .pzt template, or a .fcs file to import."
         ));
     }
     let canonical = fs::canonicalize(path)
@@ -2074,6 +2081,24 @@ mod tests {
         let upper = dir.join("bom.HLX");
         fs::copy(fixture("bom.hlx"), &upper).expect("fixture copy");
         assert!(validate_open_path(&upper.to_string_lossy()).is_ok(), ".HLX should validate");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_open_path_accepts_fcs_and_uppercase_fcs() {
+        // Sweep 138: the .fcs file association (Windows/Linux
+        // double-click, bare `titer file.fcs`) arrives as argv, so
+        // the open validator must accept it — the GUI launch routes
+        // it to the flow import. Pre-fix this errored and no window
+        // opened.
+        let dir = cli_scratch_dir("fcs");
+        for name in ["sample.fcs", "SAMPLE.FCS"] {
+            let fcs = dir.join(name);
+            fs::write(&fcs, b"FCS3.1").expect("write fcs");
+            let found = validate_open_path(&fcs.to_string_lossy())
+                .unwrap_or_else(|e| panic!("{name} should validate: {e}"));
+            assert_eq!(found, fs::canonicalize(&fcs).unwrap().to_string_lossy());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

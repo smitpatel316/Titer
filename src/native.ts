@@ -324,11 +324,12 @@ export async function pickSavePath(
 }
 
 /** The extensions `write_file` accepts — mirror of `WRITE_FILE_EXTENSIONS`
- *  in src-tauri/src/main.rs; keep in step. A trailing dot-segment outside
+ *  in src-tauri/src/file_io.rs; keep in step. A trailing dot-segment outside
  *  this list is not an extension the shell will write. */
 const WRITABLE_EXTENSIONS = new Set([
   "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf",
-  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx", "r",
+  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx", "wsp",
+  "fcs", "r",
 ]);
 
 /** The path a save dialog returned, with the format extension ensured: an
