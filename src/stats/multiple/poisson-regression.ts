@@ -16,6 +16,7 @@ import {
   aliasedPredictorsError,
 } from "./predictors";
 import { evalNamedVector } from "../webr";
+import { expBound, glmProfileStatements } from "../glm-profile";
 import { num } from "../../lib/format";
 
 /** Non-convergence makes glm's numbers untrustworthy (huge coefficients, no
@@ -61,6 +62,17 @@ export async function runPoissonRegression(
   }
 
   const quasi = params?.quasi ?? false;
+  const profile = params?.ciMethod === "profile";
+  // A quasi-likelihood has no deviance threshold to invert (its scale is
+  // estimated, not 1), so profile intervals assume the Poisson
+  // likelihood — the same refusal shape as the nonlinear runner's
+  // profile-under-robust-fitting error.
+  if (profile && quasi) {
+    return {
+      error:
+        "Profile-likelihood intervals assume the Poisson likelihood — run with quasi-Poisson off, or choose Wald intervals (which are scaled by the dispersion).",
+    };
+  }
   const decls = [`y<-${rVec(aligned[0])}`, ...design.map((_, i) => `x${i}<-${rVec(aligned[i + 1])}`)];
   const formula = `y~${design.map((_, i) => `x${i}`).join("+")}`;
   // Each coefficient row t (0 = intercept) pulled from summary()'s coefficient
@@ -91,9 +103,19 @@ export async function runPoissonRegression(
   // is the scaling factor the quasi fit actually used (Pearson-based).
   const code =
     `${decls.join(";")};m<-glm(${formula},family=${quasi ? "quasipoisson" : "poisson"});s<-summary(m);co<-s$coefficients;na<-is.na(coef(m));nal<-any(na);` +
+    (profile
+      ? `X<-cbind(1,${design.map((_, i) => `x${i}`).join(",")});${glmProfileStatements(
+          "poisson()",
+          design.map((_, i) => i + 2),
+        )};`
+      : "") +
     `c(dev=m$deviance,nulldev=m$null.deviance,residDf=m$df.residual,` +
     `pearson=sum(residuals(m,type="pearson")^2),converged=as.numeric(m$converged),aliased=as.numeric(nal),` +
-    `${aliasAssigns.join(",")},${quasi ? "disp=s$dispersion," : "aic=m$aic,"}${coefAssigns.join(",")})`;
+    `${aliasAssigns.join(",")},${quasi ? "disp=s$dispersion," : "aic=m$aic,"}${coefAssigns.join(",")}` +
+    (profile
+      ? design.map((_, i) => `,plo${i + 2}=if(nal) NA else plo${i + 2},phi${i + 2}=if(nal) NA else phi${i + 2}`).join("")
+      : "") +
+    `)`;
 
   const v = await evalNamedVector(code);
   if (v.aliased === 1) {
@@ -135,8 +157,14 @@ export async function runPoissonRegression(
       const t = i + 1;
       return [
         { label: `Rate ratio (${d.term})`, value: v[`rr${t}`] ?? null },
-        { label: `Rate ratio 95% CI lower (${d.term})`, value: v[`rrLo${t}`] ?? null },
-        { label: `Rate ratio 95% CI upper (${d.term})`, value: v[`rrHi${t}`] ?? null },
+        {
+          label: `Rate ratio 95% CI lower (${d.term})`,
+          value: profile ? expBound(v[`plo${t + 1}`]) : (v[`rrLo${t}`] ?? null),
+        },
+        {
+          label: `Rate ratio 95% CI upper (${d.term})`,
+          value: profile ? expBound(v[`phi${t + 1}`]) : (v[`rrHi${t}`] ?? null),
+        },
       ];
     }),
     { label: "Residual deviance", value: v.dev ?? null },
@@ -189,7 +217,12 @@ export async function runPoissonRegression(
     notes:
       `${verdict} ` +
       `Poisson regression of “${dep.name}” on ${p} predictor(s), fit on ${n} complete rows. ` +
-      "The rate ratios are per one-unit increase in each predictor, with Wald 95% confidence intervals (a normal approximation). " +
+      (profile
+        ? "The rate ratios are per one-unit increase in each predictor, with profile-likelihood 95% confidence intervals (each bound is where the deviance rises by 3.84 with that coefficient fixed and the rest refitted). " +
+          (design.some((_, i) => v[`plo${i + 2}`] == null || v[`phi${i + 2}`] == null)
+            ? "A profile bound shown blank is unbounded on that side. "
+            : "")
+        : "The rate ratios are per one-unit increase in each predictor, with Wald 95% confidence intervals (a normal approximation). ") +
       "Each predictor's P value tests whether its coefficient differs from zero, holding the others fixed." +
       categoricalPredictorsNote(sel.categorical, sel.singleLevel) +
       droppedPredictorsNote(dropped) +

@@ -18730,6 +18730,8 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
       "correlation-matrix",
       "cox-proportional-hazards",
       "deming-regression",
+      "icc",
+      "kappa",
       "linear-regression",
       "mcnemar",
       "multifactor-anova",
@@ -28016,6 +28018,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane26: "test:plane26",
     plane27: "test:plane27",
     plane28: "test:plane28",
+    plane30: "test:plane30",
   };
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
@@ -36204,11 +36207,12 @@ check("the ROC wizard asks truth, score and positive class, defaulting to the la
   );
   // The menu offers ROC curve after Bland-Altman on column tables, and ROC
   // curve after Interpolate on XY tables — Plot a function last on both.
+  // (Plane30 lane D added ICC/Kappa between Bland-Altman and ROC curve.)
   deepStrictEqual(
     analysisOptionsForTable("column")
       .map((o) => o.value)
       .slice(-3),
-    ["bland-altman", "roc-curve", "plot-function"],
+    ["kappa", "roc-curve", "plot-function"],
   );
   deepStrictEqual(
     analysisOptionsForTable("xy")
@@ -39607,7 +39611,7 @@ check("the multiple logistic regression wizard offers only 0/1 columns as the ou
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["dependent", "predictors"],
+    ["dependent", "predictors", "ciMethod"],
   );
   // Only the binary column is offered as the dependent; with none chosen yet,
   // the predictors are every data column.
@@ -40280,7 +40284,7 @@ check("the poisson regression wizard asks for the dependent, predictors, and qua
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["dependent", "predictors", "quasi"],
+    ["dependent", "predictors", "quasi", "ciMethod"],
   );
   const quasi = qs.find((q) => q.id === "quasi");
   ok(quasi && quasi.kind === "choice");

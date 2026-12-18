@@ -71,6 +71,10 @@ export interface DocumentImportContext {
   setPendingImport: (offer: ImportOffer | null) => void;
   setProjectMerged: (lines: string[] | null) => void;
   recordRegenPlans: (plans: GraphPlan[]) => void;
+  /** Records a data file's path in Open Recent (plane30 lane D): an
+   *  imported data file re-opens through the data importer, never the
+   *  project loader — the routing lives in use-document's load paths. */
+  addRecentPath?: (path: string) => void;
 }
 
 export function createDocumentImportActions(ctx: DocumentImportContext) {
@@ -88,6 +92,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     setPendingImport,
     setProjectMerged,
     recordRegenPlans,
+    addRecentPath,
   } = ctx;
 
   /** Loads an imported .pzfx/.pzf project into the untitled state. */
@@ -726,6 +731,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         );
         return;
       }
+      if (path) addRecentPath?.(path);
       setPendingImport({
         name,
         path,
@@ -742,6 +748,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       await native.alert("Couldn't Import File", `“${name}” couldn't be read as a text file.`, "error");
       return;
     }
+    if (path) addRecentPath?.(path);
     setPendingImport({ name, path, text: content, xlsxRows: null, sheetName: null, otherSheets: [] });
   };
 

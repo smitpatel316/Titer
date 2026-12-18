@@ -111,6 +111,8 @@ import { runExtractRearrange } from "./multiple/extract-rearrange";
 import { runSelectTransform } from "./multiple/select-transform";
 import { runMixedEffects } from "./mixed/mixed-effects";
 import { runBlandAltman } from "./column/bland-altman";
+import { runIcc } from "./column/icc";
+import { runKappa } from "./column/kappa";
 import { runRocCurve } from "./column/roc-curve";
 import { runFrequencyDistribution } from "./column/frequency-distribution";
 import { runTransformData } from "./column/transform-data";
@@ -473,6 +475,8 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     run: (c, p) => runMixedEffects(c, p as MixedEffectsParams),
   },
   "bland-altman": { label: "Bland-Altman method comparison", minColumns: 2, run: (c) => runBlandAltman(c) },
+  icc: { label: "Intraclass correlation (ICC)", minColumns: 2, run: (c) => runIcc(c) },
+  kappa: { label: "Kappa (categorical agreement)", minColumns: 2, run: (c) => runKappa(c) },
   // minColumns 1: the truth column may be text ("Diseased"/"Healthy"), so a
   // table can hold only one numeric column (the score) — the runner checks
   // the truth column and the pairing itself.

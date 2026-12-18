@@ -27,6 +27,7 @@
 // importer assumed instead of discovering it in an analysis.
 import JSZip from "jszip";
 import { applyFlowJoToRows } from "./flowjo-table";
+import { applyPlateToRows } from "./plate-reader";
 import { parseCell } from "./numeric";
 import { decimalCommaToPoint as decimalCommaConverted } from "./decimal-format";
 import { readZipEntryTextCapped, ZipEntryTooLargeError } from "./zip-capped";
@@ -1185,7 +1186,10 @@ export async function importTabularFile(
   if (ext === "xlsx") {
     if (typeof content === "string") throw new Error(`“${name}” couldn't be read as an .xlsx file.`);
     const parsed = await parseXlsx(content);
-    const table = rowsToTable(parsed.sheet.rows, name, undefined, tableType, sniffTimeColumn);
+    // A microplate result grid on the first sheet (plane30 lane D) maps
+    // to one row per well, like the delimited path below.
+    const plate = applyPlateToRows(parsed.sheet.rows);
+    const table = rowsToTable(plate.rows, name, undefined, tableType, sniffTimeColumn);
     const notes = [
       ...(parsed.otherSheets.length
         ? [
@@ -1193,6 +1197,7 @@ export async function importTabularFile(
           ]
         : []),
       ...parsed.notes,
+      ...plate.notes,
       ...table.notes,
     ];
     return { ...table, notes };
@@ -1223,6 +1228,14 @@ export async function importTabularFile(
   if (fj.detection.isFlowJo) {
     const table = rowsToTable(fj.rows, name, undefined, tableType, sniffTimeColumn);
     return { ...table, notes: [...fj.notes, ...table.notes] };
+  }
+  // A microplate reader export (plane30 lane D): the strict grid
+  // detection maps it to one row per well; anything else falls through
+  // to the generic import below, untouched.
+  const plate = applyPlateToRows(parsedRows);
+  if (plate.detection.isPlate) {
+    const table = rowsToTable(plate.rows, name, undefined, tableType, sniffTimeColumn);
+    return { ...table, notes: [...plate.notes, ...table.notes] };
   }
   const table = rowsToTable(parsedRows, name, undefined, tableType, sniffTimeColumn);
   return {

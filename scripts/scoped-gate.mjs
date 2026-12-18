@@ -68,6 +68,7 @@ const legs = new Map([
   ["plane26", [npm, "run", "test:plane26"]],
   ["plane27", [npm, "run", "test:plane27"]],
   ["plane28", [npm, "run", "test:plane28"]],
+  ["plane30", [npm, "run", "test:plane30"]],
   ["headless-e2e", [npm, "run", "test:e2e:headless"]],
   ["coverage", [npm, "run", "test:coverage"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],
