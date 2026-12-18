@@ -247,6 +247,8 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   whisker: "whisker",
   violinVariant: "violinVariant",
   scatterStyle: "scatterStyle",
+  estimationMethod: "estimationMethod",
+  estimationEffect: "estimationEffect",
   xyStyle: "xyStyle",
   xyReplicates: "xyReplicates",
   pieValue: "pieValue",

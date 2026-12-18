@@ -559,7 +559,15 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         label: "Difference of log means",
       };
     }
-    return { mode: "difference", estimate, low, high, label: p.paired ? "Mean of differences" : "Difference between means" };
+    return {
+      mode: "difference",
+      estimate,
+      low,
+      high,
+      label: p.paired ? "Mean of differences" : "Difference between means",
+      // Seq 940: paired only, so an unpaired result's shape is unchanged.
+      ...(p.paired ? { paired: true } : {}),
+    };
   },
   // Prism compares exactly two data sets: say which two, when the table has more.
   // A Multiple Variables test's groups are levels of one variable, not columns —
