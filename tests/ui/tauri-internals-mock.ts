@@ -699,6 +699,8 @@ export const tauriMock = {
     state.shownDialogs.length = 0;
     state.dialogAnswers.length = 0;
     state.pickAnswers.length = 0;
+    state.openings.length = 0;
+    menuChildren.clear();
     state.appliedUpdates.length = 0;
     state.files.clear();
     state.clipboard.text = "";

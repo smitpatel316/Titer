@@ -28002,6 +28002,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep135: "test:sweep135",
     sweep136: "test:sweep136",
     sweep137: "test:sweep137",
+    sweep138: "test:sweep138",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28017,8 +28018,17 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane27: "test:plane27",
     plane28: "test:plane28",
   };
+  // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
+  // matching — `includes("npm run test:sweep137")` also matched
+  // test:sweep1370 and a commented/echoed fragment, so a renamed or
+  // dropped leg could pass. A leg counts only as a whole && segment.
+  const esc = (v: string) => v.replace(/\./g, "\\.");
+  const runsScript = (chain: string | undefined, script: string) =>
+    new RegExp(`(^|&&\\s*)npm run ${esc(script)}(\\s*&&|$)`).test(chain ?? "");
+  const runsPinFile = (chain: string | undefined, rel: string) =>
+    new RegExp(`(^|&&\\s*)node --import tsx tests/${esc(rel)}(\\s*&&|$)`).test(chain ?? "");
   for (const [dir, script] of Object.entries(dirScripts)) {
-    ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
+    ok(runsScript(scripts.test, script), `npm test must run the ${dir} pins via ${script}`);
     ok(
       gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
       `the scoped gate must offer the ${dir} leg running ${script}`,
@@ -28074,19 +28084,19 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
       );
       if (script)
         ok(
-          scripts[script]?.includes(`node --import tsx tests/${rel}`),
+          runsPinFile(scripts[script], rel),
           `${script} must run tests/${rel} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
         );
     }
   }
   const chainedScripts = Object.entries(scripts)
-    .filter(([name]) => name.startsWith("test:") && scripts.test?.includes(`npm run ${name}`))
+    .filter(([name]) => name.startsWith("test:") && runsScript(scripts.test, name))
     .map(([, value]) => value);
   for (const file of readdirSync("tests").filter((name) => name.endsWith(".ts"))) {
     if (excluded.has(`tests/${file}`) || importedByChecks(file)) continue;
     ok(
-      scripts.test?.includes(`node --import tsx tests/${file}`) ||
-        chainedScripts.some((value) => value.includes(`node --import tsx tests/${file}`)),
+      runsPinFile(scripts.test, file) ||
+        chainedScripts.some((value) => runsPinFile(value, file)),
       `npm test must run tests/${file} directly or via a chained test:* script — wire it in package.json or exclude it in the seq-551 map with its reason`,
     );
   }

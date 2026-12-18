@@ -22,13 +22,17 @@ function assert(cond: boolean, message: string): void {
 // ------------------------------------------------------------- inventory
 
 const numericSrc = read("e2e/mcp/cases_numeric.py");
-const numericBlock = numericSrc.slice(numericSrc.indexOf("NUMERIC_CASES = ["));
+// Sweep 138: bound the parse at the list's closing bracket — slicing
+// to EOF let any later ("num_…") tuple mask a deleted case.
+const numericStart = numericSrc.indexOf("NUMERIC_CASES = [");
+const numericBlock = numericSrc.slice(numericStart, numericSrc.indexOf("\n]", numericStart));
 const numericNames = [...numericBlock.matchAll(/\("((?:num)_[^"]+)"/g)].map((m) => m[1]);
 assert(numericNames.length === 68, `NUMERIC_CASES should list 68 cases, parsed ${numericNames.length}`);
 assert(new Set(numericNames).size === 68, "numeric case names must be unique");
 
 const stateSrc = read("e2e/mcp/cases_state.py");
-const stateBlock = stateSrc.slice(stateSrc.indexOf("_STATE_CASES = ["));
+const stateStart = stateSrc.indexOf("_STATE_CASES = [");
+const stateBlock = stateSrc.slice(stateStart, stateSrc.indexOf("\n]", stateStart));
 const stateNames = [...stateBlock.matchAll(/\("((?:state)_[^"]+)"/g)].map((m) => m[1]);
 assert(stateNames.length === 21, `_STATE_CASES should list 21 cases, parsed ${stateNames.length}`);
 
@@ -124,17 +128,21 @@ for (const name of numericNames) {
 
 const coreSpec = read("tests/ui/headless-core.spec.ts");
 for (const name of FULL_CORE) {
-  assert(coreSpec.includes(name), `core spec missing evidence for ${name}`);
+  // Title evidence, not a bare substring a comment could satisfy.
+  assert(coreSpec.includes(`test("${name}:`), `core spec missing test for ${name}`);
 }
 
 const stateSpec = read("tests/ui/headless-state.spec.ts");
 for (const name of [...FULL_STATE, ...PARTIAL]) {
-  assert(stateSpec.includes(name), `state spec missing evidence for ${name}`);
+  assert(
+    stateSpec.includes(`test("${name}:`) || stateSpec.includes(`test("${name} `),
+    `state spec missing test for ${name}`,
+  );
 }
 
 const plotlySpec = read("tests/ui/headless-plotly.spec.ts");
 for (const name of PLOTLY) {
-  assert(plotlySpec.includes(name), `plotly spec missing evidence for ${name}`);
+  assert(plotlySpec.includes(`test("${name}:`), `plotly spec missing test for ${name}`);
 }
 
 // negative_control_truncated: batch-1 headless-project pin (unchanged).
@@ -152,7 +160,13 @@ assert(read("tests/ui/plane23-search.spec.ts").includes("ProjectSearch"), "plane
 
 // --------------------------------------------------------------- wiring
 
-const batch = read("scripts/run-headless-e2e.mjs");
+const batchSrc = read("scripts/run-headless-e2e.mjs");
+// Parse the batch array (comments stripped): a spec named only in a
+// comment is not wired (the plane24/e lesson, applied here too).
+const batchBody = (/const batch = \[([^\]]*)\]/.exec(batchSrc)?.[1] ?? "")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/\/\/.*$/gm, "");
+const batch = [...batchBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 for (const spec of [
   "headless-numeric-a.spec.ts",
   "headless-numeric-b.spec.ts",
@@ -161,7 +175,7 @@ for (const spec of [
   "headless-plotly.spec.ts",
   "headless-flow-chain.spec.ts",
 ]) {
-  assert(batch.includes(spec), `run-headless-e2e batch missing ${spec}`);
+  assert(batch.includes(`tests/ui/${spec}`), `run-headless-e2e batch missing ${spec}`);
 }
 assert(read("tests/ui/headless-flow-chain.spec.ts").includes("apply-flow-compensation"), "flow-chain spec must drive the compensation job");
 
