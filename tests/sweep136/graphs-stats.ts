@@ -297,6 +297,7 @@ check(
 {
   const { project, report } = await convertPrism(
     await buildPrism([
+      goodTable,
       {
         name: "Grouped",
         format: "grouped",
@@ -323,6 +324,7 @@ check(
 {
   const { project, report } = await convertPrism(
     await buildPrism([
+      goodTable,
       {
         name: "T",
         replicatesCount: -5,
@@ -378,6 +380,7 @@ for (const bad of [-1, 1.5]) {
 {
   const { project } = await convertPrism(
     await buildPrism([
+      goodTable,
       {
         name: "T",
         replicatesCount: -5,
