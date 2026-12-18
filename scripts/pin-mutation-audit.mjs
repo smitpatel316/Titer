@@ -1,3 +1,4 @@
+/* global console, process */
 // Pin-effectiveness (mutation) audit — seq 922 (Round 27 Lane D).
 //
 // A pin that passes on deliberately broken code is vacuous: it spends
@@ -265,7 +266,7 @@ function corpusSourceOnlyShare() {
   const perFile = {};
   for (const f of files) {
     const src = readFileSync(join(dir, f), "utf8");
-    const blocks = src.split(/\n  check\("/).slice(1);
+    const blocks = src.split(/\n {2}check\("/).slice(1);
     let t = 0;
     let s = 0;
     for (const block of blocks) {

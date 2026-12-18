@@ -1,14 +1,15 @@
 {
   "tool": "scripts/pin-mutation-audit.mjs",
   "seq": 922,
-  "generatedAt": "2026-12-18T01:03:00.614Z",
-  "baseSha": "03b883180cb4c61c528b25656093a8d4aa26ecb7",
-  "sampleSize": 12,
+  "generatedAt": "2026-12-18T01:04:04.863Z",
+  "baseSha": "063e2080ad0754d975f3fa2bb06f645bbf21bf7f",
+  "sampleSize": 13,
   "suites": [
     "checks.ts (CHECK-filtered)",
     "plane24/b.ts (whole file)",
     "sweep131/ui-dialogs.ts (whole file)",
-    "plane25/b.ts (whole file)"
+    "plane25/b.ts (whole file)",
+    "plane27/d.ts (whole file)"
   ],
   "results": [
     {
@@ -18,17 +19,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/launch-dialog-queue.ts",
+        "find": "  \"whats-new\",\n  \"update\",\n];",
         "why": "update (last) presented first; priority literal and grant order both break"
       },
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 5073
+        "ms": 5883
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 3706
+        "ms": 3653
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -40,17 +42,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/launch-dialog-queue.ts",
+        "find": "if (now < expiresAt && (earliestExpiry === null || expiresAt < earliestExpiry)) {",
         "why": "a fresh pending declaration no longer blocks lower-priority ready dialogs"
       },
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 3617
+        "ms": 3614
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 3976
+        "ms": 4046
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -62,21 +65,22 @@
       "kind": "source-only",
       "mutant": {
         "file": "src/lib/launch-dialog-queue.ts",
+        "find": "if (now < expiresAt && (earliestExpiry === null || expiresAt < earliestExpiry)) {",
         "why": "same behavioral mutant as A2: this pin reads .tsx wiring text only, never the queue"
       },
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 3555
+        "ms": 3945
       },
       "mutantRun": {
         "exit": 0,
         "timedOut": false,
-        "ms": 4391
+        "ms": 3340
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:45230) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:47047) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "A4-manual-opens",
@@ -85,21 +89,22 @@
       "kind": "source-only",
       "mutant": {
         "file": "src/lib/launch-dialog-queue.ts",
+        "find": "if (now < expiresAt && (earliestExpiry === null || expiresAt < earliestExpiry)) {",
         "why": "same behavioral mutant as A2: this pin regexes use-document.ts text only"
       },
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 4404
+        "ms": 3873
       },
       "mutantRun": {
         "exit": 0,
         "timedOut": false,
-        "ms": 6114
+        "ms": 3861
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:45379) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:47112) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "B1-is-label-variable",
@@ -108,17 +113,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/dataset.ts",
+        "find": "column.variableType === \"label\";",
         "why": "inverted label test"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 387
+        "ms": 308
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 330
+        "ms": 289
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -130,17 +136,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/dataset.ts",
+        "find": "    if (pa === undefined) return 1;",
         "why": "unknown levels sort before named ones"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 277
+        "ms": 349
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 336
+        "ms": 360
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -152,17 +159,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/prism.ts",
+        "find": "export const MAX_PRISM_ZIP_ENTRY_BYTES = 256 * 1024 * 1024;",
         "why": "halved .prism zip entry cap"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 274
+        "ms": 323
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 343
+        "ms": 405
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -174,17 +182,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/telemetry-consent.ts",
+        "find": "key === null || key === TELEMETRY_USAGE_KEY ||",
         "why": "usage-key storage events no longer re-dispatch consent-changed (heard 3 of 4)"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 511
+        "ms": 736
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 229
+        "ms": 211
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -196,17 +205,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/dialog-gate.ts",
+        "find": "    if (this.showing === null && this.queue.length === 0) {\n      this.countBusy(window, label, false);",
         "why": "SharedProcessGate grants render spans under a showing dialog (seq 750 overlap)"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 427
+        "ms": 425
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 207
+        "ms": 268
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -218,17 +228,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/dialog-gate.ts",
+        "find": "for (let attempt = 0; attempt <= this.retryDelaysMs.length; attempt++) {",
         "why": "one fewer backend begin retry (beginCalls 2 of 3)"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 337
+        "ms": 399
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 203
+        "ms": 235
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -240,17 +251,41 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/flow/wsp-reader.ts",
+        "find": "`Sample ${index + 1}`;",
         "why": "positional sample name off by one (Sample 0)"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 188
+        "ms": 222
       },
       "mutantRun": {
         "exit": 1,
         "timedOut": false,
-        "ms": 189
+        "ms": 198
+      },
+      "outcome": "killed",
+      "escapeClass": "none"
+    },
+    {
+      "id": "E1-hex-ref-letters",
+      "suite": "plane27/d.ts (whole file)",
+      "pin": "E1 hex character references with a-f digits decode (upper and lower case)",
+      "kind": "behavioral",
+      "mutant": {
+        "file": "src/flow/wsp-reader.ts",
+        "find": "s.replace(/&(#x[0-9a-fA-F]+|#\\d+|quot|apos|gt|lt|amp);/g,",
+        "why": "same mutant as D2: hex references with a-f digits no longer decode"
+      },
+      "attribution": "file-level (whole suite file must go red)",
+      "control": {
+        "exit": 0,
+        "ms": 294
+      },
+      "mutantRun": {
+        "exit": 1,
+        "timedOut": false,
+        "ms": 311
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -262,17 +297,18 @@
       "kind": "behavioral",
       "mutant": {
         "file": "src/flow/wsp-reader.ts",
+        "find": "s.replace(/&(#x[0-9a-fA-F]+|#\\d+|quot|apos|gt|lt|amp);/g,",
         "why": "hex references with a-f digits no longer decode"
       },
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 162
+        "ms": 173
       },
       "mutantRun": {
         "exit": 0,
         "timedOut": false,
-        "ms": 189
+        "ms": 156
       },
       "outcome": "escaped-behavioral",
       "escapeClass": "VACUOUS (behavioral pin passed on broken code)",
@@ -280,14 +316,18 @@
     }
   ],
   "summary": {
-    "killed": 9,
+    "killed": 10,
     "escapedBehavioral": [
       "D2-wsp-hex-ref"
     ],
+    "escapedBehavioralAddressed": [
+      "D2-wsp-hex-ref"
+    ],
+    "escapedBehavioralUnaddressed": [],
     "escapedSourceOnly": 2,
     "harnessErrors": [],
     "sourceOnlyInSample": 2,
-    "sourceOnlyShare": 0.1667,
+    "sourceOnlyShare": 0.1538,
     "sampleCap": {
       "limit": 0.3333333333333333,
       "pass": true
@@ -320,5 +360,5 @@
       }
     }
   },
-  "verdict": "FAIL (see escaped-behavioral / harness-error / sample cap)"
+  "verdict": "PASS (every behavioral escape is addressed by a sampled lane pin killing the same mutant; source-only escapes are wiring pins, counted above)"
 }
