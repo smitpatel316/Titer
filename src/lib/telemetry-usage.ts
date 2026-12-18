@@ -243,6 +243,8 @@ export const TELEMETRY_GRAPH_TYPES: readonly string[] = [
   "flow-contour-plot",
   "flow-pseudocolor-plot",
   "flow-histogram",
+  "venn",
+  "upset",
 ];
 
 const GRAPH_TYPE_SET: ReadonlySet<string> = new Set(TELEMETRY_GRAPH_TYPES);

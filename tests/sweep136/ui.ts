@@ -82,12 +82,11 @@ await test("plane23/24 specs are mocked-bridge specs eligible for the batch", ()
 });
 
 // ── Wiring: test:sweep136 ───────────────────────────────────────────
-// graphs-stats lane (#359) landed after the 2.7.5 freeze and joins
-// next snapshot; this pin
-// asserts the wiring surfaces, the gate at drain runs the files.
+// graphs-stats lane (#359) landed after the 2.7.5 freeze and joined
+// at the 2.8.0 drain; this pin asserts the wiring surfaces.
 await test("test:sweep136 wiring: package, scoped gate, dirScripts", () => {
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
-  const lanes = ["flow", "plugins", "updater-rust", "ui"];
+  const lanes = ["flow", "plugins", "updater-rust", "ui", "graphs-stats"];
   assert.equal(
     pkg.scripts["test:sweep136"],
     lanes.map((lane) => `node --import tsx tests/sweep136/${lane}.ts`).join(" && "),
