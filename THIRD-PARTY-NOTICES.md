@@ -136,6 +136,22 @@ the app) come from [pypzfx](https://github.com/yuejiang-nj/pypzfx) (MIT, © 2024
 Yue Jiang). The Prism importer itself (`src/lib/pzfx.ts`) was written from the
 `.pzfx` format as documented by pypzfx; it shares no code with it.
 
+## Design references (clean-room, nothing ported)
+
+Two product designs informed features implemented from scratch in Titer's
+own words and code; no source code or text was copied from either, so there
+is no license text to preserve for them:
+
+- **Variance** (GPL-or-later) — its Copy-Methods / narrative-results idea
+  (one-click methods sentence with the test, statistic, degrees of freedom,
+  exact P value, effect size with confidence interval, and assumption
+  checks) adapted as `src/lib/copy-methods.ts` (seq 942).
+- **Dioptra** (MIT, core) — its APA-style results-sheet formatting
+  (two-decimal statistics, exact `p` to three decimals with `p < .001`
+  below that) as the formatting reference for the same module. The
+  separate Dioptra Lab crate was not used or ported, and no Dioptra file
+  (with or without its MIT header) is included in this repository.
+
 ## Source code
 
 Helix's source code is the mickaphd/Helix repository on GitHub. The source code of R is at

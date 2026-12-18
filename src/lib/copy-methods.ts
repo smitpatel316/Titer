@@ -1,0 +1,315 @@
+// Copy Methods (seq 942): a one-click manuscript sentence for the top
+// analyses — the test, its statistic and degrees of freedom, the exact P
+// value, the effect size with its 95% CI, and the assumption checks the
+// result already carries — formatted in APA style (statistics to two
+// decimals, `p` to three with no leading zero, `p < .001` below that, a
+// correlation's `r` likewise without a leading zero). The concept follows
+// the Copy-Methods/narrative-results writing of Variance (GPL-or-later)
+// and the APA results-sheet formatting of Dioptra (MIT); this module is
+// an original implementation in Titer's own words — no code or text was
+// copied from either (see THIRD-PARTY-NOTICES.md). Pure and read-only:
+// it reads a finished result's own rows and never changes a number, so
+// every statistic is bit-identical to the results sheet. Analyses with
+// no faithful one-sentence form (curve fits compared across data sets,
+// matrices, transforms) return undefined and offer no button.
+import type { AnalysisParams, AnalysisResult, AnalysisType } from "../stats/types";
+
+type Params = Record<string, unknown> | undefined;
+
+/** A statistic at two decimals, APA-style; "—" when missing, ∞ when open. */
+export function apaNum(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  if (!Number.isFinite(value)) return value > 0 ? "∞" : "−∞";
+  const fixed = value.toFixed(2);
+  return fixed === "-0.00" ? "0.00" : fixed;
+}
+
+/** `apaNum` without a leading zero: APA drops it for correlations,
+ *  proportions and P values (`.42`, not `0.42`). */
+export function apaStripZero(value: number | null | undefined): string {
+  const s = apaNum(value);
+  return s.startsWith("0.") ? s.slice(1) : s.startsWith("-0.") ? `-${s.slice(2)}` : s;
+}
+
+/** An exact P value APA-style: `p < .001` below .001 (never `p = .000`),
+ *  else three decimals with no leading zero. */
+export function apaP(p: number | null | undefined): string {
+  if (p == null || Number.isNaN(p)) return "p = —";
+  if (!Number.isFinite(p)) return p > 0 ? "p = ∞" : "p = −∞";
+  if (p < 0.001) return "p < .001";
+  const fixed = p.toFixed(3);
+  return `p = ${fixed.startsWith("0.") ? fixed.slice(1) : fixed}`;
+}
+
+/** Degrees of freedom APA-style: whole numbers plain (28), Welch's
+ *  fractional df to two decimals (17.54). */
+export function apaDf(df: number | null | undefined): string {
+  if (df == null || Number.isNaN(df)) return "—";
+  if (!Number.isFinite(df)) return df > 0 ? "∞" : "−∞";
+  return Math.abs(df - Math.round(df)) < 1e-6 ? String(Math.round(df)) : apaNum(df);
+}
+
+/** A 95% CI in brackets, both ends at two decimals: `[0.10, 1.52]`. */
+export function apaCi(lo: number | null | undefined, hi: number | null | undefined): string {
+  return `[${apaNum(lo)}, ${apaNum(hi)}]`;
+}
+
+const finite = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
+
+/** "A name", "An …" by the first letter, for the test-name phrase. A
+ *  subtitle's leading common adjective ("Paired t test") loses its
+ *  capital mid-sentence; proper names (Welch's, Mann-Whitney, Pearson)
+ *  keep theirs. */
+function article(name: string): string {
+  const demoted = /^(Paired|Unpaired|Ratio|Lognormal|One-sample)\b/.test(name)
+    ? name[0].toLowerCase() + name.slice(1)
+    : name;
+  return /^[aeiou]/i.test(demoted) ? `An ${demoted}` : `A ${demoted}`;
+}
+
+/** Group names as a list ("A, B and C"). */
+function nameList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** The assumption checks a result carries, as the closing sentences of
+ *  the methods text — omitted entirely when the result has none (a
+ *  stored result from before checks, or a fixture), never invented. */
+function checksText(result: AnalysisResult): string {
+  const checks = (result.checks ?? []).map((c) => c.text.trim()).filter(Boolean);
+  return checks.length ? ` Assumption checks: ${checks.join(" ")}` : "";
+}
+
+/** The one-tailed note, when the run was one-tailed. */
+function tailNote(p: Params): string {
+  return p?.tails && p.tails !== "two-sided" ? " (one-tailed)" : "";
+}
+
+function compareTwoGroups(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [A, B] = result.groups.map((g) => g.name);
+  if (!A || !B) return undefined;
+  const pv = stat("P value");
+  if (!finite(pv)) return undefined;
+  const subtitle = result.subtitle;
+  // Non-parametric branch: Mann-Whitney U (R's W) or Wilcoxon signed-rank.
+  const w = stat("Test statistic");
+  if (w != null || p?.gaussian === false) {
+    if (!finite(w)) return undefined;
+    const paired = p?.paired === true || (subtitle?.includes("matched-pairs") ?? false);
+    const testName = subtitle ?? (paired ? "Wilcoxon matched-pairs signed rank test" : "Mann-Whitney test");
+    const hl = stat("Hodges-Lehmann difference");
+    const [lo, hi] = [stat("Hodges-Lehmann difference 95% CI lower"), stat("Hodges-Lehmann difference 95% CI upper")];
+    const statName = paired ? "W" : "U";
+    let text = `${article(testName)} compared ${A} and ${B} (${statName} = ${apaNum(w)}, ${apaP(pv)}${tailNote(p)}).`;
+    if (finite(hl)) {
+      text += ` The Hodges–Lehmann estimate was ${apaNum(hl)}${finite(lo) || finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
+    }
+    const auc = stat("Probability of superiority (AUC)");
+    if (!paired && finite(auc)) {
+      const [alo, ahi] = [
+        stat("Probability of superiority 95% CI lower"),
+        stat("Probability of superiority 95% CI upper"),
+      ];
+      text += ` The probability of superiority was ${apaStripZero(auc)}${finite(alo) || finite(ahi) ? ` (95% CI ${apaCi(alo, ahi)})` : ""}.`;
+    }
+    return text;
+  }
+  const [t, df] = [stat("t"), stat("df")];
+  if (!finite(t) || !finite(df)) return undefined;
+  const testName = subtitle ?? "t test";
+  const ratio = p?.paired === true ? p?.ratio === true : p?.lognormal === true;
+  const effectLabel =
+    stat("Geometric mean ratio") != null || stat("Ratio of geometric means") != null
+      ? p?.paired
+        ? "Geometric mean ratio"
+        : "Ratio of geometric means"
+      : undefined;
+  const meanA = result.groups[0]?.mean;
+  const meanB = result.groups[1]?.mean;
+  const means = finite(meanA) && finite(meanB) ? ` (${A}: M = ${apaNum(meanA)}; ${B}: M = ${apaNum(meanB)})` : "";
+  const pairs = p?.paired === true ? (result.analyzed?.sets[0]?.n ?? result.groups[0]?.n) : undefined;
+  const across = pairs != null ? ` across ${pairs} pairs` : "";
+  let text = `${article(testName)} compared ${A} and ${B}${across}${means}: t(${apaDf(df)}) = ${apaNum(t)}, ${apaP(pv)}${tailNote(p)}.`;
+  if (ratio && effectLabel) {
+    const eff = stat(effectLabel);
+    if (finite(eff)) {
+      text += ` The ${effectLabel.toLowerCase()} was ${apaNum(eff)} (95% CI ${apaCi(stat("95% CI lower"), stat("95% CI upper"))}).`;
+    }
+  } else {
+    const diffLabel = stat("Mean of differences") != null ? "Mean of differences" : "Mean difference";
+    const diff = stat(diffLabel);
+    if (finite(diff)) {
+      text += ` The ${diffLabel === "Mean of differences" ? "mean of the paired differences" : "mean difference"} was ${apaNum(diff)} (95% CI ${apaCi(stat("95% CI lower"), stat("95% CI upper"))}).`;
+    }
+    const d = stat("Cohen's d");
+    if (finite(d)) {
+      text += ` Cohen's d was ${apaNum(d)} (95% CI ${apaCi(stat("Cohen's d 95% CI lower"), stat("Cohen's d 95% CI upper"))}).`;
+    }
+  }
+  return text;
+}
+
+function oneSampleT(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const hyp = typeof p?.hypotheticalValue === "number" ? p.hypotheticalValue : 0;
+  const hypText = Number.isInteger(hyp) ? String(hyp) : apaNum(hyp);
+  const sentences: string[] = [];
+  for (const g of result.groups) {
+    const pv = stat(`${g.name} — P value`);
+    if (!finite(pv)) return undefined;
+    if (p?.gaussian === false) {
+      const v = stat(`${g.name} — Test statistic (V)`);
+      if (!finite(v)) return undefined;
+      sentences.push(
+        `A one-sample Wilcoxon signed-rank test evaluated ${g.name} against ${hypText}: V = ${apaNum(v)}, ${apaP(pv)}${tailNote(p)}.`,
+      );
+      continue;
+    }
+    const [t, df] = [stat(`${g.name} — t`), stat(`${g.name} — df`)];
+    if (!finite(t) || !finite(df)) return undefined;
+    if (p?.lognormal === true) {
+      sentences.push(
+        `A one-sample t test on the logarithms evaluated ${g.name} against ${hypText}: t(${apaDf(df)}) = ${apaNum(t)}, ${apaP(pv)}${tailNote(p)}.`,
+      );
+      continue;
+    }
+    const md = stat(`${g.name} — Mean vs. hypothetical`);
+    const ci = finite(md)
+      ? ` The mean difference was ${apaNum(md)} (95% CI ${apaCi(stat(`${g.name} — 95% CI lower`), stat(`${g.name} — 95% CI upper`))}).`
+      : "";
+    sentences.push(
+      `A one-sample t test evaluated ${g.name} against ${hypText}: t(${apaDf(df)}) = ${apaNum(t)}, ${apaP(pv)}${tailNote(p)}.${ci}`,
+    );
+  }
+  return sentences.length ? sentences.join(" ") : undefined;
+}
+
+function anova(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const welch = stat("F (Welch)");
+  const f = welch ?? stat("F");
+  const [dfn, dfd, pv] = [stat("DFn"), stat("DFd"), stat("P value")];
+  if (!finite(f) || !finite(dfn) || !finite(dfd) || !finite(pv)) return undefined;
+  const names = nameList(result.groups.map((g) => g.name));
+  if (!names) return undefined;
+  const subject =
+    welch != null
+      ? "Welch's and Brown-Forsythe ANOVAs"
+      : `A one-way ANOVA${p?.lognormal === true ? " on the logarithms" : ""}`;
+  let text = `${subject} compared the means of ${names}: F(${apaDf(dfn)}, ${apaDf(dfd)}) = ${apaNum(f)}, ${apaP(pv)}${tailNote(p)}.`;
+  const eta2 = stat("R squared (eta squared)");
+  if (finite(eta2)) text += ` Eta squared was ${apaStripZero(eta2)}.`;
+  return text;
+}
+
+function kruskalWallis(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [h, df, pv] = [stat("Kruskal-Wallis H"), stat("df"), stat("P value")];
+  if (!finite(h) || !finite(df) || !finite(pv)) return undefined;
+  const names = nameList(result.groups.map((g) => g.name));
+  if (!names) return undefined;
+  let text = `A Kruskal-Wallis test compared ${names}: H(${apaDf(df)}) = ${apaNum(h)}, ${apaP(pv)}${tailNote(p)}.`;
+  const eps = stat("Epsilon squared");
+  if (finite(eps)) text += ` Epsilon squared was ${apaStripZero(eps)}.`;
+  return text;
+}
+
+function correlation(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  // X against every Y: one clause per computed pair, in result order.
+  if (result.correlations) {
+    const rows = result.correlations.filter((c) => finite(c.r) && finite(c.p));
+    if (!rows.length) return undefined;
+    const method = result.subtitle ?? "Correlation";
+    const xName = result.analyzed?.sets[0]?.name ?? result.groups[0]?.name ?? "X";
+    const symbol = method.includes("Kendall") ? "tau" : "r";
+    const clauses = rows.map((c) => {
+      const ci = finite(c.low) && finite(c.high) ? `, 95% CI ${apaCi(c.low, c.high)}` : "";
+      return `${c.variable}: ${symbol} = ${apaStripZero(c.r)}${ci}, ${apaP(c.p)}`;
+    });
+    return `${article(method)} examined ${xName} against each other variable: ${clauses.join("; ")}${tailNote(p)}.`;
+  }
+  if (result.matrix) return undefined;
+  const rLabel = ["Pearson r", "Spearman r", "Kendall's tau"].find((l) => stat(l) != null);
+  const r = rLabel ? stat(rLabel) : undefined;
+  const pv = stat("P value");
+  if (!rLabel || !finite(r) || !finite(pv)) return undefined;
+  const [A, B] = result.groups.map((g) => g.name);
+  if (!A || !B) return undefined;
+  const method =
+    result.subtitle ??
+    (rLabel === "Kendall's tau" ? "Kendall's tau correlation" : `${rLabel.replace(/ r$/, "")} correlation`);
+  const symbol = rLabel === "Kendall's tau" ? "tau" : "r";
+  const ci = symbol === "r" ? `, 95% CI ${apaCi(stat("95% CI lower"), stat("95% CI upper"))}` : "";
+  let text = `${article(method)} examined ${A} and ${B}: ${symbol} = ${apaStripZero(r)}${ci}, ${apaP(pv)}${tailNote(p)}.`;
+  const r2 = stat("R squared");
+  if (symbol === "r" && finite(r2)) text += ` R² was ${apaStripZero(r2)}.`;
+  return text;
+}
+
+function linearRegression(p: Params, result: AnalysisResult): string | undefined {
+  if (result.fit) return undefined;
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [slope, pv] = [stat("Slope"), stat("P value (slope ≠ 0)")];
+  if (!finite(slope) || !finite(pv)) return undefined;
+  const [X, Y] = [
+    result.groups[0]?.name ?? result.analyzed?.sets[0]?.name ?? "X",
+    result.groups[1]?.name ?? result.analyzed?.sets[1]?.name ?? "Y",
+  ];
+  let text =
+    `An ordinary least-squares linear regression predicted ${Y} from ${X}: ` +
+    `the slope was ${apaNum(slope)} (95% CI ${apaCi(stat("Slope 95% CI lower"), stat("Slope 95% CI upper"))}), ${apaP(pv)}.`;
+  const r2 = stat("R squared");
+  if (finite(r2)) text += ` R² was ${apaStripZero(r2)}.`;
+  void p;
+  return text;
+}
+
+/** The analysis types with a Copy-Methods sentence (the top analyses). */
+export const COPY_METHODS_TYPES: AnalysisType[] = [
+  "compare-two-groups",
+  "one-sample-t",
+  "anova",
+  "kruskal-wallis",
+  "correlation",
+  "linear-regression",
+];
+
+/** The manuscript methods text for a finished result — test, statistic,
+ *  df, exact P, effect with its CI, then the assumption checks — or
+ *  undefined when the analysis has no faithful sentence (an unsupported
+ *  type, or a result missing the statistic or P it would quote). Reads
+ *  only; the result is never mutated. */
+export function methodsSentence(
+  type: AnalysisType,
+  params: AnalysisParams | undefined,
+  result: AnalysisResult,
+): string | undefined {
+  const p = params as Params;
+  let body: string | undefined;
+  switch (type) {
+    case "compare-two-groups":
+      body = compareTwoGroups(p, result);
+      break;
+    case "one-sample-t":
+      body = oneSampleT(p, result);
+      break;
+    case "anova":
+      body = anova(p, result);
+      break;
+    case "kruskal-wallis":
+      body = kruskalWallis(p, result);
+      break;
+    case "correlation":
+      body = correlation(p, result);
+      break;
+    case "linear-regression":
+      body = linearRegression(p, result);
+      break;
+    default:
+      body = undefined;
+  }
+  return body ? body + checksText(result) : undefined;
+}
