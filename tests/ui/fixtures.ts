@@ -20,6 +20,43 @@ import { join } from "node:path";
 // scripts/coverage-report.mjs. Off by default — zero cost in the gate.
 let coverageSeq = 0;
 
+export interface PageDiagnostics {
+  pageErrors: string[];
+  consoleErrors: string[];
+  stopCoverage: () => Promise<void>;
+}
+
+/** Attach the zero-error listeners + optional JS coverage to any page
+ * (seq 923 multi-window: guest pages created via context.newPage()
+ * bypass the auto fixture, which only sees the primary `page`). */
+export async function registerPageDiagnostics(page: Page): Promise<PageDiagnostics> {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.stack ?? err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  const collectCoverage = process.env.TITER_COVERAGE === "1";
+  if (collectCoverage) {
+    await page.coverage.startJSCoverage({ resetOnNavigation: false }).catch(() => {});
+  }
+  return {
+    pageErrors,
+    consoleErrors,
+    stopCoverage: async () => {
+      if (!collectCoverage) return;
+      const entries = await page.coverage.stopJSCoverage().catch(() => []);
+      if (entries.length > 0) {
+        mkdirSync(join(process.cwd(), "coverage", "raw"), { recursive: true });
+        writeFileSync(
+          join(process.cwd(), "coverage", "raw", `cov-${process.pid}-${coverageSeq++}.json`),
+          JSON.stringify(entries),
+        );
+      }
+    },
+  };
+}
+
 export const test = base.extend<{ zeroErrors: void }>({
   zeroErrors: [
     async ({ page }, use) => {
@@ -29,29 +66,11 @@ export const test = base.extend<{ zeroErrors: void }>({
       await page.addInitScript(() => {
         try { localStorage.setItem("titer.telemetry.asked", "1"); } catch { /* storage unavailable */ }
       });
-      const pageErrors: string[] = [];
-      const consoleErrors: string[] = [];
-      page.on("pageerror", (err) => pageErrors.push(err.stack ?? err.message));
-      page.on("console", (msg) => {
-        if (msg.type() === "error") consoleErrors.push(msg.text());
-      });
-      const collectCoverage = process.env.TITER_COVERAGE === "1";
-      if (collectCoverage) {
-        await page.coverage.startJSCoverage({ resetOnNavigation: false }).catch(() => {});
-      }
+      const diag = await registerPageDiagnostics(page);
       await use();
-      if (collectCoverage) {
-        const entries = await page.coverage.stopJSCoverage().catch(() => []);
-        if (entries.length > 0) {
-          mkdirSync(join(process.cwd(), "coverage", "raw"), { recursive: true });
-          writeFileSync(
-            join(process.cwd(), "coverage", "raw", `cov-${process.pid}-${coverageSeq++}.json`),
-            JSON.stringify(entries),
-          );
-        }
-      }
-      expect(pageErrors, "zero pageerror exceptions").toEqual([]);
-      expect(consoleErrors, "zero console.error messages").toEqual([]);
+      await diag.stopCoverage();
+      expect(diag.pageErrors, "zero pageerror exceptions").toEqual([]);
+      expect(diag.consoleErrors, "zero console.error messages").toEqual([]);
     },
     { auto: true },
   ],
