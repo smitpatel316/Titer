@@ -37,6 +37,7 @@ import {
   commaDecimalCells,
   displayCellValue,
   loadDecimalSeparator,
+  thousandsGroupedCells,
   type DecimalSeparator,
 } from "../../lib/decimal-format";
 import {
@@ -79,6 +80,7 @@ import {
   clearSavedPasteSpecialOptions,
   columnsBeyond,
   convertCommaDecimals,
+  convertThousandsGrouped,
   copiedCellsFor,
   COPY_CELL_LIMIT,
   dataEdge,
@@ -273,6 +275,10 @@ const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
  *  convert the user already dismissed for the same detected set. */
 const dismissedCommaByTable = new Map<string, string>();
 
+/** Thousands-banner dismissals by table id (seq 951): same module-state
+ *  lifetime as the decimal-comma dismissals above. */
+const dismissedThousandsByTable = new Map<string, string>();
+
 export function Grid({
   id,
   label,
@@ -385,6 +391,29 @@ export function Grid({
     setDismissedCommaState(signature);
   };
   const showCommaBanner = commaCells.length > 0 && dismissedComma !== commaSignature;
+  // Seq 951 (#12 remainder): in the same point-separator mode, Excel
+  // thousands-grouped cells ("10,000" pasted or typed) sit as text and
+  // drop out of analyses — seq 728's detection deliberately leaves them
+  // alone. Detect them here and offer a one-click strip above the grid;
+  // dismissing hides the offer until the detected set changes, exactly
+  // like the decimal-comma banner above. The readings are disjoint, so
+  // the two banners never claim the same cell.
+  const thousandsCells = React.useMemo(
+    () => (separator === "." ? thousandsGroupedCells(data) : []),
+    [data, separator],
+  );
+  const thousandsSignature = React.useMemo(
+    () => `${id}:${thousandsCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`,
+    [id, thousandsCells],
+  );
+  const [dismissedThousands, setDismissedThousandsState] = React.useState<string | null>(
+    () => dismissedThousandsByTable.get(id) ?? null,
+  );
+  const setDismissedThousands = (signature: string) => {
+    dismissedThousandsByTable.set(id, signature);
+    setDismissedThousandsState(signature);
+  };
+  const showThousandsBanner = thousandsCells.length > 0 && dismissedThousands !== thousandsSignature;
   // Category autocomplete (Preferences ▸ Data Entry): the grid re-reads the
   // preference at once, like the decimal separator.
   const [autocomplete, setAutocomplete] = React.useState(loadCategoryAutocomplete);
@@ -1696,6 +1725,31 @@ export function Grid({
             Convert to numbers
           </Button>
           <IconButton aria-label="Dismiss decimal-comma notice" onClick={() => setDismissedComma(commaSignature)}>
+            <XIcon className="size-4" />
+          </IconButton>
+        </div>
+      )}
+      {showThousandsBanner && (
+        <div
+          role="status"
+          data-testid="thousands-banner"
+          className="flex shrink-0 items-center gap-2 border-t border-separator bg-surface px-3 py-1.5 text-small"
+        >
+          <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="min-w-0 flex-1 truncate">
+            {thousandsCells.length} cell{thousandsCells.length === 1 ? "" : "s"} look
+            {thousandsCells.length === 1 ? "s" : ""} like thousands-grouped numbers (for example “
+            {thousandsCells[0].value}” → “{thousandsCells[0].converted}”), which read as text with a period
+            decimal separator.
+          </span>
+          <Button
+            size="small"
+            disabled={tableFrozen || locked}
+            onClick={() => update(convertThousandsGrouped(data), "Convert Thousands Separators to Numbers")}
+          >
+            Remove separators
+          </Button>
+          <IconButton aria-label="Dismiss thousands-separator notice" onClick={() => setDismissedThousands(thousandsSignature)}>
             <XIcon className="size-4" />
           </IconButton>
         </div>

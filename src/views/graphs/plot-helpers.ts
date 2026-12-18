@@ -1394,8 +1394,9 @@ export function axisChrome(options: GraphOptions, grid: GraphOptions["gridX"] = 
     ticks,
     ticklen: options.tickLength,
     tickwidth: options.axisWidth,
-    // Numbers written out (100,000; 0.00001), never Plotly's SI suffixes: "0.1M" reads as
-    // molar, "10µ" as micro.
+    // Numbers written out plain (100000; 0.00001), never Plotly's SI suffixes: "0.1M" reads as
+    // molar, "10µ" as micro. Thousands grouping is removed by the automatic
+    // tickformat in applyNumberFormats (seq 951).
     exponentformat: "none",
     fixedrange: true,
     automargin: true,
@@ -1499,6 +1500,16 @@ export function curveXs(xs: number[], scale: GraphOptions["xScale"], steps: numb
   });
 }
 
+/** The tickformat an automatic (or absent) numeric axis draws with
+ *  (seq 951, #21): d3 decimal notation, trimmed — Plotly's own tick values
+ *  written plain at every magnitude (0.0000000005 and 1000000000000 alike),
+ *  with no thousands grouping, so axes write large numbers as tables do
+ *  (100000, not 100,000). A fixed-decimal format would collapse tiny ticks
+ *  to 0 and an exponent-switching one would print 1e+6; "~r" (six
+ *  significant figures, trailing zeros trimmed) does neither (probed
+ *  against the bundled Plotly across 1e-9…1e12). */
+export const AUTO_TICKFORMAT = "~r";
+
 /** An axis number format as a Plotly `tickformat` string: fixed decimals
  *  (".2f") or scientific (".2e"); automatic (or absent) draws Plotly's own
  *  ticks. `decimals` clamps to 0–15 — beyond that Plotly would print noise. */
@@ -1509,14 +1520,17 @@ export function numberTickformat(fmt: AxisNumberFormat | undefined): string | un
 }
 
 /** Applies each axis's number format to a built figure's numeric axes
- *  (see `numberTickformat`). Linear automatic axes take a Plotly
- *  `tickformat`; log axes (seq 404) have their listed power tickvals
- *  relabelled in the format instead of the powers' own labels, so
+ *  (see `numberTickformat`). Linear axes take the chosen format's
+ *  `tickformat`, or AUTO_TICKFORMAT when the format is automatic/absent
+ *  (seq 951: plain figures like tables, no thousands separators); log
+ *  axes (seq 404) have their listed power tickvals relabelled in an
+ *  explicitly chosen format instead of the powers' own labels, so
  *  "Decimal places" on a log axis writes 1000.0 where Automatic wrote
- *  1000 (and a power label beyond). Category axes and linear axes with
- *  custom tick placement keep their own labels, so a format never fights
- *  a builder's ticks. Mutates the figure in place — builders return a
- *  fresh figure per draw, and the graph view already mutates it. */
+ *  1000 (and a power label beyond) — automatic log labels are already
+ *  separator-free and stay untouched. Category/date axes and linear axes
+ *  with custom tick placement keep their own labels, so a format never
+ *  fights a builder's ticks. Mutates the figure in place — builders
+ *  return a fresh figure per draw, and the graph view already mutates it. */
 export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, horizontal = false): void {
   // Horizontal graphs (sweep 117): the value axis is physical X but
   // its settings stay in the y keys — the "Y number format" control
@@ -1535,11 +1549,11 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       ];
   for (const [key, fmt] of axes) {
     const tickformat = numberTickformat(fmt);
-    if (!tickformat) continue;
     const axis = fig.layout[key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
-    if (axis.type === "category") continue;
+    if (axis.type === "category" || axis.type === "date") continue;
     if (axis.type === "log") {
+      if (!tickformat) continue;
       // Seq 404: relabel the listed powers in the chosen format. Runs
       // before seq 402's added ticks, which preserve these labels.
       const vals = axis.tickvals;
@@ -1548,7 +1562,11 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       continue;
     }
     if (axis.tickmode === "array") continue;
-    axis.tickformat = tickformat;
+    if (tickformat) axis.tickformat = tickformat;
+    // Seq 951: automatic/absent writes plain figures (AUTO_TICKFORMAT).
+    // A chosen format this build renders without a tickformat (none on
+    // this base) leaves the axis alone rather than taking the automatic.
+    else if (!fmt || fmt.format === "auto") axis.tickformat = AUTO_TICKFORMAT;
   }
 }
 
