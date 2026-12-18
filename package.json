@@ -67,8 +67,7 @@
     "test:plane24": "node --import tsx tests/plane24/a.ts && node --import tsx tests/plane24/b.ts && node --import tsx tests/plane24/e.ts",
     "test:plane25": "node --import tsx tests/plane25/a.ts && node --import tsx tests/plane25/b.ts && node --import tsx tests/plane25/c.ts && node --import tsx tests/plane25/e.ts",
     "test:plane26": "node --import tsx tests/plane26/cr-burndown.ts && node --import tsx tests/plane26/seq942-copy-methods.ts && node --import tsx tests/plane26/seq938-bayes-tost.ts && node --import tsx tests/plane26/estimation940.ts && node --import tsx tests/plane26/seq944-formulas.ts && node --import tsx tests/plane26/seq939-venn-upset.ts",
-    "test:plane27": "node --import tsx tests/plane27/c.ts && node --import tsx tests/plane27/f.ts && node --import tsx tests/plane27/d.ts && node --import tsx tests/plane27/checkin-r.ts && node --import tsx tests/plane27/validation.ts && node --import tsx tests/plane27/headless-harness.ts && node --import tsx tests/plane27/e2e-headless.ts",
-    "validation:report": "node scripts/validation-report.mjs"
+    "test:plane27": "node --import tsx tests/plane27/c.ts && node --import tsx tests/plane27/f.ts && node --import tsx tests/plane27/d.ts && node --import tsx tests/plane27/checkin-r.ts && node --import tsx tests/plane27/headless-harness.ts && node --import tsx tests/plane27/e2e-headless.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

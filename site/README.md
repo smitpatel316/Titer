@@ -24,20 +24,6 @@ It is the source of truth for the live site.
 3. Never run a deploy while `publish-v1.1.py` is running — both rotate the same
    shared upload token and will 403 each other.
 
-## Validation page (DRAFT — do not publish yet)
-
-`validation.html` is generated from the known-answer pins in this repo
-(R-backed reference cases, NIST StRD certified values, SciPy/mpmath exact
-values) by `scripts/validation-report.mjs` — one command, `npm run
-validation:report`, regenerates it byte-for-byte. Every number on the
-page is counted from a repo file at generation time and names its source.
-
-**Status: draft copy.** The page is marked DRAFT in its own banner and
-must not be deployed without Smit's copy approval. When approved, deploy
-it like the home page with `--key validation.html`; the in-app About
-credits and Help ▸ Validation Results already point at
-`https://titer.smitpatel.net/validation.html`.
-
 ## Live vs this file
 
 Cloudflare injects two markers into the served HTML (a `cdn-cgi/content`
