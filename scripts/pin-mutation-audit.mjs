@@ -290,8 +290,19 @@ function countOccurrences(haystack, needle) {
 
 function main() {
   const args = process.argv.slice(2);
-  const writeAt = args.includes("--write-report") ? args[args.indexOf("--write-report") + 1] : null;
-  const onlyAt = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
+  // CodeRabbit #393 (4975923057), still valid on main: a present flag
+  // with an empty/missing value used to mean "no report" / "full
+  // sample" instead of being refused. Reject both shapes (and a
+  // following flag taken as the value) before any audit work starts.
+  const flagValue = (flag) => {
+    if (!args.includes(flag)) return null;
+    const value = args[args.indexOf(flag) + 1];
+    if (value === undefined || value.trim() === "" || value.startsWith("--"))
+      throw new Error(`${flag} needs a nonempty value`);
+    return value;
+  };
+  const writeAt = flagValue("--write-report");
+  const onlyAt = flagValue("--only");
   const sample = onlyAt ? SAMPLE.filter((e) => onlyAt.split(",").includes(e.id)) : SAMPLE;
   if (onlyAt && sample.length === 0) throw new Error(`--only matched no sample ids: ${onlyAt}`);
 
