@@ -177,7 +177,13 @@ check("cr-burndown-2: mac-gate launches Vite with NO_COLOR=1 so ANSI cannot spli
 // Presence pins (pass on base and head — counted, labelled):
 check("cr-burndown-2 presence pin: pin-mutation audit still refuses an unknown --only id by name (pre-existing behaviour)", async () => {
   const r = await runAuditReject(["--only", "no-such-sample-id-zzz"]);
-  ok(r.out.includes("--only matched no sample ids"), `expected the matched-no-ids refusal, got (exit ${r.code}):\n${r.out}`);
+  // Sweep 138 (merged on main) strengthened this to name the unknown
+  // id; either refusal shape proves the audit does not run.
+  ok(
+    r.out.includes("--only matched no sample ids") ||
+      r.out.includes("--only names unknown sample ids: no-such-sample-id-zzz"),
+    `expected an unknown-id refusal, got (exit ${r.code}):\n${r.out}`,
+  );
 });
 
 check("cr-burndown-2 presence pin: mac-gate still verdicts Vite by curl 200 + live pid (pre-existing behaviour)", () => {
