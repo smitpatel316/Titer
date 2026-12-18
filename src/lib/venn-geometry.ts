@@ -21,7 +21,10 @@ export function circleIntersectionArea(r1: number, r2: number, d: number): numbe
 
 /** The centre distance at which two circles overlap by `target` area (bisection). */
 export function distanceForOverlap(r1: number, r2: number, target: number): number {
-  if (!Number.isFinite(r1) || !Number.isFinite(r2) || r1 <= 0 || r2 <= 0) return 0;
+  if (!Number.isFinite(r1) || !Number.isFinite(r2) || r1 < 0 || r2 < 0) return 0;
+  // A zero-radius set has no area to overlap: it touches the other
+  // circle from outside (seq939 pin), it does not sit on its centre.
+  if (r1 === 0 || r2 === 0) return r1 + r2;
   if (!Number.isFinite(target)) target = 0;
   const maxA = Math.PI * Math.min(r1, r2) ** 2;
   const t = Math.max(0, Math.min(target, maxA));
