@@ -261,7 +261,7 @@ await check("weighted regression bundle + positivity refusal; Kendall label pin"
       params: { forceOrigin: false, weights: "1/y2" },
     }),
   );
-  ok(weighted.webRCode.includes("w <- 1/dat$y^2"));
+  ok(weighted.webRCode.includes("w <- (min(abs(dat$y))/dat$y)^2"));
   ok(weighted.webRCode.includes("weights=w"));
   ok(weighted.script.includes("weighted by 1/Y²"));
   const bad = prepareCheckInR({

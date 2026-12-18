@@ -156,6 +156,19 @@ const sanitizeName = (name: string, used: Set<string>): string => {
   // lexes as a number; TRUE/FALSE/NA/NULL/Inf/NaN are literals) would
   // make the webR twin unparseable even though read.csv renames it.
   if (/^\.\d/.test(base) || ["TRUE", "FALSE", "NA", "NULL", "Inf", "NaN"].includes(base)) base = `x_${base}`;
+  if (/^\.$/.test(base)) base = "x";
+  // R reserved words and non-syntactic starts: a column titled "function",
+  // "in", "_dose" or "..." cannot be a data.frame argument name unquoted
+  // (the webR twin would not parse), and read.csv's make.names would rename
+  // it so dat[["function"]] misses in the exported script. Prefix those
+  // (and the NA_* typed-missing constants, which make.names also renames).
+  if (
+    /^_/.test(base) ||
+    base === "..." ||
+    ["if", "else", "repeat", "while", "function", "for", "in", "next", "break",
+     "NA_integer_", "NA_real_", "NA_complex_", "NA_character_"].includes(base)
+  )
+    base = `x_${base}`;
   let candidate = base;
   let n = 2;
   while (used.has(candidate)) candidate = `${base}_${n++}`;
@@ -216,6 +229,11 @@ interface FamilyBuild {
   requiredPackages: string[];
   /** Scope notes, as script comments (what is and is not verified). */
   notes: string[];
+  /** CSV columns that must stay character in R (group/dataset labels):
+   *  read.csv would otherwise turn a group titled "NA" into a missing
+   *  value and merge groups titled "01" and "1" into one numeric level,
+   *  while the webR twin keeps them distinct strings. */
+  characterColumns?: string[];
 }
 
 const q = (
@@ -286,6 +304,7 @@ function buildTwoGroups(result: AnalysisResult, columns: Column[], params: unkno
     const groups = [a, b];
     return {
       header: ["value", "group"],
+      characterColumns: ["group"],
       rows: groups.flatMap((g) => g.values.map((v) => [v, g.name])),
       webRDataLines: [
         `dat <- data.frame(value=${rVec(groups.flatMap((g) => g.values))}, group=${rVecStr(groups.flatMap((g) => g.values.map(() => g.name)))})`,
@@ -333,6 +352,7 @@ function buildTwoGroups(result: AnalysisResult, columns: Column[], params: unkno
   const groups = [a, b];
   return {
     header: ["value", "group"],
+    characterColumns: ["group"],
     rows: groups.flatMap((g) => g.values.map((v) => [v, g.name])),
     webRDataLines: [
       `dat <- data.frame(value=${rVec(groups.flatMap((g) => g.values))}, group=${rVecStr(groups.flatMap((g) => g.values.map(() => g.name)))})`,
@@ -398,6 +418,7 @@ function buildOneSampleT(result: AnalysisResult, columns: Column[], params: unkn
     npCompute.push(`r_values <- c(${npParts.join(", ")})`);
     return {
       header: ["value", "group"],
+      characterColumns: ["group"],
       rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
       webRDataLines: [
         `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
@@ -431,6 +452,7 @@ function buildOneSampleT(result: AnalysisResult, columns: Column[], params: unkn
   );
   return {
     header: ["value", "group"],
+    characterColumns: ["group"],
     rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
     webRDataLines: [
       `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
@@ -466,11 +488,17 @@ function buildAnova(result: AnalysisResult, columns: Column[], params: unknown):
       return unsupported("This result's F is not Welch's ANOVA F (oneway.test); it cannot be checked in R yet.");
     return {
       header: ["value", "group"],
+      characterColumns: ["group"],
       rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
       webRDataLines: [
         `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
       ],
       computeLines: [
+        // Centered (and scaled at extreme magnitudes) exactly as the
+        // runner does: raw values alike in their first digits, or past
+        // ~1e100, lose the group differences / overflow the variances in
+        // oneway.test, while F, df and P are affine-invariant.
+        `gm <- mean(dat$value); sc <- max(abs(dat$value - gm)); if (!(sc > 1e100 || (sc > 0 && sc < 1e-100))) sc <- 1; dat$value <- (dat$value - gm) / sc`,
         `ot <- oneway.test(value ~ group, data=dat, var.equal=FALSE)`,
         `r_values <- c(f_statistic=unname(ot$statistic), df_numerator=unname(ot$parameter[1]), df_denominator=unname(ot$parameter[2]), p_value=ot$p.value)`,
       ],
@@ -499,11 +527,13 @@ function buildAnova(result: AnalysisResult, columns: Column[], params: unknown):
   ];
   return {
     header: ["value", "group"],
+    characterColumns: ["group"],
     rows: cols.flatMap((g) => g.values.map((v) => [v, g.name])),
     webRDataLines: [
       `dat <- data.frame(value=${rVec(cols.flatMap((g) => g.values))}, group=${rVecStr(cols.flatMap((g) => g.values.map(() => g.name)))})`,
     ],
     computeLines: [
+      `gm <- mean(dat$value); sc <- max(abs(dat$value - gm)); if (!(sc > 1e100 || (sc > 0 && sc < 1e-100))) sc <- 1; dat$value <- (dat$value - gm) / sc`,
       `fit <- aov(value ~ group, data=dat)`,
       `s <- summary(fit)[[1]]`,
       `r_values <- c(f_statistic=s[1, "F value"], df_numerator=s[1, "Df"], df_denominator=s[2, "Df"], p_value=s[1, "Pr(>F)"], r_squared=s[1, "Sum Sq"] / sum(s[, "Sum Sq"]))`,
@@ -557,13 +587,20 @@ function buildCorrelationMatrix(
   const used = new Set<string>();
   const header = vars.map((v) => sanitizeName(v.name, used));
   const rowIdx = [...new Set(vars.flatMap((v) => v.rows))].sort((a, b) => a - b);
-  const rows: (string | number)[][] = rowIdx.map((r) => vars.map((v) => v.byRow[r] ?? "NA"));
+  const rows: (string | number)[][] = rowIdx.map((r) => vars.map((v) => v.byRow[r] ?? ""));
   const colVec = (v: Column): string => `c(${rowIdx.map((r) => rNum(v.byRow[r])).join(",")})`;
   const computeLines: string[] = [];
   for (const [i, j] of pairs) {
     computeLines.push(
       `ok_${i}_${j} <- complete.cases(dat[[${rStr(header[i])}]], dat[[${rStr(header[j])}]])`,
-      `ct_${i}_${j} <- suppressWarnings(cor.test(dat[[${rStr(header[i])}]][ok_${i}_${j}], dat[[${rStr(header[j])}]][ok_${i}_${j}], method=${rStr(method)}))`,
+      // Pearson only, magnitude-scaled as the runner scales (scaledForR):
+      // raw values past ~1e140 overflow cor.test's sums of squares to
+      // Inf/NaN (and underflow below ~1e-140), while r and P are
+      // scale-invariant. Spearman/Kendall read ranks and stay raw —
+      // scaling at extreme spreads would invent ties.
+      method === "pearson"
+        ? `a_${i}_${j} <- dat[[${rStr(header[i])}]][ok_${i}_${j}]; b_${i}_${j} <- dat[[${rStr(header[j])}]][ok_${i}_${j}]; ct_${i}_${j} <- suppressWarnings(cor.test(a_${i}_${j} / max(abs(a_${i}_${j})), b_${i}_${j} / max(abs(b_${i}_${j})), method=${rStr(method)}))`
+        : `ct_${i}_${j} <- suppressWarnings(cor.test(dat[[${rStr(header[i])}]][ok_${i}_${j}], dat[[${rStr(header[j])}]][ok_${i}_${j}], method=${rStr(method)}))`,
     );
   }
   computeLines.push(
@@ -648,7 +685,7 @@ function buildCorrelation(result: AnalysisResult, columns: Column[], params: unk
     const { x, y: ys } = xyPoints(xCol, y);
     ys.forEach((v, k) => rows.push([x[k], v, y.name]));
     quantities.push(
-      q(`y${i}_r`, `${row!.variable} — r`, "estimate", row!.r),
+      q(`y${i}_r`, `${row!.variable} — ${method === "kendall" ? "tau" : "r"}`, "estimate", row!.r),
       q(`y${i}_p_value`, `${row!.variable} — P value`, "pvalue", row!.p),
     );
     computeLines.push(
@@ -660,6 +697,7 @@ function buildCorrelation(result: AnalysisResult, columns: Column[], params: unk
   );
   return {
     header: ["x", "y", "dataset"],
+    characterColumns: ["dataset"],
     rows,
     webRDataLines: [
       `dat <- data.frame(x=${rVec(rows.map((r) => r[0] as number))}, y=${rVec(rows.map((r) => r[1] as number))}, dataset=${rVecStr(rows.map((r) => r[2] as string))})`,
@@ -710,9 +748,12 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
   if (!points || points.x.length < 3)
     return unsupported("This result's fitted X/Y pairs could not be read back for a check.");
   // Weighted line (1/Y, 1/Y², 1/X, 1/X²): the runner's schemes, with the same
-  // positivity preconditions — lm's weights are the reciprocal powers
-  // themselves (the runner's max-scaling cancels in the fit). R² from
-  // summary() is then the weighted R², as Titer reports.
+  // positivity preconditions. The weights are built normalized from ratios
+  // ((min|Y|/Y)² etc., as the runner builds them): the raw reciprocal
+  // powers overflow to Inf at |Y| ~ 1e-200 and underflow to 0 at
+  // |Y| ~ 1e200, and lm then returns NA although the fit is ordinary —
+  // only relative weights matter. R² from summary() is then the weighted
+  // R², as Titer reports.
   const weights = p?.weights ?? "none";
   const weightBad =
     (weights === "1/y" && points.y.some((v) => v <= 0)) ||
@@ -722,7 +763,15 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
   if (weightBad)
     return unsupported(`This fit was weighted by ${weights}, which needs ${weights === "1/y" || weights === "1/x" ? "positive" : "non-zero"} values; the fitted pairs do not allow it.`);
   const wExpr =
-    weights === "1/y" ? "1/dat$y" : weights === "1/y2" ? "1/dat$y^2" : weights === "1/x" ? "1/dat$x" : weights === "1/x2" ? "1/dat$x^2" : "";
+    weights === "1/y"
+      ? "min(dat$y)/dat$y"
+      : weights === "1/y2"
+        ? "(min(abs(dat$y))/dat$y)^2"
+        : weights === "1/x"
+          ? "min(dat$x)/dat$x"
+          : weights === "1/x2"
+            ? "(min(abs(dat$x))/dat$x)^2"
+            : "";
   const wLabel =
     weights === "1/y" ? "1/Y" : weights === "1/y2" ? "1/Y²" : weights === "1/x" ? "1/X" : weights === "1/x2" ? "1/X²" : "";
   const origin = p?.forceOrigin === true || (p?.fixedPoint !== undefined && p.fixedPoint.x === 0 && p.fixedPoint.y === 0);
@@ -735,18 +784,23 @@ function buildLinearRegression(result: AnalysisResult, columns: Column[], params
   if (!origin && hasStat(result, "Pearson r"))
     quantities.splice(3, 0, q("pearson_r", "Pearson r", "estimate", statValue(result, "Pearson r")));
   const formula = origin ? "y ~ x + 0" : "y ~ x";
-  const interceptExpr = origin ? "0" : "unname(cf[1])";
-  const rLine = quantities.some((v) => v.key === "pearson_r") ? ", pearson_r=cor(dat$x, dat$y)" : "";
+  const interceptExpr = origin ? "0" : "unname(cf[1]) * sy";
+  const rLine = quantities.some((v) => v.key === "pearson_r") ? ", pearson_r=cor(dat$x/sx, dat$y/sy)" : "";
   return {
     header: ["x", "y"],
     rows: points.x.map((v, i) => [v, points!.y[i]]),
     webRDataLines: [`dat <- data.frame(x=${rVec(points.x)}, y=${rVec(points.y)})`],
     computeLines: [
       ...(wExpr ? [`w <- ${wExpr}`] : []),
-      `fit <- lm(${formula}, data=dat${wExpr ? ", weights=w" : ""})`,
+      // Fit on x/sx, y/sy (the runner scales likewise): at extreme
+      // magnitudes the unscaled QR/residual sums overflow or underflow
+      // and summary() returns NaN R²/P. Slope and intercept rescale
+      // back below; R², P and r are scale-invariant.
+      `sx <- max(abs(dat$x)); if (sx == 0) sx <- 1; sy <- max(abs(dat$y)); if (sy == 0) sy <- 1`,
+      `fit <- lm(${formula}, data=data.frame(x=dat$x/sx, y=dat$y/sy)${wExpr ? ", weights=w" : ""})`,
       `cf <- coef(fit)`,
       `sm <- summary(fit)`,
-      `r_values <- c(slope=unname(cf[length(cf)]), intercept=${interceptExpr}, r_squared=sm$r.squared, p_value=sm$coefficients[length(cf), 4]${rLine})`,
+      `r_values <- c(slope=unname(cf[length(cf)]) * sy / sx, intercept=${interceptExpr}, r_squared=sm$r.squared, p_value=sm$coefficients[length(cf), 4]${rLine})`,
     ],
     quantities,
     requiredPackages: [],
@@ -783,6 +837,7 @@ function buildSurvival(result: AnalysisResult, columns: Column[], params: unknow
   ];
   return {
     header: ["time", "event", "group"],
+    characterColumns: ["group"],
     rows: groups.flatMap((g) => g.x.map((t, i) => [t, g.y[i], g.name])),
     webRDataLines: [
       `dat <- data.frame(time=${rVec(groups.flatMap((g) => g.x))}, event=${rVec(groups.flatMap((g) => g.y))}, group=${rVecStr(groups.flatMap((g) => g.x.map(() => g.name)))})`,
@@ -933,7 +988,7 @@ export function prepareCheckInR(input: {
     ``,
     `## 1. Data`,
     ...built.requiredPackages.map((pkg) => `library(${pkg})`),
-    `dat <- read.csv(${rStr(csvName)}, stringsAsFactors=FALSE, fileEncoding="UTF-8-BOM")`,
+    `dat <- read.csv(${rStr(csvName)}, stringsAsFactors=FALSE, fileEncoding="UTF-8-BOM", na.strings=character()${built.characterColumns?.length ? `, colClasses=c(${built.characterColumns.map((c) => `${c}="character"`).join(", ")})` : ""})`,
     ``,
     `## 2. Recomputation`,
     ...built.notes.map((n) => `# ${rComment(n)}`),
