@@ -35,6 +35,14 @@ import { importFcs, buildFlowSampleRef } from "../../src/flow/fcs";
 import { loadSample, getColumn, applyCompensation, sampleStats } from "../../src/flow/store";
 import { resolvePopulationIndices, computePopulationStats, buildPopulationStatsTable } from "../../src/flow/stats";
 import { exportGatingMl } from "../../src/flow/gating";
+import {
+  buildFlowContourPlot,
+  buildFlowDensityPlot,
+  buildFlowDotPlot,
+  buildFlowHistogram,
+  buildFlowPseudocolorPlot,
+} from "../../src/flow/viewer";
+import { exportFcs } from "../../src/flow/fcs-export";
 import { loadPlotly } from "../../src/views/graphs/plotly";
 import "../../src/styles.css";
 
@@ -70,6 +78,8 @@ window.__TITER_E2E_APP__ = {
     importFcs, buildFlowSampleRef, loadSample, getColumn, applyCompensation,
     sampleStats, resolvePopulationIndices, computePopulationStats,
     buildPopulationStatsTable, exportGatingMl, loadPlotly,
+    buildFlowDotPlot, buildFlowDensityPlot, buildFlowContourPlot,
+    buildFlowPseudocolorPlot, buildFlowHistogram, exportFcs,
   },
   DialogGate,
   SharedProcessGate,
@@ -112,6 +122,12 @@ function DocProbe() {
   (window.__TITER_E2E_APP__ as { doc?: unknown }).doc = {
     importFcs: () => actions.current!.importFcs(),
     importFcsFile: (path: string) => actions.current!.importFcsFile(path),
+    // Save/reopen legs: the live project payload + the real loader.
+    project: () => {
+      const s = latest.current;
+      return { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId };
+    },
+    loadProject: (payload: Parameters<typeof store.loadProject>[0]) => latest.current.loadProject(payload),
   };
   return null;
 }

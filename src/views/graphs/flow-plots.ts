@@ -77,10 +77,15 @@ const axesOnly = (xName: string, yName: string, options: GraphOptions): GraphFig
   withAxes(
     {
       data: [],
-      layout: { xaxis: { title: xName || "X" }, yaxis: { title: yName || "Y" } },
+      layout: { xaxis: { title: { text: xName || "X" } }, yaxis: { title: { text: yName || "Y" } } },
     },
     options,
   );
+
+/** Every population's gate geometry, drawn on the plot so a gate the
+ *  user drew (or edited in the tree) is visible where it was drawn. */
+const gateOverlayOf = (options: GraphOptions) =>
+  (options.flowPopulations ?? []).flatMap((p) => (p.predicate ? [p.predicate] : []));
 
 const asFigure = (fig: FlowFigure, options: GraphOptions): GraphFigure =>
   withAxes({ data: fig.data, layout: fig.layout }, options);
@@ -124,6 +129,7 @@ const dotPlot: GraphModule = {
           downsampleCap: options.flowDownsampleCap,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayOf(options),
         }),
       options.flowXParam,
       options.flowYParam,
@@ -150,6 +156,7 @@ const densityPlot: GraphModule = {
           bins: options.flowBins,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayOf(options),
         }),
       options.flowXParam,
       options.flowYParam,
@@ -176,6 +183,7 @@ const contourPlot: GraphModule = {
           bins: options.flowBins,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayOf(options),
         }),
       options.flowXParam,
       options.flowYParam,
@@ -204,6 +212,7 @@ const pseudocolorPlot: GraphModule = {
           downsampleCap: options.flowDownsampleCap,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayOf(options),
         }),
       options.flowXParam,
       options.flowYParam,

@@ -112,9 +112,12 @@ const layoutFor = (
   xAxisExtra: Record<string, unknown> = {},
   yAxisExtra: Record<string, unknown> = {},
 ): Record<string, unknown> => ({
-  title,
-  xaxis: { title: xName, ...xAxisExtra },
-  yaxis: { title: yName, ...yAxisExtra },
+  // Plotly titles are {text} objects: a bare string axis title is
+  // dropped by Plotly (and by the graph view's drawn-titles read), so
+  // the parameter names never reached the plot (Smit QA Dec 18).
+  title: { text: title },
+  xaxis: { title: { text: xName }, ...xAxisExtra },
+  yaxis: { title: { text: yName }, ...yAxisExtra },
   ...extra,
 });
 
@@ -339,6 +342,14 @@ export function gateShapesForPredicates(
   return predicates.flatMap((p) => gateShapeForPredicate(p, xParam, yParam));
 }
 
+/** The gate-overlay shapes as a layout extra (empty when none drawn
+ *  on this parameter pair), shared by every 2-D builder so a gate
+ *  shows on density/contour/pseudocolor exactly as on the dot plot. */
+const gateShapesExtra = (opts: FlowPlotOptions): Record<string, unknown> => {
+  const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
+  return shapes.length ? { shapes } : {};
+};
+
 /** Dot plot: WebGL scattergl, density-aware by construction — the capped
  *  overlay sits on the full-data computation underneath, never 1:1. When
  *  restricted to a population, the cap applies to that population's
@@ -427,7 +438,7 @@ export function buildFlowDensityPlot(opts: FlowPlotOptions): FlowFigure {
       `Density: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      {},
+      gateShapesExtra(opts),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),
@@ -453,7 +464,7 @@ export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
       `Contour: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      {},
+      gateShapesExtra(opts),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),
@@ -490,7 +501,7 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
       opts.yParam,
       (() => {
         const notes = cappedNote(idx.length, x.length);
-        return notes.length ? { annotations: notes } : {};
+        return { ...gateShapesExtra(opts), ...(notes.length ? { annotations: notes } : {}) };
       })(),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),

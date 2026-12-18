@@ -38,7 +38,11 @@ import { isPluginAnalysisResult } from "../analyses";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
-import { listSamples } from "../../flow/store";
+import { FlowPlotBar, type FlowGateTool } from "./flow-plot-bar";
+import { gatePredicateFromShape, nextGateName } from "../../flow/gate-draw";
+import { createPopulation, validateGatingTree } from "../../flow/gating";
+import { computePopulationStats, resolvePopulationIndices } from "../../flow/stats";
+import { getColumn, listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
 import { addFittedCurve } from "./fitted-curve";
 import { addBindingCurve, addDoseResponseSpecialCurve, addEnzymeInhibitionCurve } from "./binding-curve";
@@ -159,7 +163,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId } =
+  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId, updateFlowSampleGating } =
     useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
@@ -224,6 +228,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // The drawing bar's tool in hand: the pointer, or a kind to draw; the drawing chosen, by
   // its place in the list (never saved, as the points picked).
   const [tool, setTool] = React.useState<DrawTool>("select");
+  // The flow gate tool in hand (rectangle/polygon), distinct from the
+  // drawing bar's annotation tools: a shape drawn with it becomes a
+  // population on the sample's gating tree, never a drawing.
+  const [flowGateTool, setFlowGateTool] = React.useState<FlowGateTool>(null);
   const [chosen, setChosen] = React.useState<number | null>(null);
   // A search result found here: its drawing picked.
   useFound(node.id, (target) => {
@@ -499,7 +507,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // A flow graph plots the live gating tree of its sample (seq 450): the
   // tree is attached here, at render time, so a gate edit moves the plot
   // without re-saving the graph.
-  const flowBuildOptions = isFlowGraph ? withFlowPopulations(buildOptions, nodes) : buildOptions;
+  const flowBuildOptionsRaw = isFlowGraph ? withFlowPopulations(buildOptions, nodes) : buildOptions;
   // FlowJo (seq 450): the Data section's flow pickers — the project's
   // samples, the chosen sample's parameters + populations, and whether
   // its events are loaded in the viewer store.
@@ -515,12 +523,49 @@ export function GraphView({ node }: { node: ProjectNode }) {
     const chosen = samples.find((s) => s.id === chosenId);
     return {
       samples: samples.map(({ id, name }) => ({ id, name })),
+      sampleId: chosen?.id,
       params: chosen?.ref.parameters.map((p) => p.name) ?? [],
       populations: chosen?.ref.gating?.populations.map((p) => ({ id: p.id, name: p.name })) ?? [],
+      populationRefs: chosen?.ref.gating?.populations ?? [],
       loaded: chosen ? listSamples().includes(chosen.id) : false,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFlowGraph, nodes, rootOrder, options.flowSampleId, parent?.id]);
+  // A flow graph with no picks yet plots its sample's first two
+  // parameters (the MCP create path's defaults), so a new dot plot
+  // draws dots with titled axes instead of bare axes awaiting a
+  // buried Format-panel pick. The plot bar shows these picks.
+  const flowPicks = isFlowGraph && flowContext
+    ? {
+        flowSampleId: options.flowSampleId ?? flowContext.sampleId,
+        flowXParam: options.flowXParam ?? flowContext.params[0],
+        flowYParam: options.flowYParam ?? flowContext.params[1] ?? flowContext.params[0],
+      }
+    : undefined;
+  // Picks first, then the live gating tree of the picked sample.
+  const flowBuildOptions = flowPicks
+    ? withFlowPopulations({ ...buildOptions, ...flowPicks }, nodes)
+    : flowBuildOptionsRaw;
+  // Per-population count / % of parent / % of total for the plot bar,
+  // evaluated over the loaded events; unloaded, the bar shows the
+  // pickers and gate tools without invented numbers.
+  const flowStats = React.useMemo(() => {
+    if (!isFlowGraph || !flowContext?.loaded || !flowContext.sampleId || !flowContext.populationRefs.length)
+      return undefined;
+    try {
+      const cols = flowContext.params.map((name) => getColumn(flowContext.sampleId!, name));
+      const indices = resolvePopulationIndices(cols, flowContext.params, flowContext.populationRefs);
+      return computePopulationStats(cols, flowContext.params, flowContext.populationRefs, indices).map((s) => ({
+        id: s.id,
+        name: s.name,
+        count: s.count,
+        pctParent: s.pctParent,
+        pctTotal: s.pctTotal,
+      }));
+    } catch {
+      return undefined;
+    }
+  }, [isFlowGraph, flowContext]);
   // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
   const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
   const atValues = !!rowsAt;
@@ -759,7 +804,35 @@ export function GraphView({ node }: { node: ProjectNode }) {
     // own texts, and a drawing's move is the drawing's own drag).
     onPlotMove.current = (moved, names) => {
       if (Array.isArray(moved.shapes)) {
-        const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number } | undefined;
+        const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number; path?: string } | undefined;
+        // A gate tool in hand: the shape is a gate, recorded as a
+        // population on the sample's gating tree (inside the selected
+        // population when one is picked) — never an annotation.
+        if (flowGateTool && shape && flowContext?.sampleId && flowPicks?.flowXParam && flowPicks?.flowYParam) {
+          const predicate = gatePredicateFromShape(shape, flowPicks.flowXParam, flowPicks.flowYParam);
+          setFlowGateTool(null);
+          if (predicate) {
+            const tree = flowContext.populationRefs;
+            const parentId =
+              options.flowPopulationId && tree.some((p) => p.id === options.flowPopulationId)
+                ? options.flowPopulationId
+                : null;
+            try {
+              const next = createPopulation(tree, {
+                id: `pop-${crypto.randomUUID()}`,
+                name: nextGateName(tree),
+                parentId,
+                predicate,
+              });
+              validateGatingTree(next);
+              updateFlowSampleGating(flowContext.sampleId, { populations: next });
+            } catch {
+              // A refused tree leaves the plot as it was; the gate
+              // editor on the sample sheet is where it can be fixed.
+            }
+          }
+          return;
+        }
         const drawing = shape && drawingOf(tool, shape, breaksRef.current);
         if (drawing) set({ drawings: [...drawings, drawing] });
         setTool("select");
@@ -796,6 +869,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") {
         setTool("select");
+        setFlowGateTool(null);
         setChosen(null);
         clearSelection();
         // Seq 953: Escape clears the shared selection too, so a table's
@@ -1559,6 +1633,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
       // A drawing tool in hand: Plotly draws its shape (a text is placed by a click).
       const mode = drawMode(tool);
       if (mode !== undefined) Object.assign(fig.layout, { dragmode: mode, newshape: NEW_SHAPE });
+      // A flow gate tool in hand draws its gate shape in gate red;
+      // the shape Plotly reports becomes a population (onPlotMove).
+      if (flowGateTool)
+        Object.assign(fig.layout, {
+          dragmode: flowGateTool === "rect" ? "drawrect" : "drawclosedpath",
+          newshape: { line: { color: "#ef4444", width: 2 }, fillcolor: "rgba(239,68,68,0.08)" },
+        });
       // Labels render with super/subscripts (seq 548): the drawn figure is
       // formatted, while `fig` itself stays raw — the selection keys and
       // `setDrawn` below read the raw series, and every export re-draws
@@ -1651,6 +1732,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
     defaultFont,
     pValueTick,
     tool,
+    flowGateTool,
+    // A gate edit on the sample redraws the flow plot (overlay shapes).
+    flowContext,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
@@ -2448,6 +2532,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
+        {/* The flow plot bar: X/Y parameter pickers, population and
+            gate tools on the plot itself (Smit QA Dec 18). */}
+        {isFlowGraph && flowContext && flowContext.params.length > 0 && (
+          <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-1.5rem)]">
+            <FlowPlotBar
+              params={flowContext.params}
+              xParam={flowPicks?.flowXParam}
+              yParam={flowPicks?.flowYParam}
+              isHistogram={type === "flow-histogram"}
+              populations={flowContext.populations}
+              populationId={options.flowPopulationId}
+              stats={flowStats}
+              gateTool={flowGateTool}
+              onXParam={(flowXParam) => set({ flowSampleId: flowPicks?.flowSampleId, flowXParam })}
+              onYParam={(flowYParam) => set({ flowSampleId: flowPicks?.flowSampleId, flowYParam })}
+              onPopulation={(flowPopulationId) => set({ flowSampleId: flowPicks?.flowSampleId, flowPopulationId })}
+              onGateTool={(gateTool) => {
+                setFlowGateTool(gateTool);
+                if (gateTool) setTool("select");
+              }}
+            />
+          </div>
+        )}
         {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
         {hasData && (axes.x || axes.y) && (
           <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
