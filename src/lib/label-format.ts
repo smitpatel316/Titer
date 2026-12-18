@@ -15,7 +15,7 @@
 // `H_2O` lowers just `2`, `10^-6` raises `-6`, `Ca^{2+}` raises `2+`.
 // `\\^`, `\\_`, `\\\\` are literal. Output is idempotent: a string the
 // formatter already produced (only allowlisted tags — `<sup>`, `<sub>`,
-// `<br>`, `<b>`, `<i>` — and its own entities) passes through unchanged,
+// `<br>`, `<b>`, `<i>`, `<u>` — and its own entities) passes through unchanged,
 // while any other markup is escaped exactly once, so a second format
 // pass never double-escapes and a crafted tag smuggled in beside a
 // `<sup>` never renders (seq 554/555). Annotation `name`s are stable
@@ -119,9 +119,11 @@ const escapePlotlyText = (s: string): string =>
 
 // Tags this formatter itself emits, plus the safe formatting tags the
 // graph builders use in their own HTML strings (`<br>` line breaks in
-// tooltips/notes, `<b>`/`<i>` in the survival number-at-risk header).
+// tooltips/notes, `<b>`/`<i>` in the survival number-at-risk header,
+// `<u>` for a text's underline — Selected Text and drawn texts, seq 952;
+// without it an underlined title was escaped to literal `&lt;u&gt;`).
 // Anything else in angle brackets is untrusted markup, never a pass-through.
-const FORMATTED_TAG = /^(<\/?(?:sup|sub|br|b|i)\s*\/?>)/;
+const FORMATTED_TAG = /^(<\/?(?:sup|sub|br|b|i|u)\s*\/?>)/;
 // Entities this formatter emits. A raw `&` that is not one of these is
 // unescaped user text, not already-formatted output.
 const FORMATTED_ENTITY = /^(&(?:amp|lt|gt|#42|#94|#95);)/;
@@ -183,7 +185,7 @@ function hasUnformattedContent(label: string): boolean {
 // (seq 554): internal HTML strings such as the survival header
 // `<b>Number at risk</b>` and `<br>`-joined tooltips keep rendering,
 // while every other `<…>` in the same string is still escaped.
-const SAFE_TAG = /<\/?(?:br|b|i)\s*\/?>/g;
+const SAFE_TAG = /<\/?(?:br|b|i|u)\s*\/?>/g;
 
 /** Bold/italic markers in a stored label (seq 336): `**bold**` and
  *  `*italic*`, parsed before the `^`/`_` script runs so the two compose
