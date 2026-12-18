@@ -31,7 +31,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
-import { containsBidiOrControl, releaseForPlugin } from "../lib/release-source";
+import { containsBidiOrControl, releaseForPluginChecked } from "../lib/release-source";
 import { createInvokeFetchHopTransport } from "./host-fetch";
 import type { PluginDispatchFn } from "./host-import";
 import { checkPluginCommand } from "./ipc-guard";
@@ -182,6 +182,12 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   const readColumns = async (args: { tableId?: string }): Promise<unknown> => {
     const snapshot = getState();
     const { tableId, node, data } = resolveTable(() => snapshot, args.tableId);
+    // Provenance crosses an async digest: recheck the live node and
+    // the caller's permission on completion before serving it.
+    const provenance = identity
+      ? await releaseForPluginChecked(node, identity, () =>
+          getState().nodes[tableId] === node && permitted("titer.readColumns"))
+      : {};
     return {
       tableId,
       // A state token, not a project identity: it names this exact project
@@ -189,7 +195,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       // edit). Never cache it across edits — see docs/workspace-extensions.md.
       stateId: csv?.projectId(snapshot),
       tableName: node.name,
-      ...(identity && await releaseForPlugin(node, identity)),
+      ...provenance,
       name: node.name,
       columns: data.columns.map((name) => ({ id: seriesKeyOf(name), name })),
     };

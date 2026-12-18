@@ -77,7 +77,22 @@ import {
 } from "../native";
 import { publishMcpSnapshotNow } from "./mcp-publish";
 import { recordMcpToolUsed } from "../lib/telemetry-usage";
-import { operationContext } from "../services/context";
+import { operationContext, type Operation, type OperationContext } from "../services/context";
+
+/** The capabilities every MCP job context carries — the same set the
+ *  UI workflow context grants, export included, so a workflow export
+ *  step reaches the host's writer check instead of a missing grant. */
+export const MCP_JOB_GRANTS: readonly Operation[] = [
+  "create-table", "read-table", "run-analysis", "write-analysis", "update-table", "create-graph", "create-figure", "export",
+];
+
+/** The operation context for one MCP job, bound to the active tab. */
+export function mcpJobContext(
+  jobId: string,
+  current: () => { projectId: string; revision: number },
+): OperationContext {
+  return operationContext("mcp", current, jobId, MCP_JOB_GRANTS);
+}
 import { useProjectActions, useProjectStore } from "./use-project-store";
 
 export { waitForRevision, type JobCompletion, type JobDeps } from "./mcp-dispatch-types";
@@ -482,9 +497,9 @@ export function useMcpJobDispatcher() {
             const revBefore = getState().revision;
             try {
               const { result, created } = await executeJob(job, {
-                context: operationContext("mcp", () => ({
+                context: mcpJobContext(job.job_id, () => ({
                   projectId: actions.getTabEntries().find(t => t.active)?.id ?? "", revision: getState().revision,
-                }), job.job_id, ["create-table", "read-table", "run-analysis", "write-analysis", "update-table", "create-graph", "create-figure"]),
+                })),
                 getState,
                 cacheAnalysisResult,
                 isJobCancelled: (jobId) => cancelledRef.current.has(jobId),
