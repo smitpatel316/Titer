@@ -564,7 +564,16 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       // a one-tailed run's interval has a null bound, and the finite check
       // refuses it).
       if (!finite(v.hl) || !finite(v.hlLo) || !finite(v.hlHi) || v.hlLo > v.hlHi) return undefined;
-      return { mode: "difference", estimate: v.hl, low: v.hlLo, high: v.hlHi, label: "Hodges-Lehmann difference" };
+      return {
+        mode: "difference",
+        estimate: v.hl,
+        low: v.hlLo,
+        high: v.hlHi,
+        label: "Hodges-Lehmann difference",
+        // Sweep 139: a paired Wilcoxon difference must say so, or the
+        // estimation plot's bootstrap resamples the groups unpaired.
+        ...(p.paired ? { paired: true } : {}),
+      };
     }
     // The ratio variants carry the geometric-mean ratio, the others the mean difference.
     const ratio = p.paired ? p.ratio : p.lognormal;

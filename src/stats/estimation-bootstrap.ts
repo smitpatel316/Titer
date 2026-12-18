@@ -403,6 +403,12 @@ export function estimationBootstrap(
     }
     distribution[rep] = statisticOf(bufA, bufB, effect, paired, statistic);
   }
+  // Sweep 139: a resample can leave double range while the estimate
+  // stays finite (a ratio resample exponentiating past ~709, a raw
+  // resample mean summing past 1e308) — refuse loudly instead of
+  // leaking Infinity/NaN into the interval, SE and half-violin.
+  if (distribution.some((v) => !Number.isFinite(v)))
+    throw new Error("The bootstrap differences could not be computed from the data (a resample left the finite range).");
   const sorted = sortedCopy(distribution);
   const bootstrapSe = sampleSd(distribution, meanOf(distribution));
 
@@ -428,6 +434,8 @@ export function estimationBootstrap(
   let g: number;
   if (paired) {
     const diffs = wa.map((x, i) => x - wb[i]);
+    if (diffs.length < 3)
+      throw new Error("The paired bootstrap needs at least 3 pairs (Hedges' g is undefined for 2).");
     const sd = sampleSd(diffs, meanOf(diffs));
     if (!(sd > 0)) throw new Error("Hedges' g needs some scatter in the paired differences (they are constant).");
     g = hedgesJ(diffs.length - 1) * (meanOf(diffs) / sd);
@@ -435,6 +443,8 @@ export function estimationBootstrap(
     g = hedgesG(wa, wb);
   }
 
+  if (!Number.isFinite(low) || !Number.isFinite(high) || !Number.isFinite(bootstrapSe) || !Number.isFinite(g))
+    throw new Error("The bootstrap interval could not be computed from the data.");
   return {
     estimate,
     low,

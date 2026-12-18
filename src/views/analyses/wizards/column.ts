@@ -135,8 +135,13 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ratio: paired && gaussian && a.ratio === "ratio",
           ...(!summaries && !paired && gaussian && a.lognormal === "yes" ? { lognormal: true } : {}),
           tails: a.tails as CompareTwoGroupsParams["tails"],
-          ...(a.response !== undefined ? { response: a.response as string } : {}),
-          ...(a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
+          // Sweep 139: answers left from a branch no longer taken (Back,
+          // then switch paired/Gaussian/variance) must not ride along —
+          // a stale response/groupBy made a paired Multiple Variables
+          // run refuse itself, and stale Bayes/TOST answers became
+          // dormant params the runner silently ignores.
+          ...(!paired && a.response !== undefined ? { response: a.response as string } : {}),
+          ...(!paired && a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
           ...(gaussian && (paired || a.variance !== "unequal") && a.bayes === "yes" && a.tails === "two-sided"
             ? {
                 bayesFactor: true,
@@ -532,31 +537,46 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["no", "No"],
             ["yes", "Yes — two one-sided equivalence tests"],
           ]),
+        // Sweep 139: the standardized scale was wired in finish and
+        // params-to-answers but never asked, so it was unreachable —
+        // and a restored standardized bound was labelled "tested scale".
+        a.gaussian === "yes" &&
+          a.tost === "yes" &&
+          choice("eqScale", "In what units are the equivalence bounds?", [
+            ["raw", "Raw units — on the tested scale"],
+            ["standardized", "Standardized — Cohen's d (δ) units"],
+          ]),
         a.gaussian === "yes" &&
           a.tost === "yes" && {
-            id: "eqLower",
-            ask: "Lower equivalence bound, on the tested scale (the mean difference, or the log geometric mean for a lognormal test):",
-            kind: "number",
-            label: "Lower bound",
-            initial: -0.5,
-          },
+          id: "eqLower",
+          ask:
+            a.eqScale === "standardized"
+              ? "Lower equivalence bound, in standardized (Cohen's d) units:"
+              : "Lower equivalence bound, on the tested scale (the mean difference, or the log difference from the hypothetical value for a lognormal test):",
+          kind: "number",
+          label: "Lower bound",
+          initial: -0.5,
+        },
         a.gaussian === "yes" &&
           a.tost === "yes" && {
-            id: "eqUpper",
-            ask: "Upper equivalence bound, on the tested scale:",
-            kind: "number",
-            label: "Upper bound",
-            initial: 0.5,
-          },
+          id: "eqUpper",
+          ask:
+            a.eqScale === "standardized"
+              ? "Upper equivalence bound, in standardized (Cohen's d) units:"
+              : "Upper equivalence bound, on the tested scale:",
+          kind: "number",
+          label: "Upper bound",
+          initial: 0.5,
+        },
         a.gaussian === "yes" &&
           a.tost === "yes" && {
-            id: "eqAlpha",
-            ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
-            kind: "number",
-            label: "Alpha",
-            initial: 0.05,
-            validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
-          },
+          id: "eqAlpha",
+          ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
+          kind: "number",
+          label: "Alpha",
+          initial: 0.05,
+          validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
+        },
       ];
     },
     finish: (a) => ({

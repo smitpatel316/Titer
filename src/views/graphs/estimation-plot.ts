@@ -75,6 +75,13 @@ export function estimationBootstrapLabel(result: EstimationBootstrapResult, labe
 function bootstrapColumns(columns: Column[], groupNames: string[]): Column[] {
   const withData = columns.filter((c) => c.values.length > 0);
   const named = groupNames.map((n) => withData.find((c) => c.name === n));
+  // Sweep 139: named groups that are not columns (a Multiple Variables
+  // test's levels, or renamed columns) must refuse, not fall back to
+  // bootstrapping whatever variables happen to hold data under the
+  // linked test's difference. The fallback below is only for results
+  // carrying no group names (older saved results).
+  if (named.length >= 2 && named.some((c) => c === undefined))
+    throw new Error("the linked test's groups are not columns of this table, so its difference cannot be bootstrapped from them");
   if (named.length >= 2 && named.every((c) => c !== undefined)) {
     const ordered = named as Column[];
     for (const c of withData) if (!ordered.includes(c)) ordered.push(c);
@@ -104,6 +111,9 @@ function estimandLabel(
   if (diff.mode === "log-difference")
     return effect === "median" ? "Median difference of log means" : "Difference of log means";
   if (effect === "median") return paired ? "Median of differences" : "Median difference";
+  // Sweep 139: the bootstrap estimand is a mean difference, never the
+  // Hodges-Lehmann shift the rank test reported — label it as drawn.
+  if (diff.label === "Hodges-Lehmann difference") return paired ? "Mean of differences" : "Mean difference";
   return diff.label;
 }
 
@@ -203,10 +213,10 @@ function applyLogScale(fig: GraphFigure, columns: Column[], options: GraphOption
   if (!options.yLabel) yaxis.title = { text: "Log value", standoff: options.yTitleGap };
 }
 
-/** Draw the linked t test's difference with its 95% CI onto an
+/** Draw the linked test's difference with its 95% CI onto an
  *  estimation-plot figure (its build's raw data). A result with no
- *  difference — a non-parametric test computes no CI, a one-tailed test's
- *  is one-sided — leaves the raw data alone and says why. */
+ *  difference — a one-tailed test's CI is one-sided — leaves the raw
+ *  data alone and says why. */
 export function addEstimationPlot(
   fig: GraphFigure,
   columns: Column[],
