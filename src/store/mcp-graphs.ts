@@ -743,8 +743,8 @@ function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
         throw jobErr(job, `“refLines[${i}].band.amount” must be a number greater than 0 for a “plusminus” band.`);
       if (b.kind !== "plusminus" && (typeof b.group !== "string" || !b.group))
         throw jobErr(job, `“refLines[${i}].band.group” must be a data set name for a “${String(b.kind)}” band.`);
-      if (b.fill !== undefined && typeof b.fill !== "string")
-        throw jobErr(job, `“refLines[${i}].band.fill” must be a color string.`);
+      if (b.fill !== undefined && (typeof b.fill !== "string" || !/^#[0-9a-f]{6}$/i.test(b.fill)))
+        throw jobErr(job, `“refLines[${i}].band.fill” must be a #rrggbb color (the saved-file format).`);
       if (b.opacity !== undefined && (!isFiniteNumber(b.opacity) || (b.opacity as number) < 0 || (b.opacity as number) > 1))
         throw jobErr(job, `“refLines[${i}].band.opacity” must be between 0 and 1.`);
       band = { kind: b.kind as RefBandKind };

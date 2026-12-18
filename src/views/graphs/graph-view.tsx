@@ -1444,7 +1444,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         addToLayout(
           fig,
           refLineParts(curOptions, !!curHorizontal, type, (line) =>
-            refLineBandHalfWidth(line, curDataset?.sets ?? []),
+            refLineBandHalfWidth(line, curDataset?.sets ?? [], curDataset?.summary),
           ),
         );
       // Grand mean/median lines (seq 369) over the drawn data values

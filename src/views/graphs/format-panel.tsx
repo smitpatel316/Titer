@@ -312,7 +312,12 @@ export function FormatPanel(props: Props) {
   const bandGroups = React.useMemo(() => {
     const graph = nodes[props.graphId];
     const parent = graph?.parentId ? nodes[graph.parentId] : undefined;
-    return parent?.data ? bandGroupNames(readTable(parent.data).sets) : [];
+    // The graph's effective dataset, as GraphView draws it: a frozen
+    // graph's snapshot, else the live parent table.
+    const data = graph?.frozen && graph.frozenData ? graph.frozenData : parent?.data;
+    if (!data) return [];
+    const dataset = readTable(data);
+    return bandGroupNames(dataset.sets, dataset.summary);
   }, [nodes, props.graphId]);
   // The data set on the right Y axis, if the pick is still a series (a stale or
   // renamed name silently falls back to the left axis — see rightYDataset).
@@ -1795,19 +1800,22 @@ function RefLines({
           />
           <Row label="Band">
             <Select
+              ariaLabel="Band"
               value={l.band?.kind ?? "none"}
               onChange={(kind) => {
                 if (kind === "none") {
                   change(i, { band: undefined });
                   return;
                 }
+                const shared = { fill: l.band?.fill, opacity: l.band?.opacity };
                 const band: RefBand =
                   kind === "plusminus"
-                    ? { kind, amount: l.band?.amount ?? 1 }
+                    ? { kind, amount: l.band?.amount ?? 1, ...shared }
                     : {
                         kind: kind as RefBand["kind"],
                         group:
                           l.band?.group && bandGroups.includes(l.band.group) ? l.band.group : (bandGroups[0] ?? l.band?.group),
+                        ...shared,
                       };
                 change(i, { band });
               }}
@@ -1819,6 +1827,7 @@ function RefLines({
               label="Band ±"
               value={l.band.amount}
               required
+              accept={(v) => v > 0}
               onChange={(amount) =>
                 amount !== undefined && amount > 0 && l.band && change(i, { band: { ...l.band, amount } })
               }
@@ -1827,6 +1836,7 @@ function RefLines({
           {l.band && l.band.kind !== "plusminus" && (
             <Row label="Band from group">
               <Select
+                ariaLabel="Band from group"
                 value={l.band.group ?? ""}
                 onChange={(group) => l.band && change(i, { band: { ...l.band, group: group || undefined } })}
                 options={[

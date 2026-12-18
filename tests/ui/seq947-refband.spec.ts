@@ -53,11 +53,14 @@ test("a typed ± band on a new reference line draws its rect under the line", as
     .poll(async () => ((await refLines(page)) as { band?: { amount?: number } }[])?.[0]?.band?.amount)
     .toBe(2);
 
-  await expect.poll(async () => (await bandRects(page)).length).toBe(1);
+  await expect
+    .poll(async () => {
+      const rects = await bandRects(page);
+      return rects.length === 1 && Math.abs((rects[0]!.y0 ?? NaN) - (at - 2)) < 1e-9 && Math.abs((rects[0]!.y1 ?? NaN) - (at + 2)) < 1e-9;
+    })
+    .toBe(true);
   const [rect] = await bandRects(page);
-  expect(rect.y0).toBeCloseTo(at - 2, 9);
-  expect(rect.y1).toBeCloseTo(at + 2, 9);
-  expect(rect.fillcolor).toContain("rgba(");
+  expect(rect!.fillcolor).toContain("rgba(");
 });
 
 test("a group SD band spans the sham group's own spread", async ({ page }) => {
@@ -74,8 +77,10 @@ test("a group SD band spans the sham group's own spread", async ({ page }) => {
 
   // Sham is [10, 11, 12, 13, 14]: SD = sqrt(2.5).
   const sd = Math.sqrt(2.5);
-  await expect.poll(async () => (await bandRects(page)).length).toBe(1);
-  const [rect] = await bandRects(page);
-  expect(rect.y0).toBeCloseTo(at - sd, 9);
-  expect(rect.y1).toBeCloseTo(at + sd, 9);
+  await expect
+    .poll(async () => {
+      const rects = await bandRects(page);
+      return rects.length === 1 && Math.abs((rects[0]!.y0 ?? NaN) - (at - sd)) < 1e-9 && Math.abs((rects[0]!.y1 ?? NaN) - (at + sd)) < 1e-9;
+    })
+    .toBe(true);
 });

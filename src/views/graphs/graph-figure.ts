@@ -1019,7 +1019,7 @@ export async function buildGraphFigure(
   if (labels.length) fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...labels];
   if (graphHasValueAxis(type, buildOptions) && options.refLines?.length) {
     const { shapes, annotations } = refLineParts(buildOptions, !!horizontal, type, (line) =>
-      refLineBandHalfWidth(line, dataset.sets),
+      refLineBandHalfWidth(line, dataset.sets, dataset.summary),
     );
     fig.layout.shapes = [...((fig.layout.shapes as unknown[]) ?? []), ...shapes];
     fig.layout.annotations = [...((fig.layout.annotations as unknown[]) ?? []), ...annotations];

@@ -507,6 +507,7 @@ export function NumRow({
   label,
   value,
   required,
+  accept,
   help,
   onChange,
 }: {
@@ -514,6 +515,9 @@ export function NumRow({
   value?: number;
   /** A number it must hold: left blank, the field shows it again. */
   required?: boolean;
+  /** A typed number outside this is rejected and the field shows the
+   *  stored value again, instead of keeping the rejected text. */
+  accept?: (v: number) => boolean;
   help?: string;
   onChange: (v?: number) => void;
 }) {
@@ -533,7 +537,8 @@ export function NumRow({
           if (typed === shown) return;
           if (typed === "" && required) e.currentTarget.value = shown;
           else if (typed === "") onChange(undefined);
-          else if (Number.isFinite(Number(typed))) onChange(Number(typed));
+          else if (Number.isFinite(Number(typed)) && (!accept || accept(Number(typed)))) onChange(Number(typed));
+          else e.currentTarget.value = shown;
         }}
       />
     </Row>

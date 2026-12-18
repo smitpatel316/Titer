@@ -214,6 +214,33 @@ check("seq947: a valid band survives a save/load round trip; a malformed band is
   strictEqual(badOpacity?.[0].band, undefined, "an out-of-range opacity drops the band");
 });
 
+check("seq947: a summary-format group bands from its plotted means alone, never its SD/N metadata", () => {
+  const m = needModule();
+  // One row of Mean=10, SD=2, N=5: one plotted mean, no spread — the
+  // metadata must not pool into a phantom [10, 2, 5] sample.
+  const oneRow: DataSet[] = [
+    { name: "A", columns: [col("A:Mean", [10]), col("A:SD", [2]), col("A:N", [5])] },
+  ];
+  strictEqual(m.refBandHalfWidth({ kind: "sd", group: "A" }, oneRow, "mean-sd-n"), undefined);
+  deepStrictEqual(m.bandGroupNames(oneRow, "mean-sd-n"), []);
+  // Two rows: the spread is over the means [10, 12] alone (SD = sqrt(2)).
+  const twoRows: DataSet[] = [
+    { name: "A", columns: [col("A:Mean", [10, 12]), col("A:SD", [2, 3]), col("A:N", [5, 5])] },
+  ];
+  close(m.refBandHalfWidth({ kind: "sd", group: "A" }, twoRows, "mean-sd-n"), Math.SQRT2, "summary means SD");
+  deepStrictEqual(m.bandGroupNames(twoRows, "mean-sd-n"), ["A"]);
+  // Replicates pooling is unchanged when no summary format is named.
+  close(m.refBandHalfWidth({ kind: "sd", group: "Sham" }, sets), SD, "replicates SD unchanged");
+});
+
+check("seq947: MCP band fill must be #rrggbb, the saved-file colour format", async () => {
+  const src = await import("node:fs").then((fs) => fs.readFileSync("src/store/mcp-graphs.ts", "utf8"));
+  ok(
+    /band\.fill.*#\[0-9a-f\]\{6\}/s.test(src),
+    "mcp-graphs validates band fill against #rrggbb so accepted bands survive save/reload",
+  );
+});
+
 // Presence pins (pass on base and head — counted, labelled, first-checked):
 check("seq947 presence pin: error bars already offer a band style (1.1.5 behaviour present)", () => {
   ok((GRAPH_CHOICES.errorStyle as readonly string[]).includes("band"), "errorStyle must offer band");

@@ -14,14 +14,29 @@ import { centralTQuantile } from "../stats/distributions";
 import type { RefBand, RefLine } from "../store/types";
 import type { DataSet } from "./dataset";
 import { sd, sem } from "./summary";
+import type { SummaryFormat } from "./summary-format";
 
-/** Every number a data set holds, its columns pooled (a grouped table's
- *  group bands from all its replicate columns together). */
-const valuesOf = (set: DataSet): number[] => set.columns.flatMap((c) => c.values);
+/** Every observation a data set holds. A grouped table's group pools
+ *  all its replicate columns together; a summary-format group
+ *  (Mean/SD/N sub-columns) observes only its plotted means — pooling
+ *  the SD and N metadata in would invent a spread from one row. A
+ *  collapsed summary column (no ":Mean" sub-column) already holds
+ *  means alone. */
+const valuesOf = (set: DataSet, summary?: SummaryFormat): number[] => {
+  if (summary && summary !== "replicates") {
+    const means = set.columns.filter((c) => c.name.endsWith(":Mean"));
+    if (means.length) return means.flatMap((c) => c.values);
+  }
+  return set.columns.flatMap((c) => c.values);
+};
 
 /** The half-width a band spans around its line's value, in value-axis
  *  units; undefined when the band cannot be resolved (see the header). */
-export function refBandHalfWidth(band: RefBand | undefined, sets: readonly DataSet[]): number | undefined {
+export function refBandHalfWidth(
+  band: RefBand | undefined,
+  sets: readonly DataSet[],
+  summary?: SummaryFormat,
+): number | undefined {
   if (!band) return undefined;
   if (band.kind === "plusminus") {
     return band.amount !== undefined && Number.isFinite(band.amount) && band.amount > 0 ? band.amount : undefined;
@@ -29,7 +44,7 @@ export function refBandHalfWidth(band: RefBand | undefined, sets: readonly DataS
   if (!band.group) return undefined;
   const set = sets.find((s) => s.name === band.group);
   if (!set) return undefined;
-  const values = valuesOf(set);
+  const values = valuesOf(set, summary);
   if (values.length < 2) return undefined;
   const half =
     band.kind === "sd"
@@ -44,14 +59,18 @@ export function refBandHalfWidth(band: RefBand | undefined, sets: readonly DataS
 
 /** A line's band half-width over its graph's data sets; undefined for an
  *  unbanded line and for every unresolvable band. */
-export function refLineBandHalfWidth(line: RefLine, sets: readonly DataSet[]): number | undefined {
-  return refBandHalfWidth(line.band, sets);
+export function refLineBandHalfWidth(
+  line: RefLine,
+  sets: readonly DataSet[],
+  summary?: SummaryFormat,
+): number | undefined {
+  return refBandHalfWidth(line.band, sets, summary);
 }
 
 /** The group names a band can be taken from, in table order: the data
  *  sets holding at least two numbers (a spread needs two). The Format
  *  panel offers these; a saved group that has since shrunk below two
  *  still resolves to nothing at draw time, as above. */
-export function bandGroupNames(sets: readonly DataSet[]): string[] {
-  return sets.filter((s) => valuesOf(s).length >= 2).map((s) => s.name);
+export function bandGroupNames(sets: readonly DataSet[], summary?: SummaryFormat): string[] {
+  return sets.filter((s) => valuesOf(s, summary).length >= 2).map((s) => s.name);
 }
