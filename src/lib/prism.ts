@@ -207,6 +207,21 @@ interface PrismCellAttributes {
   attributes?: string[];
 }
 
+/** A table's `replicatesCount`, validated: a whole number from 0 to the
+ *  import ceiling (MAX_PRISM_DECLARED, below) — anything else (negative,
+ *  fractional, over the ceiling, not a number) is undefined, and the
+ *  caller warns and treats the count as absent/unknown. The raw sheet
+ *  number was trusted before: a grouped table with replicatesCount 1e9
+ *  fabricated that many subcolumns per group (the hang/OOM the range
+ *  cap was meant to close, via a different field), and a negative or
+ *  fractional count shifted the CSV cursor backwards/fractionally so
+ *  following datasets read the wrong columns (sweep 136). */
+function sanitizedReplicatesCount(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_PRISM_DECLARED)
+    return undefined;
+  return value;
+}
+
 /**
  * The pure helpers below are exported for the unit tests
  * (tests/unit-helpers.ts) — the converter only uses them internally, and
@@ -224,7 +239,7 @@ export function replicateCount(set: PrismDataSet, table: PrismDataSheet["table"]
       return n + (m[2] === undefined ? 1 : Number(m[2]) - Number(m[1]) + 1);
     }, 0);
   }
-  return table?.replicatesCount ?? 0;
+  return sanitizedReplicatesCount(table?.replicatesCount) ?? 0;
 }
 
 /**
@@ -1303,6 +1318,17 @@ export async function convertPrism(
     const setUids = Array.isArray(table.dataSets)
       ? table.dataSets.filter((u): u is string => typeof u === "string")
       : [];
+    // replicatesCount is file data, never trusted blindly (see
+    // sanitizedReplicatesCount): an unusable count is ignored — a
+    // dataset that needed it becomes unknown (inferred or refused
+    // below), never a negative/fractional/huge skip or group width.
+    const replicatesCount = sanitizedReplicatesCount(table.replicatesCount);
+    if (replicatesCount === undefined && table.replicatesCount !== undefined) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName}: the table's replicatesCount is ${String(table.replicatesCount)} — not a usable count (a whole number from 0 to ${MAX_PRISM_DECLARED.toLocaleString()}), so it was ignored.`,
+      });
+    }
     // ── Layout: resolve every dataset's subcolumn count BEFORE reading
     // any values (B1/B2/B3). A count is known from the dataset JSON
     // (replicates / replicate ranges / table replicatesCount); a missing
@@ -1311,9 +1337,13 @@ export async function convertPrism(
     // inferred from content.json's numberOfColumns when it is the ONLY
     // unknown. Two or more unknowns, or an inference that doesn't fit
     // the declared width, refuses the table — never silently shift.
-    // Absent declaration: the widest CSV row is the width on offer —
-    // the first row alone would refuse a ragged file whose later rows
-    // carry the second column (CodeRabbit #347).
+    // Absent declaration: the widest CSV row is the width on offer for
+    // inferring an unknown count — the first row alone would refuse a
+    // ragged file whose later rows carry the second column (CodeRabbit
+    // #347). It is NOT a declaration, though: a fully known layout wider
+    // than the CSV (trailing empty subcolumns omitted from every row)
+    // imports null-padded, refused only past the import ceiling
+    // (sweep 136).
     const declaredCols =
       numberOfColumns ?? csv.reduce((w, row) => Math.max(w, row.length), 0);
     // The CSV's first column holds row titles only when the table has a
@@ -1333,12 +1363,24 @@ export async function convertPrism(
     }
     // A present dataset's count is known unless its replicate ranges are
     // malformed — then it is unknown, never 0.
-    const knownCount = (set: PrismDataSet): number | null =>
-      replicateRangeProblems(set).length > 0 ? null : replicateCount(set, table);
+    const knownCount = (set: PrismDataSet): number | null => {
+      if (replicateRangeProblems(set).length > 0) return null;
+      // A present dataset with no replicates/ranges of its own takes the
+      // table's replicatesCount; an unusable one (warned above) makes
+      // its count unknown, never the raw negative/fractional/huge value.
+      if (
+        !Array.isArray(set.replicates) &&
+        !Array.isArray(set["replicate ranges"]) &&
+        table.replicatesCount !== undefined &&
+        replicatesCount === undefined
+      )
+        return null;
+      return replicateCount(set, table);
+    };
     // A missing dataset's skip count, when the table itself determines it.
     const missingCount = (): number | null => {
-      if (dataFormat === "y_replicates" && typeof table.replicatesCount === "number") {
-        return table.replicatesCount;
+      if (dataFormat === "y_replicates" && replicatesCount !== undefined) {
+        return replicatesCount;
       }
       return DATAFORMAT_SUBCOLUMNS[dataFormat] ?? null;
     };
@@ -1372,12 +1414,28 @@ export async function convertPrism(
       });
       continue;
     }
+    // How the width an unknown count is inferred from is named: a real
+    // declaration, or (absent one) the CSV's widest row — never claim a
+    // declaration the file didn't make.
+    const widthSource =
+      numberOfColumns !== undefined
+        ? `the file's ${declaredCols} declared columns`
+        : `the CSV's ${declaredCols}-column width`;
     if (unknownCount === 1) {
       const inferred = declaredCols - knownSum;
       if (inferred < 0) {
+        // The known counts already pass the width on offer, so the one
+        // unknown count can't be inferred from it — refuse, naming what
+        // actually bounds it (a declaration, a clamped declaration, or
+        // the CSV width), never a declaration that wasn't made.
         issues.push({
           severity: "warning",
-          message: `${displayName}: the known datasets already span ${knownSum} columns but the file declares only ${declaredCols}; the table was left out rather than guessing.`,
+          message:
+            numberOfColumns === undefined
+              ? `${displayName}: the known datasets already span ${knownSum} columns, wider than the CSV's ${declaredCols}-column width, so the unknown dataset's column count can't be inferred; the table was left out rather than guessing.`
+              : typeof content?.numberOfColumns === "number" && content.numberOfColumns > MAX_PRISM_DECLARED
+                ? `${displayName}: the known datasets already span ${knownSum} columns but the file declares ${content.numberOfColumns}, over the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling (clamped to ${MAX_PRISM_DECLARED.toLocaleString()}); the table was left out rather than guessing.`
+                : `${displayName}: the known datasets already span ${knownSum} columns but the file declares only ${declaredCols}; the table was left out rather than guessing.`,
         });
         continue;
       }
@@ -1388,7 +1446,7 @@ export async function convertPrism(
           message:
             inferred === 0
               ? `${displayName}: the X dataset “${table.xDataSet}” is missing; it spans no columns, so the table has no X column.`
-              : `${displayName}: the X dataset “${table.xDataSet}” is missing; ${inferred} column(s) were read as X (inferred from the file's ${declaredCols} declared columns).`,
+              : `${displayName}: the X dataset “${table.xDataSet}” is missing; ${inferred} column(s) were read as X (inferred from ${widthSource}).`,
         });
       } else {
         const idx = counts.indexOf(null);
@@ -1399,13 +1457,13 @@ export async function convertPrism(
             message:
               inferred === 0
                 ? `${displayName}: dataset “${setUids[idx]}” is missing; it spans no columns, so nothing was skipped.`
-                : `${displayName}: dataset “${setUids[idx]}” is missing; its ${inferred} column(s) were skipped (inferred from the file's ${declaredCols} declared columns).`,
+                : `${displayName}: dataset “${setUids[idx]}” is missing; its ${inferred} column(s) were skipped (inferred from ${widthSource}).`,
           });
         } else {
           const problems = replicateRangeProblems(setJsons[idx] as PrismDataSet);
           issues.push({
             severity: "warning",
-            message: `${displayName}: dataset “${setUids[idx]}” has malformed replicate ranges (${problems.join("; ")}); its column count was inferred from the file's ${declaredCols} declared columns (${inferred} column(s)).`,
+            message: `${displayName}: dataset “${setUids[idx]}” has malformed replicate ranges (${problems.join("; ")}); its column count was inferred from ${widthSource} (${inferred} column(s)).`,
           });
         }
       }
@@ -1417,19 +1475,30 @@ export async function convertPrism(
         const c = counts[i] as number;
         issues.push({
           severity: "warning",
-          message: `${displayName}: dataset “${uid}” is missing; its ${c} column(s) were skipped (${dataFormat === "y_replicates" ? "the table's replicatesCount" : `the table's ${dataFormat} shape`}).`,
+          message: `${displayName}: dataset “${uid}” is missing; its ${c} column(s) were skipped (${dataFormat === "y_replicates" && replicatesCount !== undefined ? "the table's replicatesCount" : `the table's ${dataFormat} shape`}).`,
         });
       });
     }
-    if (unknownCount === 0 && knownSum > declaredCols) {
+    if (
+      unknownCount === 0 &&
+      ((numberOfColumns !== undefined && knownSum > declaredCols) || knownSum > MAX_PRISM_DECLARED)
+    ) {
       // Every count is "known", yet they span more columns than the file
       // declares — the inferred-count branch above refuses this same shape
       // (inferred < 0), but with no unknowns nothing checked it: the
       // emission loops fabricated null columns past the CSV (and, for a
-      // huge declared count, walked them for a very long time).
+      // huge declared count, walked them for a very long time). With NO
+      // declaration the CSV width is not a bound — trailing empty
+      // subcolumns are omitted from every row, and csvCol null-pads past
+      // the end — so only the import ceiling refuses there (sweep 136).
       issues.push({
         severity: "warning",
-        message: `${displayName}: the known datasets already span ${knownSum} columns but the file declares only ${declaredCols}; the table was left out rather than guessing.`,
+        message:
+          numberOfColumns === undefined
+            ? `${displayName}: the known datasets already span ${knownSum} columns, over the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling; the table was left out rather than guessing.`
+            : typeof content?.numberOfColumns === "number" && content.numberOfColumns > MAX_PRISM_DECLARED
+              ? `${displayName}: the known datasets already span ${knownSum} columns but the file declares ${content.numberOfColumns}, over the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling (clamped to ${MAX_PRISM_DECLARED.toLocaleString()}); the table was left out rather than guessing.`
+              : `${displayName}: the known datasets already span ${knownSum} columns but the file declares only ${declaredCols}; the table was left out rather than guessing.`,
       });
       continue;
     }
@@ -1540,11 +1609,36 @@ export async function convertPrism(
       groups = layoutSets.filter((e) => e.set !== null).length;
       // A dataset may hold more subcolumns than the table's
       // replicatesCount declares — the group spans the widest dataset,
-      // never fewer columns than a dataset actually has.
-      replicates = Math.max(
-        table.replicatesCount ?? 0,
+      // never fewer columns than a dataset actually has. The count is
+      // the sanitized one: a raw 1e9 here fabricated that many padded
+      // subcolumns per group (sweep 136).
+      const widestGroup = Math.max(
+        0,
         ...layoutSets.filter((e) => e.set !== null).map((e) => e.count),
       );
+      replicates = Math.max(replicatesCount ?? 0, widestGroup);
+      // Padding every group out to a replicatesCount wider than any
+      // dataset fabricates empty subcolumns; that is only the file's
+      // trailing-empty shape while the padded span fits the declared
+      // width (or, absent a declaration, the import ceiling). Past
+      // that it is a contradiction, not data — pad only to the widest
+      // dataset and say so, instead of walking the fabricated columns.
+      const paddedSpan =
+        titleCols +
+        (xCount as number) +
+        layoutSets.reduce((n, e) => n + (e.set === null ? e.count : 0), 0) +
+        groups * replicates;
+      if (
+        replicates > widestGroup &&
+        ((numberOfColumns !== undefined && paddedSpan > numberOfColumns) ||
+          paddedSpan > MAX_PRISM_DECLARED)
+      ) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName}: the table's replicatesCount (${replicatesCount}) would pad each group to ${replicates} subcolumns, wider than ${numberOfColumns !== undefined ? `the file's ${numberOfColumns} declared columns` : `the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling`}; groups were padded only to the widest dataset (${widestGroup} subcolumn${widestGroup === 1 ? "" : "s"}).`,
+        });
+        replicates = widestGroup;
+      }
       // One group's summary format: the format whose subcolumn labels
       // span the group's full width — the table's format first (BUG-9
       // precedence: a y_cv_n table whose datasets say y_sd_n still means
@@ -1766,7 +1860,7 @@ export async function convertPrism(
       datasetUids: setUids,
       datasetColumns,
       datasetColumnIndexes,
-      ...(typeof table.replicatesCount === "number" ? { replicatesCount: table.replicatesCount } : {}),
+      ...(replicatesCount !== undefined ? { replicatesCount } : {}),
     });
     report.tables.push(name);
     if (snapshot) {
