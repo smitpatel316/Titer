@@ -1,12 +1,28 @@
 import { createHash } from "node:crypto";
-import { open, readFile, unlink } from "node:fs/promises";
-import { basename, extname, resolve } from "node:path";
+import { mkdir, open, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, extname, join, resolve, sep } from "node:path";
 import app from "../../package.json";
 import { formatWriteReport, writePrism } from "../../src/lib/prism-write";
 import { parseProjectText, serializeProjectFile } from "../../src/lib/project-file";
 import { convertPrism, formatReport } from "../../src/lib/prism";
+import { parsePzfx } from "../../src/lib/pzfx";
+import {
+  failedLossReport,
+  formatBatchReportText,
+  formatFileLossReport,
+  prismLossReport,
+  pzfxLossReport,
+  skippedLossReport,
+  summarizeBatch,
+  writeLossReport,
+  type FileLossReport,
+  type LossFormat,
+} from "./loss-report";
 
-const usageLine = "Usage: npm --prefix converter run convert -- <input.prism|input.hlx> [output.hlx|output.prism] [--json]";
+const usageLine = [
+  "Usage: npm --prefix converter run convert -- <input.prism|input.pzfx|input.hlx> [output.hlx|output.prism] [--json]",
+  "   or: npm --prefix converter run convert -- --batch <input-folder> <output-folder> [--json]",
+].join("\n");
 
 function usage(message?: string): never {
   if (message) console.error(message);
@@ -26,10 +42,56 @@ function checksum(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function convert(source: Buffer, input: string, inputType: ".prism" | ".hlx") {
+type InputType = ".prism" | ".pzfx" | ".hlx";
+
+interface Conversion {
+  data: string | Uint8Array;
+  /** The machine-readable report object (`--json` prints it plus `lossReport`). */
+  report: object;
+  /** The pre-existing human-readable transfer text, unchanged. */
+  text: string;
+  /** seq 945: what transferred / regenerated / dropped, per file. */
+  loss: FileLossReport;
+}
+
+async function convert(source: Buffer, input: string, inputType: InputType, output: string): Promise<Conversion> {
+  const sourceName = basename(input);
+  const outputName = basename(output);
   if (inputType === ".prism") {
-    const { project, report } = await convertPrism(source, basename(input));
-    return { data: serializeProjectFile(project), report, text: formatReport(report) };
+    const { project, report } = await convertPrism(source, sourceName);
+    return {
+      data: serializeProjectFile(project),
+      report: { ...report },
+      text: formatReport(report),
+      loss: prismLossReport(report, sourceName, outputName),
+    };
+  }
+  if (inputType === ".pzfx") {
+    const imported = parsePzfx(source.toString("utf8").replace(/^\uFEFF/, ""));
+    const firstError = imported.issues.find((issue) => issue.severity === "error");
+    if (firstError || imported.tables.length === 0) {
+      throw new Error(firstError?.message ?? "No tables in this file could be imported.");
+    }
+    const text = [
+      `Converted “${sourceName}” (.pzfx).`,
+      `Tables transferred: ${imported.tables.length}${imported.tables.length ? " — " + imported.tables.join(", ") : ""}`,
+      ...(imported.infoSheets.length
+        ? [`Info sheets transferred: ${imported.infoSheets.length} — ${imported.infoSheets.join(", ")}.`]
+        : []),
+      ...imported.issues.map((issue) => `${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`),
+    ].join("\n");
+    return {
+      data: serializeProjectFile(imported.project),
+      report: {
+        source: sourceName,
+        format: ".pzfx",
+        tables: imported.tables,
+        infoSheets: imported.infoSheets,
+        issues: imported.issues,
+      },
+      text,
+      loss: pzfxLossReport(imported, sourceName, outputName),
+    };
   }
 
   let parsed: ReturnType<typeof parseProjectText>;
@@ -46,15 +108,43 @@ async function convert(source: Buffer, input: string, inputType: ".prism" | ".hl
     data: bytes,
     report: { ...report, readIssues: parsed.issues },
     text: [...readWarnings, formatWriteReport(report)].join("\n"),
+    loss: writeLossReport(report, sourceName, outputName),
   };
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  if (argv.length === 1 && argv[0] === "--help") {
-    console.log(usageLine);
-    return;
+/** Writes `data` to a new file, refusing to overwrite (as the single-file CLI always has). */
+async function writeNewFile(output: string, data: string | Uint8Array) {
+  const handle = await open(output, "wx").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST") {
+      throw new Error(`Can't write “${output}” — the output already exists. Choose a different path.`);
+    }
+    throw new Error(`Can't write “${output}” — check the folder exists and is writable.`);
+  });
+  try {
+    await handle.writeFile(data);
+    await handle.close();
+  } catch {
+    await handle.close().catch(() => {});
+    await unlink(output).catch(() => {});
+    throw new Error(`Can't finish writing “${output}” — check the folder and available disk space.`);
   }
+}
+
+/** Converts one file to a new output, with the source-preservation guard. */
+async function convertToFile(input: string, output: string, inputType: InputType): Promise<Conversion> {
+  const source = await readSource(input);
+  const result = await convert(source, input, inputType, output);
+  const after = await readSource(input).catch(() => {
+    throw new Error(`“${basename(input)}” disappeared while converting — the output was not written. Try again.`);
+  });
+  if (checksum(source) !== checksum(after)) {
+    throw new Error(`“${basename(input)}” changed while converting — the output was not written. Try again.`);
+  }
+  await writeNewFile(output, result.data);
+  return result;
+}
+
+async function convertSingle(argv: string[]) {
   const asJson = argv.includes("--json");
   const args = argv.filter((argument) => argument !== "--json");
   const [inputArg, outputArg] = args;
@@ -65,36 +155,111 @@ async function main() {
   const invocationDir = process.env.INIT_CWD ?? process.cwd();
   const input = resolve(invocationDir, inputArg);
   const extension = extname(input);
-  const inputType = extension.toLowerCase();
-  if (inputType !== ".prism" && inputType !== ".hlx") usage("Input must end in .prism or .hlx.");
-  const outputType = inputType === ".prism" ? ".hlx" : ".prism";
+  const inputType = extension.toLowerCase() as InputType;
+  if (inputType !== ".prism" && inputType !== ".pzfx" && inputType !== ".hlx") {
+    usage("Input must end in .prism, .pzfx or .hlx.");
+  }
+  const outputType = inputType === ".hlx" ? ".prism" : ".hlx";
   const output = outputArg ? resolve(invocationDir, outputArg) : `${input.slice(0, -extension.length)}${outputType}`;
   if (extname(output).toLowerCase() !== outputType) usage(`Output “${output}” must end in ${outputType}.`);
 
-  const source = await readSource(input);
-  const result = await convert(source, input, inputType);
-  const after = await readSource(input).catch(() => {
-    throw new Error(`“${basename(input)}” disappeared while converting — the output was not written. Try again.`);
+  const result = await convertToFile(input, output, inputType);
+  const lossText = formatFileLossReport(result.loss);
+  console.log(
+    asJson
+      ? JSON.stringify({ ...result.report, lossReport: result.loss }, null, 2)
+      : `${result.text}\n${lossText}\nWrote “${output}”.`,
+  );
+}
+
+async function convertBatch(argv: string[]) {
+  const asJson = argv.includes("--json");
+  const args = argv.filter((argument) => argument !== "--json" && argument !== "--batch");
+  const [inputArg, outputArg] = args;
+  if (args.length !== 2 || args.some((argument) => argument.startsWith("--"))) usage();
+
+  const invocationDir = process.env.INIT_CWD ?? process.cwd();
+  const inputDir = resolve(invocationDir, inputArg);
+  const outputDir = resolve(invocationDir, outputArg);
+  const inputStat = await stat(inputDir).catch(() => null);
+  if (!inputStat?.isDirectory()) usage(`Input folder “${inputDir}” isn't a folder — check the path.`);
+  if (outputDir === inputDir || outputDir.startsWith(inputDir + sep)) {
+    usage("Output folder must be outside the input folder, so converted projects never land among the sources.");
+  }
+  await mkdir(outputDir, { recursive: true }).catch(() => {
+    throw new Error(`Can't create output folder “${outputDir}” — check the path and permissions.`);
   });
-  if (checksum(source) !== checksum(after)) {
-    throw new Error(`“${basename(input)}” changed while converting — the output was not written. Try again.`);
+
+  const entries = await readdir(inputDir, { withFileTypes: true });
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+  const files: FileLossReport[] = [];
+  for (const entry of entries) {
+    const name = entry.name;
+    const extension = extname(name).toLowerCase();
+    const input = join(inputDir, name);
+    const isPrismKind = extension === ".prism" || extension === ".pzfx";
+    const entryStat = await stat(input).catch(() => null);
+    if (entry.isDirectory() || entryStat?.isDirectory()) {
+      files.push(
+        skippedLossReport(
+          name,
+          (isPrismKind ? extension : extension || "directory") as LossFormat,
+          "directory — batch import does not recurse; convert the files inside it directly",
+        ),
+      );
+      continue;
+    }
+    if (!isPrismKind) {
+      files.push(skippedLossReport(name, extension || "directory", "not a .prism or .pzfx file"));
+      continue;
+    }
+    const format = extension as ".prism" | ".pzfx";
+    const output = join(outputDir, `${name.slice(0, -extname(name).length)}.hlx`);
+    try {
+      const result = await convertToFile(input, output, format);
+      files.push(result.loss);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`error: “${name}” — ${message}`);
+      files.push(failedLossReport(name, format, message));
+    }
   }
 
-  const handle = await open(output, "wx").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "EEXIST") {
-      throw new Error(`Can't write “${output}” — the output already exists. Choose a different path.`);
-    }
-    throw new Error(`Can't write “${output}” — check the folder exists and is writable.`);
+  const report = summarizeBatch(files);
+  const jsonPath = join(outputDir, "import-loss-report.json");
+  const textPath = join(outputDir, "import-loss-report.txt");
+  await writeFile(jsonPath, `${JSON.stringify(report, null, 2)}\n`).catch(() => {
+    throw new Error(`Can't write the loss report “${jsonPath}” — check the folder and available disk space.`);
   });
-  try {
-    await handle.writeFile(result.data);
-    await handle.close();
-  } catch {
-    await handle.close().catch(() => {});
-    await unlink(output).catch(() => {});
-    throw new Error(`Can't finish writing “${output}” — check the folder and available disk space.`);
+  await writeFile(textPath, `${formatBatchReportText(report)}\n`).catch(() => {
+    throw new Error(`Can't write the loss report “${textPath}” — check the folder and available disk space.`);
+  });
+
+  if (asJson) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`${formatBatchReportText(report)}\nWrote “${jsonPath}” and “${textPath}”.`);
   }
-  console.log(asJson ? JSON.stringify(result.report, null, 2) : `${result.text}\nWrote “${output}”.`);
+  if (report.totals.discovered === 0) {
+    console.error(`No .prism or .pzfx files found in “${inputDir}”.`);
+  }
+  if (report.totals.failed > 0 || report.totals.converted === 0) {
+    process.exitCode = 1;
+  }
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.length === 1 && argv[0] === "--help") {
+    console.log(usageLine);
+    return;
+  }
+  if (argv.includes("--batch")) {
+    await convertBatch(argv);
+    return;
+  }
+  await convertSingle(argv);
 }
 
 try {
