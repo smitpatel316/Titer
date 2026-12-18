@@ -95,6 +95,7 @@ The app ships the following 72 R packages inside `dist/webr-repo` (webR 0.6.0, R
 | withr | 3.0.3 | MIT + file LICENSE |
 | zoo | 1.9-1 | GPL-2 \| GPL-3 |
 | [Plotly.js](https://github.com/plotly/plotly.js) | 4.1.2 | MIT | Drawing the graphs |
+| [Graphitix](https://github.com/michelwassef/Graphitix) (`js/shared/vennGeometryModel.js`, commit 6cd6fe88) | — | MIT, © 2026 Michel Wassef | Ported to TypeScript as `src/lib/venn-geometry.ts`: the area-proportional Venn circle placement (lens area, overlap bisection, trilateration) and its rect helpers. The UpSet plot's rendering is Titer's own. |
 | [React](https://react.dev) and React DOM | 19.3.0 | MIT | The interface |
 | [Tauri](https://tauri.app) (with its dialog, window-state and updater plugins) | 2.12 | MIT or Apache-2.0 | The native macOS app around the interface |
 | [objc2](https://github.com/madsmtm/objc2) | 0.6.4 | MIT | Talking to macOS from the native side |
@@ -137,6 +138,20 @@ afresh from the published Gardner-Altman/Cumming estimation-graphics
 literature (Ho et al. 2019; Cumming 2012); no OctavaPlot code or text
 (GPL-3.0-only) was used.
 
+The Graphitix portion above is under the MIT License:
+
+> Copyright (c) 2026 Michel Wassef
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+> the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+> to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+> copyright notice and this permission notice shall be included in all copies or substantial portions of the
+> Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+> LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+> SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+> OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+> DEALINGS IN THE SOFTWARE.
 ## Test data
 
 The `.pzfx` files in `tests/testdata/` (used only by the test suite, not shipped in
