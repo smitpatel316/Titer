@@ -7147,11 +7147,11 @@ const mcpLaggingHarness = (withRevisionWait: boolean) => {
         type: "create",
         node: { id: genId("table"), type: "table", name: "Table", parentId: null, tableType, data: TABLES[tableType].defaultData() },
       }),
-    createTableWithData: (tableType, data, name) =>
-      dispatch({
-        type: "create",
-        node: { id: genId("table"), type: "table", name, parentId: null, tableType, data },
-      }),
+    createTableWithData: (tableType, data, name, releaseSource) => {
+      const id = genId("table");
+      dispatch({ type: "createTable", id, tableType, name, data, releaseSource });
+      return id;
+    },
     createSimulatedTable: neverUnused,
     updateTable: (id, data, label, move) => dispatch({ type: "updateTable", id, data, label, move }),
     removeDataSet: (id, data, setName, label) => dispatch({ type: "removeDataSet", id, data, setName, label }),
@@ -66321,7 +66321,7 @@ check("labforge B5: no-analyses plugin parses with an entry, fails without one",
 // gated by the new permissions, and fail closed without them.
 check("labforge capabilities: importData and secure storage commands are permission-gated", async () => {
   const { checkCapability, commandsAllowedBy } = await import("../src/plugins/index");
-  deepStrictEqual(commandsAllowedBy(["import-data"]), ["titer.importData"]);
+  deepStrictEqual(commandsAllowedBy(["import-data"]), ["titer.importData", "titer.importCsv"]);
   deepStrictEqual(commandsAllowedBy(["secure-storage"]), [
     "titer.secureGet",
     "titer.secureSet",
@@ -77276,6 +77276,189 @@ check(
   },
 );
 
+async function directCsvHarness() {
+  const { createCsvImportSession } = await import("../src/plugins/host-import-csv");
+  const { sha256 } = await import("../src/lib/release-source");
+  const origin = "https://lab.example.invalid";
+  const identity = { id: "example.plugin", networkHosts: [origin] };
+  const text = "Sample,A,B\r\nA1,1,2\r\n";
+  const source = { origin, labId: "lab", runId: "run", packageId: "pkg", version: 1,
+    csvSha256: await sha256(new TextEncoder().encode(text)) };
+  let tabs = makeInitialTabsState();
+  const get = () => tabs.tabs[tabs.activeId];
+  const control = {
+    time: 0, approve: true, switchAtCommit: false,
+    switchTab() { tabs = tabsReducer(tabs, { type: "openTab", id: "second", duplicate: true }); },
+    undo() { tabs = tabsReducer(tabs, { type: "undo" }); },
+    reload() {
+      const { nodes, rootOrder, childOrder, activeNodeId } = get();
+      tabs = tabsReducer(tabs, { type: "load", nodes, rootOrder, childOrder, activeNodeId, filePath: null });
+    },
+  };
+  const session = createCsvImportSession(identity, {
+    get, now: () => control.time,
+    title: () => tabInfos(tabs).find(t => t.active)!.title,
+    confirm: async (project, name) => {
+      strictEqual(project, "Untitled");
+      strictEqual(name, "Results");
+      return control.approve;
+    },
+    create(expectedProject, tableType, data, name, releaseSource) {
+      if (control.switchAtCommit) control.switchTab();
+      tabs = tabsReducer(tabs, { type: "createTable", expectedProject, tableType, data, name, releaseSource, id: "fresh" });
+      return "fresh";
+    },
+  });
+  const { operationId } = await session.handle({ action: "target" }) as { operationId: string };
+  return {
+    control, session, get, source, identity, operationId,
+    confirm: (override = {}) => session.handle({ action: "confirm", operationId, name: "Results",
+      releaseSource: { ...source, pluginId: "spoof", ...override } }),
+    commit: (dataBase64 = btoa(text)) => session.handle({ action: "commit", operationId, dataBase64 }),
+    status: () => session.handle({ action: "status", operationId }),
+  };
+}
+
+check("labforge direct CSV: a lost reply resolves to the one linked table and undo never recreates it", async () => {
+  const { checkCapability } = await import("../src/plugins/index");
+  strictEqual(checkCapability(["save-file", "read-table"], "titer.importCsv").allowed, false);
+  strictEqual(checkCapability(["import-data"], "titer.importCsv").allowed, true);
+  const h = await directCsvHarness();
+  const before = h.get().rootOrder.length;
+  deepStrictEqual(await h.confirm(), { confirmed: true });
+  const pending = h.commit();
+  await rejects(h.commit(), /fresh confirmation/);
+  const result = await pending;
+  deepStrictEqual(await h.status(), result);
+  strictEqual(h.get().rootOrder.length, before + 1);
+  strictEqual(h.get().nodes.fresh.name, "Results");
+  strictEqual(h.get().nodes.fresh.releaseSource?.pluginId, "example.plugin");
+  strictEqual(h.get().nodes.fresh.data?.rows.length, 1);
+  h.control.undo();
+  deepStrictEqual(await h.status(), { status: "unresolved" });
+  await rejects(h.commit(), /fresh confirmation/);
+  strictEqual(h.get().rootOrder.length, before);
+});
+
+check("labforge direct CSV: recover only a unique matching saved table after a host restart", async () => {
+  const { createCsvImportSession } = await import("../src/plugins/host-import-csv");
+  const { releaseForPlugin } = await import("../src/lib/release-source");
+  const h = await directCsvHarness();
+  await h.confirm({ importOperationId: "plugin-supplied" });
+  await h.commit();
+  h.session.reset();
+  const saved = read(serializeProjectFile(h.get())).project;
+  const current = reducer(makeInitialState(), { type: "load", ...saved, filePath: null });
+  strictEqual(current.nodes.fresh.releaseSource?.importOperationId, h.operationId);
+  const columns = await releaseForPlugin(current.nodes.fresh, h.identity);
+  ok(!("importOperationId" in columns.releaseSource!));
+  const status = async (id: string, operationId: string, source = h.source) => {
+    const session = createCsvImportSession({ ...h.identity, id }, {
+      get: () => current, title: () => "Reopened", confirm: async () => false,
+      create() { throw new Error("recovery must never create a table"); },
+    });
+    return session.handle({ action: "status", operationId, releaseSource: source });
+  };
+  strictEqual((await status(h.identity.id, h.operationId) as { status: string }).status, "imported");
+  for (const lookup of [
+    status("another.plugin", h.operationId), status(h.identity.id, "unknown"),
+    status(h.identity.id, h.operationId, { ...h.source, packageId: "different" }),
+    status(h.identity.id, h.operationId, { ...h.source, csvSha256: "0".repeat(64) }),
+  ]) deepStrictEqual(await lookup, { status: "unresolved" });
+  const duplicate = { ...current.nodes.fresh, id: "duplicate" };
+  const copy = { ...current, nodes: { ...current.nodes, duplicate } };
+  const ambiguous = createCsvImportSession(h.identity, {
+    get: () => copy, title: () => "Duplicate", confirm: async () => false,
+    create() { throw new Error("must not create a table"); },
+  });
+  deepStrictEqual(await ambiguous.handle({ action: "status", operationId: h.operationId, releaseSource: h.source }),
+    { status: "unresolved" });
+});
+
+check("labforge direct CSV: reject cancellation, altered bytes, missing grants, expired and replaced targets", async () => {
+  for (const change of ["decline", "digest", "format", "large", "origin", "expiry", "duplicate", "reload", "reset", "queued"]) {
+    const h = await directCsvHarness();
+    if (change === "decline") h.control.approve = false;
+    if (change === "origin") {
+      await rejects(h.confirm({ origin: "https://foreign.invalid" }), /declared server/);
+    } else {
+      const answer = h.confirm();
+      if (change === "duplicate") h.control.switchTab();
+      if (change === "duplicate") await rejects(answer, /destination changed/);
+      else deepStrictEqual(await answer, { confirmed: change !== "decline" });
+    }
+    if (change === "expiry") h.control.time = 120_000;
+    if (change === "reload") h.control.reload();
+    if (change === "reset") h.session.reset();
+    if (change === "queued") {
+      h.control.switchAtCommit = true;
+      deepStrictEqual(await h.commit(), { status: "unresolved" });
+    } else {
+      const data = change === "digest" ? btoa("x,y\n1,2") : change === "format" ? "!!!!" :
+        change === "large" ? "A".repeat(12 * 1024 * 1024) : undefined;
+      await rejects(h.commit(data), /confirmation|destination changed|differs|8 MiB/);
+    }
+    ok(!h.get().nodes.fresh, change);
+  }
+});
+
+check("labforge release source: bound at import, survives rename and reopen, detects local changes", async () => {
+  const { createImportDataHandler } = await import("../src/plugins/host-import");
+  const { releaseForPlugin, sha256 } = await import("../src/lib/release-source");
+  const path = "/tmp/release.csv";
+  const bytes = new TextEncoder().encode("Sample,A,B\r\nA1,1,2\r\n");
+  const harness = mcpImportDataHarness({ [path]: bytes });
+  const origin = "https://lab.example.invalid";
+  const identity = { id: "titer.labforge", networkHosts: [origin] };
+  const ref = { origin, labId: "lab-1", runId: "run-1", packageId: "pkg-1", version: 1, csvSha256: await sha256(bytes) };
+  const handler = createImportDataHandler(async (action, args, releaseReference) => {
+    const job = { action, args, job_id: "job-source", project_id: "project-1", status: "queued" as const };
+    return (await executeJob(job, { ...harness.deps, releaseReference })).result;
+  }, identity);
+  const submit = (releaseSource: unknown) => handler("titer.importData", { path, name: "Results", releaseSource }) as
+    Promise<{ table_id: string; release_source: { packageId: string } }>;
+  const count = harness.state().rootOrder.length;
+  await rejects(submit({ ...ref, origin: "https://elsewhere.invalid" }), /declared server/);
+  await rejects(submit({ ...ref, csvSha256: "0".repeat(64) }), /saved CSV differs/);
+  await rejects(submit({ ...ref, runId: "../../other" }), /valid package/);
+  strictEqual(harness.state().rootOrder.length, count);
+  const first = await submit({ ...ref, pluginId: "other.plugin", token: "never-save-this" });
+  const second = await submit({ ...ref, packageId: "pkg-2", version: 2 });
+  strictEqual(first.release_source.packageId, "pkg-1");
+  strictEqual(second.release_source.packageId, "pkg-2");
+  harness.dispatch({ type: "rename", id: first.table_id, name: "Renamed" });
+  const { nodes, rootOrder, childOrder, activeNodeId } = harness.state();
+  const saved = serializeProjectFile({ nodes, rootOrder: [...rootOrder].reverse(), childOrder, activeNodeId });
+  ok(!saved.includes("never-save-this") && !saved.includes(path));
+  const reopened = read(saved).project;
+  const node = reopened.nodes[first.table_id]!;
+  strictEqual(node.name, "Renamed");
+  strictEqual(tableToCsv(node.data!), "Sample,A,B\nA1,1,2");
+  const changed = { ...node, data: { ...node.data!, rowTitleHeader: "Sample code" } };
+  strictEqual((await releaseForPlugin(changed, identity)).releaseSource?.modified, true);
+  deepStrictEqual((await releaseForPlugin(node, identity)).releaseSource, { ...ref, pluginId: identity.id, modified: false });
+  strictEqual(reopened.nodes[second.table_id]?.releaseSource?.packageId, "pkg-2");
+  deepStrictEqual(await releaseForPlugin(node, { ...identity, id: "other.plugin" }), {});
+  deepStrictEqual(await releaseForPlugin(node, { ...identity, networkHosts: [] }), {});
+  const data = { ...node.data!, rows: [["A1", "99", "2"]] };
+  harness.dispatch({ type: "updateTable", id: node.id, data, label: "Edit cell" });
+  const edited = read(serializeProjectFile(harness.state())).project.nodes[node.id]!;
+  const source = (await releaseForPlugin(edited, identity)).releaseSource;
+  strictEqual(source?.modified, true);
+  strictEqual(source?.packageId, "pkg-1");
+  const broken = JSON.parse(saved);
+  broken.project.nodes[node.id].releaseSource.origin = "https://user:password@lab.example.invalid";
+  strictEqual(read(JSON.stringify(broken)).project.nodes[node.id]?.releaseSource, undefined);
+});
+
+check("labforge release source: ordinary MCP job arguments cannot impersonate a plugin", async () => {
+  const path = "/tmp/manual.csv";
+  const harness = mcpImportDataHarness({ [path]: "X,Y\n1,2\n" });
+  const result = await harness.run("job-manual", "import-data-file", { path, releaseSource: { pluginId: "titer.labforge" } });
+  const table = result.result as { table_id: string };
+  strictEqual(harness.state().nodes[table.table_id]?.releaseSource, undefined);
+});
+
 check("labforge-r2 import: validates args and forwards import-data-file; bad files never reach dispatch", async () => {
   const { createImportDataHandler } = await import("../src/plugins/host-import");
   const jobs: { action: string; args: Record<string, unknown> }[] = [];
@@ -77494,6 +77677,7 @@ check(
       "titer.openLink",
       "titer.fetch",
       "titer.importData",
+      "titer.importCsv",
       "titer.secureGet",
       "titer.secureSet",
       "titer.secureDelete",

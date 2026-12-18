@@ -24,6 +24,7 @@
 // (not the `PluginPermission` union) so this module never depends on
 // the manifest type.
 
+import { releaseReference, type ReleaseReference } from "../lib/release-source";
 import type { PluginHostHandler } from "./isolation";
 
 /** The command name, pending capabilities.ts registration. */
@@ -38,11 +39,14 @@ export const IMPORT_DATA_EXTENSIONS: readonly string[] = ["csv", "tsv", "txt", "
 
 /** The dispatch function the app binds: `(action, args) => result`,
  *  with the project already bound (the app's `executeJob` wrapper). */
-export type PluginDispatchFn = (action: string, args: Record<string, unknown>) => Promise<unknown>;
+export type PluginDispatchFn = (action: string, args: Record<string, unknown>, source?: ReleaseReference) => Promise<unknown>;
 
 /** The args `titer.importData` takes. `path` is a filesystem path the
  *  app can read (the file the plugin just saved); `name` is the table
- *  name, defaulting to the file's name. */
+ *  name, defaulting to the file's name. For a linked CSV, also pass
+ *  releaseSource with origin, labId, runId, packageId, version and
+ *  csvSha256. The host supplies the plugin id and computes the table
+ *  digest. Validate these separately at the router's identity boundary. */
 export interface ImportDataArgs {
   path: string;
   name?: string;
@@ -81,11 +85,19 @@ export function validateImportDataArgs(args: unknown): ImportDataArgs {
  * Build the `titer.importData` host handler. The dispatch function is
  * supplied by the app (bound to the open project); the handler only
  * validates and forwards, and returns the job's result unchanged —
- * `{ project_id, table_id, name, table_type, rows, data_columns, notes }`.
+ * `{ project_id, table_id, name, table_type, rows, data_columns, notes }`
+ * plus `release_source` when the store attached a release to the table.
  */
-export function createImportDataHandler(dispatch: PluginDispatchFn): PluginHostHandler {
+export function createImportDataHandler(dispatch: PluginDispatchFn, identity?: { id: string; networkHosts?: readonly string[] }): PluginHostHandler {
   return async (_command: string, args: unknown): Promise<unknown> => {
     const validated = validateImportDataArgs(args);
-    return dispatch("import-data-file", { path: validated.path, ...(validated.name ? { name: validated.name } : {}) });
+    const raw = (args as Record<string, unknown>).releaseSource;
+    if (raw === undefined) return dispatch("import-data-file", { ...validated });
+    const source = releaseReference(raw, identity?.id);
+    if (!source || !identity?.networkHosts?.includes(source.origin) || !/\.csv$/i.test(validated.path)) {
+      throw plainError("This release reference needs a CSV, a declared server and a valid package checksum.");
+    }
+    // Identity comes from the router. MCP job arguments cannot claim a plugin identity.
+    return dispatch("import-data-file", { ...validated }, source);
   };
 }

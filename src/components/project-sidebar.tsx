@@ -88,7 +88,9 @@ export function SidebarToggle({ className }: { className?: string }) {
   );
 }
 
-export function ProjectSidebar() {
+export function ProjectSidebar({ workspaceItems }: {
+  workspaceItems?: (nodeId: string) => { text: string; action: () => void }[];
+} = {}) {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
   const { tables, samples, infos, figures, orphaned, activeNodeId } = useOutline();
   // The Family panel (seq 240 remainder G5) reads the whole project: the
@@ -564,6 +566,7 @@ export function ProjectSidebar() {
       { text: "Simulate data…", action: () => openSelector({ kind: "simulate-data", tableId: table.id }) },
       { text: "Use Wand…", action: () => openSelector({ kind: "wand", tableId: table.id }) },
       { text: "Batch Analyze…", action: () => openSelector({ kind: "batch-analyze", tableId: table.id }) },
+      ...(workspaceItems?.(table.id) ?? []),
       { text: "New Graph…", action: () => openSelector({ kind: "new-graph", tableId: table.id }) },
       // Add as a source table without dragging (seq 316): the keyboard
       // equivalent of dropping this table on a graph — same-type graphs
@@ -631,6 +634,7 @@ export function ProjectSidebar() {
   // graph to make, and the items stay out of the way.
   const sampleMenu = (sample: OutlineNode & { children: OutlineNode[] }) =>
     void popupMenu([
+      ...(workspaceItems?.(sample.id) ?? []),
       { text: "New Graph…", enabled: isFlowEnabled(), action: () => openSelector({ kind: "new-graph", tableId: sample.id }) },
       ...(isFlowEnabled()
         ? FLOW_GRAPH_OPTIONS.map((o) => ({

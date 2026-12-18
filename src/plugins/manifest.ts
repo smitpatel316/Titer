@@ -29,6 +29,7 @@ export const APP_NAME = "Titer";
  *  must approve it at the enable review step (see loader.ts); the default
  *  answer is no. */
 export type PluginPermission =
+  | "read-flow-summary"
   | "read-table"
   | "run-analysis"
   | "write-analysis"
@@ -39,6 +40,7 @@ export type PluginPermission =
   | "secure-storage";
 
 export const KNOWN_PERMISSIONS: readonly PluginPermission[] = [
+  "read-flow-summary",
   "read-table",
   "run-analysis",
   "write-analysis",
@@ -52,6 +54,7 @@ export const KNOWN_PERMISSIONS: readonly PluginPermission[] = [
 /** Plain-language lines for the install/review step — shown to the user, never
  *  a raw permission string (roadmap §4b). */
 export const PERMISSION_DESCRIPTIONS: Record<PluginPermission, string> = {
+  "read-flow-summary": "Read the selected flow sample’s channel names and event count",
   "read-table": "Read the open table (only the tables and columns you pass it)",
   "run-analysis": "Run its own analyses on your data",
   "write-analysis": "Add new analyses and results to your project",
@@ -150,6 +153,7 @@ export interface PluginManifest {
   entry?: string;
   minAppVersion?: string;
   networkHosts?: string[];
+  workspacePanel?: "project" | "table" | "flow" | "off";
   /** Publisher attestation (seq 755): the pinned publisher's RSA
    *  signature over this manifest + entry + analyses (see
    *  publisher-attestation.ts). REQUIRED for reserved ids (`titer.*`)
@@ -253,6 +257,10 @@ export function validatePluginManifest(value: unknown): { manifest: PluginManife
   }
   if (v.minAppVersion !== undefined && parseSemver(v.minAppVersion) === null)
     errors.push(`Plugin minAppVersion “${String(v.minAppVersion)}” is not a version like “3.0.0”.`);
+  if (v.workspacePanel !== undefined &&
+      (!["project", "table", "flow", "off"].includes(typeof v.workspacePanel === "string" ? v.workspacePanel : "") || !v.entry)) {
+    errors.push("workspacePanel requires an entry and must be project, table, flow or off.");
+  }
   if (v.networkHosts !== undefined) {
     if (!Array.isArray(v.networkHosts)) {
       errors.push(
@@ -315,6 +323,7 @@ export function validatePluginManifest(value: unknown): { manifest: PluginManife
       ...(typeof v.homepage === "string" ? { homepage: v.homepage } : {}),
       ...(typeof v.entry === "string" ? { entry: v.entry } : {}),
       ...(typeof v.minAppVersion === "string" ? { minAppVersion: v.minAppVersion } : {}),
+      ...(v.workspacePanel !== undefined ? { workspacePanel: v.workspacePanel as PluginManifest["workspacePanel"] } : {}),
       ...(Array.isArray(v.networkHosts) ? { networkHosts: [...(v.networkHosts as string[])] } : {}),
       ...(typeof v.publisherAttestation === "object" && v.publisherAttestation !== null
         ? {

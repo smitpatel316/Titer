@@ -25,6 +25,8 @@
 //
 // Run: node --import tsx tests/equiv/l1-4pl.ts
 
+import { createTableOperation } from "../../src/services/tables";
+import { prepareAnalysis, runPreparedAnalysis } from "../../src/services/analyses";
 import { buildElisaFixture, EXPECTED_4PL, EXCLUDED_POINT, UNKNOWN_TRUTH } from "./fixture";
 import {
   assertRoutesEquivalent,
@@ -89,7 +91,7 @@ function headlessStore() {
     throw new Error("unused in this check");
   };
   const createTableWithData = (tableType: TableType, data: TableData, name: string) => {
-    dispatch({ type: "createTable", id: gen("table"), tableType, data, name });
+    dispatch(createTableOperation(gen("table"), tableType, data, name));
   };
   const createAnalysisNode = (parentId: string, analysisType: AnalysisType, analysisParams?: AnalysisParams): string => {
     const id = gen("analysis");
@@ -257,7 +259,7 @@ function readBack(store: Store, tableId: string, analysisId: string, outcome: An
 /** Run the fit the way the analysis view does, then persist it. */
 async function runAndCache(store: Store, tableId: string, analysisId: string): Promise<AnalysisOutcome> {
   const data = store.tableNode(tableId).data!;
-  const outcome = await runAnalysis(ANALYSIS_TYPE, data, params());
+  const outcome = await runPreparedAnalysis(ANALYSIS_TYPE, data, prepareAnalysis(ANALYSIS_TYPE, params(), []).params, runAnalysis);
   if (!("error" in outcome)) store.cacheAnalysisResult(analysisId, outcome);
   return outcome;
 }
@@ -320,7 +322,7 @@ function workflowHost(store: Store, recordOutcome?: (outcome: AnalysisOutcome) =
       const nodeId = store.createAnalysisNode(tableNodeId, analysisType, params);
       if (name !== undefined) store.dispatch({ type: "rename", id: nodeId, name });
       const data = store.tableNode(tableNodeId).data!;
-      const outcome = await runAnalysis(analysisType, data, params);
+      const outcome = await runPreparedAnalysis(analysisType, data, prepareAnalysis(analysisType, params, []).params, runAnalysis);
       if (!("error" in outcome)) store.cacheAnalysisResult(nodeId, outcome);
       recordOutcome?.(outcome);
       return { nodeId, name: store.analysisNode(nodeId).name, outcome };

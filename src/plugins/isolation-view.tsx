@@ -91,7 +91,7 @@ type PluginFrameMessage = {
  *  only inside the guard, for calls the guard allows. The `session`
  *  is owned by whoever launched it — this component never tears it
  *  down (see the header note). */
-export function PluginIsolationWebview({ session, host }: { session: PluginWebviewSession; host: PluginHostHandler }) {
+export function PluginIsolationWebview({ session, host, selection }: { session: PluginWebviewSession; host: PluginHostHandler; selection?: object | null }) {
   const frameRef = React.useRef<HTMLIFrameElement | null>(null);
   const sessionRef = React.useRef(session);
   sessionRef.current = session;
@@ -108,6 +108,18 @@ export function PluginIsolationWebview({ session, host }: { session: PluginWebvi
   const [frameError, setFrameError] = React.useState<string | null>(null);
   const [retryNonce, setRetryNonce] = React.useState(0);
   const readyRef = React.useRef(false);
+
+  // Context invalidation carries no table identifiers, paths or data. A panel
+  // still needs its current read permission to fetch the new selection.
+  React.useEffect(() => {
+    if (selection === undefined) return;
+    const timer = window.setTimeout(() => {
+      if (readyRef.current && session.status === "running") {
+        frameRef.current?.contentWindow?.postMessage({ type: "titer-selection-changed" }, "*");
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [session, selection]);
 
   // Deliver the plugin id, entry source, and command catalogue to the
   // frame. The frame ignores an identical duplicate init, so posting on

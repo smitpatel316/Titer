@@ -276,6 +276,8 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return undefined;
 
     // ── App / window / webview metadata ─────────────────────────────
+    case "managed_extension":
+      return null;
     case "plugin:app|version":
       return packageVersion;
     case "plugin:app|name":
@@ -331,10 +333,17 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       }));
       return undefined;
     }
+    case "plugin:resources|close": {
+      if (typeof a.rid !== "number" || !menuChildren.delete(a.rid)) {
+        state.unhandled.push(command);
+        throw new Error("Unknown mock resource " + String(a.rid));
+      }
+      return undefined;
+    }
     case "plugin:menu|new": {
       const rid = nextMenuRid++;
       const opts = (a.options ?? {}) as { items?: unknown[] };
-      menuChildren.set(rid, opts.items ?? []);
+      menuChildren.set(rid, [...(opts.items ?? [])]);
       return [rid, `mock-menu-${rid}`];
     }
     case "plugin:menu|create_default": {
@@ -349,7 +358,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return "";
     case "plugin:menu|items": {
       const children = menuChildren.get(a.rid as number) ?? [];
-      return children.map((child) => {
+      return children.map((child, index) => {
         if (Array.isArray(child)) return [child[0], `mock-item-${child[0]}`, child[1]];
         const spec = child as { items?: unknown[]; checked?: boolean; item?: unknown; __mockRid?: number };
         // Stable rid per child: remove(old) must find the same child
@@ -566,6 +575,9 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return [];
     case "mcp_allowlist":
       return [];
+    case "mcp_set_feedback_consent":
+    case "mcp_set_error_log_consent":
+      return Boolean(a.sharing);
     case "mcp_feedback_consent":
     case "mcp_error_log_consent":
       return null;
