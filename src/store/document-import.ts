@@ -27,6 +27,7 @@ import { parsePzfx, type PzfxImport } from "../lib/pzfx";
 import { parsePzf } from "../lib/pzf";
 import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { convertPrism, formatReport, loadPrismZip } from "../lib/prism";
+import { formatImportSummaryHeadline, prismImportSummary, pzfxImportSummary } from "../lib/import-loss-summary";
 import { planGraphRegeneration, planPzfxGraphs, regenPlanCounts, type GraphPlan } from "../lib/prism-graph-regen";
 import { parseXlsx, rowsToTable } from "../lib/tabular-import";
 import {
@@ -118,7 +119,14 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     const plans = planPzfxGraphs(imported);
     imported.graphPlans = plans;
     recordRegenPlans(plans);
+    // Plane 31: the transferred/regenerated/dropped counts headline —
+    // the same buckets the converter CLI writes to its loss report.
+    const summaryHeadline = formatImportSummaryHeadline(
+      pzfxImportSummary(imported, plans.filter((p) => p.reconstructible).length),
+    );
     const lines = [
+      summaryHeadline,
+      "",
       `Imported ${imported.tables.length} table${imported.tables.length === 1 ? "" : "s"} from “${name}”:`,
       ...imported.tables.map((t) => `• ${t}`),
       ...(imported.infoSheets.length
@@ -249,6 +257,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     // In-app, not native.alert: the native alert's OK button could not dismiss
     // it on macOS (v1.6.0 Mac proof) — see the `prismImported` state above.
     setPrismImported([
+      // Plane 31: counts headline first — the same transferred /
+      // regenerated / dropped buckets the converter CLI reports.
+      formatImportSummaryHeadline(prismImportSummary(converted.report)),
+      "",
       ...formatReport(converted.report).split("\n"),
       "",
       "Save the project to keep it as a Titer project.",
