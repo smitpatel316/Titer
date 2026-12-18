@@ -26,7 +26,8 @@ export async function withReport(
 ): Promise<AnalysisResult> {
   const table = readTable(data);
   const analyzed = tried(() => analyzedOf(type, params, table, result));
-  const summary = result.summary ?? tried(() => conclusionOf(type, params, result, analyzed, table));
+  const summary =
+    result.summary ?? tried(() => conclusionOf(type, params, result, analyzed, table, data.rowGroups));
   const checks = await checksOf(type, params, columns, result, data.rowGroups, summaryFormatOf(data)).catch(() => []);
   return {
     ...result,
