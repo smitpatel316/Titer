@@ -63,7 +63,7 @@ import {
   parseElapsedCell,
   type XConversion,
 } from "./date-time";
-import { summaryFormatDef, type SummaryFormat } from "./summary-format";
+import { summaryFormatDef, summaryFormatOf, type SummaryFormat } from "./summary-format";
 import {
   collectGraphsLayoutsNotWritten,
   graphsLayoutsWarning,
@@ -177,7 +177,7 @@ const escapeXml = (s: unknown): string => {
  *  then singles, in that order; datasets sorted by first column position).
  *  Rule 0 covers Titer colon groups ("A:Y1"… / "A:Mean", "A:SD", "A:N"):
  *  native XY tables name subcolumns after the group, split at the LAST ":". */
-function groupYColumns(columns: WriteColumn[]): WriteSet[] {
+function groupYColumns(columns: WriteColumn[], format?: SummaryFormat): WriteSet[] {
   const sets: WriteSet[] = [];
   const used = new Set<number>();
   // 0. Titer colon groups: a summary set's suffixes are the summary
@@ -213,6 +213,25 @@ function groupYColumns(columns: WriteColumn[]): WriteSet[] {
       }
     }
     if (matched) continue;
+    // 0b. The model's declared format (Med #55, seq804): a renamed
+    // subcolumn ("A:Average") matches no canonical suffix above, but a
+    // consecutive run sharing this base at the format's width — and not
+    // canonical replicate names — is the summary set.
+    if (format && format !== "replicates") {
+      const def = summaryFormatDef(format);
+      const w = def.subcolumns.length;
+      const run = columns.slice(i, i + w);
+      const sameBase =
+        run.length === w &&
+        run.every((c, k) => !used.has(i + k) && c.name.slice(0, c.name.lastIndexOf(":")) === base);
+      const replicateNamed = run.every((c, k) => c.name.slice(c.name.lastIndexOf(":") + 1) === `Y${k + 1}`);
+      if (sameBase && !replicateNamed) {
+        const group = run.map((_, k) => i + k);
+        group.forEach((g) => used.add(g));
+        sets.push({ title: base, columns: group, yFormat: GROUPED_SUMMARY_YFORMAT[format] });
+        continue;
+      }
+    }
     if (first !== "Y1") continue;
     const group = [i];
     for (let n = 2; ; n++) {
@@ -591,7 +610,24 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         return null;
       };
       const groupLabels = groups.map((g) => g.columns.map((ci) => sublabel(yColumns[ci])));
-      const groupShapes = groupLabels.map((labels) => shapeOf(labels) ?? "replicates");
+      // The model's format (stored, or a table of summaries' derived one)
+      // is the identity; labels are display text (Med #55, seq804) — a
+      // group at the declared width that is not canonical replicate names
+      // holds the declared shape even when a subcolumn was renamed.
+      const declaredFormat = summaryFormatOf(data);
+      const declaredDef = declaredFormat !== "replicates" ? summaryFormatDef(declaredFormat) : null;
+      const declaredYFormat =
+        declaredDef !== null ? GROUPED_SUMMARY_YFORMAT[declaredFormat as Exclude<SummaryFormat, "replicates">] : null;
+      const groupShapes = groupLabels.map((labels) => {
+        if (
+          declaredYFormat !== null &&
+          declaredDef !== null &&
+          labels.length === declaredDef.subcolumns.length &&
+          !labels.every((l, k) => l === `Y${k + 1}`)
+        )
+          return declaredYFormat;
+        return shapeOf(labels) ?? "replicates";
+      });
       const partGroups: { label: string; groups: { title: string; columns: number[] }[] }[] = [];
       groupShapes.forEach((label, gi) => {
         let part = partGroups.find((p) => p.label === label);
@@ -604,14 +640,11 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       // A declared summary format the columns do not hold writes by the
       // shape the columns actually have — name the mismatch (mirroring
       // the .prism writer's grouped fallback warning).
-      if (data.summaryFormat && data.summaryFormat !== "replicates") {
-        const declaredYFormat = GROUPED_SUMMARY_YFORMAT[data.summaryFormat];
-        if (!groupShapes.includes(declaredYFormat)) {
-          issues.push({
-            severity: "warning",
-            message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold that shape — it was written as ${groupShapes[0] ?? "replicates"} with all values preserved; the declared format itself is not carried.`,
-          });
-        }
+      if (declaredYFormat !== null && !groupShapes.includes(declaredYFormat)) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} declares the ${declaredFormat} summary format, but its columns do not hold that shape — it was written as ${groupShapes[0] ?? "replicates"} with all values preserved; the declared format itself is not carried.`,
+        });
       }
       const splitTitles = partGroups.map((p) => `${name} (${p.label})`);
       if (partGroups.length > 1) {
@@ -682,9 +715,10 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     }
 
     // Column / XY / Survival / Contingency.
+    const declaredElsewhere = summaryFormatOf(data);
     const sets = tableType === "contingency" || tableType === "survival"
       ? yColumns.map((c, i) => ({ title: c.name, columns: [i], yFormat: null }))
-      : groupYColumns(yColumns);
+      : groupYColumns(yColumns, declaredElsewhere !== "replicates" ? declaredElsewhere : undefined);
     // A table whose datasets mix Y formats splits into one table per
     // format (seq 163) — a single-format table yields one partition and
     // keeps its own title, exactly as before.

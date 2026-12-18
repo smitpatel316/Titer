@@ -2724,6 +2724,15 @@ function htmlCellText(inner: string): string | null {
  *  names as row 0, and a foreign Excel-style thead is likewise kept as
  *  data instead of being treated as a header). */
 export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] {
+  return parseClipboardHTMLRefused(html, manyDigits) ?? [];
+}
+
+/** The HTML-table parse, refusing (null) past the expanded-cell budget
+ *  instead of returning an empty block: an empty block says "no table
+ *  here" and lets the caller fall back to the text format, but a refusal
+ *  says the table was there and too big — the paste must not land in
+ *  another shape (Med #56, seq805). */
+function parseClipboardHTMLRefused(html: string, manyDigits: boolean): Cell[][] | null {
   const table = /<table\b[^>]*>([\s\S]*?)<\/table\s*>/i.exec(html);
   if (!table) return [];
   const rows: Cell[][] = [];
@@ -2788,7 +2797,7 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
       const raw = manyDigits && full ? (full[1] ?? full[2] ?? "") : shown;
       const value = raw === null ? null : raw.trim();
       expanded += colspan * rowspan;
-      if (expanded > EXPANDED_CELL_LIMIT) return [];
+      if (expanded > EXPANDED_CELL_LIMIT) return null;
       row[col] = value === null || value === "" ? null : value;
       for (let k = 1; k < colspan; k++) row[col + k] = null;
       if (rowspan > 1)
@@ -2826,7 +2835,10 @@ export function pasteSpecialBlock(
   const cells = parseTiterCells(cellsPayload);
   if (cells !== null) return cells;
   if (html === null) return parseTSV(text, true);
-  const fromHtml = parseClipboardHTML(html, opts.manyDigits);
+  const fromHtml = parseClipboardHTMLRefused(html, opts.manyDigits);
+  // Past the expanded-cell budget the paste refuses outright (Med #56,
+  // seq805) — falling back to the text would still change the table.
+  if (fromHtml === null) return [];
   return fromHtml.length ? fromHtml : parseTSV(text, true);
 }
 
