@@ -109,7 +109,7 @@ await check("t-test bundle: CSV, script shape and quantities are pinned", () => 
       ["mean_difference", "Mean difference", "estimate", -3.5],
     ],
   );
-  ok(bundle.script.includes('dat <- read.csv("student-s-t-test-checkin-r-data.csv", stringsAsFactors=FALSE, fileEncoding="UTF-8-BOM")'));
+  ok(bundle.script.includes('dat <- read.csv("student-s-t-test-checkin-r-data.csv", stringsAsFactors=FALSE, fileEncoding="UTF-8-BOM", na.strings=character(), colClasses=c(group="character"))'));
   ok(bundle.script.includes("comparison$verdict"));
   ok(bundle.script.includes("sessionInfo()"));
   ok(bundle.script.includes("variance-rexport"));
