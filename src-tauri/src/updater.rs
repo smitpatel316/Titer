@@ -180,6 +180,16 @@ fn update_check_url() -> String {
 /// version string `update_check_url` sends), nothing else — no separator
 /// that could smuggle a second parameter into the query string.
 fn is_semver_shape(version: &str) -> bool {
+    // Sweep 137: mirror the web client's `isValidVersion`
+    // (src/lib/version.ts) exactly — at most 100 characters, core
+    // segments of 1-20 digits, and prerelease/build as dot-separated
+    // non-empty identifiers. The looser shape accepted versions the
+    // web parser rejects whole (`2.7.4-rc..1`, a 21-digit core
+    // segment, an overlong string), so the shell could resolve an
+    // asset from a manifest the page had already refused.
+    if version.is_empty() || version.len() > 100 {
+        return false;
+    }
     // Build metadata first: it follows the core and/or the prerelease
     // (`2.0.22-rc.1+build.5`), and a `+` anywhere else is not legal.
     let (version, build) = match version.split_once('+') {
@@ -190,22 +200,22 @@ fn is_semver_shape(version: &str) -> bool {
         Some((core, pre)) => (core, Some(pre)),
         None => (version, None),
     };
+    let identifiers_ok = |part: &str| {
+        part.split('.').all(|identifier| {
+            !identifier.is_empty()
+                && identifier
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    };
     !core.is_empty()
-        && core
-            .split('.')
-            .all(|segment| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit()))
-        && pre.is_none_or(|pre| {
-            !pre.is_empty()
-                && pre
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        && core.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment.len() <= 20
+                && segment.bytes().all(|b| b.is_ascii_digit())
         })
-        && build.is_none_or(|build| {
-            !build.is_empty()
-                && build
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-        })
+        && pre.is_none_or(identifiers_ok)
+        && build.is_none_or(identifiers_ok)
 }
 
 /// True only for the channel manifest URL, bare or with the telemetry
@@ -315,13 +325,38 @@ struct ChannelUpdateAsset {
     url: String,
     sha256: String,
     size: u64,
-    signature: Option<String>,
+    // Present-vs-absent matters (sweep 137): a `signature: null` is a
+    // malformed signed manifest the web parser rejects whole, not an
+    // absent signature inside the compat window. The nested Option
+    // keeps the two apart — outer None = field absent, Some(None) =
+    // explicit null, Some(Some(_)) = the signature string.
+    #[serde(default, deserialize_with = "de_present")]
+    signature: Option<Option<String>>,
+}
+
+/// Deserialize a field that may be absent (outer `None`, via
+/// `#[serde(default)]`), explicitly `null` (`Some(None)`), or present
+/// (`Some(Some(_))`) — plain `Option<T>` collapses the first two.
+fn de_present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 #[derive(serde::Deserialize)]
 struct ChannelManifestDoc {
     version: String,
-    update: Option<ChannelUpdateAsset>,
+    // Installable entries ride as opaque JSON (sweep 137, extending
+    // the updateByArch rule below to the flat/legacy fields): only
+    // the SELECTED entry is deserialized as an asset, so a malformed
+    // entry for another arch — or a malformed legacy entry shadowed
+    // by a per-arch block — cannot reject a manifest this client can
+    // install from. Present-vs-null is kept apart (de_present): an
+    // explicit null is malformed, never absent.
+    #[serde(default, deserialize_with = "de_present")]
+    update: Option<Option<serde_json::Value>>,
     // Per-arch installable assets (Dec 16 2026 update-path audit): the
     // single `update` zip is built for one processor, and the arch
     // guard (lane L5) rightly refuses it on the other — so with only
@@ -330,21 +365,21 @@ struct ChannelManifestDoc {
     // build; `update` stays the fallback for older manifests (and the
     // only field older clients read). Additive: old clients ignore
     // these fields entirely.
-    #[serde(rename = "updateArm64")]
-    update_arm64: Option<ChannelUpdateAsset>,
-    #[serde(rename = "updateX64")]
-    update_x64: Option<ChannelUpdateAsset>,
+    #[serde(rename = "updateArm64", default, deserialize_with = "de_present")]
+    update_arm64: Option<Option<serde_json::Value>>,
+    #[serde(rename = "updateX64", default, deserialize_with = "de_present")]
+    update_x64: Option<Option<serde_json::Value>>,
     /// Per-architecture assets (Lane B, additive-only), keyed by the
     /// arch labels clients send (`arm64`, `x64`). Present → this
     /// client resolves only its own arch's entry; absent → the flat
     /// per-arch fields above, else the legacy single `update` asset,
     /// as shipped clients always did.
-    #[serde(rename = "updateByArch")]
+    #[serde(rename = "updateByArch", default, deserialize_with = "de_present")]
     // Entries ride as opaque JSON: only the SELECTED arch's entry is
     // deserialized as an asset (see parse_channel_manifest_for_arch),
     // so a malformed entry for another/future arch cannot reject a
     // manifest this client could install from.
-    update_by_arch: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    update_by_arch: Option<Option<std::collections::BTreeMap<String, serde_json::Value>>>,
 }
 
 /// The manifest's promised version + the installable asset selected
@@ -371,9 +406,16 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
     // a manifest WITH per-arch entries resolves only this arch's entry
     // (never the legacy zip, which may be the other processor); only a
     // manifest with no per-arch block at all falls back to `update`.
-    let selected: ChannelUpdateAsset;
+    // Only the selected entry is deserialized (sweep 137): every
+    // installable field rides opaque until selection, and an
+    // explicit null selected entry is malformed, not absent.
+    let decode_asset = |value: &serde_json::Value, label: &str| {
+        serde_json::from_value::<ChannelUpdateAsset>(value.clone()).map_err(|e| {
+            format!("channel manifest's {label} update asset is malformed: {e}")
+        })
+    };
     let (asset, arch_label) = match &doc.update_by_arch {
-        Some(by_arch) => {
+        Some(Some(by_arch)) => {
             let label = match arch {
                 "arm64" => Some("arm64"),
                 "x64" => Some("x64"),
@@ -383,10 +425,10 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
             let value = by_arch
                 .get(label)
                 .ok_or("channel manifest names no installable update for this architecture")?;
-            selected = serde_json::from_value(value.clone()).map_err(|e| {
-                format!("channel manifest's {label} update asset is malformed: {e}")
-            })?;
-            (&selected, label.to_string())
+            (decode_asset(value, label)?, label.to_string())
+        }
+        Some(None) => {
+            return Err("channel manifest's updateByArch is malformed: null".to_string());
         }
         None => {
             // Flat per-arch fields (Dec 16 2026, main): this arch's
@@ -398,16 +440,28 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
                 _ => None,
             };
             match flat {
-                Some(asset) => (asset, arch.to_string()),
-                None => (
-                    doc.update
-                        .as_ref()
-                        .ok_or("channel manifest names no installable update")?,
-                    "legacy".to_string(),
-                ),
+                Some(Some(value)) => (decode_asset(value, arch)?, arch.to_string()),
+                Some(None) => {
+                    return Err(format!(
+                        "channel manifest's {arch} update asset is malformed: null"
+                    ));
+                }
+                None => match &doc.update {
+                    Some(Some(value)) => (decode_asset(value, "legacy")?, "legacy".to_string()),
+                    Some(None) => {
+                        return Err(
+                            "channel manifest's legacy update asset is malformed: null"
+                                .to_string(),
+                        );
+                    }
+                    None => {
+                        return Err("channel manifest names no installable update".to_string());
+                    }
+                },
             }
         }
     };
+    let asset = &asset;
     if !is_channel_host_url(&asset.url) {
         return Err("channel manifest points the updater off the channel host".to_string());
     }
@@ -420,6 +474,11 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
     // The promised version must be a version: normalise a leading "v"
     // to the bare stamp the bundle carries, and refuse anything else —
     // a garbage promise must never reach the version comparisons.
+    // The 100-char limit applies to the original string (`v`
+    // included), like the web client (sweep 137).
+    if doc.version.len() > 100 {
+        return Err("channel manifest's version is malformed".to_string());
+    }
     let version = doc
         .version
         .strip_prefix('v')
@@ -429,12 +488,19 @@ fn parse_channel_manifest_for_arch(text: &str, arch: &str) -> Result<ParsedChann
     if !is_semver_shape(&version) {
         return Err("channel manifest's version is malformed".to_string());
     }
+    let signature = match &asset.signature {
+        None => None,
+        Some(Some(signature)) => Some(signature.clone()),
+        Some(None) => {
+            return Err("channel manifest's publisher signature is malformed".to_string());
+        }
+    };
     Ok(ParsedChannelAsset {
         version,
         url: asset.url.clone(),
         sha256: asset.sha256.clone(),
         size: asset.size,
-        signature: asset.signature.clone(),
+        signature,
         arch_label,
     })
 }
@@ -2133,6 +2199,73 @@ mod tests {
         assert!(parse_channel_manifest_for_arch(bad_selected, "arm64").is_err());
         let missing = r#"{"version":"2.6.2","updateByArch":{"ia64":"garbage"}}"#;
         assert!(parse_channel_manifest_for_arch(missing, "arm64").is_err());
+    }
+
+    // Sweep 137: the opaque-entry rule covers the flat/legacy fields
+    // too — a malformed unselected entry must not reject a manifest
+    // this client can install from, while an explicit null (selected
+    // entry, updateByArch block, or signature) is malformed, never
+    // absent. Pre-fix FAIL: serde typed the flat/legacy assets (any
+    // malformed one rejected the whole document) and collapsed
+    // `signature: null` / `updateByArch: null` into absent.
+    #[test]
+    fn parse_ignores_malformed_unselected_flat_and_legacy_entries() {
+        let sha = "a".repeat(64);
+        let arm = format!(
+            r#"{{"url":"https://titer.smitpatel.net/downloads/Titer-2.6.2.zip","sha256":"{sha}","size":1}}"#
+        );
+        // Malformed flat x64 + malformed legacy, valid nested arm64.
+        let text = format!(
+            r#"{{"version":"2.6.2","update":"garbage","updateX64":"garbage","updateByArch":{{"arm64":{arm},"x64":{arm}}}}}"#
+        );
+        assert!(parse_channel_manifest_for_arch(&text, "arm64").is_ok());
+        // Malformed legacy shadowed by a valid flat arm64 entry.
+        let text = format!(
+            r#"{{"version":"2.6.2","update":{{"url":7}},"updateArm64":{arm}}}"#
+        );
+        assert!(parse_channel_manifest_for_arch(&text, "arm64").is_ok());
+        // Explicit nulls are malformed, not absent.
+        let text = format!(
+            r#"{{"version":"2.6.2","update":null,"updateArm64":{arm}}}"#
+        );
+        assert!(parse_channel_manifest_for_arch(&text, "x64").is_err(), "null legacy");
+        let text = format!(
+            r#"{{"version":"2.6.2","update":{arm},"updateByArch":null}}"#
+        );
+        assert!(parse_channel_manifest_for_arch(&text, "arm64").is_err(), "null updateByArch");
+        let signed_null = format!(
+            r#"{{"url":"https://titer.smitpatel.net/downloads/Titer-2.6.2.zip","sha256":"{sha}","size":1,"signature":null}}"#
+        );
+        let text = format!(r#"{{"version":"2.6.2","update":{signed_null}}}"#);
+        assert!(parse_channel_manifest_for_arch(&text, "arm64").is_err(), "null signature");
+    }
+
+    // Sweep 137: the shell's version shape mirrors the web client's
+    // isValidVersion — empty prerelease/build identifiers, core
+    // segments over 20 digits, and over-100-char versions (the `v`
+    // counts) are malformed here too.
+    #[test]
+    fn semver_shape_mirrors_the_web_client() {
+        for good in ["2.7.4", "2.7.4-rc.1", "2.7.4-rc.1+build.5", "1.0"] {
+            assert!(is_semver_shape(good), "{good}");
+        }
+        for bad in [
+            "2.7.4-rc..1",
+            "2.7.4-rc.",
+            "2.7.4+build..5",
+            "123456789012345678901.7.4",
+            "",
+        ] {
+            assert!(!is_semver_shape(bad), "{bad}");
+        }
+        assert!(!is_semver_shape(&format!("2.7.4-{}", "a".repeat(120))));
+        // The manifest gate counts the leading v toward the limit.
+        let sha = "a".repeat(64);
+        let text = format!(
+            r#"{{"version":"v2.7.4-{}","update":{{"url":"https://titer.smitpatel.net/downloads/Titer-2.7.4.zip","sha256":"{sha}","size":1}}}}"#,
+            "a".repeat(94)
+        );
+        assert!(parse_channel_manifest_for_arch(&text, "arm64").is_err());
     }
 
     // Per-arch assets (Dec 16 2026 audit): each Mac host downloads its

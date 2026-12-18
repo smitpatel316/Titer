@@ -45,6 +45,16 @@ git rev-parse HEAD
 VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "?")
 echo "VERSION=$VERSION"
 git status --porcelain | head -5; echo "STATUS_EXIT=$?"
+# Sweep 137: a gate verdict names EXPECT_SHA, so tracked modifications
+# in the worktree must stop the gate — building dirty source and
+# reporting PASS for the clean SHA is a false verdict. Untracked files
+# are exempt: the gate's own logs/wrapper/profile artifacts are
+# untracked and legitimately survive between runs.
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "DIRTY WORKTREE (tracked modifications) — STOP"
+  git status --porcelain --untracked-files=no | head -20
+  exit 1
+fi
 
 # B-9: leg failures must make the gate exit non-zero. Legs keep running so
 # the log shows every verdict, but each leg's exit code is recorded in
@@ -138,17 +148,30 @@ PLIST_EOF
   rm -rf "$WT/e2e-out-gui"; mkdir -p "$WT/e2e-out-gui"
   # Dev server first: the debug binary renders from it (see header). Fail
   # loudly when it never answers; without it the suite is a false RED.
-  "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
-  VITE_PID=$!
-  echo "vite dev server pid: $VITE_PID"
+  # Sweep 137: a server already answering on :1420 is NOT this gate's —
+  # vite would silently move to :1421 while the debug binary (devUrl
+  # :1420) renders the other worktree's frontend, and the suite would
+  # verdict that code instead. Refuse the leg rather than test the
+  # wrong frontend; likewise require our vite pid alive when :1420
+  # answers, so a foreign server racing in cannot impersonate it.
   VITE_UP=0
-  for i in $(seq 1 30); do
-    [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && { VITE_UP=1; echo "vite dev server up after ~$((i*2))s"; break; }
-    sleep 2
-  done
+  VITE_PID=""
+  if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ]; then
+    echo "VITE_PORT_1420_OCCUPIED — a foreign dev server already answers on :1420; refusing to verdict its frontend"
+  else
+    "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
+    VITE_PID=$!
+    echo "vite dev server pid: $VITE_PID"
+    for i in $(seq 1 30); do
+      if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && kill -0 "$VITE_PID" 2>/dev/null; then
+        VITE_UP=1; echo "vite dev server up after ~$((i*2))s"; break
+      fi
+      sleep 2
+    done
+  fi
   if [ "$VITE_UP" != "1" ]; then
     echo "VITE_DEV_SERVER_DOWN — skipping GUI E2E (debug binary cannot render without it)"
-    kill "$VITE_PID" 2>/dev/null || true
+    [ -n "$VITE_PID" ] && kill "$VITE_PID" 2>/dev/null || true
     echo "E2E_GUI_EXIT=NO_DEV_SERVER"; leg_fail 1
   else
   echo "launch file: $LAUNCH"

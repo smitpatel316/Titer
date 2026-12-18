@@ -71,14 +71,15 @@ in `updater.rs`):
 | `updateByArch.x64` | `x64` | New clients on Intel Macs |
 | `updateArm64` | `arm64` | Flat per-arch clients (Dec 16, 2026 shape) |
 | `updateX64` | `x64` | Flat per-arch clients (Dec 16, 2026 shape) |
-| `update` (legacy universal) | `legacy` | Fallback only when no per-arch block applies; the only field pre-Lane-B clients read |
+| `update` (legacy, single-arch) | `legacy` | Fallback when no `updateByArch` block applies and no flat entry names the client's arch; the only field pre-Lane-B clients read |
 
 Selection precedence matters for what publish must emit (§3): when
 `updateByArch` is present, a client resolves **only its own arch's entry** —
 never the legacy zip, never the other arch. A manifest with `updateByArch`
 but a missing entry for a client's arch offers that client nothing
-installable. Only a manifest with no per-arch block at all falls back to
-`update`.
+installable. Only a manifest with no `updateByArch` block falls back —
+to the flat entry for the client's arch when one is named, else to the
+legacy `update` zip (which is built for one processor only, §3).
 
 What the signature does **not** cover (read this before trusting it):
 
@@ -185,7 +186,7 @@ malformed rejects the manifest (loudly, in the web client) or the resolver
 | `startup.platforms.windows` | Windows verdicts | **Optional.** Absence is the healthy live shape (Windows clients fall back to top-level `version` + `0.0.0` floor). When present: `latestVersion`/`minVersion` valid versions, `updateUrl` naming the Windows version. There is no signed Windows asset field in the manifest type — the Windows installer is a manual site/GitHub download, never an in-place update |
 
 Per-arch artifact names the publish dir must contain (filenames are the
-published download names): `Titer-<version>.zip` (legacy universal payload,
+published download names): `Titer-<version>.zip` (legacy single-arch payload,
 required today), `Titer-<version>-aarch64.dmg`, `Titer-<version>-x64.dmg`
 (at least one DMG required), optional `Titer-<version>-linux.*`. Per-arch
 **zip** payloads for `arm64`/`x64` entries follow the same
@@ -223,7 +224,7 @@ ceremony (fix forward in the same phase — never skip to publish).
 
 ### Phase 1 — Build artifacts
 
-- [ ] Build both Mac architectures (and the legacy universal zip) from the
+- [ ] Build both Mac architectures (and the legacy single-arch zip) from the
       release commit (`scripts/build-mac-dmg.sh` for DMGs; the publish
       dir layout is in §3).
 - [ ] For every installable zip, record its published URL
@@ -262,7 +263,12 @@ ceremony (fix forward in the same phase — never skip to publish).
       `updateByArch.arm64.signature` over the `arm64` payload,
       `updateByArch.x64.signature` over the `x64` payload,
       `update.signature` over the `legacy` payload for the same version.
-      Never copy a signature across archs or fields (§8 transplant drill).
+      When the flat shape is emitted instead of (or alongside) the
+      nested block, `updateArm64.signature` / `updateX64.signature`
+      likewise carry the `arm64` / `x64` payload signatures for their
+      own assets — a flat entry without its signature is not signed
+      by the nested entry's. Never copy a signature across archs or
+      fields (§8 transplant drill).
 - [ ] Save the signed manifest as the ceremony artifact (e.g.
       `manifest-<version>-signed.json` in the release dir, outside the
       repo). Record its sha256 in the release record. The draft and the
@@ -295,8 +301,11 @@ ceremony (fix forward in the same phase — never skip to publish).
       the legacy flat `update` (pre-Lane-B clients read only the flat
       entry). The verifier enforces this: with `updateByArch` present,
       a missing per-arch entry FAILs in every mode (a signed flat or
-      legacy entry is shadowed and does not substitute), and all-mode
-      FAILs on a missing legacy entry. Never pass `--allow-no-legacy`
+      legacy entry is shadowed and does not substitute), a half-present
+      flat pair (`updateArm64` without `updateX64`, or vice versa)
+      FAILs, a per-arch entry whose URL names the wrong arch FAILs
+      (swapped entries sign and verify clean under their field
+      labels), and all-mode FAILs on a missing legacy entry. Never pass `--allow-no-legacy`
       or `--allow-paused` in a ceremony check — they exist only for an
       intentional legacy drop / emergency pause, and either one in a
       release manifest is a stop-the-ceremony defect.
@@ -476,7 +485,8 @@ plane6/gate185.
 | Malformed signature (short, unpadded, URL-safe, whitespace) | FAIL `malformed` — never a compat pass | Whole manifest rejected at parse (`isValidSignature`); `malformed` verdict (G6) |
 | Signature present, no key configured (client build defect) | n/a (script refuses unparsable pin, exit 2) | `present-no-key`, refuse loud (G2) |
 | One arch entry malformed, other arch fine | FAIL whole run (all-mode checks every known field) | Web client rejects whole manifest; shell deserialises only the selected arch — ceremony standard is the stricter web behaviour: both entries valid, always |
-| Per-arch manifest, client arch missing/unknown | FAILs `updateByArch.x64 is missing` in every mode — a signed flat `updateX64`/legacy entry is shadowed and does not substitute | No selection, manual-download text, 0 downloads (G1/G3) |
+| Per-arch manifest, an arch entry missing | FAILs `updateByArch.x64 is missing` in every mode — a signed flat `updateX64`/legacy entry is shadowed and does not substitute | No selection for that arch, manual-download text, 0 downloads (G1/G3) |
+| Flat pair half-present, or per-arch entries swapped | FAILs `flat per-arch pair is incomplete` / `names an Intel (x64) asset` — swapped entries verify under their field labels, so naming is checked too | Flat-era client for the missing arch falls back to the legacy single-arch zip and is refused by the Mach-O guard |
 | Legacy `update` entry missing | All-mode FAILs `legacy update entry is missing` (`--allow-no-legacy` only for an intentional drop) | Pre-per-arch clients read only the legacy entry: no offer |
 | `startup.enabled: false` | FAILs `channel paused` (`--allow-paused` WARNs, emergency pause only) | No offers (`decideUpdate` pause) |
 | `full`/`fullZip` carrying a signature | FAIL out-of-contract (§1) | Shape-only today; never install-verified |
