@@ -43,6 +43,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     items: [
       "Check-in-R: export the analysed data with a commented R script that recomputes the analysis in base R, and verify agreement in-app via webR.",
       "Prism import: a transferred / regenerated / dropped loss report, .pzfx input in the converter CLI, and batch directory conversion with a per-file report.",
+      "Flow cytometry: .fcs files now open from File > Open, drag-and-drop, Open With and File > Import FCS File.",
       "Fixes: sweep-137 flow, updater, UI, lib-stats and test-infra lanes, sweep-140 colour/PNG/encoder guards, and a Prism grouped-import ceiling refusal.",
     ],
   },
