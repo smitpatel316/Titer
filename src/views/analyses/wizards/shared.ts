@@ -335,6 +335,14 @@ export const twoGroupsTail = (
   withExtras = true,
 ): (Question | false)[] => {
   const gaussian = summaries || a.gaussian === "yes";
+  // The extras' follow-up questions stand exactly where their parent
+  // choice stands: a stale `bayes: "yes"` / `tost: "yes"` left by Back
+  // (or restored from API-set params on the Multiple Variables cascade,
+  // which never asks the choices) must not surface orphan r/bounds
+  // questions with no way to turn the extra off (sweep 138).
+  const bayesAsked =
+    withExtras && gaussian && (a.paired === "paired" || a.variance !== "unequal") && a.tails !== "less" && a.tails !== "greater";
+  const tostAsked = withExtras && gaussian;
   return [
     !summaries &&
       choice(
@@ -371,51 +379,50 @@ export const twoGroupsTail = (
     // Seq 938 extras: a JZS Bayes factor (pooled Student variants only — the
     // question stands exactly where the runner will honour it) and a TOST
     // equivalence test in bounds on the tested scale.
-    withExtras &&
-    gaussian &&
-      (a.paired === "paired" || a.variance !== "unequal") &&
-      a.tails !== "less" &&
-      a.tails !== "greater" &&
+    bayesAsked &&
       choice("bayes", "Also report a Bayes factor (JZS)?", [
         ["no", "No — P value only (recommended)"],
         ["yes", "Yes — JZS Bayes factor with a prior-robustness curve"],
       ]),
-    a.bayes === "yes" && {
-      id: "bayesR",
-      ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
-      kind: "number",
-      label: "Prior scale r",
-      initial: Math.SQRT1_2,
-      validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
-    },
-    withExtras &&
-    gaussian &&
+    bayesAsked &&
+      a.bayes === "yes" && {
+        id: "bayesR",
+        ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
+        kind: "number",
+        label: "Prior scale r",
+        initial: Math.SQRT1_2,
+        validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
+      },
+    tostAsked &&
       choice("tost", "Also test equivalence (TOST) within bounds?", [
         ["no", "No"],
         ["yes", "Yes — two one-sided equivalence tests"],
       ]),
-    a.tost === "yes" && {
-      id: "eqLower",
-      ask: "Lower equivalence bound, on the tested scale (the difference, or the log-ratio for ratio/lognormal tests):",
-      kind: "number",
-      label: "Lower bound",
-      initial: -0.5,
-    },
-    a.tost === "yes" && {
-      id: "eqUpper",
-      ask: "Upper equivalence bound, on the tested scale:",
-      kind: "number",
-      label: "Upper bound",
-      initial: 0.5,
-    },
-    a.tost === "yes" && {
-      id: "eqAlpha",
-      ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
-      kind: "number",
-      label: "Alpha",
-      initial: 0.05,
-      validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
-    },
+    tostAsked &&
+      a.tost === "yes" && {
+        id: "eqLower",
+        ask: "Lower equivalence bound, on the tested scale (the difference, or the log-ratio for ratio/lognormal tests):",
+        kind: "number",
+        label: "Lower bound",
+        initial: -0.5,
+      },
+    tostAsked &&
+      a.tost === "yes" && {
+        id: "eqUpper",
+        ask: "Upper equivalence bound, on the tested scale:",
+        kind: "number",
+        label: "Upper bound",
+        initial: 0.5,
+      },
+    tostAsked &&
+      a.tost === "yes" && {
+        id: "eqAlpha",
+        ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
+        kind: "number",
+        label: "Alpha",
+        initial: 0.05,
+        validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
+      },
   ];
 };
 

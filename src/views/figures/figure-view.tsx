@@ -191,13 +191,23 @@ export function FigureView({ node }: { node: ProjectNode }) {
       let plan = planFigureDrop(panels, grid, source, target, graphIdsOf(nodes));
       if (!plan) return false;
       if (plan.needsConfirm) {
-        if (!(await confirmReplace(plan.needsConfirm.title, plan.needsConfirm.detail))) return false;
+        const approved = plan.needsConfirm;
+        if (!(await confirmReplace(approved.title, approved.detail))) return false;
         // An edit landing during the confirm (e.g. an MCP figure update)
         // must not be overwritten by the plan computed before it (Med #28,
         // seq794): re-plan against the latest panels/grid/nodes and commit
-        // that — or refuse the drop when the target no longer stands.
+        // that — or refuse the drop when the target no longer stands. The
+        // re-plan of an unchanged occupied target still needs the confirm
+        // the user just gave (same title/detail), so only a *different*
+        // confirm than the approved one refuses (sweep 138: refusing any
+        // needsConfirm made every confirmed replace drop fail).
         plan = planFigureDrop(panelsRef.current, gridRef.current, source, target, graphIdsOf(nodesRef.current));
-        if (!plan || plan.needsConfirm) return false;
+        if (
+          !plan ||
+          (plan.needsConfirm &&
+            (plan.needsConfirm.title !== approved.title || plan.needsConfirm.detail !== approved.detail))
+        )
+          return false;
       }
       setPanels(plan.panels);
       return true;

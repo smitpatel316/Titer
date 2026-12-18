@@ -50,7 +50,7 @@ test("UpSet renders intersection bars, set bars and the matrix from the same tab
   await expect(page.locator(".js-plotly-plot .barlayer path")).not.toHaveCount(0);
 
   const svg = await renderedSvg(page);
-  for (const label of ["Alpha", "Beta", "Gamma", "Intersection size", "Set size"]) expect(svg).toContain(label);
+  for (const label of ["Alpha", "Beta", "Gamma", "Intersection", "Intersection size", "Set size"]) expect(svg).toContain(label);
 
   // The Format panel offers the intersection order for this graph kind
   // (its DATA section starts collapsed, as in the app).
