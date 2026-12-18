@@ -517,22 +517,31 @@ function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
       // Sweep 136: a subnormal sinh(M·ln10) factor (M = 5e-324: the
       // product rounds 2.302 quanta to 2) quantises arg by 13% when
       // A >> M stops it cancelling against the divisor — log domain.
+      const logAbsArg = Math.log(Math.abs(x)) - Math.log(t.T) + logSinhMLn10(t.M);
       const asinhArg =
         Number.isFinite(arg) &&
         (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0) &&
         (ratio === 0 || Math.abs(ratio) >= 2.2250738585072014e-308) &&
         (Math.abs(sinhM) >= 2.2250738585072014e-308 || x === 0)
           ? Math.asinh(arg)
-          : Math.sign(x) *
-            asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinhMLn10(t.M));
+          : Math.sign(x) * asinhFromLogAbs(logAbsArg);
       // Sweep 136: the divisor (M+A)·ln10 can itself be subnormal
       // (M+A = 5e-324 at A = 0), quantising the quotient the same
       // way — divide in the log domain from the factors' logs.
+      // Sweep 137: asinhArg itself can be subnormal (or underflow
+      // to 0) while the quotient is O(1) — T=1, M=5e-324, A=0,
+      // x=1 gave 0.869 for a true display of 1, x=0.01 gave 0 —
+      // so the log-domain quotient must take log|asinhArg| from
+      // logAbsArg (asinh(z) ≈ z for |z| ≤ e^-20), never from the
+      // quantised asinhArg value.
       const denom = (t.M + t.A) * LN10;
+      const logAbsAsinh =
+        logAbsArg <= -20 ? logAbsArg : Math.log(Math.abs(asinhFromLogAbs(logAbsArg)));
       const quotient =
-        denom > 0 && denom < 2.2250738585072014e-308 && asinhArg !== 0
-          ? Math.sign(asinhArg) *
-            Math.exp(Math.log(Math.abs(asinhArg)) - Math.log(t.M + t.A) - Math.log(LN10))
+        x !== 0 &&
+        ((denom > 0 && denom < 2.2250738585072014e-308) ||
+          Math.abs(asinhArg) < 2.2250738585072014e-308)
+          ? Math.sign(x) * Math.exp(logAbsAsinh - Math.log(t.M + t.A) - Math.log(LN10))
           : asinhArg / denom;
       return quotient + t.A / (t.M + t.A);
     }

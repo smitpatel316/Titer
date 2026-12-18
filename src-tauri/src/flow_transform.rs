@@ -476,6 +476,7 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             // Sweep 136 (TS mirror): a subnormal sinh(M·ln10) factor
             // quantises arg by 13% when A >> M stops it cancelling
             // against the divisor — log domain.
+            let log_abs_arg = x.abs().ln() - t.t.ln() + log_sinh_m_ln10(t.m);
             let asinh_arg = if arg.is_finite()
                 && (arg.abs() >= f64::MIN_POSITIVE || x == 0.0)
                 && (ratio == 0.0 || ratio.abs() >= f64::MIN_POSITIVE)
@@ -483,14 +484,27 @@ pub fn transform_value(t: &ResolvedTransform, x: f64) -> f64 {
             {
                 arg.asinh()
             } else {
-                x.signum() * asinh_from_log_abs(x.abs().ln() - t.t.ln() + log_sinh_m_ln10(t.m))
+                x.signum() * asinh_from_log_abs(log_abs_arg)
             };
             // Sweep 136 (TS mirror): the divisor (M+A)·ln10 can
             // itself be subnormal — divide in the log domain.
+            // Sweep 137 (TS mirror): asinh_arg itself can be
+            // subnormal (or underflow to 0) while the quotient is
+            // O(1) — T=1, M=5e-324, A=0, x=1 gave 0.869 for a true
+            // display of 1 — so log|asinh_arg| comes from
+            // log_abs_arg (asinh(z) ≈ z for |z| ≤ e^-20), never
+            // from the quantised asinh_arg value.
             let denom = (t.m + t.a) * LN10;
-            let quotient = if denom > 0.0 && denom < f64::MIN_POSITIVE && asinh_arg != 0.0 {
-                asinh_arg.signum()
-                    * (asinh_arg.abs().ln() - (t.m + t.a).ln() - LN10.ln()).exp()
+            let log_abs_asinh = if log_abs_arg <= -20.0 {
+                log_abs_arg
+            } else {
+                asinh_from_log_abs(log_abs_arg).abs().ln()
+            };
+            let quotient = if x != 0.0
+                && ((denom > 0.0 && denom < f64::MIN_POSITIVE)
+                    || asinh_arg.abs() < f64::MIN_POSITIVE)
+            {
+                x.signum() * (log_abs_asinh - (t.m + t.a).ln() - LN10.ln()).exp()
             } else {
                 asinh_arg / denom
             };
@@ -924,6 +938,25 @@ mod tests {
         let fwd0 = transform_value(&t0, 1.0);
         assert!((fwd0 / 1e308 - 1.0).abs() < 1e-9, "A=0 control forward: {fwd0}");
         assert_eq!(invert_transform_value(&t0, 0.0), 0.0, "zero still inverts to zero");
+    }
+
+    #[test]
+    fn sweep137_arcsinh_subnormal_asinh_arg_quotient() {
+        // Sweep 137 (TS mirror): with M = 5e-324 the asinh numerator
+        // is subnormal at ordinary x/T, so forming it quantised the
+        // O(1) quotient — x=1 read 0.869, x=0.01 read 0. The true
+        // display at T=1, A=0 is x itself (asinh(sinh(M·ln10)·x) /
+        // (M·ln10) → x as M → 0, exact at these inputs in f64).
+        let t = resolve_transform(
+            "arcsinh",
+            &serde_json::json!({ "T": 1, "M": 5e-324, "A": 0 }),
+        )
+        .unwrap();
+        for x in [1.0, 0.25, 0.01, -0.5] {
+            let v = transform_value(&t, x);
+            assert!((v / x - 1.0).abs() < 1e-9, "subnormal-asinh forward x={x}: {v}");
+        }
+        assert_eq!(transform_value(&t, 0.0), 0.0, "zero still maps to zero");
     }
 
     #[test]
