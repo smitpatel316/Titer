@@ -21,9 +21,12 @@ async function openPair(page: import("@playwright/test").Page) {
     mw.clearOrder();
   });
   const pageB = await page.context().newPage();
+  // Register before navigation (CodeRabbit #369 follow-up): attaching
+  // after goto misses startup errors and the coverage collected from
+  // the first paint.
+  const diagB: PageDiagnostics = await registerPageDiagnostics(pageB);
   await pageB.goto(URL_B);
   await expect(pageB.getByTestId("mw-win")).toHaveText("project-2");
-  const diagB: PageDiagnostics = await registerPageDiagnostics(pageB);
   return { pageB, diagB };
 }
 
@@ -111,6 +114,7 @@ test("cross-window FIFO: dialog and render spans serialize in arrival order acro
     "project-2:render:figB2:start",
     "project-2:render:figB2:end",
   ]);
+  await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
 });
@@ -171,12 +175,13 @@ test("storage sync: consent toggled in window A re-reads in window B without rel
   });
   await expect(page.getByTestId("consent-usage")).toHaveText("off");
   await expect(pageB.getByTestId("consent-usage")).toHaveText("off");
+  await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
 });
 
 test("launch dialog queue in-window: pending higher priority blocks, withdraw unblocks", async ({ page }) => {
-  await openPair(page);
+  const { diagB } = await openPair(page);
   const setPhase = (id: string, phase: string) =>
     page.evaluate(
       ([i, p]) => {
@@ -203,4 +208,7 @@ test("launch dialog queue in-window: pending higher priority blocks, withdraw un
   await expect(page.getByTestId("granted-whats-new")).toBeVisible();
   await setPhase("whats-new", "off");
   await expect(page.getByTestId("granted-whats-new")).toBeHidden();
+  await diagB.stopCoverage();
+  expect(diagB.pageErrors).toEqual([]);
+  expect(diagB.consoleErrors).toEqual([]);
 });
