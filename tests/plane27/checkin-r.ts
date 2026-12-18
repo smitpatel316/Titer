@@ -158,18 +158,20 @@ await check("verdicts: matching values PASS, perturbed expected FAILs, blanks NO
 });
 
 await check("unsupported variants are refused with a reason, never silently checked", () => {
+  // Slice 2 (plane28/D) lifted the Mann–Whitney/Welch refusals: both now build
+  // a bundle (real-webR pins live in tests/plane28/checkin-r.ts).
   const nonParametric = prepareCheckInR({
     result: stubResult({ subtitle: "Mann-Whitney test" }),
     columns: columnsOf(tData),
     params: { ...tParams, gaussian: false },
   });
-  ok("error" in nonParametric && /Mann-Whitney/.test(nonParametric.error), JSON.stringify(nonParametric));
+  ok(!("error" in nonParametric) && nonParametric.webRCode.includes("wilcox.test("), JSON.stringify(nonParametric));
   const wrongFamily = prepareCheckInR({
     result: stubResult({ testType: "descriptive-statistics" }),
     columns: columnsOf(tData),
     params: tParams,
   });
-  ok("error" in wrongFamily && /slice 1/.test(wrongFamily.error), JSON.stringify(wrongFamily));
+  ok("error" in wrongFamily && /slices 1-2/.test(wrongFamily.error), JSON.stringify(wrongFamily));
   const welchAnova = prepareCheckInR({
     result: stubResult({
       testType: "anova",
@@ -179,7 +181,7 @@ await check("unsupported variants are refused with a reason, never silently chec
     columns: columnsOf(tData),
     params: { posthoc: "none", equalSd: false },
   });
-  ok("error" in welchAnova && /Welch/.test(welchAnova.error), JSON.stringify(welchAnova));
+  ok(!("error" in welchAnova) && welchAnova.webRCode.includes("oneway.test("), JSON.stringify(welchAnova));
   // Two columns sharing a title would merge into one group in the long CSV.
   const dupData = table(
     ["Title", "A", "A"],
