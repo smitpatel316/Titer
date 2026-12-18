@@ -1439,6 +1439,18 @@ export async function convertPrism(
         });
         continue;
       }
+      if (knownSum + inferred > MAX_PRISM_DECLARED) {
+        // Absent a declaration the CSV's widest row is the width on
+        // offer, and a crafted 50,001-field row would infer that many
+        // columns for one unknown dataset — the ceiling applies to
+        // inferred widths too, not only declared/known ones
+        // (CodeRabbit #359).
+        issues.push({
+          severity: "warning",
+          message: `${displayName}: inferring the unknown dataset's column count from ${widthSource} would span ${knownSum + inferred} columns, over the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling; the table was left out rather than guessing.`,
+        });
+        continue;
+      }
       if (xCount === null) {
         xCount = inferred;
         issues.push({
@@ -1638,6 +1650,24 @@ export async function convertPrism(
           message: `${displayName}: the table's replicatesCount (${replicatesCount}) would pad each group to ${replicates} subcolumns, wider than ${numberOfColumns !== undefined ? `the file's ${numberOfColumns} declared columns` : `the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling`}; groups were padded only to the widest dataset (${widestGroup} subcolumn${widestGroup === 1 ? "" : "s"}).`,
         });
         replicates = widestGroup;
+      }
+      // The final grouped width itself must fit the ceiling: with
+      // replicates == widestGroup the padding clamp above never runs,
+      // yet groups * replicates can still fabricate millions of
+      // padded subcolumns (100 groups, widths [30000, 1, …] — known
+      // sum 30,099, emitted 3,000,000; CodeRabbit #359 major). There
+      // is no narrower honest width, so refuse the table.
+      const finalSpan =
+        titleCols +
+        (xCount as number) +
+        layoutSets.reduce((n, e) => n + (e.set === null ? e.count : 0), 0) +
+        groups * replicates;
+      if (finalSpan > MAX_PRISM_DECLARED) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName}: its ${groups} groups padded to ${replicates} subcolumns each would span ${finalSpan} columns, over the ${MAX_PRISM_DECLARED.toLocaleString()} import ceiling; the table was left out rather than fabricating columns.`,
+        });
+        continue;
       }
       // One group's summary format: the format whose subcolumn labels
       // span the group's full width — the table's format first (BUG-9

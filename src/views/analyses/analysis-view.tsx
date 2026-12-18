@@ -48,7 +48,8 @@ function Running({
     if (!isNative) return;
     let shown = false;
     const timer = setTimeout(() => {
-      const { left, top, width, height } = ref.current!.getBoundingClientRect();
+      if (!ref.current) return; // unmounted before the delay (gate q41 pageerror)
+      const { left, top, width, height } = ref.current.getBoundingClientRect();
       shown = true;
       setSpinner([left + width / 2, top + height / 2]);
     }, 500);
@@ -246,6 +247,14 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
             }
             cellBackgrounds={node.resultCellBackgrounds}
             onSetCellBackground={(key, color) => setResultCellBackground(node.id, key, color)}
+            checkInR={
+              // Check-in-R (seq 941) reads the live source table the result ran
+              // on; a frozen/orphaned sheet's saved numbers may no longer match
+              // that table, so it gets no panel.
+              !frozenOrOrphaned && data && node.analysisType
+                ? { data, params: node.analysisParams }
+                : undefined
+            }
           />
         ) : liveData && !outcome ? (
           <Running elapsedMs={elapsedMs} queue={queue} onCancel={cancelActiveEvals} />

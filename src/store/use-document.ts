@@ -8,7 +8,6 @@ import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { extractFamily } from "../lib/family";
 import {
   foreignTemplateMessage,
-  isMethodPath,
   isTemplatePath,
   METHOD_FILE_EXTENSION,
   prismTemplateReadMessage,
@@ -20,7 +19,6 @@ import { WELCOME_KEY, shouldShowWelcomeOnNewWindow } from "../lib/templates";
 import { markGuideSeen, readGuideSeen, shouldShowGuide } from "../lib/startup-guide";
 import { writePzfx } from "../lib/pzfx-write";
 import { clearRegenPlans, getRegenPlans, setRegenPlans, type GraphPlan } from "../lib/prism-graph-regen";
-import { isDataFilePath } from "../lib/tabular-import";
 import { type ImportOffer } from "../lib/import-choices";
 import type { PrismWriteReport } from "../lib/prism-write-report";
 import { version as packageVersion } from "../../package.json";
@@ -92,9 +90,10 @@ import {
 
 import {
   UNTITLED,
+  classifyOpenPaths,
+  isFcsFile,
   isGoneReadError,
   isPrismFile,
-  isProjectFile,
   isRunOnOpenTrusted,
   oversizeReadMessage,
   prismDropSkippedMessage,
@@ -1094,6 +1093,10 @@ export function useDocument() {
    *  local ones go through the shell as today. */
   const openRemoteEntry = (entry: RecentEntry) => {
     if (entry.kind === "local") {
+      if (isFcsFile(entry.path)) {
+        void importFcsFile(entry.path);
+        return;
+      }
       openProjectsOrSay([entry.path], (gone) => forgetRecent({ kind: "local", path: gone }));
       return;
     }
@@ -3163,6 +3166,11 @@ export function useDocument() {
    *  tab is opened first and the load aimed at it, so a tab switch while
    *  the file reads can't send the project to the wrong tab. */
   const openInNewTab = async (opening: native.Opening): Promise<void> => {
+    // FCS imports into the current project; it never takes a tab.
+    if (isFcsFile(opening.path)) {
+      await importFcsFile(opening.path);
+      return;
+    }
     if (!opening.untitled) {
       const existing = latest.current.getTabEntries().find((t) => t.filePath === opening.path);
       if (existing) {
@@ -3182,6 +3190,10 @@ export function useDocument() {
   };
 
   const load = async (path: string, untitled: boolean, tabId?: string): Promise<boolean> => {
+    // An FCS file handed to the project opener (File ▸ Open…, Open With,
+    // Open Recent, a Finder double-click) imports as a flow sample in
+    // this project — it is never read as project text.
+    if (isFcsFile(path)) return importFcsFile(path);
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     let text: string;
@@ -3379,6 +3391,8 @@ export function useDocument() {
     confirmImport,
     importDataFile,
     importData,
+    importFcsFile,
+    importFcs,
     applyMethodFile,
     applyMethod,
     applyTemplate,
@@ -3439,15 +3453,19 @@ export function useDocument() {
   const openPaths = (paths: string[]) => {
     // A `.pzt` opens as a project (the shell forgets its name — see
     // `opening_for` in main.rs); a `.pzm` applies to the active table.
-    const projects = paths.filter((p) => isProjectFile(p) || isTemplatePath(p));
-    const methods = paths.filter(isMethodPath);
-    const prism = paths.filter(isPrismFile);
-    const data = paths.filter(isDataFilePath);
-    if (paths.length > projects.length + methods.length + prism.length + data.length) {
+    const { projects, methods, prism, data, fcs, unknown } = classifyOpenPaths(paths);
+    if (unknown.length) {
       void native.alert(
         "Can't Open File",
-        "Titer can only open .hlx project files and .pzt templates, apply .pzm method files, and import .pzfx / .prism / .pzf Prism files and .csv / .tsv / .txt / .dat / .prn / .xlsx data files. To convert a Prism file without opening it, use File ▸ Convert….",
+        "Titer can only open .hlx project files and .pzt templates, apply .pzm method files, and import .pzfx / .prism / .pzf Prism files, .csv / .tsv / .txt / .dat / .prn / .xlsx data files and .fcs flow-cytometry files. To convert a Prism file without opening it, use File ▸ Convert….",
       );
+    }
+    // FCS files import as flow samples — all of them, in drop order
+    // (a cytometry run is many samples; each failure alerts by name).
+    if (fcs.length) {
+      void (async () => {
+        for (const path of fcs) await importFcsFile(path);
+      })();
     }
     if (projects.length) openProjectsOrSay(projects);
     // One method file at a time: it applies to the active table, never
@@ -3635,6 +3653,7 @@ export function useDocument() {
     clearRecents,
     importPrism,
     importData,
+    importFcs,
     mergeProject,
     projectMerged,
     dismissProjectMerged,

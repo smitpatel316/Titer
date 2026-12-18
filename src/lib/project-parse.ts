@@ -244,6 +244,10 @@ export async function assembleParseStream(
   for await (const msg of messages) {
     if (msg.kind === "error") return { error: msg.error };
     if (msg.kind === "meta") {
+      // One meta only: a second would silently replace the payload
+      // fields/issues/rowsTotal the first announced (and could make a
+      // short stream's totals agree after the fact).
+      if (meta !== null) throw new Error("parse stream: duplicate meta");
       meta = msg.meta;
       issues = msg.issues;
       updated = msg.updated;
@@ -252,8 +256,22 @@ export async function assembleParseStream(
     }
     if (meta === null) throw new Error("parse stream: message before meta");
     if (msg.kind === "node") {
-      nodes[msg.nodeId] = msg.head;
+      // One head per node: a second would overwrite the first while
+      // its announced holders stay live. defineProperty so even a
+      // "__proto__" id (rejected upstream, but this assembler throws on
+      // any protocol inconsistency) becomes an own entry instead of
+      // silently setting the record's prototype and vanishing.
+      if (Object.prototype.hasOwnProperty.call(nodes, msg.nodeId))
+        throw new Error(`parse stream: duplicate node ${msg.nodeId}`);
+      Object.defineProperty(nodes, msg.nodeId, {
+        value: msg.head,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
       for (const h of msg.holders) {
+        if (h.mode !== "joined" && h.mode !== "cloned")
+          throw new Error(`parse stream: unknown rows mode ${String(h.mode)} for ${msg.nodeId}.${h.path.join(".")}`);
         const key = holderKey(msg.nodeId, h.path);
         if (announced.has(key))
           throw new Error(`parse stream: rows holder ${msg.nodeId}.${h.path.join(".")} announced twice`);
@@ -267,7 +285,7 @@ export async function assembleParseStream(
       continue;
     }
     if (msg.kind === "rows") {
-      const node = nodes[msg.nodeId];
+      const node = Object.prototype.hasOwnProperty.call(nodes, msg.nodeId) ? nodes[msg.nodeId] : undefined;
       if (!node) throw new Error(`parse stream: rows for unknown node ${msg.nodeId}`);
       const holder = announced.get(holderKey(msg.nodeId, msg.path));
       if (!holder)

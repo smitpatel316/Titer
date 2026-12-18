@@ -54,6 +54,8 @@ import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 
 import type { FileHandle } from "../lib/cloud";
 import { alertImportReadFailure, isGoneReadError } from "./document-helpers";
+import { executeImportFcs } from "./mcp-flow";
+import { isFlowEnabled } from "../flow/feature-flag";
 
 export interface DocumentImportContext {
   latest: React.MutableRefObject<ReturnType<typeof useProjectStore>>;
@@ -804,6 +806,58 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     else await importDataContent(picked.name, picked.data);
   };
 
+  /** Imports one FCS file as a flow sample in this project — the same
+   *  executor the MCP import-fcs job uses, so UI and AI imports agree.
+   *  Every entry path (File ▸ Import FCS File…, File ▸ Open…, drag-drop,
+   *  Open With, Open Recent) lands here; an FCS file is never read as a
+   *  project. Returns whether the sample landed. */
+  const importFcsFile = async (path: string): Promise<boolean> => {
+    if (!isFlowEnabled()) {
+      report();
+      await native.alert(
+        "FlowJo Module Is Off",
+        `“${fileName(path)}” is an FCS file. Turn on the FlowJo module in Settings, then import it again.`,
+        "error",
+      );
+      return false;
+    }
+    try {
+      await executeImportFcs(
+        {
+          getState: () => latest.current.get(),
+          createFlowSample: (ref) => latest.current.createFlowSample(ref),
+          flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+        },
+        { path },
+        latest.current.activeTabId,
+      );
+      recordImport(path);
+      return true;
+    } catch (err) {
+      report();
+      await native.alert(
+        "Couldn't Import FCS File",
+        `“${fileName(path)}” couldn't be imported as an FCS file. ${err instanceof Error ? err.message : "The FCS reader refused it."}`,
+        "error",
+      );
+      return false;
+    }
+  };
+
+  /** File ▸ Import FCS File…: pick an `.fcs` file and import it as a
+   *  flow sample. Native only — the Rust event store reads the file. */
+  const importFcs = async (): Promise<void> => {
+    if (!native.isNative) {
+      await native.alert("Couldn't Import FCS File", "FCS import needs the desktop app.", "error");
+      return;
+    }
+    const off = await native.onFcsFilePicked((path) => {
+      off();
+      if (path) void importFcsFile(path);
+    });
+    await native.chooseFcsFile(defaultSaveFolder("imports", ""));
+  };
+
   /** Applies a decoded method project to the active table (plan 38, shared
    *  by the Titer-text and Prism-ZIP paths): clones its first table's
    *  analyses + graphs — only what that table offers — then reports what
@@ -1138,6 +1192,8 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     confirmImport,
     importDataFile,
     importData,
+    importFcsFile,
+    importFcs,
     applyMethodFile,
     applyMethod,
     applyTemplate,

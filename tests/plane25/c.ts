@@ -118,8 +118,8 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
     flow.includes("Canonicalised spillover keyword spelling(s)"),
   );
   check(
-    "flow.rs collapses duplicate spillover variants (beyond #345)",
-    flow.includes("Dropped duplicate spillover keyword variant(s)"),
+    "flow.rs collapses duplicate spillover variants naming conflicts (beyond #345)",
+    flow.includes("with conflicting values — kept the last occurrence"),
   );
   check(
     "flow.rs handles every bare SPILL variant (beyond #345)",

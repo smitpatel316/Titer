@@ -328,7 +328,7 @@ export async function pickSavePath(
  *  this list is not an extension the shell will write. */
 const WRITABLE_EXTENSIONS = new Set([
   "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf",
-  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx",
+  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx", "r",
 ]);
 
 /** The path a save dialog returned, with the format extension ensured: an
@@ -1627,6 +1627,17 @@ export const chooseDataFile = (folder?: string) => invoke("choose_data_file", { 
 export async function onDataFilePicked(handler: (path: string | null) => void) {
   if (!isNative) return () => {};
   return getCurrentWebviewWindow().listen<string | null>("data-file-picked", ({ payload }) => handler(payload));
+}
+
+/** File ▸ Import FCS File…: the Open panel for a flow-cytometry `.fcs`
+ *  file. Non-blocking, like chooseDataFile. */
+export const chooseFcsFile = (folder?: string) => invoke("choose_fcs_file", { folder: folder ?? null });
+
+/** Calls `handler` once with the path picked in the Import FCS File
+ *  panel, or null if the user cancelled. */
+export async function onFcsFilePicked(handler: (path: string | null) => void) {
+  if (!isNative) return () => {};
+  return getCurrentWebviewWindow().listen<string | null>("fcs-file-picked", ({ payload }) => handler(payload));
 }
 
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */

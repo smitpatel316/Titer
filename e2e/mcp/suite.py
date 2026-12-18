@@ -4,8 +4,14 @@
 # on the mocked Tauri bridge (docs/headless-e2e.md has the audit +
 # reduced Mac checklist). Batch 1 migrated dialog serialization,
 # telemetry consent/queue, and the hlx round-trip/negative/invalid
-# shapes to tests/ui/headless-*.spec.ts. Do not delete a case here
-# until its headless replacement asserts the same pins.
+# shapes to tests/ui/headless-*.spec.ts. Seq 931/932/935 (Round 27):
+# the remaining migratable cases (numeric 68, core, state, Plotly)
+# now assert the same pins headless (tests/ui/headless-numeric*.spec.ts,
+# headless-core/state/plotly.spec.ts; disposition pinned in
+# tests/plane27/e2e-headless.ts). This suite remains the source of
+# truth for the residue subset (native launch/quit/window + Rust
+# queue/close halves, run by mac-gate.sh via --only) — do not delete
+# a case here until its headless replacement asserts the same pins.
 #
 # Every case runs against the built debug app through its in-process MCP
 # server (112 tools), the same driver pattern the readiness battery uses
@@ -57,8 +63,25 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from client import Mcp, McpError  # noqa: E402
-from cases_numeric import register_numeric_cases  # noqa: E402
-from cases_state import _c_q77_cli_arg, register_state_cases  # noqa: E402
+from cases_numeric import NUMERIC_CASES, register_numeric_cases  # noqa: E402
+from cases_state import _STATE_CASES, _c_q77_cli_arg, register_state_cases  # noqa: E402
+
+# Every case name run() can register (for --only validation). Seq 935:
+# the Mac gate runs only the residue subset headless migration cannot
+# cover (see docs/headless-e2e.md); the full set is the default.
+CORE_CASES = [
+    "tools_list", "state_q77_cli_arg", "import_prism_demo",
+    "roundtrip_hlx_demo", "import_pzfx_survival", "logrank_pin",
+    "roundtrip_prism_survival", "roundtrip_pzfx_survival",
+    "negative_control_truncated", "negative_control_mutated_pzfx",
+    "invalid_file_rejects",
+    "plotly_svg_ids_deterministic", "plotly_figure_svg_deterministic",
+]
+ALL_CASES = (
+    CORE_CASES
+    + [name for name, _fn in NUMERIC_CASES]
+    + [name for name, _fn in _STATE_CASES]
+)
 from cases_plotly_determinism import (  # noqa: E402
     c_plotly_svg_ids_deterministic, c_plotly_figure_svg_deterministic)
 
@@ -122,10 +145,16 @@ def strip_volatile(obj):
 
 
 class Suite:
-    def __init__(self, mcp, repo, out_dir):
+    def __init__(self, mcp, repo, out_dir, only=None):
         self.mcp = mcp
         self.repo = repo
         self.out_dir = out_dir
+        # Seq 935: --only restricts the run to named cases (the Mac
+        # gate's residue subset). Case dependencies to preserve when
+        # filtering: logrank/plotly/roundtrip cases reuse pid_surv from
+        # import_pzfx_survival — the residue list contains none of
+        # them, and every residue case builds its own projects.
+        self.only = set(only) if only else None
         os.makedirs(out_dir, exist_ok=True)
         self.results = []
         self.open_projects = []
@@ -258,6 +287,12 @@ class Suite:
 
     # -- case runner --------------------------------------------------------
     def case(self, name, fn):
+        if self.only is not None and name not in self.only and name != "tools_list":
+            # Filtered out (seq 935): not run, not counted. tools_list
+            # always runs: it performs initialize, without which every
+            # residue case fails "Session ID is required" (gate 2.9.0).
+            print(f"[SKIP] {name} (filtered by --only)", flush=True)
+            return True
         t0 = time.time()
         try:
             detail = fn()
@@ -585,6 +620,7 @@ def main():
     ap = argparse.ArgumentParser(description="Titer MCP regression suite (CI)")
     ap.add_argument("--discovery", required=True, help="path to mcp/discovery.json")
     ap.add_argument("--repo", required=True, help="repo root (fixtures live in tests/testdata/)")
+    ap.add_argument("--only", default=None, help="comma-separated case names to run (default: all 102; seq 935 Mac-gate residue subset)")
     ap.add_argument("--out-dir", required=True, help="parent for a new directory containing the report and exports")
     ap.add_argument("--profile", required=True, help="isolated app-data directory used to start the test instance")
     args = ap.parse_args()
@@ -595,11 +631,18 @@ def main():
         ap.error("--profile must name a disposable e2e-home-mcp directory")
     if os.path.commonpath([discovery, root]) != root:
         ap.error("discovery file must belong to the disposable profile")
+    only = None
+    if args.only:
+        only = [n.strip() for n in args.only.split(",") if n.strip()]
+        unknown = [n for n in only if n not in ALL_CASES]
+        if unknown:
+            ap.error(f"--only names unknown case(s): {unknown} (known: {len(ALL_CASES)})")
+        print(f"--only filter: {len(only)} of {len(ALL_CASES)} cases", flush=True)
     os.makedirs(args.out_dir, exist_ok=True)
     out_dir = tempfile.mkdtemp(prefix="titer-conversion-", dir=args.out_dir)
     print(f"Conversion evidence: {out_dir}", flush=True)
     mcp = Mcp(discovery)
-    suite = Suite(mcp, os.path.realpath(args.repo), out_dir)
+    suite = Suite(mcp, os.path.realpath(args.repo), out_dir, only=only)
     suite.profile = root
     try:
         return suite.run()

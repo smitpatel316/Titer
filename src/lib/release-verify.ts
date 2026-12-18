@@ -63,6 +63,26 @@ function isChannelHostUrl(url: string): boolean {
   return rest.split("/")[0] === CHANNEL_HOST;
 }
 
+/** Whether `haystack` contains `needle` not immediately followed by a
+ *  version/filename-continuing character (sweep 137): a plain substring
+ *  match let the v2.7.4 release-notes check pass on a v2.7.40 tag link,
+ *  and the Intel download check pass on `Titer-<v>-x64.dmg.evil`. */
+function containsExact(haystack: string, needle: string): boolean {
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    const next = haystack[at + needle.length];
+    if (next === undefined || !/[0-9A-Za-z.+-]/.test(next)) return true;
+  }
+  return false;
+}
+
+function linksExactTag(href: string, version: string): boolean {
+  return containsExact(href, `/releases/tag/v${version}`);
+}
+
+function linksExactDownload(html: string, version: string, file: string): boolean {
+  return containsExact(html, `/releases/download/v${version}/${file}`);
+}
+
 /** Whether `url` names exactly `version` in a `Titer-<version>` asset
  *  name (sweep 131/132): a plain substring match let 2.6.1 match a
  *  Titer-2.6.10 asset, and a letter/dot/underscore suffix
@@ -331,7 +351,7 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
     const notesHref = intro.match(/<a[^>]*href="([^"]+)"[^>]*>Release notes/)?.[1];
     if (!notesHref) {
       issues.push("site download intro has no release-notes link to check the shas against");
-    } else if (!notesHref.includes(`/releases/tag/v${expected.version}`)) {
+    } else if (!linksExactTag(notesHref, expected.version)) {
       issues.push(`site release-notes link points at ${notesHref}, expected the v${expected.version} tag (where the shas live)`);
     }
   }
@@ -364,7 +384,7 @@ export function verifySiteCards(html: string, expected: ReleaseExpectation): str
   // The Intel build: the install note links its x64 DMG.
   if (expected.intelMacVersion) {
     const intelFile = `Titer-${expected.intelMacVersion}-x64.dmg`;
-    if (!html.includes(`/releases/download/v${expected.intelMacVersion}/${intelFile}`)) {
+    if (!linksExactDownload(html, expected.intelMacVersion, intelFile)) {
       issues.push(`site does not link the Intel build ${intelFile}`);
     }
   }
@@ -483,7 +503,12 @@ export function verifyUpdatePath(manifest: ChannelManifest, expected: ReleaseExp
   }
   if (expected.previousVersion) {
     const onOld = decideUpdate(expected.previousVersion, manifest, true);
-    if (onOld.kind !== "optional" || (onOld.kind === "optional" && onOld.version !== mac)) {
+    // Sweep 137: a previous version below the manifest's minVersion
+    // floor is offered the cut as "forced", not "optional" — that is
+    // still offered exactly the new version, not a failed cut.
+    const offered =
+      (onOld.kind === "optional" || onOld.kind === "forced") && onOld.version === mac;
+    if (!offered) {
       issues.push(`a Mac on ${expected.previousVersion} is not offered ${mac}: ${JSON.stringify(onOld)}`);
     }
   }

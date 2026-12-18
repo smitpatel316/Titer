@@ -64,14 +64,20 @@ export function parseColor(value: string): Rgb | null {
   if (fn) {
     const parts = fn[1]!.split(",").map((s) => s.trim());
     if (parts.length < 3 || parts.length > 4) return null;
+    // CSS clamps out-of-range channels (300 -> 255, -5 -> 0) and alpha
+    // (2 -> 1) instead of propagating them into paint operands; an empty
+    // component is malformed (Number("") is 0, never a silent black).
+    const clamp255 = (n: number) => Math.min(255, Math.max(0, n));
     const num = (s: string | undefined): number | null => {
-      if (s === undefined) return null;
+      if (s === undefined || s === "") return null;
       if (s.endsWith("%")) {
-        const n = Number(s.slice(0, -1));
-        return Number.isFinite(n) ? (n * 255) / 100 : null;
+        const digits = s.slice(0, -1).trim();
+        if (digits === "") return null;
+        const n = Number(digits);
+        return Number.isFinite(n) ? clamp255((n * 255) / 100) : null;
       }
       const n = Number(s);
-      return Number.isFinite(n) ? n : null;
+      return Number.isFinite(n) ? clamp255(n) : null;
     };
     const r = num(parts[0]);
     const g = num(parts[1]);
@@ -79,9 +85,13 @@ export function parseColor(value: string): Rgb | null {
     if (r === null || g === null || b === null) return null;
     let a = 1;
     if (parts.length === 4) {
-      const av = Number(parts[3]);
+      const raw = parts[3]!;
+      if (raw === "") return null;
+      const avText = raw.endsWith("%") ? raw.slice(0, -1).trim() : raw;
+      if (avText === "") return null;
+      const av = raw.endsWith("%") ? Number(avText) / 100 : Number(avText);
       if (!Number.isFinite(av)) return null;
-      a = av;
+      a = Math.min(1, Math.max(0, av));
     }
     return { r: Math.round(r), g: Math.round(g), b: Math.round(b), a };
   }

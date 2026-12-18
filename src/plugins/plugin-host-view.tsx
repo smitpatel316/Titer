@@ -199,9 +199,17 @@ export function PluginPanelDialog(): React.JSX.Element {
   React.useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    // Sweep 137: a previous open's load failure must not outrank a
+    // later successful load — getMarketplaceStore drops its cached
+    // rejection so a retry can succeed (seq 518), but loadError was
+    // never cleared, so the stale error rendered forever after.
+    setLoadError(null);
     getMarketplaceStore()
       .then((s) => {
-        if (!cancelled) setStore(s);
+        if (!cancelled) {
+          setStore(s);
+          setLoadError(null);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err));

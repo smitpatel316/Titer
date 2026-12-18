@@ -290,6 +290,58 @@ check(
   );
 }
 
+// 1f2: grouped final width past the ceiling refuses even when
+// replicates == widestGroup (CodeRabbit #359 major): 100 groups with
+// widths [30000, 1, ...] have a known sum of 30,099 but padding every
+// group to 30,000 would emit 3,000,000 columns.
+{
+  const { project, report } = await convertPrism(
+    await buildPrism([
+      goodTable,
+      {
+        name: "Grouped",
+        format: "grouped",
+        csv: "1\n2\n",
+        sets: [
+          { title: "Wide", range: "0~29999" },
+          ...Array.from({ length: 99 }, (_, i) => ({ title: `G${i}`, range: "0~0" })),
+        ],
+      },
+    ]),
+    "sweep136-grouped-final-ceiling.prism",
+  );
+  check(
+    "1f2 grouped final span past ceiling refuses the table, fabricates nothing",
+    tableNamed(project, "Grouped") === undefined &&
+      report.issues.some((i) => i.message.includes("import ceiling") && i.message.includes("left out")),
+    report.issues.map((i) => i.message).join(" | ").slice(0, 300),
+  );
+}
+
+// 1f3: an inferred unknown width past the ceiling refuses too
+// (CodeRabbit #359): no declaration, one bare dataset, a 50,001-field
+// CSV row as the width on offer.
+{
+  const { project, report } = await convertPrism(
+    await buildPrism([
+      goodTable,
+      {
+        name: "T",
+        replicatesCount: -5,
+        csv: `${Array.from({ length: 50001 }, () => "1").join(",")}\n`,
+        sets: [{ title: "A" }],
+      },
+    ]),
+    "sweep136-inferred-ceiling.prism",
+  );
+  check(
+    "1f3 inferred width past ceiling refuses the table",
+    tableNamed(project, "T") === undefined &&
+      report.issues.some((i) => i.message.includes("import ceiling")),
+    report.issues.map((i) => i.message).join(" | ").slice(0, 300),
+  );
+}
+
 // 1g: a missing dataset with a negative/fractional replicatesCount is
 // unknown (inferred from the declared width), never a cursor shift.
 for (const bad of [-1, 1.5]) {
@@ -328,6 +380,7 @@ for (const bad of [-1, 1.5]) {
 {
   const { project } = await convertPrism(
     await buildPrism([
+      goodTable,
       {
         name: "T",
         replicatesCount: -5,

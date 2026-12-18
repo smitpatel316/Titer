@@ -206,6 +206,27 @@ License:
 > IN THE SOFTWARE.
 
 Graphitix's vendored xlsx/pako blobs and test fixtures were not ported.
+
+## Design references (ideas only, no code carried over)
+
+The converter CLI's import loss report (`converter/src/loss-report.ts`, seq 945) —
+which sorts every imported item into transferred / regenerated / dropped and
+collects the warnings needing review — follows the loss-note reporting idea of
+the public MIT-licensed Dioptra and Curvebook Prism importers. It was
+reimplemented independently over Titer's own importer/writer report shapes;
+no code from those projects is included, and no code was ported from them.
+## Design adaptation
+
+Check-in-R (seq 941, `src/lib/checkin-r.ts`) adapts the design of Variance's
+`variance-rexport` crate — an analysed-data CSV (UTF-8 with BOM) plus a
+commented R script that recomputes the analysis in base R and prints a
+side-by-side comparison against the host application's values — from
+[maximedeprince/variance](https://github.com/maximedeprince/variance) at
+commit `880a45f342d5facd24ee2bc08427fcdd26785c01` ("Prepare Variance v0.4.0
+(#9)"), GPL-3.0. The Titer implementation is original code written for Titer's
+result types and shares no code with Variance; generated scripts carry this
+attribution in their header.
+
 ## Source code
 
 Helix's source code is the mickaphd/Helix repository on GitHub. The source code of R is at

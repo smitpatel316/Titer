@@ -391,7 +391,12 @@ await check("plane21/f: doc pins the contract (payload, custody, flip lines, rol
   ok(doc.includes("no trailing newline"), "doc pins the no-trailing-newline rule");
   // Sweep 136 L7: symbol references, not line numbers — line refs rot
   // on every updater.rs/channel.ts edit and this pin enshrined them.
-  ok(!/\blines? \d+/.test(doc), "doc must reference symbols, not stale line numbers");
+  ok(
+    !/\blines?\s*:?\s*\d+\b/.test(doc) &&
+      !/\bL\d+\b/.test(doc) &&
+      !/(?:channel\.ts|updater\.rs)`?\s*:\s*\d+/.test(doc),
+    "doc must reference symbols, not stale line numbers (line N / line: N / LN / file:N forms)",
+  );
   ok(doc.includes("--pubkey-b64") && doc.includes("fixtures only"), "doc keeps the override test-only");
 });
 

@@ -8,6 +8,8 @@ import { createContext, Fragment, useContext, useEffect, useId, useRef, useState
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { methodsSentence } from "../../lib/copy-methods";
+import { isCheckInRTestType } from "../../lib/checkin-r";
+import { CheckInRPanel } from "./checkin-r-panel";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
 import type { AnyAnalysisResult } from ".";
 import type { TableData, TableType } from "../../store/types";
@@ -464,6 +466,7 @@ export function AnalysisResultsView({
   onCreateQQPlot,
   cellBackgrounds,
   onSetCellBackground,
+  checkInR,
 }: {
   // A first-party result, or a plugin one (its `testType` is the namespaced
   // id string): the view renders both the same way — statistics, groups,
@@ -480,6 +483,10 @@ export function AnalysisResultsView({
   cellBackgrounds?: Record<string, CellBackgroundColor>;
   /** Paints (or clears, with null) one results cell. */
   onSetCellBackground?: (key: string, color: CellBackgroundColor | null) => void;
+  /** Check-in-R (seq 941): the source table + params, for the panel that
+   *  recomputes this result in R. Absent (tests, frozen/orphaned sheets,
+   *  unsupported analyses): no panel. */
+  checkInR?: { data: TableData; params?: unknown };
 }) {
   const headlineP = headline(result.stats);
   // The P-value format (Preferences ▸ Results, bug 140): every P on this
@@ -1961,6 +1968,10 @@ export function AnalysisResultsView({
             ])}
           />
         ))}
+
+      {checkInR && isCheckInRTestType(result.testType) && (
+        <CheckInRPanel result={result as AnalysisResult} data={checkInR.data} params={checkInR.params} />
+      )}
 
       {result.notes && <p className="max-w-prose text-small text-secondary">{result.notes}</p>}
       </div>

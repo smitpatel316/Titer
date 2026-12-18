@@ -102,7 +102,7 @@ await test("1b: panel dialog routes every open through relaunchPanelFrame (sourc
   const src = read("src/plugins/plugin-host-view.tsx");
   assert.ok(!src.includes("if (getPluginWebview(pluginId) !== undefined) return;"),
     "heal must not skip relaunch for a running (possibly stale-bound) frame");
-  assert.ok(src.includes(".relaunchPanelFrame(pluginId)"), "heal calls relaunchPanelFrame");
+  assert.ok(/\bstore\s*\.\s*relaunchPanelFrame\(pluginId\)/.test(src), "heal calls store.relaunchPanelFrame");
 });
 
 // ── 2. Attestation downgrade on update ────────────────────────────

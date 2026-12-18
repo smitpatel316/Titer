@@ -4,9 +4,13 @@
 # presentation (seq-750 shape), keychain, session gate, identity
 # migration, native menus/TCC/quit, CLI/Finder open, macOS-cfg cargo.
 # Everything else gates headless: npm run test:e2e:headless
-# (docs/headless-e2e.md). This script still runs the full historical
-# leg set until the 102 MCP cases finish migrating; shrink it leg by
-# leg as headless replacements land, never ahead of them.
+# (docs/headless-e2e.md). Seq 935 (Round 27): the 102 MCP cases have
+# migrated headless (90 full + 1 batch-1 + 1 cargo-pinned + 5 partial
+# halves; disposition in tests/plane27/e2e-headless.ts), so leg 7 now
+# runs ONLY the residue subset via suite.py --only (native
+# launch/quit/window cases + the Rust-queue/close halves of the
+# partial cases). Legs 1-6 and the DMG leg stay: cargo proves the
+# macOS cfg paths, Playwright leg 6 runs the headless batch.
 # Titer Mac release gate — full leg: npm ci, cargo check/test, vite build,
 # debug build, Playwright, GUI E2E MCP suite (wrapper .app + open), aarch64
 # DMG + launch proof.
@@ -45,6 +49,16 @@ git rev-parse HEAD
 VERSION=$(node -p "require('./package.json').version" 2>/dev/null || echo "?")
 echo "VERSION=$VERSION"
 git status --porcelain | head -5; echo "STATUS_EXIT=$?"
+# Sweep 137: a gate verdict names EXPECT_SHA, so tracked modifications
+# in the worktree must stop the gate — building dirty source and
+# reporting PASS for the clean SHA is a false verdict. Untracked files
+# are exempt: the gate's own logs/wrapper/profile artifacts are
+# untracked and legitimately survive between runs.
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "DIRTY WORKTREE (tracked modifications) — STOP"
+  git status --porcelain --untracked-files=no | head -20
+  exit 1
+fi
 
 # B-9: leg failures must make the gate exit non-zero. Legs keep running so
 # the log shows every verdict, but each leg's exit code is recorded in
@@ -85,7 +99,13 @@ df -h / | tail -1
 npx playwright test > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec"; leg_fail "$ec"
 tail -5 "$WT/mac-playwright.log"
 
-# --- 7. GUI E2E MCP suite (wrapper .app + open; NEVER from SSH) ---
+# --- 7. GUI E2E MCP suite, RESIDUE ONLY (seq 935; wrapper .app + open; NEVER from SSH) ---
+# Migrated cases (90 full + partial halves) assert the same pins in
+# the leg-6 headless batch; this leg proves only what headless
+# cannot: native launch/quit/window behavior and the Rust
+# queue/close halves. Keep the --only list in sync with
+# tests/plane27/e2e-headless.ts (RESIDUE + PARTIAL sets, minus
+# state_t99 whose search remainder plane23-search covers headless).
 if [ -x "$WT/src-tauri/target/debug/titer" ]; then
   PROFILE="$WT/e2e-home-mcp-gui"
   APPDATA="$PROFILE/Library/Application Support/net.smitpatel.titer"
@@ -138,17 +158,30 @@ PLIST_EOF
   rm -rf "$WT/e2e-out-gui"; mkdir -p "$WT/e2e-out-gui"
   # Dev server first: the debug binary renders from it (see header). Fail
   # loudly when it never answers; without it the suite is a false RED.
-  "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
-  VITE_PID=$!
-  echo "vite dev server pid: $VITE_PID"
+  # Sweep 137: a server already answering on :1420 is NOT this gate's —
+  # vite would silently move to :1421 while the debug binary (devUrl
+  # :1420) renders the other worktree's frontend, and the suite would
+  # verdict that code instead. Refuse the leg rather than test the
+  # wrong frontend; likewise require our vite pid alive when :1420
+  # answers, so a foreign server racing in cannot impersonate it.
   VITE_UP=0
-  for i in $(seq 1 30); do
-    [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && { VITE_UP=1; echo "vite dev server up after ~$((i*2))s"; break; }
-    sleep 2
-  done
+  VITE_PID=""
+  if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ]; then
+    echo "VITE_PORT_1420_OCCUPIED — a foreign dev server already answers on :1420; refusing to verdict its frontend"
+  else
+    "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
+    VITE_PID=$!
+    echo "vite dev server pid: $VITE_PID"
+    for i in $(seq 1 30); do
+      if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && kill -0 "$VITE_PID" 2>/dev/null; then
+        VITE_UP=1; echo "vite dev server up after ~$((i*2))s"; break
+      fi
+      sleep 2
+    done
+  fi
   if [ "$VITE_UP" != "1" ]; then
     echo "VITE_DEV_SERVER_DOWN — skipping GUI E2E (debug binary cannot render without it)"
-    kill "$VITE_PID" 2>/dev/null || true
+    [ -n "$VITE_PID" ] && kill "$VITE_PID" 2>/dev/null || true
     echo "E2E_GUI_EXIT=NO_DEV_SERVER"; leg_fail 1
   else
   echo "launch file: $LAUNCH"
@@ -162,7 +195,7 @@ PLIST_EOF
     echo "waiting 20s for the cold-start file open to land before the suite"
     sleep 20
     DISCOVERY="$APPDATA/mcp/discovery.json"
-    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" > "$WT/e2e-suite-gui.log" 2>&1; ec=$?; echo "E2E_GUI_EXIT=$ec"; leg_fail "$ec"
+    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" --only "state_q77_cli_arg,state_q42_clean_quit,state_m10_open_dedupe,state_m11_closed_window_jobs,state_q76_launch_isolation,state_q16_cancel_job,state_q35_cancel_paths,state_u02_first_launch,state_m09_fresh_reads" > "$WT/e2e-suite-gui.log" 2>&1; ec=$?; echo "E2E_GUI_EXIT=$ec"; leg_fail "$ec"
     tail -3 "$WT/e2e-suite-gui.log"
   else
     echo "NO DISCOVERY AFTER 180s"; leg_fail 1
@@ -333,7 +366,21 @@ if [ "$FREE_GB" -ge 5 ]; then
       # installed app created while the proof waited.
       PROOF_OPEN_EPOCH=$(date +%s)
       open "$PROOF_DIR/Titer.app"
-      sleep 25
+      # Sweep 137: sample the installed app DURING the proof wait,
+      # not just before/after — an installed app that starts and
+      # quits inside this window publishes discovery.json itself,
+      # and before/after sampling alone reads it as proof-owned
+      # (the sweep-136 L2 guard's remaining hole). A pid different
+      # from the before-pid (started, or restarted, during the
+      # proof) marks the live file's ownership unverified below.
+      SMIT_RESTARTED_DURING=""
+      for i in $(seq 1 25); do
+        sleep 1
+        smit_during=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+        if [ -n "$smit_during" ] && [ "$smit_during" != "${SMIT_PID_BEFORE:-}" ]; then
+          SMIT_RESTARTED_DURING="$smit_during"
+        fi
+      done
       PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
       echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
       [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || { echo "DMG_LAUNCH_PROOF=FAIL"; leg_fail 1; }
@@ -364,6 +411,18 @@ if [ "$FREE_GB" -ge 5 ]; then
       if [ "$PROOF_GONE" != "1" ]; then
         echo "DMG_PROOF_ABORTED proof app still alive, live profile left as-is (backup: $PROOF_BACKUP)"
         leg_fail 1
+      elif [ "$PROOF_BACKUP_PRESENT" = "1" ] && [ -n "${SMIT_RESTARTED_DURING:-}" ]; then
+        # The installed app (re)started during the proof and may have
+        # republished discovery.json with a fresh endpoint; restoring
+        # the pre-proof backup over it would strand it on a stale
+        # endpoint. Preserve the live file aside and abort the leg.
+        PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"
+        if [ -e "$LIVE_DISCOVERY" ] && mv "$LIVE_DISCOVERY" "$PRESERVED_DISCOVERY"; then
+          echo "DMG_PROOF_ABORTED installed app restarted during proof (pid $SMIT_RESTARTED_DURING); live discovery preserved at $PRESERVED_DISCOVERY, backup at $PROOF_BACKUP; copy the right one back or toggle MCP to republish"
+        else
+          echo "DMG_PROOF_ABORTED installed app restarted during proof (pid $SMIT_RESTARTED_DURING); live profile left as-is (backup: $PROOF_BACKUP)"
+        fi
+        leg_fail 1
       elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
         mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
       elif [ ! -e "$LIVE_DISCOVERY" ]; then
@@ -384,7 +443,7 @@ if [ "$FREE_GB" -ge 5 ]; then
         # PASS with a stale proof endpoint) and abort the leg.
         discovery_mtime=$(stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
         smit_now=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-        if [ -z "$smit_now" ] && [ -z "${SMIT_PID_BEFORE:-}" ] && [ -z "${SMIT_PID_AFTER:-}" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
+        if [ -z "$smit_now" ] && [ -z "${SMIT_PID_BEFORE:-}" ] && [ -z "${SMIT_PID_AFTER:-}" ] && [ -z "${SMIT_RESTARTED_DURING:-}" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
           rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
         else
           PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"

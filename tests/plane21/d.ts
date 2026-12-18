@@ -211,8 +211,8 @@ await check("A9 update path: paused channel, forced previous, and ahead-of-expec
     startup: { enabled: true, platforms: { mac: { latestVersion: "2.6.1", minVersion: "2.6.1" }, linux: { latestVersion: "2.6.1", minVersion: "1.0.0" } } },
   });
   ok(
-    verifyUpdatePath(forcedPrev, { version: "2.6.1", previousVersion: "2.6.0" }).some((i) => i.includes("is not offered 2.6.1")),
-    "previous version under the floor is forced, not offered",
+    !verifyUpdatePath(forcedPrev, { version: "2.6.1", previousVersion: "2.6.0" }).some((i) => i.includes("is not offered 2.6.1")),
+    "previous version under the floor is forced-offered the cut (sweep137)",
   );
   const linuxAhead = rvManifest({
     startup: { enabled: true, platforms: { mac: { latestVersion: "2.6.1", minVersion: "1.0.0" }, linux: { latestVersion: "2.6.2", minVersion: "1.0.0" } } },

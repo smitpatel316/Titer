@@ -17,9 +17,9 @@
 //                                 override for ephemeral fixtures. Never use
 //                                 for a real ceremony check.
 //   --channel-ts <path>           channel.ts to parse the pinned key from
-//                                 (default: ../../src/lib/channel.ts)
+//                                 (default: ../src/lib/channel.ts)
 //   --updater-rs <path>           updater.rs to cross-check (default:
-//                                 ../../src-tauri/src/updater.rs)
+//                                 ../src-tauri/src/updater.rs)
 //   --print-payloads              Print each canonical payload (signer aid)
 //   --help                        This text
 //
@@ -156,6 +156,34 @@ function isChannelHostUrl(url) {
   if (typeof url !== "string" || !url.startsWith("https://")) return false;
   const rest = url.slice("https://".length);
   return rest.split("/")[0] === CHANNEL_HOST;
+}
+
+// Arch naming mirrors checkArchNaming in src/lib/release-verify.ts
+// (sweep 137): a signed-but-swapped per-arch entry verifies against
+// its field's label, so signature validity alone cannot catch it —
+// the arm64 entry must not name an Intel asset, and the x64 entry
+// must name an Intel asset and never an Apple Silicon one.
+const ARM_TOKENS = ["arm64", "aarch64"];
+const INTEL_TOKENS = ["x64", "x86_64", "x86-64", "amd64", "intel"];
+function namesArchToken(url, tokens) {
+  const segment = url.split(/[?#]/)[0].split("/").pop() ?? "";
+  return tokens.some((token) =>
+    new RegExp(`(?:^|[-_.])${token}(?:[-_.]|$)`, "i").test(segment),
+  );
+}
+function archNamingError(field, asset, arch) {
+  if (typeof asset !== "object" || asset === null || typeof asset.url !== "string") return null;
+  if (arch === "arm64") {
+    return namesArchToken(asset.url, INTEL_TOKENS)
+      ? `${field} asset URL names an Intel (x64) asset: ${asset.url}`
+      : null;
+  }
+  if (namesArchToken(asset.url, ARM_TOKENS)) {
+    return `${field} asset URL names an Apple Silicon (arm64) asset: ${asset.url}`;
+  }
+  return namesArchToken(asset.url, INTEL_TOKENS)
+    ? null
+    : `${field} asset URL does not name an x64 asset: ${asset.url}`;
 }
 
 function canonicalPayload(version, archLabel, asset) {
@@ -357,6 +385,29 @@ function main() {
         );
       }
     }
+  }
+  // Sweep 137: the flat pair is complete-or-absent, mirroring
+  // release-verify — a lone updateArm64 strands flat-era Intel
+  // clients on the legacy (single-arch) zip, and a lone updateX64
+  // is the same half-written shape. And every present per-arch
+  // entry (nested or flat) must name its own arch: swapped entries
+  // sign and verify clean under their field labels.
+  const flatArm = manifest.updateArm64 !== undefined;
+  const flatX64 = manifest.updateX64 !== undefined;
+  if (flatArm !== flatX64) {
+    fail(
+      `manifest: flat per-arch pair is incomplete — ${flatArm ? "updateX64" : "updateArm64"} is missing while ${flatArm ? "updateArm64" : "updateX64"} is present (flat clients select their own arch's entry; the other arch falls back to the legacy single-arch zip)`,
+    );
+  }
+  for (const [field, asset, arch] of [
+    ["updateByArch.arm64", byArch?.arm64, "arm64"],
+    ["updateByArch.x64", byArch?.x64, "x64"],
+    ["updateArm64", manifest.updateArm64, "arm64"],
+    ["updateX64", manifest.updateX64, "x64"],
+  ]) {
+    if (asset === undefined) continue;
+    const naming = archNamingError(field, asset, arch);
+    if (naming) fail(`manifest: ${naming}`);
   }
   if (opts.arch === "all" && manifest.update === undefined && !opts.allowNoLegacy) {
     fail(
