@@ -1629,6 +1629,17 @@ export async function onDataFilePicked(handler: (path: string | null) => void) {
   return getCurrentWebviewWindow().listen<string | null>("data-file-picked", ({ payload }) => handler(payload));
 }
 
+/** File ▸ Import FCS File…: the Open panel for a flow-cytometry `.fcs`
+ *  file. Non-blocking, like chooseDataFile. */
+export const chooseFcsFile = (folder?: string) => invoke("choose_fcs_file", { folder: folder ?? null });
+
+/** Calls `handler` once with the path picked in the Import FCS File
+ *  panel, or null if the user cancelled. */
+export async function onFcsFilePicked(handler: (path: string | null) => void) {
+  if (!isNative) return () => {};
+  return getCurrentWebviewWindow().listen<string | null>("fcs-file-picked", ({ payload }) => handler(payload));
+}
+
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */
 export const readDataText = (path: string) => invoke<string>("read_data_text", { path });
 

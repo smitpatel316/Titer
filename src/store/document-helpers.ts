@@ -2,6 +2,8 @@ import { PROJECT_FILE_EXTENSION } from "../lib/project-file";
 import { formatWriteReport, type PrismWriteReport } from "../lib/prism-write-report";
 import { fileName } from "../lib/paths";
 import { tccImportRecourse } from "../lib/tcc-import";
+import { isDataFilePath } from "../lib/tabular-import";
+import { isMethodPath, isTemplatePath } from "../lib/template";
 import type { ProjectScript } from "./types";
 import type { ProjectNode } from "./use-project-store";
 import * as native from "../native";
@@ -13,6 +15,35 @@ export const isPrismFile = (path: string) => {
   const lower = path.toLowerCase();
   return lower.endsWith(".prism") || lower.endsWith(".pzfx") || lower.endsWith(".pzf");
 };
+
+/** A flow-cytometry FCS file (any case) — imported as a flow sample,
+ *  never opened as a project. */
+export const isFcsFile = (path: string) => path.toLowerCase().endsWith(".fcs");
+
+/** Every file handed to Titer (drag-drop, Open With, Open Recent, the
+ *  Open panel) routes by extension through this one classifier, so no
+ *  entry path can send a file to the wrong opener. */
+export interface OpenPathClasses {
+  projects: string[];
+  methods: string[];
+  prism: string[];
+  data: string[];
+  fcs: string[];
+  unknown: string[];
+}
+
+export function classifyOpenPaths(paths: readonly string[]): OpenPathClasses {
+  const out: OpenPathClasses = { projects: [], methods: [], prism: [], data: [], fcs: [], unknown: [] };
+  for (const path of paths) {
+    if (isFcsFile(path)) out.fcs.push(path);
+    else if (isProjectFile(path) || isTemplatePath(path)) out.projects.push(path);
+    else if (isMethodPath(path)) out.methods.push(path);
+    else if (isPrismFile(path)) out.prism.push(path);
+    else if (isDataFilePath(path)) out.data.push(path);
+    else out.unknown.push(path);
+  }
+  return out;
+}
 
 // ── Run-on-open consent (B-14) ───────────────────────────────────────────
 // A project's saved run-on-open / run-on-close scripts (seq 228) are an

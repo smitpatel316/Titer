@@ -92,6 +92,13 @@
         ],
         "name": "Titer Template",
         "role": "Editor"
+      },
+      {
+        "ext": [
+          "fcs"
+        ],
+        "name": "Flow Cytometry File",
+        "role": "Viewer"
       }
     ],
     "macOS": {
