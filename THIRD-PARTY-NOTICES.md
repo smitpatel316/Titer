@@ -136,6 +136,18 @@ the app) come from [pypzfx](https://github.com/yuejiang-nj/pypzfx) (MIT, © 2024
 Yue Jiang). The Prism importer itself (`src/lib/pzfx.ts`) was written from the
 `.pzfx` format as documented by pypzfx; it shares no code with it.
 
+## Design adaptation
+
+Check-in-R (seq 941, `src/lib/checkin-r.ts`) adapts the design of Variance's
+`variance-rexport` crate — an analysed-data CSV (UTF-8 with BOM) plus a
+commented R script that recomputes the analysis in base R and prints a
+side-by-side comparison against the host application's values — from
+[maximedeprince/variance](https://github.com/maximedeprince/variance) at
+commit `880a45f342d5facd24ee2bc08427fcdd26785c01` ("Prepare Variance v0.4.0
+(#9)"), GPL-3.0. The Titer implementation is original code written for Titer's
+result types and shares no code with Variance; generated scripts carry this
+attribution in their header.
+
 ## Source code
 
 Helix's source code is the mickaphd/Helix repository on GitHub. The source code of R is at

@@ -245,6 +245,14 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
             }
             cellBackgrounds={node.resultCellBackgrounds}
             onSetCellBackground={(key, color) => setResultCellBackground(node.id, key, color)}
+            checkInR={
+              // Check-in-R (seq 941) reads the live source table the result ran
+              // on; a frozen/orphaned sheet's saved numbers may no longer match
+              // that table, so it gets no panel.
+              !frozenOrOrphaned && data && node.analysisType
+                ? { data, params: node.analysisParams }
+                : undefined
+            }
           />
         ) : liveData && !outcome ? (
           <Running elapsedMs={elapsedMs} queue={queue} onCancel={cancelActiveEvals} />
