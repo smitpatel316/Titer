@@ -295,12 +295,15 @@ function countOccurrences(haystack, needle) {
 
 function main() {
   const args = process.argv.slice(2);
+  // CodeRabbit #393 (4975923057), still valid on main: a present flag
+  // with an empty/missing value used to mean "no report" / "full
+  // sample" instead of being refused. Reject both shapes (and a
+  // following flag taken as the value) before any audit work starts.
   const flagValue = (flag) => {
     if (!args.includes(flag)) return null;
     const value = args[args.indexOf(flag) + 1];
-    // Sweep 138: a valueless flag silently meant "no report" /
-    // "full sample" — refuse instead of auditing the wrong set.
-    if (value === undefined || value.length === 0 || value.startsWith("--")) throw new Error(`${flag} needs a value`);
+    if (value === undefined || value.trim() === "" || value.startsWith("--"))
+      throw new Error(`${flag} needs a nonempty value`);
     return value;
   };
   const writeAt = flagValue("--write-report");
