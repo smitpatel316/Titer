@@ -13908,15 +13908,15 @@ check("seq 220: applyNumberFormats formats numeric axes and leaves category/log 
   );
   applyNumberFormats(sepFig, sepOptions);
   strictEqual((sepFig.layout.xaxis as { tickformat?: string }).tickformat, undefined);
-  // No format anywhere: the figure is untouched.
+  // No format anywhere: seq 951 automatic axes write plain figures.
   const plainFig = GRAPHS["xy-scatter"].build(
     readTable(xyNumbers()).columns,
     newGraphOptions("xy-scatter"),
     paintOf(newGraphOptions("xy-scatter"), 2),
   );
   applyNumberFormats(plainFig, newGraphOptions("xy-scatter"));
-  strictEqual((plainFig.layout.xaxis as { tickformat?: string }).tickformat, undefined);
-  strictEqual((plainFig.layout.yaxis as { tickformat?: string }).tickformat, undefined);
+  strictEqual((plainFig.layout.xaxis as { tickformat?: string }).tickformat, "~r");
+  strictEqual((plainFig.layout.yaxis as { tickformat?: string }).tickformat, "~r");
 });
 
 check("seq 220: a number format survives a .hlx save/load round-trip; a broken one reads as none", () => {
@@ -17523,11 +17523,12 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     ],
   };
   const values = (data?: TableData) => analysisOptionsForTable("grouped", data).map((o) => o.value);
-  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
   deepStrictEqual(values({ ...withBands, rowGroups: [{ name: "All rows", count: 2 }] }), [
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "outliers",
     "monte-carlo",
     "row-means-totals",
     "transform",
@@ -17537,6 +17538,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "outliers",
     "monte-carlo",
     "row-means-totals",
     "transform",
@@ -17546,7 +17548,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
   // at all), so it includes the three-way ANOVA like the nested tests —
   // otherwise tableTypesSupportingAnalysis("three-way-anova") is empty and
   // the advisor renders "needs: .".
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -26508,6 +26510,7 @@ check("Match preview draws the target graph with the matched options", () => {
     paintOf(previewOptions, 2),
     dataset.titles,
   );
+  applyNumberFormats(expected, previewOptions);
   deepStrictEqual(previewed.data, expected.data);
   deepStrictEqual(previewed.layout, expected.layout);
 

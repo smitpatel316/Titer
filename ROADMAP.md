@@ -137,7 +137,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 ## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed, re-scoped — seq 741)*
 
 - **Delivered:**
-  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (181 L), `src/views/graphs/format-sections-stats.tsx` (1094 L), `src/views/graphs/format-sections-data.tsx` (816 L), and `src/views/graphs/format-sections-style.tsx` (989 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (181 L), `src/views/graphs/format-sections-stats.tsx` (1094 L), `src/views/graphs/format-sections-data.tsx` (816 L), and `src/views/graphs/format-sections-style.tsx` (998 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
   - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (125 L) (`registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
 - **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it was still a single file (4,875 L) at the time — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above.
 
@@ -187,4 +187,4 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`215` lines), `src/lib/vector-export-svg.ts` (`1,150` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
   - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,105` lines), `tools_and_jobs.rs` (`993` lines), `http_smoke.rs` (`1,734` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
-  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,364` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
+  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,367` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.

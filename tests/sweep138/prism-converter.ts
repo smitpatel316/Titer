@@ -36,13 +36,11 @@ function payload(tableType: string, data: TableData): ProjectFilePayload {
   } as unknown as ProjectFilePayload;
 }
 
-await pin("CITATION.cff names 2.9.0 released on its local release day, 2026-12-18", () => {
+await pin("CITATION.cff names the package version released 2026-12-18", () => {
   const cff = readFileSync("CITATION.cff", "utf8");
-  ok(cff.includes("version: 2.9.0"), "CITATION version must be 2.9.0");
-  ok(
-    cff.includes("date-released: 2026-12-18"),
-    "v2.9.0 published 2026-12-18T08:28:30Z = Dec 18 PT, so date-released is 2026-12-18",
-  );
+  const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
+  ok(cff.includes(`version: ${version}`), "CITATION version must match package.json");
+  ok(cff.includes("date-released: 2026-12-18"), "date-released is the local release day");
 });
 
 await pin("package-lock @msgpack/msgpack version matches its resolved tarball", () => {
@@ -53,7 +51,7 @@ await pin("package-lock @msgpack/msgpack version matches its resolved tarball", 
   ok(msgpack, "msgpack lock entry exists");
   strictEqual(msgpack.version, "2.8.0");
   ok(msgpack.resolved?.endsWith("msgpack-2.8.0.tgz"), "resolved tarball is the 2.8.0 one");
-  strictEqual(lock.packages[""]?.version, "2.9.0", "CONTROL root lock version is the app version");
+  strictEqual(lock.packages[""]?.version, (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version, "CONTROL root lock version is the app version");
 });
 
 await pin("converter batch labels an extensionless skipped file as a file, not a directory", () => {
