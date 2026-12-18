@@ -50,6 +50,10 @@ export interface JobDeps {
   context?: import("../services/context").OperationContext;
   /** Set by the plugin host only. Never derived from a remote MCP job. */
   releaseReference?: import("../lib/release-source").ReleaseReference;
+  /** The plugin host's import operation id for that release. Set by the
+   *  plugin host only (like `releaseReference`), never from job args:
+   *  a retry carrying the same id returns the one table it created. */
+  releaseOperationId?: string;
   /** The project as it is now, for the job to look at. The undo stacks
    *  ride along for the L3 undo/redo branches (DocumentState has none);
    *  the live state (store.get) already carries them. */

@@ -5,7 +5,7 @@ import { Button, IconButton } from "../ui/controls";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { PluginRecord } from "../marketplace/loader-port";
 import { getPluginWebview, type PluginWebviewSession } from "./isolation";
-import { tableDigest } from "../lib/release-source";
+import { tableMatchesDigest } from "../lib/release-source";
 import type { ProjectNode } from "../store/types";
 
 const Panel = React.lazy(() => import("./plugin-host-view").then((m) => ({ default: m.WorkspacePanel })));
@@ -54,9 +54,9 @@ function ReleaseStatus({ node }: { node: ProjectNode }) {
     let current = true;
     if (node.data && node.tableType && node.releaseSource) {
       const digest = node.releaseSource.tableSha256;
-      void tableDigest(node.tableType, node.data).then(
-        (hash) => {
-          if (current) set({ node, status: hash === digest ? "Unchanged" : "Edited locally" });
+      void tableMatchesDigest(node.tableType, node.data, digest).then(
+        (matches) => {
+          if (current) set({ node, status: matches ? "Unchanged" : "Edited locally" });
         },
         () => {
           if (current) set({ node, status: "Unverified" });

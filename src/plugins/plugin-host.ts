@@ -54,6 +54,7 @@ import { createPluginHostRouter, type PluginHostHandler, type PluginHostHandlers
 import { createHostFetchHandler, type HostFetchHopTransport } from "./host-fetch";
 import { IMPORT_CSV_COMMAND } from "./host-import-csv";
 import { IMPORT_DATA_COMMAND, createImportDataHandler, type PluginDispatchFn } from "./host-import";
+import { containsBidiOrControl } from "../lib/release-source";
 import {
   SECURE_DELETE_COMMAND,
   SECURE_GET_COMMAND,
@@ -84,10 +85,13 @@ export interface PluginHostDeps {
    *  (`{ tableId, name, columns: string[], rows }`); no `tableId`
    *  means the active table. */
   readTable: (args: { tableId?: string }) => Promise<unknown>;
-  /** Read a table's columns: `{ tableId? }` → `{ tableName, name,
-   *  columns: Array<{ id, name }> }`; no `tableId` means the active
-   *  table. For the importing plugin only, a linked table also returns
-   *  releaseSource with the original reference and a local modified flag. */
+  /** Read a table's columns: `{ tableId? }` → `{ tableId, stateId,
+   *  tableName, name, columns: Array<{ id, name }> }`; no `tableId`
+   *  means the active table. `stateId` is a snapshot token for the exact
+   *  project state read (it changes on any project edit — it is not a
+   *  project identity; see docs/workspace-extensions.md). For the
+   *  importing plugin only, a linked table also returns releaseSource
+   *  with the original reference and a local modified flag. */
   readColumns: (args: { tableId?: string }) => Promise<unknown>;
   /** Save a file: `{ filename, dataBase64?, contentType? }` (or
    *  `data` as an ArrayBuffer) → `{ path }`. The app shows the save
@@ -161,6 +165,9 @@ function saveFileArgs(args: unknown): {
   const filename = args.filename.trim();
   if (filename.includes("/") || filename.includes("\\") || filename.includes("..") || filename.length > 255) {
     throw plainError("titer.saveFile needs a plain file name, not a path.");
+  }
+  if (containsBidiOrControl(filename)) {
+    throw plainError("titer.saveFile needs a file name without control or bidirectional characters.");
   }
   const out: { filename: string; dataBase64?: string; data?: ArrayBuffer; contentType?: string } = { filename };
   if (args.dataBase64 !== undefined) {
