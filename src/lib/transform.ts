@@ -39,7 +39,7 @@ export function transformTable(source: TableData, type: TableType, t: Transform,
   // A transform kind this version doesn't know (preserved verbatim by the
   // reader): its stored values are the only copy of what it computed, so
   // they stand — never recomputed into blanks.
-  if (!isKnownTransformKind(t.kind)) return own ?? { ...source, calculated: undefined };
+  if (!isKnownTransformKind(t.kind)) return own ?? { ...source, calculated: undefined, cellFormulas: undefined };
   const table = readTable(source);
   const first = hasXColumn(type) ? 1 : 0; // the first data column transformed
   const setOf = new Map<Column, Column[]>();
@@ -103,6 +103,7 @@ export function transformTable(source: TableData, type: TableType, t: Transform,
   return {
     ...source,
     calculated: undefined,
+    cellFormulas: undefined,
     rows,
     widths: kept.length ? Object.fromEntries(kept) : undefined,
     freezeTitle,

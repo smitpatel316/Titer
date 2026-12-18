@@ -1674,6 +1674,15 @@ export interface TableData {
    *  `recomputeCalculated`, so every analysis and graph reads them exactly
    *  like typed variables. Omitted when the table has none. */
   calculated?: CalculatedVariable[];
+  /** A1 cell formulas (seq 944, phase 1): per-cell spreadsheet formulas over
+   *  the grid (`"=B2+C2"`, `"=SUM(B2:B5)"`), keyed by `"row,col"` over the
+   *  data rows/columns (row 0 = first data row, col 0 = Title — the
+   *  excluded/cellBackgrounds convention), each stored WITH its leading
+   *  `=`. Their values are materialized into `rows` by
+   *  `resolveCellFormulas` (lib/formula-engine.ts), so every analysis and
+   *  graph reads them exactly like typed values. Omitted when the table
+   *  has none. */
+  cellFormulas?: Record<string, string>;
   /** A Multiple Variables table's per-column variable types (seq 331):
    *  the resolved type of each data column, keyed by column name (so a
    *  rename carries it, like `widths`). An entry marked manual sticks —

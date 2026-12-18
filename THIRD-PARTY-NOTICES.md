@@ -160,6 +160,37 @@ is no license text to preserve for them:
   separate Dioptra Lab crate was not used or ported, and no Dioptra file
   (with or without its MIT header) is included in this repository.
 
+## Adapted code: Graphitix formula engine
+
+Titer's A1 cell-formula engine (`src/lib/formula-engine.ts`, seq 944) is a
+TypeScript rewrite adapted from Graphitix's `js/shared/formulaEngine.js`
+([github.com/michelwassef/Graphitix](https://github.com/michelwassef/Graphitix)
+at commit `6cd6fe88f7b9cd31f741fef3007a01912e0b64fa`), used under the MIT
+License:
+
+> MIT License
+>
+> Copyright (c) 2026 Michel Wassef
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to
+> deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+> sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+> FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+> IN THE SOFTWARE.
+
+Graphitix's vendored xlsx/pako blobs and test fixtures were not ported.
 ## Source code
 
 Helix's source code is the mickaphd/Helix repository on GitHub. The source code of R is at

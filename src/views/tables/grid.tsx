@@ -129,6 +129,13 @@ import {
   makeCalculatedVariable,
   setCalculatedFormula,
 } from "../../lib/calcvars";
+import {
+  cellFormulaAt,
+  formulaProvenance,
+  isA1FormulaText,
+  setCellFormula,
+  shiftFormulaReferences,
+} from "../../lib/formula-engine";
 
 const ROW_H = 24;
 const HEAD_H = 26;
@@ -470,12 +477,39 @@ export function Grid({
     const from = g.r0 === g.r1 ? g.r0 - 1 : g.r0;
     if (from < 0) return;
     const source = Array.from({ length: g.c1 - g.c0 + 1 }, (_, i) => data.rows[from]?.[g.c0 + i] ?? null);
-    write(
-      from + 1,
-      g.c0,
-      Array.from({ length: g.r1 - from }, () => source),
-      "Fill Down",
-    );
+    // An A1 formula cell fills as a formula (seq 944): relative references
+    // shift by the fill distance, `$` absolutes stay (the spreadsheet fill
+    // rule), and a shift that would circle is refused leaving the filled
+    // value. Other cells fill with their values through the usual write.
+    const shiftedFormulas: { r: number; c: number; formula: string }[] = [];
+    for (let i = 0; i < source.length; i++) {
+      const f = cellFormulaAt(data, from, g.c0 + i);
+      if (f) shiftedFormulas.push({ r: from, c: g.c0 + i, formula: f });
+    }
+    if (shiftedFormulas.length) {
+      let next = writeBlock(
+        data,
+        from + 1,
+        g.c0,
+        Array.from({ length: g.r1 - from }, () => source),
+        type,
+        separator,
+      );
+      for (let r = from + 1; r <= g.r1; r++) {
+        for (const { c, formula } of shiftedFormulas) {
+          const res = setCellFormula(next, r, c, shiftFormulaReferences(formula, { rowDelta: r - from }));
+          if ("data" in res) next = res.data;
+        }
+      }
+      update(next, "Fill Down");
+    } else {
+      write(
+        from + 1,
+        g.c0,
+        Array.from({ length: g.r1 - from }, () => source),
+        "Fill Down",
+      );
+    }
     // Same silent-drop as the paste fill: a grouped/nested selection ending
     // past the stored columns loses the excess without a word.
     const beyondDown = columnsBeyond(data, g.c0, [source]);
@@ -493,7 +527,7 @@ export function Grid({
       value ??
       (isCalculatedColumn(data, data.columns[c])
         ? `=${calculatedVariable(data, data.columns[c])!.formula}`
-        : (data.rows[r]?.[c] ?? ""));
+        : (cellFormulaAt(data, r, c) ?? (data.rows[r]?.[c] ?? "")));
     reveal({ r, c });
     setEditing({ kind: "cell", r, c, value: shown, typed });
     setSuggestIdx(-1);
@@ -560,6 +594,35 @@ export function Grid({
         void alert("That formula could not be used", res.error, "error");
         return;
       }
+    }
+    if (
+      !cancel &&
+      ed.kind === "cell" &&
+      ed.c >= 1 &&
+      isFormulaText(value) &&
+      isA1FormulaText(value) &&
+      !isCalculatedColumn(data, data.columns[ed.c])
+    ) {
+      // The A1 gesture (seq 944): a spreadsheet formula typed into a data
+      // cell (`=B2+C2`, `=SUM(B2:B5)`) becomes that cell's formula, its
+      // value materialized by the store funnel like a typed value. The
+      // Multiple Variables gesture above keeps first claim on its own
+      // text (a calculated variable, or an empty column becoming one);
+      // A1 text never parses as a named formula, and named text never
+      // parses here, so neither gesture steals the other's input. A
+      // formula that would circle back on itself is refused loudly and
+      // the editor stays open with the typed text.
+      const res = setCellFormula(data, ed.r, ed.c, value);
+      if ("data" in res) {
+        editingRef.current = null;
+        update(res.data, "Set Cell Formula");
+        move(dr, dc, false, { r: ed.r, c: ed.c });
+        setEditing(null);
+        focusGrid();
+        return;
+      }
+      void alert("That formula could not be used", res.error, "error");
+      return;
     }
     // Hidden row titles (seq 338) take no typed edit: the editor would be
     // invisible (zero width), so refuse loudly instead of writing blind.
@@ -1967,6 +2030,10 @@ function Cells({
       const shown = cellText(data, r, c, separator, r === active.r && c === active.c);
       const isHit = Boolean(found && value?.toLowerCase().includes(found));
       const tint = cellBackgrounds?.[`${r},${c}`];
+      // A formula cell's provenance, as its title — the cell twin of the
+      // calculated-variable header's (seq 944): hovering the value shows
+      // the formula and what it depends on.
+      const formulaTitle = data.cellFormulas?.[`${r},${c}`] ? formulaProvenance(data, r, c) : null;
       cells.push(
         <div
           key={`${r}:${c}`}
@@ -1978,6 +2045,7 @@ function Cells({
           // Excluded is colour + a CSS "*" for sighted users; a browsing
           // screen reader gets the word itself as the cell's name.
           aria-label={excluded.has(`${r},${c}`) ? `${shown || "empty"}, excluded` : undefined}
+          title={formulaTitle ?? undefined}
           className={cn(
             "titer-grid-cell absolute truncate border-r border-b border-separator px-1.5 leading-[24px]",
             value && parseCell(value) !== null && "text-right tabular-nums",

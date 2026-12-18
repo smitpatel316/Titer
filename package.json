@@ -65,7 +65,7 @@
     "test:plane23": "node --import tsx tests/plane23/a.ts && node --import tsx tests/plane23/b.ts && node --import tsx tests/plane23/c.ts && node --import tsx tests/plane23/e.ts",
     "test:plane24": "node --import tsx tests/plane24/a.ts && node --import tsx tests/plane24/b.ts && node --import tsx tests/plane24/e.ts",
     "test:plane25": "node --import tsx tests/plane25/a.ts && node --import tsx tests/plane25/b.ts && node --import tsx tests/plane25/c.ts && node --import tsx tests/plane25/e.ts",
-    "test:plane26": "node --import tsx tests/plane26/seq942-copy-methods.ts && node --import tsx tests/plane26/seq938-bayes-tost.ts && node --import tsx tests/plane26/estimation940.ts"
+    "test:plane26": "node --import tsx tests/plane26/seq942-copy-methods.ts && node --import tsx tests/plane26/seq938-bayes-tost.ts && node --import tsx tests/plane26/estimation940.ts && node --import tsx tests/plane26/seq944-formulas.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",
