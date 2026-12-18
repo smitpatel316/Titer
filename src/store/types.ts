@@ -1418,6 +1418,30 @@ export interface RefLine {
   /** Where its text sits (none: top right): above or below a horizontal line, at its right
    *  or left end; at the top or bottom of a vertical one, right or left of it. */
   labelPlace?: RefLabelPlace;
+  /** The shaded band centred on the line (seq 947): a typed ± amount, or
+   *  a spread (± SD, ± SEM or ± 95% CI) of one group of the graph's table.
+   *  None: the line alone, as before. */
+  band?: RefBand;
+}
+
+/** What a reference line's band spans around its value (seq 947): one of a
+ *  group's spreads, or an amount typed in the value axis's units. */
+export const REF_BAND_KINDS = ["sd", "sem", "ci95", "plusminus"] as const;
+export type RefBandKind = (typeof REF_BAND_KINDS)[number];
+
+/** A reference line's band (seq 947): where its half-width comes from, and
+ *  how it is filled. `plusminus` reads `amount`; the group kinds read
+ *  `group` (a data set name in the graph's table — a sham/control group
+ *  bands the line at its own level, for instance). `fill` none is the
+ *  line's colour; `opacity` none is 0.25. */
+export interface RefBand {
+  kind: RefBandKind;
+  /** `plusminus` only: the typed ± amount (value-axis units, ≥ 0). */
+  amount?: number;
+  /** The group kinds only: the data set whose numbers set the half-width. */
+  group?: string;
+  fill?: string;
+  opacity?: number;
 }
 
 export const REF_LABEL_PLACES = ["top-right", "top-left", "bottom-right", "bottom-left"] as const;
