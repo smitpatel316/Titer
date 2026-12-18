@@ -5,7 +5,7 @@
 // printing, or closing the dialog. A run that hits an error stops and changes
 // nothing: the caller applies the doc only after the engine succeeds, so one
 // bad line never leaves half a script applied.
-import { readText, writeFile } from "../native";
+import { printDocument, readText, writeFile } from "../native";
 import { runScript, scriptImportFiles, type ScriptDoc, type ScriptEffect } from "./prism-script";
 import { renderScriptGraph, renderScriptGraphPage } from "../views/graphs/script-graph-export";
 import { assemblePdf, type PdfPageFragment } from "../lib/vector-export";
@@ -105,7 +105,7 @@ export async function executeEffect(
       await onSaveAs(effect.path);
       return;
     case "print":
-      window.print();
+      await printDocument();
       return;
     case "close-dialog":
       closeSelector();
