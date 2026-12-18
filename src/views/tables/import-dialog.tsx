@@ -319,15 +319,24 @@ export function ImportDialog({
   // file itself: the preview shows the one-row-per-well mapping the
   // import will place (computeImport applies the same mapping), unless
   // the FlowJo mapping claimed the file first.
+  // computeImport maps a plate grid from .xlsx rows too, after the
+  // <Info>/<Notes> extraction the text path already applied to rawRows
+  // — detect/preview on that same row set, or an .xlsx plate previews
+  // as the raw grid while the import places one row per well
+  // (sweep 140).
+  const plateRows = React.useMemo(
+    () => (isXlsx ? extractInfoSections(rawRows, choices).dataRows : rawRows),
+    [rawRows, isXlsx, choices],
+  );
   const plateDetection = React.useMemo(
-    () => (isXlsx || offer.text === null ? null : detectPlateGrid(rawRows)),
-    [rawRows, isXlsx, offer],
+    () => (offer.text === null && !isXlsx ? null : detectPlateGrid(plateRows)),
+    [plateRows, isXlsx, offer],
   );
   const preview = React.useMemo(() => {
     if (choices.flowJo?.enabled) return applyFlowJoToRows(rawRows, choices.flowJo).rows;
-    if (plateDetection?.isPlate) return applyPlateToRows(rawRows).rows;
+    if (plateDetection?.isPlate) return applyPlateToRows(plateRows).rows;
     return rawRows;
-  }, [rawRows, choices, plateDetection]);
+  }, [rawRows, plateRows, choices, plateDetection]);
   const previewRows = preview.slice(0, 10);
   const previewCols = Math.max(0, ...previewRows.map((r) => r.length));
 

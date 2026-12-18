@@ -127,8 +127,8 @@ check("wiring: grid publishes rows, reflects graph rows, Escape clears shared", 
   ok(escapeAt > 0 && grid.slice(escapeAt, escapeAt + 700).includes("clearUnifiedSelection()"), "grid Escape clears the shared selection");
   ok(grid.includes("suppressPublish"), "the Escape collapse does not republish");
   ok(
-    grid.includes("if (range.r0 !== range.r1 || range.c0 !== range.c1) suppressPublish.current = true"),
-    "suppress is armed only on a real collapse (else it swallows the next publish)",
+    grid.includes("if (range.r0 !== range.r1) suppressPublish.current = true"),
+    "suppress is armed only on a row-span collapse (sweep 140: a single-row multi-column collapse never re-runs the row-keyed publish effect, so arming there swallows the next publish)",
   );
 });
 

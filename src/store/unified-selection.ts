@@ -105,7 +105,10 @@ export function setUnifiedFromTable(scope: UnifiedScope, rows: Iterable<number>)
 export function setUnifiedFromGraph(scope: UnifiedScope, keys: Iterable<string>) {
   const next = new Set(keys);
   if (next.size === 0) {
-    if (state.origin === "graph" && state.scope?.graphId === scope.graphId) clearUnifiedSelection();
+    // Same graph id in another tab/table (a duplicated project keeps
+    // node ids) is a different selection — only the exact scope that
+    // published may clear it (sweep 140).
+    if (state.origin === "graph" && sameScope(state.scope, scope)) clearUnifiedSelection();
     return;
   }
   const rows = rowsOfKeys(next);

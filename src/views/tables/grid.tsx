@@ -823,9 +823,11 @@ export function Grid({
       // Seq 953: Escape also clears the shared selection (the collapse
       // below is the grid's own, unchanged); suppressPublish keeps the
       // collapsed span from immediately republishing rows — armed only
-      // when the span actually collapses, else it would swallow the
-      // next genuine publish.
-      if (range.r0 !== range.r1 || range.c0 !== range.c1) suppressPublish.current = true;
+      // when the ROW span collapses, because the publish effect keys on
+      // rows alone: a single-row, multi-column collapse never re-runs
+      // it, so arming there would swallow the next genuine publish
+      // (sweep 140).
+      if (range.r0 !== range.r1) suppressPublish.current = true;
       clearUnifiedSelection();
       setSel({ anchor: active, focus: active });
     }

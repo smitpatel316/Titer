@@ -86,7 +86,10 @@ const OPTION_NAMES = ["xVariable", "yVariable", "volcanoX", "volcanoY", "volcano
 /** `node` following a table edit's `move`; `columns`: the table's columns after it (a
  *  point in a column that is gone loses its style). */
 export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }: TableMove, columns: string[]): ProjectNode {
-  const to = (name: string) => renamed[name] ?? name;
+  // Own-property lookup: a column/group literally named "toString" or
+  // "constructor" must not resolve through Object.prototype into a
+  // function when it was not renamed (sweep 140).
+  const to = (name: string) => (Object.hasOwn(renamed, name) ? renamed[name] : name);
   const rename = (v: unknown) => (typeof v === "string" ? to(v) : Array.isArray(v) ? v.map(to) : v);
   const withNames = <T extends object>(obj: T, keys: readonly string[]) => {
     const out = { ...obj } as Record<string, unknown>;
@@ -170,8 +173,8 @@ export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }:
     // resolving the moment its group is renamed (sweep 139).
     if (options.refLines)
       options.refLines = options.refLines.map((line) =>
-        line.band?.group && renamed[line.band.group]
-          ? { ...line, band: { ...line.band, group: renamed[line.band.group] } }
+        line.band?.group && to(line.band.group) !== line.band.group
+          ? { ...line, band: { ...line.band, group: to(line.band.group) } }
           : line,
       );
     if (options.points) options.points = movePoints(options.points, to, rows, columns);

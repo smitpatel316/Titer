@@ -151,9 +151,13 @@ async function printGallery(items: GalleryItem[], nodes: GalleryNodes, rootOrder
     document.body.append(body);
     window.addEventListener("afterprint", cleanup, { once: true });
     await printDocument();
-  } catch (error) {
+  } finally {
+    // printDocument also resolves on its afterprint-never-fired
+    // timeout (native.ts); cleanup must not wait for an event that
+    // may never come, or the print-only sheet (and its CSS hiding
+    // every other body child) stays in the DOM and hijacks the next
+    // ordinary print (sweep 140). Idempotent after a real afterprint.
     cleanup();
-    throw error;
   }
 }
 
