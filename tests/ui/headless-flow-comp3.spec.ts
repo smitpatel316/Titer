@@ -238,6 +238,11 @@ test("(a) spillover spelling CASE family: bare variants found, precedence order-
     // does not fall through to the valid $SPILL beside it.
     ["u-blank-winner", [["$SPILLOVER", " "], ["$SPILL", spill]], null],
     ["u-malformed-winner", [["$SPILLOVER", "3,FITC-A,PE-A,APC-A,1,0"], ["$SPILL", spill]], null],
+    // Sweep 137: an empty matrix cell is malformed, not 0
+    // (Number("") === 0 fabricated a coefficient in the mock), and
+    // a hex cell is not a decimal coefficient either.
+    ["u-empty-cell-winner", [["$SPILLOVER", "3,FITC-A,PE-A,APC-A,1,,0,0,1,0,0,0,1"], ["$SPILL", spill]], null],
+    ["u-hex-cell-winner", [["$SPILLOVER", "3,FITC-A,PE-A,APC-A,0x1,0,0,0,1,0,0,0,1"], ["$SPILL", spill]], null],
     // Unsupported neighbours: nothing reported, nothing applied.
     ["u-spillovers", [["$SPILLOVERS", spill]], null],
     ["u-spills", [["SPILLS", spill]], null],

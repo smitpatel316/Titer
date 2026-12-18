@@ -6,7 +6,7 @@
 // CONIN$/CONOUT$, superscript COM/LPT), WSP whitespace-canonical
 // warning wording, and the comp E2E test-infra fixes (mock lookup
 // tiers, comp3 (a2) outcome assertions, vacuous svgHas30 / chain
-// oracle, headless batch wiring for all three comp specs — parsed
+// oracle, headless batch wiring for all four comp specs — parsed
 // from the batch array here since checks.ts wiring is the ui lane's).
 // Standalone:
 //   node --import tsx tests/sweep136/flow.ts
@@ -170,7 +170,7 @@ await pin("comp svgHas30 asserted; chain oracle uses returned %Parent/%Total, no
     "comp3 chain must multiply returned %Parent values, not count ratios",
   );
 });
-await pin("headless batch wires all three comp specs (parsed batch array)", () => {
+await pin("headless batch wires all four comp specs (parsed batch array)", () => {
   const runner = read("../../scripts/run-headless-e2e.mjs");
   const batchMatch = /const batch = \[([^\]]*)\]/.exec(runner);
   ok(batchMatch, "run-headless-e2e.mjs must declare a batch array");
@@ -179,6 +179,9 @@ await pin("headless batch wires all three comp specs (parsed batch array)", () =
     "tests/ui/headless-flow-comp.spec.ts",
     "tests/ui/headless-flow-comp2.spec.ts",
     "tests/ui/headless-flow-comp3.spec.ts",
+    // Sweep 137: comp4 joined the batch at gate275 but this pin
+    // still listed three specs, so dropping comp4 stayed green.
+    "tests/ui/headless-flow-comp4.spec.ts",
   ]) {
     ok(batch.includes(spec), `${spec} must be in the default headless batch: ${batch.join(",")}`);
   }
