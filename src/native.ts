@@ -328,7 +328,7 @@ export async function pickSavePath(
  *  this list is not an extension the shell will write. */
 const WRITABLE_EXTENSIONS = new Set([
   "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf",
-  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx",
+  "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx", "r",
 ]);
 
 /** The path a save dialog returned, with the format extension ensured: an

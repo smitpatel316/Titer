@@ -205,7 +205,7 @@ pub(crate) fn check_openable_file(path: &str) -> Result<(), String> {
     if !std::path::Path::new(path).is_file() {
         return Err(format!("“{path}” couldn't be found — the file may have moved or been deleted."));
     }
-    const OPENABLE: &[&str] = &["csv", "tsv", "txt", "dat", "prn", "xlsx"];
+    const OPENABLE: &[&str] = &["csv", "tsv", "txt", "dat", "prn", "xlsx", "r"];
     check_extension(path, OPENABLE)?;
     let canonical = std::fs::canonicalize(path).map_err(|_| format!("Titer can't access {path}"))?;
     check_extension(&canonical.to_string_lossy(), OPENABLE)?;
