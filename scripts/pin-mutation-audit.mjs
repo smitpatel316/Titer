@@ -299,15 +299,23 @@ function main() {
   // with an empty/missing value used to mean "no report" / "full
   // sample" instead of being refused. Reject both shapes (and a
   // following flag taken as the value) before any audit work starts.
-  const flagValue = (flag) => {
-    if (!args.includes(flag)) return null;
-    const value = args[args.indexOf(flag) + 1];
+  // Sweep 140: unknown/duplicated flags refuse too — a typo'd
+  // --onyl or an unsupported --only=<ids> used to be ignored, so
+  // the audit silently ran the full sample (or skipped the report).
+  let writeAt = null;
+  let onlyAt = null;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag !== "--write-report" && flag !== "--only")
+      throw new Error(`unknown argument: ${flag} (usage: [--write-report <path>] [--only <ids csv>])`);
+    if ((flag === "--write-report" ? writeAt : onlyAt) !== null)
+      throw new Error(`${flag} given more than once`);
+    const value = args[++i];
     if (value === undefined || value.trim() === "" || value.startsWith("--"))
       throw new Error(`${flag} needs a nonempty value`);
-    return value;
-  };
-  const writeAt = flagValue("--write-report");
-  const onlyAt = flagValue("--only");
+    if (flag === "--write-report") writeAt = value;
+    else onlyAt = value;
+  }
   const onlyIds = onlyAt ? onlyAt.split(",").filter(Boolean) : null;
   if (onlyIds) {
     const unknown = onlyIds.filter((id) => !SAMPLE.some((e) => e.id === id));

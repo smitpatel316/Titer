@@ -84,7 +84,9 @@ test("a point picked on the graph lights its row in the table", async ({ page })
     const cls = await page.getByRole("rowheader", { name: `Row ${r}`, exact: true }).getAttribute("class");
     if (cls?.includes("bg-control")) lit.push(`Row ${r}`);
   }
-  expect(lit.length, `exactly the resting row + the reflected row lit, got ${lit.join(",")}`).toBe(2);
+  // Sweep 140: the exact rows, not just a count of two — any wrong
+  // reflected row plus the resting row also counts to two.
+  expect(lit, `resting Row 1 + reflected Row 4 lit, got ${lit.join(",")}`).toEqual(["Row 1", "Row 4"]);
 });
 
 test("a selection from the first table applies nowhere on the second table's graph", async ({ page }) => {

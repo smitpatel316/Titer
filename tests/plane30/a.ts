@@ -209,10 +209,13 @@ function pzfxIssues(tables: { name: string; tableType: string; data: TableData }
   const stops = spec.split("diagB.stopCoverage()").length - 1;
   const captures = [...spec.matchAll(/const \{[^}]*\bdiagB\b[^}]*\} = await openPair\(page\);/g)].length;
   const errorChecks = spec.split("expect(diagB.pageErrors)").length - 1;
+  // Sweep 140: equality with the openPair call count, not >= 4 — a
+  // fifth pair test that never captures/stops/asserts diagB must fail.
+  const opens = [...spec.matchAll(/await openPair\(page\);/g)].length;
   check(
     "D4b every pair test captures diagB, stops its coverage, and asserts guest errors",
-    stops >= 4 && captures >= 4 && errorChecks >= 4,
-    `stops=${stops} captures=${captures} errorChecks=${errorChecks}`,
+    opens > 0 && stops === opens && captures === opens && errorChecks === opens,
+    `opens=${opens} stops=${stops} captures=${captures} errorChecks=${errorChecks}`,
   );
 }
 

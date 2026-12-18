@@ -1,9 +1,16 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { GraphView } from "../../src/views/graphs/graph-view";
+import { loadPlotly } from "../../src/views/graphs/plotly";
 import { LayoutProvider, useLayout } from "../../src/store/use-layout";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
+
+// Sweep 140: expose Plotly so the spec's toImage export leg
+// runs unconditionally instead of skipping on a missing global.
+void loadPlotly().then((p) => {
+  (window as unknown as { Plotly?: unknown }).Plotly = p;
+});
 
 // Round 30 lane C fixture: a grouped profile table (groups = polygons, rows
 // = radar axes) and a Parts-of-Whole table (data sets = polygons), each with

@@ -34,10 +34,10 @@ test("Venn renders three labelled circles from a grouped table", async ({ page }
     const payload = comma >= 0 ? url.slice(comma + 1) : url;
     return url.includes(";base64,") ? decodeURIComponent(escape(atob(payload))) : decodeURIComponent(payload);
   });
-  if (exported) {
-    expect(exported).toContain("Alpha");
-    expect(exported).toContain("Gamma");
-  }
+  // Sweep 140: fixture exposes Plotly; empty export fails, never skips.
+  expect(exported).not.toBe("");
+  expect(exported).toContain("Alpha");
+  expect(exported).toContain("Gamma");
 });
 
 test("UpSet renders intersection bars, set bars and the matrix from the same table", async ({ page }) => {
@@ -67,10 +67,9 @@ test("UpSet renders intersection bars, set bars and the matrix from the same tab
     const payload = comma >= 0 ? url.slice(comma + 1) : url;
     return url.includes(";base64,") ? decodeURIComponent(escape(atob(payload))) : decodeURIComponent(payload);
   });
-  if (exported) {
-    expect(exported).toContain("Alpha");
-    expect(exported).toContain("Intersection size");
-  }
+  expect(exported).not.toBe("");
+  expect(exported).toContain("Alpha");
+  expect(exported).toContain("Intersection size");
 
   // Switching back to the Venn keeps the harness live (no stale plot).
   await page.getByRole("button", { name: "Show Venn" }).click();

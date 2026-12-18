@@ -28009,6 +28009,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep137: "test:sweep137",
     sweep138: "test:sweep138",
     sweep139: "test:sweep139",
+    sweep140: "test:sweep140",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28070,7 +28071,10 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(runsScript(scripts.test, script), `npm test must run the ${dir} pins via ${script}`);
     ok(
-      gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
+      // Sweep 140: anchored to a live leg line — a commented-out leg
+      // in scoped-gate.mjs must not vouch for a dropped leg (the
+      // substring probe sweep 138 removed from the npm chain).
+      new RegExp(`^\\s*\\["${esc(dir)}", \\[npm, "run", "${esc(script)}"\\]\\],?$`, "m").test(gate),
       `the scoped gate must offer the ${dir} leg running ${script}`,
     );
   }
