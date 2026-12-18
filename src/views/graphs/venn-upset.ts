@@ -60,47 +60,53 @@ export function membershipModel(columns: Column[], tableType?: TableType): SetMe
   }
   const rowCount = rowCountOf(columns);
   const sizes = names.map(() => 0);
-  const regionMap = new Map<number, SetRegion>();
+  // Regions key by their member-index list, not a 32-bit mask: `1 << i`
+  // wraps at i = 32 (and goes negative at 31), so a table with more than
+  // 31 sets counted a member of set 33 as a member of set 1 (sweep 138).
+  // `mask` stays the sum of 2**i (exact to 53 sets) for callers that read
+  // it; `setIdx` is authoritative.
+  const regionMap = new Map<string, SetRegion>();
   let rowsInNoSet = 0;
   let magnitudeIgnored = false;
   let negativeCells = 0;
   for (let r = 0; r < rowCount; r++) {
-    let mask = 0;
+    const member: number[] = [];
     names.forEach((name, i) => {
       for (const c of bySet.get(name)!) {
         const v = c.byRow[r];
         if (v == null) continue;
         if (v < 0) negativeCells++;
         else if (v > 0) {
-          mask |= 1 << i;
+          if (!member.includes(i)) member.push(i);
           if (v !== 1) magnitudeIgnored = true;
         }
       }
     });
-    if (mask === 0) {
+    if (member.length === 0) {
       rowsInNoSet++;
       continue;
     }
-    names.forEach((_, i) => {
-      if (mask & (1 << i)) sizes[i]++;
-    });
-    const region = regionMap.get(mask) ?? {
-      mask,
-      setIdx: names.flatMap((_, i) => (mask & (1 << i) ? [i] : [])),
+    for (const i of member) sizes[i]++;
+    const key = member.join(",");
+    const region = regionMap.get(key) ?? {
+      mask: member.reduce((s, i) => s + 2 ** i, 0),
+      setIdx: member,
       size: 0,
       rows: [],
     };
     region.size++;
     region.rows.push(r);
-    regionMap.set(mask, region);
+    regionMap.set(key, region);
   }
   return {
     sets: names.map((name, i) => ({
       name,
       size: sizes[i],
-      rows: [...regionMap.values()].filter((r) => r.mask & (1 << i)).flatMap((r) => r.rows),
+      rows: [...regionMap.values()].filter((r) => r.setIdx.includes(i)).flatMap((r) => r.rows),
     })),
-    regions: [...regionMap.values()].sort((a, b) => a.mask - b.mask),
+    regions: [...regionMap.values()].sort(
+      (a, b) => a.mask - b.mask || a.setIdx.length - b.setIdx.length || a.setIdx.join(",").localeCompare(b.setIdx.join(",")),
+    ),
     rowCount,
     rowsInNoSet,
     magnitudeIgnored,
@@ -114,7 +120,7 @@ export const regionSize = (model: SetMembership, mask: number) =>
 
 /** The pairwise-total overlap of sets `a` and `b` (triple members included). */
 const pairTotal = (model: SetMembership, a: number, b: number) =>
-  model.regions.filter((r) => r.mask & (1 << a) && r.mask & (1 << b)).reduce((s, r) => s + r.size, 0);
+  model.regions.filter((r) => r.setIdx.includes(a) && r.setIdx.includes(b)).reduce((s, r) => s + r.size, 0);
 
 /** UpSet intersection orderings (the modes Graphitix's UpSet offers). */
 export function sortRegions(regions: SetRegion[], mode: GraphOptions["upsetSort"]): SetRegion[] {
@@ -443,7 +449,9 @@ function buildUpSet(columns: Column[], options: GraphOptions, paint: Paint, _tit
     showticklabels: false,
     zeroline: false,
     showgrid: false,
-    title: { text: options.xLabel || "Intersection size", font: textFont(options) },
+    // The x axis enumerates intersections; their sizes are the y axis
+    // (sweep 138: "Intersection size" titled the wrong axis).
+    title: { text: options.xLabel || "Intersection", font: textFont(options) },
   };
   // Two stacked plots on the shared x axis: intersection sizes on a value
   // axis above (y), the membership matrix and set-size bars below (y2, rows
@@ -456,6 +464,7 @@ function buildUpSet(columns: Column[], options: GraphOptions, paint: Paint, _tit
     zeroline: false,
     showgrid: false,
     tickfont: textFont(options),
+    title: { text: "Intersection size", font: textFont(options) },
   };
   layout.yaxis2 = {
     domain: [0, 0.45],
