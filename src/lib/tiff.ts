@@ -16,6 +16,17 @@ export interface ImageEncodeOptions {
   clear?: boolean;
 }
 
+/** Refuse incoherent encode inputs instead of emitting a corrupt file:
+ *  fractional/non-positive dimensions, a pixel buffer that does not match
+ *  the stated size, or a dpi that is not positive and finite. */
+function checkedEncodeInput(rgba: Uint8Array, width: number, height: number, dpi: number): void {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0)
+    throw new Error(`Image dimensions must be positive whole numbers — got ${width} × ${height}.`);
+  if (!rgba || rgba.length !== width * height * 4)
+    throw new Error(`Image pixels must be ${width * height * 4} bytes for a ${width} × ${height} image — got ${rgba?.length}.`);
+  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Resolution must be a positive number of DPI — got ${dpi}.`);
+}
+
 const u16 = (v: number) => [v & 0xff, (v >> 8) & 0xff];
 const u32 = (v: number) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff];
 
@@ -67,6 +78,7 @@ export function encodeTiff(
   height: number,
   { mode = "rgbhi", dpi, clear = false }: ImageEncodeOptions,
 ): Uint8Array {
+  checkedEncodeInput(rgba, width, height, dpi);
   const samples = mode === "rgbhi" ? (clear ? 4 : 3) : 1;
   // RGBlow's palette is quantized once here — the strip reuses its
   // indices, and the ColorMap tag carries its entries.
@@ -99,8 +111,8 @@ export function encodeTiff(
     { tag: 277, type: 3, count: 1, value: samples },
     { tag: 278, type: 4, count: 1, value: height },
     { tag: 279, type: 4, count: 1, value: strip.length },
-    { tag: 282, type: 5, count: 1, value: [dpi, 1] }, // XResolution
-    { tag: 283, type: 5, count: 1, value: [dpi, 1] }, // YResolution
+    { tag: 282, type: 5, count: 1, value: [Math.round(dpi), 1] }, // XResolution
+    { tag: 283, type: 5, count: 1, value: [Math.round(dpi), 1] }, // YResolution
     { tag: 284, type: 3, count: 1, value: 1 }, // chunky
     { tag: 296, type: 3, count: 1, value: 2 }, // inch
     { tag: 305, type: 2, count: SOFTWARE.length + 1, value: [...SOFTWARE].map((c) => c.charCodeAt(0)) }, // Software, ASCII
@@ -174,6 +186,7 @@ export function encodeBmp(
   height: number,
   { dpi, clear = false }: ImageEncodeOptions,
 ): Uint8Array {
+  checkedEncodeInput(rgba, width, height, dpi);
   const bpp = clear ? 32 : 24;
   const rowBytes = Math.floor((bpp * width + 31) / 32) * 4;
   const pixels = rowBytes * height;
