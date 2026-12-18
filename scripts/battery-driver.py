@@ -280,7 +280,7 @@ APPLICABLE = {
     "mixed-effects": ["grouped", "column"],
     "shapiro-wilk": ["column", "multiple"],
     "kolmogorov-smirnov": ["column"],
-    "outliers": ["column", "multiple"],
+    "outliers": ["column", "grouped", "multiple"],
     "monte-carlo": ["column", "xy", "grouped"],
     "bland-altman": ["column", "xy"],
     "roc-curve": ["column", "xy"],
