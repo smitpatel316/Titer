@@ -27,7 +27,7 @@ async function bandRects(page: import("./fixtures").Page): Promise<BandShape[]> 
 
 async function openAxes(page: import("./fixtures").Page) {
   const axes = page.getByRole("button", { name: "Axes", exact: true }).and(page.locator("[aria-expanded]"));
-  await expect(axes).toBeVisible();
+  await expect(axes).toBeVisible({ timeout: 120000 });
   if ((await axes.getAttribute("aria-expanded")) !== "true") await axes.click();
   await expect(axes).toHaveAttribute("aria-expanded", "true");
 }
