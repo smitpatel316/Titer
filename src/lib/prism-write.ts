@@ -380,7 +380,7 @@ function groupDatasets(columns: WriteColumn[], format?: SummaryFormat): WriteSet
   // 2. Replicate groups: `Base_1`…`Base_n`, consecutive from 1.
   for (let i = 0; i < columns.length; i++) {
     if (used.has(i)) continue;
-    const m = /^(.*)_1$/.exec(columns[i].name);
+    const m = /^([\s\S]*)_1$/.exec(columns[i].name); // base may hold line breaks (sweep136 8c)
     if (!m) continue;
     const base = m[1];
     const group = [i];

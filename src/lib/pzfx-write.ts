@@ -262,7 +262,7 @@ function groupYColumns(columns: WriteColumn[], format?: SummaryFormat): WriteSet
   // `Base_1` with no `Base_2` stays a single (same rule as groupDatasets).
   for (let i = 0; i < columns.length; i++) {
     if (used.has(i)) continue;
-    const m = /^(.*)_1$/.exec(columns[i].name);
+    const m = /^([\s\S]*)_1$/.exec(columns[i].name); // base may hold line breaks (sweep136 8c)
     if (!m) continue;
     const base = m[1];
     const group = [i];

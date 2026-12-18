@@ -373,9 +373,9 @@ check("union value lists stay in sync with the 62 analysis types and 68 graph ty
   strictEqual(GRAPH_TYPE_VALUES.length, 68);
   strictEqual(new Set(GRAPH_TYPE_VALUES).size, 68, "no duplicate graph types");
   strictEqual(GRAPH_TYPE_VALUES[0], "individual");
-  strictEqual(GRAPH_TYPE_VALUES[65], "flow-histogram");
-  strictEqual(GRAPH_TYPE_VALUES[66], "venn");
-  strictEqual(GRAPH_TYPE_VALUES[67], "upset");
+  strictEqual(GRAPH_TYPE_VALUES[53], "venn");
+  strictEqual(GRAPH_TYPE_VALUES[54], "upset");
+  strictEqual(GRAPH_TYPE_VALUES[67], "flow-histogram");
 });
 
 check("bucket helpers hit their boundaries; provider classes map the shipped provider ids", () => {

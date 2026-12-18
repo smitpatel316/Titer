@@ -115,11 +115,11 @@ export const GRAPH_TYPE_VALUES = [
   "estimation-plot", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram",
   "elbow-plot", "silhouette-plot", "gap-plot", "monte-carlo-histogram",
   "bubble-plot", "histogram", "density-plot", "ridgeline-plot", "raincloud-plot",
-  "slopegraph", "waterfall", "qq-plot", "residuals", "mv-strip-plot",
+  "slopegraph", "waterfall", "qq-plot", "residuals", "venn", "upset", "mv-strip-plot",
   "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip",
   "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart",
   "flow-dot-plot", "flow-density-plot", "flow-contour-plot", "flow-pseudocolor-plot",
-  "flow-histogram", "venn", "upset",
+  "flow-histogram",
 ] as const satisfies readonly GraphType[];
 
 type AssertEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
