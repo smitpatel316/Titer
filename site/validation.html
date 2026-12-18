@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<meta name="robots" content="noindex" />
+<title>Titer validation results (draft)</title>
+<style>
+:root{color-scheme:light dark;--background:#fbfbf9;--surface:#fff;--ink:#17201e;--muted:#45524e;--border:#d7e1dd;--accent:#0d655b;--tint:#e7f1ef}
+@media (prefers-color-scheme: dark){:root{--background:#0d1513;--surface:#131c1a;--ink:#e8efec;--muted:#a9bab4;--border:#313d39;--accent:#85d6c7;--tint:#16302c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--ink);font:1rem/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(100% - 2rem, 64rem);margin:0 auto;padding:3rem 0}
+h1,h2,p{margin:0}
+h1{font:500 clamp(2.5rem, 7vw, 4rem)/1.05 Georgia,serif;letter-spacing:-.045em}
+h2{font-size:1.15rem;font-weight:650;margin-top:2rem}
+a{color:var(--accent);text-underline-offset:.2em}
+.header{display:flex;align-items:start;justify-content:space-between;flex-wrap:wrap;gap:.75rem 1.25rem;padding-bottom:1.5rem;border-bottom:1px solid var(--border)}
+.meta,.note{color:var(--muted);font-size:.875rem;margin-top:.45rem}
+.draft{background:var(--tint);border:1px solid var(--border);border-radius:.75rem;padding:1rem;margin:1rem 0;font-weight:650}
+section{margin:1.5rem 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:.65rem;margin:.85rem 0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:.75rem;padding:1rem}
+.card dd{margin:0}
+.card strong{display:block;margin:.3rem 0;font-size:1.8rem;line-height:1.2}
+table{width:100%;border-collapse:collapse;margin-top:.5rem}
+caption{text-align:start;color:var(--muted);font-size:.875rem;margin-bottom:.5rem}
+th,td{padding:.45rem .2rem;border-bottom:1px solid var(--border);text-align:end;vertical-align:top}
+th:first-child,td:first-child,th.src,td.src{text-align:start}
+tbody th{font-weight:500}
+.src{color:var(--muted);font-size:.875rem}
+code{font:inherit}
+@media (max-width:32rem){main{padding:1.5rem 0}.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header class="header">
+<div>
+<h1>Titer validation results</h1>
+<p class="meta">Known-answer comparisons counted from the repository at package version 2.7.5 (package.json). Regenerate with: <code>npm run validation:report</code></p>
+</div>
+<a href="https://titer.smitpatel.net/">Titer home</a>
+</header>
+<p class="draft" role="note">Draft copy — not published. This page is generated from the test pins in the repository and must not ship without Smit&rsquo;s copy approval.</p>
+<section aria-labelledby="summary-title">
+<h2 id="summary-title">Summary</h2>
+<dl class="cards">
+<div class="card"><dt>R-backed reference cases</dt><dd><strong>553</strong><span class="meta">tests/reference.json</span></dd></div>
+<div class="card"><dt>NIST datasets vendored</dt><dd><strong>34</strong><span class="meta">tests/nist/</span></dd></div>
+<div class="card"><dt>NIST datasets exercised</dt><dd><strong>34</strong><span class="meta">tests/reference.ts (nistDisagreements)</span></dd></div>
+<div class="card"><dt>Exact-value precision cases</dt><dd><strong>21</strong><span class="meta">probe/expected-precision.json</span></dd></div>
+<div class="card"><dt>Exact values pinned</dt><dd><strong>819</strong><span class="meta">probe/expected-precision.json</span></dd></div>
+</dl>
+<p class="note">Each count is reproduced in a table below with the file it was counted from. Cases pinned as refusals (error results with no testType) are counted inside the reference total and called out in its table.</p>
+</section>
+<section aria-labelledby="reference-title">
+<h2 id="reference-title">R-backed reference cases</h2>
+<p class="note">tests/reference.ts runs every analysis (in R, through webR) and every graph on fixed tables, then compares the results with tests/reference.json. Each key of that file is one case; the family is the key&rsquo;s first word. A change in any pinned number shows up as a diff in that suite.</p>
+<table>
+<caption>Cases per family in tests/reference.json</caption>
+<thead><tr><th scope="col">Family</th><th scope="col">Cases</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">anova</th><td>32</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">area-under-curve</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">binding-kinetics</th><td>9</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">binding-saturation</th><td>7</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">binomial-test</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">bland-altman</th><td>1</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">chi-square</th><td>9</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">chi-square-gof</th><td>4</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">compare-slopes</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">compare-two-groups</th><td>13</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">correlation</th><td>7</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">correlation-matrix</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">counts</th><td>6</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">cox</th><td>5</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">cox-proportional-hazards</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">deming-regression</th><td>9</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">descriptive-statistics</th><td>4</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">dose-response-special</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">enzyme-inhibition</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">frequency-distribution</th><td>12</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">friedman</th><td>4</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">graph</th><td>60</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">hierarchical-clustering</th><td>14</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">k-means</th><td>10</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">kolmogorov-smirnov</th><td>7</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">kruskal-wallis</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">linear-regression</th><td>15</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">mcnemar</th><td>4</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">mixed-effects</th><td>5</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">monte-carlo</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">multifactor-anova</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">multiple-logistic-regression</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">multiple-regression</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">multiple-t-tests</th><td>12</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">nested-anova</th><td>7</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">nested-t-test</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">nonlinear-regression</th><td>119</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">one-sample-ks</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">one-sample-t</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">outliers</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">poisson-regression</th><td>3</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">principal-component-analysis</th><td>9</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">rm-anova</th><td>13</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">roc-curve</th><td>5</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">shapiro-wilk</th><td>12</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">simple-logistic-regression</th><td>2</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">spline-lowess</th><td>8</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">survival</th><td>5</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">three-way-anova</th><td>16</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">two-way-anova</th><td>27</td><td class="src">tests/reference.json</td></tr>
+</tbody>
+<tfoot>
+<tr><th scope="row">All reference cases</th><td>553</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">Of which: pinned as refusals (no testType field)</th><td>147</td><td class="src">tests/reference.json</td></tr>
+</tfoot>
+</table>
+</section>
+<section aria-labelledby="nist-title">
+<h2 id="nist-title">NIST Statistical Reference Datasets</h2>
+<p class="note">NIST&rsquo;s Statistical Reference Datasets (StRD) carry certified values computed independently of any program. The vendored copies live in tests/nist/; tests/reference.ts (nistDisagreements) fits the exercised ones and compares Titer&rsquo;s results with the certified values read from each file&rsquo;s own header — never copied by hand. Datasets vendored but not exercised are shown as such; none is hidden.</p>
+<table>
+<caption>Every vendored dataset in tests/nist/, and whether nistDisagreements fits it</caption>
+<thead><tr><th scope="col">Dataset</th><th scope="col">Exercised?</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">AtmWtAg</th><td>Yes</td><td class="src">tests/nist/AtmWtAg.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Filip</th><td>Yes</td><td class="src">tests/nist/Filip.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Lew</th><td>Yes</td><td class="src">tests/nist/Lew.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Longley</th><td>Yes</td><td class="src">tests/nist/Longley.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Lottery</th><td>Yes</td><td class="src">tests/nist/Lottery.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">MGH17</th><td>Yes</td><td class="src">tests/nist/MGH17.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Mavro</th><td>Yes</td><td class="src">tests/nist/Mavro.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Michelso</th><td>Yes</td><td class="src">tests/nist/Michelso.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Misra1d</th><td>Yes</td><td class="src">tests/nist/Misra1d.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NoInt1</th><td>Yes</td><td class="src">tests/nist/NoInt1.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NoInt2</th><td>Yes</td><td class="src">tests/nist/NoInt2.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Norris</th><td>Yes</td><td class="src">tests/nist/Norris.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NumAcc1</th><td>Yes</td><td class="src">tests/nist/NumAcc1.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NumAcc2</th><td>Yes</td><td class="src">tests/nist/NumAcc2.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NumAcc3</th><td>Yes</td><td class="src">tests/nist/NumAcc3.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">NumAcc4</th><td>Yes</td><td class="src">tests/nist/NumAcc4.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">PiDigits</th><td>Yes</td><td class="src">tests/nist/PiDigits.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Pontius</th><td>Yes</td><td class="src">tests/nist/Pontius.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Rat42</th><td>Yes</td><td class="src">tests/nist/Rat42.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SiRstv</th><td>Yes</td><td class="src">tests/nist/SiRstv.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs01</th><td>Yes</td><td class="src">tests/nist/SmLs01.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs02</th><td>Yes</td><td class="src">tests/nist/SmLs02.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs03</th><td>Yes</td><td class="src">tests/nist/SmLs03.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs04</th><td>Yes</td><td class="src">tests/nist/SmLs04.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs05</th><td>Yes</td><td class="src">tests/nist/SmLs05.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs06</th><td>Yes</td><td class="src">tests/nist/SmLs06.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs07</th><td>Yes</td><td class="src">tests/nist/SmLs07.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs08</th><td>Yes</td><td class="src">tests/nist/SmLs08.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">SmLs09</th><td>Yes</td><td class="src">tests/nist/SmLs09.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Wampler1</th><td>Yes</td><td class="src">tests/nist/Wampler1.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Wampler2</th><td>Yes</td><td class="src">tests/nist/Wampler2.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Wampler3</th><td>Yes</td><td class="src">tests/nist/Wampler3.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Wampler4</th><td>Yes</td><td class="src">tests/nist/Wampler4.dat; tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Wampler5</th><td>Yes</td><td class="src">tests/nist/Wampler5.dat; tests/reference.ts (nistDisagreements)</td></tr>
+</tbody>
+<tfoot>
+<tr><th scope="row">Datasets vendored in tests/nist/</th><td>34</td><td class="src">tests/nist/</td></tr>
+<tr><th scope="row">Of which nistDisagreements exercises</th><td>34</td><td class="src">tests/reference.ts (nistDisagreements)</td></tr>
+<tr><th scope="row">Vendored but not exercised</th><td>0</td><td class="src">tests/nist/ minus tests/reference.ts (nistDisagreements)</td></tr>
+</tfoot>
+</table>
+<p class="note">No vendored dataset is left unexercised: every file in tests/nist/ is named by nistDisagreements.</p>
+</section>
+<section aria-labelledby="precision-title">
+<h2 id="precision-title">SciPy and mpmath exact values</h2>
+<p class="note">probe/gen-data.py generated high-precision exact values (mpmath, with SciPy) for the large-scale precision fixtures, and tests/reference.ts pins Titer&rsquo;s results against them. Each case below counts the numeric values pinned for it in probe/expected-precision.json.</p>
+<table>
+<caption>Exact-value cases in probe/expected-precision.json</caption>
+<thead><tr><th scope="col">Case</th><th scope="col">Values</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">anovaBig</th><td>8</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">anovaSmall</th><td>8</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">deming</th><td>10</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">deming025</th><td>10</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">fitLinear</th><td>21</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">linreg</th><td>12</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">linregOrigin</th><td>6</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">linregOriginAsIntercept</th><td>12</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">linregWeighted1y</th><td>12</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">multireg</th><td>12</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">nestedBig</th><td>15</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">slopesDiffer</th><td>38</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">slopesParallel</th><td>38</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">slopesThree</th><td>49</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">threeWayBig</th><td>23</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">tukeyBig</th><td>144</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">tukeySmall</th><td>12</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">twoWayBig</th><td>11</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">twoWayBigRM</th><td>11</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">welchBig</th><td>332</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">welchSmall</th><td>35</td><td class="src">probe/expected-precision.json</td></tr>
+</tbody>
+<tfoot>
+<tr><th scope="row">All exact-value cases</th><td>21</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">All exact values pinned</th><td>819</td><td class="src">probe/expected-precision.json</td></tr>
+<tr><th scope="row">probe/gen-data.py imports SciPy</th><td>found</td><td class="src">probe/gen-data.py</td></tr>
+<tr><th scope="row">probe/gen-data.py imports mpmath</th><td>found</td><td class="src">probe/gen-data.py</td></tr>
+<tr><th scope="row">mpmath precision set by probe/gen-data.py (mp.mp.dps)</th><td>50</td><td class="src">probe/gen-data.py</td></tr>
+<tr><th scope="row">Input-table cases in tests/testdata/precision-1e13.json</th><td>9</td><td class="src">tests/testdata/precision-1e13.json</td></tr>
+</tfoot>
+</table>
+<p class="note">No file in tests/ or probe/ is named for SciPy: this generator listed both directories and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; the remaining SciPy cross-checks were recorded inline in the test files below, as their own comments describe.</p>
+<p class="note">Lines naming SciPy in the top-level test files and probe generators (counted by this generator):</p>
+<table>
+<caption>Inline SciPy citations by file</caption>
+<thead><tr><th scope="col">File</th><th scope="col">Lines naming SciPy</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">probe/gen-data.py</th><td>8</td><td class="src">probe/gen-data.py</td></tr>
+<tr><th scope="row">probe/gen-fitlinear-ssres.py</th><td>1</td><td class="src">probe/gen-fitlinear-ssres.py</td></tr>
+<tr><th scope="row">tests/checks.ts</th><td>33</td><td class="src">tests/checks.ts</td></tr>
+<tr><th scope="row">tests/reference.ts</th><td>19</td><td class="src">tests/reference.ts</td></tr>
+<tr><th scope="row">tests/sample-size-power.ts</th><td>4</td><td class="src">tests/sample-size-power.ts</td></tr>
+</tbody>
+<tfoot>
+<tr><th scope="row">All inline SciPy citation lines</th><td>65</td><td class="src">tests/*.ts and probe/*.py (this generator's scan)</td></tr>
+</tfoot>
+</table>
+</section>
+<section aria-labelledby="discrepancies-title">
+<h2 id="discrepancies-title">Known discrepancies and reduced tolerances</h2>
+<p class="note">The exceptions the suite itself encodes — reduced significant-digit tolerances, stored-values pins where a double cannot hold the certified value, refusal-tolerant fits, and R-versus-SciPy far-tail noise named in the suite&rsquo;s comments. Each row was extracted from the source in its right-hand column; this page adds none of its own.</p>
+<table>
+<caption>Discrepancies, tolerances and stored-value pins in tests/reference.ts</caption>
+<thead><tr><th scope="col">Exception</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><td class="src">Certified values are met to 9 significant digits by default (the near() default in nistDisagreements)</td><td class="src">tests/reference.ts:4060</td></tr>
+<tr><td class="src">NumAcc4 SD is met to 8 significant digits, not 9: its values agree in their first digits, so the stored doubles limit the certified value</td><td class="src">tests/reference.ts:4093</td></tr>
+<tr><td class="src">SmLs07, SmLs08 and SmLs09 F and R² are met to 4 significant digits, not 9: their group values agree in their first digits</td><td class="src">tests/reference.ts:4122</td></tr>
+<tr><td class="src">Wampler1 (polynomial degree 5, fit as a multiple regression on powers) is met to 9 significant digits</td><td class="src">tests/reference.ts:4186</td></tr>
+<tr><td class="src">Wampler2 (polynomial degree 5, fit as a multiple regression on powers) is met to 9 significant digits</td><td class="src">tests/reference.ts:4187</td></tr>
+<tr><td class="src">Wampler3 (polynomial degree 5, fit as a multiple regression on powers) is met to 8 significant digits</td><td class="src">tests/reference.ts:4188</td></tr>
+<tr><td class="src">Wampler4 (polynomial degree 5, fit as a multiple regression on powers) is met to 7 significant digits</td><td class="src">tests/reference.ts:4189</td></tr>
+<tr><td class="src">Wampler5 (polynomial degree 5, fit as a multiple regression on powers) is met to 5 significant digits</td><td class="src">tests/reference.ts:4190</td></tr>
+<tr><td class="src">Filip (polynomial degree 10, fit as a multiple regression on powers) is met to 7 significant digits</td><td class="src">tests/reference.ts:4191</td></tr>
+<tr><td class="src">4 comparison(s) in nistDisagreements pin an explicit 5-digit tolerance (near(…, 5))</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
+<tr><td class="src">16 comparison(s) in nistDisagreements pin an explicit 6-digit tolerance (near(…, 6))</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
+<tr><td class="src">SmLs07 F is pinned to the stored values' own result 21.00081188781877 and R² to 0.4827682743479894 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4108</td></tr>
+<tr><td class="src">SmLs08 F is pinned to the stored values' own result 201.01300409594845 and R² to 0.4718471083353959 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4109</td></tr>
+<tr><td class="src">SmLs09 F is pinned to the stored values' own result 2001.1349262209505 and R² to 0.47072957244381347 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4110</td></tr>
+<tr><td class="src">NumAcc4 SD is pinned to the stored values' own result 0.10000000055879354</td><td class="src">tests/reference.ts:4102</td></tr>
+<tr><td class="src">Norris slope, Y + 10¹² is pinned to the stored values' own result 1.00211683280615</td><td class="src">tests/reference.ts:4162</td></tr>
+<tr><td class="src">Filip (degree ten, ill-conditioned) may be refused rather than mis-fit: nistDisagreements tolerates a refusal there and nowhere else, so a wrong answer fails but a refusal does not</td><td class="src">tests/reference.ts:4204</td></tr>
+<tr><td class="src">MGH17 may be refused rather than mis-fit: if the two-phase decay cannot fit its rising-then-falling shape, nistDisagreements stops there instead of accepting wrong values</td><td class="src">tests/reference.ts:4266</td></tr>
+<tr><td class="src">Far-tail disagreement noted in suite comments: // to ~1e-8 — R's ptukey/qtukey vs scipy's studentized_range in the far</td><td class="src">tests/reference.ts:2911</td></tr>
+<tr><td class="src">Far-tail disagreement noted in suite comments: // true studentized-range sf in the far tail (q ~ 16.6, pair 0_2 — scipy</td><td class="src">tests/reference.ts:4385</td></tr>
+</tbody>
+</table>
+</section>
+<section aria-labelledby="reproduce-title">
+<h2 id="reproduce-title">Reproduce this page</h2>
+<p class="note">One command regenerates this page from the repository: <code>npm run validation:report</code> (scripts/validation-report.mjs). The output contains no timestamps and every list is sorted, so regenerating twice on the same tree produces the same bytes; tests/plane27/validation.ts pins that, the derivation of every count, and the in-app link to this page.</p>
+</section>
+</main>
+<footer>
+<p class="draft" role="note">Draft copy — not published. Nothing on this page ships without Smit&rsquo;s copy approval.</p>
+<p class="meta">Generated by scripts/validation-report.mjs from the pins named above. <a href="https://titer.smitpatel.net/">Titer home</a></p>
+</footer>
+</body>
+</html>
