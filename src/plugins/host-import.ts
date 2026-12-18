@@ -24,7 +24,7 @@
 // (not the `PluginPermission` union) so this module never depends on
 // the manifest type.
 
-import { releaseReference, type ReleaseReference } from "../lib/release-source";
+import { isImportOperationId, releaseReference, type ReleaseReference } from "../lib/release-source";
 import type { PluginHostHandler } from "./isolation";
 
 /** The command name, pending capabilities.ts registration. */
@@ -39,17 +39,23 @@ export const IMPORT_DATA_EXTENSIONS: readonly string[] = ["csv", "tsv", "txt", "
 
 /** The dispatch function the app binds: `(action, args) => result`,
  *  with the project already bound (the app's `executeJob` wrapper). */
-export type PluginDispatchFn = (action: string, args: Record<string, unknown>, source?: ReleaseReference) => Promise<unknown>;
+export type PluginDispatchFn = (action: string, args: Record<string, unknown>, source?: ReleaseReference, operationId?: string) => Promise<unknown>;
 
 /** The args `titer.importData` takes. `path` is a filesystem path the
  *  app can read (the file the plugin just saved); `name` is the table
  *  name, defaulting to the file's name. For a linked CSV, also pass
  *  releaseSource with origin, labId, runId, packageId, version and
  *  csvSha256. The host supplies the plugin id and computes the table
- *  digest. Validate these separately at the router's identity boundary. */
+ *  digest. Validate these separately at the router's identity boundary.
+ *  `operationId` (a v4 UUID the caller mints before the first attempt
+ *  and reuses on retry) makes the linked import idempotent: a retry
+ *  after a lost reply returns the one table that operation created
+ *  instead of creating a second. It is only meaningful together with
+ *  a releaseSource. */
 export interface ImportDataArgs {
   path: string;
   name?: string;
+  operationId?: string;
 }
 
 function plainError(message: string): Error {
@@ -72,13 +78,17 @@ export function validateImportDataArgs(args: unknown): ImportDataArgs {
     const fileName = path.split(/[\\/]/).pop() ?? path;
     throw plainError(`“${fileName}” is not a data file — import a .csv, .tsv, .txt, .dat, .prn or .xlsx file.`);
   }
+  if (a.operationId !== undefined && !isImportOperationId(a.operationId)) {
+    throw plainError("titer.importData operationId must be a UUID.");
+  }
+  const operation = isImportOperationId(a.operationId) ? { operationId: a.operationId } : {};
   if (a.name !== undefined) {
     if (typeof a.name !== "string" || a.name.trim().length === 0) {
       throw plainError("titer.importData needs a non-empty name.");
     }
-    return { path, name: a.name.trim() };
+    return { path, name: a.name.trim(), ...operation };
   }
-  return { path };
+  return { path, ...operation };
 }
 
 /**
@@ -92,12 +102,20 @@ export function createImportDataHandler(dispatch: PluginDispatchFn, identity?: {
   return async (_command: string, args: unknown): Promise<unknown> => {
     const validated = validateImportDataArgs(args);
     const raw = (args as Record<string, unknown>).releaseSource;
-    if (raw === undefined) return dispatch("import-data-file", { ...validated });
+    if (raw === undefined) {
+      // An operation id without a release would be stored nowhere and
+      // could not reconcile a lost reply — refuse it instead of
+      // pretending the retry is safe.
+      if (validated.operationId !== undefined) {
+        throw plainError("titer.importData operationId needs a releaseSource to attach to.");
+      }
+      return dispatch("import-data-file", { ...validated });
+    }
     const source = releaseReference(raw, identity?.id);
     if (!source || !identity?.networkHosts?.includes(source.origin) || !/\.csv$/i.test(validated.path)) {
       throw plainError("This release reference needs a CSV, a declared server and a valid package checksum.");
     }
     // Identity comes from the router. MCP job arguments cannot claim a plugin identity.
-    return dispatch("import-data-file", { ...validated }, source);
+    return dispatch("import-data-file", { ...validated }, source, validated.operationId);
   };
 }

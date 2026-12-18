@@ -31,7 +31,7 @@ import { seriesKeyOf } from "../lib/columns";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { MarketplaceStore } from "../marketplace/store";
 import { buildPluginHostRouterFor, type PluginHostDeps, type PluginHostIdentity } from "./plugin-host";
-import { releaseForPlugin } from "../lib/release-source";
+import { containsBidiOrControl, releaseForPlugin } from "../lib/release-source";
 import { createInvokeFetchHopTransport } from "./host-fetch";
 import type { PluginDispatchFn } from "./host-import";
 import { checkPluginCommand } from "./ipc-guard";
@@ -92,20 +92,26 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     declaredPermissions: resolveLiveDeclared(panel),
   }, command, args).allowed, [panel, actions, live]);
   const captureTable = React.useMemo(() => snapshotHost(actions.get, currentTab, () => permitted("titer.captureTable"),
-    async (name, rows, columns) => {
+    async (name, rows, columns, digestShort) => {
+      const pluginName = panel?.pluginName ?? "This extension";
+      if (containsBidiOrControl(pluginName) || containsBidiOrControl(name)) return false;
       const answer = await dialogGate.runDialog("pluginSnapshot", () => message(
-        `Share “${name}” (${rows} rows, ${columns} columns) with ${panel?.pluginName}? Only this table will be shared.`,
+        `Give ${pluginName} a copy of “${name}”? ${rows} rows, ${columns} columns, including any exclusion marks, plus a fingerprint (${digestShort}…) of the table. Titer sends only this table's contents; the extension may use or send that copy onwards.`,
         { title: "Capture selected table", buttons: { ok: "Share", cancel: "Cancel" } }));
       return answer === "Share" || answer === "Ok";
     }), [actions, currentTab, permitted, panel]);
   const csv = React.useMemo(() => pluginId ? createCsvImportSession({ id: pluginId, networkHosts: hosts }, {
     get: actions.get,
     title: () => actions.getTabEntries().find(tab => tab.active)?.title ?? "Untitled",
-    confirm: async (project, name) => {
+    confirm: async (project, name, source) => {
+      const pluginName = panel?.pluginName ?? "This extension";
+      if (containsBidiOrControl(pluginName) || containsBidiOrControl(project) || containsBidiOrControl(name)) return false;
       const table = availableTableName(actions.get(), name);
-      const answer = await dialogGate.runDialog("pluginImportCsv", () => message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
-        title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
-      }));
+      const answer = await dialogGate.runDialog("pluginImportCsv", () => message(
+        `Add “${table}” as a new table in “${project}”? ${pluginName} received this CSV from ${source.origin} (package ${source.packageId} v${source.version}, fingerprint ${source.csvSha256.slice(0, 12)}…). Existing tables will stay unchanged.`,
+        {
+          title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
+        }));
       return answer === "Import" || answer === "Ok";
     },
     create: (expected, type, data, name, source) => {
@@ -114,7 +120,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       flushSync(() => { id = actions.createTableWithData(type, data, name, source, expected); });
       return id;
     },
-  }) : null, [pluginId, hosts, actions, permitted]);
+  }) : null, [pluginId, hosts, actions, permitted, panel]);
   React.useLayoutEffect(() => () => csv?.reset(), [csv]);
   const cacheAnalysisResult = actions.cacheAnalysisResult;
   const createAnalysis = actions.createAnalysis;
@@ -134,7 +140,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     await waitForRevision(() => getState().revision, before, timeoutMs);
   };
 
-  const dispatch: PluginDispatchFn = async (action, args, releaseReference) => {
+  const dispatch: PluginDispatchFn = async (action, args, releaseReference, releaseOperationId) => {
     const job: McpJob = {
       job_id: crypto.randomUUID(),
       // The frontend has no project UUID — identity is the file path, and
@@ -153,6 +159,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       }), job.job_id, action === "run-analysis" ? ["run-analysis"] :
         action === "create-analysis" ? ["write-analysis"] : ["create-table"]),
       releaseReference,
+      releaseOperationId,
       getState,
       cacheAnalysisResult,
       createAnalysis,
@@ -177,7 +184,10 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     const { tableId, node, data } = resolveTable(() => snapshot, args.tableId);
     return {
       tableId,
-      projectId: csv?.projectId(snapshot),
+      // A state token, not a project identity: it names this exact project
+      // state snapshot and changes whenever the state is replaced (any
+      // edit). Never cache it across edits — see docs/workspace-extensions.md.
+      stateId: csv?.projectId(snapshot),
       tableName: node.name,
       ...(identity && await releaseForPlugin(node, identity)),
       name: node.name,

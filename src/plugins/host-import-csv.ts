@@ -1,7 +1,9 @@
 // One panel, one pending import. Targets and receipts are local to the
 // host, and contain neither paths nor the downloaded CSV. A new intent
 // invalidates any outstanding confirmation, including one still in flight.
-import { releaseReference, sha256, tableDigest, type ReleaseReference, type ReleaseSource } from "../lib/release-source";
+// The two-minute TTL gates starting and resuming a write; `done` and
+// `stopped` receipts stay answerable after it (see the status branch).
+import { containsBidiOrControl, releaseReference, sameReleaseSource, sha256, tableDigest, type ReleaseReference, type ReleaseSource } from "../lib/release-source";
 import { importTabularFile } from "../lib/tabular-import";
 import type { ProjectState } from "../store/use-project-store";
 import type { TableData, TableType } from "../store/types";
@@ -15,7 +17,9 @@ const changed = "The destination changed or expired. Start the import again in t
 interface CsvHost {
   get: () => ProjectState;
   title: () => string;
-  confirm: (project: string, name: string) => Promise<boolean>;
+  /** The consent surface receives the validated release reference so it
+   *  can show the origin, package, version and a short digest. */
+  confirm: (project: string, name: string, source: ReleaseReference) => Promise<boolean>;
   create: (expected: ProjectState, type: TableType, data: TableData, name: string, source: ReleaseSource) => string;
   now?: () => number;
 }
@@ -26,6 +30,9 @@ interface Intent {
   expires: number;
   phase: "started" | "confirming" | "ready" | "committing" | "done" | "stopped";
   approved?: { name: string; source: ReleaseReference };
+  /** The exact source handed to the create call, kept so a lost
+   *  acknowledgement can be adopted by value after the fact. */
+  pending?: ReleaseSource;
   created?: { tableId: string; source: ReleaseSource };
 }
 
@@ -62,9 +69,28 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
   function receipt(intent: Intent) {
     const created = intent.created;
     const node = created && host.get().nodes[created.tableId];
-    // Undo, removal or a new project must never cause automatic recreation.
-    if (!node || node.releaseSource !== created?.source) return { status: "unresolved" };
+    // Match by value, not object identity: a settled or reopened project
+    // carries an equal-but-distinct release source object, and the receipt
+    // must survive that. Undo, removal or a new project must never cause
+    // automatic recreation, so anything but the one matching node stays
+    // unresolved.
+    if (!node || !sameReleaseSource(node.releaseSource, created?.source)) return { status: "unresolved" };
     return { status: "imported", table_id: node.id, name: node.name, release_source: node.releaseSource };
+  }
+
+  // After a dispatch whose acknowledgement was lost (the create call threw
+  // or its result never came back), adoption is the only safe recovery:
+  // exactly one table carrying this operation id and the approved release
+  // reference becomes the receipt. Zero or several matches adopt nothing
+  // and never create a table.
+  function adopt(intent: Intent) {
+    if (intent.created || !intent.pending) return false;
+    const matches = Object.values(host.get().nodes).filter((node) =>
+      node.type === "table" && sameReleaseSource(node.releaseSource, intent.pending));
+    if (matches.length !== 1) return false;
+    intent.created = { tableId: matches[0].id, source: matches[0].releaseSource! };
+    intent.phase = "done";
+    return true;
   }
 
   async function handle(raw: unknown) {
@@ -93,8 +119,15 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       return { status: "imported", table_id: matches[0].id, release_source: source };
     }
     if (args.action === "status") {
-      if (!intent || intent.id !== args.operationId || now() >= intent.expires) return { status: "unresolved" };
+      if (!intent || intent.id !== args.operationId) return { status: "unresolved" };
+      // Terminal receipts never expire: a finished import (or a stopped
+      // one) must stay answerable after the two-minute start window, or a
+      // slow confirmation reads as a lost import and invites a duplicate.
+      // Expiry still gates every step that can start or resume a write.
       if (intent.phase === "stopped") return { status: "stopped" };
+      if (intent.phase === "done") return receipt(intent);
+      if (now() >= intent.expires) return { status: "unresolved" };
+      if (intent.phase === "committing") adopt(intent);
       return receipt(intent);
     }
     if (!intent || args.operationId !== intent.id) throw new Error(changed);
@@ -102,12 +135,12 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       validate(intent);
       const name = typeof args.name === "string" ? args.name.trim() : "";
       const source = releaseReference(args.releaseSource, identity.id);
-      if (!name || name.length > 300 || Array.from(name).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
+      if (!name || name.length > 300 || containsBidiOrControl(name) ||
           !source || !identity.networkHosts?.includes(source.origin)) {
         throw new Error("The CSV needs a table name, declared server and valid release checksum.");
       }
       intent.phase = "confirming";
-      const approved = await host.confirm(host.title(), name);
+      const approved = await host.confirm(host.title(), name, source);
       validate(intent);
       if (!approved) {
         intent.phase = "stopped";
@@ -132,14 +165,20 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       const { tableType, data } = await importTabularFile("release.csv", text);
       const release = { ...source, importOperationId: intent.id, tableSha256: await tableDigest(tableType, data) };
       const expected = validate(intent);
+      intent.pending = release;
       dispatched = true;
       const tableId = host.create(expected, tableType, data, name, release);
       intent.created = { tableId, source: release };
       intent.phase = "done";
       return receipt(intent);
     } catch (error) {
-      // After dispatch an error can also mean a lost acknowledgement.
+      // After dispatch an error can also mean a lost acknowledgement:
+      // return the adopted receipt when the one matching table is already
+      // there, never a second table. Without a match the operation stays
+      // committing so a later status can still adopt it once the store
+      // settles; retrying commit never creates again (phase gate above).
       if (!dispatched) intent.phase = "stopped";
+      else if (adopt(intent)) return receipt(intent);
       throw error;
     }
   }
