@@ -262,13 +262,15 @@ ok(
 );
 ok(graphsIndex.graphGlyph("competing-risks-cif") === "lines", "B6 glyph is lines");
 // Counts corrected at sweep-129 integration: registry and README
-// both stand at 66 (61 standard + 5 FlowJo) on base c122cf5d; the
+// both stood at 66 (61 standard + 5 FlowJo) on base c122cf5d; the
 // 63 / 60-55 expectations were stale on base too (identical lines).
-ok(Object.keys(graphsIndex.GRAPHS).length === 66, `B6 registry count 66 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
+// Seq 939 (2.8.0) adds Venn + UpSet to the standard pickers: 68
+// total (63 standard + 5 FlowJo).
+ok(Object.keys(graphsIndex.GRAPHS).length === 68, `B6 registry count 68 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
 const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
 ok(
-  readme.includes("**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types)"),
-  "B6 README count 66/61 updated",
+  readme.includes("**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types)"),
+  "B6 README count 68/63 updated",
 );
 
 if (graphMod && cifLib) {

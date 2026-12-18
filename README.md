@@ -198,7 +198,7 @@ reference-result, parity and package suites — and is green.
 
 ### Graphs
 
-**66 graph types** (61 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
+**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
