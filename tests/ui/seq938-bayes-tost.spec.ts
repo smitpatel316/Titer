@@ -46,6 +46,10 @@ test("seq938: wizard stores Bayes/TOST params and results render BF + robustness
   await expect(dialog.getByText(/Also test equivalence/)).toBeVisible();
   await dialog.getByRole("radio", { name: /Yes — two one-sided equivalence tests/ }).check();
   await dialog.getByRole("button", { name: "Next" }).click();
+  // Sweep 139: the bound scale is asked (raw vs standardized).
+  await expect(dialog.getByText(/In what units are the equivalence bounds/)).toBeVisible();
+  await dialog.getByRole("radio", { name: /Raw units/ }).check();
+  await dialog.getByRole("button", { name: "Next" }).click();
   await expect(dialog.getByText(/Lower equivalence bound/)).toBeVisible();
   await dialog.getByRole("button", { name: "Next" }).click();
   await expect(dialog.getByText(/Upper equivalence bound/)).toBeVisible();

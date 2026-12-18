@@ -155,7 +155,7 @@ await check("assertAllowlisted throws on every unknown key and value shape", () 
   for (const [name, bad] of tampered) throwsInvalid(() => schema.assertAllowlisted(bad), name);
 });
 
-await check("allowlist key sets match the 62 AnalysisTypes and the GraphType union in source", () => {
+await check("allowlist key sets match the 64 AnalysisTypes and the GraphType union in source", () => {
   const unionBlock = (file: string, typeName: string): string[] => {
     const src = readFileSync(file, "utf8");
     const start = src.indexOf(`export type ${typeName}`);
@@ -164,7 +164,7 @@ await check("allowlist key sets match the 62 AnalysisTypes and the GraphType uni
     return [...src.slice(start, end).matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]!);
   };
   const analyses = unionBlock("src/stats/types.ts", "AnalysisType");
-  eq(analyses.length, 62, "AnalysisType count in source");
+  eq(analyses.length, 64, "AnalysisType count in source");
   eq([...schema.ANALYSIS_TYPE_VALUES].sort(), [...analyses].sort(), "ANALYSIS_TYPE_VALUES equals source union");
   const graphs = unionBlock("src/store/types.ts", "GraphType");
   eq([...schema.GRAPH_TYPE_VALUES].sort(), [...graphs].sort(), "GRAPH_TYPE_VALUES equals source union");
