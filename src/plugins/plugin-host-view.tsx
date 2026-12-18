@@ -18,6 +18,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 import { save, message } from "@tauri-apps/plugin-dialog";
 import { createCsvImportSession } from "./host-import-csv";
+import { createPanelConsentGate } from "./consent-gate";
 import { dialogGate } from "../lib/dialog-gate";
 import { Dialog } from "../ui/dialog";
 import { operationContext } from "../services/context";
@@ -91,21 +92,40 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     grantedPermissions: resolveLiveGrantedPermissions(panel),
     declaredPermissions: resolveLiveDeclared(panel),
   }, command, args).allowed, [panel, actions, live]);
+  // One in-flight consent per panel (M6): concurrent duplicates share
+  // one dialog, and permission/tab validity is rechecked inside the
+  // dialog callback at present time — a request queued behind other
+  // dialogs never presents after a tab switch or revoke.
+  const consent = React.useMemo(() => createPanelConsentGate(
+    <T,>(label: string, show: () => Promise<T>) => dialogGate.runDialog<T>(label, () => show()),
+  ), []);
   const captureTable = React.useMemo(() => snapshotHost(actions.get, currentTab, () => permitted("titer.captureTable"),
     async (name, rows, columns) => {
-      const answer = await dialogGate.runDialog("pluginSnapshot", () => message(
-        `Share “${name}” (${rows} rows, ${columns} columns) with ${panel?.pluginName}? Only this table will be shared.`,
-        { title: "Capture selected table", buttons: { ok: "Share", cancel: "Cancel" } }));
+      const answer = await consent.run(
+        `capture:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${name}:${rows}x${columns}`,
+        "pluginSnapshot",
+        () => permitted("titer.captureTable"),
+        "",
+        () => message(
+          `Share “${name}” (${rows} rows, ${columns} columns) with ${panel?.pluginName}? Only this table will be shared.`,
+          { title: "Capture selected table", buttons: { ok: "Share", cancel: "Cancel" } }),
+      );
       return answer === "Share" || answer === "Ok";
-    }), [actions, currentTab, permitted, panel]);
+    }), [actions, currentTab, permitted, panel, consent, tabId, pluginId]);
   const csv = React.useMemo(() => pluginId ? createCsvImportSession({ id: pluginId, networkHosts: hosts }, {
     get: actions.get,
     title: () => actions.getTabEntries().find(tab => tab.active)?.title ?? "Untitled",
     confirm: async (project, name) => {
       const table = availableTableName(actions.get(), name);
-      const answer = await dialogGate.runDialog("pluginImportCsv", () => message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
-        title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
-      }));
+      const answer = await consent.run(
+        `import:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${project}:${name}`,
+        "pluginImportCsv",
+        () => permitted("titer.importCsv"),
+        "",
+        () => message(`Add “${table}” as a new table in “${project}”? Existing tables will stay unchanged.`, {
+          title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" },
+        }),
+      );
       return answer === "Import" || answer === "Ok";
     },
     create: (expected, type, data, name, source) => {
@@ -114,7 +134,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       flushSync(() => { id = actions.createTableWithData(type, data, name, source, expected); });
       return id;
     },
-  }) : null, [pluginId, hosts, actions, permitted]);
+  }) : null, [pluginId, hosts, actions, permitted, consent, tabId, panel?.pluginId]);
   React.useLayoutEffect(() => () => csv?.reset(), [csv]);
   const cacheAnalysisResult = actions.cacheAnalysisResult;
   const createAnalysis = actions.createAnalysis;
