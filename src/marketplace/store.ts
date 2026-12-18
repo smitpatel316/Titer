@@ -651,8 +651,16 @@ export class MarketplaceStore {
     if ("errors" in installed) {
       // The old record is gone and the new one failed: restore the old
       // record (disabled) rather than losing the plugin silently.
-      this.installed.set(id, { ...record, status: "disabled" });
-      this.persistInstalled();
+      // Sweep 137: grants do not survive a disable (the loader clears
+      // them; a restored record carrying them would resurrect a grant
+      // set nobody re-reviewed), and a record installed concurrently
+      // while the update downloaded (which is why installListing may
+      // have refused as a duplicate) must not be overwritten by the
+      // stale restore.
+      if (this.installed.get(id) === undefined) {
+        this.installed.set(id, { ...record, status: "disabled", grantedPermissions: [] });
+        this.persistInstalled();
+      }
       return installed;
     }
     if (pin !== null) saveStoredPin(this.storage, id, target);
