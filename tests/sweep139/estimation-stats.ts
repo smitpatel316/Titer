@@ -91,6 +91,13 @@ test("level groups refuse the bootstrap fallback; interval stands", () => {
   const diamond = (fig.data as Trace[]).find((t) => t.mode === "markers" && t.x?.[0] === 2);
   assert.equal(diamond?.y?.[0], -4);
   assert.ok(notesOf(fig as never).some((n) => n.includes("could not be drawn")), "refusal named on figure");
+  // CodeRabbit on #403: the retained interval may be Hodges-Lehmann,
+  // not a t interval — the fallback note must say "linked test".
+  assert.ok(
+    notesOf(fig as never).some((n) => n.includes("95% CI from the linked test")),
+    "fallback note names the linked test",
+  );
+  assert.ok(!notesOf(fig as never).some((n) => n.includes("CI from the t test")), "no t-test wording");
 });
 
 // Low: a ratio resample can exponentiate past double range while the
@@ -118,6 +125,41 @@ test("wizards ask eqScale and gate stale compare answers", () => {
   assert.ok(
     column.includes('gaussian && (paired || a.variance !== "unequal") && a.bayes === "yes"'),
     "stale Bayes gated to where the runner honours it",
+  );
+});
+
+// CodeRabbit on #403: paired Cumming panels resample rows complete
+// across every plotted group, so a third group with blanks shrinks
+// the first panel below the linked pair's rows — the figure must say
+// so instead of letting the panel silently disagree with the test.
+test("paired multi-group panels disclose shared-rows restriction", () => {
+  const options = { ...newGraphOptions("estimation-plot"), estimationMethod: "percentile" as const, estimationReps: 500, estimationSeed: 940 };
+  const sparse: Column = {
+    name: "C",
+    cells: ["5", "6", "8", "", ""],
+    byRow: [5, 6, 8, null, null] as never,
+    values: [5, 6, 8],
+    rows: [0, 1, 2],
+  };
+  const columns = [col("Before", [10, 12, 11, 14, 13]), col("After", [9, 10, 12, 11, 12]), sparse];
+  const fig = GRAPHS["estimation-plot"].build(columns, options, paintOf(options, 3));
+  addEstimationPlot(
+    fig,
+    columns,
+    {
+      testType: "compare-two-groups",
+      subtitle: "Wilcoxon matched-pairs signed rank test",
+      stats: [],
+      groups: [{ name: "Before" } as never, { name: "After" } as never],
+      notes: "",
+      difference: { mode: "difference", estimate: 1, low: 0, high: 2, label: "Hodges-Lehmann difference", paired: true },
+    },
+    paintOf(options, 3),
+    options,
+  );
+  assert.ok(
+    notesOf(fig as never).some((n) => n.includes("3 rows complete across all 3 plotted groups (the linked pair alone has 5)")),
+    "shared-rows restriction named on figure",
   );
 });
 

@@ -345,6 +345,18 @@ export function addEstimationPlot(
           : diff.mode === "ratio"
             ? " The bootstrap resamples pairs; Hedges' g is for the log ratios."
             : "";
+      // Paired panels resample the same subjects: rows complete across
+      // every plotted group, which can be fewer than the linked pair's
+      // own rows when a further group has blanks (CodeRabbit on #403).
+      // Say so on the figure whenever that restriction actually bites.
+      const sharedRowsNote = (() => {
+        if (!paired || cols.length < 3) return "";
+        const pairRows = cols[0].rows.filter((r) => cols[1].byRow[r] != null).length;
+        const sharedRows = cols[0].rows.filter((r) => cols.every((c) => c.byRow[r] != null)).length;
+        return sharedRows < pairRows
+          ? ` Paired panels use the ${sharedRows} rows complete across all ${cols.length} plotted groups (the linked pair alone has ${pairRows}).`
+          : "";
+      })();
       const panelNote = (panel: CummingPanelResult) =>
         `Hedges' g ${num(panel.result.hedgesG)}` +
         `${panel.result.cliffsDelta !== undefined ? ` · Cliff's δ ${num(panel.result.cliffsDelta)}` : ""}` +
@@ -355,8 +367,9 @@ export function addEstimationPlot(
         multi
           ? `Cumming panels (${(options.estimationLayout ?? "shared-control") === "adjacent" ? "adjacent groups" : `each group against the first (“${panels[0].control}”)`}): ` +
               panels.map(panelNote).join(" ") +
-              modeSuffix
-          : panelNote(panels[0]) + modeSuffix,
+              modeSuffix +
+              sharedRowsNote
+          : panelNote(panels[0]) + modeSuffix + sharedRowsNote,
         options,
         "estimation-bootstrap",
       );
@@ -364,7 +377,7 @@ export function addEstimationPlot(
     } catch (err) {
       addNote(
         fig,
-        `The bootstrap difference could not be drawn (${err instanceof Error ? err.message : String(err)}), so the difference keeps its 95% CI from the t test.`,
+        `The bootstrap difference could not be drawn (${err instanceof Error ? err.message : String(err)}), so the difference keeps its 95% CI from the linked test.`,
         options,
         "estimation-bootstrap",
       );
