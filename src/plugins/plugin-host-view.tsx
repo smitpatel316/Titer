@@ -104,13 +104,13 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       const pluginName = panel?.pluginName ?? "This extension";
       if (containsBidiOrControl(pluginName) || containsBidiOrControl(name)) return false;
       const answer = await consent.run(
-        `capture:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${name}:${rows}x${columns}`,
+        `capture:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${name}:${rows}x${columns}:${digestShort}`,
         "pluginSnapshot",
         () => permitted("titer.captureTable"),
         "",
         () => message(
-          `Give ${pluginName} a copy of “${name}”? ${rows} rows, ${columns} columns, including any exclusion marks, plus a fingerprint (${digestShort}…) of the table. Titer sends only this table's contents; the extension may use or send that copy onwards.`,
-          { title: "Capture selected table", buttons: { ok: "Share", cancel: "Cancel" } }),
+          `Give ${pluginName} a copy of “${name}” so it can work on that copy in its panel? ${rows} rows, ${columns} columns, including any exclusion marks, plus a fingerprint (${digestShort}…) of the table. Titer sends only this table's contents; the extension may use or send that copy onwards.`,
+          { title: `Share table with ${pluginName}`, buttons: { ok: "Share", cancel: "Cancel" } }),
       );
       return answer === "Share" || answer === "Ok";
     }), [actions, currentTab, permitted, panel, consent, tabId, pluginId]);
@@ -122,13 +122,13 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       if (containsBidiOrControl(pluginName) || containsBidiOrControl(project) || containsBidiOrControl(name)) return false;
       const table = availableTableName(actions.get(), name);
       const answer = await consent.run(
-        `import:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${project}:${name}`,
+        `import:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${project}:${name}:${source.csvSha256}`,
         "pluginImportCsv",
         () => permitted("titer.importCsv"),
         "",
         () => message(
           `Add “${table}” as a new table in “${project}”? ${pluginName} received this CSV from ${source.origin} (package ${source.packageId} v${source.version}, fingerprint ${source.csvSha256.slice(0, 12)}…). Existing tables will stay unchanged.`,
-          { title: "Import approved CSV", buttons: { ok: "Import", cancel: "Cancel" } }),
+          { title: `Import CSV from ${pluginName}`, buttons: { ok: "Import", cancel: "Cancel" } }),
       );
       return answer === "Import" || answer === "Ok";
     },
@@ -248,9 +248,15 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
   const openLink = async (args: { url: string }): Promise<unknown> => {
     const target = reviewTarget(pluginId ?? "", hosts ?? [], args.url);
     if (target) {
-      const answer = await dialogGate.runDialog("pluginReview", () => message(
-        `Open review ${target.reviewId} on ${target.origin} in your browser? You may need to sign in there.`,
-        { title: "Open LabForge review", buttons: { ok: "Open", cancel: "Cancel" } }));
+      const answer = await consent.run(
+        `openLink:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${target.origin}:${target.reviewId}`,
+        "pluginReview",
+        () => permitted("titer.openLink"),
+        "",
+        () => message(
+          `Open review ${target.reviewId} on ${target.origin} in your browser? You may need to sign in there.`,
+          { title: "Open LabForge review", buttons: { ok: "Open", cancel: "Cancel" } }),
+      );
       if (!permitted("titer.openLink") || (answer !== "Open" && answer !== "Ok")) throw new Error("Review cancelled.");
       await openPluginReview(target.origin, target.reviewId);
     } else await openUrl(args.url);

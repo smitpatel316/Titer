@@ -233,6 +233,8 @@ await section("M6 five concurrent captures show one dialog and all resolve (M6)"
       return true;
     }));
   const all = Promise.allSettled(Array.from({ length: 5 }, () => capture({ action: "capture" })));
+  // #380's capture fingerprint crosses an async digest before consent.
+  await new Promise((r) => setTimeout(r, 20));
   assert.equal(dialogs.queued(), 1, "one queued dialog for five concurrent captures");
   await dialogs.pump();
   const results = await all;
@@ -252,10 +254,11 @@ await section("M6 queued capture after tab-switch/revoke never presents and capt
       return true;
     }));
   const pending = capture({ action: "capture" });
+  await new Promise((r) => setTimeout(r, 20));
   allowed = false;
   st = { ...captureState(), revision: 2 };
   await dialogs.pump();
-  await assert.rejects(pending, /cancelled/);
+  await assert.rejects(pending, /cancelled|changed/);
   assert.equal(shows, 0, "consent dialog never presented");
   allowed = true;
   assert.deepEqual(await capture({ action: "check", snapshotId: "never-issued" }), { current: false });

@@ -16,11 +16,11 @@ const record: PluginRecord = {
 const launched = launchPluginWebview(record, { source: "document.body.textContent = 'Ready';", isEnabled: () => true });
 if ("error" in launched) throw new Error(launched.error);
 const session = launched.session;
-type Prompt = { message: string; finish: (answer: string) => void };
+type Prompt = { message: string; title?: string; finish: (answer: string) => void };
 let prompt: (value: Prompt | null) => void;
 setTauriInvokeHandler((command, args) => {
   if (command === "plugin:dialog|message") return new Promise<string>(resolve => {
-    prompt({ message: (args as { message: string }).message, finish(answer) { prompt(null); resolve(answer); } });
+    prompt({ message: (args as { message: string }).message, title: (args as { title?: string; options?: { title?: string } }).title ?? (args as { options?: { title?: string } }).options?.title, finish(answer) { prompt(null); resolve(answer); } });
   });
   return Promise.resolve(undefined);
 });
@@ -37,7 +37,7 @@ function Fixture() {
       columns: ["Title", "value"], rowTitleHeader: "well", rows: [["A1", "2.123"]],
     }, "Selected plate")}>Create plate</button>
     <output>{linked.length} linked tables</output>
-    {pending && <div role="dialog">{pending.message}
+    {pending && <div role="dialog"><h2>{pending.title}</h2>{pending.message}
       <button onClick={() => pending.finish("Share")}>Share</button>
       <button onClick={() => pending.finish("Import")}>Import</button>
       <button onClick={() => pending.finish("Cancel")}>Cancel</button>

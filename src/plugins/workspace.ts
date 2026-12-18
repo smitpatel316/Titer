@@ -6,6 +6,33 @@ import type { PluginRecord } from "../marketplace/loader-port";
 /** The open dock, keyed by plugin id + tab — never by a captured
  *  record object, which the store replaces on every lifecycle
  *  transition. The live record is resolved on each render. */
+export function workspaceRecords(
+  installed: PluginRecord[],
+  node?: ProjectNode,
+  nodes?: Record<string, ProjectNode>,
+) {
+  // A child analysis/graph inherits its parent table/sample's panels:
+  // navigating table -> child must not unmount an open dock (M9).
+  const chain: ProjectNode[] = [];
+  for (let current = node; current; current = current.parentId ? nodes?.[current.parentId] : undefined) {
+    chain.push(current);
+    if (chain.length > 16) break;
+  }
+  return installed.filter(({ status, manifest }) => {
+    if (status !== "enabled" || !manifest.entry) return false;
+    switch (manifest.workspacePanel) {
+      case "flow":
+        return chain.some((n) => !!n.flowSample);
+      case "table":
+        return chain.some((n) => n.type === "table");
+      case "project":
+        return true;
+      default:
+        return false;
+    }
+  });
+}
+
 export interface DockOpen {
   pluginId: string;
   tab: string;
