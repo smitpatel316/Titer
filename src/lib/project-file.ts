@@ -508,19 +508,20 @@ function readRefBand(v: unknown): RefBand | undefined {
   if (!kind) return undefined;
   if (b.fill !== undefined && !isHex(b.fill)) return undefined;
   if (b.opacity !== undefined && !(isFiniteNumber(b.opacity) && b.opacity >= 0 && b.opacity <= 1)) return undefined;
-  if (kind === "plusminus") {
-    if (!isFiniteNumber(b.amount) || b.amount <= 0) return undefined;
-    return defined({
-      kind,
-      amount: b.amount as number,
-      fill: isHex(b.fill) ? (b.fill as string) : undefined,
-      opacity: b.opacity as number | undefined,
-    }) as RefBand;
-  }
-  if (typeof b.group !== "string" || !b.group) return undefined;
+  // What this version doesn't know of a band is kept (FF-F12, as the
+  // line's and drawings' unknowns are), and the field the other kind
+  // reads rides along when valid — a band toggled ± typed → ± SD →
+  // ± typed in the panel keeps its amount through a save (sweep 139).
+  // An invalid dormant field is left out alone; the field the kind
+  // reads must still be valid, or the band drops as before.
+  const amount = isFiniteNumber(b.amount) && b.amount > 0 ? (b.amount as number) : undefined;
+  const group = typeof b.group === "string" && b.group ? b.group : undefined;
+  if (kind === "plusminus" ? amount === undefined : group === undefined) return undefined;
   return defined({
+    ...b,
     kind,
-    group: b.group,
+    amount,
+    group,
     fill: isHex(b.fill) ? (b.fill as string) : undefined,
     opacity: b.opacity as number | undefined,
   }) as RefBand;

@@ -27,7 +27,7 @@ import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-z
 import { graphSourceDropDecision, zoomKeyAction } from "../../lib/navigator-zoom";
 import { registerGraphSourceDropHandler, useGraphSourceDrag } from "../../lib/graph-source-drag";
 import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyProblem, type Column } from "../../lib/dataset";
-import { refLineBandHalfWidth } from "../../lib/reference-band";
+import { refBandSets, refLineBandHalfWidth } from "../../lib/reference-band";
 import { xZeroMs } from "../../lib/date-time";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
 import { summaryTableProblem } from "../../lib/summary-format";
@@ -1482,7 +1482,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         addToLayout(
           fig,
           refLineParts(curOptions, !!curHorizontal, type, (line) =>
-            refLineBandHalfWidth(line, curDataset?.sets ?? [], curDataset?.summary),
+            refLineBandHalfWidth(line, refBandSets(curDataset?.sets ?? [], curParent?.tableType), curDataset?.summary),
           ),
         );
       // Grand mean/median lines (seq 369) over the drawn data values
