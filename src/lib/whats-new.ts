@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.11.0",
+    title: "Titer 2.11.0 \u2014 grouped outliers, named factors, one selection",
+    items: [
+      "Analyses: Identify outliers (ROUT/Grubbs) now runs per group on grouped tables, and grouped ANOVA narration, Copy-Methods and the wizard use your factor names.",
+      "Graphs: group labels can sit on the X axis for separated grouped graphs, drawn text and labels take bold/italic/underline, and automatic axes write plain figures without thousands separators.",
+      "Tables: one selection across table and graph, and pasting Excel thousands separators offers a convert.",
+      "Fixes: 40 sweep-138 bugs across statistics, Prism conversion, flow, UI and test infrastructure.",
+    ],
+  },
+  {
     version: "2.10.0",
     title: "Titer 2.10.0 \u2014 estimation panels, reference bands, bulk export",
     items: [
