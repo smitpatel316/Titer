@@ -94,6 +94,9 @@ check(
     "G1 audit corpus discovers all registered checks files and report matches",
     corpus.total === cTotal &&
       corpus.sourceOnly === cSource &&
+      // Sweep 138: per-file counts too — totals alone let a report
+      // with shuffled per-file numbers pass.
+      JSON.stringify(corpus.perFile) === JSON.stringify(cPerFile) &&
       JSON.stringify(Object.keys(corpus.perFile).sort()) === JSON.stringify(discovered),
     `report ${corpus.sourceOnly}/${corpus.total} vs discovered ${cSource}/${cTotal} files=${discovered.join(",")}`,
   );

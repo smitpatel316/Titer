@@ -138,10 +138,13 @@ test("roundtrip_pzfx_survival: .pzfx Template marker + reopen identical (seq932)
     app.mock.setFileBytes("/mock/home/survival.pzfx", bytes);
     await app.job("import-prism", { path: "/mock/home/survival.pzfx" });
     const before = app.state();
-    await app.job("save-project", { path: "/mock/home/survival.pzfx", format: "pzfx" });
-    const xml = app.mock.getFile("/mock/home/survival.pzfx") ?? "";
+    // Sweep 138: export to a DIFFERENT path than the seeded input —
+    // saving over survival.pzfx let a no-op save pass on the original
+    // bytes (Template marker + reopen both read the input file).
+    await app.job("save-project", { path: "/mock/home/survival-export.pzfx", format: "pzfx" });
+    const xml = app.mock.getFile("/mock/home/survival-export.pzfx") ?? "";
     app.reset();
-    await app.job("import-prism", { path: "/mock/home/survival.pzfx" });
+    await app.job("import-prism", { path: "/mock/home/survival-export.pzfx" });
     return { before, after: app.state(), xml };
   }, seedSurvival());
   const el = '<Template dt:dt="bin.base64" xmlns:dt="urn:schemas-microsoft-com:datatypes"></Template>';

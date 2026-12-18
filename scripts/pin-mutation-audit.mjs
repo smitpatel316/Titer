@@ -253,8 +253,13 @@ function git(args, cwd) {
 function classifyChecksPin(pinName, pinFileRel) {
   const src = readFileSync(join(repoRoot, pinFileRel), "utf8");
   const at = src.indexOf(`check("${pinName}"`);
-  if (at < 0) return "behavioral";
-  const block = src.slice(at, at + 4000);
+  // Sweep 138: a pin the classifier cannot find is a sample error,
+  // not silently "behavioral" (which would mislabel its escape).
+  if (at < 0) throw new Error(`classifyChecksPin: pin not found in ${pinFileRel}: ${pinName}`);
+  // Bound the block at the next registered check so a following
+  // pin's imports/reads cannot reclassify this one.
+  const next = src.indexOf('\n  check("', at + 1);
+  const block = src.slice(at, next < 0 ? at + 4000 : Math.min(next, at + 4000));
   const readsSource = /readFileSync\(|readRust|readFormatSections|readMcpDispatch|readUseDocument/.test(block);
   const importsBehavior = /await import\(|from "\.\.\/\.\.\/src\//.test(block);
   return readsSource && !importsBehavior ? "source-only" : "behavioral";
@@ -290,9 +295,22 @@ function countOccurrences(haystack, needle) {
 
 function main() {
   const args = process.argv.slice(2);
-  const writeAt = args.includes("--write-report") ? args[args.indexOf("--write-report") + 1] : null;
-  const onlyAt = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
-  const sample = onlyAt ? SAMPLE.filter((e) => onlyAt.split(",").includes(e.id)) : SAMPLE;
+  const flagValue = (flag) => {
+    if (!args.includes(flag)) return null;
+    const value = args[args.indexOf(flag) + 1];
+    // Sweep 138: a valueless flag silently meant "no report" /
+    // "full sample" — refuse instead of auditing the wrong set.
+    if (value === undefined || value.startsWith("--")) throw new Error(`${flag} needs a value`);
+    return value;
+  };
+  const writeAt = flagValue("--write-report");
+  const onlyAt = flagValue("--only");
+  const onlyIds = onlyAt ? onlyAt.split(",").filter(Boolean) : null;
+  if (onlyIds) {
+    const unknown = onlyIds.filter((id) => !SAMPLE.some((e) => e.id === id));
+    if (unknown.length) throw new Error(`--only names unknown sample ids: ${unknown.join(",")}`);
+  }
+  const sample = onlyIds ? SAMPLE.filter((e) => onlyIds.includes(e.id)) : SAMPLE;
   if (onlyAt && sample.length === 0) throw new Error(`--only matched no sample ids: ${onlyAt}`);
 
   const baseSha = git(["rev-parse", "HEAD"], repoRoot);
@@ -317,7 +335,7 @@ function main() {
         suite: entry.suite,
         pin: entry.pin,
         kind,
-        mutant: { file: entry.mutant.file, find: entry.mutant.find, why: entry.mutant.why },
+        mutant: { file: entry.mutant.file, find: entry.mutant.find, replace: entry.mutant.replace, why: entry.mutant.why },
         attribution: entry.suite.includes("whole file") ? "file-level (whole suite file must go red)" : "pin-level (CHECK filter)",
       };
       // Control: the pin must pass on unmutated code.
@@ -392,11 +410,13 @@ function main() {
 
   const killed = results.filter((r) => r.outcome === "killed").length;
   const escapedBehavioral = results.filter((r) => r.outcome === "escaped-behavioral");
-  const killedMutants = new Set(
-    results.filter((r) => r.outcome === "killed").map((r) => `${r.mutant.file}\n${r.mutant.find}`),
-  );
-  const addressed = escapedBehavioral.filter((r) => killedMutants.has(`${r.mutant.file}\n${r.mutant.find}`));
-  const unaddressed = escapedBehavioral.filter((r) => !killedMutants.has(`${r.mutant.file}\n${r.mutant.find}`));
+  // Sweep 138: "addressed" requires the SAME mutant (file + find +
+  // replace) killed elsewhere — same find with a different replace
+  // is a different break and proves nothing about this escape.
+  const mutantKey = (r) => `${r.mutant.file}\n${r.mutant.find}\n${r.mutant.replace}`;
+  const killedMutants = new Set(results.filter((r) => r.outcome === "killed").map(mutantKey));
+  const addressed = escapedBehavioral.filter((r) => killedMutants.has(mutantKey(r)));
+  const unaddressed = escapedBehavioral.filter((r) => !killedMutants.has(mutantKey(r)));
   const escapedSourceOnly = results.filter((r) => r.outcome === "escaped-source-only").length;
   const errors = results.filter((r) => r.outcome === "harness-error");
   const sourceOnlyCount = results.filter((r) => r.kind === "source-only").length;

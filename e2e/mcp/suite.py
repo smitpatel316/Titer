@@ -154,7 +154,7 @@ class Suite:
         # filtering: logrank/plotly/roundtrip cases reuse pid_surv from
         # import_pzfx_survival — the residue list contains none of
         # them, and every residue case builds its own projects.
-        self.only = set(only) if only else None
+        self.only = set(only) if only is not None else None
         os.makedirs(out_dir, exist_ok=True)
         self.results = []
         self.open_projects = []
@@ -632,8 +632,13 @@ def main():
     if os.path.commonpath([discovery, root]) != root:
         ap.error("discovery file must belong to the disposable profile")
     only = None
-    if args.only:
-        only = [n.strip() for n in args.only.split(",") if n.strip()]
+    if args.only is not None:
+        # Sweep 138: an empty/blank --only (e.g. an unset shell variable
+        # expanded into the flag) must refuse, never fall through to
+        # running all 102 cases on the residue-only Mac leg.
+        only = list(dict.fromkeys(n.strip() for n in args.only.split(",") if n.strip()))
+        if not only:
+            ap.error("--only names no cases (empty filter would run the full suite)")
         unknown = [n for n in only if n not in ALL_CASES]
         if unknown:
             ap.error(f"--only names unknown case(s): {unknown} (known: {len(ALL_CASES)})")
