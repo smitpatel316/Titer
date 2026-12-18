@@ -3,6 +3,12 @@ import type { MarketplaceListing } from "./index";
 import { sha256Hex } from "./hash";
 import { MARKETPLACE_INSTALLED_KEY } from "./store";
 import type { StorageLike } from "./storage";
+import { KNOWN_PERMISSIONS } from "../plugins/manifest";
+
+/** The last managed consent key: a bundle change (rollback, new
+ *  digest, new ceiling) tombstones the previous consent so it can
+ *  never resurrect when an earlier bundle is restored. */
+const CURRENT_CONSENT_KEY = "titer.managed.current";
 
 export interface ManagedBundle {
   bytes: string;
@@ -20,17 +26,47 @@ export async function managedChannel(
   local: StorageLike,
 ) {
   if (version !== bundle.appVersion) throw new Error("This Titer build differs from the managed execution profile.");
+  // Fail loud on a misspelled ceiling at channel creation — a typo
+  // must never silently narrow what the administrator approved.
+  // Empty entries are dropped (the Rust env split of an empty
+  // ceiling yields one), so a zero-permission ceiling stays valid.
+  const grants: string[] = [];
+  for (const raw of bundle.grants) {
+    const grant = typeof raw === "string" ? raw.trim() : raw;
+    if (!grant) continue;
+    if (!(KNOWN_PERMISSIONS as readonly string[]).includes(grant)) {
+      throw new Error(`Managed grants include unknown permission “${String(raw)}”.`);
+    }
+    grants.push(grant);
+  }
   const bytes = Uint8Array.from(atob(bundle.bytes), (c) => c.charCodeAt(0));
   if ((await sha256Hex(bytes)) !== bundle.sha256) throw new Error("Managed ZIP digest mismatch.");
   const parsed = await loader.loadPluginFromZip(bytes, "managed.zip");
   if ("errors" in parsed) throw new Error(parsed.errors.join(" "));
   const installed = loader.installPlugin(parsed.package, [], { kind: "zip", name: "managed.zip" });
   if ("errors" in installed) throw new Error(installed.errors.join(" "));
-  const record = installed.record;
-  const manifest = record.manifest;
-  if (manifest.entry && !record.entrySource) throw new Error("Managed panel exceeds the source limit.");
-  const allowed = manifest.permissions.filter((p) => bundle.grants.includes(p));
+  const manifest = installed.record.manifest;
+  // The 512 KiB persistence cap protects the localStorage-backed
+  // installed list; a managed record is rebuilt from the verified
+  // bytes on every launch and never persisted, so a larger entry
+  // (inside the 8 MiB ZIP promise) keeps its full source here.
+  let record: PluginRecord = installed.record;
+  if (manifest.entry && record.entrySource === undefined) {
+    if (parsed.package.entrySource === undefined) {
+      throw new Error("Managed panel entry is missing from the approved ZIP.");
+    }
+    record = { ...record, entrySource: parsed.package.entrySource };
+  }
+  const allowed = manifest.permissions.filter((p) => grants.includes(p));
   const key = "titer.managed." + version + "." + bundle.sha256 + "." + allowed.join(",");
+  try {
+    const previous = local.getItem(CURRENT_CONSENT_KEY);
+    if (previous && previous !== key) local.removeItem(previous);
+    local.setItem(CURRENT_CONSENT_KEY, key);
+  } catch {
+    /* a denied storage must not break the managed launch; consent
+       reads below still filter by this launch's key and ceiling */
+  }
   const storage: StorageLike = {
     getItem(name) {
       if (name !== MARKETPLACE_INSTALLED_KEY) return null;

@@ -84,6 +84,7 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       check("write-analysis");
       if (name !== undefined && actualName(nodeId, name) !== name) deps.renameNode(nodeId, name);
       const table = deps.getNode(tableNodeId);
+      const dataAtStart = table?.data;
       const prepared = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
       const initial = deps.getNode(nodeId);
       let outcome: AnalysisOutcome;
@@ -95,7 +96,8 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
         const current = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
         // The runner handles table replacement itself so it can refresh
         // its input for a later independent step. Here we own parameter drift.
-        if ((initial && !live) || initial?.analysisParams !== live?.analysisParams ||
+        if ((initial && !live) || deps.getNode(tableNodeId)?.data !== dataAtStart ||
+            initial?.analysisParams !== live?.analysisParams ||
             !sameInputs(initial?.analysisType, live?.analysisType, prepared.key, current.key)) {
           outcome = { error: "The analysis inputs changed during execution. The stale result was discarded." };
         }

@@ -145,6 +145,22 @@ export async function tableMatchesDigest(type: TableType, data: TableData, expec
   return (await legacyTableDigest(type, data)) === expected;
 }
 
+/** `releaseForPlugin` across its async digest: when the receipt
+ *  carries release provenance, `isCurrent` must still hold on
+ *  completion — the caller rechecks live node identity and
+ *  permission, and a changed table refuses the stale receipt. */
+export async function releaseForPluginChecked(
+  node: ProjectNode,
+  plugin: { id: string; networkHosts?: readonly string[] },
+  isCurrent: () => boolean,
+) {
+  const receipt = await releaseForPlugin(node, plugin);
+  if ("releaseSource" in receipt && receipt.releaseSource && !isCurrent()) {
+    throw new Error("The table changed while its release details were being checked. Ask again.");
+  }
+  return receipt;
+}
+
 export async function releaseForPlugin(node: ProjectNode, plugin: { id: string; networkHosts?: readonly string[] }) {
   const source = node.releaseSource;
   if (!source || !node.data || !node.tableType || source.pluginId !== plugin.id ||
