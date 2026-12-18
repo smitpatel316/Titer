@@ -12,6 +12,28 @@ import { SOFTWARE } from "./image-stamp";
 
 export type RgbaImage = { width: number; height: number; rgba: Uint8Array };
 
+/** The encoders refuse incoherent images/DPI instead of emitting corrupt
+ *  files: fractional or non-positive dimensions, a pixel buffer that does
+ *  not match the stated size (short reads decoded as zeros), or a dpi that
+ *  is not a positive finite number (a 0 resolution rational, a NaN
+ *  MediaBox). Valid callers (decodePng, canvas readbacks, the validated
+ *  Resolution choices) always satisfy these. */
+function checkedRgbaImage(image: RgbaImage): RgbaImage {
+  const { width, height, rgba } = image;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0)
+    throw new Error(`Image dimensions must be positive whole numbers — got ${width} × ${height}.`);
+  if (!rgba || rgba.length !== width * height * 4)
+    throw new Error(`Image pixels must be ${width * height * 4} bytes for a ${width} × ${height} image — got ${rgba?.length}.`);
+  return image;
+}
+function checkedDpi(dpi: number): number {
+  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Resolution must be a positive number of DPI — got ${dpi}.`);
+  return dpi;
+}
+function checkedRgb(rgb: Uint8Array): void {
+  if (rgb.length % 3 !== 0) throw new Error(`RGB pixels must come in threes — got ${rgb.length} bytes, not a multiple of 3.`);
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** The 4×3 (or any) PNG Plotly drew, decoded to RGBA. 8-bit, non-interlaced,
@@ -60,6 +82,17 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
   if (interlace !== 0) throw new Error("Interlaced PNGs are not supported.");
   if (![0, 2, 3, 4, 6].includes(colorType)) throw new Error(`PNG colour type ${colorType} is not supported.`);
   if (colorType === 3 && !palette) throw new Error("Paletted PNG has no PLTE chunk.");
+  // tRNS carries ONE transparent sample for grey/RGB (16-bit values), not
+  // a per-value alpha table — only palette images index it by pixel value.
+  let greyTransparent: number | null = null;
+  let rgbTransparent: [number, number, number] | null = null;
+  if (transparency && colorType === 0) {
+    if (transparency.length < 2) throw new Error("Grey PNG tRNS chunk is truncated.");
+    greyTransparent = (transparency[0]! << 8) | transparency[1]!;
+  } else if (transparency && colorType === 2) {
+    if (transparency.length < 6) throw new Error("RGB PNG tRNS chunk is truncated.");
+    rgbTransparent = [0, 1, 2].map((i) => (transparency[i * 2]! << 8) | transparency[i * 2 + 1]!) as [number, number, number];
+  }
   const packed = new Uint8Array(idatLength);
   let offset = 0;
   for (const chunk of idat) {
@@ -102,14 +135,22 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
         rgba[o] = g;
         rgba[o + 1] = g;
         rgba[o + 2] = g;
-        rgba[o + 3] = transparency?.[g] ?? 255;
+        rgba[o + 3] = g === greyTransparent ? 0 : 255;
       } else if (colorType === 2) {
         rgba[o] = line[x * 3]!;
         rgba[o + 1] = line[x * 3 + 1]!;
         rgba[o + 2] = line[x * 3 + 2]!;
-        rgba[o + 3] = 255;
+        rgba[o + 3] =
+          rgbTransparent !== null &&
+          line[x * 3] === rgbTransparent[0] &&
+          line[x * 3 + 1] === rgbTransparent[1] &&
+          line[x * 3 + 2] === rgbTransparent[2]
+            ? 0
+            : 255;
       } else if (colorType === 3) {
         const idx = line[x]!;
+        if (idx * 3 + 2 >= palette!.length)
+          throw new Error(`PNG palette index ${idx} is out of range for a ${palette!.length / 3}-entry palette.`);
         rgba[o] = palette![idx * 3]!;
         rgba[o + 1] = palette![idx * 3 + 1]!;
         rgba[o + 2] = palette![idx * 3 + 2]!;
@@ -134,6 +175,7 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
 
 /** RGB bytes as luminance bytes (Rec. 601 luma). */
 export function rgbToGrayBytes(rgb: Uint8Array): Uint8Array {
+  checkedRgb(rgb);
   const out = new Uint8Array(rgb.length / 3);
   for (let i = 0; i < out.length; i++)
     out[i] = Math.round(0.299 * rgb[i * 3]! + 0.587 * rgb[i * 3 + 1]! + 0.114 * rgb[i * 3 + 2]!);
@@ -142,6 +184,7 @@ export function rgbToGrayBytes(rgb: Uint8Array): Uint8Array {
 
 /** RGB bytes as CMYK bytes (naive conversion, no ICC profile). */
 export function rgbToCmykBytes(rgb: Uint8Array): Uint8Array {
+  checkedRgb(rgb);
   const out = new Uint8Array((rgb.length / 3) * 4);
   for (let i = 0; i < rgb.length / 3; i++) {
     const [c, m, y, k] = rgbToCmyk(rgb[i * 3]! / 255, rgb[i * 3 + 1]! / 255, rgb[i * 3 + 2]! / 255);
@@ -174,6 +217,7 @@ export const COLOR_DEPTHS: { value: ColorDepth; label: string }[] = [
  *  Every pixel's index is its own colour's box, so no nearest-neighbour
  *  search runs over the palette. */
 export function quantizeRgbToPalette(rgb: Uint8Array): { palette: Uint8Array; indices: Uint8Array } {
+  checkedRgb(rgb);
   const count = rgb.length / 3;
   const seen = new Map<number, { r: number; g: number; b: number; n: number }>();
   const order: { r: number; g: number; b: number; n: number }[] = [];
@@ -282,12 +326,15 @@ export function quantizeRgbToPalette(rgb: Uint8Array): { palette: Uint8Array; in
  *  in-memory re-expansion stayed green (seq 216 remainder, round 2:
  *  PIL read red/green/blue/white as red/black/black/black). */
 export function paletteToColorMap(palette: Uint8Array): number[] {
+  if (palette.length < 256 * 3)
+    throw new Error(`A TIFF colour map needs a 256-entry palette — got ${palette.length} bytes.`);
   const out: number[] = [];
   for (let c = 0; c < 3; c++)
     for (let i = 0; i < 256; i++) out.push(palette[i * 3 + c]! * 257);
   return out;
 }
-export function compositeOnWhite({ width, height, rgba }: RgbaImage): Uint8Array {
+export function compositeOnWhite(image: RgbaImage): Uint8Array {
+  const { width, height, rgba } = checkedRgbaImage(image);
   const rgb = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) {
     const a = rgba[i * 4 + 3]! / 255;
@@ -340,6 +387,11 @@ export function packBits(data: Uint8Array): Uint8Array {
  *  whole byte): luminance ≥ 128 is white, below is black — the same
  *  threshold the script TIFF's MONO mode uses. */
 export function rgbToMonoBytes(rgb: Uint8Array, width: number, height: number): Uint8Array {
+  checkedRgb(rgb);
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0)
+    throw new Error(`Image dimensions must be positive whole numbers — got ${width} × ${height}.`);
+  if (rgb.length !== width * height * 3)
+    throw new Error(`RGB pixels must be ${width * height * 3} bytes for a ${width} × ${height} image — got ${rgb.length}.`);
   const rowBytes = Math.ceil(width / 8);
   const out = new Uint8Array(rowBytes * height);
   for (let y = 0; y < height; y++) {
@@ -371,6 +423,8 @@ export function tiffEncode(
   depth: ColorDepth = "24bit",
   transparent = false,
 ): Uint8Array {
+  checkedRgbaImage(image);
+  checkedDpi(dpi);
   const { width, height } = image;
   const clear = transparent && colorMode === "color" && depth === "24bit";
   const rgb = compositeOnWhite(image);
@@ -453,9 +507,9 @@ export function tiffEncode(
   }
   set32(10 + tagCount * 12, 0); // no next IFD
   for (let s2 = 0; s2 < samples; s2++) set16(bitsOffset + s2 * 2, bits[s2]!);
-  set32(xResOffset, dpi);
+  set32(xResOffset, Math.round(dpi));
   set32(xResOffset + 4, 1);
-  set32(yResOffset, dpi);
+  set32(yResOffset, Math.round(dpi));
   set32(yResOffset + 4, 1);
   if (indexed) {
     const cmap = paletteToColorMap(palette!.palette);
@@ -469,6 +523,8 @@ export function tiffEncode(
 /** A 24-bit BMP: uncompressed BGR, rows bottom-up and padded to 4 bytes,
  *  DPI written as pixels per meter. */
 export function bmpEncode(image: RgbaImage, dpi: number): Uint8Array {
+  checkedRgbaImage(image);
+  checkedDpi(dpi);
   const { width, height } = image;
   const rgb = compositeOnWhite(image);
   const rowSize = Math.floor((width * 3 + 3) / 4) * 4;
@@ -521,6 +577,8 @@ export function renderRasterPdfPage(
   colorMode: ColorMode = "color",
   transparent = false,
 ): PdfPageFragment {
+  checkedRgbaImage(image);
+  checkedDpi(dpi);
   const { width, height } = image;
   let hasAlpha = false;
   if (transparent) {

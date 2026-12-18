@@ -267,16 +267,26 @@ function presentationOf(node: SvgNode, parent: Presentation): Presentation {
     const n = parseLength(v);
     return n !== null && Number.isFinite(n) ? n : fallback;
   };
+  // Opacities clamp to 0–1 (CSS): unclamped, fill-opacity="2" reached a
+  // PDF ExtGState as `/ca 2` and opacity="-1" extrapolated EPS colours
+  // past white (`1 2 2 setrgbcolor`). A negative stroke-width is an
+  // invalid declaration, so the inherited width stands (CSS drops it).
+  const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+  const opacityOf = (v: string | undefined, fallback: number) => clamp01(num(v, fallback));
+  const strokeWidthOf = (v: string | undefined, fallback: number) => {
+    const n = v === undefined ? null : parseLength(v);
+    return n !== null && Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
   const dash = merged["stroke-dasharray"];
   return {
     fill: merged.fill !== undefined ? (merged.fill === "none" ? undefined : merged.fill) : parent.fill,
-    fillOpacity: num(merged["fill-opacity"], parent.fillOpacity),
+    fillOpacity: opacityOf(merged["fill-opacity"], parent.fillOpacity),
     fillAlpha: merged.fill !== undefined ? (parseColor(merged.fill)?.a ?? 1) : parent.fillAlpha,
     stroke: merged.stroke !== undefined ? (merged.stroke === "none" ? undefined : merged.stroke) : parent.stroke,
-    strokeWidth: num(merged["stroke-width"], parent.strokeWidth),
-    strokeOpacity: num(merged["stroke-opacity"], parent.strokeOpacity),
+    strokeWidth: strokeWidthOf(merged["stroke-width"], parent.strokeWidth),
+    strokeOpacity: opacityOf(merged["stroke-opacity"], parent.strokeOpacity),
     strokeAlpha: merged.stroke !== undefined ? (parseColor(merged.stroke)?.a ?? 1) : parent.strokeAlpha,
-    opacity: merged.opacity !== undefined ? parent.opacity * num(merged.opacity, 1) : parent.opacity,
+    opacity: merged.opacity !== undefined ? parent.opacity * clamp01(num(merged.opacity, 1)) : parent.opacity,
     fillRule: merged["fill-rule"] === "evenodd" ? "evenodd" : parent.fillRule,
     strokeDasharray:
       dash === undefined
@@ -824,8 +834,10 @@ function ellipseSegs(cx: number, cy: number, rx: number, ry: number): PathSeg[] 
 }
 
 function roundedRectSegs(x: number, y: number, w: number, h: number, rx: number, ry: number): PathSeg[] {
-  const r = Math.min(rx, w / 2);
-  const q = Math.min(ry, h / 2);
+  // A negative radius is invalid geometry; clamp to a square corner
+  // instead of drawing the path outside the rect (x + r with r < 0).
+  const r = Math.max(0, Math.min(rx, w / 2));
+  const q = Math.max(0, Math.min(ry, h / 2));
   const k = 0.5522847498;
   return [
     { kind: "M", x: x + r, y },
