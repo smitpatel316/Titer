@@ -12,6 +12,8 @@
 // every statistic is bit-identical to the results sheet. Analyses with
 // no faithful one-sentence form (curve fits compared across data sets,
 // matrices, transforms) return undefined and offer no button.
+import { factorPhrase, threeWayTermPhrase } from "./factor-names";
+import { andList } from "./format";
 import type { AnalysisParams, AnalysisResult, AnalysisType } from "../stats/types";
 
 type Params = Record<string, unknown> | undefined;
@@ -35,8 +37,9 @@ export function apaStripZero(value: number | null | undefined): string {
  *  else three decimals with no leading zero. */
 export function apaP(p: number | null | undefined): string {
   if (p == null || Number.isNaN(p)) return "p = —";
-  if (!Number.isFinite(p)) return p > 0 ? "p = ∞" : "p = −∞";
+  if (!Number.isFinite(p) || p < 0 || p > 1) return "p = —";
   if (p < 0.001) return "p < .001";
+  if (p > 0.999) return "p > .999";
   const fixed = p.toFixed(3);
   return `p = ${fixed.startsWith("0.") ? fixed.slice(1) : fixed}`;
 }
@@ -145,7 +148,9 @@ function compareTwoGroups(p: Params, result: AnalysisResult): string | undefined
     }
     const d = stat("Cohen's d");
     if (finite(d)) {
-      text += ` Cohen's d was ${apaNum(d)} (95% CI ${apaCi(stat("Cohen's d 95% CI lower"), stat("Cohen's d 95% CI upper"))}).`;
+      const dLo = stat("Cohen's d 95% CI lower");
+      const dHi = stat("Cohen's d 95% CI upper");
+      text += ` Cohen's d was ${apaNum(d)}${finite(dLo) && finite(dHi) ? ` (95% CI ${apaCi(dLo, dHi)})` : ""}.`;
     }
   }
   return text;
@@ -196,7 +201,7 @@ function anova(p: Params, result: AnalysisResult): string | undefined {
   if (!names) return undefined;
   const subject =
     welch != null
-      ? "Welch's and Brown-Forsythe ANOVAs"
+      ? "A Welch's ANOVA"
       : `A one-way ANOVA${p?.lognormal === true ? " on the logarithms" : ""}`;
   let text = `${subject} compared the means of ${names}: F(${apaDf(dfn)}, ${apaDf(dfd)}) = ${apaNum(f)}, ${apaP(pv)}${tailNote(p)}.`;
   const eta2 = stat("R squared (eta squared)");
@@ -267,6 +272,93 @@ function linearRegression(p: Params, result: AnalysisResult): string | undefined
   return text;
 }
 
+const statOf = (result: AnalysisResult, label: string) =>
+  result.stats.find((s) => s.label === label);
+
+/** One effect's clause body for the grouped ANOVAs: `F(1, 12) = 4.20, p = .052`
+ *  (or `H(1) = …` for the rank-based two-way test, which carries no dfd). */
+function effectClause(
+  result: AnalysisResult,
+  effect: string,
+  statLabel: string,
+  dfd: number | null,
+): string | undefined {
+  const [f, dfn, pv] = [statOf(result, `${effect} ${statLabel}`)?.value, statOf(result, `${effect} DFn`)?.value, statOf(result, `${effect} P value`)?.value];
+  if (!finite(f) || !finite(dfn) || !finite(pv)) return undefined;
+  return dfd === null
+    ? `${statLabel}(${apaDf(dfn)}) = ${apaNum(f)}, ${apaP(pv)}`
+    : `${statLabel}(${apaDf(dfn)}, ${apaDf(dfd)}) = ${apaNum(f)}, ${apaP(pv)}`;
+}
+
+function twoWayAnova(p: Params, result: AnalysisResult): string | undefined {
+  void p;
+  const subtitle = result.subtitle ?? "";
+  const srh = subtitle.includes("Scheirer-Ray-Hare") || statOf(result, "Group H") !== undefined;
+  const statLabel = srh ? "H" : "F";
+  const gPhrase = factorPhrase("the column groups", result.groups.map((g) => g.name));
+  const names: [string, string][] = [
+    ["Group", "the effect of the column groups"],
+    ["Row", "the effect of the rows"],
+  ];
+  if (statOf(result, "Interaction F") !== undefined || statOf(result, "Interaction H") !== undefined)
+    names.push(["Interaction", "the interaction"]);
+  const clauses: string[] = [];
+  for (const [effect, label] of names) {
+    const dfd = srh
+      ? null
+      : (statOf(result, `${effect} DFd`)?.value ?? statOf(result, "DFd (residual)")?.value ?? null);
+    if (dfd !== null && !finite(dfd)) return undefined;
+    if (!srh && dfd === null) return undefined;
+    const clause = effectClause(result, effect, statLabel, dfd);
+    if (!clause) return undefined;
+    clauses.push(`${label} was ${clause}`);
+  }
+  const lead = srh
+    ? "A Scheirer-Ray-Hare test"
+    : subtitle.includes("Repeated-measures")
+      ? "A repeated-measures two-way ANOVA"
+      : "A two-way ANOVA";
+  return `${lead} examined ${gPhrase} and the rows: ${clauses.join("; ")}.`;
+}
+
+function threeWayAnova(p: Params, result: AnalysisResult): string | undefined {
+  void p;
+  const dfd = statOf(result, "DFd (residual)")?.value;
+  if (!finite(dfd)) return undefined;
+  // The result carries the column groups (its groups); rows and row groups
+  // are not on a finished result, so they keep their structural words.
+  const levels = { groups: result.groups.map((g) => g.name), rows: [], rowGroups: [] };
+  const clauses: string[] = [];
+  for (const term of ["A", "B", "C", "A:B", "A:C", "B:C", "A:B:C"]) {
+    const clause = effectClause(result, term, "F", dfd);
+    if (!clause) return undefined;
+    clauses.push(`${threeWayTermPhrase(term, levels, "structural")}: ${clause}`);
+  }
+  return `A three-way ANOVA tested every main effect and interaction: ${clauses.join("; ")}.`;
+}
+
+function multifactorAnova(p: Params, result: AnalysisResult): string | undefined {
+  const dfd = statOf(result, "DFd (residual)")?.value;
+  if (!finite(dfd)) return undefined;
+  const terms = result.stats
+    .filter((s) => s.label.endsWith(" F"))
+    .map((s) => s.label.slice(0, -" F".length))
+    .filter((t, i, all) => all.indexOf(t) === i);
+  if (!terms.length) return undefined;
+  const clauses: string[] = [];
+  for (const term of terms) {
+    const clause = effectClause(result, term, "F", dfd);
+    if (!clause) return undefined;
+    clauses.push(`${term}: ${clause}`);
+  }
+  const factors = (p?.factors as string[] | undefined)?.length
+    ? (p!.factors as string[])
+    : terms.filter((t) => !t.includes(":"));
+  const response = (p?.response as string | undefined) ?? result.analyzed?.sets[0]?.name;
+  const on = response ? ` on “${response}”` : " on the response";
+  return `A multifactor ANOVA examined the effects of ${andList(factors.map((f) => `“${f}”`))}${on}: ${clauses.join("; ")}.`;
+}
+
 /** The analysis types with a Copy-Methods sentence (the top analyses). */
 export const COPY_METHODS_TYPES: AnalysisType[] = [
   "compare-two-groups",
@@ -275,6 +367,9 @@ export const COPY_METHODS_TYPES: AnalysisType[] = [
   "kruskal-wallis",
   "correlation",
   "linear-regression",
+  "two-way-anova",
+  "three-way-anova",
+  "multifactor-anova",
 ];
 
 /** The manuscript methods text for a finished result — test, statistic,
@@ -307,6 +402,15 @@ export function methodsSentence(
       break;
     case "linear-regression":
       body = linearRegression(p, result);
+      break;
+    case "two-way-anova":
+      body = twoWayAnova(p, result);
+      break;
+    case "three-way-anova":
+      body = threeWayAnova(p, result);
+      break;
+    case "multifactor-anova":
+      body = multifactorAnova(p, result);
       break;
     default:
       body = undefined;

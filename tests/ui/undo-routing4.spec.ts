@@ -15,17 +15,26 @@ test("782: Control+Z undoes a sidebar rename in the real app shell; Control+Shif
   const item = page.getByText("Table 1", { exact: true }).first();
   await expect(item).toBeVisible({ timeout: 180000 });
 
-  // Public rename path: double-click opens the inline editor.
-  await item.dblclick();
+  // Public rename path: double-click opens the inline editor. Under
+  // load a dblclick can land as two singles; retry until the editor
+  // is the observable state.
   const editor = page.locator("input[value='Table 1']");
-  await expect(editor).toBeVisible({ timeout: 30000 });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await item.dblclick();
+    try {
+      await expect(editor).toBeVisible({ timeout: 5000 });
+      break;
+    } catch {
+      if (attempt === 4) throw new Error("sidebar rename editor never opened after 5 double-clicks");
+    }
+  }
   await editor.fill("Renamed782");
   // Enter commits and unmounts the editor (blur -> onDone); pressing via
   // the locator retries on the detached element under load, so send the
   // key to the focused field through the keyboard instead.
   await page.keyboard.press("Enter");
   await expect(page.getByText("Renamed782", { exact: true }).first()).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText("Table 1", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Table 1", { exact: true })).toHaveCount(0, { timeout: 30000 });
 
   // Focus is back on the navigator list (not a text field): the app
   // shell's handler routes Control+Z to the project store.

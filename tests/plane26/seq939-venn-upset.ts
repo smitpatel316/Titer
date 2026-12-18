@@ -280,7 +280,7 @@ check("upset build: bars, set sizes, matrix and labels", () => {
   // 6 intersections x 3 sets - (1+2+1+2+1+3 members) = 18-10 inactive dots.
   strictEqual((inactive.x as number[]).length, 8, "inactive dots fill the rest of the matrix");
   const layout = fig.layout as unknown as { xaxis: { title: { text: string } } };
-  strictEqual(layout.xaxis.title.text, "Intersection size");
+  strictEqual(layout.xaxis.title.text, "Intersection", "x enumerates intersections; sizes are the y axis (sweep 138)");
   {
     const lay = fig.layout as unknown as { yaxis: { domain: number[]; range: number[] }; yaxis2: { domain: number[]; range: number[] } };
     ok(lay.yaxis.domain[0] > lay.yaxis2.domain[1], "intersection axis stacks above the matrix axis");
@@ -380,7 +380,7 @@ check("headless figure builder: base and full figures carry the drawing", async 
   // Circles/labels the SVG export contains: shapes in layout, names in annotations.
   const vennTexts = joinedTexts(base!);
   for (const t of ["A", "B", "C"]) ok(vennTexts.includes(t), `export annotation ${t}`);
-  ok(JSON.stringify(full.figure!.layout).includes("Intersection size"), "upset axis/title text exports");
+  ok(JSON.stringify(full.figure!.layout).includes("Intersection size"), "upset y-axis title text exports");
 });
 
 check("absent options read as defaults; bogus stored values drop", () => {

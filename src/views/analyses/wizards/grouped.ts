@@ -1,4 +1,6 @@
 // Grouped, nested, multiple t-tests, and contingency table analysis wizards.
+import { FACTOR_LIST_CAP } from "../../../lib/factor-names";
+import { andList } from "../../../lib/format";
 import { GOF_EXPECTED_MODES, ROUT_Q, routQError } from "../../../stats/types";
 import { dataGroups, pairedGroups } from "../../../stats/column/base";
 
@@ -174,15 +176,30 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           choice(
             "posthocTerm",
             "Which term should the comparisons follow up? The wizard cannot know yet which terms will be significant — pick the one you most want to follow up.",
-            [
-              ["A", "Factor A (column groups)"],
-              ["B", "Factor B (rows)"],
-              ["C", "Factor C (row groups)"],
-              ["A:B", "Interaction A:B"],
-              ["A:C", "Interaction A:C"],
-              ["B:C", "Interaction B:C"],
-              ["A:B:C", "Interaction A:B:C"],
-            ],
+            (() => {
+              // Seq 948: name each factor's levels from the table where it has
+              // them (capped like the narration), so "Factor A" is the user's
+              // own groups, not a letter. Values unchanged; the interaction
+              // choices keep their letter labels.
+              const quoted = (list: string[]) =>
+                andList([
+                  ...list.slice(0, FACTOR_LIST_CAP).map((n) => `“${n}”`),
+                  ...(list.length > FACTOR_LIST_CAP ? [`and ${list.length - FACTOR_LIST_CAP} more`] : []),
+                ]);
+              const aNames = chosenSets(a) ?? setNames(table);
+              const bNames = dataRows(table);
+              const bShow = table.titles.some((t) => t?.trim()) && bNames.length ? ` ${quoted(bNames)}` : "";
+              const cNames = rowGroups?.map((g) => g.name) ?? [];
+              return [
+                ["A", `Factor A (column groups${aNames.length ? ` ${quoted(aNames)}` : ""})`],
+                ["B", `Factor B (rows${bShow})`],
+                ["C", `Factor C (row groups${cNames.length ? ` ${quoted(cNames)}` : ""})`],
+                ["A:B", "Interaction A:B"],
+                ["A:C", "Interaction A:C"],
+                ["B:C", "Interaction B:C"],
+                ["A:B:C", "Interaction A:B:C"],
+              ];
+            })(),
           ),
         a.posthoc !== "none" &&
           termIsInteraction &&

@@ -136,13 +136,13 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           tails: a.tails as CompareTwoGroupsParams["tails"],
           ...(a.response !== undefined ? { response: a.response as string } : {}),
           ...(a.groupBy !== undefined ? { groupBy: a.groupBy as string } : {}),
-          ...(a.bayes === "yes" && a.tails === "two-sided"
+          ...(gaussian && (paired || a.variance !== "unequal") && a.bayes === "yes" && a.tails === "two-sided"
             ? {
                 bayesFactor: true,
                 bayesPriorScaleR: (a.bayesR as number | undefined) ?? Math.SQRT1_2,
               }
             : {}),
-          ...(a.tost === "yes"
+          ...(gaussian && a.tost === "yes"
             ? {
                 equivalenceLower: a.eqLower as number,
                 equivalenceUpper: a.eqUpper as number,
@@ -515,41 +515,47 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["no", "No — P value only (recommended)"],
             ["yes", "Yes — JZS Bayes factor with a prior-robustness curve"],
           ]),
-        a.bayes === "yes" && {
-          id: "bayesR",
-          ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
-          kind: "number",
-          label: "Prior scale r",
-          initial: Math.SQRT1_2,
-          validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
-        },
+        a.gaussian === "yes" &&
+          a.tails !== "less" &&
+          a.tails !== "greater" &&
+          a.bayes === "yes" && {
+            id: "bayesR",
+            ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
+            kind: "number",
+            label: "Prior scale r",
+            initial: Math.SQRT1_2,
+            validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
+          },
         a.gaussian === "yes" &&
           choice("tost", "Also test equivalence (TOST) within bounds?", [
             ["no", "No"],
             ["yes", "Yes — two one-sided equivalence tests"],
           ]),
-        a.tost === "yes" && {
-          id: "eqLower",
-          ask: "Lower equivalence bound, on the tested scale (the mean difference, or the log geometric mean for a lognormal test):",
-          kind: "number",
-          label: "Lower bound",
-          initial: -0.5,
-        },
-        a.tost === "yes" && {
-          id: "eqUpper",
-          ask: "Upper equivalence bound, on the tested scale:",
-          kind: "number",
-          label: "Upper bound",
-          initial: 0.5,
-        },
-        a.tost === "yes" && {
-          id: "eqAlpha",
-          ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
-          kind: "number",
-          label: "Alpha",
-          initial: 0.05,
-          validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
-        },
+        a.gaussian === "yes" &&
+          a.tost === "yes" && {
+            id: "eqLower",
+            ask: "Lower equivalence bound, on the tested scale (the mean difference, or the log geometric mean for a lognormal test):",
+            kind: "number",
+            label: "Lower bound",
+            initial: -0.5,
+          },
+        a.gaussian === "yes" &&
+          a.tost === "yes" && {
+            id: "eqUpper",
+            ask: "Upper equivalence bound, on the tested scale:",
+            kind: "number",
+            label: "Upper bound",
+            initial: 0.5,
+          },
+        a.gaussian === "yes" &&
+          a.tost === "yes" && {
+            id: "eqAlpha",
+            ask: "Equivalence level alpha for each one-sided test (0.05 is standard; the matching CI is 1 − 2α):",
+            kind: "number",
+            label: "Alpha",
+            initial: 0.05,
+            validate: (v: number) => (v > 0 && v < 0.5 ? undefined : "Alpha must be between 0 and 0.5."),
+          },
       ];
     },
     finish: (a) => ({

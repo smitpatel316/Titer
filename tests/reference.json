@@ -36228,7 +36228,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001).",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001).",
   "checks": [
    {
     "ok": false,
@@ -36651,7 +36651,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -37344,7 +37344,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -37767,7 +37767,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -38460,7 +38460,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -38883,7 +38883,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -39306,7 +39306,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -39729,7 +39729,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 14 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 14 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -40422,7 +40422,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 20 of 30 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -42465,7 +42465,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 68 of 105 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 68 of 105 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -42870,7 +42870,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 8 of 14 comparisons with “A (Day 1)” differ significantly.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 8 of 14 comparisons with “A (Day 1)” differ significantly.",
   "checks": [
    {
     "ok": false,
@@ -43047,7 +43047,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 3 of 3 pairs differ significantly in the comparisons: “A” vs. “B”, “A” vs. “C”, “B” vs. “C”.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 3 of 3 pairs differ significantly in the comparisons: “A” vs. “B”, “A” vs. “C”, “B” vs. “C”.",
   "checks": [
    {
     "ok": false,
@@ -43280,7 +43280,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 10 of 10 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 10 of 10 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": false,
@@ -43797,7 +43797,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": true,
@@ -44310,7 +44310,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 11 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": true,
@@ -44785,7 +44785,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 10 of 15 pairs differ significantly in the comparisons."
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 10 of 15 pairs differ significantly in the comparisons."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -45292,7 +45292,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 12 of 15 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": true,
@@ -46075,7 +46075,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 11 of 30 pairs differ significantly in the comparisons.",
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P = 0.0007964): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 11 of 30 pairs differ significantly in the comparisons.",
   "checks": [
    {
     "ok": true,
@@ -46173,7 +46173,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The data don't show that the difference between the groups depends on the row (interaction P = 0.9971). Overall, the groups differ (P < 0.0001). Overall, the rows differ (P = 0.001934)."
+  "summary": "The data don't show that the difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (interaction P = 0.9971). Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P = 0.001934)."
  },
  "two-way-anova twoWayBig {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -46323,7 +46323,7 @@
     "C:Y3"
    ]
   },
-  "summary": "The data don't show that the difference between the groups depends on the row (interaction P = 0.1907). Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001).",
+  "summary": "The data don't show that the difference between the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 5 more) depends on the rows (“Day 1”, “Day 2”, “Day 3” and “Day 4”) (interaction P = 0.1907). Overall, the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 5 more) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3” and “Day 4”) differ (P < 0.0001).",
   "checks": [
    {
     "ok": true,
@@ -46539,7 +46539,7 @@
     "C:Y3"
    ]
   },
-  "summary": "The data don't show that the difference between the groups depends on the row (interaction P = 0.1807). Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001)."
+  "summary": "The data don't show that the difference between the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 5 more) depends on the rows (“Day 1”, “Day 2”, “Day 3” and “Day 4”) (interaction P = 0.1807). Overall, the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 5 more) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3” and “Day 4”) differ (P < 0.0001)."
  },
  "multiple-t-tests twoGroups {\"paired\":false,\"gaussian\":true,\"pooledSd\":false,\"correction\":\"holm\"}": {
   "testType": "multiple-t-tests",
@@ -48412,7 +48412,7 @@
    }
   ],
   "notes": "A = Group (Placebo, Drug); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -48694,7 +48694,7 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -49152,7 +49152,7 @@
    }
   ],
   "comparisonsLabel": "Bonferroni-corrected multiple comparisons test (A:B:C cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -49434,7 +49434,7 @@
    }
   ],
   "comparisonsLabel": "Šídák-corrected multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -49676,7 +49676,7 @@
    }
   ],
   "comparisonsLabel": "Holm–Šídák multiple comparisons test (A means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -50134,7 +50134,7 @@
    }
   ],
   "comparisonsLabel": "Fisher's LSD (uncorrected) multiple comparisons test (A:B:C cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -50376,7 +50376,7 @@
    }
   ],
   "comparisonsLabel": "Dunnett's (vs. Placebo) multiple comparisons test (A means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -50658,7 +50658,7 @@
    }
   ],
   "comparisonsLabel": "Games-Howell multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -50940,7 +50940,7 @@
    }
   ],
   "comparisonsLabel": "FDR approach (Benjamini-Hochberg, Q = 5%) multiple comparisons test (A:B cell means)",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -51190,7 +51190,7 @@
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test (simple effects (the first factor's levels within each B level))",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -51472,7 +51472,7 @@
    }
   ],
   "comparisonsLabel": "Dunnett's (vs. Placebo (Day 1)) multiple comparisons test (simple effects (the first factor's levels within each C level))",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction”, “the B×C interaction” and “the A×B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of “the A×C interaction”.",
+  "summary": "the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“Placebo” and “Drug”) and the rows (“Day 1” and “Day 2”), the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) and the interaction among the column groups (“Placebo” and “Drug”), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P < 0.0001, P = 0.009058). The data don't show an effect of the interaction between the column groups (“Placebo” and “Drug”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -51610,7 +51610,7 @@
    "detail": "4 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0001043): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001).",
+  "summary": "The difference between the column groups (“Placebo” and “Drug”) depends on the row (a significant interaction, P = 0.0001043): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“Placebo” and “Drug”) differ (P < 0.0001). Overall, the rows differ (P < 0.0001).",
   "checks": [
    {
     "ok": true,
@@ -51841,7 +51841,7 @@
    }
   ],
   "notes": "A = Group (A, B); B = Row (Day 1, Day 2); C = Row group (WT, KO). Compares the three factors and all their interactions; assumes normal distributions with equal variances (Type III sums of squares). 24 observations in 8 cells.",
-  "summary": "“factor A”, “factor B”, “factor C”, “the A×B interaction” and “the B×C interaction” affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01601, P = 0.00439). The data don't show an effect of “the A×C interaction” and “the A×B×C interaction”.",
+  "summary": "the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 2 more), the rows (“Day 1” and “Day 2”), the row groups (“WT” and “KO”), the interaction between the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 2 more) and the rows (“Day 1” and “Day 2”) and the interaction between the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”) affect the response (P < 0.0001, P < 0.0001, P < 0.0001, P = 0.01601, P = 0.00439). The data don't show an effect of the interaction between the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 2 more) and the row groups (“WT” and “KO”) and the interaction among the column groups (“A:Y1”, “A:Y2”, “A:Y3”, “B:Y1” and 2 more), the rows (“Day 1” and “Day 2”) and the row groups (“WT” and “KO”).",
   "checks": [
    {
     "ok": true,
@@ -62091,7 +62091,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001)."
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001)."
  },
  "two-way-anova noReplicates {\"design\":\"ordinary\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -62192,7 +62192,7 @@
    "detail": "3 rows",
    "left": []
   },
-  "summary": "The data don't show an overall difference between the groups (P = 0.2697). The data don't show an overall difference between the rows (P = 0.25).",
+  "summary": "The data don't show an overall difference between the column groups (“A” and “B”) (P = 0.2697). The data don't show an overall difference between the rows (“a”, “b” and “c”) (P = 0.25).",
   "checks": [
    {
     "ok": true,
@@ -63976,7 +63976,7 @@
     "B"
    ]
   },
-  "summary": "The difference between the groups depends on the row (a significant interaction, P = 0.0003853): look at the comparisons within each row or group, not only at the overall effects. Overall, the groups differ (P < 0.0001). Overall, the rows differ (P < 0.0001). 4 of 5 pairs differ significantly in the comparisons: “A (Day 2)” vs. “C (Day 2)”, “A (Day 3)” vs. “C (Day 3)”, “A (Day 4)” vs. “C (Day 4)”, “A (Day 5)” vs. “C (Day 5)”.",
+  "summary": "The difference between the column groups (“A” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P = 0.0003853): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 4 of 5 pairs differ significantly in the comparisons: “A (Day 2)” vs. “C (Day 2)”, “A (Day 3)” vs. “C (Day 3)”, “A (Day 4)” vs. “C (Day 4)”, “A (Day 5)” vs. “C (Day 5)”.",
   "checks": [
    {
     "ok": false,

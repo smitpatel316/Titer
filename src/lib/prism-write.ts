@@ -711,11 +711,19 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       // being canonical replicate names (the project reader's rule) — a
       // mismatched table writes as replicates instead of claiming a
       // format its columns don't hold.
-      const firstGroup = groups[0]?.columns ?? [];
-      const replicateNamed = firstGroup.every(
-        (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === `Y${k + 1}`,
-      );
-      const suffixesMatch = def !== null && firstGroup.length === def.subcolumns.length && !replicateNamed;
+      // Every group must hold the declared width — checking only the
+      // first let a ragged later group write under a summary dataFormat
+      // whose subcolumn count it does not have.
+      const suffixesMatch =
+        def !== null &&
+        groups.length > 0 &&
+        groups.every(
+          (g) =>
+            g.columns.length === def.subcolumns.length &&
+            !g.columns.every(
+              (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === `Y${k + 1}`,
+            ),
+        );
       const summaryDataFormat = suffixesMatch ? (def!.dataFormat ?? "y_replicates") : "y_replicates";
       if (def !== null && !suffixesMatch) {
         // The declared summary format's width is not what the columns

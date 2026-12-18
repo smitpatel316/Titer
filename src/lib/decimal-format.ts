@@ -262,6 +262,94 @@ export function hasCommaDecimalCells(data: TableData): boolean {
   return false;
 }
 
+// ── Excel-thousands detection in point mode (seq 951, #12 remainder) ─────
+//
+// Pasting from Excel formatted with thousands separators ("10,000",
+// "1,234.5") stores text in point mode and silently drops out of every
+// analysis — the mirror trap of seq 728's decimal comma, which
+// deliberately leaves grouped thousands alone. Detection finds those
+// cells so the grid can offer a one-click strip (never auto-converted:
+// the banner shows an example and the user clicks). The readings are
+// disjoint by construction: a single group plus an exponent
+// ("4,096e+007") stays a decimal comma, a leading-zero group ("0,001")
+// stays decimal-comma territory, and European decimal commas/dots
+// ("1.234,5") never match. Comma-separator mode is unchanged: entry
+// already reads a single comma as the decimal point there (seq 728).
+
+const THOUSANDS_MULTI = /^[+-]?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const THOUSANDS_SINGLE = /^[+-]?[1-9]\d{0,2},\d{3}(?:\.\d+(?:[eE][+-]?\d+)?)?$/;
+
+/** `value` with its thousands separators stripped, or null when it
+ *  isn't a thousands-grouped number (see above for the exclusions). */
+export function thousandsToPlain(value: string): string | null {
+  if (!value.includes(",")) return null;
+  const t = value.trim();
+  if (!THOUSANDS_MULTI.test(t) && !THOUSANDS_SINGLE.test(t)) return null;
+  const normalized = t.replace(/,/g, "");
+  return parseCell(normalized) === null ? null : normalized;
+}
+
+/** One stored cell that reads as a thousands-grouped number, and what
+ *  the one-click convert would store instead. */
+export interface ThousandsGroupedCell {
+  r: number;
+  c: number;
+  value: string;
+  converted: string;
+}
+
+/** One cell's detection entry, or null — same skips as the decimal-comma
+ *  detection (row titles, calculated columns, hand-typed label columns). */
+function thousandsCellAt(
+  data: TableData,
+  calculated: Set<string>,
+  manualLabels: Set<string>,
+  r: number,
+  c: number,
+): ThousandsGroupedCell | null {
+  if (c === 0 || calculated.has(data.columns[c]) || manualLabels.has(data.columns[c])) return null;
+  const cell = data.rows[r][c] ?? null;
+  if (cell === null) return null;
+  const converted = thousandsToPlain(cell);
+  return converted === null ? null : { r, c, value: cell, converted };
+}
+
+const thousandsCache = new WeakMap<TableData, ThousandsGroupedCell[]>();
+
+/** Every data cell of `data` that reads as a thousands-grouped number.
+ *  Cached per table version (the grid memoizes per version too); cells
+ *  without a comma fast-reject before either regex runs. */
+export function thousandsGroupedCells(data: TableData): ThousandsGroupedCell[] {
+  const cached = thousandsCache.get(data);
+  if (cached) return cached;
+  const calculated = calculatedNames(data);
+  const manualLabels = manualLabelNames(data);
+  const found: ThousandsGroupedCell[] = [];
+  data.rows.forEach((row, r) => {
+    row.forEach((_, c) => {
+      const hit = thousandsCellAt(data, calculated, manualLabels, r, c);
+      if (hit) found.push(hit);
+    });
+  });
+  thousandsCache.set(data, found);
+  return found;
+}
+
+/** Whether any data cell reads as a thousands-grouped number — the
+ *  menu's question, answered with an early-exit scan (a completed empty
+ *  scan caches as the empty list; a hit caches nothing partial). */
+export function hasThousandsGroupedCells(data: TableData): boolean {
+  const cached = thousandsCache.get(data);
+  if (cached) return cached.length > 0;
+  const calculated = calculatedNames(data);
+  const manualLabels = manualLabelNames(data);
+  for (let r = 0; r < data.rows.length; r++)
+    for (let c = 1; c < data.rows[r].length; c++)
+      if (thousandsCellAt(data, calculated, manualLabels, r, c)) return true;
+  thousandsCache.set(data, []);
+  return false;
+}
+
 // ── The separator preference (per Mac, like the theme and print settings) ──
 
 export const DECIMAL_SEPARATOR_KEY = "titer.decimal-separator";

@@ -128,7 +128,7 @@
       "args": [
         {
           "name": "file",
-          "description": "A .hlx project or .pzt template to open (same as `titer open`)",
+          "description": "A .hlx project or .pzt template to open, or a .fcs file to import (same as `titer open`)",
           "index": 1,
           "takesValue": true,
           "multiple": true
@@ -136,11 +136,11 @@
       ],
       "subcommands": {
         "open": {
-          "description": "Open .hlx projects and .pzt templates in the app",
+          "description": "Open .hlx projects and .pzt templates, and import .fcs files, in the app",
           "args": [
             {
               "name": "file",
-              "description": "The .hlx project or .pzt template to open",
+              "description": "The .hlx project or .pzt template to open, or the .fcs file to import",
               "index": 1,
               "takesValue": true,
               "multiple": true,

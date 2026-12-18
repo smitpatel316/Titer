@@ -20,8 +20,10 @@ import {
   commaDecimalCells,
   formatDecimalCell,
   hasCommaDecimalCells,
+  hasThousandsGroupedCells,
   normalizeDecimalInput,
   setDecimalPlaces,
+  thousandsGroupedCells,
   type DecimalSeparator,
 } from "../../lib/decimal-format";
 import { loadClipboardOptions, type ClipboardOptions } from "../../lib/preferences";
@@ -2185,6 +2187,24 @@ export function convertCommaDecimals(data: TableData): TableData {
   // Only rows holding a converted cell are copied; the rest keep their
   // identity, so the next dataset read diffs against this version
   // instead of re-parsing the whole table (2.0.40 perf).
+  const rows = [...data.rows];
+  for (const { r, c, converted } of cells) {
+    if (rows[r] === data.rows[r]) rows[r] = [...data.rows[r]];
+    rows[r][c] = converted;
+  }
+  return { ...data, rows };
+}
+
+// Excel-thousands cells ("10,000", "1,234.5"): the mirror of the
+// decimal-comma cells above (seq 951, #12 remainder). Detection
+// (decimal-format.ts) is disjoint from the decimal-comma reading and
+// carries the same skips — row titles, calculated columns and
+// hand-typed categorical/label columns are never converted.
+export const hasThousandsGrouped = (data: TableData) => hasThousandsGroupedCells(data);
+
+export function convertThousandsGrouped(data: TableData): TableData {
+  const cells = thousandsGroupedCells(data);
+  if (cells.length === 0) return data;
   const rows = [...data.rows];
   for (const { r, c, converted } of cells) {
     if (rows[r] === data.rows[r]) rows[r] = [...data.rows[r]];

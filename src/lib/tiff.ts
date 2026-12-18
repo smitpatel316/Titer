@@ -24,7 +24,10 @@ function checkedEncodeInput(rgba: Uint8Array, width: number, height: number, dpi
     throw new Error(`Image dimensions must be positive whole numbers — got ${width} × ${height}.`);
   if (!rgba || rgba.length !== width * height * 4)
     throw new Error(`Image pixels must be ${width * height * 4} bytes for a ${width} × ${height} image — got ${rgba?.length}.`);
-  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Resolution must be a positive number of DPI — got ${dpi}.`);
+  // Bounded as well as positive: below 0.5 the TIFF resolution rational
+  // rounds to 0/1, and a huge dpi wraps the 32-bit resolution/ppm fields.
+  if (!Number.isFinite(dpi) || dpi < 0.5 || dpi > 10_000_000)
+    throw new Error(`Resolution must be between 0.5 and 10,000,000 DPI — got ${dpi}.`);
 }
 
 const u16 = (v: number) => [v & 0xff, (v >> 8) & 0xff];

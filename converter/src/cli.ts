@@ -108,7 +108,7 @@ async function convert(source: Buffer, input: string, inputType: InputType, outp
     data: bytes,
     report: { ...report, readIssues: parsed.issues },
     text: [...readWarnings, formatWriteReport(report)].join("\n"),
-    loss: writeLossReport(report, sourceName, outputName),
+    loss: writeLossReport(report, sourceName, outputName, parsed.issues),
   };
 }
 
@@ -240,7 +240,7 @@ async function convertBatch(argv: string[]) {
       continue;
     }
     if (!isPrismKind) {
-      files.push(skippedLossReport(name, extension || "directory", "not a .prism or .pzfx file"));
+      files.push(skippedLossReport(name, extension || "file", "not a .prism or .pzfx file"));
       continue;
     }
     const format = extension as ".prism" | ".pzfx";

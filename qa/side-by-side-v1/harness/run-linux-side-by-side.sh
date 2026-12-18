@@ -224,17 +224,23 @@ sbs_launch() {
   # was simply overwritten, so sbs_stop could never kill it), and a
   # binary rebuilt/repointed since staging must not launch under the
   # staged manifest's provenance — re-hash against the staged sha.
+  # Sweep 138: verify provenance BEFORE killing the running app (a
+  # refused launch must not destroy the previous run), and refuse a
+  # binary with no staged sha/run dir instead of launching it
+  # provenance-free.
+  if [ -z "$SBS_BINARY_SHA256" ] || [ -z "$SBS_RUN_DIR" ]; then
+    echo "sbs_launch: no staged sha256/run dir — run sbs_stage first" >&2
+    return 1
+  fi
+  local launch_sha256
+  launch_sha256="$(sbs_sha256 "$SBS_BINARY")"
+  if [ "$launch_sha256" != "$SBS_BINARY_SHA256" ]; then
+    echo "sbs_launch: binary changed since staging (staged sha256 $SBS_BINARY_SHA256, now ${launch_sha256:-unreadable}); re-stage before launching" >&2
+    return 1
+  fi
   if [ -n "$SBS_APP_PID" ]; then
     kill "$SBS_APP_PID" 2>/dev/null
     SBS_APP_PID=""
-  fi
-  if [ -n "$SBS_BINARY_SHA256" ]; then
-    local launch_sha256
-    launch_sha256="$(sbs_sha256 "$SBS_BINARY")"
-    if [ "$launch_sha256" != "$SBS_BINARY_SHA256" ]; then
-      echo "sbs_launch: binary changed since staging (staged sha256 $SBS_BINARY_SHA256, now ${launch_sha256:-unreadable}); re-stage before launching" >&2
-      return 1
-    fi
   fi
   "$SBS_BINARY" >"$SBS_RUN_DIR/app.log" 2>&1 &
   SBS_APP_PID=$!

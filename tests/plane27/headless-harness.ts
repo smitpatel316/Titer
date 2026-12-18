@@ -252,6 +252,23 @@ export interface NumericCheck {
 /** cases_numeric._check_* dispatch over generated check data. */
 export function checkOutcome(res: Outcome, check: NumericCheck): void {
   const rel = check.rel ?? 1e-4;
+  // Sweep 138: a fieldless group/comp/coef/interp/hr check asserted
+  // only existence — vacuous. Refuse checks with nothing to compare.
+  // Only the fields the selected kind actually compares count: a
+  // comp check carrying an unrelated mean asserts nothing.
+  const fieldsByKind: Record<NumericCheck["kind"], (keyof NumericCheck)[]> = {
+    stat: ["value"],
+    p: ["value"],
+    group: ["mean", "sd", "sem", "median", "n", "ciLow", "ciHigh"],
+    comp: ["diff", "p"],
+    coef: ["estimate", "p", "low", "high"],
+    fit: ["value"],
+    fitRange: ["lo", "hi"],
+    interp: ["y", "x", "conc", "low", "high"],
+    hr: ["ratio", "low", "high", "p"],
+  };
+  const asserted = fieldsByKind[check.kind].some((f) => check[f] !== undefined);
+  if (!asserted) throw new Error(`vacuous numeric check (no expected value): ${JSON.stringify(check)}`);
   switch (check.kind) {
     case "stat":
       expectClose(statValue(res, check.label!), check.value!, `stat ${check.label}`, rel);
@@ -387,5 +404,9 @@ export async function runNumericSteps(page: Page, steps: NumericStep[], fixtures
 export function expectComputed(outcomes: Outcome[]): void {
   for (const [i, outcome] of outcomes.entries()) {
     expect(outcome.error, `outcome ${i} error`).toBeUndefined();
+    // A status-carrying failure without an `error` field must not
+    // read as computed.
+    const status = (outcome as { status?: unknown }).status;
+    if (status !== undefined) expect(status, `outcome ${i} status`).toBe("computed");
   }
 }

@@ -699,6 +699,10 @@ export const tauriMock = {
     state.shownDialogs.length = 0;
     state.dialogAnswers.length = 0;
     state.pickAnswers.length = 0;
+    state.openings.length = 0;
+    // menuChildren stays: the mounted app's menu rid still points at
+    // this tree (like the listeners above) — clearing it makes the
+    // next menu update read items() as [] and lose Window/Help.
     state.appliedUpdates.length = 0;
     state.files.clear();
     state.clipboard.text = "";

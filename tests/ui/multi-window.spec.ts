@@ -21,9 +21,13 @@ async function openPair(page: import("@playwright/test").Page) {
     mw.clearOrder();
   });
   const pageB = await page.context().newPage();
+  // Sweep 138: register diagnostics BEFORE navigation — registering
+  // after goto missed page B's load-time pageerror/console.error
+  // (and its initial JS coverage), exactly the errors diagB exists
+  // to catch.
+  const diagB: PageDiagnostics = await registerPageDiagnostics(pageB);
   await pageB.goto(URL_B);
   await expect(pageB.getByTestId("mw-win")).toHaveText("project-2");
-  const diagB: PageDiagnostics = await registerPageDiagnostics(pageB);
   return { pageB, diagB };
 }
 
@@ -176,7 +180,7 @@ test("storage sync: consent toggled in window A re-reads in window B without rel
 });
 
 test("launch dialog queue in-window: pending higher priority blocks, withdraw unblocks", async ({ page }) => {
-  await openPair(page);
+  const { diagB } = await openPair(page);
   const setPhase = (id: string, phase: string) =>
     page.evaluate(
       ([i, p]) => {
@@ -203,4 +207,6 @@ test("launch dialog queue in-window: pending higher priority blocks, withdraw un
   await expect(page.getByTestId("granted-whats-new")).toBeVisible();
   await setPhase("whats-new", "off");
   await expect(page.getByTestId("granted-whats-new")).toBeHidden();
+  expect(diagB.pageErrors).toEqual([]);
+  expect(diagB.consoleErrors).toEqual([]);
 });

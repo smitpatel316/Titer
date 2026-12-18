@@ -54,7 +54,13 @@ git status --porcelain | head -5; echo "STATUS_EXIT=$?"
 # reporting PASS for the clean SHA is a false verdict. Untracked files
 # are exempt: the gate's own logs/wrapper/profile artifacts are
 # untracked and legitimately survive between runs.
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+# Sweep 138: a failing git status must stop the gate too — empty
+# output from a broken git read as "clean" before.
+if ! DIRTY_TRACKED="$(git status --porcelain --untracked-files=no)"; then
+  echo "GIT STATUS FAILED — STOP"
+  exit 1
+fi
+if [ -n "$DIRTY_TRACKED" ]; then
   echo "DIRTY WORKTREE (tracked modifications) — STOP"
   git status --porcelain --untracked-files=no | head -20
   exit 1
@@ -169,11 +175,15 @@ PLIST_EOF
   if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ]; then
     echo "VITE_PORT_1420_OCCUPIED — a foreign dev server already answers on :1420; refusing to verdict its frontend"
   else
-    "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
+    NO_COLOR=1 FORCE_COLOR=0 "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
     VITE_PID=$!
     echo "vite dev server pid: $VITE_PID"
     for i in $(seq 1 30); do
-      if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && kill -0 "$VITE_PID" 2>/dev/null; then
+      # Sweep 138: pid-alive + :1420 answering does not prove OUR
+      # vite owns :1420 (a foreign server racing in after the
+      # occupied check answers while ours sits on :1421). Require
+      # our vite's own log to claim the :1420 Local URL.
+      if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ] && kill -0 "$VITE_PID" 2>/dev/null && grep -q "localhost:1420" "$WT/mac-vite-dev.log" 2>/dev/null; then
         VITE_UP=1; echo "vite dev server up after ~$((i*2))s"; break
       fi
       sleep 2

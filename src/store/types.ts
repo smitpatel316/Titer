@@ -508,6 +508,12 @@ export interface GraphOptions {
   // lines (groups must share the same X axis to show interaction) or stacked
   // bars (stacking already combines groups per category).
   groupLayout: Choice<"groupLayout">;
+  // Grouped Separated graphs (seq 950): name each group's block on the X
+  // axis — a centred group label under the block's repeated row labels,
+  // with alternating block shading behind the data — instead of leaving
+  // the block readable only through the legend. Absent (a file from before
+  // the option, like `sigEnds`): off, and the graph draws exactly as before.
+  groupBands?: boolean;
   // Connected lines: the rows one after another, or at their titles' values when every
   // row holding data is titled by a number (times, doses), on a numeric X axis.
   rowsAt: Choice<"rowsAt">;
@@ -1490,6 +1496,13 @@ export interface Drawing {
   text?: string;
   fontSize?: number;
   textColor?: string;
+  /** Its text's emphasis (seq 952), as Selected Text styles a title: drawn
+   *  as `<b>`/`<i>`/`<u>` markup around the text (a text itself, or a line's,
+   *  shape's label). Absent reads as off; typed `**`/`*` markers in the
+   *  text itself still compose (seq 336). */
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
   /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
   behind?: boolean;
 }

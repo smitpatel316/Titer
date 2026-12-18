@@ -9,6 +9,7 @@ import type { AxisBreakDisplay } from "../axis-breaks";
 import { withOpacity } from "../../../lib/palettes";
 import { placed } from "../../../lib/format";
 import { graphFontFamily, INK } from "../plot-helpers";
+import { styledPlotlyText } from "../selected-text";
 
 
 /** Which of the plot's axes, as drawn, are on a log scale. */
@@ -42,7 +43,11 @@ export function drawingParts(
   // and shape labels break on <br>, on canvas and in the export alike
   // (the export re-draws this same figure).
   const multiline = (text: string) => text.replace(/\r\n|\r|\n/g, "<br>");
-  const label = (d: Drawing) => (d.text ? { label: { text: multiline(d.text), font: font(d) } } : {});
+  // A drawing's own emphasis (seq 952): the same `<b>`/`<i>`/`<u>` wrap
+  // Selected Text gives a title — untouched text when none is set, so a
+  // drawing without emphasis draws byte-identically (seq 727).
+  const emphasized = (d: Drawing, text: string) => styledPlotlyText(multiline(text), d);
+  const label = (d: Drawing) => (d.text ? { label: { text: emphasized(d, d.text), font: font(d) } } : {});
   const shapes: unknown[] = [];
   const annotations: unknown[] = [];
   drawings.forEach((d, i) => {
@@ -101,7 +106,7 @@ export function drawingParts(
           x: ax(d.x0),
           y: ay(d.y0),
           showarrow: false,
-          text: multiline(d.text ?? ""),
+          text: emphasized(d, d.text ?? ""),
           font: font(d),
         });
         break;

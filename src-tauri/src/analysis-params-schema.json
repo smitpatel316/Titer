@@ -2693,6 +2693,7 @@
     "min_columns": 1,
     "offered_on": [
       "column",
+      "grouped",
       "multiple"
     ],
     "params": [

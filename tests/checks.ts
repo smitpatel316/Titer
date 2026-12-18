@@ -13908,15 +13908,15 @@ check("seq 220: applyNumberFormats formats numeric axes and leaves category/log 
   );
   applyNumberFormats(sepFig, sepOptions);
   strictEqual((sepFig.layout.xaxis as { tickformat?: string }).tickformat, undefined);
-  // No format anywhere: the figure is untouched.
+  // No format anywhere: seq 951 automatic axes write plain figures.
   const plainFig = GRAPHS["xy-scatter"].build(
     readTable(xyNumbers()).columns,
     newGraphOptions("xy-scatter"),
     paintOf(newGraphOptions("xy-scatter"), 2),
   );
   applyNumberFormats(plainFig, newGraphOptions("xy-scatter"));
-  strictEqual((plainFig.layout.xaxis as { tickformat?: string }).tickformat, undefined);
-  strictEqual((plainFig.layout.yaxis as { tickformat?: string }).tickformat, undefined);
+  strictEqual((plainFig.layout.xaxis as { tickformat?: string }).tickformat, "~r");
+  strictEqual((plainFig.layout.yaxis as { tickformat?: string }).tickformat, "~r");
 });
 
 check("seq 220: a number format survives a .hlx save/load round-trip; a broken one reads as none", () => {
@@ -17523,11 +17523,12 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     ],
   };
   const values = (data?: TableData) => analysisOptionsForTable("grouped", data).map((o) => o.value);
-  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
   deepStrictEqual(values({ ...withBands, rowGroups: [{ name: "All rows", count: 2 }] }), [
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "outliers",
     "monte-carlo",
     "row-means-totals",
     "transform",
@@ -17537,6 +17538,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "outliers",
     "monte-carlo",
     "row-means-totals",
     "transform",
@@ -17546,7 +17548,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
   // at all), so it includes the three-way ANOVA like the nested tests —
   // otherwise tableTypesSupportingAnalysis("three-way-anova") is empty and
   // the advisor renders "needs: .".
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -26508,6 +26510,7 @@ check("Match preview draws the target graph with the matched options", () => {
     paintOf(previewOptions, 2),
     dataset.titles,
   );
+  applyNumberFormats(expected, previewOptions);
   deepStrictEqual(previewed.data, expected.data);
   deepStrictEqual(previewed.layout, expected.layout);
 
@@ -28002,6 +28005,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep135: "test:sweep135",
     sweep136: "test:sweep136",
     sweep137: "test:sweep137",
+    sweep138: "test:sweep138",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28016,9 +28020,51 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane26: "test:plane26",
     plane27: "test:plane27",
     plane28: "test:plane28",
+    plane29: "test:plane29",
   };
+  // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
+  // matching — `includes("npm run test:sweep137")` also matched
+  // test:sweep1370 and a commented/echoed fragment, so a renamed or
+  // dropped leg could pass. A leg counts only as a whole && segment.
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Executable text only: quoted spans and a trailing shell comment
+  // cannot make a dropped leg look wired (`echo skipped # && npm run
+  // test:sweep137` runs nothing).
+  const executable = (chain: string | undefined): string => {
+    const s = chain ?? "";
+    let out = "";
+    let quote: string | null = null;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) {
+        if (c === "\\" && quote === '"') i++;
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        continue;
+      }
+      if (c === "#" && (i === 0 || /[\s;&|]/.test(s[i - 1]))) break;
+      out += c;
+    }
+    return out;
+  };
+  const runsScript = (chain: string | undefined, script: string) =>
+    new RegExp(`(^|&&\\s*)npm run ${esc(script)}(\\s*&&|$)`).test(executable(chain));
+  const runsPinFile = (chain: string | undefined, rel: string) =>
+    new RegExp(`(^|&&\\s*)node --import tsx tests/${esc(rel)}(\\s*&&|$)`).test(executable(chain));
+  ok(runsScript("npm run test:sweep137 && npm run test:plane16", "test:sweep137"), "matcher: active leg counts");
+  ok(!runsScript("echo skipped # && npm run test:sweep137", "test:sweep137"), "matcher: commented leg does not count");
+  ok(!runsScript('echo "npm run test:sweep137"', "test:sweep137"), "matcher: quoted leg does not count");
+  ok(!runsScript("npm run test:sweep1370", "test:sweep137"), "matcher: suffix leg does not count");
+  ok(runsPinFile("node --import tsx tests/sweep138/test-infra.ts", "sweep138/test-infra.ts"), "matcher: active pin counts");
+  ok(
+    !runsPinFile("echo skipped # && node --import tsx tests/sweep138/test-infra.ts", "sweep138/test-infra.ts"),
+    "matcher: commented pin does not count",
+  );
   for (const [dir, script] of Object.entries(dirScripts)) {
-    ok(scripts.test?.includes(`npm run ${script}`), `npm test must run the ${dir} pins via ${script}`);
+    ok(runsScript(scripts.test, script), `npm test must run the ${dir} pins via ${script}`);
     ok(
       gate.includes(`["${dir}", [npm, "run", "${script}"]]`),
       `the scoped gate must offer the ${dir} leg running ${script}`,
@@ -28074,19 +28120,19 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
       );
       if (script)
         ok(
-          scripts[script]?.includes(`node --import tsx tests/${rel}`),
+          runsPinFile(scripts[script], rel),
           `${script} must run tests/${rel} — wire it in package.json (and keep the ${dir} scoped-gate leg)`,
         );
     }
   }
   const chainedScripts = Object.entries(scripts)
-    .filter(([name]) => name.startsWith("test:") && scripts.test?.includes(`npm run ${name}`))
+    .filter(([name]) => name.startsWith("test:") && runsScript(scripts.test, name))
     .map(([, value]) => value);
   for (const file of readdirSync("tests").filter((name) => name.endsWith(".ts"))) {
     if (excluded.has(`tests/${file}`) || importedByChecks(file)) continue;
     ok(
-      scripts.test?.includes(`node --import tsx tests/${file}`) ||
-        chainedScripts.some((value) => value.includes(`node --import tsx tests/${file}`)),
+      runsPinFile(scripts.test, file) ||
+        chainedScripts.some((value) => runsPinFile(value, file)),
       `npm test must run tests/${file} directly or via a chained test:* script — wire it in package.json or exclude it in the seq-551 map with its reason`,
     );
   }
@@ -73513,50 +73559,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.10.0", "2.9.0", "2.8.0"],
+    ["2.11.0", "2.10.0", "2.9.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.10.0", "2.9.0", "2.8.0"],
+    ["2.11.0", "2.10.0", "2.9.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.10.0", "2.9.0", "2.8.0"],
+    ["2.11.0", "2.10.0", "2.9.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.10.0", "2.9.0", "2.8.0"],
+    ["2.11.0", "2.10.0", "2.9.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.10.0", "2.9.0", "2.8.0"],
+    ["2.11.0", "2.10.0", "2.9.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.10.0", "2.9.0", "2.8.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.9.0")), ["2.10.0"], "prev 2.9.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.10.0")), ["2.11.0"], "prev 2.10.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.8.0")),
-    ["2.10.0", "2.9.0"],
-    "prev 2.8.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.9.0")),
+    ["2.11.0", "2.10.0"],
+    "prev 2.9.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.10.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.10.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.11.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.11.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.10.0"],
+    ["2.11.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({

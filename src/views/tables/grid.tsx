@@ -27,6 +27,12 @@
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
+import {
+  clearUnifiedSelection,
+  selectionAppliesTo,
+  setUnifiedFromTable,
+  useUnifiedSelection,
+} from "../../store/unified-selection";
 import { paletteOf } from "../../lib/palettes";
 import { pointStyleItems } from "../graphs/style-menus";
 import type { TableMove } from "../../store/references";
@@ -37,6 +43,7 @@ import {
   commaDecimalCells,
   displayCellValue,
   loadDecimalSeparator,
+  thousandsGroupedCells,
   type DecimalSeparator,
 } from "../../lib/decimal-format";
 import {
@@ -79,6 +86,7 @@ import {
   clearSavedPasteSpecialOptions,
   columnsBeyond,
   convertCommaDecimals,
+  convertThousandsGrouped,
   copiedCellsFor,
   COPY_CELL_LIMIT,
   dataEdge,
@@ -273,6 +281,10 @@ const LAYOUT_EDITS = new Set(["Column Width", "Keep Visible"]);
  *  convert the user already dismissed for the same detected set. */
 const dismissedCommaByTable = new Map<string, string>();
 
+/** Thousands-banner dismissals by table id (seq 951): same module-state
+ *  lifetime as the decimal-comma dismissals above. */
+const dismissedThousandsByTable = new Map<string, string>();
+
 export function Grid({
   id,
   label,
@@ -350,6 +362,32 @@ export function Grid({
   };
   const range = toRange(sel);
   const active = sel.anchor; // the cell typing goes to, as in Excel
+  // Unified selection (seq 953): this grid's row span is the shared
+  // selection's rows, so points ring on the table's graphs. Publishing
+  // is skipped on mount (a graph's selection reflected here must not be
+  // clobbered by the grid's resting cursor) and once after Escape
+  // clears the shared selection (the collapse to the active cell must
+  // not republish it). Rows picked on a graph of this table light the
+  // same row headers (`reflectedRows` below); the grid's own cell
+  // selection/editing state stays local, as before.
+  const uni = useUnifiedSelection();
+  const publishInit = React.useRef(true);
+  const suppressPublish = React.useRef(false);
+  React.useEffect(() => {
+    if (publishInit.current) {
+      publishInit.current = false;
+      return;
+    }
+    if (suppressPublish.current) {
+      suppressPublish.current = false;
+      return;
+    }
+    const rows: number[] = [];
+    for (let r = range.r0; r <= range.r1; r++) rows.push(r);
+    setUnifiedFromTable({ tabId: activeTabId, tableId: id, graphId: null }, rows);
+  }, [range.r0, range.r1, activeTabId, id]);
+  const reflectedRows =
+    uni.origin === "graph" && selectionAppliesTo(uni, activeTabId, id) ? uni.rows : null;
   // The decimal separator (Preferences ▸ Data Entry): entry, paste, copy
   // and the cell display all read it; changing it re-renders at once.
   const [separator, setSeparator] = React.useState<DecimalSeparator>(loadDecimalSeparator);
@@ -385,6 +423,29 @@ export function Grid({
     setDismissedCommaState(signature);
   };
   const showCommaBanner = commaCells.length > 0 && dismissedComma !== commaSignature;
+  // Seq 951 (#12 remainder): in the same point-separator mode, Excel
+  // thousands-grouped cells ("10,000" pasted or typed) sit as text and
+  // drop out of analyses — seq 728's detection deliberately leaves them
+  // alone. Detect them here and offer a one-click strip above the grid;
+  // dismissing hides the offer until the detected set changes, exactly
+  // like the decimal-comma banner above. The readings are disjoint, so
+  // the two banners never claim the same cell.
+  const thousandsCells = React.useMemo(
+    () => (separator === "." ? thousandsGroupedCells(data) : []),
+    [data, separator],
+  );
+  const thousandsSignature = React.useMemo(
+    () => `${id}:${thousandsCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`,
+    [id, thousandsCells],
+  );
+  const [dismissedThousands, setDismissedThousandsState] = React.useState<string | null>(
+    () => dismissedThousandsByTable.get(id) ?? null,
+  );
+  const setDismissedThousands = (signature: string) => {
+    dismissedThousandsByTable.set(id, signature);
+    setDismissedThousandsState(signature);
+  };
+  const showThousandsBanner = thousandsCells.length > 0 && dismissedThousands !== thousandsSignature;
   // Category autocomplete (Preferences ▸ Data Entry): the grid re-reads the
   // preference at once, like the decimal separator.
   const [autocomplete, setAutocomplete] = React.useState(loadCategoryAutocomplete);
@@ -758,7 +819,16 @@ export function Grid({
     // another control already handled (Find, say) is theirs — it must
     // not also discard the paste offer or collapse the selection.
     else if (e.key === "Escape" && pasteOffer && !e.defaultPrevented) setPasteOffer(null);
-    else if (e.key === "Escape" && !e.defaultPrevented) setSel({ anchor: active, focus: active });
+    else if (e.key === "Escape" && !e.defaultPrevented) {
+      // Seq 953: Escape also clears the shared selection (the collapse
+      // below is the grid's own, unchanged); suppressPublish keeps the
+      // collapsed span from immediately republishing rows — armed only
+      // when the span actually collapses, else it would swallow the
+      // next genuine publish.
+      if (range.r0 !== range.r1 || range.c0 !== range.c1) suppressPublish.current = true;
+      clearUnifiedSelection();
+      setSel({ anchor: active, focus: active });
+    }
     else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
     else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
     else return; // other keys type into the input, which starts editing
@@ -1700,6 +1770,31 @@ export function Grid({
           </IconButton>
         </div>
       )}
+      {showThousandsBanner && (
+        <div
+          role="status"
+          data-testid="thousands-banner"
+          className="flex shrink-0 items-center gap-2 border-t border-separator bg-surface px-3 py-1.5 text-small"
+        >
+          <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="min-w-0 flex-1 truncate">
+            {thousandsCells.length} cell{thousandsCells.length === 1 ? "" : "s"} look
+            {thousandsCells.length === 1 ? "s" : ""} like thousands-grouped numbers (for example “
+            {thousandsCells[0].value}” → “{thousandsCells[0].converted}”), which read as text with a period
+            decimal separator.
+          </span>
+          <Button
+            size="small"
+            disabled={tableFrozen || locked}
+            onClick={() => update(convertThousandsGrouped(data), "Convert Thousands Separators to Numbers")}
+          >
+            Remove separators
+          </Button>
+          <IconButton aria-label="Dismiss thousands-separator notice" onClick={() => setDismissedThousands(thousandsSignature)}>
+            <XIcon className="size-4" />
+          </IconButton>
+        </div>
+      )}
     <div
       role="presentation"
       className="titer-data-grid relative min-h-0 flex-1 overflow-hidden border-t border-separator text-regular"
@@ -1824,7 +1919,7 @@ export function Grid({
                     aria-label={`Row ${r + 1}`}
                     className={cn(
                       "h-full border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",
-                      selectedRow(r) && "bg-control text-primary",
+                      (selectedRow(r) || reflectedRows?.has(r)) && "bg-control text-primary",
                     )}
                     onPointerDown={onRowDown}
                     onContextMenu={(e) => showMenu(e, "row")}

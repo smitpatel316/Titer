@@ -1,5 +1,10 @@
 // Outlier detection, ROUT method (Motulsky & Brown, BMC Bioinformatics 2006) and
-// Grubbs' test (extreme studentized deviate), column by column as in Prism.
+// Grubbs' test (extreme studentized deviate), data set by data set as in Prism.
+// A grouped table's replicate sub-columns ("Low:Y1", "Low:Y2", …) are one
+// data set: their values pool into a single per-group sample before either
+// test sees them (seq 949) — never pooled across groups, and never tested
+// one sub-column at a time. Each value keeps its source column's name so a
+// flagged note can name the exact cell to exclude.
 // ROUT, as Prism runs it on column data: the very procedure of a curve's ROUT
 // (`R_ROUT_CURVE`) with a constant for curve, the column's robust mean (K = 1),
 // which finds up to 30 % of a column's values, from 3 values. Grubbs is plain
@@ -13,8 +18,78 @@ import { evalNamedVector } from "../webr";
 import { tCrit, tTwoSidedP } from "../../lib/student-t";
 import { R_ROUT_CURVE } from "../xy/nonlinear-regression";
 
+/** One data set for outlier detection: its (possibly pooled) column, and the
+ *  source column name of each of its values, parallel to `column.values` —
+ *  on a grouped table a value's row alone does not identify its cell, so the
+ *  notes name both. `qualified` says some source name differs from the
+ *  group's (a grouped table's replicates); column tables never qualify, so
+ *  their notes keep their exact existing wording. */
+interface OutlierGroup {
+  column: Column;
+  sources: string[];
+  qualified: boolean;
+}
+
+/** The columns as outlier data sets: replicate sub-columns sharing a group
+ *  (`set` stricter than the column's own name, as readTable sets it for a
+ *  grouped table's "A:Y1" columns) pool into one column named for the group,
+ *  values in column order then row order. Every other column — a column
+ *  table's own columns, a summary column — is its own data set, exactly as
+ *  before. Groups with no values are dropped by the callers' filter upstream
+ *  (columns arrive holding numbers, or not at all). */
+function outlierGroupsOf(columns: Column[]): OutlierGroup[] {
+  const groups: OutlierGroup[] = [];
+  const pooled = new Map<string, { values: number[]; rows: number[]; sources: string[]; texts: (string | null)[] }>();
+  for (const c of columns) {
+    const group = c.set !== undefined && c.set !== c.name && !c.spread ? c.set : undefined;
+    if (group === undefined) {
+      groups.push({ column: c, sources: c.values.map(() => c.name), qualified: false });
+      continue;
+    }
+    let acc = pooled.get(group);
+    if (!acc) {
+      acc = { values: [], rows: [], sources: [], texts: [] };
+      pooled.set(group, acc);
+      // The pooled column is filled in below, once every replicate is in;
+      // the placeholder keeps the group at its first column's position.
+      groups.push({
+        column: { name: group, cells: [], byRow: [], values: acc.values, rows: acc.rows, set: group },
+        sources: acc.sources,
+        qualified: true,
+      });
+    }
+    c.values.forEach((v, k) => {
+      acc.values.push(v);
+      acc.rows.push(c.rows[k]);
+      acc.sources.push(c.name);
+      acc.texts.push(c.cells[c.rows[k]] ?? null);
+    });
+  }
+  for (const g of groups) {
+    if (!g.qualified) continue;
+    const acc = pooled.get(g.column.name);
+    if (!acc || acc.values.length === 0) continue;
+    const width = Math.max(...acc.rows) + 1;
+    g.column.byRow = Array.from({ length: width }, () => null);
+    g.column.cells = Array.from({ length: width }, () => null);
+    acc.values.forEach((v, k) => {
+      // Replicates share a row, so byRow/cells can hold only one of them;
+      // values/rows/sources above carry every value losslessly.
+      g.column.byRow[acc.rows[k]] = v;
+      g.column.cells[acc.rows[k]] = acc.texts[k];
+    });
+  }
+  return groups.filter((g) => g.column.values.length > 0);
+}
+
+/** A flagged value as the notes name it: the exact cell on a grouped table
+ *  (`Low row 4, Low:Y1`), the plain row everywhere else (unchanged). */
+const flaggedCell = (group: string, column: string, row: number, value: number): string =>
+  column === group ? `${group} row ${row + 1} (value ${value})` : `${group} row ${row + 1}, ${column} (value ${value})`;
+
 export async function runRout(columns: Column[], params?: OutliersParams): Promise<AnalysisOutcome> {
-  const groups = columns.filter((c) => c.values.length > 0);
+  const grouped = outlierGroupsOf(columns.filter((c) => c.values.length > 0));
+  const groups = grouped.map((g) => g.column);
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const qPercent = params?.q ?? 1;
   // An out-of-range Q is degenerate, not just unusual: Q ≤ 0 can never flag
@@ -36,19 +111,21 @@ export async function runRout(columns: Column[], params?: OutliersParams): Promi
       `total=sum(N),outliers=sum(o),percent=100*sum(o)/sum(N))`,
   );
 
-  const flagged = groups.flatMap((g, gi) =>
-    g.rows.flatMap((row, k) =>
-      v[`f_${gi}_${k}`] === 1 ? [{ group: g.name, row, value: g.values[k] }] : [],
+  const flagged = grouped.flatMap((g, gi) =>
+    g.column.rows.flatMap((row, k) =>
+      v[`f_${gi}_${k}`] === 1
+        ? [{ group: g.column.name, column: g.sources[k], row, value: g.column.values[k] }]
+        : [],
     ),
   );
   const skipped = groups.filter((_, gi) => v[`mu_${gi}`] == null).map((g) => g.name);
 
   const notes =
     (flagged.length
-      ? `Outliers: ${flagged.map((f) => `${f.group} row ${f.row + 1} (value ${f.value})`).join("; ")}. ` +
+      ? `Outliers: ${flagged.map((f) => flaggedCell(f.group, f.column, f.row, f.value)).join("; ")}. ` +
         "Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs."
       : `No outliers detected at Q = ${qPercent}%.`) +
-    ` ROUT (Motulsky & Brown, 2006): each column's robust mean (its scatter taken as Lorentzian), then, ` +
+    ` ROUT (Motulsky & Brown, 2006): each ${grouped.some((g) => g.qualified) ? "group's" : "column's"} robust mean (its scatter taken as Lorentzian), then, ` +
     `among the 30% of values farthest from it, those too far for a false discovery rate of Q.` +
     (skipped.length ? ` Skipped (fewer than 3 values, or all alike): ${skipped.join(", ")}.` : "");
 
@@ -124,20 +201,23 @@ function grubbsRound(values: number[], alpha: number): GrubbsRound | null {
 }
 
 export async function runGrubbs(columns: Column[], params?: OutliersParams): Promise<AnalysisOutcome> {
-  const groups = columns.filter((c) => c.values.length > 0);
+  const grouped = outlierGroupsOf(columns.filter((c) => c.values.length > 0));
+  const groups = grouped.map((g) => g.column);
   if (groups.length < 1) return { error: "This needs at least 1 column containing numeric data." };
   const alpha = params?.alpha ?? 0.05;
   const iterate = params?.iterate ?? true;
 
-  // Per column: rounds of the test, each on the values still standing; a
-  // round that finds an outlier removes it (when iterating) and re-tests.
-  // The loop stops when the most extreme value is not significant, when
-  // fewer than 3 values remain (at most n−2 removals), or when the column
-  // has no variation left to test.
-  const perGroup = groups.map((g) => {
-    let remaining = g.values.map((value, k) => ({ value, row: g.rows[k] }));
+  // Per data set (a grouped table's group pools its replicates): rounds of
+  // the test, each on the values still standing; a round that finds an
+  // outlier removes it (when iterating) and re-tests. The loop stops when
+  // the most extreme value is not significant, when fewer than 3 values
+  // remain (at most n−2 removals), or when the data set has no variation
+  // left to test.
+  const perGroup = grouped.map((g) => {
+    const column = g.column;
+    let remaining = column.values.map((value, k) => ({ value, row: column.rows[k], column: g.sources[k] }));
     const rounds: GrubbsRound[] = [];
-    const flagged: { group: string; row: number; value: number; p: number }[] = [];
+    const flagged: { group: string; column: string; row: number; value: number; p: number }[] = [];
     while (remaining.length >= 3) {
       const round = grubbsRound(
         remaining.map((r) => r.value),
@@ -147,18 +227,19 @@ export async function runGrubbs(columns: Column[], params?: OutliersParams): Pro
       rounds.push(round);
       if (round.g <= round.critical) break;
       const hit = remaining[round.index];
-      flagged.push({ group: g.name, row: hit.row, value: hit.value, p: round.p });
+      flagged.push({ group: column.name, column: hit.column, row: hit.row, value: hit.value, p: round.p });
       remaining = remaining.filter((_, i) => i !== round.index);
       if (!iterate) break;
     }
     const skipped = rounds.length === 0;
     return {
-      group: g,
+      group: column,
+      qualified: g.qualified,
       rounds,
       flagged,
       skipped,
-      // Mean of the values still standing: the column mean when nothing was
-      // flagged (or the test could not run), the cleaned mean otherwise.
+      // Mean of the values still standing: the data set's mean when nothing
+      // was flagged (or the test could not run), the cleaned mean otherwise.
       meanAfter: remaining.reduce((a, r) => a + r.value, 0) / remaining.length,
     };
   });
@@ -168,20 +249,25 @@ export async function runGrubbs(columns: Column[], params?: OutliersParams): Pro
   const total = groups.reduce((a, g) => a + g.values.length, 0);
   const totalFlagged = flagged.length;
 
+  const unit = perGroup.some((p) => p.qualified) ? "group" : "column";
   const notes =
     (flagged.length
       ? `Flagged as outliers (Grubbs' test, α = ${alpha}): ${flagged
-          .map((f) => `${f.group} row ${f.row + 1} (value ${f.value}, P = ${f.p.toFixed(4)})`)
+          .map((f) =>
+            f.column === f.group
+              ? `${f.group} row ${f.row + 1} (value ${f.value}, P = ${f.p.toFixed(4)})`
+              : `${f.group} row ${f.row + 1}, ${f.column} (value ${f.value}, P = ${f.p.toFixed(4)})`,
+          )
           .join("; ")}. Use Edit ▸ Exclude / Include (⌘E) on those cells to leave them out of other tests and graphs.`
       : `No outliers detected by Grubbs' test at α = ${alpha}.`) +
-    ` Method: each column's single most extreme value is tested against the t distribution ` +
+    ` Method: each ${unit}'s single most extreme value is tested against the t distribution ` +
     `(G = max|Y − mean| / SD); a value is an outlier when G exceeds the critical value for its sample size at α. ` +
     `The test assumes the data (without the outlier) are Gaussian — if they look clearly non-Gaussian, check with ` +
     `the normality analysis first. It tests one value at a time, so two outliers can mask each other` +
     (iterate
       ? `; re-testing after each removal (iteration) mitigates this.`
       : ` — with iteration off, a second outlier can hide behind the first.`) +
-    ` The per-column mean shown is the mean after removing flagged outliers.` +
+    ` The per-${unit} mean shown is the mean after removing flagged outliers.` +
     (skipped.length ? ` Skipped (too few values or no variation to test): ${skipped.join(", ")}.` : "");
 
   return {

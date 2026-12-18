@@ -4,7 +4,7 @@
 // them, quantity by quantity, with the values Titer reported. Presentation
 // only: nothing here changes a reported number, and an unsupported variant
 // says so instead of checking against a different computation.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { prepareCheckInR, type CheckInRBundle, type CheckInRReport } from "../../lib/checkin-r";
 import { readTable, setColumns } from "../../lib/dataset";
 import { num } from "../../lib/format";
@@ -21,6 +21,16 @@ export interface CheckInRPanelProps {
   params?: unknown;
   /** Test injection: replaces the webR execution (headless mocked bridge). */
   runCheck?: (bundle: CheckInRBundle) => Promise<CheckInRReport>;
+}
+
+/** Where the companion CSV goes when the script is saved to `scriptPath`:
+ *  beside it, under the exact name the script reads (`bundle.csvName` is
+ *  baked into the script's `read.csv(...)`) — deriving it from the chosen
+ *  script name (`foo.R` → `foo.csv`) saved a CSV the script never finds
+ *  (sweep 138). */
+export function checkInRCsvPath(scriptPath: string, csvName: string): string {
+  const cut = Math.max(scriptPath.lastIndexOf("/"), scriptPath.lastIndexOf("\\"));
+  return cut >= 0 ? `${scriptPath.slice(0, cut + 1)}${csvName}` : csvName;
 }
 
 const downloadText = (name: string, text: string, type: string) => {
@@ -42,6 +52,15 @@ export function CheckInRPanel({ result, data, params, runCheck }: CheckInRPanelP
     const columns = sets ? setColumns(ds, sets) : ds.columns;
     return prepareCheckInR({ result, columns, params });
   }, [result, data, params]);
+  // A report/status belongs to the bundle it was produced for: switching
+  // analysis (or editing the source table) must not leave the previous
+  // result's R verdicts standing under the new one (sweep 138).
+  const bundleRef = useRef(bundle);
+  bundleRef.current = bundle;
+  useEffect(() => {
+    setReport(null);
+    setStatus(null);
+  }, [bundle]);
 
   if ("error" in bundle) {
     return (
@@ -56,12 +75,14 @@ export function CheckInRPanel({ result, data, params, runCheck }: CheckInRPanelP
     setStatus(`${what} failed: ${err instanceof Error ? err.message : String(err)}`);
 
   const onCheck = async () => {
+    const mine = bundle;
     setBusy(true);
     setStatus(null);
     try {
-      setReport(await (runCheck ?? runCheckInR)(bundle));
+      const next = await (runCheck ?? runCheckInR)(mine);
+      if (bundleRef.current === mine) setReport(next);
     } catch (err) {
-      fail(err, "Checking in R");
+      if (bundleRef.current === mine) fail(err, "Checking in R");
     } finally {
       setBusy(false);
     }
@@ -79,7 +100,7 @@ export function CheckInRPanel({ result, data, params, runCheck }: CheckInRPanelP
       const path = await pickSavePath("Save R script", bundle.scriptName, "R script", "r");
       if (!path) return;
       await writeFile(path, bundle.script);
-      const csvPath = /\.r$/i.test(path) ? path.replace(/\.r$/i, ".csv") : `${path.replace(/\.[^\s./]+$/, "")}.csv`;
+      const csvPath = checkInRCsvPath(path, bundle.csvName);
       await writeFile(csvPath, bundle.csv);
       setStatus(`Saved ${path} and ${csvPath}. Keep them together: the script reads the CSV beside it.`);
     } catch (err) {

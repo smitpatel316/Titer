@@ -235,8 +235,10 @@ function CopyMethods({
   }, [text]);
   if (!text) return null;
   const copy = async () => {
+    let done = false;
     try {
       await navigator.clipboard.writeText(text);
+      done = true;
     } catch {
       // No async clipboard (permission refused): the synchronous textarea
       // path still runs inside the click, as older webviews require.
@@ -248,13 +250,14 @@ function CopyMethods({
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        done = document.execCommand("copy");
         ta.remove();
       } catch {
         // Nothing more to try: the preview text stays selectable by hand.
       }
     }
-    setCopied(true);
+    // Only claim success when a path actually copied (sweep 138).
+    if (done) setCopied(true);
   };
   return (
     <section className="flex flex-col gap-2">

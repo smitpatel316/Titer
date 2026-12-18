@@ -53,8 +53,15 @@ type MenuSpec = { items?: MenuSpec[]; checked?: unknown; item?: unknown; [key: s
 const menuChildren = new Map<number, MenuSpec[]>();
 const menuChildParent = new Map<number, number>();
 let nextMenuRid = 1000;
+const menuSpecRids = new WeakMap<MenuSpec, number>();
 function menuTriple(spec: MenuSpec): [number, string, string] {
-  const rid = nextMenuRid++;
+  // Sweep 138: stable rid per spec — a fresh rid on every items()
+  // read made remove(oldTriple) silently miss after a second read.
+  let rid = menuSpecRids.get(spec);
+  if (rid === undefined) {
+    rid = nextMenuRid++;
+    menuSpecRids.set(spec, rid);
+  }
   const kind = spec.items ? "Submenu" : spec.checked !== undefined ? "Check" : spec.item !== undefined ? "Predefined" : "MenuItem";
   if (spec.items) menuChildren.set(rid, spec.items);
   return [rid, `mock-item-${rid}`, kind];
@@ -102,15 +109,26 @@ setTauriInvokeHandler(async (command: string, args?: unknown) => {
       lastIssuedTriples.set(a.rid ?? -1, triples);
       return triples;
     }
-    case "plugin:menu|append":
-      (menuChildren.get(a.rid ?? -1) ?? []).push(...(a.items ?? []));
+    // Sweep 138: unknown rid must throw, not silently discard the
+    // mutation into a throwaway array (masking menu-tree drift).
+    case "plugin:menu|append": {
+      const list = menuChildren.get(a.rid ?? -1);
+      if (!list) throw new Error(`mock menu append: unknown rid ${a.rid}`);
+      list.push(...(a.items ?? []));
       return undefined;
-    case "plugin:menu|prepend":
-      (menuChildren.get(a.rid ?? -1) ?? []).unshift(...(a.items ?? []));
+    }
+    case "plugin:menu|prepend": {
+      const list = menuChildren.get(a.rid ?? -1);
+      if (!list) throw new Error(`mock menu prepend: unknown rid ${a.rid}`);
+      list.unshift(...(a.items ?? []));
       return undefined;
-    case "plugin:menu|insert":
-      (menuChildren.get(a.rid ?? -1) ?? []).splice(a.position ?? 0, 0, ...(a.items ?? []));
+    }
+    case "plugin:menu|insert": {
+      const list = menuChildren.get(a.rid ?? -1);
+      if (!list) throw new Error(`mock menu insert: unknown rid ${a.rid}`);
+      list.splice(a.position ?? 0, 0, ...(a.items ?? []));
       return undefined;
+    }
     case "plugin:menu|remove": {
       // The item's rid was issued by the last items() read of its
       // parent; remove that index from the parent's spec list.
@@ -293,6 +311,10 @@ function Driver() {
       reset() {
         const initial = JSON.parse(initialRef.current!) as never;
         actions.loadProject(initial);
+        // Sweep 138: fixture-side flow compensation + cancelled jobs
+        // leaked across resets on a shared page.
+        flowCompensation.clear();
+        cancelledRef.current.clear();
       },
       /** Turn the FlowJo module on (the flow-chain spec's jobs refuse
        *  while it is off, exactly as in the app). */
