@@ -3354,9 +3354,13 @@ export function separatedPositions(groups: number, labels: string[]): CategoryPo
   };
 }
 
-/** Extra bottom margin (px) the group-band label row needs under the tick
- *  labels (seq 950): tick row, a gap, then the band names. */
-const GROUP_BAND_MARGIN_PX = 36;
+/** Least extra bottom margin (px) the group-band label row needs under
+ *  the tick labels (seq 950): tick row, a gap, then the band names. The
+ *  row grows past this with the font (and past an X-axis title, which
+ *  stands between the ticks and the band names) — a fixed 36px clipped
+ *  the names at large fonts and let them print over the title
+ *  (sweep 140). */
+const GROUP_BAND_MIN_MARGIN_PX = 36;
 
 /** The Separated arrangement's group bands (seq 950): one centred label per
  *  group block under the repeated row tick labels, plus alternating block
@@ -3371,17 +3375,22 @@ function groupBandChrome(
   options: GraphOptions,
   seriesNames: string[],
   positions: CategoryPositions | undefined,
-): { annotations: Record<string, unknown>[]; shapes: Record<string, unknown>[] } | undefined {
+  xTitle = false,
+): { annotations: Record<string, unknown>[]; shapes: Record<string, unknown>[]; marginPx: number } | undefined {
   const rows = positions?.blockRows;
   if (options.groupBands !== true || rows === undefined || rows < 1 || seriesNames.length < 2) return undefined;
   const blockWidth = rows + 1;
+  // An X-axis title stands below the tick labels, where the band names
+  // would go: the names step past its row (its gap plus its height)
+  // instead of printing over it.
+  const titleRow = xTitle ? (options.xLabelStyle?.fontSize ?? options.fontSize) + options.xTitleGap + 12 : 0;
   const annotations = seriesNames.map((name, g) => ({
     x: g * blockWidth + (rows - 1) / 2,
     y: 0,
     xref: "x",
     yref: "paper",
     // Below the tick labels: one label-height plus a gap past the plot edge.
-    yshift: -(options.fontSize + 16),
+    yshift: -(options.fontSize + 16 + titleRow),
     text: name,
     showarrow: false,
     xanchor: "center",
@@ -3406,7 +3415,11 @@ function groupBandChrome(
         ]
       : [],
   );
-  return { annotations, shapes };
+  // Bottom margin for the whole stack under the plot edge — tick row,
+  // any title row, then the band names at their font's height — over
+  // the chrome's own 16px, and never less than the seq 950 reserve.
+  const marginPx = Math.max(GROUP_BAND_MIN_MARGIN_PX, Math.ceil(2.2 * options.fontSize) + titleRow);
+  return { annotations, shapes, marginPx };
 }
 
 /** Bar layout for the grouped family: a category axis for the rows and a numeric
@@ -3451,12 +3464,12 @@ export function groupedBarLayout(
   // Group bands name the Separated blocks on the category axis (seq 950) —
   // vertical graphs only: horizontal bars put the categories on Y, where
   // the Format panel does not offer the toggle.
-  const bands = opts.horizontal ? undefined : groupBandChrome(options, seriesNames, opts.positions);
+  const bands = opts.horizontal ? undefined : groupBandChrome(options, seriesNames, opts.positions, !!options.xLabel);
   return {
     ...chrome,
     ...(bands
       ? {
-          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + GROUP_BAND_MARGIN_PX },
+          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + bands.marginPx },
           annotations: bands.annotations,
           shapes: bands.shapes,
         }
@@ -3483,12 +3496,12 @@ export function groupedScatterLayout(
     options,
     legendShown(options, seriesCount > 1) ? legendRightMargin(options, seriesNames) : undefined,
   );
-  const bands = groupBandChrome(options, seriesNames, positions);
+  const bands = groupBandChrome(options, seriesNames, positions, !!titleOf(options, "x"));
   return {
     ...chrome,
     ...(bands
       ? {
-          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + GROUP_BAND_MARGIN_PX },
+          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + bands.marginPx },
           annotations: bands.annotations,
           shapes: bands.shapes,
         }

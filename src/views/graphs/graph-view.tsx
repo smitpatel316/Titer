@@ -680,9 +680,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // never applies (stale-selection guard in the store).
   const uni = useUnifiedSelection();
   const reflectedSig = React.useRef<string | null>(null);
+  // A reflected selection must not be republished as this graph's own
+  // pick (sweep 140): the ring holds only the drawn points in the
+  // published rows, so republishing shrank the shared rows to those
+  // with a drawn point here and flipped the origin to this graph —
+  // merely opening the graph ate the table's selection. The flag is
+  // set by the reflection below and cleared by every hand pick; a
+  // redraw pruning a reflected point keeps it, so the rows stand.
+  const reflectedSelection = React.useRef(false);
   React.useEffect(() => {
     if (selected.size) {
-      setUnifiedFromGraph({ tabId: activeTabId, tableId: parent?.id ?? null, graphId: node.id }, selected);
+      if (!reflectedSelection.current)
+        setUnifiedFromGraph({ tabId: activeTabId, tableId: parent?.id ?? null, graphId: node.id }, selected);
     } else if (getUnifiedSelection().scope?.graphId === node.id) {
       clearUnifiedSelection();
     }
@@ -693,6 +702,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     const sig = `${uni.origin}:${[...uni.rows].sort((a, b) => a - b).join(",")}`;
     if (reflectedSig.current === sig || drawn.length === 0) return;
     reflectedSig.current = sig;
+    reflectedSelection.current = true;
     const derived = keysInRows(drawnKeys(drawn), uni.rows);
     setSelected((s) =>
       s.size === derived.size && [...derived].every((k) => s.has(k)) ? s : derived,
@@ -719,6 +729,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // The genes named in the Find by name field become the selection; returns the names no gene has.
   const findGenes = (query: string) => {
     const { keys, missing } = genesNamed(volcanoColumns, buildOptions, query, dataset?.titles);
+    reflectedSelection.current = false;
     setSelected(new Set(keys));
     return missing;
   };
@@ -726,7 +737,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // The right-click menu of the selected points; a point clicked outside them is picked first.
   const openSelectionMenu = (key: string | null) => {
     const keys = key && !selected.has(key) ? new Set([key]) : selected;
-    if (keys !== selected) setSelected(keys);
+    if (keys !== selected) {
+      reflectedSelection.current = false;
+      setSelected(keys);
+    }
     const first = keys.values().next().value;
     const style = first && styleOf(first);
     if (!style) return;
@@ -776,6 +790,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     onPlotClick.current = (key, add) => {
       if (tool !== "select") return;
       pointClicked.current = true;
+      reflectedSelection.current = false;
       setSelected((s) => {
         if (!add) return new Set([key]);
         const next = new Set(s);
@@ -786,6 +801,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     onPlotSelect.current = (keys) => {
       if (!pressed.current) return;
       pressed.current = false;
+      reflectedSelection.current = false;
       setSelected((s) => picked(s, keys, dragAdds.current));
     };
   });

@@ -17,6 +17,7 @@ import type { SummaryFormat } from "../../lib/summary-format";
 import { num } from "../../lib/format";
 import {
   addNote,
+  AUTO_TICKFORMAT,
   chromeLayout,
   legendOf,
   legendRightMargin,
@@ -86,6 +87,10 @@ function radarLayout(
       radialaxis: {
         visible: true,
         range: [0, radialMax],
+        // Plain figures like every other automatic axis (seq 951): without
+        // this the polar axis alone writes SI suffixes / separators.
+        tickformat: AUTO_TICKFORMAT,
+        exponentformat: "none",
         tickfont: { size: Math.max(8, options.fontSize - 2) },
       },
       angularaxis: {
@@ -141,7 +146,9 @@ function buildRadar(
   const layout = radarLayout(
     options,
     labels,
-    max > 0 ? max * 1.05 : 1,
+    // Capped finite: padding a value near the double limit must not put
+    // an Infinity range on the polar axis (sweep 140).
+    max > 0 ? Math.min(max * 1.05, Number.MAX_VALUE) : 1,
     drawn.map((d) => d.series.name),
   );
   if (!drawn.length) {
