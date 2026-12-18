@@ -2305,6 +2305,21 @@ function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingOb
     height: MIN_OBJECT_SIZE,
     ...raw,
   });
+  // A crop that is not a well-formed fraction object normalizes to
+  // "no crop" in the probe above, which would dispatch an
+  // undefined-valued crop and silently clear (or no-op) instead of
+  // refusing — require the four fractions up front. A well-formed
+  // full-frame crop still probes to undefined on purpose: the store
+  // reads that key as clearing the crop.
+  if (raw.crop !== undefined) {
+    const c = raw.crop as Record<string, unknown> | null;
+    const shaped =
+      c !== null &&
+      typeof c === "object" &&
+      !Array.isArray(c) &&
+      ["left", "top", "width", "height"].every((k) => typeof c[k] === "number" && Number.isFinite(c[k]));
+    if (!shaped) throw jobErr(job, `“patch.crop” must be an object { left, top, width, height } of fractions.`);
+  }
   const patch: Partial<Omit<DrawingObject, "id" | "kind">> = {};
   for (const key of DRAWING_PATCH_FIELDS) {
     if (raw[key] !== undefined) (patch as Record<string, unknown>)[key] = probe[key];
@@ -2327,7 +2342,7 @@ export function executeUpdateDrawingObject(job: McpJob, deps: GraphJobDeps): Gra
   // an agent hears it cannot move instead of a silent no-op.
   if (object.locked && ["x", "y", "width", "height", "rotation"].some((k) => k in patch))
     throw jobErr(job, `drawing object “${objectId}” is locked — unlock it (arrange op “unlock”) before moving, resizing or rotating it.`);
-  if (patch.crop && object.kind !== "picture")
+  if ("crop" in patch && object.kind !== "picture")
     throw jobErr(job, `only a picture object can be cropped — “${objectId}” is a ${object.kind}.`);
   need(job, deps.updateDrawingObject, "update a drawing object")(nodeId, objectId, patch);
   return { result: { project_id: job.project_id, node_id: nodeId, object_id: objectId } };

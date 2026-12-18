@@ -30,8 +30,11 @@ import { binEdges as libBinEdges } from "../../lib/histogram";
 
 /** Sturges' rule: the number of bins R's `nclass.Sturges` asks for. */
 export function sturgesCount(n: number): number {
-  // n <= 0 (or NaN) asked for -Infinity/NaN bins; one bin is the floor.
-  return Math.ceil(Math.log2(Math.max(n, 1))) + 1;
+  // n <= 1 (or NaN/Infinity) asked for -Infinity/NaN/Infinity bins;
+  // one bin is the floor. Math.max(NaN, 1) is NaN, so the guard must
+  // be a negated comparison, not a clamp (sweep 133).
+  if (!(n > 1) || !Number.isFinite(n)) return 1;
+  return Math.ceil(Math.log2(n)) + 1;
 }
 
 /**
@@ -50,11 +53,40 @@ export function prettyBreaks(lo: number, hi: number, n: number): number[] {
   // "never fewer than two breaks" invariant stated at the end of this
   // function, and handing callers an empty edge list. Return a unit
   // span around the finite end instead; ordinary ranges never reach here.
+  // The degenerate span must scale with the magnitude: ±1 around
+  // 1e308 cleans back to [1e308, 1e308], two identical breaks and a
+  // zero-width bin (sweep 133). 1e-12 relative is far above the
+  // 15-digit clean() resolution and far below any real range.
+  const around = (c: number): [number, number] => {
+    const d = Math.max(1, Math.abs(c) * 1e-12);
+    // Cap at ±MAX_VALUE: c + d overflows to Infinity at c = MAX_VALUE
+    // (sweep 134 gate) and c − d underflows to −Infinity at
+    // c = −MAX_VALUE (sweep 135), and a break must stay finite.
+    return [clean(Math.max(c - d, -Number.MAX_VALUE)), clean(Math.min(c + d, Number.MAX_VALUE))];
+  };
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo) {
     const c = Number.isFinite(lo) ? lo : Number.isFinite(hi) ? hi : 0;
-    return hi === lo && Number.isFinite(lo) ? [clean(c - 1), clean(c + 1)] : [clean(c), clean(c + 1)];
+    const pair = around(c);
+    // Sweep 134: at c = MAX_VALUE the upper half of around() rounds
+    // back to c itself, so [c, pair[1]] was two identical breaks;
+    // the full pair (whose lower half is distinct) is the span there.
+    return hi === lo && Number.isFinite(lo) ? pair : pair[1] > c ? [clean(c), pair[1]] : pair;
   }
-  if (hi === lo) return [clean(lo - 1), clean(lo + 1)];
+  if (hi === lo) return around(lo);
+  // A span that overflows ([-1e308, 1e308] is 2e308 = Infinity) made
+  // the target/step Infinity, the start/end NaN, and the break list
+  // empty — the counter then built new Array(-1) and threw a
+  // RangeError (sweep 133). Scale by a power of two (exact in
+  // doubles) into a range whose span is finite, take the breaks
+  // there, and scale back, clamping the odd break that would land
+  // past the largest double.
+  if (!Number.isFinite(hi - lo)) {
+    const scale = 2 ** Math.floor(Math.log2(Math.max(Math.abs(lo), Math.abs(hi))));
+    return prettyBreaks(lo / scale, hi / scale, n).map((v) => {
+      const u = v * scale;
+      return clean(Number.isFinite(u) ? u : Math.sign(u) * Number.MAX_VALUE);
+    });
+  }
   const target = (hi - lo) / Math.max(n, 1);
   const base = 10 ** Math.floor(Math.log10(target));
   const step = [1, 2, 5, 10].map((m) => m * base).find((s) => target <= 1.4 * s) ?? 10 * base;
@@ -99,7 +131,13 @@ export function floorToWidth(value: number, width: number): number {
  * stripped while genuine differences survive — toPrecision(12) collapsed
  * real 0.0001-scale steps at 1e9 (14 digits needed) back onto 1e9, making
  * prettyBreaks() return identical breaks and the bins zero-width. */
-const clean = (v: number): number => Number(v.toPrecision(15));
+const clean = (v: number): number => {
+  const c = Number(v.toPrecision(15));
+  // Near ±MAX_VALUE the 15-digit rounding rounds UP past the largest
+  // double (1.79769313486232e308) and Number() reads it as Infinity —
+  // prettyBreaks' clamp then handed back infinite edges (2.6.5 drain).
+  return Number.isFinite(c) ? c : v;
+};
 
 const fmt = (v: number): string => String(clean(v));
 
@@ -176,9 +214,21 @@ function binEdges(values: number[], p: FrequencyDistributionParams): {
     const start = Math.min(p.startAt ?? pretty[0], min);
     const end = pretty.at(-1)!;
     const width = (end - start) / count;
-    const edges = Array.from({ length: count + 1 }, (_, i) => clean(start + i * width));
+    // A span past the largest double ([-1e308, 1e308]) overflows the
+    // width to Infinity and every edge to NaN (sweep 133); the
+    // convex combination start·(1−t) + end·t stays finite there.
+    // Ordinary spans keep the index-multiplication edges bit-exact.
+    const edges = Array.from({ length: count + 1 }, (_, i) =>
+      clean(Number.isFinite(width) ? start + i * width : start * (1 - i / count) + end * (i / count)),
+    );
     edges[count] = end;
-    return { edges, binWidth: width };
+    // Sweep 134: at count 1 over an extreme span the fallback width
+    // itself overflows (MAX - -MAX); cap it like computeFrequencyBins
+    // caps its reported width, never Infinity.
+    return {
+      edges,
+      binWidth: Number.isFinite(width) ? width : Math.min(end / count - start / count, Number.MAX_VALUE),
+    };
   }
   const k = sturgesCount(values.length);
   return { edges: prettyBreaks(min, max, k), binWidth: 0, requestedBins: k };
@@ -215,6 +265,19 @@ export function computeFrequencyBins(
     // lies inside (edges[i], edges[i+1]] (first bin closed), so the binning
     // agrees with the actual edges.
     let i = width > 0 ? Math.min(Math.floor((v - edges[0]) / width), counts.length - 1) : 0;
+    // At extreme spans both the width and v − edges[0] can overflow,
+    // and Infinity/Infinity is NaN — the nudges below would keep it
+    // NaN and the count would land on counts[NaN] (lost). Fall back
+    // to the defining search: the first bin whose upper edge holds v.
+    if (!Number.isFinite(i)) {
+      i = counts.length - 1;
+      for (let j = 0; j < counts.length; j++) {
+        if (v <= edges[j + 1]) {
+          i = j;
+          break;
+        }
+      }
+    }
     while (i > 0 && v <= edges[i]) i--;
     while (i < counts.length - 1 && v > edges[i + 1]) i++;
     counts[Math.max(i, 0)]++;
@@ -234,7 +297,14 @@ export function computeFrequencyBins(
       cumulativeFrequency: cumulative / n,
     };
   });
-  return { bins, binWidth: binWidth || (edges.length > 1 ? edges[1] - edges[0] : 0), requestedBins, edges };
+  return {
+    bins,
+    // The first step itself can overflow at extreme spans; the
+    // reported width caps at the largest double rather than Infinity.
+    binWidth: binWidth || (edges.length > 1 ? Math.min(edges[1] - edges[0], Number.MAX_VALUE) : 0),
+    requestedBins,
+    edges,
+  };
 }
 
 /** How many of a column's cells hold text instead of a number (blank cells don't count). */

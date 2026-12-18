@@ -21,6 +21,7 @@ import type { PluginLoaderPort, PluginPermission, PluginRecord } from "./loader-
 import {
   getPluginWebview,
   launchPluginWebview,
+  teardownPluginWebview,
   onPluginDisabled,
   onPluginUninstalled,
   type PluginWebviewSession,
@@ -47,6 +48,13 @@ export interface MarketplaceStoreDeps {
   loadBundledZip?: (name: string) => Promise<Uint8Array>;
   now?: () => number;
   appVersion?: string;
+  /** The host's open-project identity at launch (seq 756): every
+   *  production launch site binds the plugin session to it as
+   *  `boundProjectId`, so the IPC guard denies calls naming a foreign
+   *  project. Omitted only in legacy/test contexts (sessions launch
+   *  unbound, the pre-756 behaviour). Production wiring supplies
+   *  `currentOpenProjectId` from src/plugins/open-project.ts. */
+  openProjectId?: () => string | undefined;
 }
 
 /** Whether two declared host lists name the same origins, compared in
@@ -82,6 +90,7 @@ export class MarketplaceStore {
   private readonly loadBundledZip?: (name: string) => Promise<Uint8Array>;
   private readonly now: () => number;
   private readonly appVersion: string;
+  private readonly openProjectId?: () => string | undefined;
   private index: MarketplaceIndex | null = null;
   private installed = new Map<string, PluginRecord>();
   private zipCache = new Map<string, Uint8Array>();
@@ -105,7 +114,32 @@ export class MarketplaceStore {
     this.loadBundledZip = deps.loadBundledZip;
     this.now = deps.now ?? (() => Date.now());
     this.appVersion = deps.appVersion ?? "2.0.1";
+    this.openProjectId = deps.openProjectId;
     this.loadInstalled();
+  }
+
+  /** The project to bind a launching session to (seq 756): the host
+   *  open-project identity, sanitised — a blank/throwing provider
+   *  reads as unbound rather than blocking the launch. */
+  private boundProjectId(): string | undefined {
+    if (this.openProjectId === undefined) return undefined;
+    try {
+      const value = this.openProjectId();
+      // Exact identity (CR #132): trim only tests for blank — the
+      // granted-command scope comparison is exact against the actual
+      // supplied path, so a trimmed binding would reject same-project
+      // calls whose path carries surrounding space.
+      return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Launch options fragment binding a session to the open project
+   *  when the host supplied an identity (seq 756). */
+  private boundLaunchOption(): { boundProjectId: string } | Record<string, never> {
+    const boundProjectId = this.boundProjectId();
+    return boundProjectId !== undefined ? { boundProjectId } : {};
   }
 
   private loadInstalled(): void {
@@ -146,6 +180,7 @@ export class MarketplaceStore {
             launchPluginWebview(rehydrated, {
               source: rehydrated.entrySource,
               isEnabled: this.isPluginEnabled(rehydrated.manifest.id),
+              ...this.boundLaunchOption(),
             });
           }
         } catch {
@@ -380,7 +415,11 @@ export class MarketplaceStore {
     this.installed.set(id, record);
     this.persistInstalled();
     if (record.entrySource !== undefined) {
-      launchPluginWebview(record, { source: record.entrySource, isEnabled: this.isPluginEnabled(id) });
+      launchPluginWebview(record, {
+        source: record.entrySource,
+        isEnabled: this.isPluginEnabled(id),
+        ...this.boundLaunchOption(),
+      });
     }
     return record;
   }
@@ -414,14 +453,30 @@ export class MarketplaceStore {
     if (record.status !== "enabled") {
       return { error: `“${record.manifest.name}” is not enabled, so its panel cannot start.` };
     }
-    const existing = getPluginWebview(id);
-    if (existing) return { session: existing };
     if (record.entrySource !== undefined) {
-      const launched = launchPluginWebview(record, {
+      // Always route through the launcher (seq 756): its reuse rules
+      // hand back the running session only when permissions, declared
+      // set, source AND project binding still match — a blind
+      // existing-session return would keep serving a frame bound to a
+      // project the user has since left. The launcher also
+      // re-verifies the publisher attestation before reusing it.
+      return launchPluginWebview(record, {
         source: record.entrySource,
         isEnabled: this.isPluginEnabled(id),
+        ...this.boundLaunchOption(),
       });
-      return launched;
+    }
+    const existing = getPluginWebview(id);
+    if (existing && existing.boundProjectId === this.boundProjectId()) {
+      return { session: existing };
+    }
+    if (existing) {
+      // Sweep 134: a session bound to a project the user has since
+      // left must not be handed back (or left running) for this
+      // panel — unnamed calls would act on the newly open project
+      // under the old binding. Tear it down and recover a fresh
+      // frame bound to the current project below.
+      teardownPluginWebview(id);
     }
     if (record.manifest.entry === undefined) {
       return { error: `“${record.manifest.name}” has no panel — it ships no entry file.` };
@@ -519,16 +574,32 @@ export class MarketplaceStore {
         error: `Refusing to recover “${record.manifest.name}”’s panel: the download is version ${manifest.version}, not ${record.manifest.version}.`,
       };
     }
-    const recovered = persistedEntrySource(parsed.package.entrySource);
-    if (recovered === undefined) {
+    const downloaded = parsed.package.entrySource;
+    if (downloaded === undefined) {
       return {
-        error: `Could not recover “${record.manifest.name}”’s panel: its entry file is missing or too large to persist. Reinstall the plugin to restore its panel.`,
+        error: `Could not recover “${record.manifest.name}”’s panel: its entry file is missing from the download. Reinstall the plugin to restore its panel.`,
       };
     }
-    const updated: PluginRecord = { ...record, entrySource: recovered };
-    this.installed.set(id, updated);
-    this.persistInstalled();
-    return launchPluginWebview(updated, { source: recovered, isEnabled: this.isPluginEnabled(id) });
+    // Sweep 135: an entry over the persistence cap is launched
+    // directly from the just-downloaded, hash- and parse-verified
+    // source instead of being discarded — requiring it to persist
+    // first left over-cap panels (attested ones included, whose
+    // launcher hash-checks the source against the signed
+    // `entrySha256`) with no launch path, and reinstall reproduced
+    // the identical record. Only an under-cap source is persisted
+    // on the record; an over-cap one is re-downloaded per open.
+    const persisted = persistedEntrySource(downloaded);
+    const updated: PluginRecord =
+      persisted !== undefined ? { ...record, entrySource: persisted } : record;
+    if (persisted !== undefined) {
+      this.installed.set(id, updated);
+      this.persistInstalled();
+    }
+    return launchPluginWebview(updated, {
+      source: downloaded,
+      isEnabled: this.isPluginEnabled(id),
+      ...this.boundLaunchOption(),
+    });
   }
 
   /** Disable: analyses unregister at once, and the plugin's Isolation
@@ -598,7 +669,19 @@ export class MarketplaceStore {
     const networkScopeChanged =
       record.grantedPermissions.includes("network") &&
       !sameOriginSet(record.manifest.networkHosts, installed.record.manifest.networkHosts);
-    if (wasEnabled && !networkScopeChanged) {
+    // Sweep 134: an update that strips a publisher attestation (or
+    // swaps the publisher) is a trust downgrade — the old version
+    // was verified against a pinned key, the new one is not (or is
+    // verified as someone else). Like a network-scope change it
+    // must not silently re-enable under the old grants; the user
+    // re-enables through review. A same-publisher key rotation
+    // (new keyId, still pinned) is not a downgrade.
+    const oldAttestation = record.manifest.publisherAttestation;
+    const newAttestation = installed.record.manifest.publisherAttestation;
+    const attestationDowngrade =
+      oldAttestation !== undefined &&
+      (newAttestation === undefined || newAttestation.publisher !== oldAttestation.publisher);
+    if (wasEnabled && !networkScopeChanged && !attestationDowngrade) {
       try {
         this.requestEnable(id);
         // No allowZeroGrants here (2.0.17 L1): a plugin previously

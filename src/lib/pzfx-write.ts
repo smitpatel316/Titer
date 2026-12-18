@@ -403,8 +403,14 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     if (data.widths && Object.keys(data.widths).length > 0) droppedTableBits.push("custom column widths");
     if (data.freezeTitle) droppedTableBits.push("its frozen title column");
     if (data.errorFormat === "sd") droppedTableBits.push("its SD error format");
-    if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
-      droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
+    // The row-title heading is not written (the reader restores "Title"):
+    // named whether it lives in rowTitleHeader (the imported-heading
+    // sentinel under a "Title" columns[0]) or in a renamed columns[0] —
+    // the sentinel-only check used to let a renamed heading vanish
+    // unnamed.
+    const rowTitleHeading = data.columns[0] === "Title" ? data.rowTitleHeader : data.columns[0];
+    if (rowTitleHeading && rowTitleHeading !== "Title") {
+      droppedTableBits.push(`its row-title heading “${rowTitleHeading}”`);
     }
     if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
     if (data.integerColumns && Object.keys(data.integerColumns).length > 0) {
@@ -415,6 +421,35 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       issues.push({
         severity: "warning",
         message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .pzfx; every value is written.`,
+      });
+    }
+    // Line breaks in a title (the table name, a column name, a row title)
+    // are written verbatim, but Prism labels are single-line: reading the
+    // file back collapses each break (and its surrounding whitespace) to
+    // one space (pzfx.ts cleanTitle), and a title holding only breaks
+    // reads back blank. Data cells read through pzfxCellValue instead:
+    // interior breaks survive, breaks at a cell's edges trim away, and a
+    // break-only cell reads back blank. Name both at write time so the
+    // coming-back-different text is never a surprise (mirrors the .prism
+    // writer).
+    const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
+    const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+    const titleValues = [name, ...data.columns.slice(1), ...data.rows.map((r) => r?.[0] ?? null)];
+    const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
+    const breakTitles = titleValues.filter(hasBreak).length;
+    const blankTitles = titleValues.filter(breakOnly).length;
+    const breakCells = cellValues.filter(hasBreak).length;
+    const blankCells = cellValues.filter(breakOnly).length;
+    if (breakTitles > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${breakTitles} title${breakTitles === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.${blankTitles > 0 ? ` ${blankTitles} title${blankTitles === 1 ? "" : "s"} holding only line breaks read${blankTitles === 1 ? "s" : ""} back blank instead of a space.` : ""}`,
+      });
+    }
+    if (breakCells > 0) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} has ${breakCells} data value${breakCells === 1 ? "" : "s"} with a line break — a break inside a value is kept, but breaks at a value's edges are trimmed when the file is read back; the breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank.` : ""}`,
       });
     }
     // A date/elapsed X conversion has no .pzfx home: the values are written
@@ -917,6 +952,18 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       issues.push({
         severity: "warning",
         message: `“${infoNode.name}” is linked to a table, but .pzfx stores no table link for info sheets — the link was not written.`,
+      });
+    }
+    // An info title reads back through cleanTitle like a table title
+    // (pzfx.ts), so its breaks collapse the same way; a title holding
+    // only breaks reads back blank and takes the fallback name.
+    if (/[\r\n]/.test(infoNode.name)) {
+      const onlyBreaks = infoNode.name.replace(/\s/g, "") === "";
+      issues.push({
+        severity: "warning",
+        message: onlyBreaks
+          ? `“${infoNode.name}” holds only line breaks in its title — the title was written as-is, but it reads back blank and takes the fallback name “Project info” instead.`
+          : `“${infoNode.name}” has a line break in its title — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.`,
       });
     }
     // A constant's own notes are not written (mirroring .prism): no

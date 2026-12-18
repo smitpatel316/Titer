@@ -232,7 +232,17 @@ console.log("755 attacks at parse:");
   zip.file("README.md", "# fx\n");
   const bytes = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
   const r = await loadPluginFromZip(bytes, "signed.zip");
-  att("signed zip refused under production root (attacker key unpinned)", "errors" in r);
+  // CR #132: assert the unpinned-key REASON specifically, not any ZIP
+  // error — a broken ZIP path must not pass as an unpinned-key refusal.
+  att(
+    "signed zip refused under production root for the unpinned-key reason",
+    "errors" in r && r.errors.join(" ").includes("not a pinned signing key"),
+  );
+  // Positive control (CR #132): the same signed zip loads under a
+  // trust root that pins its key, so a ZIP-only signed-install
+  // regression is detectable.
+  const rPositive = await loadPluginFromZip(bytes, "signed.zip", TEST_ROOT);
+  att("signed zip loads under test trust root (positive control)", "package" in rPositive);
   // Unsigned third-party zip still loads (legit behaviour), slip refused.
   const third = baseManifest({ id: "example.widgets", name: "Widgets" });
   const zip2 = new JSZip();

@@ -9,9 +9,11 @@
 // message, code? } — so failure shapes compare across routes instead
 // of throwing out of the comparison. `compareRoutes` normalizes each
 // ok-value (tests/equiv/normalize.ts) and deep-compares with a
-// relative tolerance (default 1e-9, applied to every number in the
-// compared payload — lanes that need exact params/counts assert them
-// separately), printing the first differing path per route pair.
+// relative tolerance (default 1e-9, applied to fitted-result numbers
+// only: any subtree under a `params`-named key — analysisParams,
+// step params — compares EXACTLY, zero tolerance, because route
+// inputs must be identical, not merely close; Low#73), printing the
+// first differing path per route pair.
 
 import { normalizeForCompare } from "./normalize";
 
@@ -101,7 +103,11 @@ export function firstDiff(
     for (const key of keys) {
       if (!(key in a)) return `${path}.${key}: missing in actual (expected ${JSON.stringify(b[key])})`;
       if (!(key in b)) return `${path}.${key}: unexpected in actual (${JSON.stringify(a[key])})`;
-      const diff = firstDiff(a[key], b[key], `${path}.${key}`, relTol, absTol);
+      // Low#73: parameter inputs compare exactly. A params-named key
+      // zeroes the tolerance for its whole subtree (the recursion
+      // carries relTol=0 downward); fitted fields elsewhere keep it.
+      const exactParams = /params/i.test(key);
+      const diff = firstDiff(a[key], b[key], `${path}.${key}`, exactParams ? 0 : relTol, exactParams ? 0 : absTol);
       if (diff) return diff;
     }
     return null;

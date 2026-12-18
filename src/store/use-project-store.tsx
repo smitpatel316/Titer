@@ -60,6 +60,7 @@ import { loadAutoCreateInfo, loadAutocompleteTitles } from "../lib/preferences";
 import { observeTelemetryDispatch } from "../lib/telemetry-usage";
 import type { AnalysisParams, AnalysisPickerValue, AnalysisResult, AnalysisType } from "../stats/types";
 import { resolveAnalysis, type PluginAnalysisResult, type PluginParamValues } from "../plugins";
+import { setOpenProjectIdProvider } from "../plugins/open-project";
 import { TABLES } from "../views/tables";
 import type { TableDataFormat } from "../views/tables/table-data-export";
 import { convertColumnToNested, convertNestedImportToNested, type ConvertToNestedSpec } from "../views/tables/table-data";
@@ -3401,6 +3402,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     const t = latest.current;
     return t.tabs[t.activeId];
   };
+
+  // Seq 756: publish the open-project identity (the active tab's file
+  // path, "untitled" before any save — the same identity the plugin
+  // host router stamps as project_id) for non-React launch sites: the
+  // marketplace store binds each plugin session to it at launch so
+  // the IPC guard can deny calls naming a foreign project. Cleared on
+  // unmount so a torn-down tree never leaves a stale binding source.
+  React.useEffect(() => {
+    setOpenProjectIdProvider(() => activeNow().filePath ?? "untitled");
+    return () => setOpenProjectIdProvider(undefined);
+  }, []);
 
   const actions = React.useMemo<ProjectActions>(() => {
     const createTableWithData = (tableType: TableType, data: TableData, name: string, releaseSource?: ProjectNode["releaseSource"], expectedProject?: ProjectState) => {

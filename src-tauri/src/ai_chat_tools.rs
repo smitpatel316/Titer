@@ -1050,10 +1050,11 @@ struct ChatToolsFileLock {
     path: std::path::PathBuf,
     held: bool,
     /// Ownership token written into the lockfile on create (sweep
-    /// 132): `Drop` removes the file only while it still carries
-    /// this token, so a holder stolen from after the stale bound
-    /// cannot delete the stealer's fresh lockfile and admit a third
-    /// holder. Empty when unheld.
+    /// 132): `Drop` claims the file by rename and removes it only
+    /// while the claimed copy still carries this token (sweep 133),
+    /// so a holder stolen from after the stale bound cannot delete
+    /// the stealer's fresh lockfile and admit a third holder.
+    /// Empty when unheld.
     token: String,
 }
 
@@ -1089,6 +1090,145 @@ fn acquire_chat_tools_file_lock(dir: &Path, max_wait: Duration) -> ChatToolsFile
     acquire_chat_tools_file_lock_with_stale(dir, max_wait, CHAT_TOOLS_FILE_LOCK_STALE)
 }
 
+/// The claim name a lockfile is renamed to while its ownership is
+/// checked (steal / release): unique per attempt via the attempter's
+/// token, beside the lockfile so the rename stays on one filesystem.
+fn chat_tools_lock_claim_path(path: &Path, kind: &str, token: &str) -> std::path::PathBuf {
+    let mut claim = path.as_os_str().to_owned();
+    claim.push(format!(".{kind}-{token}"));
+    std::path::PathBuf::from(claim)
+}
+
+/// Remove a claim file, retrying briefly (a just-renamed file can be
+/// momentarily busy on Windows). Every claim path ends here or in
+/// `restore_chat_tools_lock_claim`, so claim files never leak on a
+/// completed steal/release (sweep 133).
+fn remove_chat_tools_lock_claim(claim: &Path) {
+    for attempt in 0..20 {
+        match std::fs::remove_file(claim) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if attempt < 19 => std::thread::sleep(Duration::from_millis(5)),
+            Err(_) => return,
+        }
+    }
+}
+
+/// Put a claimed lockfile back at `path` without overwriting
+/// anything newer, then remove the claim copy (sweep 133). The
+/// hard-link fails while the path is taken — a third holder may
+/// have created its lockfile in the gap between our claim-by-rename
+/// and this restore (the steal-restore gap: the old code removed
+/// the claim copy anyway, deleting the fresh holder's lockfile
+/// from under it and admitting the third holder alongside it).
+/// Retry briefly instead: the third holder's critical section is a
+/// few small file writes, so it releases and the claimed file goes
+/// back before its owner's `Drop` looks for it. The claim copy is
+/// removed on every exit — restored, un-restorable, or timed out —
+/// so no claim file leaks.
+fn restore_chat_tools_lock_claim(claim: &Path, path: &Path) {
+    for attempt in 0..100 {
+        match std::fs::hard_link(claim, path) {
+            Ok(()) => {
+                remove_chat_tools_lock_claim(claim);
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 99 => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => break,
+        }
+    }
+    // Hard-link unavailable (or the path stayed taken past the
+    // bound): restore by copying through a `create_new` file, which
+    // is atomic no-overwrite — the old exists-check-then-rename
+    // fallback (sweep 134) could overwrite a third holder that
+    // created its lockfile between the check and the rename, the
+    // exact gap this restore exists to close. If the path is taken
+    // (or the copy fails) the claim copy is removed rather than
+    // leaked, and whatever holds the path is left untouched.
+    let _ = restore_chat_tools_lock_claim_by_copy(claim, path);
+    remove_chat_tools_lock_claim(claim);
+}
+
+/// The copy fallback of `restore_chat_tools_lock_claim`, split out
+/// so its mtime preservation is unit-testable without forcing a
+/// hard-link failure. Returns true when the claim's contents are
+/// back at `path`.
+///
+/// Sweep 135: the copy is a NEW inode, unlike the hard-link — a
+/// holder that created the lockfile but has not yet written its
+/// token writes into the renamed claim inode, leaving an empty
+/// lockfile at `path` no Drop can prove ownership of (waiters
+/// proceed unlocked after their bound; the stale bound reclaims
+/// it — the documented best-effort). What the copy must not do is
+/// also reset the stale clock: the claim's mtime is restored on
+/// the new file, so a lock already near/past the stale bound is
+/// stealable on its original schedule, not a full bound later.
+fn restore_chat_tools_lock_claim_by_copy(claim: &Path, path: &Path) -> bool {
+    use std::io::Write as _;
+    let Ok(contents) = std::fs::read(claim) else {
+        return false;
+    };
+    let claim_modified = std::fs::metadata(claim).and_then(|m| m.modified()).ok();
+    let Ok(mut restored) = std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+    else {
+        return false;
+    };
+    if restored.write_all(&contents).is_err() {
+        // A failed copy leaves at most a partial-token file at the
+        // path; removing it here could delete a replacement
+        // holder's lockfile, so the stale bound reclaims it.
+        return false;
+    }
+    if let Some(modified) = claim_modified {
+        // Best-effort: the contents are restored either way; a
+        // filesystem that refuses the timestamp keeps the fresh
+        // mtime and the stale bound still reclaims the lock.
+        let _ = restored.set_modified(modified);
+    }
+    true
+}
+
+/// Release the lockfile at `path` if it is still `token`'s, by
+/// claiming it first (sweep 133 Low): rename to a unique claim
+/// name, verify the token on the CLAIMED copy, then remove it — or
+/// restore it untouched when it belongs to someone else. The old
+/// read-compare-remove `Drop` had a TOCTOU window between the read
+/// and the remove in which a stealer could replace the file and
+/// have its fresh lockfile deleted by the stolen-from holder. The
+/// rename is atomic, so exactly the file verified is the file
+/// removed/restored. `allow_unwritten` is for the create path whose
+/// token write just failed: an empty/partial prefix of our token is
+/// our own just-created file, not a stealer's.
+fn release_chat_tools_lockfile(path: &Path, token: &str, allow_unwritten: bool) {
+    if token.is_empty() {
+        return;
+    }
+    let claim = chat_tools_lock_claim_path(path, "release", token);
+    if std::fs::rename(path, &claim).is_err() {
+        // Already gone (stolen and released, or never created):
+        // nothing claimed, no claim file created.
+        return;
+    }
+    let contents = std::fs::read_to_string(&claim).unwrap_or_default();
+    let contents = contents.trim();
+    // Sweep 134: an EMPTY claimed file is not proof of ownership on
+    // the unwritten path — a foreign holder's just-created lockfile
+    // (created, token not yet written) is empty too, and deleting it
+    // would admit a second holder beside it. Only a non-empty
+    // proper prefix of our token reads as our partial write; an
+    // empty file is restored and the stale bound reclaims it if it
+    // really was ours.
+    if contents == token
+        || (allow_unwritten && !contents.is_empty() && token.starts_with(contents))
+    {
+        remove_chat_tools_lock_claim(&claim);
+    } else {
+        restore_chat_tools_lock_claim(&claim, path);
+    }
+}
+
 fn acquire_chat_tools_file_lock_with_stale(
     dir: &Path,
     max_wait: Duration,
@@ -1110,8 +1250,11 @@ fn acquire_chat_tools_file_lock_with_stale(
                     // Our own just-created file: remove it rather
                     // than leave a tokenless lockfile no Drop can
                     // prove ownership of, and proceed unlocked.
+                    // Claim-by-rename (sweep 133), so a stealer's
+                    // replacement in the meantime is restored, not
+                    // deleted.
                     drop(file);
-                    let _ = std::fs::remove_file(&path);
+                    release_chat_tools_lockfile(&path, &token, true);
                     return ChatToolsFileLock { path, held: false, token: String::new() };
                 }
                 return ChatToolsFileLock { path, held: true, token };
@@ -1129,20 +1272,18 @@ fn acquire_chat_tools_file_lock_with_stale(
                     // lockfile. A failed rename (read-only profile
                     // dir, sharing violation) falls through to the
                     // deadline/sleep below — never a spin.
-                    let claim = dir.join(format!("{CHAT_TOOLS_FILE}.lock.steal-{token}"));
+                    let claim = chat_tools_lock_claim_path(&path, "steal", &token);
                     if std::fs::rename(&path, &claim).is_ok() {
                         if chat_tools_lock_is_stale(&claim, stale_after) {
-                            let _ = std::fs::remove_file(&claim);
+                            remove_chat_tools_lock_claim(&claim);
                         } else {
                             // The file claimed is fresh — it was
                             // re-created after our stale check and
                             // belongs to a live holder. Put it back
-                            // without overwriting anything newer:
-                            // hard-link fails if the path is taken
-                            // again, and the claim copy is removed
-                            // either way.
-                            let _ = std::fs::hard_link(&claim, &path);
-                            let _ = std::fs::remove_file(&claim);
+                            // (sweep 133: waiting out a third holder
+                            // that slipped into the restore gap, and
+                            // removing the claim copy either way).
+                            restore_chat_tools_lock_claim(&claim, &path);
                         }
                         continue;
                     }
@@ -1161,13 +1302,12 @@ fn acquire_chat_tools_file_lock_with_stale(
 
 impl Drop for ChatToolsFileLock {
     fn drop(&mut self) {
-        // Remove only our own lockfile (sweep 132): if this holder
+        // Remove only our own lockfile, claimed by rename first
+        // (sweep 132 ownership + sweep 133 TOCTOU): if this holder
         // outlived the stale bound and was stolen from, the file at
-        // the path is the stealer's and must survive this drop.
-        if self.held
-            && std::fs::read_to_string(&self.path).is_ok_and(|contents| contents.trim() == self.token)
-        {
-            let _ = std::fs::remove_file(&self.path);
+        // the path is the stealer's and is restored untouched.
+        if self.held {
+            release_chat_tools_lockfile(&self.path, &self.token, false);
         }
     }
 }
@@ -2092,6 +2232,133 @@ mod tests {
         assert!(
             elapsed < Duration::from_secs(5),
             "unclaimable stale lockfile wedged the acquire for {elapsed:?} (held={held})"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chat_tools_file_lock_drop_claims_by_rename_and_restores_a_foreign_lockfile() {
+        // Sweep 133 Low: Drop's read-compare-remove could delete a
+        // stealer's fresh lockfile replaced between the read and the
+        // remove. Drop now claims by rename and verifies the token
+        // on the claimed copy: a foreign lockfile is restored
+        // byte-for-byte, our own is removed, an already-gone one is
+        // a no-op — and no claim file is left behind on any path.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-dropclaim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let lock_path = dir.join(format!("{CHAT_TOOLS_FILE}.lock"));
+        let dir_names = |dir: &Path| {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .expect("read temp dir")
+                .map(|entry| entry.expect("dir entry").file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+
+        // Foreign (stealer's) lockfile: restored untouched.
+        std::fs::write(&lock_path, "stealer-token").expect("foreign lockfile");
+        drop(ChatToolsFileLock {
+            path: lock_path.clone(),
+            held: true,
+            token: "stolen-from-token".to_string(),
+        });
+        assert_eq!(
+            std::fs::read_to_string(&lock_path).expect("lockfile after foreign drop"),
+            "stealer-token",
+            "a foreign lockfile survives the stolen-from holder's drop"
+        );
+        assert_eq!(
+            dir_names(&dir),
+            vec![format!("{CHAT_TOOLS_FILE}.lock")],
+            "no claim file leaks after a restore"
+        );
+
+        // Our own lockfile: removed, nothing left behind.
+        std::fs::write(&lock_path, "our-token").expect("own lockfile");
+        drop(ChatToolsFileLock { path: lock_path.clone(), held: true, token: "our-token".to_string() });
+        assert!(!lock_path.exists(), "the owning holder's drop removes its lockfile");
+        assert!(dir_names(&dir).is_empty(), "no claim file leaks after a release");
+
+        // Already gone: no-op, still nothing left behind.
+        drop(ChatToolsFileLock { path: lock_path.clone(), held: true, token: "our-token".to_string() });
+        assert!(dir_names(&dir).is_empty(), "dropping over a missing lockfile creates nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chat_tools_lock_claim_restore_waits_out_a_third_holder() {
+        // Sweep 133 Low (steal-restore gap): a third holder creating
+        // its lockfile between our claim-by-rename and the restore
+        // used to make the hard-link fail and the claim copy get
+        // deleted — the fresh holder's lockfile gone from under it.
+        // The restore now waits for the path to free, puts the
+        // claimed file back, and removes the claim copy.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let lock_path = dir.join(format!("{CHAT_TOOLS_FILE}.lock"));
+        let claim = chat_tools_lock_claim_path(&lock_path, "steal", "waiter-token");
+        std::fs::write(&claim, "fresh-holder-token").expect("claimed fresh lockfile");
+        std::fs::write(&lock_path, "third-holder-token").expect("third holder lockfile");
+        let third_path = lock_path.clone();
+        let third = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            let _ = std::fs::remove_file(&third_path);
+        });
+        restore_chat_tools_lock_claim(&claim, &lock_path);
+        third.join().expect("third holder thread panicked");
+        assert_eq!(
+            std::fs::read_to_string(&lock_path).expect("restored lockfile"),
+            "fresh-holder-token",
+            "the claimed fresh lockfile is restored once the path frees"
+        );
+        assert!(!claim.exists(), "no claim file leaks after a waited restore");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chat_tools_lock_claim_copy_restore_preserves_mtime() {
+        // Sweep 135: the copy fallback must not reset the stale
+        // clock — a claim already past the stale bound restores
+        // with its original mtime, so the next waiter can steal it
+        // on schedule instead of a full bound later.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let lock_path = dir.join(format!("{CHAT_TOOLS_FILE}.lock"));
+        let claim = chat_tools_lock_claim_path(&lock_path, "steal", "copy-token");
+        std::fs::write(&claim, "holder-token").expect("claimed lockfile");
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&claim)
+            .expect("open claim")
+            .set_modified(old)
+            .expect("backdate claim");
+        assert!(
+            restore_chat_tools_lock_claim_by_copy(&claim, &lock_path),
+            "copy restore succeeds on a free path"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&lock_path).expect("restored lockfile"),
+            "holder-token"
+        );
+        let restored_modified = std::fs::metadata(&lock_path)
+            .and_then(|m| m.modified())
+            .expect("restored mtime");
+        let drift = restored_modified
+            .duration_since(old)
+            .unwrap_or_else(|e| e.duration());
+        assert!(
+            drift < Duration::from_secs(2),
+            "restored mtime {restored_modified:?} must track the claim's {old:?}, drift {drift:?}"
+        );
+        // A taken path is never overwritten by the copy fallback.
+        assert!(
+            !restore_chat_tools_lock_claim_by_copy(&claim, &lock_path),
+            "copy restore refuses a taken path"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

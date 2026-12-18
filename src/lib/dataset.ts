@@ -670,7 +670,14 @@ export function xyDataSetAt(
   // Sweep 132: a recorded extent is a cap, not just proof of coexistence
   // — a later-added contiguous replicate beyond it must not pool in, and
   // a fractional/huge-from-file extent is no proof at all.
-  const validExtent = extent !== undefined && Number.isInteger(extent) && extent >= 2 ? extent : undefined;
+  // Sweep 133: an extent larger than the columns actually present
+  // from `index` on is no proof at all — a crafted extent of 1e9
+  // bypassed the bare-name stale-column guard for a family that
+  // could not possibly hold that many replicates.
+  const validExtent =
+    extent !== undefined && Number.isInteger(extent) && extent >= 2 && extent <= columns.length - index
+      ? extent
+      : undefined;
   if (
     name !== undefined &&
     first.set === undefined &&

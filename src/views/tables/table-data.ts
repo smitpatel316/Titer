@@ -170,10 +170,12 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
     const line = block[i - r];
     if (!line) {
       if (!src) rows[i] = Array<Cell>(width).fill(null);
-      else if (src.length !== width) rows[i] = [...src, ...Array<Cell>(width - src.length).fill(null)];
+      // A row wider than the columns (ragged data) keeps its extra cells:
+      // the pad count clamps at 0 — unclamped it threw RangeError (sweep 138).
+      else if (src.length !== width) rows[i] = [...src, ...Array<Cell>(Math.max(0, width - src.length)).fill(null)];
       continue;
     }
-    const row = [...(src ?? []), ...Array<Cell>(width - (src?.length ?? 0)).fill(null)];
+    const row = [...(src ?? []), ...Array<Cell>(Math.max(0, width - (src?.length ?? 0))).fill(null)];
     line.forEach((value, j) => {
       if (c + j < width) row[c + j] = value === null || value === "" ? null : normalizeDecimalInput(value, separator);
     });
@@ -369,8 +371,10 @@ function remapCellBackgrounds(
 export function setCellBackground(data: TableData, range: Range, color: CellBackgroundColor | null): TableData {
   const next = { ...(data.cellBackgrounds ?? {}) };
   let changed = false;
-  for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
-    for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
+  // Clamp the start at 0 like fillRange/toggleExcluded: a negative range
+  // start painted phantom "-1,c" keys into the project (sweep 138).
+  for (let r = Math.max(0, range.r0); r <= Math.min(range.r1, data.rows.length - 1); r++) {
+    for (let c = Math.max(0, range.c0); c <= Math.min(range.c1, data.columns.length - 1); c++) {
       const key = `${r},${c}`;
       if (color === null) {
         if (key in next) {
@@ -392,8 +396,10 @@ export function setCellBackground(data: TableData, range: Range, color: CellBack
  *  is colored — the menu's checkmark and its None entry read this. */
 export function rangeCellBackground(data: TableData, range: Range): CellBackgroundColor | "mixed" | null {
   const seen = new Set<CellBackgroundColor | null>();
-  for (let r = range.r0; r <= Math.min(range.r1, data.rows.length - 1); r++) {
-    for (let c = range.c0; c <= Math.min(range.c1, data.columns.length - 1); c++) {
+  // Clamp the start at 0 like the other range readers (sweep 138): a
+  // negative start counted empty phantom rows and read "mixed".
+  for (let r = Math.max(0, range.r0); r <= Math.min(range.r1, data.rows.length - 1); r++) {
+    for (let c = Math.max(0, range.c0); c <= Math.min(range.c1, data.columns.length - 1); c++) {
       seen.add(data.cellBackgrounds?.[`${r},${c}`] ?? null);
       if (seen.size > 1) return "mixed";
     }
@@ -1005,15 +1011,25 @@ export function renameGroup(data: TableData, oldKey: string, newKey: string): Ta
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
   // The integer declaration follows the new full names too (plane6 lane G):
-  // leaving it keyed by the old names silently disarmed the guard.
+  // leaving it keyed by the old names silently disarmed the guard. The
+  // variable types and level orders are keyed by full column name as well
+  // (sweep 138): leaving them behind silently dropped a manual type (and
+  // its level order) from every renamed sub-column.
   const integerColumns =
     data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
+  const variableTypes =
+    data.variableTypes && Object.fromEntries(Object.entries(data.variableTypes).map(([n, v]) => [rename(n), v]));
+  const levelOrder =
+    data.levelOrder && Object.fromEntries(Object.entries(data.levelOrder).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
     integerColumns,
+    variableTypes,
+    levelOrder,
+    labelVariable: data.labelVariable === undefined ? undefined : rename(data.labelVariable),
   };
 }
 
@@ -1035,15 +1051,23 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
   const widths = data.widths && Object.fromEntries(Object.entries(data.widths).map(([n, w]) => [rename(n), w]));
   const decimals =
     data.decimals && Object.fromEntries(Object.entries(data.decimals).map(([n, d]) => [rename(n), d]));
-  // The integer declaration follows the new full names too (plane6 lane G).
+  // The integer declaration follows the new full names too (plane6 lane G),
+  // as do the name-keyed variable types and level orders (sweep 138).
   const integerColumns =
     data.integerColumns && Object.fromEntries(Object.entries(data.integerColumns).map(([n, v]) => [rename(n), v]));
+  const variableTypes =
+    data.variableTypes && Object.fromEntries(Object.entries(data.variableTypes).map(([n, v]) => [rename(n), v]));
+  const levelOrder =
+    data.levelOrder && Object.fromEntries(Object.entries(data.levelOrder).map(([n, v]) => [rename(n), v]));
   return {
     ...data,
     columns: data.columns.map(rename),
     widths,
     decimals,
     integerColumns,
+    variableTypes,
+    levelOrder,
+    labelVariable: data.labelVariable === undefined ? undefined : rename(data.labelVariable),
   };
 }
 
@@ -1051,7 +1075,8 @@ export function renameSubgroup(data: TableData, groupKey: string, oldSub: string
  *  (seq 335): the part after the last ":" of column `c`'s name ("A:Y1" →
  *  "A:Replicate 1", "A:S1:R1" → "A:S1:Rep A"). The group (and subgroup)
  *  parts stay, so the table's structure is untouched; the column's width,
- *  decimal places and integer declaration follow the new full name.
+ *  decimal places, integer declaration, variable type and level order
+ *  follow the new full name (sweep 138).
  *  Returns the table unchanged for a title that is blank, holds ":", is
  *  already the title, or would duplicate another column's full name. */
 export function renameSubcolumn(data: TableData, c: number, title: string): TableData {
@@ -1068,6 +1093,9 @@ export function renameSubcolumn(data: TableData, c: number, title: string): Tabl
     widths: renameKey(data.widths, name, next),
     decimals: renameKey(data.decimals, name, next),
     integerColumns: renameKey(data.integerColumns, name, next),
+    variableTypes: renameKey(data.variableTypes, name, next),
+    levelOrder: renameKey(data.levelOrder, name, next),
+    labelVariable: data.labelVariable === name ? next : data.labelVariable,
   };
 }
 
@@ -1908,9 +1936,17 @@ export function setRowGroupName(bands: RowGroup[], index: number, name: string):
 export function setRowGroupCount(bands: RowGroup[], index: number, count: number): RowGroup[] {
   const total = rowGroupTotal(bands);
   const next = bands.map((b) => ({ ...b }));
-  next[index].count = Math.min(Math.max(1, count), total - (bands.length - 1));
-  const delta = next[index].count - bands[index].count;
   const neighbour = index + 1 < bands.length ? index + 1 : index - 1;
+  // The neighbour absorbs the delta, so the edited band may take at most
+  // the neighbour's rows minus the one it keeps — otherwise a band the
+  // user did not touch drops to 0 rows (the Stepper's maximum allowed
+  // exactly that).
+  const cap = Math.min(
+    total - (bands.length - 1),
+    neighbour >= 0 ? bands[index].count + bands[neighbour].count - 1 : Infinity,
+  );
+  next[index].count = Math.min(Math.max(1, count), Math.max(1, cap));
+  const delta = next[index].count - bands[index].count;
   if (neighbour >= 0) next[neighbour].count -= delta;
   return next;
 }
@@ -1947,7 +1983,7 @@ export function shiftRowGroupsForInsert(
   at: number,
   count: number,
 ): RowGroup[] | undefined {
-  if (!bands) return undefined;
+  if (!bands || bands.length === 0) return undefined;
   const next = bands.map((b) => ({ ...b }));
   let start = 0;
   for (const b of next) {

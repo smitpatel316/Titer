@@ -943,7 +943,7 @@ export function createEvalDedupe() {
  *  once when it reaches the front — the shell discards its late result —
  *  so a cancelled caller never wedges the queue. */
 export async function serveR(
-  evaluate: (code: string, vectors?: BinVectorPayload[]) => Promise<RVector>,
+  evaluate: (code: string, vectors?: BinVectorPayload[], signal?: AbortSignal) => Promise<RVector>,
 ) {
   // The engine (re)started: until it says it is ready, no request may be
   // sent straight to it (R3-03). The shell clears its `ready` flag here,
@@ -965,7 +965,7 @@ export async function serveR(
       // old page's evaluations are dead with it — still runs.
       if (!dedupeEval(id)) return;
       queue
-        .enqueue(() => evaluate(code, vectors ?? undefined), id)
+        .enqueue((signal) => evaluate(code, vectors ?? undefined, signal), id)
         .then(
           (values) => invoke("r_result", { id, values }),
           (err: unknown) =>
@@ -1369,6 +1369,63 @@ export const downloadUpdate = () => invoke<string>("download_update");
 export const applyUpdate = (path: string, version: string) =>
   invoke<string>("apply_update", { path, version });
 
+/** This Mac's CPU architecture label (`arm64` / `x64` / `unknown`) from
+ *  the shell's compile-time arch — authoritative where the webview user
+ *  agent is not (WKWebView reports Intel on Apple Silicon). Lane B
+ *  sends it in the manifest fetch and selects per-arch assets with it. */
+export const hostArch = () => invoke<string>("update_host_arch");
+
+/** The post-update clean-launch state from the shell (Lane B): whether
+ *  a swap is awaiting its first confirmed-clean launch, how many
+ *  launches have died before confirming, whether the previous bundle's
+ *  backup still exists, and the version that was swapped in. */
+export interface UpdatePendingState {
+  pending: boolean;
+  crashes: number;
+  backupPresent: boolean;
+  version: string | null;
+}
+
+export const updatePendingState = () => invoke<UpdatePendingState>("update_pending_state");
+
+/** Confirms this launch reached interactive use: the shell deletes the
+ *  pending marker, the crash counter, and — only now — the previous
+ *  bundle's backup (kept since the swap exactly for this). Idempotent:
+ *  a second window confirming after the first is a no-op. */
+export const markCleanLaunch = () => invoke<void>("update_mark_clean_launch");
+
+/** Discards only the pending markers (never the backup bundle): used
+ *  when the backup is already gone, so the markers cannot linger into
+ *  a false crash-loop dialog on a later launch. */
+export const discardPendingUpdate = () => invoke<void>("update_discard_pending");
+
+/** Rolls back to the backup bundle: the shell arms a helper that waits
+ *  for this process to exit, swaps the backup back in, and reopens it.
+ *  Resolves once armed; the caller then quits through the normal flow.
+ *  Refuses loudly (deleting nothing) when no backup exists. */
+export const rollbackUpdate = () => invoke<string>("rollback_update");
+
+/** A crash-loop rollback prompt (Lane B): Titer died `crashes` launches
+ *  in a row right after an update, before any launch was confirmed
+ *  clean. Rolling back restores the previous version from the backup
+ *  the swap kept; continuing keeps this version and removes that
+ *  backup for good — the dialog says so, because that is the truth. */
+export async function askToRollbackUpdate(version: string, crashes: number): Promise<boolean> {
+  // Through the dialog gate like every sibling prompt (main's
+  // seq-750 pin forbids a direct dialog call here; wording
+  // and buttons unchanged.
+  const answer = await showMessage(
+    "askToRollbackUpdate",
+    `Titer ${version} has closed ${crashes} times right after updating, before it finished starting up. The previous version is still here and can be put back. Rolling back quits this version and reopens the previous one. If you keep this version instead, the previous version's backup will be removed.`,
+    {
+      title: "This Update Keeps Crashing",
+      kind: "warning",
+      buttons: { ok: "Roll Back", cancel: "Keep This Version" },
+    },
+  );
+  return answer === "Roll Back" || answer === "Ok";
+}
+
 /** Quits through the normal flow, as Titer ▸ Quit does: each project
  *  window asks about its unsaved changes first. */
 export const quitApp = () => invoke("quit_app");
@@ -1511,6 +1568,9 @@ export const openProjects = (paths: string[]) => invoke("open_projects", { paths
 
 /** True for the first window that asks in this launch: the one that checks for updates. */
 export const firstLaunchCheck = () => (isNative ? invoke<boolean>("first_launch_check") : Promise.resolve(false));
+
+/** True for the first window that asks in this launch: the one that runs the rollback watch. Its OWN call in the shell, independent of `firstLaunchCheck` above — the two used to share one per-process token, the daily update check always asked first at module load and took it, and the watcher then saw "not first" on every launch and never confirmed a clean launch or offered a crash-loop rollback. */
+export const firstLaunchCheckForRollback = () => (isNative ? invoke<boolean>("first_launch_check_for_rollback") : Promise.resolve(false));
 
 /** The sample project, which ships inside the app, as a new document. */
 export const openSample = () => invoke("open_sample");
@@ -2004,6 +2064,20 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
   if (!target) return;
   if (kind === "Paste") {
     const pasteWith = (text: string | null) => {
+      // Sweep 133: the clipboard read is async — by delivery the
+      // invoker may be unmounted (tab closed, grid re-rendered) or
+      // focus may have moved. Re-resolve the target now: a live
+      // invoker wins, else the current focus; never dispatch into a
+      // detached node (the paste vanished) and refocus the target so
+      // the insertText fallback lands in it, not wherever focus went.
+      const live =
+        target instanceof HTMLElement && target.isConnected
+          ? target
+          : document.activeElement instanceof HTMLElement && document.activeElement.isConnected
+            ? document.activeElement
+            : null;
+      if (!live) return;
+      if (document.activeElement !== live && typeof live.focus === "function") live.focus();
       if (text === null) {
         document.execCommand("paste");
         return;
@@ -2018,7 +2092,7 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
           items: [],
         },
       });
-      target.dispatchEvent(ev);
+      live.dispatchEvent(ev);
       // Sweep 132: a synthetic paste has no default insertion, so a
       // target that did not consume it (a plain text field, the grid
       // while editing — its onPaste returns early) got nothing.
@@ -2038,12 +2112,20 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
   // payload to the real clipboard; execCommand is only for a
   // target that left the event alone (a plain text selection).
   const captured = new Map<string, string>();
+  // Sweep 133: handlers spell formats loosely ("Text/Plain",
+  // "text/plain;charset=utf-8", legacy "Text") — normalize on the
+  // way in and out, or the payload below reads as absent and the
+  // copy silently does nothing.
+  const normalizeMime = (mime: string): string => {
+    const base = mime.trim().toLowerCase().split(";")[0].trim();
+    return base === "text" ? "text/plain" : base === "url" ? "text/uri-list" : base;
+  };
   const ev = new ClipboardEvent(kind.toLowerCase(), { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "clipboardData", {
     value: {
-      getData: (mime: string) => captured.get(mime) ?? "",
-      setData: (mime: string, data: string) => void captured.set(mime, data),
-      clearData: (mime?: string) => (mime ? captured.delete(mime) : captured.clear()),
+      getData: (mime: string) => captured.get(normalizeMime(mime)) ?? "",
+      setData: (mime: string, data: string) => void captured.set(normalizeMime(mime), data),
+      clearData: (mime?: string) => (mime ? captured.delete(normalizeMime(mime)) : captured.clear()),
       get types() {
         return [...captured.keys()];
       },
@@ -2056,9 +2138,17 @@ function runPredefinedClipboard(kind: "Cut" | "Copy" | "Paste", invoker: Element
     document.execCommand(kind.toLowerCase());
     return;
   }
-  const text = captured.get("text/plain");
-  if (text === undefined) return;
   const html = captured.get("text/html");
+  // Sweep 133: a handler that set only text/html (or a custom
+  // format) used to fall through silently — the user copied and got
+  // nothing. Derive the plain leg from the html, else carry the
+  // first custom payload as text so the copy is never a no-op.
+  const text =
+    captured.get("text/plain") ??
+    (html !== undefined
+      ? html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")
+      : [...captured.values()][0]);
+  if (text === undefined) return;
   // A refused write (permission) leaves the handler's own record
   // (the grid's remembered cells) as the in-app paste source; an
   // execCommand here would overwrite the clipboard with the
@@ -2176,14 +2266,20 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
         // Detach without resolving: a submenu's promise resolves the
         // parent when IT closes; a leaf action resolves it right away.
         closeFallback(clipboardKind !== null, false);
-        if (clipboardKind) {
-          runPredefinedClipboard(clipboardKind, originalInvoker);
-          resolve();
-        } else if (submenu) {
-          void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }, originalInvoker).then(resolve, resolve);
-        } else {
-          spec.action?.();
-          resolve();
+        // Sweep 133: a leaf action (or the clipboard leg) that throws
+        // must still resolve — the menu is already detached, so an
+        // escaping throw left popupMenu pending forever and onDismiss
+        // never fired. The submenu leg resolves via its own promise.
+        try {
+          if (clipboardKind) {
+            runPredefinedClipboard(clipboardKind, originalInvoker);
+          } else if (submenu) {
+            void openFallbackMenu(spec.items!, { x: rect.right - 8, y: rect.top - 4 }, originalInvoker).then(resolve, resolve);
+          } else {
+            spec.action?.();
+          }
+        } finally {
+          if (!submenu) resolve();
         }
       });
       el.appendChild(btn);
@@ -2201,6 +2297,9 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
       list[(i + dir + list.length) % list.length].focus();
     };
     el.addEventListener("keydown", (e) => {
+      // Sweep 133: an IME composition keystroke is not a menu command
+      // (Escape cancels the composition, letters compose) — leave it.
+      if (e.isComposing || e.keyCode === 229) return;
       const current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -2215,10 +2314,18 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
         e.preventDefault();
         focusable().at(-1)?.focus();
       } else if (e.key === "Escape") {
+        // Sweep 133: stopPropagation too — the document-capture twin
+        // below (and any app-level Escape handler) must not also act
+        // on the keystroke that closed this menu.
         e.preventDefault();
+        e.stopPropagation();
         closeFallback(true);
       } else if (e.key === "Tab") {
-        closeFallback(false);
+        // Sweep 133: land focus on the invoker, not <body> (the
+        // focused button is about to be removed).
+        e.preventDefault();
+        e.stopPropagation();
+        closeFallback(true);
       } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const list = focusable();
         const start = current ? list.indexOf(current) : -1;
@@ -2242,10 +2349,16 @@ function openFallbackMenu(items: PopupItem[], at: { x: number; y: number }, invo
     // over the menu owns the keyboard (the sheets' guard).
     const onKeys = (e: KeyboardEvent) => {
       if (fallbackMenu?.el !== el || document.querySelector("dialog[open]")) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         closeFallback(true);
-      } else if (e.key === "Tab") closeFallback(false);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFallback(true);
+      }
     };
     // Keep the whole menu inside the viewport once measured — at open
     // and again on resize/zoom, which otherwise strands the fixed menu

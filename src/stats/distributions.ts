@@ -120,19 +120,81 @@ export function poissonPmf(k: number, lambda: number): number {
 
 // ── CDFs and quantiles (seq 207) ──────────────────────────────────────────
 
+/** log B(a, b) = lgamma(a) + lgamma(b) − lgamma(a + b) without the
+ *  cancellation that swamps the Lanczos difference once a + b is huge
+ *  (each lgamma is ~z·log z, so their difference inherits ~z·log z·ε of
+ *  absolute error). Stirling's series for the large arguments, combined
+ *  through log1p so every term stays O(min(a,b)); the small shape (when
+ *  only one is large) keeps its Lanczos value. Only called for
+ *  a + b ≥ 1e8, where the plain difference already errs by ≥ ~4e-7 in
+ *  the exponent; below that the Lanczos form is used unchanged. */
+function stableLogBeta(a: number, b: number): number {
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  const stirlingTail = (z: number) => 1 / (12 * z) - 1 / (360 * z ** 3);
+  if (lo >= 1e4) {
+    // log B = (a−½)log a + (b−½)log b − (a+b−½)log(a+b) + ½log(2π) + tail,
+    // with log(a+b) = log(hi) + log1p(lo/hi) and log(hi) = log(lo) +
+    // log1p((hi−lo)/lo) so the O(a·log a) terms cancel before rounding.
+    return (
+      -lo * Math.log1p((hi - lo) / lo) -
+      0.5 * Math.log(lo) -
+      (hi + lo - 0.5) * Math.log1p(lo / hi) +
+      0.5 * Math.log(2 * Math.PI) +
+      stirlingTail(hi) + stirlingTail(lo) - stirlingTail(hi + lo)
+    );
+  }
+  // One large shape: Stirling for hi and hi+lo, Lanczos for lo.
+  // (hi−½)log hi − (hi+lo−½)log(hi+lo) + lo (the −z terms) combined via
+  // log(hi+lo) = log hi + log1p(lo/hi) keeps every term O(lo).
+  return (
+    -lo * Math.log(hi) -
+    (hi + lo - 0.5) * Math.log1p(lo / hi) +
+    lo +
+    lgamma(lo) +
+    stirlingTail(hi) - stirlingTail(hi + lo)
+  );
+}
+
 /** The regularized incomplete beta I_x(a, b), by Numerical Recipes'
  *  continued fraction (`betacf`): ~1e-14 accurate. NaN outside its domain. */
 export function regularizedIncompleteBeta(x: number, a: number, b: number): number {
   if (!Number.isFinite(x) || !Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return NaN;
   if (x <= 0) return 0;
   if (x >= 1) return 1;
-  const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  if (x < (a + 1) / (a + b + 2)) return (bt * incompleteBetaCf(x, a, b)) / a;
+  const logB = a + b >= 1e8 ? stableLogBeta(a, b) : lgamma(a) + lgamma(b) - lgamma(a + b);
+  // log(1−x) through log1p when x is tiny and b huge: fl(1−x) then carries
+  // ~1e-16 absolute error in the log, which b ≥ 1e6 amplifies past 1e-10
+  // in the exponent. Ordinary shapes keep the plain log bit-identical.
+  const ln1mx = x < 1e-8 && b > 1e6 ? Math.log1p(-x) : Math.log(1 - x);
+  // Ordinary shapes keep the original exponent order bit-for-bit; the
+  // stable form is used only where a gate above actually fires.
+  const bt =
+    a + b >= 1e8 || (x < 1e-8 && b > 1e6)
+      ? Math.exp(-logB + a * Math.log(x) + b * ln1mx)
+      : Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  // Below x=1e-8 the direct fraction always wins: the complementary
+  // fraction then evaluates at 1−x ≈ 1, where it degenerates (and where
+  // fl(1−x) has already rounded the input away). The NR threshold picks
+  // the complement there only when b/a ≳ 1e8 — far outside ordinary
+  // shapes — so ordinary calls keep their previous branch.
+  if (x < (a + 1) / (a + b + 2) || x < 1e-8) return (bt * incompleteBetaCf(x, a, b)) / a;
   return 1 - (bt * incompleteBetaCf(1 - x, b, a)) / b;
 }
 
 function incompleteBetaCf(x: number, a: number, b: number): number {
-  const MAXIT = 200;
+  // The fraction needs O(√(min(a,b))) iterations near the mean (513 at
+  // a=b=1e6, ~2282 at 1e8); the old fixed 200 truncated it into garbage
+  // (even negative probabilities) for comparable large shapes. So for
+  // comparable shapes (within a factor 10) the cap scales with √min and
+  // the EPS break is unchanged — calls that converged within 200 are
+  // bit-identical. Skewed shapes keep the legacy 200: their truncation
+  // error is ~1e-5 (the noncentral-t twin series pins values built on
+  // it), never the O(1) garbage of the comparable case.
+  const comparable = Math.min(a, b) * 10 >= Math.max(a, b);
+  const MAXIT = comparable
+    ? Math.max(200, Math.min(2_000_000, Math.ceil(3 * Math.sqrt(Math.min(a, b))) + 200))
+    : 200;
   const EPS = 3e-14;
   const FPMIN = 1e-300;
   const qab = a + b;
@@ -143,16 +205,25 @@ function incompleteBetaCf(x: number, a: number, b: number): number {
   if (Math.abs(d) < FPMIN) d = FPMIN;
   d = 1 / d;
   let h = d;
+  // Past shape ~1e150 the products (a+m)(qab+m) and m(b−m) overflow to
+  // Infinity before x can scale them back (the t CDF at df=1e308 read
+  // NaN through exactly this). There — and only there — the factors are
+  // formed as ratios first; ordinary shapes keep the products above.
+  const factored = a > 1e150 || b > 1e150;
   for (let m = 1; m <= MAXIT; m++) {
     const m2 = 2 * m;
-    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    let aa = factored
+      ? ((b - m) / (qam + m2)) * (m * (x / (a + m2)))
+      : (m * (b - m) * x) / ((qam + m2) * (a + m2));
     d = 1 + aa * d;
     if (Math.abs(d) < FPMIN) d = FPMIN;
     c = 1 + aa / c;
     if (Math.abs(c) < FPMIN) c = FPMIN;
     d = 1 / d;
     h *= d * c;
-    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    aa = factored
+      ? -((a + m) / (a + m2)) * ((qab + m) / (qap + m2)) * x
+      : (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
     d = 1 + aa * d;
     if (Math.abs(d) < FPMIN) d = FPMIN;
     c = 1 + aa / c;
@@ -163,6 +234,24 @@ function incompleteBetaCf(x: number, a: number, b: number): number {
     if (Math.abs(del - 1) < EPS) break;
   }
   return h;
+}
+
+/** exp(−x + a·log x − lgamma(a)), the series/fraction prefactor. Past
+ *  a ~ 1e4 the plain form cancels catastrophically: a·log x and
+ *  lgamma(a) are both ~a·log a, so their difference inherits
+ *  ~a·log a·ε of absolute error (≈3e-3 in the exponent at a=5e11, i.e.
+ *  ~1e-4 probability noise in the chi-square CDF). Stirling's lgamma
+ *  combined through log1p((x−a)/a) keeps every term O(√a). */
+function gammaPrefactor(a: number, x: number): number {
+  if (a < 1e4) return Math.exp(-x + a * Math.log(x) - lgamma(a));
+  const exponent =
+    -(x - a) +
+    a * Math.log1p((x - a) / a) +
+    0.5 * Math.log(a) -
+    0.5 * Math.log(2 * Math.PI) -
+    1 / (12 * a) +
+    1 / (360 * a ** 3);
+  return Math.exp(exponent);
 }
 
 /** The regularized lower incomplete gamma P(a, x) = γ(a, x)/Γ(a), by
@@ -177,16 +266,32 @@ export function regularizedIncompleteGammaP(a: number, x: number): number {
   if (x === Infinity) return 1;
   if (x <= 0) return 0;
   if (x < a + 1) {
+    // The series needs ~7√a terms at x ≈ a (7094 at a=1e6); the old fixed
+    // 1000-term cap truncated it into wrong probabilities (P(1e6,1e6)
+    // read 0.34 for a true ~0.5001). The cap now scales with √a and the
+    // break test is unchanged, so calls that converged within 1000 terms
+    // are bit-identical. Past a=1e8 the term count (hence cost) explodes
+    // while the cube-root Wilson–Hilferty normal approximation is already
+    // accurate to ~1e-9, so huge shapes take it instead. The constants
+    // are for the gamma shape a (centre 1 − 1/(9a), variance 1/(9a) —
+    // the chi-square form 1 − 2/(9ν) with ν = 2a); sweep 135 found the
+    // chi-square constants used verbatim here, shrinking z by ~√2 and
+    // erring by up to ~0.08 within one SD of the mean.
+    if (a > 1e8) {
+      const z = (Math.cbrt(x / a) - (1 - 1 / (9 * a))) / Math.sqrt(1 / (9 * a));
+      return normalCdf(z);
+    }
+    const maxN = Math.max(1000, Math.ceil(20 * Math.sqrt(a)) + 100);
     let ap = a;
     let sum = 1 / a;
     let del = sum;
-    for (let n = 1; n <= 1000; n++) {
+    for (let n = 1; n <= maxN; n++) {
       ap += 1;
       del *= x / ap;
       sum += del;
       if (Math.abs(del) < Math.abs(sum) * 1e-14) break;
     }
-    return sum * Math.exp(-x + a * Math.log(x) - lgamma(a));
+    return sum * gammaPrefactor(a, x);
   }
   return 1 - regularizedIncompleteGammaQ(a, x);
 }
@@ -201,12 +306,32 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
   if (x === Infinity) return 0;
   if (x <= 0) return 1;
   if (x < a + 1) return 1 - regularizedIncompleteGammaP(a, x);
+  // Sweep 134: just past x = a + 1 at huge shapes the fraction below
+  // needs O(sqrt(a)) iterations and its fixed 1000 cap truncated it
+  // into garbage (Q(1e12, 1e12+1) read 23.6, so P read -22.6) — the
+  // mirror of the series truncation the Wilson-Hilferty branch in P
+  // already avoids. Within one SD of the mean that approximation is
+  // accurate to ~1e-9 and Q is O(1), so its complement loses nothing;
+  // farther out the fraction converges in a few hundred steps.
+  if (a > 1e8 && x < a + Math.sqrt(a)) {
+    const z = (Math.cbrt(x / a) - (1 - 1 / (9 * a))) / Math.sqrt(1 / (9 * a));
+    return 1 - normalCdf(z);
+  }
   const FPMIN = 1e-300;
   let b = x + 1 - a;
   let c = 1 / FPMIN;
   let d = 1 / b;
   let h = d;
-  for (let i = 1; i <= 1000; i++) {
+  // Sweep 135: the Wilson–Hilferty gate above (a > 1e8) left the shapes
+  // just below it on this fraction, whose fixed 1000 cap already
+  // truncates there (Q(1e8, 1e8+1) read 0.5147 for a true 0.49995;
+  // convergence takes ~4k iterations). Scale the cap with √a like P's
+  // series, clamped at the series' a=1e8 value: past the gate the
+  // fraction only runs at x ≥ a+√a, where it converges in a few
+  // hundred steps, and the clamp keeps a non-converging huge-a call
+  // bounded. Calls that converged within 1000 steps are bit-identical.
+  const maxI = Math.max(1000, Math.ceil(20 * Math.sqrt(Math.min(a, 1e8))) + 100);
+  for (let i = 1; i <= maxI; i++) {
     const an = -i * (i - a);
     b += 2;
     d = an * d + b;
@@ -218,7 +343,7 @@ export function regularizedIncompleteGammaQ(a: number, x: number): number {
     h *= del;
     if (Math.abs(del - 1) < 1e-14) break;
   }
-  return Math.exp(-x + a * Math.log(x) - lgamma(a)) * h;
+  return gammaPrefactor(a, x) * h;
 }
 
 /** The standard normal CDF Φ(x), via erf(x/√2) = ±P(1/2, x²/2). In the far
@@ -271,6 +396,24 @@ export function normalQuantile(p: number): number {
 export function centralTCdf(t: number, df: number): number {
   if (!Number.isFinite(t) || !Number.isFinite(df) || df <= 0) return NaN;
   if (t === 0) return 0.5;
+  if (df > 1e8) {
+    // Large df (entered sample sizes reach here: df = n − 1 in sample-size
+    // power): the incomplete beta's logΓ(a+b) cancellation first rounds
+    // the CDF toward 0.5, then NaNs it (df 1e15 gave 0.572 at t = 0.5).
+    // Edgeworth expansion about Φ instead — at df > 1e8 its first omitted
+    // term is O(df^-3), far below double resolution beside the kept ones.
+    // Past |t| = 40 both φ and the correction underflow doubles, so Φ
+    // alone (already far-tail exact) is the value.
+    const z = normalCdf(t);
+    if (Math.abs(t) > 40) return z;
+    const t2 = t * t;
+    const corr =
+      normalPdf(t, 0, 1) *
+      ((t2 * t + t) / (4 * df) +
+        (5 * t2 * t2 * t + 16 * t2 * t + 3 * t) / (96 * df * df) +
+        (3 * t2 * t2 * t2 * t + 19 * t2 * t2 * t + 17 * t2 * t - 15 * t) / (384 * df * df * df));
+    return Math.min(1, Math.max(0, z - corr));
+  }
   const x = df / (df + t * t);
   const ib = regularizedIncompleteBeta(x, df / 2, 0.5);
   return t > 0 ? 1 - 0.5 * ib : 0.5 * ib;
@@ -281,7 +424,55 @@ export function centralTCdf(t: number, df: number): number {
 export function centralFCdf(x: number, df1: number, df2: number): number {
   if (!Number.isFinite(x) || !Number.isFinite(df1) || !Number.isFinite(df2) || df1 <= 0 || df2 <= 0) return NaN;
   if (x <= 0) return 0;
-  return regularizedIncompleteBeta((df1 * x) / (df2 + df1 * x), df1 / 2, df2 / 2);
+  if (df1 > 1e8 && df2 > 1e8) {
+    // Both dfs huge (sweep 134): neither chi-square limit applies and
+    // the beta prefactor's exponent cancels ~df*log2 terms, so its
+    // rounding swamps the CDF (bt 21% off at df1 = df2 = 1e16, the
+    // CDF at the median reading ~0.6 for a true 0.5), besides the
+    // fraction needing O(sqrt(df)) iterations per bisection step.
+    // log F is near-normal there: mean/variance from the digamma /
+    // trigamma expansions at df/2, plus the Edgeworth skewness term
+    // below; the remaining error is O(1/df) past this gate.
+    const mean = -1 / df1 - 1 / (3 * df1 * df1) + 1 / df2 + 1 / (3 * df2 * df2);
+    const variance =
+      2 / df1 + 2 / (df1 * df1) + 4 / (3 * df1 ** 3) + 2 / df2 + 2 / (df2 * df2) + 4 / (3 * df2 ** 3);
+    const z = (Math.log(x) - mean) / Math.sqrt(variance);
+    // Sweep 135: log F skewness is O(df^-1/2), not O(1/df) — the third
+    // cumulant is ψ″(df1/2) − ψ″(df2/2) with ψ″(df/2) ≈
+    // −(4/df² + 8/df³ + 8/df⁴). Dropping it read 0.50002821 at
+    // (1, 100000001, 1e16), 9.4e-6 off and discontinuous with the
+    // chi-square-limit branch just below the gate; symmetric dfs
+    // cancel it exactly, which is why the sweep-134 pin missed it.
+    // Past |z| = 40 φ underflows and Φ alone is the value; at dfs so
+    // huge that variance^1.5 underflows the skewness is far below
+    // double resolution, so a non-finite ratio drops the term.
+    if (Math.abs(z) > 40) return normalCdf(z);
+    const psi2 = (df: number) => -(4 / (df * df) + 8 / df ** 3 + 8 / df ** 4);
+    const skewness = (psi2(df1) - psi2(df2)) / variance ** 1.5;
+    const corr = Number.isFinite(skewness) ? (skewness / 6) * (z * z - 1) * normalPdf(z, 0, 1) : 0;
+    return Math.min(1, Math.max(0, normalCdf(z) - corr));
+  }
+  if (df2 > 1e8 && df1 <= 1e8) {
+    // Large denominator df (entered n in sample-size power): the beta
+    // factor NaNs past df2 ≈ 1e10. χ² limit instead — the denominator
+    // mean square → 1, so F ≈ χ²(df1)/df1 (error O(1/df2) ≤ 1e-8 here).
+    const y = x * df1;
+    return Number.isFinite(y) ? centralChiSquareCdf(y, df1) : 1;
+  }
+  if (df1 > 1e8 && df2 <= 1e8) {
+    // Mirror limit: F ≈ df2/χ²(df2), so P(F ≤ x) = 1 − P(χ² ≤ df2/x).
+    const y = df2 / x;
+    return Number.isFinite(y) ? 1 - centralChiSquareCdf(y, df2) : 0;
+  }
+  const num = df1 * x;
+  // Past num/df2 > 2^53 the beta argument num/(df2+num) rounds to exactly
+  // 1 (the +df2 is below one ulp) and the CDF reads 1 at every larger x —
+  // the F quantile bisection then stalls at 2^53. There, evaluate the
+  // complement y = df2/(df2+num), which stays representable down to
+  // subnormal tails. Ordinary x (ratio ≤ 2^53) keeps the direct form.
+  // The #284 chi-square-limit branches above keep priority where they apply.
+  if (num > df2 * 2 ** 53) return 1 - regularizedIncompleteBeta(df2 / (df2 + num), df2 / 2, df1 / 2);
+  return regularizedIncompleteBeta(num / (df2 + num), df1 / 2, df2 / 2);
 }
 
 /** The chi-square CDF at x, with df degrees of freedom: P(df/2, x/2).
@@ -297,15 +488,21 @@ export function centralChiSquareCdf(x: number, df: number): number {
 function bisectQuantile(cdf: (x: number) => number, p: number, lo: number, hi: number): number {
   let lower = lo;
   let upper = hi;
-  while (cdf(upper) < p) {
+  // No absolute cap on the bracket: the old `> 1e12` stub returned the
+  // bracket end itself as the quantile whenever the true one passed 1e12
+  // (every chi-square quantile with df ≳ 5e11, extreme-p F/t quantiles),
+  // handing back a value whose CDF is 1, not p. Doubling reaches any
+  // finite quantile within ~1100 steps and these CDFs reach p (with
+  // cdf(±∞) = 0/1) long before overflow, so the iteration counts below
+  // are unreachable guards; ordinary brackets are found in the same few
+  // doublings as before, bit-identical.
+  for (let i = 0; i < 2100 && cdf(upper) < p; i++) {
     lower = upper;
     upper = upper < 0 ? upper * 2 : upper * 2 + 1;
-    if (upper > 1e12) return upper;
   }
-  while (cdf(lower) > p) {
+  for (let i = 0; i < 2100 && cdf(lower) > p; i++) {
     upper = lower;
     lower = lower > 0 ? lower / 2 : lower * 2 - 1;
-    if (lower < -1e12) return lower;
   }
   for (let i = 0; i < 200; i++) {
     const mid = 0.5 * (lower + upper);
@@ -356,6 +553,19 @@ export function centralChiSquareQuantile(p: number, df: number): number {
 export function noncentralTCdf(t: number, df: number, delta: number): number {
   if (!Number.isFinite(t) || !Number.isFinite(df) || !Number.isFinite(delta) || df <= 0) return NaN;
   if (delta === 0) return centralTCdf(t, df);
+  if (df > 1e8) {
+    // Large df (entered n in sample-size power): AS 243's beta factors
+    // NaN (df 1e308 gave NaN at t = 2, δ = 5; df 1e15 gave 0.148). Normal
+    // limit Φ(t − δ) with the O(1/df) Edgeworth correction from expanding
+    // E[Φ(t·s − δ)] over s = √(χ²/df) — at δ = 0 it reduces to the central
+    // expansion's first term. Past |t| or |t − δ| = 40, φ underflows and
+    // Φ alone is the value (huge entered δ reads 0/1, as it should).
+    const u = t - delta;
+    const z = normalCdf(u);
+    if (Math.abs(u) > 40 || Math.abs(t) > 40) return z;
+    const corr = (normalPdf(u, 0, 1) * u * (1 + t * t)) / (4 * df);
+    return Math.min(1, Math.max(0, z - corr));
+  }
   let tt = t;
   let del = delta;
   let negdel = false;

@@ -27,6 +27,11 @@
 // as-is, except the `TAURI_MOCK_FALLTHROUGH` sentinel, which defers to
 // the default router below.
 import { SharedProcessGate } from "../../src/lib/dialog-gate";
+// Sweep 133: the mocked app version derives from package.json — a
+// hardcoded copy went stale (2.6.2 while the app was 2.6.4) and the
+// headless-app spec pinned the stale string, so version-gated paths
+// tested a version nobody ships.
+import { version as packageVersion } from "../../package.json";
 
 type InvokeFn = (command: string, args?: unknown, options?: unknown) => Promise<unknown> | unknown;
 
@@ -119,7 +124,11 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
     }
   }
   let spillover: MockFlowSample["spillover"] = null;
-  const spillRaw = kw.get("$SPILLOVER") ?? kw.get("SPILL");
+  // Mirror the production reader: flow-fcs prefers $SPILLOVER > $SPILL
+  // > $COMP (exact keys), and the Rust layer renames a bare SPILL to
+  // $SPILL (dropping it beside a $SPILL/$SPILLOVER), so bare SPILL
+  // outranks $COMP but never $SPILL/$SPILLOVER (Round 23 Lane E).
+  const spillRaw = kw.get("$SPILLOVER") ?? kw.get("$SPILL") ?? kw.get("SPILL") ?? kw.get("$COMP");
   if (spillRaw) {
     const cells = spillRaw.split(",").map((c) => c.trim());
     const n = Number(cells[0]);
@@ -139,7 +148,11 @@ const callbacks = new Map<number, (data: unknown) => void>();
 let nextCallbackId = 1;
 const listeners = new Map<string, Set<number>>();
 let nextEventId = 1;
-const eventIds = new Map<number, string>();
+// Sweep 133: eventId -> {event, handlerId}. The old map kept only
+// the event name, so unlisten deleted the eventId from the handler
+// set (handler ids are callback ids, a different space) and the
+// listener leaked — emitEvent kept firing unlistened handlers.
+const eventIds = new Map<number, { event: string; handlerId: number }>();
 
 function takeDialogAnswer(label: string, title: unknown): unknown {
   const idx = state.dialogAnswers.findIndex(
@@ -166,12 +179,18 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(handlerId);
       const id = nextEventId++;
-      eventIds.set(id, event);
+      eventIds.set(id, { event, handlerId });
       return id;
     }
     case "plugin:event|unlisten": {
-      const event = String(a.event ?? eventIds.get(a.eventId as number) ?? "");
-      listeners.get(event)?.delete(a.eventId as number);
+      const known = eventIds.get(a.eventId as number);
+      const event = String(a.event ?? known?.event ?? "");
+      if (known) {
+        listeners.get(known.event)?.delete(known.handlerId);
+        eventIds.delete(a.eventId as number);
+      } else {
+        listeners.get(event)?.delete(a.eventId as number);
+      }
       return undefined;
     }
     case "plugin:event|emit":
@@ -183,7 +202,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "managed_extension":
       return null;
     case "plugin:app|version":
-      return "2.6.2";
+      return packageVersion;
     case "plugin:app|name":
       return "Titer";
     case "plugin:app|identifier":
@@ -281,12 +300,15 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       // Mirrors the Rust command: acquire the process slot, present,
       // release — atomically from the caller's point of view (seq 750).
       const label = String(a.label ?? "dialog");
-      await gate.acquireDialog("main", label);
+      // Sweep 133: thread the grant's slot id into the release, as
+      // the Rust command does — a label-only release could free a
+      // later same-label dialog's slot.
+      const slotId = await gate.acquireDialog("main", label);
       try {
         state.shownDialogs.push({ label, title: a.title, message: a.message });
         return takeDialogAnswer(label, a.title);
       } finally {
-        await gate.releaseDialog("main", label);
+        await gate.releaseDialog("main", label, slotId);
       }
     }
     case "plugin:dialog|message":
@@ -306,14 +328,21 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       });
       return state.pickAnswers.length > 0 ? state.pickAnswers.shift()! : null;
     }
+    // Sweep 133: pass exempt + slot id through — dropping them made
+    // the mock stricter/looser than production in exactly the
+    // nested-span and stale-release cases the specs pin.
     case "dialog_gate_begin":
-      return gate.beginRender("main", String(a.label));
+      return gate.beginRender("main", String(a.label), { exempt: a.exempt === true });
     case "dialog_gate_end":
-      return gate.endRender("main", String(a.label));
+      return gate.endRender("main", String(a.label), { exempt: a.exempt === true });
     case "dialog_gate_acquire":
       return gate.acquireDialog("main", String(a.label));
     case "dialog_gate_release":
-      return gate.releaseDialog("main", String(a.label));
+      return gate.releaseDialog(
+        "main",
+        String(a.label),
+        typeof a.id === "number" ? a.id : undefined,
+      );
 
     // ── In-memory filesystem ────────────────────────────────────────
     case "write_file": {
@@ -502,21 +531,35 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "r_ready":
     case "r_starting":
       return undefined;
-    default:
-      if (
-        command.startsWith("plugin:window|") ||
-        command.startsWith("plugin:webview|") ||
-        command.startsWith("plugin:menu|") ||
-        command.startsWith("plugin:app|")
-      ) {
-        return undefined;
-      }
+    default: {
+      // Sweep 133: exact command names, not prefixes — a typo'd or
+      // renamed plugin command used to succeed silently under the
+      // prefix whitelist. Known Tauri plugin surface returns
+      // undefined (the cases above answer the ones with values);
+      // anything else is recorded, and an unknown plugin command
+      // rejects so the caller hears it instead of proceeding on a
+      // fake success. App commands keep record+undefined: several
+      // fire-and-forget callers have no catch, and the unhandled
+      // list is their enforcement surface.
+      if (KNOWN_PLUGIN_COMMANDS.has(command)) return undefined;
       state.unhandled.push(command);
       // eslint-disable-next-line no-console
       console.warn(`[titer-e2e mock] unhandled invoke: ${command} — teach tests/ui/tauri-internals-mock.ts`);
+      if (command.startsWith("plugin:"))
+        throw new Error(`mock bridge: unknown plugin command ${command} — teach tests/ui/tauri-internals-mock.ts`);
       return undefined;
+    }
   }
 }
+
+/** Tauri plugin commands the mock answers with undefined (exact
+ *  names — sweep 133). Value-returning ones have cases above. */
+const KNOWN_PLUGIN_COMMANDS = new Set([
+  ...["center","close","create","current_monitor","cursor_position","destroy","hide","is_always_on_top","is_closable","is_enabled","is_maximizable","is_minimizable","maximize","minimize","monitor_from_point","available_monitors","primary_monitor","request_user_attention","set_always_on_bottom","set_always_on_top","set_badge_count","set_badge_label","set_closable","set_content_protected","set_cursor_grab","set_cursor_icon","set_cursor_position","set_cursor_visible","set_decorations","set_effects","set_enabled","set_focus","set_focusable","set_fullscreen","set_icon","set_ignore_cursor_events","set_max_size","set_maximizable","set_min_size","set_minimizable","set_overlay_icon","set_position","set_progress_bar","set_resizable","set_shadow","set_simple_fullscreen","set_size","set_skip_taskbar","set_theme","set_title","set_title_bar_style","set_visible_on_all_workspaces","show","start_dragging","start_resize_dragging","toggle_maximize","unmaximize","unminimize"].map((c) => `plugin:window|${c}`),
+  ...["clear_all_browsing_data","close_devtools","create_webview","create_webview_window","get_all_webviews","internal_toggle_devtools","is_devtools_open","open_devtools","print","set_auto_resize","set_background_color","set_focus","set_position","set_size","webview_close","webview_hide","webview_position","webview_show","webview_size","zoom"].map((c) => `plugin:webview|${c}`),
+  ...["append","get","insert","popup","prepend","remove","remove_at","set_accelerator","set_as_app_menu","set_as_help_menu_for_nsapp","set_as_window_menu","set_as_windows_menu_for_nsapp","set_checked","set_enabled","set_text"].map((c) => `plugin:menu|${c}`),
+  ...["default_window_icon","fetch_data_store_identifiers","remove_data_store","set_app_theme","set_dock_visibility"].map((c) => `plugin:app|${c}`),
+]);
 
 function emitEvent(event: string, payload?: unknown): void {
   for (const id of listeners.get(event) ?? []) {
@@ -561,12 +604,25 @@ export const tauriMock = {
   forgetWindow: (windowLabel: string) => gate.forgetWindow(windowLabel),
   callsFor: (command: string) => state.calls.filter((c) => c.command === command),
   reset() {
+    // Sweep 133: complete — files/clipboard/manifest/flow samples
+    // leaked between tests sharing a page, so a later test could
+    // read an earlier test's seeded file or channel manifest.
+    // Listeners, callbacks and the gate stay: the mounted app holds
+    // those registrations and reset must not unplug it.
     state.calls.length = 0;
     state.unhandled.length = 0;
     state.shownDialogs.length = 0;
     state.dialogAnswers.length = 0;
     state.pickAnswers.length = 0;
     state.appliedUpdates.length = 0;
+    state.files.clear();
+    state.clipboard.text = "";
+    state.clipboard.html = "";
+    state.clipboard.pngBytes = 0;
+    state.clipboard.pdfBytes = 0;
+    state.channelManifest = null;
+    state.updateDownloadPath = "/mock/downloads/Titer-update.zip";
+    flowSamples.clear();
   },
 };
 
@@ -603,7 +659,15 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
   Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", {
     value: {
       unregisterListener: (event: string, eventId: number) => {
-        listeners.get(event)?.delete(eventId);
+        // Sweep 133: eventId names the listen grant, not the
+        // handler — resolve it through the map (see eventIds).
+        const known = eventIds.get(eventId);
+        if (known) {
+          listeners.get(known.event)?.delete(known.handlerId);
+          eventIds.delete(eventId);
+        } else {
+          listeners.get(event)?.delete(eventId);
+        }
       },
     },
   });

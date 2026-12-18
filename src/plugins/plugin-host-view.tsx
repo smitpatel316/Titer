@@ -85,10 +85,12 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
     getPluginWebview(panel.pluginId) === panel && panel.status === "running", [panel, lease, currentTab, tabId]);
   const permitted = React.useCallback((command: string, args?: unknown) => !!panel && live() && checkPluginCommand({
     pluginId: panel.pluginId,
-    boundProjectId: tabId,
+    // Match the host project ID used by the marketplace and the IPC guard.
+    // live() separately checks the active tab, including two unsaved projects.
+    boundProjectId: actions.get().filePath ?? "untitled",
     grantedPermissions: resolveLiveGrantedPermissions(panel),
     declaredPermissions: resolveLiveDeclared(panel),
-  }, command, args).allowed, [panel, tabId, live]);
+  }, command, args).allowed, [panel, actions, live]);
   const captureTable = React.useMemo(() => snapshotHost(actions.get, currentTab, () => permitted("titer.captureTable"),
     async (name, rows, columns) => {
       const answer = await dialogGate.runDialog("pluginSnapshot", () => message(
@@ -264,6 +266,10 @@ export function PluginPanelDialog(): React.JSX.Element {
   const [store, setStore] = React.useState<MarketplaceStore | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [startingPanel, setStartingPanel] = React.useState(false);
+  // Bumped when a relaunch settles so the render below re-reads the
+  // live session (a replaced frame must be picked up even when no
+  // starting state was shown — sweep 135).
+  const [, setHealTick] = React.useState(0);
   const healAttempted = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -287,8 +293,13 @@ export function PluginPanelDialog(): React.JSX.Element {
   // Seq 598: the frame should already be running (launched on enable,
   // relaunched on startup), but a pre-2.0.10 record has no persisted
   // entry source to relaunch from — recover it once, on Open, rather
-  // than showing an empty panel. Idempotent: a running frame is left
-  // alone, and a failed recovery falls through to the plain message.
+  // than showing an empty panel. Sweep 134: route through
+  // relaunchPanelFrame on EVERY open, even when a frame is running —
+  // its reuse rules return the running session only when the project
+  // binding (seq 756) still matches the open project, and recreate
+  // it otherwise; skipping the call for a running frame left a
+  // session bound to a project the user had since left serving this
+  // panel. A failed recovery falls through to the plain message.
   React.useEffect(() => {
     if (!open) {
       healAttempted.current = null;
@@ -297,13 +308,21 @@ export function PluginPanelDialog(): React.JSX.Element {
     if (pluginId === null || store === null) return;
     const rec = store.getInstalled(pluginId);
     if (rec === undefined || rec.status !== "enabled" || rec.manifest.entry === undefined) return;
-    if (getPluginWebview(pluginId) !== undefined) return;
     if (healAttempted.current === pluginId) return;
     healAttempted.current = pluginId;
     let cancelled = false;
-    setStartingPanel(true);
+    // Sweep 135: only show "Starting the panel…" when no frame is
+    // live — setting it unconditionally unmounted the healthy
+    // running frame (the starting branch outranks the session in
+    // render), flashed the message, then remounted and reloaded
+    // the frame on every open. The relaunch call itself stays
+    // unconditional (stale-binding heal, sweep 134).
+    if (getPluginWebview(pluginId) === undefined) setStartingPanel(true);
     store.relaunchPanelFrame(pluginId).finally(() => {
-      if (!cancelled) setStartingPanel(false);
+      if (!cancelled) {
+        setStartingPanel(false);
+        setHealTick((tick) => tick + 1);
+      }
     });
     return () => {
       cancelled = true;

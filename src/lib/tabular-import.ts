@@ -361,59 +361,112 @@ const countTags = (xml: string, re: RegExp): number => {
  *  CDATA keeps its text: the `<t>` reads decode the entities back to
  *  the literal, fixing the garbled CDATA text too. One left-to-right
  *  pass, so a comment marker inside CDATA (or vice versa) stays text.
- *  Parts without either marker (Excel-written files) pass through
- *  untouched — no copy of a large sheet. */
+ *  Parts with nothing to sanitize (Excel-written files) pass through
+ *  untouched — no copy of a large sheet.
+ *
+ *  Sweep 134: a processing instruction whose data holds markup
+ *  (`<?p <row …> ?>`) is not character data either — copied verbatim,
+ *  the row/cell scans read its contents as phantom rows, with matched
+ *  and declared counts agreeing. Such a PI is stripped; a PI with no
+ *  `<` in its data (the `<?xml …?>` declaration every part carries)
+ *  cannot hold markup, so the common part still passes through with
+ *  no copy.
+ *
+ *  Sweep 135: a markup declaration is the same hole one construct
+ *  over. `<!DOCTYPE worksheet [ <!ENTITY x "<row>…</row>"> ]>` (or a
+ *  `<![INCLUDE[…]]>` conditional section) passed verbatim and both
+ *  scans read the entity value as a real row. Real Excel parts carry
+ *  no declaration at all — in XML, `<!` opens only a comment, a CDATA
+ *  section, or a declaration — so a declaration refuses the workbook
+ *  by name. A declaration-shaped string inside a comment, CDATA
+ *  section, or PI is that construct's text and is consumed with it,
+ *  never refused.
+ *
+ *  Index-of scan, not a regex: a part full of unterminated markers
+ *  must not make the sanitizer quadratic on crafted input. An
+ *  unterminated comment/CDATA/PI refuses the workbook by name:
+ *  leaving the rest raw (the previous behaviour) let the scans below
+ *  read the trailing markup as real rows — a phantom row out of a
+ *  comment the file never closed, with matched and declared counts
+ *  agreeing because both scans saw the same unsanitized text. */
 const sanitizeXmlPart = (xml: string): string => {
   let comment = xml.indexOf("<!--");
   let cdata = xml.indexOf("<![CDATA[");
   let pi = xml.indexOf("<?");
-  // No comment/CDATA marker anywhere (a marker inside a PI still counts
-  // here): nothing to sanitize, and the common part passes untouched.
-  if (comment < 0 && cdata < 0) return xml;
-  // Index-of scan, not a regex: a part full of unterminated comment
-  // markers must not make the sanitizer quadratic on crafted input.
-  // An unterminated comment/CDATA/PI leaves the rest raw — the part is
-  // truncated and the completeness/count checks refuse it as before.
-  // A processing instruction is copied verbatim: a comment marker in
-  // its data (`<?p <!-- ?>`) is PI text, not a comment start — reading
-  // it as one would strip through the next real comment's end and
-  // delete the rows between.
-  let out = "";
+  let decl = xml.indexOf("<!");
+  // Null until the first transformation: the common part (a plain
+  // `<?xml …?>` and markup) returns untouched, with no copy.
+  let parts: string[] | null = null;
   let i = 0;
+  const transform = (at: number, replacement: string, end: number) => {
+    if (parts === null) parts = [xml.slice(0, at), replacement];
+    else parts.push(xml.slice(i, at), replacement);
+    i = end;
+  };
+  const keep = (end: number) => {
+    if (parts !== null) parts.push(xml.slice(i, end));
+    i = end;
+  };
   for (;;) {
-    if (pi >= 0 && (comment < 0 || pi < comment) && (cdata < 0 || pi < cdata)) {
-      const end = xml.indexOf("?>", pi + 2);
-      if (end < 0) break;
-      out += xml.slice(i, end + 2);
-      i = end + 2;
-      pi = xml.indexOf("<?", i);
-      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
-      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
-    } else if (comment >= 0 && (cdata < 0 || comment < cdata)) {
-      const end = xml.indexOf("-->", comment + 4);
-      if (end < 0) break;
-      out += xml.slice(i, comment);
-      i = end + 3;
-      comment = xml.indexOf("<!--", i);
-      if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
-      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
-    } else if (cdata >= 0) {
-      const end = xml.indexOf("]]>", cdata + 9);
-      if (end < 0) break;
-      out +=
-        xml.slice(i, cdata) +
+    // The earliest construct wins; a comment/CDATA start ties with the
+    // declaration scan at the same `<!`, so declarations are considered
+    // last and only win when nothing else starts there.
+    let at = -1;
+    let kind: "comment" | "cdata" | "pi" | "decl" | null = null;
+    for (const [candidate, name] of [
+      [comment, "comment"],
+      [cdata, "cdata"],
+      [pi, "pi"],
+      [decl, "decl"],
+    ] as const) {
+      if (candidate >= 0 && (at < 0 || candidate < at)) {
+        at = candidate;
+        kind = name;
+      }
+    }
+    if (kind === null) break;
+    if (kind === "pi") {
+      const end = xml.indexOf("?>", at + 2);
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a processing instruction in one of its parts is unterminated.");
+      // A PI is consumed whole: a comment marker in its data
+      // (`<?p <!-- ?>`) is PI text, not a comment start — reading it
+      // as one would strip through the next real comment's end and
+      // delete the rows between. A PI holding markup is stripped,
+      // not copied — its contents are not rows (sweep 134).
+      if (xml.slice(at + 2, end).includes("<")) transform(at, "", end + 2);
+      else keep(end + 2);
+    } else if (kind === "comment") {
+      const end = xml.indexOf("-->", at + 4);
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — an XML comment in one of its parts is unterminated.");
+      transform(at, "", end + 3);
+    } else if (kind === "cdata") {
+      const end = xml.indexOf("]]>", at + 9);
+      if (end < 0) throw new Error("This file isn't a valid .xlsx workbook — a CDATA section in one of its parts is unterminated.");
+      transform(
+        at,
         xml
-          .slice(cdata + 9, end)
+          .slice(at + 9, end)
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-      i = end + 3;
-      cdata = xml.indexOf("<![CDATA[", i);
-      if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
-      if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
-    } else break;
+          .replace(/>/g, "&gt;"),
+        end + 3,
+      );
+    } else {
+      const name = /^<!\[?([A-Za-z]+)/.exec(xml.slice(at, at + 24))?.[1] ?? "";
+      throw new Error(
+        `This file isn't a valid .xlsx workbook — one of its parts carries a markup declaration${name ? ` (<!${name} …>)` : ""}, which Excel parts never do.`,
+      );
+    }
+    if (comment >= 0 && comment < i) comment = xml.indexOf("<!--", i);
+    if (cdata >= 0 && cdata < i) cdata = xml.indexOf("<![CDATA[", i);
+    if (pi >= 0 && pi < i) pi = xml.indexOf("<?", i);
+    if (decl >= 0 && decl < i) decl = xml.indexOf("<!", i);
   }
-  return out + xml.slice(i);
+  // Widened: TS narrows `parts` to null here because only the closures
+  // above assign it.
+  const readParts = (): string[] | null => parts;
+  const out = readParts();
+  return out === null ? xml : out.join("") + xml.slice(i);
 };
 
 /** "B3" → { col: 1, row: 2 } (0-based). Cell refs are uppercase in
@@ -659,6 +712,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   let skippedCells = 0;
   let formulaCells = 0;
   let unresolvedStrings = 0;
+  let duplicateRows = 0;
+  let duplicateCells = 0;
+  const seenRowIndexes = new Set<number>();
   let matchedRows = 0;
   let matchedCells = 0;
   for (const rowMatch of sheetXml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -685,6 +741,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     }
     while (rows.length <= rowIndex) rows.push([]);
     const row = rows[rowIndex];
+    // A repeated row number writes into the row already read, merging
+    // its cells over the earlier ones (cells it doesn't mention keep
+    // the earlier values). The values stay as they fell out, but the
+    // merge is named below instead of passing silently — every other
+    // anomaly in this reader earns a note.
+    if (seenRowIndexes.has(rowIndex)) duplicateRows++;
+    else seenRowIndexes.add(rowIndex);
+    const seenCols = new Set<number>();
     let nextCol = 0;
     for (const cellMatch of rowInner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       matchedCells++;
@@ -701,6 +765,11 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
         skippedCells++;
         continue;
       }
+      // A repeated cell reference in one row element overwrites the
+      // earlier cell (last value kept, named below). Padding blanks
+      // from `while` below are not writes, so only this set counts.
+      if (seenCols.has(col)) duplicateCells++;
+      else seenCols.add(col);
       while (row.length <= col) row.push("");
       const type = attrOf(cellAttrs, "t");
       const cached = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
@@ -802,6 +871,14 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
   if (unresolvedStrings > 0)
     notes.push(
       `${unresolvedStrings} cell${unresolvedStrings === 1 ? "" : "s"} referenced a shared string that isn't in the file and ${unresolvedStrings === 1 ? "was" : "were"} left blank.`,
+    );
+  if (duplicateRows > 0)
+    notes.push(
+      `${duplicateRows} row${duplicateRows === 1 ? "" : "s"} repeated a row number that was already read — its cells were merged into the earlier row, with later values kept where both rows named the same cell.`,
+    );
+  if (duplicateCells > 0)
+    notes.push(
+      `${duplicateCells} cell${duplicateCells === 1 ? "" : "s"} repeated a cell reference already read in its row — the last value was kept.`,
     );
   return { sheet: { name: sheets[0].name, rows }, otherSheets: sheets.slice(1).map((s) => s.name), notes };
 }

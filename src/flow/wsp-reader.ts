@@ -660,7 +660,12 @@ function readGatePredicate(
         distanceSquare === undefined || distanceSquare <= 0
       ) break;
       const [[c11, c12], [c21, c22]] = rows as [[number, number], [number, number]];
-      if (Math.abs(c12 - c21) > 1e-9 * Math.max(1, Math.abs(c12), Math.abs(c21))) break;
+      // Sweep 134 (gating.ts mirror): asymmetry tolerance relative to
+      // the matrix's own scale, not floored at 1 — at display scale
+      // the floor admitted opposite-sign off-diagonals and read a
+      // rotated ellipse where the symmetric part is a circle.
+      const covScale = Math.max(Math.abs(c11), Math.abs(c22), Math.abs(c12), Math.abs(c21));
+      if (Math.abs(c12 - c21) > 1e-9 * covScale) break;
       const cxData = meanCoords[0];
       const cyData = meanCoords[1];
       // Low42: transform the covariance BEFORE decomposing it. Scaling
@@ -674,25 +679,89 @@ function readGatePredicate(
       if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
         return dropGate("has a non-finite centre or radius");
       }
-      const s11 = c11 * sx * sx;
-      const s12 = c12 * sx * sy;
-      const s22 = c22 * sy * sy;
-      // Eigen-decomposition of the symmetric display covariance: radii
-      // are sqrt(eigenvalue · distanceSquare), rotation the major axis.
-      const trace = s11 + s22;
-      const disc = Math.sqrt(Math.max(0, ((s11 - s22) / 2) ** 2 + s12 * s12));
+      // Sweep 135: normalise the covariance BEFORE the display
+      // scales touch it. Forming D·Σ·D unscaled (c11·sx²) overflows
+      // at c11=1e308, sx=10 (s11=Infinity, gate dropped though the
+      // radius √1e308·10=1e155 is finite) and underflows at
+      // c11=1e-320, sx=1e-5 (s11=0, dropped though the radius
+      // ~1e-165 is representable) — sweep 134's normalisation only
+      // helped at sx=sy=1. Factored: display covariance is
+      // covScale·sMax²·[[m11·ax², m12·ax·ay], [·, m22·ay²]] with
+      // m = Σ/covScale and ax, ay the axis scales relative to
+      // sMax=max(sx, sy), so every formed entry is ≤ 1 in magnitude
+      // and the scales fold back in as radius factors below.
+      if (!(covScale > 0)) break;
+      const m11 = c11 / covScale;
+      const m12 = c12 / covScale;
+      const m22 = c22 / covScale;
+      const sMax = Math.max(sx, sy);
+      const ax = sx / sMax;
+      const ay = sy / sMax;
+      const t11 = m11 * ax * ax;
+      const t12 = m12 * ax * ay;
+      const t22 = m22 * ay * ay;
+      // Eigen-decomposition of the symmetric display covariance, on
+      // scale-normalised entries (sweep 134): unscaled, the
+      // off-diagonal square underflows to 0 for subnormal entries
+      // (a degenerate line reads as a circle) and the trace
+      // overflows near 1e308 (a finite radius drops).
+      const tScale = Math.max(Math.abs(t11), Math.abs(t22), Math.abs(t12));
+      if (!(tScale > 0)) break;
+      const n11 = t11 / tScale;
+      const n12 = t12 / tScale;
+      const n22 = t22 / tScale;
+      const trace = n11 + n22;
+      const disc = Math.sqrt(Math.max(0, ((n11 - n22) / 2) ** 2 + n12 * n12));
       const l1 = trace / 2 + disc;
-      const l2 = trace / 2 - disc;
-      if (l1 <= 0 || l2 <= 0) break;
-      const rotation = (Math.atan2(2 * s12, s11 - s22) / 2) * (180 / Math.PI);
+      // l2 via det/l1 (gating.ts mirror): trace/2 - disc cancels
+      // when ry << rx and breaks exact ellipse round-trip.
+      const l2 = l1 > 0 ? (n11 * n22 - n12 * n12) / l1 : Number.NaN;
+      // Minor-axis validity from det(m), not det(n): when the axis
+      // scales are far apart the minor t-entries underflow to 0
+      // (det(n)=0) while the minor radius itself is representable.
+      const detM = m11 * m22 - m12 * m12;
+      if (!(l1 > 0) || !(detM > 0)) break;
+      const rotation = (Math.atan2(2 * n12, n11 - n22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);
       const cy = displayValue(state, yParam, cyData);
-      const rx = Math.sqrt(l1 * distanceSquare);
-      const ry = Math.sqrt(l2 * distanceSquare);
-      // Finite covariance entries can overflow the eigen math (diag
-      // 1e308 → Infinity radii) and a finite centre can transform
-      // non-finite (sweep 129) — either JSON-persists as null and
-      // drops on reload, widening the population. Drop loudly.
+      // Radii are √λ · √tScale · sMax · √covScale ·
+      // √distanceSquare, multiplied largest·smallest·… so no
+      // intermediate over/underflows while the radius itself is
+      // representable.
+      const radius = (lambda: number): number => {
+        const factors = [
+          Math.sqrt(lambda),
+          Math.sqrt(tScale),
+          sMax,
+          Math.sqrt(covScale),
+          Math.sqrt(distanceSquare),
+        ].sort((a, b) => b - a);
+        let result = 1;
+        while (factors.length) {
+          result *= factors.shift()!;
+          if (factors.length) result *= factors.pop()!;
+        }
+        return result;
+      };
+      const rx = radius(l1);
+      // l2 underflowed with the minor t-entries: recover ry from
+      // rx·ry = distanceSquare·√det(D·Σ·D)
+      //      = distanceSquare·sx·sy·covScale·√det(m), in the log
+      // domain so no intermediate over/underflows either.
+      const ry =
+        l2 > 0
+          ? radius(l2)
+          : Math.exp(
+              Math.log(sx) +
+                Math.log(sy) +
+                Math.log(covScale) +
+                Math.log(detM) / 2 +
+                Math.log(distanceSquare) -
+                Math.log(rx),
+            );
+      // A radius past f64, or a finite centre transforming non-finite
+      // (sweep 129), JSON-persists as null and drops on reload,
+      // widening the population. Drop loudly.
       if (![cx, cy, rx, ry, rotation].every(Number.isFinite)) {
         return dropGate("has a non-finite centre or radius");
       }
@@ -861,7 +930,16 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     const keywordsEl = childOf(sampleEl, "Keywords");
     if (keywordsEl) {
       for (const kw of childrenOf(keywordsEl, "Keyword")) {
-        if (kw.attrs.name) keywords.set(kw.attrs.name.trim().toUpperCase(), kw.attrs.value ?? "");
+        if (!kw.attrs.name) continue;
+        const key = kw.attrs.name.trim().toUpperCase();
+        const value = kw.attrs.value ?? "";
+        if (keywords.has(key)) {
+          // Sweep 134: "the last value is kept" was false for every
+          // repeat but the final one (three occurrences warned twice,
+          // the first naming a value the third then replaced).
+          warnings.push(`Sample "${name}": duplicate Keyword "${key}" — the later value "${value}" replaces the earlier one.`);
+        }
+        keywords.set(key, value);
       }
     }
     const parameters: FlowParameterMeta[] = [];
@@ -887,35 +965,78 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
     // Plane16b-C: remember the spelling each index actually arrived
     // under ($P01N vs $P1N). Looking values up by the canonical
     // $P<n>N spelling alone dropped a parameter keyed only as
-    // $P01N (and its $P01S/$P01B companions with it). The first
-    // spelling seen per index wins; $PnS/$PnR/$PnB try the
-    // canonical spelling first, then this index's own.
+    // $P01N (and its $P01S/$P01B companions with it).
+    // Sweep 133: one pre-pass over the keywords (the companion
+    // lookup used to rescan the whole map with a regex per
+    // parameter — quadratic on a many-keyword file). The pre-pass
+    // records, per parameter index, the first spelling seen, every
+    // distinct $PnN value, and the first value per (index, suffix)
+    // for third-spelling companions ($P001S). Precedence is
+    // unchanged for companions: canonical $P<n><suffix> first, then
+    // the index's own first-seen spelling, then the first spelling
+    // of any form. For the NAME itself, conflicting duplicate
+    // spellings ($P01N="CD3" beside $P1N="CD4") previously resolved
+    // first-seen-wins while companions resolved canonical-first, so
+    // the name and its stain/range/bits could describe different
+    // parameters depending on keyword order; the canonical $P<n>N
+    // name now wins like the companions, and a conflict warns.
     const nameKeyByIndex = new Map<number, string>();
-    for (const key of keywords.keys()) {
-      const m = /^\$P(\d+)N$/.exec(key);
+    const nameValuesByIndex = new Map<number, string[]>();
+    const firstCompanionByIndexSuffix = new Map<string, string>();
+    for (const [key, value] of keywords) {
+      const m = /^\$P(\d+)([NSRB])$/.exec(key);
       if (!m) continue;
       const nParam = Number(m[1]);
-      if (nParam >= 1 && (parCount === undefined || nParam <= parCount) && !nameKeyByIndex.has(nParam)) {
+      const suffix = m[2];
+      const companionKey = `${nParam}:${suffix}`;
+      // First NON-EMPTY spelling: an empty canonical ($P1S="") must
+      // not shadow a filled duplicate ($P01S="FITC") — sweep 134.
+      if (value.trim() && !firstCompanionByIndexSuffix.has(companionKey)) {
+        firstCompanionByIndexSuffix.set(companionKey, value);
+      }
+      if (suffix !== "N") continue;
+      if (nParam < 1 || (parCount !== undefined && nParam > parCount)) continue;
+      if (!nameKeyByIndex.has(nParam)) {
         nameKeyByIndex.set(nParam, key);
         namedIndices.push(nParam);
       }
+      const values = nameValuesByIndex.get(nParam) ?? [];
+      // Sweep 135: whitespace-only is empty here too — it must not
+      // count as a distinct (conflicting) name.
+      if (value.trim() && !values.includes(value)) values.push(value);
+      nameValuesByIndex.set(nParam, values);
     }
     namedIndices.sort((a, b) => a - b);
     for (const nParam of namedIndices) {
       const nameKey = nameKeyByIndex.get(nParam)!;
-      const paramName = keywords.get(nameKey);
+      const canonicalName = keywords.get(`$P${nParam}N`);
+      const distinctNames = nameValuesByIndex.get(nParam) ?? [];
+      // Sweep 135: a whitespace-only canonical name ($P1N=" ")
+      // beside a filled duplicate ($P01N="CD4") is empty, like the
+      // companions below — truthiness kept the blank name and
+      // warned of a conflict.
+      const paramName = canonicalName?.trim() ? canonicalName : distinctNames.find((v) => v.trim());
       if (!paramName) continue;
+      if (distinctNames.length > 1) {
+        warnings.push(
+          `Sample "${name}": parameter ${nParam} is named conflictingly by duplicate keyword spellings (${distinctNames
+            .map((v) => `"${v}"`)
+            .join(", ")}) — using "${paramName}"${canonicalName ? ` from the canonical $P${nParam}N spelling` : ""}.`,
+        );
+      }
       const companion = (suffix: string) => {
         const canonical = keywords.get(`$P${nParam}${suffix}`);
-        if (canonical !== undefined) return canonical;
         const bySpelling = keywords.get(nameKey.replace(/N$/, suffix));
-        if (bySpelling !== undefined) return bySpelling;
-        // A third spelling ($P001S) matches neither: scan by index.
-        for (const [k, v] of keywords) {
-          const cm = /^\$P(\d+)([NSRB])$/.exec(k);
-          if (cm && cm[2] === suffix && Number(cm[1]) === nParam) return v;
-        }
-        return undefined;
+        // A third spelling ($P001S) matches neither: the pre-pass
+        // first value for this (index, suffix), O(1).
+        const anySpelling = firstCompanionByIndexSuffix.get(`${nParam}:${suffix}`);
+        // Sweep 134: an empty canonical companion ($P1S="") beside a
+        // filled duplicate spelling ($P01S="FITC") dropped the stain,
+        // while the name above rescues the same shape ($P1N="" beside
+        // $P01N="CD4" reads CD4). An empty value carries no stain /
+        // range / bits, so the first non-empty spelling wins, in the
+        // same precedence order.
+        return [canonical, bySpelling, anySpelling].find((v) => v?.trim()) ?? canonical ?? bySpelling ?? anySpelling;
       };
       const stain = companion("S")?.trim() || undefined;
       const range = num(companion("R"));

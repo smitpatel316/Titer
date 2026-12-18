@@ -29,6 +29,18 @@ test("consent defaults OFF and flush is a no-op that posts nothing", async ({ pa
 
 test("opted-in flush sends the queued payload once and drains the queue", async ({ page }) => {
   const result = await e2e(page, async (app) => {
+    // Sweep 133: seed yesterday's queued payload so the flush has
+    // exactly one thing to send — the old version seeded nothing
+    // and asserted posts <= 1, which passed even if the flush
+    // never sent anything at all.
+    const payload = {
+      v: 1, day: "2026-12-15", platform: "macos", arch: "arm64",
+      appVersion: "2.6.4", osMajor: 15, usage: { flowJoUsedDays: 1 },
+    };
+    localStorage.setItem(
+      "titer.telemetry-queue-v1",
+      JSON.stringify({ v: 1, lastSentDay: null, payloads: [payload] }),
+    );
     app.telemetry.setTelemetryConsent("usage", true);
     const bodies: string[] = [];
     const outcome = await app.telemetry.flushTelemetryQueue({
@@ -44,13 +56,10 @@ test("opted-in flush sends the queued payload once and drains the queue", async 
     app.telemetry.setTelemetryConsent("usage", false);
     return { outcome, second, posts: bodies.length, queueAfter, bodyDay: bodies[0] ? JSON.parse(bodies[0]).day : null };
   });
-  // No usage counters were recorded in this fresh profile, so there may
-  // be nothing to send; the invariant is: never more than one POST for
-  // yesterday, and the queue is drained either way.
-  expect(result.posts).toBeLessThanOrEqual(1);
-  if (result.posts === 1) expect(result.bodyDay).toBe("2026-12-15");
+  expect(result.posts).toBe(1);
+  expect(result.bodyDay).toBe("2026-12-15");
   expect(result.queueAfter).toBe(0);
-  expect(["sent", "idle"]).toContain(result.outcome);
+  expect(result.outcome).toBe("sent");
 });
 
 test("failed POST keeps the payload queued for the next launch", async ({ page }) => {

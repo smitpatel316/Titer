@@ -31,7 +31,7 @@ import { createHash } from "node:crypto";
 import JSZip from "jszip";
 import { buildElisaFixture, EXCLUDED_POINT } from "./fixture";
 import { assertRoutesEquivalent, captureRoute, compareRoutes, deepEqual, equal, main, ok, test } from "./harness";
-import { collectGeneratedIds } from "./normalize";
+import { collectGeneratedIds, normalizeForCompare } from "./normalize";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import type { ProjectNode, TableData, TableType } from "../../src/store/types";
@@ -44,10 +44,14 @@ import type { ExportRequest } from "../../src/workflows/types";
 
 type State = ReturnType<typeof makeInitialState>;
 
-function headlessStore() {
+function headlessStore(idSeed = 0) {
   let s: State = makeInitialState();
   let n = 0;
-  const gen = (t: string) => `${t}_h${++n}`;
+  // 8-char base36 suffixes (the store genId shape normalize.ts
+  // recognizes), offset by `idSeed` so two stores can mint DIFFERENT
+  // raw ids for the same operations — the Low#74 rerun check needs
+  // ids that differ between runs or normalization is never exercised.
+  const gen = (t: string) => `${t}_${(idSeed * 100000 + ++n).toString(36).padStart(8, "0")}`;
   const dispatch = (action: Parameters<typeof reducer>[1]) => {
     s = reducer(s, action);
   };
@@ -240,16 +244,18 @@ async function buildViaMcpCreateOnly(): Promise<{ store: ReturnType<typeof headl
   return { store, tableId: (created.result as { table_id: string }).table_id };
 }
 
-async function buildViaWorkflow(): Promise<{
+async function buildViaWorkflow(idSeed = 0): Promise<{
   store: ReturnType<typeof headlessStore>;
   tableId: string;
+  graphId: string;
   requests: ExportRequest[];
   report: Awaited<ReturnType<typeof runWorkflow>>;
 }> {
   const fx = buildElisaFixture();
-  const store = headlessStore();
+  const store = headlessStore(idSeed);
   const requests: ExportRequest[] = [];
   let createdTableId = "";
+  let createdGraphId = "";
   const host: WorkflowHost = {
     createTable: async (tableType, data, name) => {
       const id = store.createTableWithData(tableType, data, name ?? fx.name);
@@ -273,6 +279,7 @@ async function buildViaWorkflow(): Promise<{
         graphOptions: options,
       };
       store.dispatch({ type: "create", node });
+      createdGraphId = id;
       return { nodeId: id, name: node.name };
     },
     createFigure: async () => {
@@ -303,7 +310,7 @@ async function buildViaWorkflow(): Promise<{
   };
   const report = await runWorkflow(workflow, host, { inputs: [fx.tableData] });
   equal(report.status, "succeeded", `workflow run failed: ${report.flags.join("; ")}`);
-  return { store, tableId: createdTableId, requests, report };
+  return { store, tableId: createdTableId, graphId: createdGraphId, requests, report };
 }
 
 async function exportViaUi(
@@ -429,8 +436,10 @@ test("MCP-create-only state exports match UI at the Std 3 row (blank csv, asteri
 });
 
 test("workflow host: export step emits the exact ExportRequest; reruns normalize equal", async () => {
-  const first = await buildViaWorkflow();
-  const second = await buildViaWorkflow();
+  // Different id seeds: the two runs mint different raw graph ids, so
+  // the rerun comparison below really exercises normalization (Low#74).
+  const first = await buildViaWorkflow(11);
+  const second = await buildViaWorkflow(29);
   equal(first.requests.length, 1);
   equal(second.requests.length, 1);
   const req = first.requests[0]!;
@@ -439,18 +448,27 @@ test("workflow host: export step emits the exact ExportRequest; reruns normalize
   equal(req.format, "svg");
   equal(req.dpi, "300");
   equal(req.fileName, "L6 ELISA — ELISA curve.svg");
-  // The report carries the same request with the host's path filled in.
+  // The report carries the complete captured request with only the
+  // host's path filled in (Low#74: compare the whole record, not
+  // just fileName/path).
   equal(first.report.exports.length, 1);
-  equal(first.report.exports[0]!.fileName, req.fileName);
-  equal(first.report.exports[0]!.path, `/exports/${req.fileName}`);
-  // The request names the graph node the workflow actually created,
-  // and that node exists in the store as a graph.
+  deepEqual(first.report.exports[0], { ...req, path: `/exports/${req.fileName}` });
+  // The request names the exact graph node the workflow created —
+  // not just any graph — that node exists as a graph, and it is
+  // parented under the created table.
+  equal(req.nodeId, first.graphId, "export request nodeId is the created graph");
   const graphNode = first.store.state().nodes[req.nodeId];
   ok(graphNode, "export request nodeId exists in the store");
   equal(graphNode!.type, "graph", "export request targets the created graph node");
-  // Two independent runs emit identical requests (headless ids are a
-  // deterministic counter, so this is exact, not normalized).
-  deepEqual(second.requests, first.requests);
+  equal(graphNode!.parentId, first.tableId, "created graph is parented under the created table");
+  // Two independent runs: raw ids DIFFER (seeded stores) and follow
+  // the normalizer's eight-character suffix rule, yet the requests
+  // are equal after normalization — equivalence across generated ids
+  // is exercised, not assumed from identical counters.
+  ok(first.requests[0]!.nodeId !== second.requests[0]!.nodeId, "rerun graph ids differ before normalization");
+  ok(/^[a-z]+_[0-9a-z]{8}$/.test(first.graphId), `graph id follows the genId shape: ${first.graphId}`);
+  ok(collectGeneratedIds(first.requests).length > 0, "requests carry generated ids for the normalizer to wash");
+  deepEqual(normalizeForCompare(second.requests), normalizeForCompare(first.requests));
   // The workflow-created table state serializes identically to the UI's
   // (the table-data side of the workflow route; graph pixels are the
   // host's DOM render and are out of headless scope — see file header).

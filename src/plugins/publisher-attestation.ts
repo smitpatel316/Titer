@@ -37,6 +37,7 @@
 //   attestationPayload(manifest, entrySha256, analysesSha256):
 //     titer-publisher-attestation/v1
 //     publisher=<attestation.publisher>
+//     keyId=<attestation.keyId>
 //     id=<manifest.id>
 //     version=<manifest.version>
 //     manifest=<sha256hex(canonical manifest JSON, attestation excluded)>
@@ -46,8 +47,8 @@
 //   signed bytes, replaying a signature onto a different id, version,
 //   manifest, entry file or analysis set fails verification; swapping
 //   any of them after signing fails too. Stripping the attestation
-//   field from a reserved-id manifest fails earlier, structurally
-//   (manifest.ts requires it for reserved ids).
+//   field from a reserved-id manifest fails at parse-time
+//   verification in the loader (manifest.ts checks only its shape).
 //
 // ── Key storage and rotation (honest story) ─────────────────────────────
 //   - The pinned root below ships PUBLIC keys only. Rotation = pin a
@@ -202,15 +203,38 @@ export function sha256HexSync(text: string): string {
 
 // ── Canonical payload ───────────────────────────────────────────────────
 
+/** Deepest nesting `canonicalJson` traverses (CodeRabbit #132): a
+ *  crafted package whose analyses nest choice options thousands deep
+ *  must fail closed with a TypeError, not overflow the stack
+ *  (RangeError) mid-hash. Real analysis specs nest a handful of levels
+ *  (spec → parameters → options); 64 is generous headroom. The loader
+ *  enforces the same limit at parse time as a validation error. */
+export const MAX_CANONICAL_JSON_DEPTH = 64;
+
 /** Stable JSON with recursively sorted object keys — the canonical form
  *  the manifest/analyses hashes are taken over. Arrays keep order
- *  (permission order is part of the reviewed content). */
+ *  (permission order is part of the reviewed content). Fails closed
+ *  (TypeError) on non-finite numbers — JSON would otherwise encode
+ *  them as `null`, letting a tampered `null` hash-collide with a
+ *  signed non-finite value — and on nesting past
+ *  MAX_CANONICAL_JSON_DEPTH. Callers on verification paths convert the
+ *  throw into a refusal; it must never escape as a crash. */
 export function canonicalJson(value: unknown): string {
+  return canonicalJsonAt(value, 0);
+}
+
+function canonicalJsonAt(value: unknown, depth: number): string {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new TypeError("canonicalJson: non-finite numbers have no canonical form");
+  }
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (depth > MAX_CANONICAL_JSON_DEPTH) {
+    throw new TypeError(`canonicalJson: nesting exceeds ${MAX_CANONICAL_JSON_DEPTH} levels`);
+  }
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJsonAt(v, depth + 1)).join(",")}]`;
   const rec = value as Record<string, unknown>;
   const keys = Object.keys(rec).filter((k) => rec[k] !== undefined).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJsonAt(rec[k], depth + 1)}`).join(",")}}`;
 }
 
 /** The manifest content the signature binds: every validated field
@@ -246,6 +270,11 @@ export function attestationPayload(
   return [
     "titer-publisher-attestation/v1",
     `publisher=${publisher}`,
+    // keyId is inside the signed bytes (CR #132): the header promises
+    // the payload binds it — changing only publisherAttestation.keyId
+    // must change what was signed, not merely re-select a pinned key
+    // at verify time. Exact-key lookup in the verifier is retained.
+    `keyId=${att?.keyId ?? ""}`,
     `id=${manifest.id}`,
     `version=${manifest.version}`,
     `manifest=${sha256HexSync(canonicalJson(attestedManifestContent(manifest)))}`,
@@ -378,8 +407,31 @@ export function verifyRecordAttestation(
       };
     }
   }
+  // CR #132 classification (record path, twin of the loader's): an
+  // unsigned non-reserved record needs no canonicalisation — its
+  // analyses hash to nothing nobody checks, and un-canonicalisable
+  // stored content must not refuse enable/rehydrate/launch for a
+  // package that never claimed attestation. Unsigned reserved ids
+  // still fail in verifyPublisherAttestation below.
+  if (manifest.publisherAttestation === undefined && !isReservedPluginId(manifest.id)) {
+    return { ok: true, attested: false };
+  }
   const resolvedEntrySha = entrySha256 ?? sha256HexSync(entrySource ?? "");
-  const analysesSha = sha256HexSync(canonicalJson(analyses));
+  let analysesSha: string;
+  try {
+    analysesSha = sha256HexSync(canonicalJson(analyses));
+  } catch {
+    // Stored analyses that cannot be canonicalised (non-finite numbers,
+    // over-deep nesting — CodeRabbit #132) fail closed as a verdict,
+    // never as a throw: callers (launch/enable/rehydrate, marketplace
+    // update recovery) rely on a rejection value to refuse safely.
+    return {
+      ok: false,
+      reason:
+        `Plugin “${manifest.id}” has stored analyses that cannot be verified against its ` +
+        `publisher signature (unreadable or excessively nested content). Refusing to run it.`,
+    };
+  }
   return verifyPublisherAttestation(manifest, resolvedEntrySha, analysesSha, trustRoot);
 }
 
@@ -393,9 +445,10 @@ export type AttestationVerdict =
  * Verify a manifest's publisher attestation against a trust root
  * (defaults to the pinned root above; tests pin their own).
  *
- *   - reserved id, no attestation → fail (structural rejection in
- *     manifest.ts normally catches this first; repeated here so no
- *     caller can skip it by hand-building a manifest);
+ *   - reserved id, no attestation → fail (manifest.ts checks only
+ *     the attestation's shape, so this is the rejection every
+ *     install path goes through — no caller can skip it by
+ *     hand-building a manifest);
  *   - reserved id, attestation publisher ≠ "titer" → fail;
  *   - attestation present, publisher unpinned → fail (never ignored);
  *   - attestation names an unpinned keyId → fail (revoked/unknown);
@@ -435,8 +488,16 @@ export function verifyPublisherAttestation(
         `was signed by “${att.publisher}”. Refusing a reserved id attested by another publisher.`,
     };
   }
-  const keys = trustRoot[att.publisher];
-  if (!keys || keys.length === 0) {
+  // Own-property array only (CodeRabbit #132): a publisher named
+  // "__proto__"/"constructor"/"toString" — or any inherited member —
+  // must read as an unknown publisher, never resolve through the
+  // prototype chain to a non-array whose `.find` then throws. A throw
+  // here escapes the marketplace update recovery (which restores the
+  // old record on a loader rejection but not on an exception).
+  const keys = Object.prototype.hasOwnProperty.call(trustRoot, att.publisher)
+    ? trustRoot[att.publisher]
+    : undefined;
+  if (!Array.isArray(keys) || keys.length === 0) {
     return {
       ok: false,
       reason:
@@ -445,7 +506,9 @@ export function verifyPublisherAttestation(
         `signature.`,
     };
   }
-  const key = keys.find((k) => k.keyId === att.keyId);
+  const key = keys.find(
+    (k) => k !== null && typeof k === "object" && k.keyId === att.keyId,
+  );
   if (!key) {
     return {
       ok: false,
@@ -454,7 +517,23 @@ export function verifyPublisherAttestation(
         `pinned signing key in this Titer — it may have been rotated out or revoked. Refusing to install.`,
     };
   }
-  const payload = attestationPayload(manifest, entrySha256, analysesSha256);
+  let payload: string;
+  try {
+    payload = attestationPayload(manifest, entrySha256, analysesSha256);
+  } catch {
+    // CR #132: a stored signed record whose manifest fields cannot be
+    // encoded (e.g. networkHosts: null or non-array permissions from
+    // tampered persisted JSON — startup checks only manifest.id)
+    // must fail as a verdict, never throw past callers that rely on
+    // the { ok:false, reason } refusal shape (update recovery,
+    // rehydration grant-clearing) instead of an escaping exception.
+    return {
+      ok: false,
+      reason:
+        `The publisher signature on “${manifest.id}” ${manifest.version} does not verify — its signed ` +
+        `manifest cannot be encoded (malformed stored fields). Refusing to install.`,
+    };
+  }
   if (!rsaPkcs1Sha256Verify(key, payload, att.signature)) {
     return {
       ok: false,

@@ -38,6 +38,10 @@ export interface PluginManifest {
   minAppVersion?: string;
   networkHosts?: string[];
   workspacePanel?: "project" | "table" | "flow" | "off";
+  /** Publisher attestation (seq 755, mirrored sweep 134 — this port
+   *  drifted when the field landed): present on signed packages,
+   *  required for reserved ids, verified by the loader. */
+  publisherAttestation?: { publisher: string; keyId: string; signature: string };
 }
 
 /**
@@ -58,6 +62,10 @@ export interface ParsedPluginPackage {
    *  (documented, loader.ts) — the store launches the Isolation frame
    *  from it on enable (diff (5)). */
   entrySource?: string;
+  /** Entry-source SHA-256 at parse, for attested packages (seq 755). */
+  entrySha256?: string;
+  /** Whether the package carried a verified publisher attestation. */
+  attested?: boolean;
 }
 
 /** One installed plugin (documented, loader.ts). */
@@ -76,6 +84,10 @@ export interface PluginRecord {
    * relaunch after an app restart. Analysis-only plugins carry none.
    */
   entrySource?: string;
+  /** SHA-256 of the entry source at install, for attested plugins
+   *  (seq 755): persisted for enable/rehydrate/launch re-verification
+   *  even when the source itself dropped over the persistence cap. */
+  entrySha256?: string;
 }
 
 /**

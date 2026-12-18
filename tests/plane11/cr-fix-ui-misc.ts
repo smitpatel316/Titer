@@ -58,7 +58,7 @@ for (const f of ["src/components/convert-to-nested-dialog.tsx", "src/components/
   check(`PR90 FIX ${f} ignores keys while a native dialog owns focus and Enter outside the panel`, () => {
     const src = read(f);
     ok(src.includes('document.querySelector("dialog[open]")'), "native-dialog guard present");
-    ok(src.includes("panel?.contains"), "Enter restricted to this sheet's panel");
+    ok(src.includes("panel?.contains") || src.includes("panel.contains"), "Enter restricted to this sheet's panel");
   });
 }
 

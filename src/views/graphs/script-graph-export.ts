@@ -132,7 +132,11 @@ async function withDrawnGraph<T>(
         : { data: exportedData, layout: withoutDenseNote(mergedLayout) };
     return await fn(Plotly, figure, size);
   } finally {
-    void loadPlotly().then((Plotly) => Plotly.purge(el));
+    // Awaited (seq 750 narrowing): the purge's layer commits must land
+    // inside this span, never after it ends and a dialog is granted.
+    await loadPlotly()
+      .then((Plotly) => Plotly.purge(el))
+      .catch(() => {});
     el.remove();
   }
 }

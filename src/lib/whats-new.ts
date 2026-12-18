@@ -38,6 +38,60 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.7.4",
+    title: "Titer 2.7.4 \u2014 sweep 138, FlowJo spillover spellings",
+    items: [
+      "Imports and tables: oversized .prism replicate ranges and over-declared layouts are refused instead of fabricating columns, group and subcolumn renames keep their variable types, level order and label variable, and cell-background paint clamps negative range starts.",
+      "Export and flow: Keynote export refuses non-finite geometry, writing a ragged row wider than the table no longer crashes, and lone case or space variants of $SPILLOVER, $SPILL and $COMP are canonicalised so compensation is no longer silently absent.",
+      "Testing: plane24 pin suites, a mounted-frame plugin provenance E2E and a third FlowJo compensation E2E join the gate. Seq 750 remains open \u2014 narrowed, not a proven fix.",
+    ],
+  },
+  {
+    version: "2.7.3",
+    title: "Titer 2.7.3 \u2014 sweeps 135/137, FlowJo compensation shapes",
+    items: [
+      "Statistics and flow: huge-shape gamma and F distributions are accurate off-centre again, WSP ellipse gates survive extreme display scales, arcsinh keeps subnormal intermediates, and FCS export escapes Windows reserved file names with extensions.",
+      "Plugins, imports and updates: attested panel plugins over the persistence cap launch from hash-verified recovered source, XLSX markup declarations no longer import as phantom rows, converter dialogs re-confirm only on real changes, and rollback staging no longer quits a forced update.",
+      "Search and testing: floating notes are findable, variable-type level reads no longer crash on short rows, and sweep135/plane23 pin suites plus a nested FlowJo compensation E2E join the gate. Seq 750 remains open \u2014 narrowed, not a proven fix.",
+    ],
+  },
+  {
+    version: "2.7.2",
+    title: "Titer 2.7.2 \u2014 sweeps 135\u2013136, security remainder, FlowJo compensation E2E",
+    items: [
+      "Workflows and export: cleaning empty rows no longer retargets exclusions, backgrounds or row-group bands onto the wrong data; .pzfx/.prism writers now name line-break collapse and renamed-title heading loss instead of rewriting silently, and comma-decimal export leaves renamed title columns alone.",
+      "Security and updates: plugin probe fixtures are committed and hash-bound, side-by-side staging can enforce an expected checksum, the Linux harness X server requires an auth cookie, release CI drops its write grant, and the manifest signing ceremony is documented with an offline verifier. Signing itself is still held for the publisher-key ceremony.",
+      "Testing: plane21/plane22 pin suites, a runtime-generated FlowJo compensation E2E with per-event oracle values, and strengthened CodeRabbit pins join the gate. Seq 750 remains open \u2014 narrowed with new crash evidence, not a proven fix.",
+    ],
+  },
+  {
+    version: "2.7.1",
+    title: "Titer 2.7.1 \u2014 sweep 134 hardening",
+    items: [
+      "Plugins and updates: a stale project-bound plugin session no longer serves a new project, attestation loss on update stays disabled for review, translated Intel installs on Apple Silicon select the right update asset, and a wrong-architecture update is no longer offered as installable.",
+      "FlowJo and statistics: markup-bearing XLSX processing instructions no longer import as phantom rows, gating depth caps measure the tree in either order, covariance scale handling is relative, and huge-shape gamma/F distributions stay accurate near the mean.",
+      "Dialogs and wiring: converter controls respect the busy state, stale parse workers cannot fail their replacements, and sweep-134 pin suites join the gate. Seq 750 remains open \u2014 not a proven fix.",
+    ],
+  },
+  {
+    version: "2.7.0",
+    title: "Titer 2.7.0 \u2014 plugin publisher attestation, updater hardening",
+    items: [
+      "Plugins: reserved plugin ids now require publisher attestation signed with the Titer publisher key, and project scope is guarded so a plugin cannot reach outside the project it was opened for.",
+      "Updates: per-architecture update assets, publisher-signature verification, and clean-launch rollback \u2014 an update that fails its first launch rolls back instead of stranding the install.",
+      "CodeRabbit rounds 19\u201320 and coverage ratchets: huge-shape distribution caps, duplicate import naming, dialog focus fallbacks for disconnected or disabled invokers, and equivalence-harness identity fixes. Seq 750 remains open \u2014 not a proven fix.",
+    ],
+  },
+  {
+    version: "2.6.5",
+    title: "Titer 2.6.5 \u2014 sweep 133, CodeRabbit rounds 17\u201318, coverage ratchets",
+    items: [
+      "Bug sweep 133 landed across graphs, FlowJo, statistics, dialogs and Rust \u2014 wide spaghetti duplicate-X, logicle/arcsinh overflow, frequency bins at extreme ranges, fallback-menu hangs, forced-update throws, and updater/plugin-fetch races.",
+      "Two more CodeRabbit burn-down rounds (17 and 18) fixed hidden-axis scale bars, summary overflow fallbacks, Windows CLI console handles, import-sheet IME keys, gating-ML naming, and plugin liveness checks.",
+      "Testing: plane17/plane18 and sweep-133 pin suites are wired into the gate, Rust and TypeScript coverage baselines ratchet against regression, and the headless mocked-bridge E2E batch grows to 18 cases. Seq 750 remains open \u2014 this release is further mitigation, not a proven fix.",
+    ],
+  },
+  {
     version: "2.6.4",
     title: "Titer 2.6.4 \u2014 sweep 132, dialog gate FIFO, headless E2E",
     items: [

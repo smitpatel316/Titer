@@ -544,14 +544,34 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     // space (prism.ts cleanText — Prism's own model). Name it at write
     // time so the coming-back-different value is never a surprise
     // (fuzz/770).
-    const breakCount =
-      (/[\r\n]/.test(name) ? 1 : 0) +
-      data.columns.filter((c) => /[\r\n]/.test(c)).length +
-      data.rows.reduce((n, row) => n + row.filter((c) => typeof c === "string" && /[\r\n]/.test(c)).length, 0);
+    // The row-title heading (columns[0]) is not written — the reader
+    // restores "Title" — so its break is never counted as written
+    // (Low#208); it gets its own sentence below. A value holding only
+    // breaks/whitespace cleans to "" and reads back empty, not a
+    // space (Low#209, prism.ts cleanText/csvCol), so blanks are named.
+    const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
+    const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+    if (hasBreak(data.columns[0])) {
+      issues.push({
+        severity: "warning",
+        message: `${displayName} row-title heading has a line break — the heading is not written to .prism, so it reads back as “Title”.`,
+      });
+    }
+    // Titles and cells read back differently when break-only: a blank
+    // cell becomes empty, but the reader substitutes a fallback name
+    // for a blank title ("Y" for a data set, "Imported table" for the
+    // table — prism.ts). Count and report them separately so the
+    // warning never claims a title reads back blank.
+    const titleValues = [name, ...data.columns.slice(1)];
+    const cellValues = data.rows.flat();
+    const writtenValues = [...titleValues, ...cellValues];
+    const breakCount = writtenValues.filter(hasBreak).length;
+    const blankCells = cellValues.filter(breakOnly).length;
+    const blankTitles = titleValues.filter(breakOnly).length;
     if (breakCount > 0) {
       issues.push({
         severity: "warning",
-        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.`,
+        message: `${displayName} has ${breakCount} value${breakCount === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back. The breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank instead of a space.` : ""}${blankTitles > 0 ? ` ${blankTitles} title${blankTitles === 1 ? "" : "s"} holding only line breaks take${blankTitles === 1 ? "s" : ""} the reader's fallback name (“Y” for a data set, “Imported table” for the table) instead.` : ""}`,
       });
     }
     // A day-first date X reading has no .prism home: the dates are written
@@ -584,8 +604,14 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     }
     if (data.hideRowTitles) droppedTableBits.push("its hidden row titles");
     if (data.errorFormat === "sd") droppedTableBits.push("its SD error format (the SEM default applies on open)");
-    if (data.rowTitleHeader && data.rowTitleHeader !== data.columns[0]) {
-      droppedTableBits.push(`its row-title heading “${data.rowTitleHeader}”`);
+    // The row-title heading is not written (the reader restores "Title"):
+    // named whether it lives in rowTitleHeader (the imported-heading
+    // sentinel under a "Title" columns[0]) or in a renamed columns[0] —
+    // the sentinel-only check used to let a renamed heading vanish
+    // unnamed (mirrors the .pzfx writer).
+    const rowTitleHeading = data.columns[0] === "Title" ? data.rowTitleHeader : data.columns[0];
+    if (rowTitleHeading && rowTitleHeading !== "Title") {
+      droppedTableBits.push(`its row-title heading “${rowTitleHeading}”`);
     }
     if (table.transform) droppedTableBits.push("its transform link (written with its current values as a static table)");
     if (droppedTableBits.length) {

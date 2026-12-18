@@ -40,13 +40,18 @@ export function TemplateDialog({
   const [instructions, setInstructions] = React.useState("");
 
   // A fresh dialog starts from the project title, with the other fields blank.
+  // Sweep 134: keyed on `kind` alone (title read through a ref) — a
+  // project rename landing while the dialog stood open used to reset
+  // every field, discarding the typed description/instructions.
+  const defaultNameRef = React.useRef(defaultName);
+  defaultNameRef.current = defaultName;
   React.useEffect(() => {
     if (kind) {
-      setName(defaultName);
+      setName(defaultNameRef.current);
       setDescription("");
       setInstructions("");
     }
-  }, [kind, defaultName]);
+  }, [kind]);
 
   if (!kind) return null;
   const label = KIND_LABEL[kind];
@@ -68,7 +73,7 @@ export function TemplateDialog({
       open
       onClose={closeSelector}
       title={`Save As ${label}`}
-      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is not the file name; the save panel asks where to put the file. Add a description or instructions and they show, under that name, when the file is opened — instructions take precedence when both are given. ${templateExportWarning(kind)}`}
+      description={`Save this project as a ${label.toLowerCase()} file, with its analyses and graphs, to reuse on new data. The name below is not the file name; the save panel asks where to put the file. Add a description or instructions and they show, under that name, when the file is opened (a method shows its note in the applied report instead) — instructions take precedence when both are given. ${templateExportWarning(kind)}`}
       footer={
         <Button variant="accent" onClick={save}>
           Save {label}
@@ -97,7 +102,7 @@ export function TemplateDialog({
           />
         </label>
         <label className="flex flex-col gap-1.5 text-regular">
-          Instructions <span className="text-small text-secondary">(optional — shown when the {label.toLowerCase()} is opened)</span>
+          Instructions <span className="text-small text-secondary">(optional — shown when the {label.toLowerCase()} is opened{kind === "method" ? ", or in its applied report" : ""})</span>
           <textarea
             className={FIELD}
             rows={3}

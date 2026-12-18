@@ -41,11 +41,17 @@
 // span nested in a dialog's own show callback (it would otherwise
 // wait on the very dialog that is waiting on it): such a span is
 // granted at once, still counts busy so the NEXT dialog waits for
-// it, and registers with the process backend as exempt so the
-// backend does not queue it behind its own dialog. A span started
-// synchronously inside the show callback is recognized as nested;
-// one started later must use the context the callback receives
-// (`show: (ctx) => ctx.withRender(...)`).
+// it, and registers with the process backend as exempt. The backend
+// exemption is narrower than the flag (sweep 132 Rust, sweep 133
+// twin): it applies only while THIS window's dialog holds the
+// slot. The callback runs after its own dialog released, another
+// window may have presented since, and an exempt span registering
+// then is the seq-750 overlap under that window's sheet — so
+// cross-window, the span parks like any other (parking cannot
+// deadlock: the other window's dismissal is user-driven). A span
+// started synchronously inside the show callback is recognized as
+// nested; one started later must use the context the callback
+// receives (`show: (ctx) => ctx.withRender(...)`).
 //
 // Backend failures (sweep 131): registration used to fail OPEN — a
 // failed process-gate begin logged and the render ran anyway, over
@@ -102,10 +108,11 @@ export interface RenderSpanOptions {
  *
  *  `beginRender` WAITS (sweep 131): it resolves only once no dialog
  *  is showing or queued ahead of the span — the Rust
- *  `dialog_gate_begin` command must do the same (lane D), taking the
- *  span's FIFO place behind any showing/queued dialog, and must
- *  accept `exempt` for a span nested in the showing dialog's own
- *  callback (granted at once, still counted busy). */
+ *  `dialog_gate_begin` command does the same, taking the span's
+ *  FIFO place behind any showing/queued dialog. `exempt` marks a
+ *  span nested in a dialog callback, but the backend honours it
+ *  only while that same window's dialog holds the slot (sweep
+ *  132/133): under another window's dialog the span parks. */
 export interface ProcessGateBackend {
   beginRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
   endRender(windowLabel: string, label: string, opts?: RenderSpanOptions): Promise<void>;
@@ -177,7 +184,14 @@ export class SharedProcessGate implements ProcessGateBackend {
   }
 
   beginRender(window: string, label: string, opts?: RenderSpanOptions): Promise<void> {
-    if (opts?.exempt) {
+    // Sweep 133: mirror the Rust gate — exempt registers at once
+    // only under THIS window's showing dialog. The old twin
+    // granted exempt unconditionally, so a callback span from
+    // window A registered under window B's sheet in tests/browser
+    // while production parked it: the twin hid the very overlap
+    // the gate exists to prevent. Cross-window (or queued-ahead)
+    // exempt spans take the normal FIFO path below.
+    if (opts?.exempt && this.showing?.window === window) {
       this.countBusy(window, label, true);
       return Promise.resolve();
     }
@@ -199,7 +213,7 @@ export class SharedProcessGate implements ProcessGateBackend {
     });
   }
 
-  endRender(window: string, label: string): Promise<void> {
+  endRender(window: string, label: string, _opts?: RenderSpanOptions): Promise<void> {
     const busy = this.busyByWindow.get(window) ?? 0;
     if (busy <= 0) {
       this.log(`xwindow render end "${label}" (window=${window}) without a matching begin; ignoring`);

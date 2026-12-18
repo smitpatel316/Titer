@@ -16,9 +16,35 @@ import * as React from "react";
 import { Button, Field, Input, NumberInput } from "../ui/controls";
 import { returnFocusTarget } from "../ui/dialog";
 import { useProjectStore } from "../store/use-project-store";
+import {
+  MAX_NESTED_SUBGROUPS,
+  nestedLabelAllocation,
+  nestedSubgroupCountProblem,
+} from "../lib/convert-to-nested";
 
 /** Default subgroup labels for a count: S1, S2… — as in `newNestedTable`. */
 const defaultLabels = (subgroups: number) => Array.from({ length: subgroups }, (_, s) => `S${s + 1}`);
+
+/** What a keypress on the convert sheet does. The sheet carries text
+ *  fields (subgroup names, the subgroup count), so it takes the same
+ *  guards the import sheet uses: an IME composition keystroke (the
+ *  Escape that cancels composition, the Enter that confirms a candidate)
+ *  is never a sheet command, a key another handler already consumed is
+ *  left alone, and Enter confirms only off a field/button — plain Escape
+ *  still cancels from anywhere, plain Enter on the panel converts. */
+export function convertToNestedKeyAction(e: {
+  key: string;
+  isComposing: boolean;
+  defaultPrevented: boolean;
+  targetIsButton: boolean;
+  targetIsField: boolean;
+  inPanel: boolean;
+}): "cancel" | "convert" | null {
+  if (e.isComposing || e.defaultPrevented) return null;
+  if (e.key === "Escape") return "cancel";
+  if (e.key === "Enter" && !e.targetIsField && !e.targetIsButton && e.inPanel) return "convert";
+  return null;
+}
 
 /** The largest subgroup count ≤ 4 that tiles the rows, else 1 subgroup. */
 const defaultSubgroups = (rows: number) => [4, 3, 2].find((n) => rows % n === 0) ?? 1;
@@ -75,17 +101,27 @@ export function ConvertToNestedDialog() {
       // owns the keyboard: its keystrokes must never reach this listener —
       // Enter in its textarea used to convert the table behind it.
       if (document.querySelector("dialog[open]")) return;
-      const action = convertSheetKeyAction({
+      const target = e.target;
+      const action = convertToNestedKeyAction({
         key: e.key,
         isComposing: e.isComposing,
-        targetIsButton: e.target instanceof HTMLButtonElement,
+        defaultPrevented: e.defaultPrevented,
+        targetIsButton:
+          target instanceof HTMLButtonElement ||
+          (target instanceof Element &&
+            target.closest('a[href], summary, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"])') !== null),
+        targetIsField:
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement,
+        inPanel: panel ? panel.contains(target as Node) : false,
       });
-      if (action === "close") {
+      if (action === "cancel") {
         e.preventDefault();
         keyActionRef.current.closeSelector();
         return;
       }
-      if (action === "convert" && panel?.contains(e.target as Node)) {
+      if (action === "convert") {
         e.preventDefault();
         keyActionRef.current.convert();
         return;
@@ -119,30 +155,36 @@ export function ConvertToNestedDialog() {
   const datasets = table.data.columns.slice(1);
   const replicates = subgroups !== null && subgroups >= 1 ? rows / subgroups : NaN;
   const tiles = Number.isInteger(replicates) && replicates >= 1;
+  // Sweep 135: the count rules (including the subgroup cap that
+  // keeps a tiling 100000 from rendering 100k label fields) live in
+  // lib/convert-to-nested, pinned as behaviour.
+  const countProblem = nestedSubgroupCountProblem(rows, subgroups);
   const problem =
     table.frozen
       ? `Table “${table.name}” is frozen — unfreeze it before converting it.`
-      : subgroups === null
-        ? "Choose how many subgroups each group splits into."
-        : subgroups < 1
-          ? "Needs at least 1 subgroup per group."
-          : !tiles
-            ? `${rows} rows don't split into ${subgroups} equal subgroups — pick a subgroup count that divides ${rows}.`
-            : labels.length !== subgroups
-              ? `Needs ${subgroups} subgroup labels, one per subgroup.`
-              : labels.some((l) => !l.trim())
-                ? "A subgroup label must not be empty."
-                : labels.some((l) => l.includes(":"))
-                  ? "A subgroup label must not contain “:” — a nested column name uses “:” to separate group, subgroup and replicate."
-                  : new Set(labels.map((l) => l.trim())).size !== labels.length
-                    ? "The subgroups of a group need distinct labels."
-                    : null;
+      : countProblem !== null
+        ? countProblem
+        : labels.length !== subgroups
+          ? `Needs ${subgroups} subgroup labels, one per subgroup.`
+          : labels.some((l) => !l.trim())
+            ? "A subgroup label must not be empty."
+            : labels.some((l) => l.includes(":"))
+              ? "A subgroup label must not contain “:” — a nested column name uses “:” to separate group, subgroup and replicate."
+              : new Set(labels.map((l) => l.trim())).size !== labels.length
+                ? "The subgroups of a group need distinct labels."
+                : null;
 
   const changeSubgroups = (n: number | null) => {
     setSubgroups(n);
     setError(null);
     if (n !== null && n >= 1) {
-      setLabels((prev) => Array.from({ length: n }, (_, s) => prev[s] ?? `S${s + 1}`));
+      // Sweep 134: cap the allocation — a typed 999999999 allocated a
+      // billion-entry labels array and froze the sheet. Sweep 135:
+      // the cap is also MAX_NESTED_SUBGROUPS, so a tiling count on a
+      // huge table cannot allocate (or render) 100k labels either;
+      // the problem message still names the real count.
+      const alloc = nestedLabelAllocation(rows, n);
+      setLabels((prev) => Array.from({ length: alloc }, (_, s) => prev[s] ?? `S${s + 1}`));
     }
   };
 
@@ -196,7 +238,7 @@ export function ConvertToNestedDialog() {
           <Field label="Subgroups per group">
             <NumberInput value={subgroups} onChange={changeSubgroups} />
           </Field>
-          {tiles && (
+          {tiles && subgroups !== null && subgroups <= MAX_NESTED_SUBGROUPS && (
             <div className="grid grid-cols-2 gap-2">
               {labels.map((label, s) => (
                 <Field key={s} label={`Subgroup ${s + 1} name`}>

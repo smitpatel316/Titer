@@ -21,8 +21,8 @@ import sys
 
 PARAMS = ["FSC-A", "SSC-A", "FITC-A", "PE-A", "APC-A"]
 FLUORS = ["FITC-A", "PE-A", "APC-A"]
-# S[source][detector]: FITC spills 15% into PE; PE 8% into FITC, 10%
-# into APC; APC 3% into PE. Diagonal 1.
+# S[source][detector]: FITC spills 15% into PE, 2% into APC; PE 8%
+# into FITC, 10% into APC; APC 1% into FITC, 3% into PE. Diagonal 1.
 SPILL = [
     [1.0, 0.15, 0.02],
     [0.08, 1.0, 0.10],

@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "./fixtures";
 import { e2e, openHeadlessApp, expectNoUnhandledBridgeCalls } from "./headless-helpers";
 
+const packageVersion: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+
 test("a workspace extension opens beside the sheet and closes without changing it", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((version) => {
     if (window.top !== window) return;
-    localStorage.setItem("titer.whats-new-seen", "2.6.4");
+    localStorage.setItem("titer.whats-new-seen", version);
     const record = {
       manifest: {
         id: "example.companion",
@@ -26,7 +28,7 @@ test("a workspace extension opens beside the sheet and closes without changing i
       entrySource: "document.body.textContent = 'Workspace ready';",
     };
     localStorage.setItem("titer.marketplace.installed.v1", JSON.stringify([record]));
-  });
+  }, packageVersion);
   const decline = page.getByRole("button", { name: "Don't share", exact: true });
   await page.addLocatorHandler(decline, async () => { await decline.click(); });
   await openHeadlessApp(page);
@@ -35,6 +37,16 @@ test("a workspace extension opens beside the sheet and closes without changing i
   await toggle.click();
   const panel = page.getByRole("complementary", { name: "Test companion" });
   await expect(panel.frameLocator("iframe").getByText("Workspace ready")).toBeVisible();
+  const access = await panel.frameLocator("iframe").locator("body").evaluate(async () => {
+    const { titer } = window as unknown as { titer: { readTable(args: object): Promise<unknown> } };
+    const canRead = (args: object) => titer.readTable(args).then(() => true, () => false);
+    return [
+      await canRead({ projectId: "untitled" }),
+      await canRead({ projectId: "untitled", project_id: "another-project" }),
+      await canRead({ project_id: "another-project" }),
+    ];
+  });
+  expect(access).toEqual([true, false, false]);
   await expect(page.locator("main[data-pane=sheet]")).toBeVisible();
   await panel.getByRole("button", { name: "Close Test companion" }).click();
   await expect(panel).toHaveCount(0);
@@ -46,15 +58,15 @@ test("Flow QC reads only sample metadata and closes when returning to a sheet", 
   const base = "src/plugins/examples/flow-qc/";
   const manifest = JSON.parse(readFileSync(base + "plugin.json", "utf8"));
   const entrySource = readFileSync(base + manifest.entry, "utf8");
-  await page.addInitScript(({ manifest, entrySource }) => {
+  await page.addInitScript(({ manifest, entrySource, version }) => {
     if (window.top !== window) return;
     localStorage.setItem("titer.flow.enabled", "1");
-    localStorage.setItem("titer.whats-new-seen", "2.6.4");
+    localStorage.setItem("titer.whats-new-seen", version);
     localStorage.setItem("titer.marketplace.installed.v1", JSON.stringify([{
       manifest, entrySource, status: "enabled", grantedPermissions: ["read-flow-summary"],
       analyses: [], installedAt: new Date().toISOString(), source: { kind: "zip", name: "flow.zip" },
     }]));
-  }, { manifest, entrySource });
+  }, { manifest, entrySource, version: packageVersion });
   const decline = page.getByRole("button", { name: "Don't share", exact: true });
   await page.addLocatorHandler(decline, async () => { await decline.click(); });
   await openHeadlessApp(page);

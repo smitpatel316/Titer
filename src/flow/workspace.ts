@@ -662,6 +662,20 @@ function writeSample(
     list.push(pop);
     childrenByParent.set(pop.parentId, list);
   }
+  // Sweep 133: two transforms for one parameter previously wrote
+  // both declarations while transformsByParam kept only the last —
+  // re-import silently dropped one, and when the first was
+  // unresolvable the map and the writer disagreed about which
+  // transform the gate geometry used. Refuse duplicates by name.
+  const seenTransformParams = new Set<string>();
+  for (const t of sample.transforms ?? []) {
+    if (seenTransformParams.has(t.parameter)) {
+      throw new Error(
+        `Sample "${sample.name}": duplicate transform for parameter "${t.parameter}" — a parameter carries one transform; refusing to export a workspace whose re-import would silently drop one.`,
+      );
+    }
+    seenTransformParams.add(t.parameter);
+  }
   const transformsByParam = new Map<string, ResolvedFlowTransform>();
   const unresolvableTransforms = new Map<string, string>();
   for (const t of sample.transforms ?? []) {

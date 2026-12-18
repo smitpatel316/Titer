@@ -306,17 +306,16 @@ pub fn load_tokens(provider: &str, account_id: &str) -> Result<TokenSet, CloudEr
 }
 
 pub fn delete_tokens(provider: &str, account_id: &str) -> Result<(), CloudError> {
+    // Sweep 133 Med: keychain_delete_both now propagates a refused
+    // delete from EITHER service (NoEntry is already-gone success),
+    // so a legacy copy that refused deletion can no longer hide
+    // behind the new service reporting absent.
     crate::identity::keychain_delete_both(
         KEYCHAIN_SERVICE,
         KEYCHAIN_SERVICE_LEGACY,
         &token_account(provider, account_id),
-    );
-    match keychain_entry(&token_account(provider, account_id))
-        .and_then(|entry| entry.delete_credential().map_err(keychain_error))
-    {
-        Err(CloudError::NotAuthenticated { .. }) => Ok(()), // already gone
-        other => other,
-    }
+    )
+    .map_err(keychain_error)
 }
 
 /// BYO OAuth credentials, as stored in the keychain (JSON). The secret is
@@ -1182,50 +1181,69 @@ pub fn plugin_secure_get(plugin_id: String, key: String) -> Result<Option<String
     .map_err(|_| "Secure storage could not be read — the OS keychain refused.".to_string())
 }
 
-/// Delete after an existence check (sweep 132): the load only
-/// computes the `existed` return value, so a REFUSED read (locked
-/// keychain, legacy service error) must not abort the delete — the
-/// secret the user asked to forget would stay, even though the
-/// best-effort delete might well succeed. A refusal reports
-/// `existed = true` (unknown, assume present); the delete always
-/// runs.
-fn delete_after_existence_check<E>(
-    load: impl FnOnce() -> Result<Option<String>, E>,
-    delete: impl FnOnce(),
-) -> bool {
+/// Delete after an existence check, then VERIFY the secret is gone
+/// (sweep 132 + 133 Med). The first load only computes the `existed`
+/// return value, so a REFUSED read (locked keychain, legacy service
+/// error) must not abort the delete — the secret the user asked to
+/// forget would stay, even though the delete might well succeed. A
+/// refusal reports `existed = true` (unknown, assume present); the
+/// delete always runs. But success is only reported once verified:
+/// a refused delete propagates, and so does a verification re-load
+/// that still finds the secret or is itself refused — reporting
+/// `Ok(true)` when the keychain refused both the read and the
+/// delete (the sweep-133 bug) told the user a secret was forgotten
+/// while it stayed in place.
+fn delete_after_existence_check(
+    mut load: impl FnMut() -> Result<Option<String>, String>,
+    delete: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
     let existed = match load() {
         Ok(value) => value.is_some(),
         Err(_) => true,
     };
-    delete();
-    existed
+    delete()?;
+    match load()? {
+        None => Ok(existed),
+        Some(_) => Err(
+            "Secure storage could not delete — the secret is still in the OS keychain."
+                .to_string(),
+        ),
+    }
 }
 
 /// Delete a plugin's secret from the OS keychain. Returns whether
 /// anything was stored (`false` when the key was already absent).
+/// `Err` when the delete is refused or the secret cannot be
+/// verified gone afterwards (sweep 133) — never a false success.
 #[tauri::command]
 pub fn plugin_secure_delete(plugin_id: String, key: String) -> Result<bool, String> {
     if !plugin_secure_valid_id(&plugin_id) || !plugin_secure_valid_key(&key) {
         return Err("Secure storage needs a valid plugin id and key.".to_string());
     }
     let account = plugin_secure_account(&plugin_id, &key);
-    let existed = delete_after_existence_check(
+    delete_after_existence_check(
         || {
             crate::identity::keychain_load_with_legacy(
                 PLUGIN_KEYCHAIN_SERVICE,
                 PLUGIN_KEYCHAIN_SERVICE_LEGACY,
                 &account,
             )
+            .map_err(|_| {
+                "Secure storage could not verify the delete — the OS keychain refused."
+                    .to_string()
+            })
         },
         || {
             crate::identity::keychain_delete_both(
                 PLUGIN_KEYCHAIN_SERVICE,
                 PLUGIN_KEYCHAIN_SERVICE_LEGACY,
                 &account,
-            );
+            )
+            .map_err(|_| {
+                "Secure storage could not delete — the OS keychain refused.".to_string()
+            })
         },
-    );
-    Ok(existed)
+    )
 }
 
 #[cfg(test)]
@@ -1236,29 +1254,107 @@ mod tests {
     fn secure_delete_still_deletes_when_the_existence_read_is_refused() {
         // Sweep 132 Low: a refused existence read aborted
         // plugin_secure_delete before the delete, leaving the
-        // secret the user asked to forget in place.
+        // secret the user asked to forget in place. The delete is
+        // still attempted, and a verified-gone secret reports
+        // existed = true (unknown, assume present).
         use std::cell::Cell;
         let deleted = Cell::new(false);
+        let loads = Cell::new(0);
         let existed = delete_after_existence_check(
-            || Err::<Option<String>, _>("keychain refused"),
-            || deleted.set(true),
-        );
+            || {
+                loads.set(loads.get() + 1);
+                if loads.get() == 1 {
+                    Err("keychain refused".to_string())
+                } else {
+                    Ok(None)
+                }
+            },
+            || {
+                deleted.set(true);
+                Ok(())
+            },
+        )
+        .expect("verified delete succeeds");
         assert!(deleted.get(), "delete attempted despite the refused read");
         assert!(existed, "a refused read reports existed = true (unknown, assume present)");
 
         let deleted = Cell::new(false);
         let existed = delete_after_existence_check(
-            || Ok::<Option<String>, String>(None),
-            || deleted.set(true),
-        );
+            || Ok(None),
+            || {
+                deleted.set(true);
+                Ok(())
+            },
+        )
+        .expect("absent delete succeeds");
         assert!(deleted.get() && !existed, "absent secret: delete runs, existed = false");
 
         let deleted = Cell::new(false);
+        let loads = Cell::new(0);
         let existed = delete_after_existence_check(
-            || Ok::<Option<String>, String>(Some("secret".to_string())),
-            || deleted.set(true),
-        );
+            || {
+                loads.set(loads.get() + 1);
+                if loads.get() == 1 {
+                    Ok(Some("secret".to_string()))
+                } else {
+                    Ok(None)
+                }
+            },
+            || {
+                deleted.set(true);
+                Ok(())
+            },
+        )
+        .expect("present delete succeeds");
         assert!(deleted.get() && existed, "present secret: delete runs, existed = true");
+    }
+
+    #[test]
+    fn secure_delete_reports_failure_when_delete_cannot_be_verified() {
+        // Sweep 133 Med: keychain_delete_both swallowed its errors,
+        // so a keychain that refused BOTH the existence read and
+        // the delete still reported Ok(true) — "forgotten" while
+        // the secret stayed. Every unverified outcome is now Err.
+        use std::cell::Cell;
+
+        // Refused read + refused delete: Err, delete still attempted.
+        let deleted = Cell::new(false);
+        let outcome = delete_after_existence_check(
+            || Err("keychain refused".to_string()),
+            || {
+                deleted.set(true);
+                Err("delete refused".to_string())
+            },
+        );
+        assert!(deleted.get(), "delete attempted despite the refused read");
+        assert!(outcome.is_err(), "refused read + refused delete must not report success");
+
+        // Delete claims success but the secret is still there.
+        let loads = Cell::new(0);
+        let outcome = delete_after_existence_check(
+            || {
+                loads.set(loads.get() + 1);
+                Ok(Some("secret".to_string()))
+            },
+            || Ok(()),
+        );
+        assert!(outcome.is_err(), "a secret still present after delete must not report success");
+        assert_eq!(loads.get(), 2, "the verification re-load ran");
+
+        // Delete claims success but verification itself is refused.
+        let loads = Cell::new(0);
+        let outcome = delete_after_existence_check(
+            || {
+                loads.set(loads.get() + 1);
+                if loads.get() == 1 {
+                    Ok(Some("secret".to_string()))
+                } else {
+                    Err("keychain refused".to_string())
+                }
+            },
+            || Ok(()),
+        );
+        assert!(outcome.is_err(), "an unverifiable delete must not report success");
     }
 
     #[tokio::test]

@@ -72,7 +72,7 @@ await check("forced offer with only per-arch assets is installable and installs"
     isMacOs: () => true,
     currentPlatform: () => "macos" as const,
     appVersion: async () => "2.4.0",
-    fetchChannelManifest: async () => manifest({ updateArm64: asset("Titer-2.6.2.zip") }),
+    fetchChannelManifest: async () => manifest({ updateArm64: asset("Titer-2.6.2.zip"), updateX64: asset("Titer-2.6.2-x64.zip") }),
     lastChannelFetchError: () => null,
     latestVersion: async () => "2.6.2",
     askToUpdate: async (_v: string, forced: boolean, installable: boolean) => {

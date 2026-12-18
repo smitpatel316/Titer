@@ -250,7 +250,10 @@ check("L9: multiplication is not italics; escaped stars stay inside a pair; keys
   deepStrictEqual(richTitleSegments("2 * 3 * 4"), [{ text: "2 * 3 * 4" }]);
   deepStrictEqual(richTitleSegments("*log* conc"), [{ text: "log", italic: true }, { text: " conc" }]);
   deepStrictEqual(richTitleSegments("*a\\*b*"), [{ text: "a\\*b", italic: true }]);
-  strictEqual(formatLabelForPlotly("*a\\*b*"), "<i>a*b</i>");
+  // Low#234 (Round 19): the escaped star emits as `&#42;` so a second
+  // format pass cannot re-read it as an italic marker; Plotly decodes
+  // it back to `*`, so the rendered label is unchanged.
+  strictEqual(formatLabelForPlotly("*a\\*b*"), "<i>a&#42;b</i>");
   const nodes = formatLabelNodes("H_2O **x_1** H_2O");
   const keys = nodes
     .filter((node) => typeof node === "object" && node !== null)

@@ -394,6 +394,21 @@ fn first_launch_check() -> bool {
     !ASKED.swap(true, Ordering::Relaxed)
 }
 
+/// The rollback watch's OWN first-window token (Lane B review): the
+/// daily update check and the clean-launch watcher used to share
+/// `first_launch_check`'s single per-process claim, and the daily
+/// check — which asks first at module load — always took it, so with
+/// automatic checks on (the default) the watcher saw "not first" on
+/// every launch and never confirmed a clean launch or offered a
+/// crash-loop rollback. Independent claim, same semantics: only the
+/// first window to ask runs the watch.
+#[tauri::command]
+fn first_launch_check_for_rollback() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    !ASKED.swap(true, Ordering::Relaxed)
+}
+
 /// The sample project, which ships inside the app, opened as a new document.
 #[tauri::command]
 async fn open_sample(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -743,19 +758,18 @@ use r_engine::*;
 use session::*;
 
 fn main() {
-    // GUI-subsystem Windows builds start with no console: attach to the
-    // parent's, if it has one, so CLI output (`titer --help`, convert,
-    // export) reaches the invoking terminal. Launched from Explorer
-    // there is no parent console, the call fails, and no console window
-    // is created — the point of the windows_subsystem attribute above.
-    #[cfg(windows)]
-    unsafe {
-        extern "system" {
-            fn AttachConsole(dw_process_id: u32) -> i32;
-        }
-        // ATTACH_PARENT_PROCESS
-        AttachConsole(0xFFFF_FFFF);
-    }
+    // GUI-subsystem Windows builds start with no console and no valid
+    // standard handles. Repair them before anything prints (cli.rs
+    // `ensure_windows_console`): inherited redirected handles are
+    // duplicated and restored around the parent-console attach (the
+    // attach overwrites the handle table, which would otherwise
+    // divert `titer --help > file` output back to the console), and a
+    // console is allocated only for headless CLI args that would
+    // otherwise have nowhere to write. Launched from Explorer with no
+    // CLI args, nothing is allocated and no console window appears —
+    // the point of the windows_subsystem attribute above.
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    cli::ensure_windows_console(cli::argv_needs_console(&argv));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_cli::init())
@@ -818,6 +832,13 @@ fn main() {
                     prev_hook(info);
                 }));
             }
+            // Lane B crash-loop accounting: a GUI launch that finds a
+            // post-update pending marker bumps its counter here, before
+            // any window — launches dying before the frontend loads
+            // still count toward the rollback offer. (After the CLI
+            // dispatch and GUI gate above, so headless invocations
+            // never count.)
+            updater::note_launch_for_update_rollback();
             ask_before_quitting(app.handle());
             show_menu_pictures();
             open_cli_files(app.handle(), cli_files);
@@ -839,6 +860,7 @@ fn main() {
             set_document,
             open_projects,
             first_launch_check,
+            first_launch_check_for_rollback,
             open_sample,
             new_project,
             choose_project,
@@ -857,6 +879,11 @@ fn main() {
             updater::fetch_channel_manifest,
             updater::download_update,
             updater::apply_update,
+            updater::update_host_arch,
+            updater::update_pending_state,
+            updater::update_mark_clean_launch,
+            updater::update_discard_pending,
+            updater::rollback_update,
             read_text,
             read_prism_text,
             read_prism_bytes,

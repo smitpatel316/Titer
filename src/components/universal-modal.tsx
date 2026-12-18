@@ -23,6 +23,19 @@ export function filterSelectorOptions<T extends string>(
  *  lists (a dialog of graph types, say) stay one-keypress simple. */
 const FILTER_MIN_OPTIONS = 8;
 
+/** What filter-Enter picks (sweep 133): the FIRST match, never the
+ *  hover-highlighted row — pointer drift over the list while typing
+ *  retargeted Enter to a row the filter text did not name. Null
+ *  when nothing matches or the Enter is an IME composition commit
+ *  (picking then ate the composed text's confirmation). */
+export function selectorEnterTarget<T extends string>(
+  visible: SelectorOption<T>[],
+  composing: boolean,
+): T | null {
+  if (composing) return null;
+  return visible[0]?.value ?? null;
+}
+
 /** ↑↓ move the focus between the list's rows; Home/End jump to its ends. */
 function moveFocus(e: React.KeyboardEvent<HTMLButtonElement>) {
   const rows = [...(e.currentTarget.closest("ul")?.querySelectorAll("button") ?? [])];
@@ -92,17 +105,23 @@ export function UniversalModal<T extends string>({
         onKeyDown={(e) => {
           // Sweep 129 L6: the filter takes focus first, so it must
           // hand the keyboard to the list — ArrowDown focuses the
-          // first match, Enter picks the current one — instead of
-          // stranding the user at type → Tab → arrows.
+          // first match, Enter picks it — instead of stranding the
+          // user at type → Tab → arrows. Sweep 133: Enter picks the
+          // first match (not the hover row) and never fires on an
+          // IME composition commit.
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
             e.currentTarget
               .closest("dialog")
               ?.querySelector<HTMLButtonElement>("ul button")
               ?.focus();
-          } else if (e.key === "Enter" && current !== undefined) {
-            e.preventDefault();
-            onSelect(current);
+          } else if (e.key === "Enter") {
+            const target = selectorEnterTarget(visible, e.nativeEvent.isComposing);
+            if (target !== null) {
+              e.preventDefault();
+              onSelect(target);
+            }
           }
         }}
         className="w-full rounded-md border border-separator bg-control px-2 py-1.5 text-regular outline-none"
@@ -130,8 +149,13 @@ export function UniversalModal<T extends string>({
             // Hover highlights (the detail follows) without taking focus:
             // focusing on mousemove stole keystrokes — any pointer drift
             // over the list while typing in the filter moved focus to a
-            // row, and the next characters went nowhere useful.
-            onMouseEnter={() => setShown(opt.value)}
+            // row, and the next characters went nowhere useful. Sweep
+            // 133: mouseenter also fires when the list re-renders under
+            // a stationary pointer (filtering moves rows under it), so
+            // highlight only on actual pointer movement.
+            onMouseMove={(e) => {
+              if (e.movementX !== 0 || e.movementY !== 0) setShown(opt.value);
+            }}
             onFocus={() => setShown(opt.value)}
             onKeyDown={moveFocus}
             onClick={() => onSelect(opt.value)}

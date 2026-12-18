@@ -34,7 +34,9 @@ export function shouldRunDialogDefault(event: {
   return event.key === "Enter" &&
     !event.defaultPrevented &&
     !event.isComposing &&
-    !event.target.closest("button, select, textarea, summary, a[href], [contenteditable]");
+    !event.target.closest(
+      'button, select, textarea, summary, a[href], [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"]',
+    );
 }
 
 // The last control focused or clicked: the invoker a dialog must
@@ -49,6 +51,12 @@ export function shouldRunDialogDefault(event: {
 let lastOutsideFocus: Element | null = null;
 let lastFocus: Element | null = null;
 let trackerInstalled = false;
+/** Inside a dialog for tracker purposes: a native <dialog>, or a
+ * hand-rolled sheet panel (role="dialog" div). Sheet focus/clicks must
+ * not overwrite the last outside control — the sheet is not outside. */
+function insideDialog(el: Element): Element | null {
+  return el.closest("dialog") ?? el.closest('[role="dialog"]');
+}
 function installFocusTracker() {
   if (trackerInstalled || typeof document === "undefined") return;
   trackerInstalled = true;
@@ -58,7 +66,7 @@ function installFocusTracker() {
       const t = e.target;
       if (!(t instanceof Element)) return;
       lastFocus = t;
-      if (!t.closest("dialog")) lastOutsideFocus = t;
+      if (!insideDialog(t)) lastOutsideFocus = t;
     },
     true,
   );
@@ -77,17 +85,44 @@ function installFocusTracker() {
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       if (top && top !== control && !control.contains(top)) return;
       lastFocus = control;
-      if (!control.closest("dialog")) lastOutsideFocus = control;
+      if (!insideDialog(control)) lastOutsideFocus = control;
     },
     true,
   );
 }
 
+/** Whether a tracked control can still take focus: connected, not
+ * disabled (focusing a disabled control is a no-op in every engine),
+ * and not inside a closed native dialog (a closed dialog's contents
+ * are not rendered, so focusing one silently lands on <body>). The
+ * invoker of a sheet opened from a dialog that has since closed, or
+ * disabled while the sheet was open, is exactly this. */
+export function isLiveFocusCandidate(el: Element | null): boolean {
+  if (!el || !el.isConnected) return false;
+  if (el.matches(":disabled")) return false;
+  // Sweep 134: hidden/inert/aria-hidden subtrees take no focus either —
+  // focusing one silently lands on <body>, same as a closed dialog.
+  if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  const dialog = el.closest("dialog");
+  return !dialog || (dialog as HTMLDialogElement).open;
+}
+
+/** The first live candidate, or null. */
+export function firstLiveFocusTarget(
+  candidates: readonly (Element | null)[],
+  isLive: (el: Element) => boolean,
+): Element | null {
+  for (const candidate of candidates) {
+    if (candidate && isLive(candidate)) return candidate;
+  }
+  return null;
+}
+
 /** Where a hand-rolled sheet returns focus on close: the last focused
- * or clicked control (see the tracker above). Read before the sheet
- * focuses its own panel. */
+ * or clicked control (see the tracker above), skipping candidates no
+ * longer able to take focus. Read before the sheet focuses its panel. */
 export function returnFocusTarget(): Element | null {
-  return lastFocus;
+  return firstLiveFocusTarget([lastFocus, lastOutsideFocus], isLiveFocusCandidate);
 }
 
 /** The first still-connected candidate, or null. A chained dialog opens
@@ -139,7 +174,7 @@ export function Dialog({
       // still in the document when this dialog closes.
       invokerRef.current = firstConnected(
         [lastFocus && !dialog.contains(lastFocus) ? lastFocus : null, lastOutsideFocus],
-        (el) => el.isConnected,
+        (el) => isLiveFocusCandidate(el),
       );
       dialog.showModal();
       isOpenRef.current = true;
@@ -148,12 +183,18 @@ export function Dialog({
       // StrictMode replay: cleanup cleared the refs while the native
       // dialog stayed open. Recapture the invoker — the tracker still
       // holds the last outside control — so unmount restores focus.
-      invokerRef.current = firstConnected([lastOutsideFocus], (el) => el.isConnected);
+      invokerRef.current = firstConnected([lastOutsideFocus], (el) => isLiveFocusCandidate(el));
       isOpenRef.current = true;
     }
     if (!open && dialog.open) {
       dialog.close(); // restores focus to the invoker natively
       isOpenRef.current = false;
+      // Sweep 134 controlled-close focus fallback REMOVED at gate:
+      // focusing after dialog.close() reproduced the seq-750 WebKit
+      // didCommitLayerTree SIGSEGV 3/3 GUI runs on staging/2.7.1
+      // (13/32/62 of 102) vs 102/102 on v2.7.0 and 102/102 with
+      // dialog.tsx at main; rAF deferral did not cure it. Native
+      // restore stands until seq 750 is root-caused.
     }
   }, [open]);
 
@@ -162,8 +203,11 @@ export function Dialog({
   // leaves the DOM modal-open and focus falls to <body>. Restore here.
   React.useEffect(
     () => () => {
-      const invoker = invokerRef.current;
-      if (isOpenRef.current && invoker instanceof HTMLElement && invoker.isConnected) invoker.focus();
+      // Fall back past a disconnected or disabled invoker (unmounted
+      // or disabled while this dialog stayed open) to the last
+      // outside control, so focus never drops to <body>.
+      const target = firstConnected([invokerRef.current, lastOutsideFocus], (el) => isLiveFocusCandidate(el));
+      if (isOpenRef.current && target instanceof HTMLElement) target.focus();
       invokerRef.current = null;
       isOpenRef.current = false;
     },

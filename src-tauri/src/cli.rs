@@ -26,11 +26,17 @@
 //!   `titer_run_script` wiring references this module (pinned in
 //!   tests/checks.ts).
 //!
-//! Windows note (documented, not blocking — Windows is download-only):
-//! production apps cannot write back to the calling console, so
-//! `--help` / `--version` output may not appear there (Tauri #8305).
-//! The same note is in the config's `afterHelp`, so it shows in the
-//! help text itself.
+//! Windows note: release builds are GUI-subsystem (`windows_subsystem`
+//! in main.rs), so the process starts with no console and its standard
+//! handles are invalid or inherited-only. `ensure_windows_console`
+//! (called first in `main`) repairs that before any CLI output: it
+//! duplicates any valid inherited handles (file/pipe redirection —
+//! `AttachConsole` overwrites the standard-handle table, so attaching
+//! first would silently divert `--help > file` output back to the
+//! console), attaches to the parent console when there is one, and
+//! only for headless CLI args with no parent console and no inherited
+//! output handle allocates a console so the output is not lost. A
+//! plain GUI launch allocates nothing and shows no console window.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -45,6 +51,220 @@ pub enum CliDecision {
     Launch(Vec<String>),
     Exit,
 }
+
+/// Flush buffered stdout/stderr before Tauri's exit path reaches
+/// `std::process::exit`, which does not run destructors. `print!` to a
+/// redirected stdout is block-buffered, so an unflushed tail (the last
+/// line of `--help`, an export with no trailing newline) could be lost
+/// on exactly the headless paths that print then exit.
+fn flush_stdio() {
+    use std::io::Write as _;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+}
+
+fn exit_app(app: &AppHandle, code: i32) {
+    flush_stdio();
+    app.exit(code);
+}
+
+/// Whether argv (excluding argv[0]) asks for headless CLI output: a
+/// flag (`--help`, `--version`, an unknown flag that can only be a CLI
+/// attempt) or one of the headless subcommands. Bare file paths and
+/// `open` are GUI launches and never need a console of their own.
+pub fn argv_needs_console(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        arg.starts_with('-') || matches!(arg.as_str(), "convert" | "export" | "inspect" | "validate" | "diff")
+    })
+}
+
+/// What to do with one standard stream after a console attach attempt.
+/// (`allow(dead_code)`: the Windows path and the unit tests use these
+/// decision helpers; a non-Windows release build references neither.)
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamRepair {
+    /// A valid handle was inherited (console, file, or pipe): put the
+    /// pre-attach duplicate back, undoing AttachConsole's overwrite.
+    RestoreSaved,
+    /// A valid handle was inherited but duplicating it failed
+    /// (sweep 135): put the ORIGINAL handle value back — the handle
+    /// object itself survives AttachConsole's std-table overwrite,
+    /// so restoring it undoes the diversion to the parent console
+    /// the duplicate was meant to prevent.
+    RestoreOriginal,
+    /// The stream was missing and a console is now available: leave it
+    /// pointed at the console (or, for an allocated console, open
+    /// CONIN$/CONOUT$ explicitly in `ensure_windows_console`).
+    UseConsole,
+    /// The stream was missing and there is no console: leave it missing.
+    LeaveMissing,
+}
+
+/// The per-stream repair decision, extracted so it is unit-testable on
+/// every platform (the FFI that applies it is Windows-only).
+#[allow(dead_code)]
+pub fn stream_repair(
+    saved_valid: bool,
+    inherited_valid: bool,
+    console_available: bool,
+) -> StreamRepair {
+    if saved_valid {
+        StreamRepair::RestoreSaved
+    } else if inherited_valid {
+        // Sweep 135: valid-but-unduplicable is not missing — the
+        // old two-way decision read it as UseConsole, and on an
+        // AttachConsole (not AllocConsole) success nothing restored
+        // it, so `--help > file` output went to the parent console
+        // and the file stayed empty.
+        StreamRepair::RestoreOriginal
+    } else if console_available {
+        StreamRepair::UseConsole
+    } else {
+        StreamRepair::LeaveMissing
+    }
+}
+
+/// Allocate a new console only to rescue headless CLI output: the
+/// caller asked for CLI output (`needs_console`), no parent console
+/// attached, and at least one output stream (stdout/stderr) has no
+/// inherited handle to write to. A GUI launch never allocates — that
+/// is the no-flashing-console-window invariant of `windows_subsystem`.
+#[allow(dead_code)]
+pub fn should_alloc_console(needs_console: bool, console_attached: bool, output_missing: bool) -> bool {
+    needs_console && !console_attached && output_missing
+}
+
+/// Repair the standard handles on Windows before any CLI output (see
+/// the module doc). Runs first in `main`, before the Tauri builder —
+/// and therefore before the CLI plugin parses argv or anything prints.
+/// No-op off Windows, where a terminal launch always has stdio.
+#[cfg(windows)]
+pub fn ensure_windows_console(needs_console: bool) {
+    type Handle = *mut std::ffi::c_void;
+    const STD_INPUT: u32 = 0xFFFF_FFF6;
+    const STD_OUTPUT: u32 = 0xFFFF_FFF5;
+    const STD_ERROR: u32 = 0xFFFF_FFF4;
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const DUPLICATE_SAME_ACCESS: u32 = 2;
+    unsafe {
+        extern "system" {
+            fn AttachConsole(process_id: u32) -> i32;
+            fn AllocConsole() -> i32;
+            fn GetStdHandle(std_handle: u32) -> Handle;
+            fn SetStdHandle(std_handle: u32, handle: Handle) -> i32;
+            fn DuplicateHandle(
+                source_process: Handle,
+                source: Handle,
+                target_process: Handle,
+                target: *mut Handle,
+                access: u32,
+                inherit: i32,
+                options: u32,
+            ) -> i32;
+            fn GetCurrentProcess() -> Handle;
+            fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) -> i32;
+            fn GetLastError() -> u32;
+            fn CreateFileA(
+                file_name: *const u8,
+                access: u32,
+                share_mode: u32,
+                security_attributes: *mut std::ffi::c_void,
+                creation_disposition: u32,
+                flags_and_attributes: u32,
+                template_file: Handle,
+            ) -> Handle;
+        }
+        let valid = |handle: Handle| !handle.is_null() && handle as usize != usize::MAX;
+        let ids = [STD_INPUT, STD_OUTPUT, STD_ERROR];
+        // Duplicate every valid inherited handle BEFORE attaching:
+        // AttachConsole overwrites the process standard-handle table,
+        // so a redirected stdout (`--help > file`, a pipe into a
+        // consumer) would otherwise be replaced by the parent console
+        // and the file/pipe would receive nothing.
+        let mut saved: [Option<Handle>; 3] = [None, None, None];
+        // Sweep 134: track inherited validity separately from the
+        // duplicate — a valid handle whose DuplicateHandle failed is
+        // NOT a missing stream, and must not read as one below (it
+        // allocated a console window for output that already had a
+        // redirected destination).
+        let mut inherited_valid = [false; 3];
+        // Sweep 135: the original handle values, kept as the
+        // fallback restore target when DuplicateHandle fails.
+        let mut original: [Option<Handle>; 3] = [None, None, None];
+        for (index, (slot, id)) in saved.iter_mut().zip(ids).enumerate() {
+            let handle = GetStdHandle(id);
+            inherited_valid[index] = valid(handle);
+            if valid(handle) {
+                original[index] = Some(handle);
+                let mut copy: Handle = std::ptr::null_mut();
+                if DuplicateHandle(
+                    GetCurrentProcess(),
+                    handle,
+                    GetCurrentProcess(),
+                    &mut copy,
+                    0,
+                    0,
+                    DUPLICATE_SAME_ACCESS,
+                ) != 0
+                    && valid(copy)
+                {
+                    // Duplicates are non-inheritable by default; std
+                    // handles are the ones children (updater helper,
+                    // terminal/pty spawns) may inherit, so keep that.
+                    let _ = SetHandleInformation(copy, 0x1, 0x1);
+                    *slot = Some(copy);
+                }
+            }
+        }
+        let attached = AttachConsole(ATTACH_PARENT_PROCESS) != 0;
+        // ERROR_ACCESS_DENIED means already attached (a debug
+        // console-subsystem build): the inherited handles are the
+        // console's, and the restore below puts the same handles back.
+        let console_attached = attached || GetLastError() == ERROR_ACCESS_DENIED;
+        let output_missing = !inherited_valid[1] || !inherited_valid[2];
+        let mut allocated = false;
+        if should_alloc_console(needs_console, console_attached, output_missing) {
+            allocated = AllocConsole() != 0;
+        }
+        let console_available = console_attached || allocated;
+        for (index, id) in ids.iter().enumerate() {
+            match stream_repair(
+                saved[index].is_some(),
+                inherited_valid[index],
+                console_available,
+            ) {
+                StreamRepair::RestoreSaved => {
+                    // The restored duplicate intentionally stays open
+                    // for the life of the process, like a std handle.
+                    let _ = SetStdHandle(*id, saved[index].expect("saved handle"));
+                }
+                StreamRepair::RestoreOriginal => {
+                    // DuplicateHandle failed (sweep 135): restore the
+                    // inherited handle itself, undoing the parent
+                    // console AttachConsole installed over it.
+                    let _ = SetStdHandle(*id, original[index].expect("original handle"));
+                }
+                StreamRepair::UseConsole if allocated => {
+                    // AllocConsole creates the console; point the
+                    // missing streams at it explicitly.
+                    let (name, access): (&[u8], u32) =
+                        if *id == STD_INPUT { (b"CONIN$\0", 0x8000_0000) } else { (b"CONOUT$\0", 0x4000_0000) };
+                    let handle =
+                        CreateFileA(name.as_ptr(), access, 0x3, std::ptr::null_mut(), 3, 0, std::ptr::null_mut());
+                    if valid(handle) {
+                        let _ = SetStdHandle(*id, handle);
+                    }
+                }
+                StreamRepair::UseConsole | StreamRepair::LeaveMissing => {}
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn ensure_windows_console(_needs_console: bool) {}
 
 /// The value of a parsed argument: a flag is a bool, a single value a
 /// string, a multiple value an array, an absent one null (the plugin
@@ -86,7 +306,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
         Ok(matches) => matches,
         Err(err) => {
             eprintln!("titer: {err}\nRun `titer --help` for usage.");
-            app.exit(2);
+            exit_app(app, 2);
             return CliDecision::Exit;
         }
     };
@@ -95,12 +315,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
     // arg — the plugin never prints them itself, so this is the print.
     if let Some(help) = arg_string(&matches, "help") {
         print!("{help}");
-        app.exit(0);
+        exit_app(app, 0);
         return CliDecision::Exit;
     }
     if matches.args.contains_key("version") {
         println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-        app.exit(0);
+        exit_app(app, 0);
         return CliDecision::Exit;
     }
     let (subcommand, sub) = match &matches.subcommand {
@@ -118,7 +338,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                 Ok(files) => CliDecision::Launch(files),
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    app.exit(2);
+                    exit_app(app, 2);
                     CliDecision::Exit
                 }
             }
@@ -132,12 +352,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match convert_project_file(&input, &output) {
                 Ok(()) => {
                     println!("Converted {input} to {output}");
-                    app.exit(0);
+                    exit_app(app, 0);
                     CliDecision::Exit
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    app.exit(1);
+                    exit_app(app, 1);
                     CliDecision::Exit
                 }
             }
@@ -161,11 +381,11 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             paths.len(),
                             out.as_deref().unwrap_or_default()
                         );
-                        app.exit(0);
+                        exit_app(app, 0);
                     }
                     Err(err) => {
                         eprintln!("titer: {err}");
-                        app.exit(1);
+                        exit_app(app, 1);
                     }
                 }
                 CliDecision::Exit
@@ -176,22 +396,22 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             Some(path) => {
                                 if let Err(err) = fs::write(&path, text.as_bytes()) {
                                     eprintln!("titer: couldn't write {path}: {err}");
-                                    app.exit(1);
+                                    exit_app(app, 1);
                                 } else {
                                     println!("Exported table \"{name}\" to {path}");
-                                    app.exit(0);
+                                    exit_app(app, 0);
                                 }
                             }
                             None => {
                                 print!("{text}");
-                                app.exit(0);
+                                exit_app(app, 0);
                             }
                         }
                         CliDecision::Exit
                     }
                     Err(err) => {
                         eprintln!("titer: {err}");
-                        app.exit(1);
+                        exit_app(app, 1);
                         CliDecision::Exit
                     }
                 }
@@ -204,11 +424,11 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match inspect_project_file(&project, as_json) {
                 Ok(out) => {
                     print!("{out}");
-                    app.exit(0);
+                    exit_app(app, 0);
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    app.exit(1);
+                    exit_app(app, 1);
                 }
             }
             CliDecision::Exit
@@ -223,7 +443,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             } else {
                 eprint!("{out}");
             }
-            app.exit(if all_ok { 0 } else { 1 });
+            exit_app(app, if all_ok { 0 } else { 1 });
             CliDecision::Exit
         }
         Some("diff") => {
@@ -234,11 +454,11 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match diff_project_files(&left, &right, as_json) {
                 Ok((has_diff, out)) => {
                     print!("{out}");
-                    app.exit(if has_diff { 1 } else { 0 });
+                    exit_app(app, if has_diff { 1 } else { 0 });
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    app.exit(2);
+                    exit_app(app, 2);
                 }
             }
             CliDecision::Exit
@@ -248,7 +468,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             // open/convert/export), but a stale config must fail loudly
             // instead of launching the GUI behind the user's back.
             eprintln!("titer: unknown subcommand \"{other}\" — run `titer --help` for usage.");
-            app.exit(2);
+            exit_app(app, 2);
             CliDecision::Exit
         }
         // No subcommand: a bare `titer file.hlx` still opens it (the old
@@ -262,7 +482,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             Ok(files) => CliDecision::Launch(files),
             Err(err) => {
                 eprintln!("titer: {err}");
-                app.exit(2);
+                exit_app(app, 2);
                 CliDecision::Exit
             }
         },
@@ -1730,6 +1950,65 @@ pub fn diff_project_files(
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn windows_console_argv_needs_console_matrix() {
+        let needs = |args: &[&str]| argv_needs_console(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        // Headless CLI output: flags (help/version/unknown) and the
+        // headless subcommands, wherever they appear in argv.
+        assert!(needs(&["--help"]));
+        assert!(needs(&["--version"]));
+        assert!(needs(&["-h"]));
+        assert!(needs(&["--bogus"]));
+        assert!(needs(&["convert", "a.hlx", "b.pzt"]));
+        assert!(needs(&["export", "a.hlx"]));
+        assert!(needs(&["inspect", "a.hlx"]));
+        assert!(needs(&["validate", "a.hlx"]));
+        assert!(needs(&["diff", "a.hlx", "b.hlx"]));
+        assert!(needs(&["a.hlx", "--help"]));
+        // GUI launches: no args, bare files (incl. file-association
+        // full paths), and `open` — none of these may allocate a console.
+        assert!(!needs(&[]));
+        assert!(!needs(&["a.hlx"]));
+        assert!(!needs(&["C:\\projects\\a.hlx"]));
+        assert!(!needs(&["open", "a.hlx"]));
+        assert!(!needs(&[""]));
+    }
+
+    #[test]
+    fn windows_console_stream_repair_matrix() {
+        // Inherited valid handle (redirected file/pipe/console) is
+        // always restored, whatever the attach outcome.
+        assert_eq!(stream_repair(true, true, true), StreamRepair::RestoreSaved);
+        assert_eq!(stream_repair(true, true, false), StreamRepair::RestoreSaved);
+        // Sweep 135: valid but the duplicate failed — restore the
+        // original handle, never divert to the parent console,
+        // whether or not a console is available.
+        assert_eq!(stream_repair(false, true, true), StreamRepair::RestoreOriginal);
+        assert_eq!(stream_repair(false, true, false), StreamRepair::RestoreOriginal);
+        // Missing stream + available console: use the console.
+        assert_eq!(stream_repair(false, false, true), StreamRepair::UseConsole);
+        // Missing stream + no console: leave it missing (a later
+        // allocated console is handled by the caller, not here).
+        assert_eq!(stream_repair(false, false, false), StreamRepair::LeaveMissing);
+    }
+
+    #[test]
+    fn windows_console_should_alloc_only_for_headless_output_without_console() {
+        // Rescue case: headless CLI, no parent console attached, an
+        // output stream missing — allocate so the output is visible.
+        assert!(should_alloc_console(true, false, true));
+        // Parent console attached: output already has somewhere to go.
+        assert!(!should_alloc_console(true, true, true));
+        // Inherited redirected output (pipe/file) is present: it is
+        // restored by stream_repair, no console window needed.
+        assert!(!should_alloc_console(true, false, false));
+        // GUI launch with no console and no stdio (Explorer): never
+        // allocate — no flashing console window on a normal launch.
+        assert!(!should_alloc_console(false, false, true));
+        assert!(!should_alloc_console(false, false, false));
+        assert!(!should_alloc_console(false, true, true));
+    }
 
     fn cli_scratch_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("titer-cli-test-{}-{tag}", std::process::id()));

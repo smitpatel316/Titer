@@ -4,11 +4,33 @@ import { XIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
 import { getMarketplaceStore } from "../marketplace/wiring";
 import type { PluginRecord } from "../marketplace/loader-port";
-import { getPluginWebview } from "./isolation";
+import { getPluginWebview, type PluginWebviewSession } from "./isolation";
 import { tableDigest } from "../lib/release-source";
 import type { ProjectNode } from "../store/types";
 
 const Panel = React.lazy(() => import("./plugin-host-view").then((m) => ({ default: m.WorkspacePanel })));
+
+// Opening a dock follows the marketplace's launch checks even when a
+// previous project already launched the extension. Never mount a stale frame.
+function BoundPanel({ record }: { record: PluginRecord }) {
+  const [session, setSession] = React.useState<PluginWebviewSession | null>();
+  React.useEffect(() => {
+    let active = true;
+    void getMarketplaceStore()
+      .then(store => active ? store.relaunchPanelFrame(record.manifest.id) : null)
+      .then(result => {
+        if (active) setSession(result && "session" in result ? result.session : null);
+      }, () => {
+        if (active) setSession(null);
+      });
+    return () => { active = false; };
+  }, [record]);
+  if (session === undefined) return <p className="p-3" role="status">Starting extension…</p>;
+  if (!session || session !== getPluginWebview(record.manifest.id)) {
+    return <p className="p-3" role="alert">Could not start this extension. Check it in the marketplace.</p>;
+  }
+  return <Panel record={record} />;
+}
 
 export function workspaceRecords(installed: PluginRecord[], node?: ProjectNode) {
   return installed.filter(({ status, manifest }) => {
@@ -158,13 +180,7 @@ export function useWorkspacePanels() {
             </p>
           }
         >
-          {getPluginWebview(selected.manifest.id) ? (
-            <Panel key={activeTabId + "/" + selected.manifest.id} record={selected} />
-          ) : (
-            <p className="p-3" role="alert">
-              Open this extension in the marketplace to restore its panel.
-            </p>
-          )}
+          <BoundPanel key={activeTabId + "/" + selected.manifest.id} record={selected} />
         </React.Suspense>
       </aside>
     ),

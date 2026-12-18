@@ -114,11 +114,17 @@ function headlessStore() {
   // Structural inventory: what exists afterwards, including parent
   // linkage, stored params, and cached-result presence — a route that
   // parents the analysis elsewhere, stores different params, or
-  // caches on failure must not compare equal. (Node ids themselves
-  // are excluded; parentId is normalized by compareRoutes.)
+  // caches on failure must not compare equal. Each node's own id is
+  // included alongside its parentId reference (Low#211): without it,
+  // normalization could assign both routes' first-seen generated id
+  // the same placeholder, so an analysis parented to the wrong table
+  // compared equal. With ids present, placeholders are assigned by
+  // structural first-encounter order per route and a wrong parent
+  // diverges — while raw ids still need not match across routes.
   const inventory = () =>
     Object.values(s.nodes)
       .map((node) => ({
+        id: node.id,
         type: node.type,
         name: node.name,
         tableType: node.tableType ?? null,

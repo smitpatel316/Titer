@@ -60,23 +60,52 @@ const validSourceIndex = (v: unknown, fallback: number): number =>
 const validSourceRows = (v: unknown): number =>
   typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, MAX_MATERIALIZED_ROWS) : 0;
 
-/** Each row's materialized position (sweep 132): a valid sourceIndex
- *  stands; an invalid one falls back to its listed position — or the
- *  next free position when that is another row's valid index, so the
- *  fallback cannot overwrite (and silently drop) that row. */
+/** Each row's materialized position (sweep 132/133): a valid
+ *  sourceIndex stands; an invalid one falls back to its listed
+ *  position — or the next free position when that is another row's
+ *  valid index, so the fallback cannot overwrite (and silently
+ *  drop) that row. A DUPLICATE valid sourceIndex (crafted/corrupt
+ *  saved result) likewise relocates to the next free position
+ *  instead of overwriting the first row at that index. Relocation
+ *  scans from a monotonic pointer, so a crafted block of taken
+ *  positions is crossed once, not once per relocated row (the
+ *  per-row rescan was O(n²)). */
 function sourcePositions(rows: readonly { sourceIndex?: unknown }[]): number[] {
   const taken = new Set<number>();
   for (const r of rows) {
     const v = validSourceIndex(r.sourceIndex, -1);
     if (v >= 0) taken.add(v);
   }
-  return rows.map((r, i) => {
-    const v = validSourceIndex(r.sourceIndex, -1);
-    if (v >= 0) return v;
-    let p = i;
-    while (taken.has(p)) p++;
+  const claimed = new Set<number>();
+  let scan = 0;
+  let wrapScan = 0;
+  const relocate = (start: number): number => {
+    let p = Math.max(start, scan);
+    while (p < MAX_MATERIALIZED_ROWS && taken.has(p)) p++;
+    if (p >= MAX_MATERIALIZED_ROWS) {
+      // Sweep 134: relocation past the row cap landed outside the
+      // created table, silently dropping the row (two duplicates at
+      // index MAX-1 lost the second). Wrap to the first free slot
+      // below the cap instead; its own monotonic pointer keeps a
+      // crafted block from being rescanned per wrapped row. (More
+      // rows than the cap cannot all fit; the wrap then reuses the
+      // first slot past the taken set, as the table truncates anyway.)
+      p = wrapScan;
+      while (taken.has(p)) p++;
+      wrapScan = p + 1;
+    } else {
+      scan = p + 1;
+    }
     taken.add(p);
     return p;
+  };
+  return rows.map((r, i) => {
+    const v = validSourceIndex(r.sourceIndex, -1);
+    if (v >= 0 && !claimed.has(v)) {
+      claimed.add(v);
+      return v;
+    }
+    return relocate(v >= 0 ? v + 1 : i);
   });
 }
 

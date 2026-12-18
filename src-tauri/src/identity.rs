@@ -238,14 +238,40 @@ pub fn keychain_load_with_legacy(
     }
 }
 
+/// Fold one service's delete outcome into the first real failure
+/// (sweep 133 Med): `NoEntry` is success — the entry is already
+/// gone — while every other error (locked keychain, access refused)
+/// is kept, so a caller reporting "deleted" can be checked.
+fn fold_keychain_delete(
+    first_error: Option<keyring::Error>,
+    outcome: Result<(), keyring::Error>,
+) -> Option<keyring::Error> {
+    match outcome {
+        Ok(()) | Err(keyring::Error::NoEntry) => first_error,
+        Err(e) => first_error.or(Some(e)),
+    }
+}
+
 /// Delete a keychain entry under both the new and legacy services, so
 /// a disconnect/forget cannot resurrect from the legacy copy on the
-/// next load. Best-effort.
-pub fn keychain_delete_both(new_service: &str, legacy_service: &str, account: &str) {
+/// next load. Both services are always attempted; the first real
+/// failure (anything but `NoEntry`) propagates (sweep 133 Med: the
+/// old best-effort form swallowed a refused delete, so a secure
+/// delete could report success while the secret stayed put).
+pub fn keychain_delete_both(
+    new_service: &str,
+    legacy_service: &str,
+    account: &str,
+) -> Result<(), keyring::Error> {
+    let mut first_error = None;
     for service in [new_service, legacy_service] {
-        if let Ok(entry) = keyring::Entry::new(service, account) {
-            let _ = entry.delete_credential();
-        }
+        let outcome =
+            keyring::Entry::new(service, account).and_then(|entry| entry.delete_credential());
+        first_error = fold_keychain_delete(first_error, outcome);
+    }
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(()),
     }
 }
 
@@ -392,6 +418,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(new_dir.join("good.json")).unwrap(), "good");
         assert!(new_dir.join(MIGRATION_DONE_MARKER).is_file(), "marker written: no eternal re-walk");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn keychain_delete_fold_treats_only_no_entry_as_gone() {
+        // Sweep 133 Med: a refused delete must survive the fold so
+        // keychain_delete_both can propagate it; NoEntry (already
+        // gone) and Ok must not mask an earlier refusal, and the
+        // first refusal is the one kept.
+        assert!(fold_keychain_delete(None, Ok(())).is_none());
+        assert!(fold_keychain_delete(None, Err(keyring::Error::NoEntry)).is_none());
+        let refused =
+            || keyring::Error::Invalid("service".to_string(), "refused".to_string());
+        assert!(fold_keychain_delete(None, Err(refused())).is_some());
+        assert!(
+            fold_keychain_delete(Some(refused()), Err(keyring::Error::NoEntry)).is_some(),
+            "a later NoEntry never clears an earlier refusal"
+        );
+        assert!(
+            fold_keychain_delete(Some(refused()), Ok(())).is_some(),
+            "a later success on the other service never clears a refusal"
+        );
     }
 
     #[test]

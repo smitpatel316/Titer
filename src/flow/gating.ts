@@ -246,24 +246,40 @@ export function validateGatingTree(populations: readonly FlowPopulationRef[]): v
     }
   }
   // Parent and boolean dependencies both participate in gate evaluation.
-  const complete = new Set<string>();
+  // Sweep 134: the depth cap must measure the tree, not the traversal
+  // order. Counting only the current recursion stack let a chain
+  // thousands deep pass whenever populations were listed shallow-first
+  // (each node completed before its child was visited, so the stack
+  // never grew), while the same tree listed deep-first refused. Each
+  // completed node therefore caches its true dependency depth (longest
+  // parent/boolean chain below it), and a node whose true depth passes
+  // the cap refuses in either order; the stack count stays as the
+  // guard that stops the deep-first recursion itself.
+  const complete = new Map<string, number>();
   const visiting = new Set<string>();
-  const visit = (pop: FlowPopulationRef, depth = 0) => {
-    if (complete.has(pop.id)) return;
+  const visit = (pop: FlowPopulationRef, stackDepth = 0): number => {
+    const cached = complete.get(pop.id);
+    if (cached !== undefined) return cached;
     // A crafted parent/boolean chain tens of thousands deep would
     // overflow the stack with a raw RangeError instead of a named
     // refusal (sweep 129); real gating trees are a few levels deep.
-    if (depth > 1000) throw new Error(`Gating tree nested deeper than 1000 levels at population "${pop.name}" — refused.`);
+    if (stackDepth > 1000) throw new Error(`Gating tree nested deeper than 1000 levels at population "${pop.name}" — refused.`);
     if (visiting.has(pop.id)) throw new Error(`Gating cycle at population "${pop.name}".`);
     visiting.add(pop.id);
-    if (pop.parentId !== null) visit(byId.get(pop.parentId)!, depth + 1);
+    let childDepth = -1;
+    if (pop.parentId !== null) childDepth = Math.max(childDepth, visit(byId.get(pop.parentId)!, stackDepth + 1));
     if (pop.predicate?.kind === "boolean") {
-      pop.predicate.populationIds.forEach((id) => visit(byId.get(id)!, depth + 1));
+      for (const id of pop.predicate.populationIds) {
+        childDepth = Math.max(childDepth, visit(byId.get(id)!, stackDepth + 1));
+      }
     }
     visiting.delete(pop.id);
-    complete.add(pop.id);
+    const depth = childDepth + 1;
+    if (depth > 1000) throw new Error(`Gating tree nested deeper than 1000 levels at population "${pop.name}" — refused.`);
+    complete.set(pop.id, depth);
+    return depth;
   };
-  populations.forEach(visit);
+  populations.forEach((pop) => visit(pop));
 }
 
 // ── Gating-ML 2.0 ──────────────────────────────────────────────────────
@@ -336,6 +352,9 @@ export type GatingMlCompensation =
 export interface GatingMlImport extends FlowGatingRef {
   transforms: FlowTransformRef[];
   compensation: GatingMlCompensation;
+  /** Non-fatal notes: definitions no gate dimension referenced, so
+   *  they were not imported (a gateless parameter's transform). */
+  warnings: string[];
 }
 
 const xmlEscape = (s: string): string =>
@@ -955,6 +974,8 @@ interface ImportContext {
   transformsByParam: Map<string, FlowTransformRef>;
   /** Matrix ids actually referenced by a dimension. */
   usedMatrices: Set<string>;
+  /** Transformation ids actually referenced by a dimension. */
+  usedTransforms: Set<string>;
   /** Synthetic population ids already taken (complement / dimension). */
   synthetic: Map<string, string>;
   /** Every real gate/quadrant id in the file, collected before any gate
@@ -1224,6 +1245,7 @@ function readDimension(ctx: ImportContext, el: XmlElement, gateId: string): Dime
   const transformRef = attr(el, "gating:transformation-ref");
   if (transformRef !== undefined) {
     const def = parseTransformDefinition(ctx, transformRef);
+    ctx.usedTransforms.add(transformRef);
     const key = `${def.kind}|${JSON.stringify(def.params)}`;
     const existing = ctx.paramTransform.get(param);
     if (existing === "none") {
@@ -1434,7 +1456,17 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
       const cxy = entries[0][1];
       const cyx = entries[1][0];
       const cyy = entries[1][1];
-      if (Math.abs(cxy - cyx) > 1e-9 * Math.max(1, Math.abs(cxy), Math.abs(cyx))) {
+      // Sweep 134: the asymmetry tolerance is relative to the matrix's
+      // own scale, not floored at 1 — with the floor, a covariance at
+      // display scale (entries ~1e-12) could carry off-diagonals of
+      // opposite signs (cxy = -cyx = 4e-13, difference 8e-13 < 1e-9)
+      // and import as a rotated ellipse where the symmetric part is a
+      // circle. The same scale normalises the eigen-decomposition
+      // below: unscaled, cxy² underflows to 0 for subnormal entries
+      // (a degenerate line reads as a circle) and the trace overflows
+      // for entries near 1e308 (a finite radius refuses).
+      const covScale = Math.max(Math.abs(cxx), Math.abs(cyy), Math.abs(cxy), Math.abs(cyx));
+      if (Math.abs(cxy - cyx) > 1e-9 * covScale) {
         throw new Error(`EllipsoidGate "${id}" has an asymmetric covariance matrix (${cxy} vs ${cyx}).`);
       }
       const distanceEl = childrenOf(el, "gating:distanceSquare")[0];
@@ -1442,28 +1474,38 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         ? finiteNumber(attr(distanceEl, "data-type:value"), `EllipsoidGate "${id}" distanceSquare`)
         : 1;
       if (distanceSquare <= 0) throw new Error(`EllipsoidGate "${id}" distanceSquare must be positive.`);
-      // Eigen-decomposition of the 2x2 symmetric covariance: the
-      // eigenvalues are (rx², ry²) / distanceSquare, the eigenvector
-      // angle the rotation.
-      const trace = cxx + cyy;
-      const disc = Math.sqrt(Math.max(0, ((cxx - cyy) / 2) ** 2 + cxy * cxy));
+      // Eigen-decomposition of the 2x2 symmetric covariance, on the
+      // scale-normalised entries (sweep 134, see covScale above): the
+      // eigenvalues are (rx², ry²) / (distanceSquare · covScale), the
+      // eigenvector angle the rotation. A zero matrix has covScale 0;
+      // its normalised entries are NaN and l2 refuses below.
+      const nxx = cxx / covScale;
+      const nyy = cyy / covScale;
+      const nxy = cxy / covScale;
+      const trace = nxx + nyy;
+      const disc = Math.sqrt(Math.max(0, ((nxx - nyy) / 2) ** 2 + nxy * nxy));
       const l1 = trace / 2 + disc;
-      const l2 = trace / 2 - disc;
-      if (l2 <= 0) throw new Error(`EllipsoidGate "${id}" covariance is not positive-definite — the ellipse is degenerate.`);
+      // l2 via det/l1, not trace/2 - disc: the subtraction cancels
+      // catastrophically when ry << rx (axis-aligned 6000x300 read
+      // ry=299.9999999999968, breaking exact Gating-ML round-trip).
+      const l2 = l1 > 0 ? (nxx * nyy - nxy * nxy) / l1 : Number.NaN;
+      if (!(l2 > 0)) throw new Error(`EllipsoidGate "${id}" covariance is not positive-definite — the ellipse is degenerate.`);
       // The eigenvector angle names the major axis; normalise it to
       // (-45, 45] by swapping the radii past 45°, so an axis-aligned
       // ellipse with ry > rx round-trips as itself instead of as
       // rx/ry swapped at 90° (same geometry, different predicate).
-      let rotation = (0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180) / Math.PI;
-      // Radii as sqrt(λ·d) overflow the product before the root when
-      // d is huge (λ=2, d=1e308 → ∞) though the radius itself is
-      // finite. Fall back to √λ·√d only on overflow, so ordinary
-      // radii keep their exact values; a genuinely non-finite radius
-      // still refuses below.
-      let rx = Math.sqrt(l1 * distanceSquare);
-      if (!Number.isFinite(rx)) rx = Math.sqrt(l1) * Math.sqrt(distanceSquare);
-      let ry = Math.sqrt(l2 * distanceSquare);
-      if (!Number.isFinite(ry)) ry = Math.sqrt(l2) * Math.sqrt(distanceSquare);
+      let rotation = (0.5 * Math.atan2(2 * nxy, nxx - nyy) * 180) / Math.PI;
+      // Radius = √λ · √covScale · √distanceSquare, multiplied
+      // largest·smallest·middle so no intermediate over/underflows
+      // while the radius itself is representable (λ·d and λ·covScale
+      // both overflow/underflow at the extremes above). A genuinely
+      // non-finite radius still refuses below.
+      const radius = (lambda: number): number => {
+        const factors = [Math.sqrt(lambda), Math.sqrt(covScale), Math.sqrt(distanceSquare)].sort((a, b) => b - a);
+        return factors[0] * factors[2] * factors[1];
+      };
+      let rx = radius(l1);
+      let ry = radius(l2);
       if (rotation > 45) {
         [rx, ry] = [ry, rx];
         rotation -= 90;
@@ -1471,10 +1513,9 @@ function readGate(ctx: ImportContext, el: XmlElement): void {
         [rx, ry] = [ry, rx];
         rotation += 90;
       }
-      // Finite covariance entries can still overflow the eigen math
-      // (diag 1e308 → trace/radii Infinity, sweep 129): a non-finite
-      // radius JSON-persists as null and the predicate drops on
-      // reload, silently widening the population. Refuse by name.
+      // A radius past f64 (huge covariance × huge distanceSquare) is
+      // still non-finite: it JSON-persists as null and the predicate
+      // drops on reload, silently widening the population. Refuse.
       if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rotation)) {
         throw new Error(`EllipsoidGate "${id}" covariance overflows to a non-finite ellipse — refused, never half-read.`);
       }
@@ -1698,6 +1739,7 @@ export function importGatingMl(xml: string): GatingMlImport {
     paramTransform: new Map(),
     transformsByParam: new Map(),
     usedMatrices: new Set(),
+    usedTransforms: new Set(),
     synthetic: new Map(),
     reservedIds: new Set(),
     populations: [],
@@ -1858,7 +1900,21 @@ export function importGatingMl(xml: string): GatingMlImport {
     );
   }
   validateGatingTree(populations);
-  return { populations, transforms: [...ctx.transformsByParam.values()], compensation };
+  // Definitions no dimension referenced (e.g. the transform of a
+  // parameter no gate uses, which export writes for every parameter)
+  // would vanish on round-trip with no trace; name them instead.
+  const warnings: string[] = [];
+  for (const defId of ctx.transformDefs.keys()) {
+    if (!ctx.usedTransforms.has(defId)) {
+      warnings.push(`Transformation "${defId}" is defined but no gate dimension references it — not imported.`);
+    }
+  }
+  for (const matrixId of ctx.matrixDefs.keys()) {
+    if (!ctx.usedMatrices.has(matrixId)) {
+      warnings.push(`Compensation matrix "${matrixId}" is defined but no gate dimension references it — not imported.`);
+    }
+  }
+  return { populations, transforms: [...ctx.transformsByParam.values()], compensation, warnings };
 }
 
 // ── Rust engine client ─────────────────────────────────────────────────

@@ -31,7 +31,7 @@ import {
   openLink,
   quitApp,
 } from "./native";
-import { currentPlatform, decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, type ChannelManifest } from "./lib/channel";
+import { assetForArch, currentArch, currentPlatform, decideUpdate, fetchChannelManifest, isMacOs, lastChannelFetchError, lastChannelManifestWasCached, latestManifestVersion, signatureVerdictAllowsInstall, verifyAssetSignature, type ArchLabel, type ChannelManifest, type SelectedAsset, type SignatureVerdict } from "./lib/channel";
 import { isNewer, isValidVersion, latestVersion } from "./lib/version";
 import { readStored, writeStored } from "./lib/stored";
 import { loadAutoUpdateCheck } from "./lib/preferences";
@@ -96,6 +96,15 @@ export interface UpdateDeps {
    *  the update downloads (seq 692). Optional so older fakes keep
    *  compiling; absent means no status is shown. */
   setUpdateStatus?: (status: string | null) => void;
+  /** This Mac's arch label for per-arch asset selection (Lane B).
+   *  Optional so older fakes keep compiling; absent means `unknown`,
+   *  which against a per-arch manifest selects no asset (safe) and
+   *  against a legacy manifest selects the legacy asset as before. */
+  hostArch?: () => Promise<ArchLabel>;
+  /** The publisher-signature verdict for the selected asset (Lane B).
+   *  Optional so older fakes keep compiling; absent means the real
+   *  pinned-key policy from lib/channel. */
+  verifyAssetSignature?: (manifest: ChannelManifest, selection: SelectedAsset) => Promise<SignatureVerdict>;
   openLink: (link: "releases") => void;
   alert: (title: string, message: string, kind?: "info" | "warning" | "error") => Promise<void>;
   quitApp: () => Promise<unknown>;
@@ -125,6 +134,8 @@ const defaultDeps: UpdateDeps = {
   downloadUpdate,
   applyUpdate,
   setUpdateStatus,
+  hostArch: currentArch,
+  verifyAssetSignature: (manifest, selection) => verifyAssetSignature(manifest, selection),
   openLink,
   alert,
   quitApp,
@@ -189,7 +200,10 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
     // update to offer: the channel itself is unreachable, so there is
     // nothing to install in place, and the dialog says so.
     const latest = await deps.latestVersion();
-    if (typeof latest === "string" && isNewer(latest, current)) {
+    // Low#161: validate BEFORE comparing — isNewer reads a malformed core
+    // segment as 0, so "3.0.x" compared newer than any 2.x and was offered
+    // (and recorded) without ever reaching the malformed branch below.
+    if (typeof latest === "string" && isValidVersion(latest) && isNewer(latest, current)) {
       const reason = channelError
         ? `The update channel couldn't be reached (${channelError}), so Titer can't check for an in-place update.`
         : "The update channel couldn't be reached, so Titer can't check for an in-place update.";
@@ -259,6 +273,45 @@ async function runCheckForUpdates(quiet: boolean, deps: UpdateDeps): Promise<boo
   }
 }
 
+/** The selections whose publisher signature must allow install
+ *  before an installable offer (sweep 135). Normally just the
+ *  selected asset. But a both-flat manifest with an unknown page
+ *  arch selects nothing (or only the legacy asset) while the shell
+ *  resolves its own arch and downloads that flat entry — either
+ *  flat asset could be its pick, so BOTH must verify; the old gate
+ *  ran only on a selection and skipped this installable offer
+ *  entirely, leaving the shell's download-time refusal as the
+ *  first word. */
+function selectionsToVerify(manifest: ChannelManifest, selection: SelectedAsset | null): SelectedAsset[] {
+  if (
+    manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined &&
+    (selection === null || selection.archLabel === "legacy")
+  ) {
+    return [
+      { asset: manifest.updateArm64, archLabel: "arm64" },
+      { asset: manifest.updateX64, archLabel: "x64" },
+    ];
+  }
+  return selection ? [selection] : [];
+}
+
+/** The first refusing signature verdict among `selections`, or null
+ *  when every verdict allows install (sweep 135). */
+async function refusingSignatureVerdict(
+  manifest: ChannelManifest,
+  selections: SelectedAsset[],
+  deps: UpdateDeps,
+): Promise<SignatureVerdict | null> {
+  for (const selection of selections) {
+    const verdict = await (deps.verifyAssetSignature?.(manifest, selection) ??
+      verifyAssetSignature(manifest, selection));
+    if (!signatureVerdictAllowsInstall(verdict)) return verdict;
+  }
+  return null;
+}
+
 async function checkAgainstManifest(current: string, manifest: ChannelManifest, quiet: boolean, deps: UpdateDeps) {
   const platform = deps.currentPlatform?.();
   const state = decideUpdate(current, manifest, deps.isMacOs(), platform);
@@ -297,11 +350,61 @@ async function checkAgainstManifest(current: string, manifest: ChannelManifest, 
       await presentForcedUpdate(state.version, manifest, deps);
       return;
     }
-    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && (manifest.update !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined)))) {
+    // Lane B: select this Mac's asset and check its publisher signature
+    // BEFORE offering an in-place install. A per-arch manifest offers
+    // only this arch's entry (never the other arch's zip); a signature
+    // verdict that refuses (bad, malformed, signed-but-no-key, absent-
+    // but-required, unverifiable) is loud: no installable offer, the
+    // manual download offered by name, nothing installed. Off macOS
+    // there is no in-place path to gate — the offer already reads as
+    // the manual download there. (The forced path runs the same gate
+    // inside presentForcedUpdate, sweep 132's presentation loop.)
+    const arch = (await deps.hostArch?.()) ?? "unknown";
+    const selection = assetForArch(manifest, arch);
+    if (deps.isMacOs()) {
+      // Sweep 135: selectionsToVerify covers the both-flat /
+      // unknown-arch offer the selection-only gate skipped.
+      const verdict = await refusingSignatureVerdict(manifest, selectionsToVerify(manifest, selection), deps);
+      if (verdict !== null) {
+        const reason = signatureRefusalReason(verdict);
+        await deps.alert(
+          "Update Not Verified",
+          `Titer ${state.version} can't be installed automatically: ${reason}. Nothing was installed.`,
+          "warning",
+        );
+        if (await deps.askToDownloadManually(state.version, reason)) deps.openLink("releases");
+        return;
+      }
+    }
+    // Sweep 134: a flat-only manifest naming only the OTHER arch's
+    // asset (no legacy `update`) selects nothing for this Mac, and
+    // must not be offered as installable — the old flatInstallable
+    // existence check offered it, skipped the signature gate
+    // (selection null), and the shell then refused the download.
+    // Selection is the installable test, flat and nested alike; an
+    // unknown arch against a flat-only manifest likewise gets the
+    // manual path, truthfully, instead of a guess.
+    // Both flat fields present (the real channel): the shell picks
+    // its own arch even when the page's arch probe failed, so the
+    // offer stays installable. A single flat field with no selection
+    // may be the other processor's — manual, truthfully.
+    const flatBoth =
+      manifest.updateByArch === undefined &&
+      manifest.updateArm64 !== undefined &&
+      manifest.updateX64 !== undefined;
+    const archMissing =
+      deps.isMacOs() &&
+      !selection &&
+      !flatBoth &&
+      (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
+    const manualReason = archMissing
+      ? `Titer ${state.version} has no installable app for this Mac's processor yet.`
+      : undefined;
+    if (!(await deps.askToUpdate(state.version, false, deps.isMacOs() && (selection !== null || flatBoth), manualReason))) {
       // An optional offer's Later keeps running, as before.
       return;
     }
-    await installUpdate(state.version, manifest, false, deps);
+    await installUpdate(state.version, manifest, selection, false, deps);
   } finally {
     releaseTurn();
   }
@@ -341,11 +444,36 @@ function scheduleForcedReprompt(version: string, manifest: ChannelManifest, deps
   forcedRepromptPending = true;
   const timer = setTimeout(() => {
     forcedRepromptPending = false;
-    void presentForcedUpdate(version, manifest, deps).catch(() => {
-      // presentForcedUpdate handles its own presentation failures;
-      // anything escaping it (an install error it did not own) must
-      // not become an unhandled rejection from a timer.
-    });
+    // Sweep 133: the re-prompt used to present directly, bypassing
+    // both guards the first presentation ran under — a manual check
+    // started in the delay duplicated the forced dialog (two
+    // installs racing), and a launch dialog could stack under it.
+    // Route through the same in-flight claim + launch turn: wait
+    // out any running check, then claim the slot ourselves so a
+    // check started during the re-prompt joins instead of doubling.
+    void (async () => {
+      if (inFlightCheck) await inFlightCheck.catch(() => {});
+      if (forcedRepromptPending) return; // a newer schedule owns it
+      const run = (async () => {
+        const releaseTurn = deps.launchTurn ? await deps.launchTurn(true) : () => {};
+        try {
+          await presentForcedUpdate(version, manifest, deps);
+        } finally {
+          releaseTurn();
+        }
+        return true;
+      })();
+      inFlightCheck = run;
+      try {
+        await run;
+      } catch {
+        // presentForcedUpdate handles its own presentation failures;
+        // anything escaping it must not become an unhandled
+        // rejection from a timer.
+      } finally {
+        if (inFlightCheck === run) inFlightCheck = null;
+      }
+    })();
   }, deps.forcedRepromptDelayMs ?? 5000) as unknown as { unref?: () => void };
   // In the tests the timer must not hold the process open; in the
   // webview setTimeout returns a number and there is no unref.
@@ -353,17 +481,55 @@ function scheduleForcedReprompt(version: string, manifest: ChannelManifest, deps
 }
 
 async function presentForcedUpdate(version: string, manifest: ChannelManifest, deps: UpdateDeps): Promise<void> {
-  const installable = deps.isMacOs() && (manifest.update !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
+  // Lane B: the same select-and-verify gate as the optional path in
+  // checkAgainstManifest, before any forced offer — a refusing
+  // signature verdict is loud, offers only the manual download by
+  // name, and ends in the same quit + re-prompt as a decline.
+  const arch = (await deps.hostArch?.()) ?? "unknown";
+  const selection = assetForArch(manifest, arch);
+  if (deps.isMacOs()) {
+    // Sweep 135: same both-flat / unknown-arch coverage as the
+    // optional path (selectionsToVerify).
+    const verdict = await refusingSignatureVerdict(manifest, selectionsToVerify(manifest, selection), deps);
+    if (verdict !== null) {
+      const reason = signatureRefusalReason(verdict);
+      await deps.alert(
+        "Update Not Verified",
+        `Titer ${version} can't be installed automatically: ${reason}. Nothing was installed.`,
+        "warning",
+      );
+      if (await deps.askToDownloadManually(version, reason)) deps.openLink("releases");
+      await deps.quitApp().catch(() => {});
+      scheduleForcedReprompt(version, manifest, deps);
+      return;
+    }
+  }
+  // Sweep 134: selection is the installable test (see the optional
+  // path) — a flat-only manifest for the other arch is not an
+  // in-place offer, forced included.
+  const flatBoth =
+    manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined;
+  const archMissing =
+    deps.isMacOs() &&
+    !selection &&
+    !flatBoth &&
+    (manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined);
+  const manualReason = archMissing
+    ? `Titer ${version} has no installable app for this Mac's processor yet.`
+    : undefined;
+  const installable = deps.isMacOs() && (selection !== null || flatBoth);
   let accepted: boolean;
   try {
-    accepted = await deps.askToUpdate(version, true, installable);
+    accepted = await deps.askToUpdate(version, true, installable, manualReason);
   } catch (firstErr) {
     if (isWindowGone(firstErr)) return;
     // One retry, after the re-prompt delay: a transient gate/IPC
     // failure may clear; an immediate retry would meet the same one.
     await new Promise((resolve) => setTimeout(resolve, deps.forcedRepromptDelayMs ?? 5000));
     try {
-      accepted = await deps.askToUpdate(version, true, installable);
+      accepted = await deps.askToUpdate(version, true, installable, manualReason);
     } catch (err) {
       if (isWindowGone(err)) return;
       // The floor cannot even be shown: say so (best effort — the
@@ -382,7 +548,25 @@ async function presentForcedUpdate(version: string, manifest: ChannelManifest, d
     }
   }
   if (accepted) {
-    await installUpdate(version, manifest, true, deps);
+    // Sweep 133: the forced install's own throws (quitApp, the
+    // retry/manual asks, alerts) escaped here — on the quiet launch
+    // check that defeated the floor silently for the session, with
+    // no re-prompt. Catch, say so best-effort, quit, re-present.
+    // (Branch: select+verify signature — selection rides along.)
+    try {
+      await installUpdate(version, manifest, selection, true, deps);
+    } catch (err) {
+      if (isWindowGone(err)) return;
+      await deps
+        .alert(
+          "Update Required",
+          `Titer ${version} is required, but installing it failed (${String(err)}). Titer will quit; reopen it to try the update again.`,
+          "error",
+        )
+        .catch(() => {});
+      await deps.quitApp().catch(() => {});
+      scheduleForcedReprompt(version, manifest, deps);
+    }
     return;
   }
   // Declined/closed: quit — and re-present if that quit is
@@ -400,11 +584,31 @@ function isWindowGone(err: unknown): boolean {
   return text.includes("closed while") && text.includes("was queued");
 }
 
+/** Truthful one-line reason for a refused signature verdict (Lane B):
+ *  each verdict says exactly what is wrong with the bytes in front of
+ *  the user, and that nothing was installed. */
+function signatureRefusalReason(verdict: SignatureVerdict): string {
+  switch (verdict) {
+    case "bad":
+      return "its signature doesn't match the publisher key this app trusts";
+    case "malformed":
+      return "its signature is malformed";
+    case "present-no-key":
+      return "it is signed, but this copy of Titer has no publisher key to check the signature with";
+    case "absent-required":
+      return "it carries no signature, and this copy of Titer requires one";
+    case "unverifiable":
+      return "this copy of Titer couldn't check its signature";
+    default:
+      return "its signature couldn't be verified";
+  }
+}
+
 /** Downloads the release, checks it, and restarts into it. A failure
  *  offers the manual download on an optional update; on a forced one
  *  there is no usable app state without the update, so it offers another
  *  try, or quits. */
-async function installUpdate(version: string, manifest: ChannelManifest, forced: boolean, deps: UpdateDeps): Promise<void> {
+async function installUpdate(version: string, manifest: ChannelManifest, selection: SelectedAsset | null, forced: boolean, deps: UpdateDeps): Promise<void> {
   // In-place install is macOS-only, and the channel's asset is a macOS
   // .app.zip: redirect to the manual download before looking at the
   // asset at all. Checking `!asset` first downloaded the ~137 MB macOS
@@ -414,21 +618,40 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
   if (!deps.isMacOs()) {
     deps.openLink("releases");
     if (forced) {
-      await deps.quitApp();
+      // Sweep 133: a throwing quit must not skip the re-prompt.
+      await deps.quitApp().catch(() => {});
       // Sweep 132: that quit is cancellable at a save prompt;
       // re-present the forced dialog if Titer is still running.
       scheduleForcedReprompt(version, manifest, deps);
     }
     return;
   }
-  const asset = manifest.update ?? manifest.updateArm64 ?? manifest.updateX64;
+  // The selected asset (Lane B): this arch's per-arch entry, or the
+  // legacy single asset on a legacy manifest. The shell re-resolves
+  // the same selection from the manifest at download/apply time.
+  // Sweep 134: no flat-field existence fallback — picking
+  // `updateArm64 ?? updateX64` when selection is null guarded on an
+  // asset that may be the other processor's, which the shell then
+  // refused after an installable offer. No selection, no install.
+  const asset =
+    selection?.asset ??
+    (manifest.updateByArch === undefined &&
+    manifest.updateArm64 !== undefined &&
+    manifest.updateX64 !== undefined
+      ? manifest.updateArm64
+      : null);
   if (!asset) {
-    // No installable asset published. On macOS this is unexpected with
-    // a healthy channel — say so, and let the user choose the manual
-    // download instead of opening it.
+    // No installable asset for this Mac. On a per-arch manifest that
+    // names the processor plainly (the channel has no build for this
+    // arch yet); on a legacy manifest, the older wording. Either way
+    // the user chooses the manual download — it is never opened alone.
+    const perArch =
+      manifest.updateByArch !== undefined || manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined;
     await deps.alert(
       "No In-Place Update Available",
-      `Titer ${version} is out, but the update channel names no installable app for macOS yet.`,
+      perArch
+        ? `Titer ${version} is out, but the update channel names no installable app for this Mac's processor yet.`
+        : `Titer ${version} is out, but the update channel names no installable app for macOS yet.`,
       "warning",
     );
     if (await deps.askToDownloadManually(version, "the channel names no installable update for this version")) {
@@ -436,7 +659,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     }
     // A forced update has no usable app state without the update.
     if (forced) {
-      await deps.quitApp();
+      await deps.quitApp().catch(() => {});
       scheduleForcedReprompt(version, manifest, deps);
     }
     return;
@@ -513,8 +736,9 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     // downloading case must not quit either (forced included):
     // quitting now kills the other window's download with the
     // process. The staged case quits when forced, because the quit
-    // is what installs it.
-    // The two "already …" refusals below record NO stage outcome:
+    // is what installs it — but only once its helper has started; the
+    // staging case (claimed, helper not yet spawned) must not quit.
+    // The "already …" refusals below record NO stage outcome:
     // they are not failures of this window's attempt — the first
     // window owns the download/install and counts the real outcome.
     if (detail.includes("already downloading")) {
@@ -525,6 +749,49 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
       );
       return;
     }
+    if (detail.includes("rollback is already staging")) {
+      // Sweep 135 (Medium): a rollback claimed the slot but its
+      // helper has not started yet. Quitting now — forced included
+      // — exits before the helper exists and the rollback is lost;
+      // never quit, never re-prompt. That window quits itself once
+      // its helper is armed. Matched before the generic staging
+      // and under-way branches below.
+      await deps.alert(
+        "Rollback Already Staging",
+        `Titer is still staging a rollback to the previous version in another window. It will restart into it when staging finishes — keep Titer open until then.`,
+        "info",
+      );
+      return;
+    }
+    if (detail.includes("already staging")) {
+      // Low#158: the other window claimed the armed slot but its swap
+      // helper has NOT started yet (extraction/stamp checks still run).
+      // Quitting now — forced included — exits the process mid-staging:
+      // the helper never spawns and the update is lost entirely. Never
+      // quit here; that window quits itself once its helper is armed.
+      await deps.alert(
+        "Update Already Staging",
+        `Titer ${version} is still being staged in another window. It will restart to install when staging finishes — keep Titer open until then.`,
+      );
+      return;
+    }
+    if (detail.includes("rollback is already under way")) {
+      // Sweep 134: a rollback helper owns the armed slot — quitting
+      // installs the rollback, not this update. Say so (not a generic
+      // install failure with a manual-download offer), and on a
+      // forced floor quit + re-present like the staged case: the
+      // rolled-back app re-checks the floor on its next launch.
+      await deps.alert(
+        "Rollback Already Under Way",
+        `Titer is rolling back to the previous version. Restart into it before updating to ${version} again.`,
+        "info",
+      );
+      if (forced) {
+        await deps.quitApp().catch(() => {});
+        scheduleForcedReprompt(version, manifest, deps);
+      }
+      return;
+    }
     if (detail.includes("already staged")) {
       await deps.alert(
         "Update Already Staged",
@@ -532,7 +799,7 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
         "info",
       );
       if (forced) {
-        await deps.quitApp();
+        await deps.quitApp().catch(() => {});
         scheduleForcedReprompt(version, manifest, deps);
       }
       return;
@@ -540,13 +807,13 @@ async function installUpdate(version: string, manifest: ChannelManifest, forced:
     deps.noteUpdateStage?.(updatePhase, "fail");
     if (forced) {
       if (await deps.askToRetryUpdate(version, detail)) {
-        await installUpdate(version, manifest, true, deps);
+        await installUpdate(version, manifest, selection, true, deps);
         return;
       }
       // No retry: the manual download is the last way in — offered,
       // not opened — and then the app quits, as a forced update must.
       if (await deps.askToDownloadManually(version, detail)) deps.openLink("releases");
-      await deps.quitApp();
+      await deps.quitApp().catch(() => {});
       scheduleForcedReprompt(version, manifest, deps);
       return;
     }

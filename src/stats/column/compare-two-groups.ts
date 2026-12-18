@@ -512,8 +512,11 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
           : p.effectSizes !== false
             ? ` The probability of superiority's 95% CI is Hanley–McNeil's closed-form interval (no bootstrap is run).`
             : "") +
-        (pooledTies(groups)
-          ? groups.every((g) => g.values.length < 50)
+        // Only the two compared groups count (sweep 133): a tied or
+        // large third column the test ignores must not change the
+        // note about the pair actually tested.
+        (pooledTies(groups.slice(0, 2))
+          ? groups.slice(0, 2).every((g) => g.values.length < 50)
             ? // Low#196: R's wilcox.test default computes the exact
               // conditional P value even with ties when EACH sample has
               // fewer than 50 finite values (sweep 132: the threshold is

@@ -51,9 +51,9 @@ export function shouldParseInWorker(text: string): boolean {
 // node.frozenData.rows and the frozenDataByTable/ByGraph records. Those
 // four locations are the only row arrays a validated payload carries.
 
-const CELL_SEP = "\u001f";
-const ROW_SEP = "\u001e";
-const NULL_CELL = "\u0000";
+const CELL_SEP = "^_";
+const ROW_SEP = "^^";
+const NULL_CELL = "^@";
 
 type RowsHolder = { path: string[]; rows: (string | null)[][] };
 
@@ -309,7 +309,7 @@ export async function assembleParseStream(
 
 let worker: Worker | null = null;
 let nextRequestId = 1;
-const pending = new Map<number, { push: (m: ParseStreamMessage) => void; fail: (e: Error) => void }>();
+const pending = new Map<number, { worker: Worker; push: (m: ParseStreamMessage) => void; fail: (e: Error) => void }>();
 
 /** No message for this long means the worker is hung (a wedged bundle
  *  load, say) — fall back rather than wait forever. Generous: the
@@ -329,12 +329,17 @@ function ensureWorker(): Worker {
   };
   w.onerror = () => {
     // A crashed worker loses every in-flight parse; drop it so the next
-    // call builds a fresh one, and fail the pending parses (callers fall
-    // back to the synchronous path).
-    worker = null;
+    // call builds a fresh one, and fail ITS pending parses (callers fall
+    // back to the synchronous path). Sweep 134: only this worker's —
+    // a stale worker erroring after a replacement was built nulled the
+    // new singleton and failed the new worker's parses too.
+    if (worker === w) worker = null;
     const err = new Error("parse worker crashed");
-    for (const p of pending.values()) p.fail(err);
-    pending.clear();
+    for (const [pid, p] of pending) {
+      if (p.worker !== w) continue;
+      pending.delete(pid);
+      p.fail(err);
+    }
   };
   worker = w;
   return w;
@@ -362,10 +367,29 @@ async function parseViaWorker(
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       failure = new Error("parse worker timed out");
+      // Discard the wedged worker (Low#43): keeping it in the singleton
+      // would make every later large open reuse the unresponsive worker
+      // and pay the same inactivity timeout before falling back.
+      // Terminate it, clear the singleton so the next call builds a fresh
+      // worker, and fail every other in-flight parse the same way (they
+      // fall back to the synchronous path too). Idempotent when a second
+      // request's timer fires after the first discard: the singleton no
+      // longer points at w and pending is already settled.
+      if (worker === w) worker = null;
+      w.terminate();
+      // Sweep 134: fail only THIS worker's parses. A second old timer
+      // firing after a replacement worker started used to fail (and
+      // unregister) the new worker's in-flight parses as well.
+      for (const [pid, p] of pending) {
+        if (p.worker !== w) continue;
+        pending.delete(pid);
+        p.fail(failure);
+      }
       poke();
     }, WORKER_INACTIVITY_TIMEOUT_MS);
   };
   pending.set(id, {
+    worker: w,
     push: (m) => {
       queue.push(m);
       armTimer();

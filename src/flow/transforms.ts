@@ -216,11 +216,34 @@ export function resolveTransform(
     // `a` comes out NaN. Refuse both by name, like the overflow
     // guards above; the T≥1e-200 solver-tolerance class is open
     // PR #262's BUG16-C3, cited not duplicated here.
-    const solvedA = kind === "logicle" ? logicleCoeffs(T, W, M, A).a : hyperlogCoeffs(T, W, M, A).a;
-    if (!Number.isFinite(solvedA) || solvedA <= 0) {
-      throw new Error(
-        `Transform parameters “T”, “W”, “M” and “A” must keep the solved ${kind} coefficient “a” positive and finite (got T=${T}, W=${W}, M=${M}, A=${A}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.`,
-      );
+    // Sweep 133: checking `a` alone is not enough for logicle — at
+    // T=1e308, W=0.35, M=0.7, A=0 the solved `a` stays finite
+    // (≈1.8e307) but `c = ca·a` overflows to Infinity and B(y)
+    // collapses to a constant map. Mirror the hyperlog finite-check
+    // over every solved logicle coefficient (a must also stay
+    // positive, per the seed-2 note above).
+    if (kind === "logicle") {
+      const coeffs = logicleCoeffs(T, W, M, A);
+      if (
+        !(coeffs.a > 0) ||
+        !Number.isFinite(coeffs.a) ||
+        !Number.isFinite(coeffs.b) ||
+        !Number.isFinite(coeffs.c) ||
+        !Number.isFinite(coeffs.d) ||
+        !Number.isFinite(coeffs.f) ||
+        !Number.isFinite(coeffs.x1)
+      ) {
+        throw new Error(
+          `Transform parameters “T”, “W”, “M” and “A” must keep every solved logicle coefficient positive/finite (got T=${T}, W=${W}, M=${M}, A=${A}) — a tiny T underflows coefficient “a” to 0 and a huge T overflows coefficient “c” to Infinity, and every event would map to a constant display value.`,
+        );
+      }
+    } else {
+      const solvedA = hyperlogCoeffs(T, W, M, A).a;
+      if (!Number.isFinite(solvedA) || solvedA <= 0) {
+        throw new Error(
+          `Transform parameters “T”, “W”, “M” and “A” must keep the solved ${kind} coefficient “a” positive and finite (got T=${T}, W=${W}, M=${M}, A=${A}) — a tiny T underflows it to 0 and a tiny W overflows the solve, and every event would map to a constant display value.`,
+        );
+      }
     }
   }
   // Bug16-C2: T + A itself can overflow to Infinity (T=A=1e308 passes
@@ -437,6 +460,19 @@ function solveMonotonic(
 const clampBounded = (t: ResolvedFlowTransform, y: number): number =>
   Math.min(t.boundMax ?? y, Math.max(t.boundMin ?? y, y));
 
+// Sweep 133: arcsinh multiply-before-divide overflow. The Stanford
+// identity evaluated naively overflows long before the true result
+// does — at T=1e308, apply(T) formed x·sinh(M·ln10) = Infinity
+// (true display 1) and invert(1) likewise; at M=300, invert(1.1)
+// formed sinh(760…) = Infinity (true ≈2.62e35). Evaluate in the log
+// domain whenever the direct form over/underflows: log(sinh(s)) for
+// s ≥ 0 stays finite for every s the resolve guard admits (and far
+// past it), and asinh(z) for large z is ln(2z).
+const logSinh = (s: number): number =>
+  s > 20 ? s - Math.LN2 + Math.log1p(-Math.exp(-2 * s)) : Math.log(Math.sinh(s));
+const asinhFromLogAbs = (logAbs: number): number =>
+  logAbs > 20 ? logAbs + Math.LN2 : Math.asinh(Math.exp(logAbs));
+
 /** One data value → display units. */
 export function applyTransformValue(t: ResolvedFlowTransform, x: number): number {
   return clampBounded(t, applyUnbounded(t, x));
@@ -452,8 +488,27 @@ function applyUnbounded(t: ResolvedFlowTransform, x: number): number {
       // floor > f(small positive), the map is non-monotonic and
       // contradicts invertTransformValue (y <= floor -> 0).
       return x <= 0 ? t.floor : Math.max(t.floor, 1 + (Math.log(x) / Math.log(t.base) - Math.log(t.T) / Math.log(t.base)) / t.M);
-    case "arcsinh":
-      return Math.asinh((x * Math.sinh(t.M * LN10)) / t.T) / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
+    case "arcsinh": {
+      // Divide before multiplying, and fall back to the log domain
+      // when even that over/underflows (x/T itself can overflow for
+      // a tiny T, or underflow to 0 against a huge sinh factor).
+      // Sweep 134: a subnormal arg is underflow too — it carries a
+      // handful of quanta, so asinh(arg) inherits a large relative
+      // error the log domain does not have. Sweep 135: the same for
+      // a subnormal x/T intermediate whose arg is normal again after
+      // the huge sinh factor (x=1e-10, T=1e308, M=130: x/T=1e-318,
+      // arg~5e-189, direct form 1.3e-6 low).
+      const ratio = x / t.T;
+      const arg = ratio * Math.sinh(t.M * LN10);
+      const asinhArg =
+        Number.isFinite(arg) &&
+        (Math.abs(arg) >= 2.2250738585072014e-308 || x === 0) &&
+        (ratio === 0 || Math.abs(ratio) >= 2.2250738585072014e-308)
+          ? Math.asinh(arg)
+          : Math.sign(x) *
+            asinhFromLogAbs(Math.log(Math.abs(x)) - Math.log(t.T) + logSinh(t.M * LN10));
+      return asinhArg / ((t.M + t.A) * LN10) + t.A / (t.M + t.A);
+    }
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
       // Seq 710: reflect below zero about x1 (see the header note). A
@@ -488,8 +543,29 @@ export function invertTransformValue(t: ResolvedFlowTransform, yIn: number): num
       return y * (t.T + t.A) - t.A;
     case "log":
       return y <= t.floor ? 0 : t.T * Math.pow(t.base, t.M * (y - 1));
-    case "arcsinh":
-      return (t.T * Math.sinh(((t.M + t.A) * LN10 * (y - t.A / (t.M + t.A)))) ) / Math.sinh(t.M * LN10);
+    case "arcsinh": {
+      const p = (t.M + t.A) * LN10 * (y - t.A / (t.M + t.A));
+      // Ratio before scaling by T, log domain when the ratio itself
+      // over/underflows (sinh(p) past ~710, or a ratio underflowing
+      // to 0 that a huge T would have brought back into range).
+      // Sweep 134: a subnormal ratio counts as underflow — at
+      // T=1e308, y≈4.94e-321 the ratio rounded to one quantum
+      // (5e-324) and the direct form returned a value 52% too large,
+      // where the log domain is exact.
+      const sinhP = Math.sinh(p);
+      const ratio = sinhP / Math.sinh(t.M * LN10);
+      const direct = t.T * ratio;
+      // Sweep 135: a subnormal sinh(p) numerator takes the log
+      // domain too, symmetric with the forward x/T intermediate.
+      if (
+        Number.isFinite(direct) &&
+        (Math.abs(ratio) >= 2.2250738585072014e-308 || p === 0) &&
+        (sinhP === 0 || Math.abs(sinhP) >= 2.2250738585072014e-308)
+      )
+        return direct;
+      const logAbs = Math.log(t.T) + logSinh(Math.abs(p)) - logSinh(t.M * LN10);
+      return Math.sign(p) * Math.exp(logAbs);
+    }
     case "logicle": {
       const p = logicleCoeffs(t.T, t.W, t.M, t.A);
       // Legacy convention: the unreflected inverse evaluates B(y)

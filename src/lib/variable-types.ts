@@ -144,10 +144,17 @@ export function refreshVariableTypes(data: TableData): TableData {
     const type =
       kept && !kept.manual ? kept.type : detectColumnType(data, i + 1);
     next[name] = { type, manual: false };
-    if (!stored || stored.type !== type) changed = true;
+    // A duplicated name's stored reading belongs to its last column (see
+    // the `kept` guard above), so an earlier same-named column detecting
+    // differently is not a change — counting it (or the key-count check
+    // below, which compared unique keys to a column list holding the
+    // duplicate twice) made every edit mint a fresh table object.
+    const uniqueName = columns.indexOf(name) === columns.lastIndexOf(name);
+    if (uniqueName && (!stored || stored.type !== type)) changed = true;
   }
   const oldKeys = Object.keys(data.variableTypes ?? {});
-  if (oldKeys.length !== columns.length || oldKeys.some((k) => !columns.includes(k))) changed = true;
+  const uniqueNames = [...new Set(columns)];
+  if (oldKeys.length !== uniqueNames.length || oldKeys.some((k) => !uniqueNames.includes(k))) changed = true;
   const result = changed ? { ...data, variableTypes: next } : data;
   refreshedCache.set(data, next);
   if (result !== data) {
@@ -224,8 +231,10 @@ export function entryLevelKeys(data: TableData, name: string): string[] {
   if (c < 1) return [];
   const seen = new Set<string>();
   const keys: string[] = [];
+  // `?? null`: a short row loaded from a file (readRows keeps its length)
+  // reads undefined past its end — blank, like detectColumnType reads it.
   for (const row of data.rows) {
-    const cell = row[c];
+    const cell = row[c] ?? null;
     if (cell === null) continue;
     const k = levelKey(cell);
     if (k && !seen.has(k)) {
@@ -256,7 +265,7 @@ export function categoricalLevels(data: TableData, name: string): VariableLevel[
   const excluded = new Set(data.excluded ?? []);
   const byKey = new Map<string, VariableLevel>();
   data.rows.forEach((row, r) => {
-    const cell = row[c];
+    const cell = row[c] ?? null;
     if (cell === null || cell.trim() === "") return;
     const key = cell.trim().toLowerCase();
     const level = byKey.get(key) ?? { name: cell.trim(), count: 0, excluded: 0 };
@@ -438,7 +447,7 @@ export function renameLevel(data: TableData, name: string, oldLevel: string, new
   if (c < 1 || !clean || clean.toLowerCase() === oldLevel.trim().toLowerCase()) return data;
   let changed = false;
   const rows = data.rows.map((row) => {
-    const cell = row[c];
+    const cell = row[c] ?? null;
     if (cell !== null && cell.trim().toLowerCase() === oldLevel.trim().toLowerCase()) {
       changed = true;
       const next = [...row];
