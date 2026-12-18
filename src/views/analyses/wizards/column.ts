@@ -43,8 +43,10 @@ import type {
 } from "../../../stats/types";
 import { columnFactorName } from "../../../stats/mixed/mixed-effects";
 import { parseGroupLevels, splitGroupLevels, type Question, type Wizard } from "./types";
+import { bayesPriorScaleForPreset } from "../../../stats/bayes-tost";
 import {
   GAUSSIAN,
+  bayesPresetSteps,
   PAIRED,
   chosenSets,
   choice,
@@ -145,7 +147,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ...(gaussian && (paired || a.variance !== "unequal") && a.bayes === "yes" && a.tails === "two-sided"
             ? {
                 bayesFactor: true,
-                bayesPriorScaleR: (a.bayesR as number | undefined) ?? Math.SQRT1_2,
+                bayesPriorScaleR: bayesPriorScaleForPreset(a.bayesPreset, a.bayesR as number | undefined),
               }
             : {}),
           ...(gaussian && a.tost === "yes"
@@ -521,17 +523,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
             ["no", "No — P value only (recommended)"],
             ["yes", "Yes — JZS Bayes factor with a prior-robustness curve"],
           ]),
-        a.gaussian === "yes" &&
-          a.tails !== "less" &&
-          a.tails !== "greater" &&
-          a.bayes === "yes" && {
-            id: "bayesR",
-            ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
-            kind: "number",
-            label: "Prior scale r",
-            initial: Math.SQRT1_2,
-            validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
-          },
+        ...bayesPresetSteps(a, a.gaussian === "yes" && a.tails !== "less" && a.tails !== "greater"),
         a.gaussian === "yes" &&
           choice("tost", "Also test equivalence (TOST) within bounds?", [
             ["no", "No"],
@@ -589,7 +581,7 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         ...(a.gaussian === "yes" && a.bayes === "yes" && a.tails === "two-sided"
           ? {
               bayesFactor: true,
-              bayesPriorScaleR: (a.bayesR as number | undefined) ?? Math.SQRT1_2,
+              bayesPriorScaleR: bayesPriorScaleForPreset(a.bayesPreset, a.bayesR as number | undefined),
             }
           : {}),
         ...(a.gaussian === "yes" && a.tost === "yes"

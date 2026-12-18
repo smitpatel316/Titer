@@ -39,6 +39,42 @@ export const JZS_ROBUSTNESS_GRID_R: readonly number[] = [
   0.1, 0.2, 0.35, 0.5, Math.SQRT1_2, 0.85, 1.0, 1.2, Math.SQRT2, 1.6, 1.8, 2.0,
 ];
 
+/**
+ * The named Cauchy prior scales the wizard offers (plane 31 lane F):
+ * Morey & Rouder's narrow/medium/wide/ultrawide ladder, medium first
+ * because a choice's first option is the wizard's default. `custom`
+ * carries no scale of its own — the entered r stands.
+ */
+export const JZS_PRIOR_PRESETS: readonly { id: string; label: string; priorScaleR?: number }[] = [
+  { id: "medium", label: "Medium — r = √2/2 ≈ 0.7071 (recommended)", priorScaleR: Math.SQRT1_2 },
+  { id: "narrow", label: "Narrow — r = √2/4 ≈ 0.3536", priorScaleR: Math.SQRT2 / 4 },
+  { id: "wide", label: "Wide — r = 1", priorScaleR: 1 },
+  { id: "ultrawide", label: "Ultrawide — r = √2 ≈ 1.4142", priorScaleR: Math.SQRT2 },
+  { id: "custom", label: "Custom — enter a prior scale" },
+];
+
+/**
+ * The prior scale a wizard preset answer stands for. A named preset wins
+ * over any stale custom entry (pick custom, type, go Back, pick wide);
+ * custom, an unknown id, or a legacy answer carrying only the entered r
+ * resolves to that r, falling back to the medium default when neither
+ * stands — never undefined, never a non-positive invention: an entered
+ * r the validator already refused is the caller's to re-ask.
+ */
+export function bayesPriorScaleForPreset(preset: unknown, customR?: number): number {
+  const named = JZS_PRIOR_PRESETS.find((p) => p.id === preset && p.priorScaleR !== undefined);
+  if (named) return named.priorScaleR as number;
+  return customR !== undefined && Number.isFinite(customR) && customR > 0 ? customR : JZS_DEFAULT_PRIOR_SCALE_R;
+}
+
+/** The preset id a stored prior scale came from, or "custom" off-ladder. */
+export function bayesPresetForScale(r: number): string {
+  const named = JZS_PRIOR_PRESETS.find(
+    (p) => p.priorScaleR !== undefined && Number.isFinite(r) && Math.abs(p.priorScaleR - r) <= 1e-12 * Math.max(1, r),
+  );
+  return named?.id ?? "custom";
+}
+
 /** The usual TOST level: two one-sided tests at α, i.e. a (1 − 2α) CI. */
 export const TOST_DEFAULT_ALPHA = 0.05;
 
