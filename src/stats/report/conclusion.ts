@@ -3,7 +3,9 @@
 // that isn't never says the groups are the same, only that the data don't show they differ,
 // with how large the difference could be when the test gives it (its 95% CI).
 import type { Dataset } from "../../lib/dataset";
+import { factorPhrase, isNamedLevels, threeWayFactorLevels, threeWayTermPhrase, twoWayFactorLevels } from "../../lib/factor-names";
 import { andList, isSignificant, num, pText } from "../../lib/format";
+import type { RowGroup } from "../../store/types";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed } from "../types";
 import { MODEL_LABEL } from "../xy/nonlinear-fit";
 
@@ -27,6 +29,9 @@ export function conclusionOf(
   result: AnalysisResult,
   analyzed: Analyzed | undefined,
   table: Dataset,
+  // A grouped table's third-factor bands (three-way ANOVA only): the table
+  // structure the Dataset reading does not carry, passed by withReport.
+  rowGroups?: RowGroup[],
 ): string | undefined {
   const p = params as Params;
   const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
@@ -154,19 +159,25 @@ export function conclusionOf(
     case "two-way-anova": {
       const effect = (name: string) => stat(`${name} P value`);
       const [pg, pr, pi] = [effect("Group"), effect("Row"), effect("Interaction")];
+      // Seq 948: name the effects from the table (its column groups and row
+      // titles) where the table names them; structural words otherwise.
+      const { groups: gLevels, rows: rLevels } = twoWayFactorLevels(table, p?.sets as string[] | undefined);
+      const gPhrase = factorPhrase("the column groups", gLevels, "the groups");
+      const rPhrase = factorPhrase("the rows", rLevels);
+      const rDepends = isNamedLevels(rLevels) ? rPhrase : "the row";
       const said = (pv: number | null | undefined, yes: string, no: string) =>
         sig(pv) ? `${yes} (${P(pv)}).` : `${no} (${P(pv)}).`;
       const interaction =
         pi === undefined
           ? ""
           : sig(pi)
-            ? `The difference between the groups depends on the row (a significant interaction, ${P(pi)}): look at the comparisons within each row or group, not only at the overall effects. `
-            : `The data don't show that the difference between the groups depends on the row (interaction ${P(pi)}). `;
+            ? `The difference between ${gPhrase} depends on ${rDepends} (a significant interaction, ${P(pi)}): look at the comparisons within each row or group, not only at the overall effects. `
+            : `The data don't show that the difference between ${gPhrase} depends on ${rDepends} (interaction ${P(pi)}). `;
       return (
         interaction +
-        said(pg, "Overall, the groups differ", "The data don't show an overall difference between the groups") +
+        said(pg, `Overall, ${gPhrase} differ`, `The data don't show an overall difference between ${gPhrase}`) +
         " " +
-        said(pr, "Overall, the rows differ", "The data don't show an overall difference between the rows") +
+        said(pr, `Overall, ${rPhrase} differ`, `The data don't show an overall difference between ${rPhrase}`) +
         (comparisons.length ? pairsText() : "")
       );
     }
@@ -599,26 +610,25 @@ export function conclusionOf(
     }
 
     case "three-way-anova": {
-      const TERM_NAMES: Record<string, string> = {
-        A: "factor A",
-        B: "factor B",
-        C: "factor C",
-        "A:B": "the A×B interaction",
-        "A:C": "the A×C interaction",
-        "B:C": "the B×C interaction",
-        "A:B:C": "the A×B×C interaction",
-      };
+      // Seq 948: name each term from the table's structure (column groups,
+      // first-band row titles, row-group bands) instead of its letter.
+      const levels = threeWayFactorLevels(table, p?.sets as string[] | undefined, rowGroups);
+      const phraseOf = (term: string) => threeWayTermPhrase(term, levels);
       const terms = result.stats
         .filter((s) => s.label.endsWith(" P value"))
         .map((s) => ({ term: s.label.slice(0, -" P value".length), p: s.value }));
       if (!terms.length) return undefined;
       const yes = terms.filter((t) => sig(t.p));
       const no = terms.filter((t) => !sig(t.p));
-      if (!yes.length) return "The data don't show that any factor or interaction affects the response.";
+      if (!yes.length)
+        // No factor named by the table: the long-standing generic sentence.
+        return isNamedLevels(levels.groups) || isNamedLevels(levels.rows) || isNamedLevels(levels.rowGroups ?? [])
+          ? `The data don't show an effect of ${andList(["A", "B", "C"].map(phraseOf))}, or of any interaction between them.`
+          : "The data don't show that any factor or interaction affects the response.";
       return (
-        `${list(yes.map((t) => TERM_NAMES[t.term] ?? t.term))} ${yes.length > 1 ? "affect" : "affects"} the response ` +
+        `${andList(yes.map((t) => phraseOf(t.term)))} ${yes.length > 1 ? "affect" : "affects"} the response ` +
         `(${yes.map((t) => P(t.p)).join(", ")}).` +
-        (no.length ? ` The data don't show an effect of ${list(no.map((t) => TERM_NAMES[t.term] ?? t.term))}.` : "")
+        (no.length ? ` The data don't show an effect of ${andList(no.map((t) => phraseOf(t.term)))}.` : "")
       );
     }
 
