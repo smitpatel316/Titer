@@ -1,8 +1,8 @@
 {
   "tool": "scripts/pin-mutation-audit.mjs",
   "seq": 922,
-  "generatedAt": "2026-12-18T01:04:04.863Z",
-  "baseSha": "063e2080ad0754d975f3fa2bb06f645bbf21bf7f",
+  "generatedAt": "2026-12-18T04:20:16.727Z",
+  "baseSha": "ab59dbb5be3c104354cca77f26c324e7d5871a12",
   "sampleSize": 13,
   "suites": [
     "checks.ts (CHECK-filtered)",
@@ -25,12 +25,16 @@
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 5883
+        "signal": null,
+        "errorCode": null,
+        "ms": 5192
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 3653
+        "ms": 3112
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -48,12 +52,16 @@
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 3614
+        "signal": null,
+        "errorCode": null,
+        "ms": 3067
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 4046
+        "ms": 3240
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -71,16 +79,20 @@
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 3945
+        "signal": null,
+        "errorCode": null,
+        "ms": 3211
       },
       "mutantRun": {
         "exit": 0,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 3340
+        "ms": 3183
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:47047) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:12069) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "A4-manual-opens",
@@ -95,16 +107,20 @@
       "attribution": "pin-level (CHECK filter)",
       "control": {
         "exit": 0,
-        "ms": 3873
+        "signal": null,
+        "errorCode": null,
+        "ms": 3260
       },
       "mutantRun": {
         "exit": 0,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 3861
+        "ms": 3129
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:47112) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:12084) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "B1-is-label-variable",
@@ -119,12 +135,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 308
+        "signal": null,
+        "errorCode": null,
+        "ms": 276
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 289
+        "ms": 294
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -142,12 +162,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 349
+        "signal": null,
+        "errorCode": null,
+        "ms": 269
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 360
+        "ms": 309
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -165,12 +189,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 323
+        "signal": null,
+        "errorCode": null,
+        "ms": 264
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 405
+        "ms": 286
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -188,12 +216,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 736
+        "signal": null,
+        "errorCode": null,
+        "ms": 438
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 211
+        "ms": 185
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -211,12 +243,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 425
+        "signal": null,
+        "errorCode": null,
+        "ms": 368
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 268
+        "ms": 195
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -234,12 +270,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 399
+        "signal": null,
+        "errorCode": null,
+        "ms": 340
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 235
+        "ms": 190
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -257,12 +297,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 222
+        "signal": null,
+        "errorCode": null,
+        "ms": 197
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 198
+        "ms": 194
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -280,12 +324,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 294
+        "signal": null,
+        "errorCode": null,
+        "ms": 260
       },
       "mutantRun": {
         "exit": 1,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 311
+        "ms": 277
       },
       "outcome": "killed",
       "escapeClass": "none"
@@ -303,12 +351,16 @@
       "attribution": "file-level (whole suite file must go red)",
       "control": {
         "exit": 0,
-        "ms": 173
+        "signal": null,
+        "errorCode": null,
+        "ms": 151
       },
       "mutantRun": {
         "exit": 0,
+        "signal": null,
+        "errorCode": null,
         "timedOut": false,
-        "ms": 156
+        "ms": 145
       },
       "outcome": "escaped-behavioral",
       "escapeClass": "VACUOUS (behavioral pin passed on broken code)",
@@ -333,13 +385,17 @@
       "pass": true
     },
     "corpusRegisteredChecks": {
-      "total": 106,
-      "sourceOnly": 49,
-      "share": 0.46226415094339623,
+      "total": 130,
+      "sourceOnly": 58,
+      "share": 0.4461538461538462,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,
           "sourceOnly": 17
+        },
+        "ai-mcp-descriptions.ts": {
+          "total": 9,
+          "sourceOnly": 9
         },
         "cli.ts": {
           "total": 7,
@@ -349,6 +405,14 @@
           "total": 6,
           "sourceOnly": 3
         },
+        "plugin-permission-intersection.ts": {
+          "total": 9,
+          "sourceOnly": 0
+        },
+        "sweep-127-ui.ts": {
+          "total": 6,
+          "sourceOnly": 0
+        },
         "terminal.ts": {
           "total": 7,
           "sourceOnly": 2
@@ -356,6 +420,10 @@
         "tracks.ts": {
           "total": 22,
           "sourceOnly": 20
+        },
+        "types.ts": {
+          "total": 0,
+          "sourceOnly": 0
         }
       }
     }

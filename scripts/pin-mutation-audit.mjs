@@ -29,7 +29,7 @@
 // worktree is removed at the end. Exit 1 on any escaped-behavioral,
 // sample-cap breach, or harness-error.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -234,6 +234,8 @@ function sh(command, args, opts = {}) {
   const timedOut = result.error?.code === "ETIMEDOUT";
   return {
     exit: timedOut ? -1 : (result.status ?? -1),
+    signal: result.signal ?? null,
+    errorCode: result.error?.code ?? null,
     timedOut,
     ms: Date.now() - started,
     tail: ((result.stdout ?? "") + (result.stderr ?? "")).trim().split("\n").slice(-4).join("\n"),
@@ -260,7 +262,7 @@ function classifyChecksPin(pinName, pinFileRel) {
 
 function corpusSourceOnlyShare() {
   const dir = join(repoRoot, "tests/checks");
-  const files = ["ai-chat.ts", "cli.ts", "launch-dialog.ts", "terminal.ts", "tracks.ts"];
+  const files = readdirSync(dir).filter((f) => f.endsWith(".ts")).sort();
   let total = 0;
   let sourceOnly = 0;
   const perFile = {};
@@ -323,7 +325,7 @@ function main() {
         cwd: mutDir,
         env: entry.env,
       });
-      record.control = { exit: control.exit, ms: control.ms };
+      record.control = { exit: control.exit, signal: control.signal, errorCode: control.errorCode, ms: control.ms };
       if (control.exit !== 0) {
         record.outcome = "harness-error";
         record.escapeClass = "control-failed";
@@ -354,11 +356,15 @@ function main() {
       } finally {
         git(["checkout", "HEAD", "--", entry.mutant.file], mutDir);
       }
-      record.mutantRun = { exit: mutantRun.exit, timedOut: mutantRun.timedOut, ms: mutantRun.ms };
+      record.mutantRun = { exit: mutantRun.exit, signal: mutantRun.signal, errorCode: mutantRun.errorCode, timedOut: mutantRun.timedOut, ms: mutantRun.ms };
       if (mutantRun.timedOut) {
         record.outcome = "harness-error";
         record.escapeClass = "mutant-timeout";
         record.detail = mutantRun.tail;
+      } else if (mutantRun.signal || mutantRun.errorCode) {
+        record.outcome = "harness-error";
+        record.escapeClass = "mutant-abnormal-exit";
+        record.detail = `signal=${mutantRun.signal ?? "none"} error=${mutantRun.errorCode ?? "none"}; ${mutantRun.tail}`;
       } else if (mutantRun.exit !== 0) {
         record.outcome = "killed";
         record.escapeClass = "none";

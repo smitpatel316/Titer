@@ -12,6 +12,10 @@
 // on unmutated base and fail on the D2 mutant. Harness entry
 // E1-hex-ref-letters proves the kill mechanically.
 // Standalone: node --import tsx tests/plane27/d.ts
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { parseFlowWorkspace } from "../../src/flow/wsp-reader";
 import type { FlowPopulationRef } from "../../src/flow/sample";
 
@@ -49,6 +53,73 @@ check(
   popOf(wspDoc(`<Population name="A&#x1F600;B"/>`), "A\u{1F600}B") !== undefined,
   JSON.stringify(parseFlowWorkspace(wspDoc(`<Population name="A&#x1F600;B"/>`)).samples[0]?.sample.gating?.populations),
 );
+
+// ── R27 Lane R CR follow-ups on #369 (wiring-class pins: the audited
+// harness/fixture code paths only run under the full audit / Playwright,
+// so these pin the contracted shapes; G1 additionally recomputes the
+// corpus behaviorally and must match the regenerated audit report). ──
+{
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  const auditSrc = read("scripts/pin-mutation-audit.mjs");
+  const fixtureSrc = read("tests/ui/multi-window-fixture.tsx");
+  const specSrc = read("tests/ui/multi-window.spec.ts");
+  const fixturesSrc = read("tests/ui/fixtures.ts");
+
+  // G1: corpus discovery covers every registered tests/checks/*.ts file
+  // and the checked-in audit report matches the recomputed corpus.
+  const checksDir = join(root, "tests", "checks");
+  const discovered = readdirSync(checksDir).filter((f) => f.endsWith(".ts")).sort();
+  let cTotal = 0;
+  let cSource = 0;
+  const cPerFile: Record<string, { total: number; sourceOnly: number }> = {};
+  for (const f of discovered) {
+    const src = readFileSync(join(checksDir, f), "utf8");
+    const blocks = src.split(/\n {2}check\("/).slice(1);
+    let s = 0;
+    for (const block of blocks) {
+      const reads = /readFileSync\(|readRust|readFormatSections|readMcpDispatch|readUseDocument/.test(block);
+      const imports = /await import\(|from "\.\.\/\.\.\/src\//.test(block);
+      if (reads && !imports) s++;
+    }
+    cPerFile[f] = { total: blocks.length, sourceOnly: s };
+    cTotal += blocks.length;
+    cSource += s;
+  }
+  const report = JSON.parse(read("tests/plane27/pin-mutation-report.json")) as {
+    summary: { corpusRegisteredChecks: { total: number; sourceOnly: number; perFile: Record<string, { total: number; sourceOnly: number }> } };
+  };
+  const corpus = report.summary.corpusRegisteredChecks;
+  check(
+    "G1 audit corpus discovers all registered checks files and report matches",
+    corpus.total === cTotal &&
+      corpus.sourceOnly === cSource &&
+      JSON.stringify(Object.keys(corpus.perFile).sort()) === JSON.stringify(discovered),
+    `report ${corpus.sourceOnly}/${corpus.total} vs discovered ${cSource}/${cTotal} files=${discovered.join(",")}`,
+  );
+
+  // G2: abnormal mutant-child exits are harness errors, never kills.
+  check(
+    "G2 audit preserves signal/error and classifies abnormal exits harness-error",
+    auditSrc.includes("signal: result.signal") &&
+      auditSrc.includes("mutant-abnormal-exit") &&
+      auditSrc.indexOf("mutant-abnormal-exit") < auditSrc.indexOf('record.outcome = "killed"'),
+  );
+
+  // G3: order-log appends serialized on a same-origin lock.
+  check("G3 recordOrder serialized via navigator.locks", fixtureSrc.includes("navigator.locks") && fixtureSrc.includes('.request("titer-mw-order"'));
+
+  // G4: no timer rejection of queued RPCs (retry would duplicate grants).
+  check("G4 rpcCall never timer-rejects queued waits", !fixtureSrc.includes("mw rpc timeout"));
+
+  // G5: guest page gets the shared diagnostics, coverage stopped pre-close.
+  check(
+    "G5 pageB registered with shared diagnostics and coverage stopped before close",
+    fixturesSrc.includes("export async function registerPageDiagnostics") &&
+      specSrc.includes("registerPageDiagnostics(pageB)") &&
+      specSrc.includes("await diagB.stopCoverage()"),
+  );
+}
 
 console.log(`\nplane27/d: ${passed} passed / ${failed} failed / 0 skipped`);
 if (failed) {

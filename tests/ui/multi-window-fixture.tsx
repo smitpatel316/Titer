@@ -37,7 +37,7 @@ const WIN = params.get("win") ?? "project-1";
 const OWNER = params.get("owner") === "1";
 const ORDER_KEY = "titer.mw.order";
 
-function recordOrder(entry: string): void {
+function appendOrder(entry: string): void {
   try {
     const raw = localStorage.getItem(ORDER_KEY);
     const arr: string[] = raw ? (JSON.parse(raw) as string[]) : [];
@@ -45,6 +45,22 @@ function recordOrder(entry: string): void {
     localStorage.setItem(ORDER_KEY, JSON.stringify(arr));
   } catch {
     // Order log is a test observability aid, never app behavior.
+  }
+}
+
+function recordOrder(entry: string): void {
+  // Both pages share ORDER_KEY in one browser context: serialize the
+  // read-modify-write on a same-origin lock so concurrent appends from
+  // the two pages cannot overwrite each other (a lost entry can be the
+  // exact callback-start entry waitForOrder polls for).
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    void navigator.locks
+      .request("titer-mw-order", async () => {
+        appendOrder(entry);
+      })
+      .catch(() => appendOrder(entry));
+  } else {
+    appendOrder(entry);
   }
 }
 
@@ -74,10 +90,12 @@ function rpcCall(op: string, args: Record<string, unknown>): Promise<never> {
   const id = `${WIN}-${++rpcSeq}`;
   return new Promise<never>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    const timer = setTimeout(() => {
-      if (pending.delete(id)) reject(new Error(`mw rpc timeout on ${op} (owner gone?)`));
-    }, 10000);
-    (timer as { unref?: () => void }).unref?.();
+    // No timer rejection: rejecting a queued beginRender/acquireDialog
+    // here makes backendWithRetry re-send it while the owner still holds
+    // the first SharedProcessGate registration, duplicating the grant
+    // (busy never returns to zero; a late dialog grant has no receiver).
+    // A dead owner tears this page context down with it, so pending
+    // entries die here instead of needing a timeout path.
     rpc.postMessage({ id, op, window: WIN, ...args });
   });
 }

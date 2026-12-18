@@ -8,7 +8,7 @@
 // destroy-while-queued wedge-freedom with the production forget
 // trigger simulated, per-window launch-queue phases, and telemetry
 // consent storage sync across windows without reload.
-import { expect, test } from "./fixtures";
+import { expect, registerPageDiagnostics, test, type PageDiagnostics } from "./fixtures";
 
 const URL_A = "/tests/ui/multi-window.html?win=project-1&owner=1";
 const URL_B = "/tests/ui/multi-window.html?win=project-2";
@@ -23,7 +23,8 @@ async function openPair(page: import("@playwright/test").Page) {
   const pageB = await page.context().newPage();
   await pageB.goto(URL_B);
   await expect(pageB.getByTestId("mw-win")).toHaveText("project-2");
-  return pageB;
+  const diagB: PageDiagnostics = await registerPageDiagnostics(pageB);
+  return { pageB, diagB };
 }
 
 async function orderOf(page: import("@playwright/test").Page): Promise<string[]> {
@@ -64,7 +65,7 @@ async function processSnapshot(page: import("@playwright/test").Page): Promise<P
 }
 
 test("cross-window FIFO: dialog and render spans serialize in arrival order across windows", async ({ page }) => {
-  const pageB = await openPair(page);
+  const { pageB, diagB } = await openPair(page);
 
   // A shows a dialog (holds the process slot). B's render must queue
   // behind it — the seq 750 symmetric shape, in-order: no render
@@ -110,10 +111,12 @@ test("cross-window FIFO: dialog and render spans serialize in arrival order acro
     "project-2:render:figB2:start",
     "project-2:render:figB2:end",
   ]);
+  expect(diagB.pageErrors).toEqual([]);
+  expect(diagB.consoleErrors).toEqual([]);
 });
 
 test("destroyed window's queued dialog does not wedge survivors (forget trigger simulated)", async ({ page }) => {
-  const pageB = await openPair(page);
+  const { pageB, diagB } = await openPair(page);
 
   // A holds the slot; B's dialog queues behind it. Destroy B for real
   // (page close), then fire the production cleanup trigger on the
@@ -126,6 +129,9 @@ test("destroyed window's queued dialog does not wedge survivors (forget trigger 
     .poll(async () => (await processSnapshot(page)).queued, { timeout: 15000 })
     .toEqual([{ window: "project-2", label: "alertB" }]);
 
+  await diagB.stopCoverage();
+  expect(diagB.pageErrors).toEqual([]);
+  expect(diagB.consoleErrors).toEqual([]);
   await pageB.close();
   await mwCall(page, "forget", "project-2");
   await expect
@@ -146,7 +152,7 @@ test("destroyed window's queued dialog does not wedge survivors (forget trigger 
 });
 
 test("storage sync: consent toggled in window A re-reads in window B without reload", async ({ page }) => {
-  const pageB = await openPair(page);
+  const { pageB, diagB } = await openPair(page);
   await expect(pageB.getByTestId("consent-usage")).toHaveText("off");
 
   await page.evaluate(() => {
@@ -165,6 +171,8 @@ test("storage sync: consent toggled in window A re-reads in window B without rel
   });
   await expect(page.getByTestId("consent-usage")).toHaveText("off");
   await expect(pageB.getByTestId("consent-usage")).toHaveText("off");
+  expect(diagB.pageErrors).toEqual([]);
+  expect(diagB.consoleErrors).toEqual([]);
 });
 
 test("launch dialog queue in-window: pending higher priority blocks, withdraw unblocks", async ({ page }) => {
