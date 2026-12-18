@@ -77,7 +77,7 @@ import {
 } from "../native";
 import { publishMcpSnapshotNow } from "./mcp-publish";
 import { recordMcpToolUsed } from "../lib/telemetry-usage";
-import { operationContext, type Operation, type OperationContext } from "../services/context";
+import { operationContext, requireOperation, type Operation, type OperationContext } from "../services/context";
 
 /** The capabilities every MCP job context carries — the same set the
  *  UI workflow context grants, export included, so a workflow export
@@ -149,6 +149,117 @@ import {
   executeUndo,
 } from "./mcp-dispatch-project";
 
+
+/** M8 inventory: every MCP job action classified against the
+ *  operation context. Mutating actions map to the closest operation
+ *  capability and are refused before dispatch when the context
+ *  lacks the grant, was cancelled, or the project changed since it
+ *  was bound — previously most mutations bypassed the context
+ *  entirely (only create/run-analysis and table creation checked
+ *  it), so a tab switch or a narrow plugin context could still
+ *  rename, delete, or rewrite. The MCP principal's context grants
+ *  every operation, so for MCP this binds project identity and
+ *  cancellation; the plugin principal only ever reaches
+ *  run-analysis / create-analysis / import-data-file, whose grants
+ *  match their maps below. Async actions additionally re-check
+ *  inside their executors where a post-await write exists
+ *  (run-analysis freshness, import receipts); the remaining
+ *  post-await writes are documented in
+ *  docs/mcp-operation-context.md. */
+export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
+  "create-plugin-analysis": "write-analysis",
+  "create-analysis": "write-analysis",
+  "run-analysis": "run-analysis",
+  "freeze-analysis": "write-analysis",
+  "set-result-cell-background": "write-analysis",
+  "freeze-table": "update-table",
+  "clone-analysis": "write-analysis",
+  "clone-figure": "create-figure",
+  "repoint-analysis": "write-analysis",
+  "save-project": "export",
+  "import-prism": "create-table",
+  "import-data-file": "create-table",
+  "import-fcs": "create-table",
+  "apply-flow-compensation": "update-table",
+  "transform-flow-parameter": "update-table",
+  "flow-population-stats": "create-table",
+  "create-flow-gate": "update-table",
+  "apply-flow-gates": "update-table",
+  "export-flow-workspace": "export",
+  "export-flow-fcs": "export",
+  "merge-project": "create-table",
+  "close-project": "export",
+  "create-table": "create-table",
+  "write-table": "update-table",
+  "edit-table": "update-table",
+  "refresh-linked-data": "update-table",
+  "duplicate-family": "create-table",
+  "convert-to-nested": "update-table",
+  "convert-nested-import": "create-table",
+  "rename-node": "update-table",
+  "delete-node": "update-table",
+  "reorder-nodes": "update-table",
+  "undo": "update-table",
+  "redo": "update-table",
+  "build-graph": "create-graph",
+  "regenerate-graphs": "create-graph",
+  "update-graph": "create-graph",
+  "clone-graph": "create-graph",
+  "unify-graphs": "create-graph",
+  "freeze-graph": "create-graph",
+  "freeze-figure": "create-figure",
+  "add-drawing-object": "create-graph",
+  "update-drawing-object": "create-graph",
+  "delete-drawing-object": "create-graph",
+  "arrange-drawing-objects": "create-graph",
+  "add-floating-note": "create-graph",
+  "update-floating-note": "create-graph",
+  "delete-floating-note": "create-graph",
+  "create-figure": "create-figure",
+  "update-figure": "create-figure",
+  "save-layout": "create-graph",
+  "apply-layout": "create-graph",
+  "rename-layout": "create-graph",
+  "update-layout": "create-graph",
+  "delete-layout": "create-graph",
+  "create-info-sheet": "create-table",
+  "update-info-sheet": "update-table",
+  "simulate-data": "create-table",
+  "apply-method": "write-analysis",
+  "apply-template": "write-analysis",
+  "apply-wand": "write-analysis",
+  "batch-run-analysis": "run-analysis",
+  "run-workflow": "run-analysis",
+  "run-script": "update-table",
+  "export-graph": "export",
+  "export-figure": "export",
+  "export-all-graphs": "export",
+  "export-office": "export",
+  "export-table-data": "export",
+  "copy-graph-image": "export",
+  "copy-table": "export",
+};
+
+/** Actions that mutate nothing (pure reads/drafts) plus the tab
+ *  actions, which change project identity by design and so cannot
+ *  be bound to the context's project. Everything not listed here
+ *  or in MCP_ACTION_OPERATIONS is an unknown action and throws. */
+export const MCP_READONLY_ACTIONS: readonly string[] = [
+  "noop",
+  "list-plugin-analyses",
+  "check-table-compatibility",
+  "list-flow-gates",
+  "list-regenerable-graphs",
+  "list-layouts",
+  "list-tabs",
+  "open-tab",
+  "close-tab",
+  "activate-tab",
+  "draft-workflow",
+  "sample-size-power",
+  "recommend-tests",
+];
+
 /** Execute one job. Throws with a plain-language message when the job
  *  cannot run — the dispatcher reports that as the job's error. */
 export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
@@ -157,6 +268,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
   // memory only and never stored or sent; consent-gated and
   // fail-silent inside the recorder.
   recordMcpToolUsed(job.action);
+  const operation = MCP_ACTION_OPERATIONS[job.action];
+  if (operation && deps.context) requireOperation(deps.context, operation);
   switch (job.action) {
     case "noop":
       // The L0 stub: proves the Rust→frontend→Rust round-trip end to end.

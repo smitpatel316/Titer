@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
-import { dockSelection, menuCapture, menuCaptureLive, workspaceRecords, type DockOpen } from "./workspace";
+import { dockSelection, incompatiblePanels, menuCapture, menuCaptureLive, workspaceRecords, type DockOpen } from "./workspace";
 export { workspaceRecords };
 import { XIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
@@ -103,6 +103,7 @@ export function useWorkspacePanels() {
     };
   }, [marketOpen]);
   const records = workspaceRecords(installed, node, nodes);
+  const incompatible = incompatiblePanels(installed, node);
   const live = dockSelection(opened, records, activeTabId);
   const selected = live && selector?.kind !== "plugin-panel" ? live : undefined;
   React.useEffect(() => {
@@ -163,8 +164,25 @@ export function useWorkspacePanels() {
       <p role="alert" className="ml-auto min-w-0 truncate text-small" title={loadError}>
         Extensions unavailable — {loadError}
       </p>
+    ) : incompatible.length > 0 && records.length === 0 ? (
+      <p
+        role="alert"
+        className="ml-auto min-w-0 truncate text-small"
+        title={incompatible[0].incompatibility ?? incompatible[0].manifest.name}
+      >
+        {incompatible[0].incompatibility ?? `${incompatible[0].manifest.name} cannot run on this Titer.`}
+      </p>
     ) : records.length > 0 && (
       <div className="ml-auto flex min-w-0 items-center gap-2">
+        {incompatible.length > 0 && (
+          <p
+            role="alert"
+            className="min-w-0 truncate text-small"
+            title={incompatible[0].incompatibility ?? incompatible[0].manifest.name}
+          >
+            {incompatible[0].incompatibility ?? `${incompatible[0].manifest.name} cannot run on this Titer.`}
+          </p>
+        )}
         {linked && node && <ReleaseStatus node={node} />}
         {records.length === 1 ? (
           <Button

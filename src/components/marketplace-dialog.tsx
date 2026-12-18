@@ -301,6 +301,9 @@ export function MarketplaceDialog() {
                 const scorecard = listing.scorecard ?? PENDING_SCORECARD;
                 const statusParts = [
                   installed ? `installed ${installed.manifest.version} (${installed.status})` : null,
+                  installed?.status === "incompatible" && installed.incompatibility
+                    ? installed.incompatibility
+                    : null,
                   offered ? `update ${offered} available` : null,
                   pinned ? `pinned to ${pinned}` : null,
                 ].filter((part): part is string => part !== null);
@@ -345,7 +348,7 @@ export function MarketplaceDialog() {
                           Install
                         </Button>
                       )}
-                      {installed && installed.status !== "enabled" && (
+                      {installed && installed.status !== "enabled" && installed.status !== "incompatible" && (
                         <Button
                           size="small"
                           variant="accent"

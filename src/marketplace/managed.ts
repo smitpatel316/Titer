@@ -3,7 +3,7 @@ import type { MarketplaceListing } from "./index";
 import { sha256Hex } from "./hash";
 import { MARKETPLACE_INSTALLED_KEY } from "./store";
 import type { StorageLike } from "./storage";
-import { KNOWN_PERMISSIONS } from "../plugins/manifest";
+import { KNOWN_PERMISSIONS, pluginIncompatibility } from "../plugins/manifest";
 
 /** The last managed consent key: a bundle change (rollback, new
  *  digest, new ceiling) tombstones the previous consent so it can
@@ -57,6 +57,16 @@ export async function managedChannel(
     }
     record = { ...record, entrySource: parsed.package.entrySource };
   }
+  // M7: a managed bundle this build cannot run (minAppVersion above
+  // the app, or a plugin-API major it does not speak) must surface
+  // as incompatible with the reason — never as a silently-disabled
+  // plugin. Consent cannot resurrect it: the storage below serves
+  // the incompatible record regardless of any stored consent, and
+  // confirmEnable re-checks compatibility before enabling.
+  const incompatibility = pluginIncompatibility(manifest, version) ?? undefined;
+  if (incompatibility) {
+    record = { ...record, status: "incompatible", incompatibility, grantedPermissions: [] };
+  }
   const allowed = manifest.permissions.filter((p) => grants.includes(p));
   const key = "titer.managed." + version + "." + bundle.sha256 + "." + allowed.join(",");
   try {
@@ -70,7 +80,7 @@ export async function managedChannel(
   const storage: StorageLike = {
     getItem(name) {
       if (name !== MARKETPLACE_INSTALLED_KEY) return null;
-      const consent = local.getItem(key);
+      const consent = incompatibility ? null : local.getItem(key);
       if (consent) {
         try {
           const grants: unknown = JSON.parse(consent);
@@ -106,5 +116,5 @@ export async function managedChannel(
     downloadUrl: "",
     sha256: bundle.sha256,
   };
-  return { listing, storage, allowed };
+  return { listing, storage, allowed, ...(incompatibility ? { incompatibility } : {}) };
 }

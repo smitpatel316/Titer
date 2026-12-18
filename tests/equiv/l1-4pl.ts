@@ -45,6 +45,8 @@ import { makeInitialState, reducer } from "../../src/store/use-project-store";
 import { runAnalysis, analysisTitle } from "../../src/stats";
 import { setPackageRepo, startR } from "../../src/stats/webr";
 import { runWorkflow, type Workflow, type WorkflowHost } from "../../src/workflows";
+import { createProductionWorkflowHost } from "../../src/store/workflow-host";
+import { infoSheetsOf } from "../../src/lib/info-sheets";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../../src/stats/types";
 import type { TableData, TableType } from "../../src/store/types";
 import { fileURLToPath } from "node:url";
@@ -298,38 +300,39 @@ async function runMcpRoute(): Promise<RouteRun & { published: unknown }> {
   return { ...run, published: published[0]!.outcome };
 }
 
-/** A WorkflowHost backed by the headless store, mirroring the app:
- *  createAnalysis creates the node, runs the fit, and persists it.
- *  `recordOutcome`, when given, receives the exact outcome the host
- *  returns to the engine (Low#77) — the workflow route reads its
- *  outcome back from there, never from the persisted node cache, so
- *  the returned-vs-persisted comparison stays able to diverge. */
+/** The production WorkflowHost (src/store/workflow-host.ts) wired to
+ *  the headless store — the same host the UI and MCP workflow routes
+ *  run, not a test fake (M11). The wrapper only records the returned
+ *  outcome (Low#77) and caches it on the node, as the analysis view
+ *  does; creation, constant resolution, drift checks, and the run
+ *  itself are the production host's. */
 function workflowHost(store: Store, recordOutcome?: (outcome: AnalysisOutcome) => void): WorkflowHost {
-  const never = (what: string) => async (): Promise<never> => {
+  const never = (what: string) => (): never => {
     throw new Error(`${what} is unused in this lane`);
   };
-  return {
-    createTable: async (tableType, data, name) => {
+  const host = createProductionWorkflowHost({
+    getSheets: () => infoSheetsOf(store.state().nodes, store.state().rootOrder),
+    createTableWithData: (tableType, data, name) => {
       const before = new Set(store.state().rootOrder);
-      store.createTableWithData(tableType, data, name ?? tableType);
-      const nodeId = store.createdTableId(before);
-      return { nodeId, name: store.tableNode(nodeId).name };
+      store.createTableWithData(tableType, data, name);
+      return store.createdTableId(before);
     },
-    updateTable: async (nodeId, data) => {
-      store.dispatch({ type: "updateTable", id: nodeId, data, label: "Clean" });
-    },
-    createAnalysis: async (tableNodeId, analysisType, params, name) => {
-      const nodeId = store.createAnalysisNode(tableNodeId, analysisType, params);
-      if (name !== undefined) store.dispatch({ type: "rename", id: nodeId, name });
-      const data = store.tableNode(tableNodeId).data!;
-      const outcome = await runPreparedAnalysis(analysisType, data, prepareAnalysis(analysisType, params, []).params, runAnalysis);
-      if (!("error" in outcome)) store.cacheAnalysisResult(nodeId, outcome);
-      recordOutcome?.(outcome);
-      return { nodeId, name: store.analysisNode(nodeId).name, outcome };
-    },
+    getNode: (id) => store.state().nodes[id],
+    updateTable: (id, data, label) => store.dispatch({ type: "updateTable", id, data, label }),
+    createAnalysis: (parentId, analysisType, params) => store.createAnalysisNode(parentId, analysisType, params),
+    renameNode: (id, name) => store.dispatch({ type: "rename", id, name }),
     createGraph: never("createGraph"),
     createFigure: never("createFigure"),
-    exportFile: never("exportFile"),
+    updateFigure: never("updateFigure"),
+  });
+  return {
+    ...host,
+    createAnalysis: async (tableNodeId, analysisType, params, name) => {
+      const created = await host.createAnalysis(tableNodeId, analysisType, params, name);
+      if (!("error" in created.outcome)) store.cacheAnalysisResult(created.nodeId, created.outcome);
+      recordOutcome?.(created.outcome);
+      return created;
+    },
   };
 }
 
