@@ -448,7 +448,8 @@
    "estimate": -0.2428571429,
    "low": -6.917753059,
    "high": 6.432038773,
-   "label": "Mean of differences"
+   "label": "Mean of differences",
+   "paired": true
   },
   "groups": [
    {
@@ -63574,7 +63575,8 @@
    "estimate": 1.375,
    "low": -1.070777795,
    "high": 3.820777795,
-   "label": "Mean of differences"
+   "label": "Mean of differences",
+   "paired": true
   },
   "groups": [
    {
