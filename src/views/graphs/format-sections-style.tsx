@@ -498,16 +498,25 @@ function ownStyle(context: SectionContext): React.ReactNode {
   // taller bar hides a shorter one behind it unless the fill is
   // semi-transparent, so the Fill slider matters there).
   const groups = (
-    <Choice
-      label="Groups"
-      value={options.groupLayout}
-      onChange={(groupLayout) => set({ groupLayout })}
-      items={[
-        { value: "interleaved", label: "Interleaved" },
-        { value: "separated", label: "Separated" },
-        { value: "superimposed", label: "Superimposed" },
-      ]}
-    />
+    <>
+      <Choice
+        label="Groups"
+        value={options.groupLayout}
+        onChange={(groupLayout) => set({ groupLayout })}
+        items={[
+          { value: "interleaved", label: "Interleaved" },
+          { value: "separated", label: "Separated" },
+          { value: "superimposed", label: "Superimposed" },
+        ]}
+      />
+      {options.groupLayout === "separated" && graphType !== "grouped-hbars" && (
+        <Toggle
+          label="Group labels on X axis"
+          checked={options.groupBands ?? false}
+          onChange={(groupBands) => set({ groupBands })}
+        />
+      )}
+    </>
   );
   // How scatter points spread sideways (Standard / Classic / Expanded /
   // Aligned dot plot) — offered wherever points are drawn.

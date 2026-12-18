@@ -497,6 +497,12 @@ export interface GraphOptions {
   // lines (groups must share the same X axis to show interaction) or stacked
   // bars (stacking already combines groups per category).
   groupLayout: Choice<"groupLayout">;
+  // Grouped Separated graphs (seq 950): name each group's block on the X
+  // axis — a centred group label under the block's repeated row labels,
+  // with alternating block shading behind the data — instead of leaving
+  // the block readable only through the legend. Absent (a file from before
+  // the option, like `sigEnds`): off, and the graph draws exactly as before.
+  groupBands?: boolean;
   // Connected lines: the rows one after another, or at their titles' values when every
   // row holding data is titled by a number (times, doses), on a numeric X axis.
   rowsAt: Choice<"rowsAt">;

@@ -342,6 +342,8 @@ const BOOLEAN_FIELDS = [
   "volcanoShowThresholds",
   "lettersFontAuto",
   "showLegend",
+  // Seq 950: group-block labels on the X axis (separated grouped graphs).
+  "groupBands",
   // Seq 401: hidden axes.
   "xHidden",
   "yHidden",
