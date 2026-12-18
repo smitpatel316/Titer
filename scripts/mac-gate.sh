@@ -356,7 +356,21 @@ if [ "$FREE_GB" -ge 5 ]; then
       # installed app created while the proof waited.
       PROOF_OPEN_EPOCH=$(date +%s)
       open "$PROOF_DIR/Titer.app"
-      sleep 25
+      # Sweep 137: sample the installed app DURING the proof wait,
+      # not just before/after — an installed app that starts and
+      # quits inside this window publishes discovery.json itself,
+      # and before/after sampling alone reads it as proof-owned
+      # (the sweep-136 L2 guard's remaining hole). A pid different
+      # from the before-pid (started, or restarted, during the
+      # proof) marks the live file's ownership unverified below.
+      SMIT_RESTARTED_DURING=""
+      for i in $(seq 1 25); do
+        sleep 1
+        smit_during=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
+        if [ -n "$smit_during" ] && [ "$smit_during" != "${SMIT_PID_BEFORE:-}" ]; then
+          SMIT_RESTARTED_DURING="$smit_during"
+        fi
+      done
       PROOF_PID=$(ps -ax -o pid=,command= | grep -F "titer-2025-gate-dmg-proof/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
       echo "proof app pid: ${PROOF_PID:-NOT_RUNNING}"
       [ -n "$PROOF_PID" ] && echo "DMG_LAUNCH_PROOF=PASS pid=$PROOF_PID" || { echo "DMG_LAUNCH_PROOF=FAIL"; leg_fail 1; }
@@ -387,6 +401,18 @@ if [ "$FREE_GB" -ge 5 ]; then
       if [ "$PROOF_GONE" != "1" ]; then
         echo "DMG_PROOF_ABORTED proof app still alive, live profile left as-is (backup: $PROOF_BACKUP)"
         leg_fail 1
+      elif [ "$PROOF_BACKUP_PRESENT" = "1" ] && [ -n "${SMIT_RESTARTED_DURING:-}" ]; then
+        # The installed app (re)started during the proof and may have
+        # republished discovery.json with a fresh endpoint; restoring
+        # the pre-proof backup over it would strand it on a stale
+        # endpoint. Preserve the live file aside and abort the leg.
+        PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"
+        if [ -e "$LIVE_DISCOVERY" ] && mv "$LIVE_DISCOVERY" "$PRESERVED_DISCOVERY"; then
+          echo "DMG_PROOF_ABORTED installed app restarted during proof (pid $SMIT_RESTARTED_DURING); live discovery preserved at $PRESERVED_DISCOVERY, backup at $PROOF_BACKUP; copy the right one back or toggle MCP to republish"
+        else
+          echo "DMG_PROOF_ABORTED installed app restarted during proof (pid $SMIT_RESTARTED_DURING); live profile left as-is (backup: $PROOF_BACKUP)"
+        fi
+        leg_fail 1
       elif [ "$PROOF_BACKUP_PRESENT" = "1" ]; then
         mkdir -p "$(dirname "$LIVE_DISCOVERY")" && cp "$PROOF_BACKUP" "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_RESTORED $LIVE_DISCOVERY" || { echo "LIVE_PROFILE_RESTORE_FAIL backup=$PROOF_BACKUP"; leg_fail 1; }
       elif [ ! -e "$LIVE_DISCOVERY" ]; then
@@ -407,7 +433,7 @@ if [ "$FREE_GB" -ge 5 ]; then
         # PASS with a stale proof endpoint) and abort the leg.
         discovery_mtime=$(stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
         smit_now=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
-        if [ -z "$smit_now" ] && [ -z "${SMIT_PID_BEFORE:-}" ] && [ -z "${SMIT_PID_AFTER:-}" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
+        if [ -z "$smit_now" ] && [ -z "${SMIT_PID_BEFORE:-}" ] && [ -z "${SMIT_PID_AFTER:-}" ] && [ -z "${SMIT_RESTARTED_DURING:-}" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
           rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"
         else
           PRESERVED_DISCOVERY="$WT/mac-dmg-proof-discovery-superseded-$(date +%Y%m%d%H%M%S)-$$.json"

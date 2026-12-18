@@ -172,6 +172,7 @@ await pin("L7 mac-gate dirty-tree stop + occupied :1420 refusal (source)", () =>
     "occupancy is checked before starting vite",
   );
   ok(sh.includes('kill -0 "$VITE_PID"'), "our vite pid must be alive when :1420 answers");
+  ok(sh.includes("SMIT_RESTARTED_DURING"), "installed app sampled during the proof wait, not just before/after");
 });
 
 await pin("L8 sbs harness validation + fail-closed env + launch guards (source)", () => {
