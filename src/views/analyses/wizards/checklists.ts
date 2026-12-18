@@ -39,6 +39,8 @@ export type ChecklistKey =
   | "deming-regression"
   | "simple-logistic-regression"
   | "bland-altman"
+  | "icc"
+  | "kappa"
   | "roc-curve"
   | "shapiro-wilk";
 
@@ -1146,6 +1148,60 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
         assumption:
           "Each sample contributes one pair — repeats of the same sample need averaging (or a repeated-measures variant) first.",
         ifNot: "Counting repeat pairs as independent samples makes the limits look tighter than the method agreement really is.",
+      },
+    ],
+  },
+  icc: {
+    title: "Intraclass correlation — checklist",
+    whenToUse:
+      "Use this when the same subjects were each measured by two or more raters, methods or occasions and the question is how reliably the measurements agree — how much of the variation is real subject-to-subject signal rather than rater noise.",
+    items: [
+      {
+        assumption:
+          "Each row is one subject and each column is one rater, method or occasion measuring that subject — the layout is a subjects × raters grid, complete (every rater rated every subject kept).",
+        ifNot: "Rows rated by only some raters are left out; if the missingness is systematic (e.g. one rater skipped hard cases), the ICC describes only the completely rated subjects.",
+      },
+      {
+        assumption:
+          "The ratings are numeric on an interval scale, and subjects were sampled from the population the reliability claim covers.",
+        ifNot: "For category ratings use kappa instead; for a convenience sample of subjects the ICC does not transport to other subject mixes (it depends on how much subjects differ).",
+      },
+      {
+        assumption:
+          "Which form you report matches the design: ICC(2,1) for raters sampled from a pool with absolute agreement, ICC(3,1) for these fixed raters with consistency, ICC(1,1) when each subject had different raters.",
+        ifNot: "Reporting a consistency form when a systematic rater offset matters (different labs, different scorers next year) overstates the reliability that will be seen in practice.",
+      },
+      {
+        assumption:
+          "A high ICC needs subjects who truly differ: with near-identical subjects even perfect raters produce a low or undefined ICC.",
+        ifNot: "If subjects barely differ, report the rater standard error / limits of agreement alongside, or widen the subject range — the ICC alone cannot show reliability there.",
+      },
+    ],
+  },
+  kappa: {
+    title: "Kappa (categorical agreement) — checklist",
+    whenToUse:
+      "Use this when two or more raters each classified the same subjects into categories and the question is how much they agree beyond the agreement their own category totals would produce by chance.",
+    items: [
+      {
+        assumption:
+          "Each row is one subject and each column is one rater's category for that subject; the same categories (same labels) are available to every rater.",
+        ifNot: "Ratios of labels that mean different things to different raters, or rows rated by only one rater, do not form pairs — fix the coding sheet first.",
+      },
+      {
+        assumption:
+          "Categories are nominal here: every kind of disagreement counts the same. Ordered categories (mild/moderate/severe) usually deserve a weighted kappa, which this analysis does not yet offer.",
+        ifNot: "If a one-step disagreement is much less serious than a two-step one, treat this kappa as a lower bound on agreement and say so.",
+      },
+      {
+        assumption:
+          "Read kappa together with the observed agreement: when one category dominates, chance agreement is high and kappa runs low even for careful raters (the prevalence paradox).",
+        ifNot: "A low kappa with 95% observed agreement usually means prevalence, not careless rating — report both numbers and the category totals.",
+      },
+      {
+        assumption:
+          "The subjects are independent — one row per subject, not repeated ratings of the same subject counted as new subjects.",
+        ifNot: "Repeated rows per subject inflate N and shrink the standard error; average or pick one rating per subject per rater first.",
       },
     ],
   },

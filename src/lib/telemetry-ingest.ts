@@ -47,7 +47,7 @@ export const ANALYSIS_TYPE_KEYS: readonly string[] = [
   "binding-kinetics", "enzyme-inhibition", "dose-response-special", "outliers",
   "p-value-stack", "chi-square", "chi-square-gof", "binomial-test", "survival",
   "competing-risks", "cox", "mcnemar", "cox-proportional-hazards",
-  "mixed-effects", "bland-altman", "roc-curve", "frequency-distribution",
+  "mixed-effects", "bland-altman", "icc", "kappa", "roc-curve", "frequency-distribution",
   "monte-carlo", "transform-data", "transform-concentrations", "normalize",
   "transpose", "extract-rearrange", "select-transform", "prune-rows",
   "fraction-of-total", "row-means-totals", "plot-function",

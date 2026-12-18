@@ -43,6 +43,7 @@ import {
   detectFlowJoTable,
   type FlowJoColumnRole,
 } from "../../lib/flowjo-table";
+import { applyPlateToRows, detectPlateGrid } from "../../lib/plate-reader";
 
 const TABS: ImportChoiceTab[] = ["Source", "View", "Filter", "Placement", "Info & Notes"];
 
@@ -314,10 +315,19 @@ export function ImportDialog({
     () => (isXlsx || offer.text === null ? null : detectFlowJoTable(rawRows)),
     [rawRows, isXlsx, offer],
   );
+  // A microplate reader export (plane30 lane D), detected from the
+  // file itself: the preview shows the one-row-per-well mapping the
+  // import will place (computeImport applies the same mapping), unless
+  // the FlowJo mapping claimed the file first.
+  const plateDetection = React.useMemo(
+    () => (isXlsx || offer.text === null ? null : detectPlateGrid(rawRows)),
+    [rawRows, isXlsx, offer],
+  );
   const preview = React.useMemo(() => {
     if (choices.flowJo?.enabled) return applyFlowJoToRows(rawRows, choices.flowJo).rows;
+    if (plateDetection?.isPlate) return applyPlateToRows(rawRows).rows;
     return rawRows;
-  }, [rawRows, choices]);
+  }, [rawRows, choices, plateDetection]);
   const previewRows = preview.slice(0, 10);
   const previewCols = Math.max(0, ...previewRows.map((r) => r.length));
 
@@ -654,6 +664,16 @@ export function ImportDialog({
                     </>
                   )}
                 </Section>
+              )}
+              {plateDetection?.isPlate && !choices.flowJo?.enabled && (
+                <p className="text-regular text-secondary">
+                  Microplate grid detected ({plateDetection.rowLetters.length}×{plateDetection.columns.length}, wells
+                  A1–{plateDetection.rowLetters[plateDetection.rowLetters.length - 1]}
+                  {plateDetection.columns[plateDetection.columns.length - 1]}): the import places one row per well, with
+                  the well id as the row title.
+                  {plateDetection.metadata.length > 0 &&
+                    ` Plate info from the file header goes to a new info sheet linked to the table: ${plateDetection.metadata.map((m) => `${m.name} ${m.value}`).join("; ")}.`}
+                </p>
               )}
               {previewRows.length === 0 ? (
                 <p className="text-regular text-secondary">Nothing to preview — the file has no data rows.</p>

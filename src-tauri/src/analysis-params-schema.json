@@ -1111,6 +1111,22 @@
       }
     ]
   },
+  "icc": {
+    "label": "Intraclass correlation (ICC)",
+    "min_columns": 2,
+    "offered_on": [
+      "column",
+      "xy"
+    ],
+    "params": [
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "k-means": {
     "label": "K-means clustering",
     "min_columns": 2,
@@ -1145,6 +1161,22 @@
         "type": "number",
         "required": false
       },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
+  "kappa": {
+    "label": "Kappa (categorical agreement)",
+    "min_columns": 2,
+    "offered_on": [
+      "column",
+      "xy"
+    ],
+    "params": [
       {
         "name": "sets",
         "type": "string[]",
@@ -1740,6 +1772,16 @@
         "type": "string[]",
         "required": false,
         "description": "A text column is a categorical predictor, dummy-coded with its first level as the reference (coefficients named Variable[Level]); a text column with a single level is left out (explicitly choosing one errors)."
+      },
+      {
+        "name": "ciMethod",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "95% CI method (plane30 lane D): \"wald\" (estimate ± 1.96·SE, the default when absent) or \"profile\" (profile-likelihood: each bound is where the deviance rises by 3.84 with that coefficient fixed and the rest refitted; asymmetric, and a side can be unbounded)."
       },
       {
         "name": "sets",
@@ -2977,6 +3019,16 @@
         "required": false
       },
       {
+        "name": "ciMethod",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "95% CI method (plane30 lane D): \"wald\" (estimate ± 1.96·SE, the default when absent) or \"profile\" (profile-likelihood: each bound is where the deviance rises by 3.84 with that coefficient fixed and the rest refitted; asymmetric, and a side can be unbounded)."
+      },
+      {
         "name": "sets",
         "type": "string[]",
         "required": false,
@@ -3394,6 +3446,16 @@
         "type": "string | string[]",
         "required": false,
         "description": "Omitted defaults to the first Y data column."
+      },
+      {
+        "name": "ciMethod",
+        "type": "string",
+        "enum": [
+          "wald",
+          "profile"
+        ],
+        "required": false,
+        "description": "95% CI method (plane30 lane D): \"wald\" (estimate ± 1.96·SE, the default when absent) or \"profile\" (profile-likelihood: each bound is where the deviance rises by 3.84 with that coefficient fixed and the rest refitted; asymmetric, and a side can be unbounded)."
       },
       {
         "name": "sets",

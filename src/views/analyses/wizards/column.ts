@@ -53,6 +53,7 @@ import {
   dfMethodOf,
   gaps,
   isGroupedTable,
+  isLabel,
   isPairCorrection,
   levelsOfName,
   meanSd,
@@ -1212,6 +1213,49 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     },
     finish: (a) => ({ type: "bland-altman", params: { sets: [a.first as string, a.second as string] } }),
     checklist: () => CHECKLISTS["bland-altman"],
+  },
+
+  // ICC (plane30 lane D): each chosen column is one rater/method/occasion
+  // measuring the same subjects (rows). On an XY table the X column is not
+  // a rater, so only the Y columns are offered (the Bland-Altman rule).
+  icc: {
+    questions: (_, table, tableType) => {
+      const raters = tableType === "xy" ? yNames(table) : dataNames(table);
+      return [
+        {
+          id: "sets",
+          ask: "Which columns are the raters, methods or occasions? Each one measures the same subjects (rows), so at least two columns are needed.",
+          kind: "names",
+          options: raters,
+          min: 2,
+        },
+      ];
+    },
+    finish: (a) => ({ type: "icc", params: withSets(a) }),
+    checklist: () => CHECKLISTS.icc,
+  },
+
+  // Kappa (plane30 lane D): each chosen column is one rater's category
+  // ratings (text or numeric codes — every non-label column is offered).
+  // Two raters give Cohen's kappa; three or more give Fleiss' kappa.
+  kappa: {
+    questions: (_, table, tableType) => {
+      const raters =
+        tableType === "xy"
+          ? yNames(table)
+          : table.columns.filter((c) => !isLabel(table, c.name)).map((c) => c.name);
+      return [
+        {
+          id: "sets",
+          ask: "Which columns hold the raters' category ratings? Two columns give Cohen's kappa; three or more give Fleiss' kappa.",
+          kind: "names",
+          options: raters,
+          min: 2,
+        },
+      ];
+    },
+    finish: (a) => ({ type: "kappa", params: withSets(a) }),
+    checklist: () => CHECKLISTS.kappa,
   },
 
   "roc-curve": {

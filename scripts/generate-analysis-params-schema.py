@@ -761,7 +761,7 @@ for typ, keys in sorted(KEYS_BY_TYPE.items()):
     schema[typ] = out
 
 # Sanity: 62 types (61 + competing-risks), every key accounted for, offered_on non-empty.
-assert len(schema) == 62, f"{len(schema)} types, expected 62"
+assert len(schema) == 64, f"{len(schema)} types, expected 64"
 for typ, entry in schema.items():
     assert entry["offered_on"], f"{typ} offered on no table type"
     assert entry["min_columns"] is not None, f"{typ} has no min_columns"

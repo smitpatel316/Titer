@@ -372,6 +372,8 @@ pub(super) const ANALYSIS_TYPES: &[&str] = &[
     "p-value-stack",
     "monte-carlo",
     "bland-altman",
+    "icc",
+    "kappa",
     "roc-curve",
     "plot-function",
     "correlation",

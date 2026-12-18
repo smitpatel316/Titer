@@ -20,6 +20,7 @@ import { markGuideSeen, readGuideSeen, shouldShowGuide } from "../lib/startup-gu
 import { writePzfx } from "../lib/pzfx-write";
 import { clearRegenPlans, getRegenPlans, setRegenPlans, type GraphPlan } from "../lib/prism-graph-regen";
 import { type ImportOffer } from "../lib/import-choices";
+import { isDataFilePath } from "../lib/tabular-import";
 import type { PrismWriteReport } from "../lib/prism-write-report";
 import { version as packageVersion } from "../../package.json";
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
@@ -1095,6 +1096,12 @@ export function useDocument() {
     if (entry.kind === "local") {
       if (isFcsFile(entry.path)) {
         void importFcsFile(entry.path);
+        return;
+      }
+      // A data file in Open Recent (plane30 lane D) re-imports as data —
+      // it is never read as project text.
+      if (isDataFilePath(entry.path)) {
+        void importDataFile(entry.path);
         return;
       }
       openProjectsOrSay([entry.path], (gone) => forgetRecent({ kind: "local", path: gone }));
@@ -3171,6 +3178,12 @@ export function useDocument() {
       await importFcsFile(opening.path);
       return;
     }
+    // A data file (plane30 lane D) imports as a table in the current
+    // project, like FCS — it never takes a tab as a project load.
+    if (isDataFilePath(opening.path)) {
+      await importDataFile(opening.path);
+      return;
+    }
     if (!opening.untitled) {
       const existing = latest.current.getTabEntries().find((t) => t.filePath === opening.path);
       if (existing) {
@@ -3194,6 +3207,16 @@ export function useDocument() {
     // Open Recent, a Finder double-click) imports as a flow sample in
     // this project — it is never read as project text.
     if (isFcsFile(path)) return importFcsFile(path);
+    // A data file handed to the project opener (File ▸ Open…, Open
+    // Recent via the shell, a Finder double-click — plane30 lane D)
+    // imports as a table in this project through the ordinary data
+    // importer (plate grids included) — never read as project text.
+    // The import reports its own failures; the load itself stands.
+    if (isDataFilePath(path)) {
+      openedFile.current = true;
+      await importDataFile(path);
+      return true;
+    }
     // A file is coming into this window — the Welcome dialog never auto-shows here.
     openedFile.current = true;
     let text: string;
@@ -3412,6 +3435,7 @@ export function useDocument() {
     setPendingImport,
     setProjectMerged,
     recordRegenPlans,
+    addRecentPath: (path) => addRecent({ kind: "local", path }),
   });
 
   /** Linked paste (Prism 11, seq 168): after a project loads, every table

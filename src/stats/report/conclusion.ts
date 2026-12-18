@@ -552,6 +552,37 @@ export function conclusionOf(
       return `${q(A)} reads on average ${num(Math.abs(bias))} ${bias > 0 ? "higher" : "lower"} than ${q(B)} over the ${num(n)} pairs (the bias), and 95% of the differences lie between ${num(lo)} and ${num(hi)} (the limits of agreement).`;
     }
 
+    case "icc": {
+      const v = stat("ICC(2,1) two-way random, absolute agreement, single measure");
+      const [lo, hi] = [stat("ICC(2,1) 95% CI lower"), stat("ICC(2,1) 95% CI upper")];
+      const n = stat("Subjects (n)");
+      const k = stat("Raters / methods (k)");
+      if (v == null) return undefined;
+      const band =
+        v >= 0.9
+          ? "excellent"
+          : v >= 0.75
+            ? "good"
+            : v >= 0.5
+              ? "moderate"
+              : v >= 0
+                ? "poor"
+                : "negative (the raters disagree more than subjects differ)";
+      return `The ICC(2,1) is ${num(v)} (${ci(lo, hi)}; ${band}) over ${num(n)} subjects measured by ${num(k)} raters — the share of the variation that is real subject-to-subject signal under absolute agreement. The other forms (consistency, one-way, average measures) are in the results table.`;
+    }
+
+    case "kappa": {
+      const cohen = stat("Cohen's kappa");
+      const fleiss = stat("Fleiss' kappa");
+      const v = cohen ?? fleiss;
+      const [lo, hi] = [stat("Kappa 95% CI lower"), stat("Kappa 95% CI upper")];
+      const po = stat("Observed agreement (Po)") ?? stat("Mean pairwise agreement");
+      const pv = stat("P value (κ = 0)");
+      if (v == null) return undefined;
+      const form = cohen != null ? "Cohen's kappa" : "Fleiss' kappa";
+      return `${form} is ${num(v)} (${ci(lo, hi)}), against ${num(po)} observed agreement${pv != null ? ` (${P(pv)} for κ = 0)` : ""} — the agreement beyond what the raters' own category totals expect by chance. Read it with the observed agreement: a dominant category lowers kappa even when raters rarely disagree.`;
+    }
+
     case "roc-curve": {
       const auc = stat("AUC");
       const [lo, hi] = [stat("AUC 95% CI lower"), stat("AUC 95% CI upper")];
