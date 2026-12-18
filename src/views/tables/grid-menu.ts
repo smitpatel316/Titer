@@ -15,6 +15,7 @@ import {
 } from "../../lib/cell-colors";
 import {
   convertCommaDecimals,
+  convertThousandsGrouped,
   columnsDeleted,
   columnsInserted,
   deleteColumns,
@@ -23,6 +24,7 @@ import {
   excludeOverLimitMessage,
   filledCellCount,
   hasCommaDecimals,
+  hasThousandsGrouped,
   insertColumns,
   insertRows,
   isRangeExcluded,
@@ -435,6 +437,10 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
   if (hasCommaDecimals(data)) {
     const text = "Convert Decimal Commas to Points";
     items.push(SEPARATOR, { text, enabled: !tableFrozen, action: () => update(convertCommaDecimals(data), text) });
+  }
+  if (hasThousandsGrouped(data)) {
+    const text = "Convert Thousands Separators to Numbers";
+    items.push(SEPARATOR, { text, enabled: !tableFrozen, action: () => update(convertThousandsGrouped(data), text) });
   }
   // Flip the whole table in place (parity/table-transpose): rows become
   // columns and back, exclusions and backgrounds following their cells.
