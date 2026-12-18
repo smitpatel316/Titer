@@ -160,9 +160,19 @@ export function applyCleanOps(data: TableData, ops: CleanOp[]): TableData {
         let linkedPaste = next.linkedPaste;
         if (linkedPaste) {
           const nr = newRowOf.get(linkedPaste.row);
-          // The anchor row itself dropped: the region no longer lines
-          // up with its source, so the link goes (the grid's rule).
-          linkedPaste = nr === undefined ? undefined : { ...linkedPaste, row: nr };
+          // Any dropped row inside the linked block (anchor included,
+          // sweep 136): the region no longer lines up with its source
+          // — carrying the span unchanged would extend it over the
+          // unrelated row below the block on the next linked refresh
+          // — so the link goes (the grid's deleteRows rule). Dropped
+          // rows only above the block just shift the anchor.
+          const keptSet = new Set(keptIdx);
+          let interiorDropped = false;
+          for (let r = linkedPaste.row; r < linkedPaste.row + linkedPaste.rows; r++) {
+            if (!keptSet.has(r)) interiorDropped = true;
+          }
+          linkedPaste =
+            nr === undefined || interiorDropped ? undefined : { ...linkedPaste, row: nr };
         }
         next = {
           ...next,

@@ -315,7 +315,14 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
     const discard = await confirmDiscardDirty({
       snapshot: () => {
         const s = get();
-        return { revision: s.revision, isDirty: s.isDirty, tabId: activeTabIdRef.current };
+        return {
+          revision: s.revision,
+          isDirty: s.isDirty,
+          tabId: activeTabIdRef.current,
+          // Sweep 136: relocate rebases refs + moves filePath without
+          // bumping revision; the comparator must see it.
+          filePath: s.filePath,
+        };
       },
       confirm: () =>
         native.confirmDelete(

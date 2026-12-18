@@ -891,8 +891,17 @@ fn claim_armed_as(
                     .to_string()
             }
         } else if rollback {
-            "an update is already staged and waiting for Titer to quit; let it install, or cancel the quit and check again, before rolling back"
-                .to_string()
+            if !existing.helper_started {
+                // Sweep 136: symmetric to the rollback-staging branch
+                // above — the update is still staging, so quitting now
+                // kills it before its helper spawns (Low#158); never
+                // the "already staged… let it install" wording.
+                "an update is already staging in another window and its installer has not started yet; keep Titer open until staging finishes, then quit to install it, before rolling back"
+                    .to_string()
+            } else {
+                "an update is already staged and waiting for Titer to quit; let it install, or cancel the quit and check again, before rolling back"
+                    .to_string()
+            }
         } else {
             armed_refusal(existing.helper_started)
         });
@@ -3533,6 +3542,40 @@ mod tests {
         std::fs::write(&marker, b"").unwrap();
         claim_armed_update(marker, dir.join("rollback-download")).expect("stage a swap helper");
         let err = rollback_update_sync().expect_err("rollback must refuse while a swap is armed");
+        // Sweep 136: the claim's helper has not started, so the
+        // refusal is the staging wording, never "already staged".
+        assert!(err.contains("already staging"), "{err}");
+        assert!(!err.contains("already staged"), "{err}");
+        disarm_armed_update();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Sweep 136: a rollback refused by a still-staging update is
+    // worded "already staging" (keep Titer open), never "already
+    // staged… let it install" — quitting then kills staging before
+    // the helper spawns. Once the helper has started, the staged
+    // wording is the true one.
+    #[test]
+    fn rollback_refusal_words_staging_update_as_staging() {
+        let _armed_guard = armed_state_test_guard();
+        disarm_armed_update();
+        let dir =
+            std::env::temp_dir().join(format!("titer-s136-rb-staging-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("still-wanted");
+        std::fs::write(&marker, b"").unwrap();
+        claim_armed_update(marker.clone(), dir.join("apply-download"))
+            .expect("update claims the slot before staging");
+        let err = claim_armed_rollback(dir.join("rb-still-wanted"), dir.join("rb-stage"))
+            .expect_err("rollback must refuse while an update is staging");
+        assert!(err.contains("already staging"), "{err}");
+        assert!(!err.contains("already staged"), "{err}");
+        if let Some(a) = armed_update_lock().as_mut() {
+            a.helper_started = true;
+        }
+        let err = claim_armed_rollback(dir.join("rb-still-wanted"), dir.join("rb-stage"))
+            .expect_err("rollback must refuse while an update is staged");
         assert!(err.contains("already staged"), "{err}");
         disarm_armed_update();
         let _ = std::fs::remove_dir_all(&dir);

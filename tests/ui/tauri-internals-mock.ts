@@ -95,7 +95,18 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
   const delim = text[textBegin];
   const parts = text.slice(textBegin + 1, textEnd).split(delim);
   const kw = new Map<string, string>();
-  for (let i = 0; i + 1 < parts.length; i += 2) kw.set(parts[i].toUpperCase(), parts[i + 1]);
+  // Sweep 136: mirror production `lookup` tiers — keys match
+  // trimmed + case-insensitively, an exact-spelling occurrence wins
+  // over a case/space variant wherever it sits, last occurrence
+  // wins within each tier. The old single uppercase pass missed
+  // padded keys (" $SPILLOVER ") production finds and let a later
+  // variant shadow an exact key production keeps.
+  for (const exactTier of [false, true]) {
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const canonical = parts[i].trim().toUpperCase();
+      if ((parts[i] === canonical) === exactTier) kw.set(canonical, parts[i + 1]);
+    }
+  }
   const par = Number(kw.get("$PAR"));
   const tot = Number(kw.get("$TOT"));
   const beginData = Number(kw.get("$BEGINDATA")) || num(26, 34);
@@ -129,13 +140,22 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
   // $SPILL (dropping it beside a $SPILL/$SPILLOVER), so bare SPILL
   // outranks $COMP but never $SPILL/$SPILLOVER (Round 23 Lane E).
   const spillRaw = kw.get("$SPILLOVER") ?? kw.get("$SPILL") ?? kw.get("SPILL") ?? kw.get("$COMP");
-  if (spillRaw) {
+  if (spillRaw !== undefined) {
+    // Sweep 136: a present-but-empty/malformed winner does NOT fall
+    // through to the next keyword and does not yield a bogus matrix
+    // — production warns and reports no spillover.
     const cells = spillRaw.split(",").map((c) => c.trim());
     const n = Number(cells[0]);
-    const fluorochromes = cells.slice(1, 1 + n);
-    const values = cells.slice(1 + n).map(Number);
-    const matrix = Array.from({ length: n }, (_, r) => values.slice(r * n, (r + 1) * n));
-    spillover = { fluorochromes, rows: n, cols: n, matrix };
+    const fluorochromes = Number.isInteger(n) && n > 0 ? cells.slice(1, 1 + n) : [];
+    const values = Number.isInteger(n) && n > 0 ? cells.slice(1 + n, 1 + n + n * n).map(Number) : [];
+    if (
+      Number.isInteger(n) && n > 0 &&
+      fluorochromes.length === n && fluorochromes.every(Boolean) &&
+      values.length === n * n && values.every(Number.isFinite)
+    ) {
+      const matrix = Array.from({ length: n }, (_, r) => values.slice(r * n, (r + 1) * n));
+      spillover = { fluorochromes, rows: n, cols: n, matrix };
+    }
   }
   return {
     name: kw.get("$FIL") ?? "sample.fcs",

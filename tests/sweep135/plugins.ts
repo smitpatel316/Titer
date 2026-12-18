@@ -185,7 +185,7 @@ await test("3: starting state is set only with no live session; heal stays uncon
     src.includes("if (getPluginWebview(pluginId) === undefined) setStartingPanel(true);"),
     "setStartingPanel(true) is guarded on there being no live session",
   );
-  assert.ok(src.includes("store.relaunchPanelFrame(pluginId)"), "heal still calls relaunchPanelFrame");
+  assert.ok(src.includes(".relaunchPanelFrame(pluginId)"), "heal still calls relaunchPanelFrame");
   assert.ok(
     !src.includes("if (getPluginWebview(pluginId) !== undefined) return;"),
     "heal must not skip relaunch for a running (possibly stale-bound) frame",

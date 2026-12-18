@@ -83,7 +83,10 @@ export function removeStep(workflow: Workflow, stepId: string): EditResult {
 export function moveStep(workflow: Workflow, stepId: string, toIndex: number): EditResult {
   const from = workflow.steps.findIndex((s) => s.id === stepId);
   if (from === -1) return { ok: false, error: `No step is named “${stepId}”.` };
-  if (toIndex < 0 || toIndex >= workflow.steps.length)
+  // Whole-number position (sweep 139): NaN slipped past both bounds
+  // checks (splice then moved the step to the front) and a fractional
+  // position silently truncated — reported means refused, not rounded.
+  if (!Number.isInteger(toIndex) || toIndex < 0 || toIndex >= workflow.steps.length)
     return { ok: false, error: `Position ${toIndex} is outside this workflow (0–${workflow.steps.length - 1}).` };
   const steps = [...workflow.steps];
   const [moved] = steps.splice(from, 1);

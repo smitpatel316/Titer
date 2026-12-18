@@ -92,14 +92,26 @@ function unescapeXml(s: string): string {
     }
     return String.fromCodePoint(cp);
   };
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePoint(h, 16))
-    .replace(/&#(\d+);/g, (_, d) => codePoint(d, 10))
-    .replace(/&amp;/g, "&");
+  // One pass (the gating.ts form): text a replacement generates must
+  // never be decoded again — `&#x26;#65;` is the literal text `&#65;`,
+  // not "A", and the chained replaces decoded it twice (a cascaded
+  // surrogate reference then threw where the file is merely text).
+  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|quot|apos|gt|lt|amp);/g, (_, body: string) => {
+    switch (body) {
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      case "gt":
+        return ">";
+      case "lt":
+        return "<";
+      case "amp":
+        return "&";
+      default:
+        return body.startsWith("#x") ? codePoint(body.slice(2), 16) : codePoint(body.slice(1), 10);
+    }
+  });
 }
 
 function parseXml(xml: string): XmlNode {
@@ -544,17 +556,28 @@ function readGatePredicate(
     case "RectangleGate": {
       // Bounds in display space; undefined = the file leaves that side
       // open. A present bound that transforms non-finite cannot persist.
-      const readDim = (dim: XmlNode): { param: string; min?: number; max?: number } => {
+      const readDim = (dim: XmlNode): { param: string; min?: number; max?: number; unreadable?: boolean } => {
         const param = dimensionParam(state, dim);
         const min = num(dim.attrs.min);
         const max = num(dim.attrs.max);
+        // A bound the file carries but that does not read as a finite
+        // number (min="abc", max="Infinity") must never be read as an
+        // open side — that silently widens the gate. Flag it and let
+        // badBounds drop the gate loudly, like the bounds below that
+        // transform non-finite.
+        const unreadable =
+          (dim.attrs.min !== undefined && min === undefined) || (dim.attrs.max !== undefined && max === undefined);
         return {
           param,
+          ...(unreadable ? { unreadable: true } : {}),
           ...(min !== undefined ? { min: displayValue(state, param, min) } : {}),
           ...(max !== undefined ? { max: displayValue(state, param, max) } : {}),
         };
       };
-      const badBounds = (d: { param: string; min?: number; max?: number }): string | undefined => {
+      const badBounds = (d: { param: string; min?: number; max?: number; unreadable?: boolean }): string | undefined => {
+        if (d.unreadable) {
+          return `has a non-numeric bound on "${d.param}"`;
+        }
         if ((d.min !== undefined && !Number.isFinite(d.min)) || (d.max !== undefined && !Number.isFinite(d.max))) {
           return `has a non-finite bound on "${d.param}"`;
         }
@@ -720,7 +743,41 @@ function readGatePredicate(
       // scales are far apart the minor t-entries underflow to 0
       // (det(n)=0) while the minor radius itself is representable.
       const detM = m11 * m22 - m12 * m12;
-      if (!(l1 > 0) || !(detM > 0)) break;
+      // Sweep 136: subnormal-but-nonzero intermediates quantise the
+      // minor radius even when nothing underflows to 0 — cov=I under
+      // sy=1e-160 gives t22=1e-320 and ry 5.6e-6 low (4.8% high at
+      // sy=3e-162), and cov diag(1e308, 1e-12) gives m22=1e-320 with
+      // the same quantisation inside detM itself. Route ry (and rx
+      // when tScale is subnormal) through the log domain whenever
+      // any nonzero normalised entry is subnormal, with det taken
+      // from the ORIGINAL entries' logs when the m entries cannot
+      // carry it.
+      const MIN_POSITIVE = 2.2250738585072014e-308;
+      const subnormal = (v: number) => v !== 0 && Math.abs(v) < MIN_POSITIVE;
+      const mUnreliable =
+        subnormal(m11) || subnormal(m12) || subnormal(m22) ||
+        (m11 === 0 && c11 !== 0) || (m12 === 0 && c12 !== 0) || (m22 === 0 && c22 !== 0);
+      const logDetHalf = (): number => {
+        if (!mUnreliable && detM > 0) return Math.log(covScale) + Math.log(detM) / 2;
+        // log|c11·c22 − c12²| / 2 from the original entries: each
+        // term's log is exact even when the product over/underflows
+        // or the normalised entry quantised.
+        const termA = c11 !== 0 && c22 !== 0 ? Math.log(Math.abs(c11)) + Math.log(Math.abs(c22)) : -Infinity;
+        const termB = c12 !== 0 ? 2 * Math.log(Math.abs(c12)) : -Infinity;
+        const signA = Math.sign(c11) * Math.sign(c22);
+        let logDet: number;
+        if (signA < 0) {
+          const hi = Math.max(termA, termB);
+          logDet = hi + Math.log1p(Math.exp(Math.min(termA, termB) - hi));
+        } else if (termA <= termB) {
+          logDet = -Infinity;
+        } else {
+          logDet = termA + Math.log(-Math.expm1(termB - termA));
+        }
+        return logDet / 2;
+      };
+      const detHalf = logDetHalf();
+      if (!(l1 > 0) || !(detHalf > -Infinity)) break;
       const rotation = (Math.atan2(2 * n12, n11 - n22) / 2) * (180 / Math.PI);
       const cx = displayValue(state, xParam, cxData);
       const cy = displayValue(state, yParam, cyData);
@@ -743,22 +800,47 @@ function readGatePredicate(
         }
         return result;
       };
-      const rx = radius(l1);
-      // l2 underflowed with the minor t-entries: recover ry from
+      // Sweep 136: when tScale itself is subnormal, radius(l1)
+      // inherits its quantisation — recover rx from the trace
+      // (λ1 = trace/2·(1+√(1−4·det/trace²))) in the log domain.
+      // Only for non-negative diagonal entries (a real covariance);
+      // otherwise the factored radius stands.
+      let logRx: number | undefined;
+      if (subnormal(tScale) && c11 >= 0 && c22 >= 0 && (c11 > 0 || c22 > 0)) {
+        const traceTerms = [
+          ...(c11 > 0 ? [Math.log(c11) + 2 * Math.log(sx)] : []),
+          ...(c22 > 0 ? [Math.log(c22) + 2 * Math.log(sy)] : []),
+        ];
+        const hi = Math.max(...traceTerms);
+        const logTrace = hi + Math.log(traceTerms.reduce((s, t) => s + Math.exp(t - hi), 0));
+        const q = Math.exp(2 * Math.log(sx) + 2 * Math.log(sy) + 2 * detHalf - 2 * logTrace);
+        if (Number.isFinite(q) && q <= 0.25) {
+          const logLambda1 = logTrace - Math.LN2 + Math.log1p(Math.sqrt(Math.max(0, 1 - 4 * q)));
+          logRx = (Math.log(distanceSquare) + logLambda1) / 2;
+        }
+      }
+      const rx = logRx !== undefined ? Math.exp(logRx) : radius(l1);
+      // l2 underflowed (or quantised, sweep 136) with the minor
+      // t-entries: recover ry from
       // rx·ry = distanceSquare·√det(D·Σ·D)
-      //      = distanceSquare·sx·sy·covScale·√det(m), in the log
-      // domain so no intermediate over/underflows either.
-      const ry =
-        l2 > 0
-          ? radius(l2)
-          : Math.exp(
-              Math.log(sx) +
-                Math.log(sy) +
-                Math.log(covScale) +
-                Math.log(detM) / 2 +
-                Math.log(distanceSquare) -
-                Math.log(rx),
-            );
+      //      = distanceSquare·sx·sy·√det(Σ), in the log domain so
+      // no intermediate over/underflows either.
+      const ryLogRoute =
+        !(l2 > 0) ||
+        subnormal(l2) ||
+        subnormal(tScale) ||
+        subnormal(t11) || subnormal(t12) || subnormal(t22) ||
+        subnormal(ax) || subnormal(ay) ||
+        mUnreliable;
+      const ry = ryLogRoute
+        ? Math.exp(
+            Math.log(sx) +
+              Math.log(sy) +
+              detHalf +
+              Math.log(distanceSquare) -
+              (logRx ?? Math.log(rx)),
+          )
+        : radius(l2);
       // A radius past f64, or a finite centre transforming non-finite
       // (sweep 129), JSON-persists as null and drops on reload,
       // widening the population. Drop loudly.
@@ -1021,7 +1103,7 @@ export function parseFlowWorkspace(xml: string): ParseFlowWorkspaceResult {
         warnings.push(
           `Sample "${name}": parameter ${nParam} is named conflictingly by duplicate keyword spellings (${distinctNames
             .map((v) => `"${v}"`)
-            .join(", ")}) — using "${paramName}"${canonicalName ? ` from the canonical $P${nParam}N spelling` : ""}.`,
+            .join(", ")}) — using "${paramName}"${canonicalName?.trim() && paramName === canonicalName ? ` from the canonical $P${nParam}N spelling` : ""}.`,
         );
       }
       const companion = (suffix: string) => {

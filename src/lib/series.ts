@@ -94,7 +94,10 @@ export function seriesTargetHasValues(data: TableData, column: number, startRow:
  *  the series runs past the stored ones. Other columns — and the row
  *  titles — are untouched. */
 export function fillSeries(data: TableData, column: number, startRow: number, values: number[]): TableData {
-  if (column < 1 || column >= data.columns.length)
+  // Whole-number column, like the start row below (sweep 139): a
+  // fractional column once wrote row["1.5"] expandos the project's
+  // JSON then dropped — the series vanished behind a success.
+  if (!Number.isInteger(column) || column < 1 || column >= data.columns.length)
     throw new Error(`there is no column ${column} to fill — the table has ${data.columns.length - 1} data columns.`);
   if (startRow < 0 || !Number.isInteger(startRow)) throw new Error("the start row must be a whole number from 0.");
   if (values.length === 0) return data;

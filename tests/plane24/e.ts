@@ -34,7 +34,9 @@
 // lowercase-$ spellings the pre-fix production reader missed — a
 // mock/production divergence DOCUMENTED here and in the spec, never
 // asserted as production truth in the E2E (the shared mock is not
-// edited by this lane).
+// edited by this lane). Sweep 136: the mock now mirrors production
+// lookup tiers (trim + exact-wins) and comp3 (a) asserts the
+// lowercase-$/padded outcomes; the divergence is closed.
 import { ok } from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -291,15 +293,17 @@ run("deep-hierarchy-stats", () => {
       byName["FITC-NOTPE"].count === byName["FITC-only"].count &&
       byName["DP-BOOL"].count === byName["FITC+PE+"].count,
   );
-  // Percent-of-parent chain oracle (exact fractions): TP share of All
-  // must equal the product of the three link fractions.
+  // Percent-of-parent chain (sweep 136): the product of the
+  // returned %Parent values must reconstruct the returned %Total —
+  // the old count-ratio form was an algebra identity on counts
+  // already asserted exactly above.
   const chainProduct =
-    (byName["FITC+PE+APC+"].count / byName["FITC+PE+"].count) *
-    (byName["FITC+PE+"].count / byName["FITC+"].count) *
-    (byName["FITC+"].count / byName["All events"].count);
+    (byName["FITC+PE+APC+"].pctParent / 100) *
+    (byName["FITC+PE+"].pctParent / 100) *
+    (byName["FITC+"].pctParent / 100);
   check(
-    "deep chain: (TP/DP)*(DP/FITC)*(FITC/All) == TP/All (1/10)",
-    near(chainProduct, byName["FITC+PE+APC+"].count / 2000, 1e-12) && near(chainProduct, 0.1, 1e-12),
+    "deep chain: %Parent product == TP %Total (1/10)",
+    near(chainProduct, byName["FITC+PE+APC+"].pctTotal / 100, 1e-12) && near(chainProduct, 0.1, 1e-12),
     `chain=${chainProduct}`,
   );
   // Oracle stats for the triple-positive APC-A column (median/p25/p75/mean).
@@ -374,24 +378,35 @@ run("lane-e-comp3", () => {
     );
   }
   const runner = read("../../scripts/run-headless-e2e.mjs");
-  check(
-    "FIX: headless batch wires comp3 spec",
-    runner.includes("headless-flow-comp3.spec.ts"),
-    "run-headless-e2e.mjs batch lacks comp3",
-  );
+  // Sweep 136: parse the batch ARRAY (a substring a comment would
+  // satisfy pinned comp3 only; comp/comp2 had no wiring pin at all
+  // and could leave the default batch unnoticed).
+  const batchMatch = /const batch = \[([^\]]*)\]/.exec(runner);
+  const batch = batchMatch ? [...batchMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+  for (const spec of [
+    "tests/ui/headless-flow-comp.spec.ts",
+    "tests/ui/headless-flow-comp2.spec.ts",
+    "tests/ui/headless-flow-comp3.spec.ts",
+  ]) {
+    check(`FIX: headless batch wires ${spec}`, batch.includes(spec), `batch=${batch.join(",")}`);
+  }
 });
 
-// --- CONTROL-DOC: mock divergence mechanism (base + head, not edited) --
-// The mock uppercases every TEXT key (parts[i].toUpperCase()), so it
-// recognises lowercase-$ spillover spellings. Post-fix production now
-// agrees on those spellings; pre-fix it missed them. The E2E asserts
-// NO lowercase-$ outcome (see spec header) — this pin only records
-// the mechanism so the divergence stays named, not enshrined.
-run("mock-divergence-doc", () => {
+// --- Sweep 136: mock mirrors production lookup tiers ----------------
+// The mock trims + case-folds TEXT keys with exact-spelling-wins
+// tiers (production `lookup`), so padded/lowercase-$ spillover
+// spellings and exact-then-variant duplicates agree mock-side; the
+// comp3 (a) cases assert the outcomes. This pin records the
+// mechanism so a revert to the single uppercase pass fails here.
+run("mock-lookup-tiers", () => {
   const mock = read("../ui/tauri-internals-mock.ts");
   check(
-    "CONTROL-DOC: mock uppercases TEXT keys (lowercase-$ recognised mock-side)",
-    mock.includes("parts[i].toUpperCase()"),
+    "FIX: mock trims TEXT keys and applies exact-wins tiers",
+    mock.includes("parts[i].trim().toUpperCase()") && mock.includes("exactTier"),
+  );
+  check(
+    "FIX: mock malformed spillover winner does not fall through",
+    mock.includes("spillRaw !== undefined") && mock.includes("values.every(Number.isFinite)"),
   );
 });
 

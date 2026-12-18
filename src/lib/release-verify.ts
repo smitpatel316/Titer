@@ -115,12 +115,42 @@ function checkAsset(
 }
 
 /** Whether an asset URL's filename names an arch token (`arm64`,
- *  `aarch64`, `x64`, `x86_64`) as a delimited segment (sweep 135). */
+ *  `aarch64`, `x64`, `x86_64`, `x86-64`, `amd64`, `intel`) as a
+ *  delimited segment (sweep 135; sweep 136 adds the Intel spellings
+ *  `x86-64`/`amd64`/`intel`, which previously slipped both ways). */
 function namesArchToken(url: string, tokens: string[]): boolean {
   const segment = url.split(/[?#]/)[0]!.split("/").pop() ?? "";
   return tokens.some((token) =>
     new RegExp(`(?:^|[-_.])${token}(?:[-_.]|$)`, "i").test(segment),
   );
+}
+
+const ARM_TOKENS = ["arm64", "aarch64"];
+const INTEL_TOKENS = ["x64", "x86_64", "x86-64", "amd64", "intel"];
+
+/** Arch naming for one per-arch update entry (sweep 135 nested,
+ *  sweep 136 flat too): the arm64 zip is `Titer-<v>.zip` or names
+ *  arm64/aarch64, never an Intel token; the x64 entry names an
+ *  Intel token, never arm64/aarch64. Swapped entries are refused
+ *  only by the apply-time Mach-O guard after a full download. */
+function checkArchNaming(
+  issues: string[],
+  label: string,
+  asset: { url: string } | undefined,
+  arch: "arm64" | "x64",
+): void {
+  if (!asset) return;
+  if (arch === "arm64") {
+    if (namesArchToken(asset.url, INTEL_TOKENS)) {
+      issues.push(`channel ${label} asset URL names an Intel (x64) asset: ${asset.url}`);
+    }
+  } else if (namesArchToken(asset.url, ARM_TOKENS)) {
+    issues.push(
+      `channel ${label} asset URL names an Apple Silicon (arm64) asset: ${asset.url}`,
+    );
+  } else if (!namesArchToken(asset.url, INTEL_TOKENS)) {
+    issues.push(`channel ${label} asset URL does not name an x64 asset: ${asset.url}`);
+  }
 }
 
 /** (a) The channel manifest names the release being cut, per platform.
@@ -191,11 +221,27 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   // one was silently passed while only the legacy `update` zip was
   // checked. Optional in the manifest type, checked when present,
   // naming the cut like `update` does.
-  if (manifest.updateArm64 !== undefined) {
+  // Sweep 136 (L1): the flat pair gets the nested block's arch-naming
+  // and completeness checks — flat fields are what Macs download when
+  // no `updateByArch` block exists, so swapped flat entries (or an
+  // arm-only flat pair stranding Intel on the legacy arm zip) passed
+  // clean. When either flat field is present the other is required,
+  // the x64 entry excused only when Intel lags the cut.
+  // Sweep 136 (L5): Intel lagging is judged against the cut version
+  // (not the possibly-lagging mac version), and a PRESENT x64 entry
+  // naming the lagging intelMacVersion is checked against that
+  // version, not the cut — excusing only a missing entry forced
+  // removing a correct lagging entry.
+  const intelLags =
+    expected.intelMacVersion !== undefined && expected.intelMacVersion !== expected.version;
+  const intelVersion = expected.intelMacVersion ?? expected.version;
+  if (manifest.updateArm64 !== undefined || manifest.updateX64 !== undefined) {
     checkAsset(issues, "updateArm64", manifest.updateArm64, expected.version);
-  }
-  if (manifest.updateX64 !== undefined) {
-    checkAsset(issues, "updateX64", manifest.updateX64, expected.version);
+    if (manifest.updateX64 !== undefined || !intelLags) {
+      checkAsset(issues, "updateX64", manifest.updateX64, intelVersion);
+    }
+    checkArchNaming(issues, "updateArm64", manifest.updateArm64, "arm64");
+    checkArchNaming(issues, "updateX64", manifest.updateX64, "x64");
   }
   // The nested per-arch block (sweep 134): Lane B clients select
   // ONLY their arch's `updateByArch` entry when the block is
@@ -206,33 +252,14 @@ export function verifyChannelManifest(manifest: ChannelManifest, expected: Relea
   // one silently leaves that arch on the manual path (the x64
   // entry is excused only when Intel lags the cut, which
   // intelMacVersion already encodes) — and each entry must name
-  // its own arch: the arm64 zip is `Titer-<v>.zip` or names
-  // arm64/aarch64, never x64; the x64 entry names x64. Swapped
-  // entries passed before and were refused only by the apply-time
-  // Mach-O guard after a full download.
+  // its own arch (see checkArchNaming).
   if (manifest.updateByArch !== undefined) {
     checkAsset(issues, "updateByArch.arm64", manifest.updateByArch.arm64, expected.version);
-    const intelLags =
-      expected.intelMacVersion !== undefined && expected.intelMacVersion !== mac;
     if (manifest.updateByArch.x64 !== undefined || !intelLags) {
-      checkAsset(issues, "updateByArch.x64", manifest.updateByArch.x64, expected.version);
+      checkAsset(issues, "updateByArch.x64", manifest.updateByArch.x64, intelVersion);
     }
-    const byArchArm64 = manifest.updateByArch.arm64;
-    if (byArchArm64 && namesArchToken(byArchArm64.url, ["x64", "x86_64"])) {
-      issues.push(
-        `channel updateByArch.arm64 asset URL names an Intel (x64) asset: ${byArchArm64.url}`,
-      );
-    }
-    const byArchX64 = manifest.updateByArch.x64;
-    if (byArchX64 && namesArchToken(byArchX64.url, ["arm64", "aarch64"])) {
-      issues.push(
-        `channel updateByArch.x64 asset URL names an Apple Silicon (arm64) asset: ${byArchX64.url}`,
-      );
-    } else if (byArchX64 && !namesArchToken(byArchX64.url, ["x64", "x86_64"])) {
-      issues.push(
-        `channel updateByArch.x64 asset URL does not name an x64 asset: ${byArchX64.url}`,
-      );
-    }
+    checkArchNaming(issues, "updateByArch.arm64", manifest.updateByArch.arm64, "arm64");
+    checkArchNaming(issues, "updateByArch.x64", manifest.updateByArch.x64, "x64");
   }
   return issues;
 }

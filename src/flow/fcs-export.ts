@@ -73,7 +73,11 @@ export function fcsExportFileName(sampleName: string, populationName?: string | 
       .replace(/[. ]+$/, "");
   const parts = [clean(sampleName), populationName ? clean(populationName) : ""].filter(Boolean);
   let base = parts.join(" - ") || "export";
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base)) base = `_${base}`;
+  // Sweep 136: Windows also ignores trailing spaces/dots in the stem
+  // before the extension ("CON .txt" is still CON) and reserves
+  // CONIN$/CONOUT$ and the superscript COM¹²³/LPT¹²³ forms.
+  const stem = base.split(".")[0]!.replace(/[. ]+$/, "");
+  if (/^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(stem)) base = `_${base}`;
   return `${base}.fcs`;
 }
 

@@ -62,6 +62,15 @@ sbs_stage() {
   local candidate_binary actual_sha256
   candidate_binary="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
   actual_sha256="$(sbs_sha256 "$candidate_binary")"
+  # Sweep 136 L6: sha256sum/shasum print lowercase, so an uppercase
+  # expected value must be normalised or it always mismatches; and an
+  # empty actual (unreadable binary) must refuse, not stage
+  # recording-only with no provenance at all.
+  expected_sha256="$(printf '%s' "$expected_sha256" | tr '[:upper:]' '[:lower:]')"
+  if [ -z "$actual_sha256" ]; then
+    echo "sbs_stage: could not hash $candidate_binary (empty sha256); refusing to stage" >&2
+    return 1
+  fi
   if [ -n "$expected_sha256" ] && [ "$expected_sha256" != "$actual_sha256" ]; then
     echo "sbs_stage: sha256 mismatch (expected $expected_sha256, binary $actual_sha256); refusing to stage a stale or wrong binary" >&2
     return 1
@@ -69,10 +78,18 @@ sbs_stage() {
   if [ -z "$expected_sha256" ]; then
     echo "sbs_stage: no expected sha256 supplied (arg 3 or SBS_EXPECTED_SHA256); recording provenance only — a stale binary is NOT rejected" >&2
   fi
+  # Sweep 136 L6: a failed mkdir/manifest write must not echo
+  # "staged" — and must not clobber a previously staged run either,
+  # so the prior globals are restored on either failure.
+  local prev_run_name="$SBS_RUN_NAME" prev_binary="$SBS_BINARY" prev_run_dir="$SBS_RUN_DIR" prev_tmpdir="${TMPDIR:-}"
   SBS_RUN_NAME="$run_name"
   SBS_BINARY="$candidate_binary"
   SBS_RUN_DIR="$SBS_REPO_ROOT/qa/side-by-side-v1/runs/$run_name"
-  mkdir -p "$SBS_RUN_DIR" "$HOME/workspace/sbs-$run_name-tmp"
+  if ! mkdir -p "$SBS_RUN_DIR" "$HOME/workspace/sbs-$run_name-tmp"; then
+    echo "sbs_stage: could not create run/tmp dirs for $run_name; refusing to stage" >&2
+    SBS_RUN_NAME="$prev_run_name"; SBS_BINARY="$prev_binary"; SBS_RUN_DIR="$prev_run_dir"
+    return 1
+  fi
   export TMPDIR="$HOME/workspace/sbs-$run_name-tmp"
   {
     echo "run: $run_name"
@@ -83,7 +100,12 @@ sbs_stage() {
     echo "size: $(stat -c %s "$SBS_BINARY" 2>/dev/null || stat -f %z "$SBS_BINARY")"
     echo "sha256: $actual_sha256"
     echo "expected_sha256: ${expected_sha256:-none-supplied}"
-  } > "$SBS_RUN_DIR/manifest.txt"
+  } > "$SBS_RUN_DIR/manifest.txt" || {
+    echo "sbs_stage: could not write $SBS_RUN_DIR/manifest.txt; refusing to stage" >&2
+    SBS_RUN_NAME="$prev_run_name"; SBS_BINARY="$prev_binary"; SBS_RUN_DIR="$prev_run_dir"
+    if [ -n "$prev_tmpdir" ]; then export TMPDIR="$prev_tmpdir"; else unset TMPDIR; fi
+    return 1
+  }
   echo "staged: $SBS_RUN_DIR (manifest.txt written; TMPDIR=$TMPDIR)"
 }
 
@@ -92,6 +114,17 @@ sbs_stage() {
 # The cookie gates remote clients; DISPLAY stays loopback for local ones.
 # Missing xauth fails closed instead of silently exposing the display.
 sbs_start_display() {
+  # Sweep 136 L6: a second start without sbs_stop must not leak the
+  # first Xvfb/cookie (SBS_XAUTH was simply overwritten) — stop the
+  # prior display first.
+  if [ -n "$SBS_XVFB_PID" ]; then
+    kill "$SBS_XVFB_PID" 2>/dev/null
+    SBS_XVFB_PID=""
+  fi
+  if [ -n "$SBS_XAUTH" ]; then
+    rm -f "$SBS_XAUTH"
+    SBS_XAUTH=""
+  fi
   SBS_DISPLAY_NUM="${1:-$SBS_DISPLAY_NUM}"
   if ! command -v Xvfb >/dev/null 2>&1; then
     echo "sbs_start_display: Xvfb not found — run scripts/setup-linux.sh first" >&2
@@ -113,9 +146,45 @@ sbs_start_display() {
     echo "sbs_start_display: xauth cookie creation failed; refusing to start display" >&2
     return 1
   fi
-  chmod 600 "$SBS_XAUTH"
+  if ! chmod 600 "$SBS_XAUTH"; then
+    echo "sbs_start_display: could not chmod 600 the xauth cookie; refusing to start display" >&2
+    rm -f "$SBS_XAUTH"; SBS_XAUTH=""
+    return 1
+  fi
   Xvfb ":$SBS_DISPLAY_NUM" -listen tcp -auth "$SBS_XAUTH" &
   SBS_XVFB_PID=$!
+  # Sweep 136 L6: backgrounding is not success. If the display is
+  # already active (stale/other run, possibly unauthenticated), Xvfb
+  # exits at once and proceeding would drive the OTHER server with a
+  # cookie it never issued. Verify our pid stays alive and its
+  # display socket appears (and, when xdpyinfo exists, that our
+  # cookie actually authenticates) before publishing DISPLAY;
+  # otherwise fail closed with no DISPLAY/XAUTHORITY exported.
+  local sbs_tries=0 sbs_ready=0
+  while [ "$sbs_tries" -lt 20 ]; do
+    kill -0 "$SBS_XVFB_PID" 2>/dev/null || break
+    if [ -S "/tmp/.X11-unix/X$SBS_DISPLAY_NUM" ]; then sbs_ready=1; break; fi
+    sbs_tries=$((sbs_tries + 1))
+    sleep 0.1
+  done
+  # xdpyinfo, when present, is the stronger proof: our cookie must
+  # authenticate against the server answering on TCP. It also covers
+  # an Xvfb that came up without a unix socket.
+  if kill -0 "$SBS_XVFB_PID" 2>/dev/null && command -v xdpyinfo >/dev/null 2>&1; then
+    if DISPLAY="127.0.0.1:$SBS_DISPLAY_NUM" XAUTHORITY="$SBS_XAUTH" xdpyinfo >/dev/null 2>&1; then
+      sbs_ready=1
+    else
+      sbs_ready=0
+    fi
+  fi
+  if [ "$sbs_ready" != "1" ] || ! kill -0 "$SBS_XVFB_PID" 2>/dev/null; then
+    echo "sbs_start_display: Xvfb pid $SBS_XVFB_PID did not come up on :$SBS_DISPLAY_NUM (display already active?); refusing to use another run's display" >&2
+    kill "$SBS_XVFB_PID" 2>/dev/null
+    rm -f "$SBS_XAUTH"
+    SBS_XVFB_PID=""; SBS_XAUTH=""
+    unset DISPLAY XAUTHORITY
+    return 1
+  fi
   export XAUTHORITY="$SBS_XAUTH"
   export DISPLAY="127.0.0.1:$SBS_DISPLAY_NUM"
   echo "Xvfb pid $SBS_XVFB_PID on DISPLAY=$DISPLAY (auth cookie: $SBS_XAUTH)"

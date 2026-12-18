@@ -6,7 +6,7 @@ flipping signature enforcement on. This document describes the contract the
 code already enforces; it performs no ceremony itself and contains no key
 material.
 
-Status on `main` (2.7.0, `3219c06a9`): the publisher **public** key is pinned
+Status on `main`: the publisher **public** key is pinned
 in both layers, `REQUIRE_MANIFEST_SIGNATURE` is still `false` in both layers
 (compat window), and `scripts/publish-v1.2.py` does not yet sign or emit
 per-arch assets. Section 9 lists the held steps that close those gaps.
@@ -16,8 +16,8 @@ per-arch assets. Section 9 lists the held steps that close those gaps.
 A signature never covers the manifest file bytes, JSON formatting, or the
 whole `version.json`. Each installable asset carries its own Ed25519
 signature over one canonical payload string. The payload is defined
-identically in `src/lib/channel.ts` (`canonicalAssetPayload`, line 464) and
-`src-tauri/src/updater.rs` (`canonical_asset_payload`, line 484); the shared
+identically in `src/lib/channel.ts` (`canonicalAssetPayload`) and
+`src-tauri/src/updater.rs` (`canonical_asset_payload`); the shared
 test vectors in `tests/plane6/updater-hardening.ts` pin the two to the same
 bytes.
 
@@ -58,12 +58,12 @@ Rules that are part of the contract, not implementation detail:
   (44 chars ending `=`). Signature encoding: raw 64-byte signature,
   canonical padded standard base64 (88 chars ending `==`). Unpadded,
   URL-safe, or whitespace-carrying encodings are malformed, not merely
-  unusual (`isValidSignature` in `channel.ts` line 156; the shell's
-  `STANDARD` decoder in `verify_asset_signature`, `updater.rs` line 505).
+  unusual (`isValidSignature` in `channel.ts`; the shell's
+  `STANDARD` decoder in `verify_asset_signature` in `updater.rs`).
 
 Arch labels — the third payload line — come from asset selection
-(`assetForArch` in `channel.ts` line 422; `parse_channel_manifest_for_arch`
-in `updater.rs` line 354):
+(`assetForArch` in `channel.ts`; `parse_channel_manifest_for_arch`
+in `updater.rs`):
 
 | Manifest field | Payload label | Who selects it |
 | --- | --- | --- |
@@ -93,14 +93,14 @@ What the signature does **not** cover (read this before trusting it):
 - The downloaded bytes themselves. Those are bound transitively: the
   signed payload fixes the expected sha256 and size, and the download and
   apply paths re-hash the staged zip against the manifest before any swap
-  (`channel_update_asset` in `updater.rs` line 550 is the single resolver
+  (`channel_update_asset` in `updater.rs` is the single resolver
   both paths funnel through; the signature gate runs inside it, before
   curl ever runs).
 
 Pinned public key (the only key material in this repo, public half only):
 
-- `src/lib/channel.ts` line 447: `PUBLISHER_PUBLIC_KEY_B64`
-- `src-tauri/src/updater.rs` line 470: `PUBLISHER_PUBLIC_KEY_B64` (same value)
+- `src/lib/channel.ts`: `PUBLISHER_PUBLIC_KEY_B64`
+- `src-tauri/src/updater.rs`: `PUBLISHER_PUBLIC_KEY_B64` (same value)
 - SHA-256 fingerprint of the DER public key, printed by the verifier:
   `b6c81ee5b31fbb11b2ce8d98a0a4c0530566bbc922606205ca42758c415d5ef9`
 
@@ -112,8 +112,7 @@ warning to override.
 ## 2. Key custody rules
 
 The private half was generated on Smit's Mac at the Dec 16, 2026 ceremony.
-As recorded in both pin comments (`channel.ts` lines 437–446,
-`updater.rs` lines 463–469): the private half is held only there
+As recorded in both pin comments (`channel.ts`, `updater.rs`): the private half is held only there
 (`~/.titer/`, directory mode 700, key file mode 600) and backed up by Smit offline; it never enters this
 repo or any build. The exact private-key filename and on-disk format are
 Smit's offline record — they are not in this repo, and this ceremony does
@@ -211,8 +210,8 @@ ceremony (fix forward in the same phase — never skip to publish).
 ### Phase 0 — Preconditions
 
 - [ ] Working tree clean at the release commit; `git log -1` recorded.
-- [ ] Both pins read back and equal: `channel.ts` line 447 and
-      `updater.rs` line 470 print the same `PUBLISHER_PUBLIC_KEY_B64`.
+- [ ] Both pins read back and equal: `channel.ts` and
+      `updater.rs` print the same `PUBLISHER_PUBLIC_KEY_B64`.
 - [ ] `REQUIRE_MANIFEST_SIGNATURE` state recorded in both layers (§5 says
       when it may be `true`; expect `false` until flip day).
 - [ ] Private key present on this Mac under `~/.titer/` with the
@@ -284,20 +283,23 @@ ceremony (fix forward in the same phase — never skip to publish).
 
       Required output: fingerprint `b6c81ee5…`, `OK` per installable
       asset, final `verify-manifest-signature: PASS`, exit 0. **Never**
-      pass `--pubkey-b64` or `--allow-unsigned` in a ceremony check: the
-      former swaps in a test key (fixtures only, banner-printed), the
-      latter is for inspecting pre-signing legacy manifests only.
+      pass `--pubkey-b64`, `--allow-unsigned`, `--allow-no-legacy`, or
+      `--allow-paused` in a ceremony check: `--pubkey-b64` swaps in a
+      test key (fixtures only, banner-printed), `--allow-unsigned` is
+      for inspecting pre-signing legacy manifests only, and the other
+      two waive coverage/pause failures a release must never carry.
 - [ ] Confirm the verifier's `--print-payloads` output for the signed file
       is byte-identical to the Phase 2 payloads that were signed.
 - [ ] Confirm coverage, not just signatures: the full manifest carries a
       signed entry for every asset clients select — `arm64`, `x64`, and
       the legacy flat `update` (pre-Lane-B clients read only the flat
-      entry). The three commands above prove the signatures of entries
-      that are present; they do not prove a missing entry. A manifest
-      missing the legacy entry fails this check even when every present
-      signature verifies, and a signed flat entry does not substitute
-      for a missing per-arch entry (current clients prefer the per-arch
-      block).
+      entry). The verifier enforces this: with `updateByArch` present,
+      a missing per-arch entry FAILs in every mode (a signed flat or
+      legacy entry is shadowed and does not substitute), and all-mode
+      FAILs on a missing legacy entry. Never pass `--allow-no-legacy`
+      or `--allow-paused` in a ceremony check — they exist only for an
+      intentional legacy drop / emergency pause, and either one in a
+      release manifest is a stop-the-ceremony defect.
 
 ### Phase 5 — Publish staging, then production (manifest last)
 
@@ -354,9 +356,9 @@ manifests with no upside.
 
 Flip steps:
 
-1. `src/lib/channel.ts` line 455:
+1. `src/lib/channel.ts`:
    `export const REQUIRE_MANIFEST_SIGNATURE = false;` → `= true;`
-2. `src-tauri/src/updater.rs` line 476:
+2. `src-tauri/src/updater.rs`:
    `const REQUIRE_MANIFEST_SIGNATURE: bool = false;` → `= true;`
 3. Update the pin comments' compat-window wording in both files and the
    `REQUIRE_MANIFEST_SIGNATURE` pins in `tests/plane6/updater-hardening.ts`,
@@ -385,7 +387,7 @@ Three different failures hide inside "bad manifest"; keep them separate.
 
 **Bad signature / malformed signed manifest (channel-side mistake).**
 Clients refuse it before downloading: the shell gate runs inside the one
-resolver (`channel_update_asset`, `updater.rs` line 550) and the web client
+resolver (`channel_update_asset` in `updater.rs`) and the web client
 maps every non-`ok`/non-`absent-compat` verdict to a loud refusal with
 nothing installed and manual download as the only path. Users stay on their
 previous version; nothing half-installs. This is the safe failure — the
@@ -403,7 +405,7 @@ Channel rollback procedure:
    assets of the bad release stay in the bucket harmlessly once no live
    manifest names them.
 2. Build-number caveat: clients record `build` but do not enforce
-   monotonicity (`channel.ts` lines 26–28), while the next normal publish
+   monotonicity (see `channel.ts`), while the next normal publish
    increments from whatever build the live manifest carries. A byte-restore
    therefore makes the next publish reuse build numbers. Acceptable in an
    emergency stop-the-offer restore; prefer instead, once diagnosed,
@@ -427,6 +429,10 @@ Channel rollback procedure:
 `decideUpdate` without naming a new asset. Use it when the previous
 manifest is also suspect or the asset itself is wrong; it protects every
 client generation including pre-Lane-B ones, which ignore signatures.
+The verifier FAILs a paused manifest by default (so a release draft
+carrying the pause block cannot publish clean); verifying an
+intentional pause manifest takes the explicit `--allow-paused` flag,
+which WARNs by name.
 
 **Correctly signed but buggy app.** That is not a manifest failure and
 this ceremony does not roll it back. Installed-bundle recovery is the
@@ -440,7 +446,7 @@ The script is the ceremony path. If `node` is unavailable on the signing
 Mac, the manual equivalent is: print each payload with `--print-payloads`
 logic by hand from §1 (six lines, `printf` with `\n` separators and **no**
 trailing newline), verify the signature with any Ed25519 verifier against
-the raw 32-byte pinned key from `channel.ts` line 447, and confirm the DER
+the raw 32-byte pinned key from `channel.ts` (`PUBLISHER_PUBLIC_KEY_B64`), and confirm the DER
 fingerprint (`b6c81ee5…`) from the public key you used. If any pin cannot
 be read back from both source files, stop — do not verify against a key
 transcribed from this document alone.
@@ -470,13 +476,15 @@ plane6/gate185.
 | Malformed signature (short, unpadded, URL-safe, whitespace) | FAIL `malformed` — never a compat pass | Whole manifest rejected at parse (`isValidSignature`); `malformed` verdict (G6) |
 | Signature present, no key configured (client build defect) | n/a (script refuses unparsable pin, exit 2) | `present-no-key`, refuse loud (G2) |
 | One arch entry malformed, other arch fine | FAIL whole run (all-mode checks every known field) | Web client rejects whole manifest; shell deserialises only the selected arch — ceremony standard is the stricter web behaviour: both entries valid, always |
-| Per-arch manifest, client arch missing/unknown | `--arch x64` FAILs `names no x64 installable asset` | No selection, manual-download text, 0 downloads (G1/G3) |
+| Per-arch manifest, client arch missing/unknown | FAILs `updateByArch.x64 is missing` in every mode — a signed flat `updateX64`/legacy entry is shadowed and does not substitute | No selection, manual-download text, 0 downloads (G1/G3) |
+| Legacy `update` entry missing | All-mode FAILs `legacy update entry is missing` (`--allow-no-legacy` only for an intentional drop) | Pre-per-arch clients read only the legacy entry: no offer |
+| `startup.enabled: false` | FAILs `channel paused` (`--allow-paused` WARNs, emergency pause only) | No offers (`decideUpdate` pause) |
 | `full`/`fullZip` carrying a signature | FAIL out-of-contract (§1) | Shape-only today; never install-verified |
 | Truncated / corrupt download, checksum mismatch | n/a (post-signature download plane) | Loud failure, no apply, no quit (G4) |
 | Slow quit while swap armed | n/a | Swap never races/fails (G7) |
 | Crash-loop after a good install | n/a | Rollback watch arms to backed-up bundle (G8) |
 
-Exact gate numbers for the client column on `main` (2.7.0): run
+Exact gate numbers for the client column on `main`: run
 `node --import tsx tests/plane6/updater-hardening.ts` and
 `node --import tsx tests/plane17/gate185.ts` and record their PASS/FAIL
 tails in the release record. Do not paste counts from this document into a
