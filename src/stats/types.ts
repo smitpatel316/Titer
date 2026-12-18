@@ -1620,14 +1620,17 @@ export interface BinomialTestParams {
   expectedProportion?: number;
 }
 
-/** Params for "outliers" (Column table): ROUT-style outlier detection — each
- *  column is fit independently to a robust mean, and residuals are flagged
- *  outliers when their FDR-adjusted P falls below Q (Prism's "Q%", the
- *  maximum desired false discovery rate — smaller Q is more conservative) —
- *  or Grubbs' test (the single most extreme value per column, tested against
- *  the t distribution at significance level `alpha`, optionally iterating
- *  after each removal). A missing `method` is ROUT, so old saved analyses
- *  (params `{q}` only, or none) keep running as ROUT. */
+/** Params for "outliers" (Column and Grouped tables): ROUT-style outlier
+ *  detection — each data set is fit independently to a robust mean, and
+ *  residuals are flagged outliers when their FDR-adjusted P falls below Q
+ *  (Prism's "Q%", the maximum desired false discovery rate — smaller Q is
+ *  more conservative) — or Grubbs' test (the single most extreme value per
+ *  data set, tested against the t distribution at significance level
+ *  `alpha`, optionally iterating after each removal). On a grouped table a
+ *  data set is a column group: its replicate sub-columns pool into one
+ *  per-group sample (seq 949), never pooled across groups. A missing
+ *  `method` is ROUT, so old saved analyses (params `{q}` only, or none)
+ *  keep running as ROUT. */
 export interface OutliersParams {
   /** Q (%) for ROUT; omitted for Grubbs (the runner defaults it to 1). */
   q?: number;
@@ -2786,8 +2789,9 @@ export interface AreaUnderCurveRow {
   n: number;
 }
 
-/** One row of "outliers" results: one column's outlier count, with ROUT's robust mean
- *  (ROUT), or the mean after removing flagged outliers (`mean`, Grubbs). */
+/** One row of "outliers" results: one data set's outlier count (a grouped
+ *  table's group, pooling its replicates), with ROUT's robust mean (ROUT),
+ *  or the mean after removing flagged outliers (`mean`, Grubbs). */
 interface OutlierGroupRow {
   group: string;
   points: number;

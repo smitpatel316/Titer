@@ -103,6 +103,9 @@ export const REPLICATE_TESTS = [
   "multiple-t-tests",
   "mixed-effects",
   "row-means-totals",
+  // Outlier identification tests raw values (seq 949): on a summaries
+  // sub-column table there are none — its cells are means/SDs/Ns.
+  "outliers",
 ] as const;
 
 /** Why a replicate-needing test cannot run on this table, if it cannot: the
