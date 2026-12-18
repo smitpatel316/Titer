@@ -11,6 +11,7 @@ import {
   contrastSe,
   hasEquivalenceBounds,
   tostRows,
+  tostStandardizedRows,
 } from "../bayes-tost";
 import { canonicalLevelOf, levelsOf } from "../../lib/dataset";
 import { labelPredictorError } from "../multiple/predictors";
@@ -87,16 +88,36 @@ function bayesTostRows(
     );
   }
   if (p.gaussian && hasEquivalenceBounds(p)) {
-    rows.push(
-      ...tostRows({
-        estimate,
-        se: contrastSe(estimate, t, df, ciLo, ciHi),
-        df,
-        lower: p.equivalenceLower,
-        upper: p.equivalenceUpper,
-        alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
-      }),
-    );
+    if (p.equivalenceScale === "standardized") {
+      // δ-scale bounds (Round 28 fallthrough): δ̂ = t·s with s from the
+      // group sizes — √(1/n0 + 1/n1) unpaired, 1/√n paired — under the
+      // same t/df the rows already carry (Welch df included, like the
+      // d CI). The raw path below is unchanged.
+      const n0 = groups[0]?.n ?? 0;
+      const n1 = groups[1]?.n ?? 0;
+      const deltaPerT = p.paired ? (n0 > 0 ? 1 / Math.sqrt(n0) : null) : n0 > 0 && n1 > 0 ? Math.sqrt(1 / n0 + 1 / n1) : null;
+      rows.push(
+        ...tostStandardizedRows({
+          t,
+          df,
+          deltaPerT,
+          lower: p.equivalenceLower,
+          upper: p.equivalenceUpper,
+          alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+        }),
+      );
+    } else {
+      rows.push(
+        ...tostRows({
+          estimate,
+          se: contrastSe(estimate, t, df, ciLo, ciHi),
+          df,
+          lower: p.equivalenceLower,
+          upper: p.equivalenceUpper,
+          alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+        }),
+      );
+    }
   }
   return rows;
 }
@@ -116,9 +137,13 @@ function bayesTostNote(p: CompareTwoGroupsParams): string {
     const alpha = p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA;
     const scale = p.paired ? (p.ratio ? "log-ratio" : "difference") : p.lognormal ? "log" : "difference";
     s +=
-      ` Equivalence (TOST): two one-sided tests at alpha = ${alpha} against bounds ` +
-      `[${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${scale} scale; the effect is equivalent ` +
-      `when the ${Number(((1 - 2 * alpha) * 100).toFixed(2))}% CI lies inside the bounds.`;
+      p.equivalenceScale === "standardized"
+        ? ` Equivalence (TOST): two one-sided noncentral-t tests at alpha = ${alpha} against bounds ` +
+          `[${p.equivalenceLower}, ${p.equivalenceUpper}] in standardized (Cohen's d) units on the ${scale} scale; the effect is equivalent ` +
+          `when the ${Number(((1 - 2 * alpha) * 100).toFixed(2))}% CI for the standardized effect lies inside the bounds.`
+        : ` Equivalence (TOST): two one-sided tests at alpha = ${alpha} against bounds ` +
+          `[${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${scale} scale; the effect is equivalent ` +
+          `when the ${Number(((1 - 2 * alpha) * 100).toFixed(2))}% CI lies inside the bounds.`;
   }
   return s;
 }

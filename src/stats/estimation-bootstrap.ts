@@ -1,9 +1,14 @@
 // Seeded nonparametric bootstrap for the estimation plot's difference
-// panel (seq 940): percentile and BCa confidence intervals for the
-// two-group mean/median difference (unpaired or paired), with Hedges' g
-// and Cliff's delta as effect sizes. Everything is deterministic — the
-// same seed always draws the same resamples, bit-for-bit, on every
-// platform — so a figure's interval can be pinned exactly.
+// panel (seq 940, fallthrough Round 28): percentile and BCa confidence
+// intervals for the two-group mean/median difference (unpaired or
+// paired), with Hedges' g and Cliff's delta as effect sizes. Everything
+// is deterministic — the same seed always draws the same resamples,
+// bit-for-bit, on every platform — so a figure's interval can be pinned
+// exactly. The fallthrough adds the log scale (difference of log means),
+// the ratio statistic (paired geometric-mean ratio, exp of the log-
+// difference statistic), and Cumming multi-group panels (one seeded
+// difference per non-control group, shared-control or adjacent pairs).
+// The raw difference path is unchanged bit-for-bit.
 //
 // Adapted from CurveBook's `crates/stats/src/bootstrap.rs` (HauserGroup/
 // curvebook, commit 94a60ff422a1df8ecf3a3fe64517a5aba3526ad8), which is
@@ -219,6 +224,29 @@ export function twoSampleAcceleration(jackA: number[], jackB: number[]): number 
 
 export type EstimationEffect = "mean" | "median";
 export type EstimationBootstrapMethod = "percentile" | "bca";
+/** The scale the statistic runs on: raw values, or their natural logs
+ *  (the lognormal t test's scale). A log scale needs values above 0. */
+export type EstimationScale = "raw" | "log";
+/** The statistic: the (log-)difference itself, or its exponential — the
+ *  geometric-mean ratio (paired ratio t test; unpaired, the ratio of
+ *  geometric means). A ratio implies the log scale. */
+export type EstimationStatistic = "difference" | "ratio";
+/** Cumming multi-group pairing: every group against the first (the
+ *  control), or each group against the one before it (adjacent). */
+export type EstimationLayout = "shared-control" | "adjacent";
+
+export interface EstimationBootstrapOptions {
+  paired?: boolean;
+  effect?: EstimationEffect;
+  method?: EstimationBootstrapMethod;
+  reps?: number;
+  seed?: number;
+  confidence?: number;
+  /** Working scale (default "raw"); "log" needs values above 0. */
+  scale?: EstimationScale;
+  /** Statistic on the working scale (default "difference"). */
+  statistic?: EstimationStatistic;
+}
 
 export interface EstimationBootstrapResult {
   /** The estimand on the observed data (mean/median difference, a − b). */
@@ -232,6 +260,10 @@ export interface EstimationBootstrapResult {
   method: EstimationBootstrapMethod;
   effect: EstimationEffect;
   paired: boolean;
+  /** The working scale the statistic ran on ("raw" unless asked). */
+  scale?: EstimationScale;
+  /** The statistic ("difference" unless asked for the ratio). */
+  statistic?: EstimationStatistic;
   /** Bootstrap standard error of the replicates. */
   bootstrapSe: number;
   /** Hedges' g: pooled g unpaired, g_z (SD of the differences) paired. */
@@ -270,6 +302,21 @@ function diffStat(a: number[], b: number[], effect: EstimationEffect, paired: bo
   return effect === "mean" ? meanOf(a) - meanOf(b) : medianOf(a) - medianOf(b);
 }
 
+/** The statistic on the working (possibly log) arrays: the difference, or
+ *  — for a ratio — its exponential (the geometric-mean ratio paired, the
+ *  ratio of geometric means unpaired). The BCa jackknife runs on this
+ *  statistic's own scale, ratio included. */
+function statisticOf(
+  a: number[],
+  b: number[],
+  effect: EstimationEffect,
+  paired: boolean,
+  statistic: EstimationStatistic,
+): number {
+  const d = diffStat(a, b, effect, paired);
+  return statistic === "ratio" ? Math.exp(d) : d;
+}
+
 /** Leave-one-out estimates for the acceleration: unpaired, each group's
  *  values dropped in turn against the full other group; paired, each
  *  pair dropped from the difference series. */
@@ -278,16 +325,18 @@ function jackknifeEstimates(
   b: number[],
   effect: EstimationEffect,
   paired: boolean,
+  statistic: EstimationStatistic,
 ): { jackA: number[]; jackB?: number[] } {
   if (paired) {
-    const diffs = a.map((x, i) => x - b[i]);
-    const stat = (ds: number[]) => (effect === "mean" ? meanOf(ds) : medianOf(ds));
-    return { jackA: diffs.map((_, i) => stat(diffs.filter((__, j) => j !== i))) };
+    const rest = (xs: number[], i: number) => xs.filter((__, j) => j !== i);
+    return { jackA: a.map((_, i) => statisticOf(rest(a, i), rest(b, i), effect, true, statistic)) };
   }
   const loo = (xs: number[], keep: number[], dropFromA: boolean) =>
     xs.map((_, i) => {
       const rest = xs.filter((__, j) => j !== i);
-      return dropFromA ? diffStat(rest, keep, effect, false) : diffStat(keep, rest, effect, false);
+      return dropFromA
+        ? statisticOf(rest, keep, effect, false, statistic)
+        : statisticOf(keep, rest, effect, false, statistic);
     });
   return { jackA: loo(a, b, true), jackB: loo(b, a, false) };
 }
@@ -296,18 +345,14 @@ function jackknifeEstimates(
  *  group, `b` the second; the estimate is a − b (mean or median, unpaired
  *  or paired). Resampling mirrors CurveBook: per replicate, n_a draws
  *  from a then n_b from b (unpaired), or n pair indices (paired), from
- *  one RNG stream seeded by `seed`. */
+ *  one RNG stream seeded by `seed`. `scale: "log"` works on the natural
+ *  logs (values above 0 only); `statistic: "ratio"` exponentiates the
+ *  log-scale statistic (and implies the log scale). Effect sizes run on
+ *  the working scale, so a log-scale g is the t test's g on the logs. */
 export function estimationBootstrap(
   a: number[],
   b: number[],
-  opts: {
-    paired?: boolean;
-    effect?: EstimationEffect;
-    method?: EstimationBootstrapMethod;
-    reps?: number;
-    seed?: number;
-    confidence?: number;
-  } = {},
+  opts: EstimationBootstrapOptions = {},
 ): EstimationBootstrapResult {
   const paired = opts.paired ?? false;
   const effect = opts.effect ?? "mean";
@@ -315,32 +360,46 @@ export function estimationBootstrap(
   const reps = Math.trunc(opts.reps ?? 2000);
   const seed = opts.seed ?? 940;
   const confidence = opts.confidence ?? 0.95;
+  const statistic = opts.statistic ?? "difference";
+  const scale: EstimationScale = statistic === "ratio" ? "log" : (opts.scale ?? "raw");
   validateGroups(a, b, paired);
   if (!(reps >= 2)) throw new Error("The bootstrap needs at least 2 resamples.");
   if (reps > MAX_ESTIMATION_REPS) throw new Error(`The bootstrap accepts at most ${MAX_ESTIMATION_REPS} resamples.`);
   if (!(confidence > 0 && confidence < 1)) throw new Error("The confidence level must lie between 0 and 1.");
+  if (scale === "log") {
+    for (const [name, xs] of [
+      ["first", a],
+      ["second", b],
+    ] as const) {
+      const bad = xs.find((x) => x <= 0);
+      if (bad !== undefined)
+        throw new Error(`The log bootstrap needs values above 0; the ${name} group holds ${bad}.`);
+    }
+  }
+  const wa = scale === "log" ? a.map(Math.log) : a;
+  const wb = scale === "log" ? b.map(Math.log) : b;
 
-  const estimate = diffStat(a, b, effect, paired);
+  const estimate = statisticOf(wa, wb, effect, paired, statistic);
   if (!Number.isFinite(estimate)) throw new Error("The difference could not be computed from the data.");
 
   const rng = new EstimationRng(seed);
   const distribution: number[] = new Array(reps);
-  const na = a.length;
-  const nb = b.length;
+  const na = wa.length;
+  const nb = wb.length;
   const bufA = new Array<number>(na);
   const bufB = new Array<number>(nb);
   for (let rep = 0; rep < reps; rep++) {
     if (paired) {
       for (let i = 0; i < na; i++) {
         const idx = rng.genIndex(na);
-        bufA[i] = a[idx];
-        bufB[i] = b[idx];
+        bufA[i] = wa[idx];
+        bufB[i] = wb[idx];
       }
     } else {
-      for (let i = 0; i < na; i++) bufA[i] = a[rng.genIndex(na)];
-      for (let i = 0; i < nb; i++) bufB[i] = b[rng.genIndex(nb)];
+      for (let i = 0; i < na; i++) bufA[i] = wa[rng.genIndex(na)];
+      for (let i = 0; i < nb; i++) bufB[i] = wb[rng.genIndex(nb)];
     }
-    distribution[rep] = diffStat(bufA, bufB, effect, paired);
+    distribution[rep] = statisticOf(bufA, bufB, effect, paired, statistic);
   }
   const sorted = sortedCopy(distribution);
   const bootstrapSe = sampleSd(distribution, meanOf(distribution));
@@ -354,7 +413,7 @@ export function estimationBootstrap(
     low = quantileType6Sorted(sorted, alpha / 2);
     high = quantileType6Sorted(sorted, 1 - alpha / 2);
   } else {
-    const { jackA, jackB } = jackknifeEstimates(a, b, effect, paired);
+    const { jackA, jackB } = jackknifeEstimates(wa, wb, effect, paired, statistic);
     acceleration = jackB ? twoSampleAcceleration(jackA, jackB) : jackknifeAcceleration(jackA);
     const propLess = distribution.filter((v) => v < estimate).length / reps;
     const adj = bcaAdjustedQuantiles(propLess, acceleration, confidence);
@@ -366,12 +425,12 @@ export function estimationBootstrap(
 
   let g: number;
   if (paired) {
-    const diffs = a.map((x, i) => x - b[i]);
+    const diffs = wa.map((x, i) => x - wb[i]);
     const sd = sampleSd(diffs, meanOf(diffs));
     if (!(sd > 0)) throw new Error("Hedges' g needs some scatter in the paired differences (they are constant).");
     g = hedgesJ(diffs.length - 1) * (meanOf(diffs) / sd);
   } else {
-    g = hedgesG(a, b);
+    g = hedgesG(wa, wb);
   }
 
   return {
@@ -384,10 +443,52 @@ export function estimationBootstrap(
     method,
     effect,
     paired,
+    scale,
+    statistic,
     bootstrapSe,
     hedgesG: g,
-    cliffsDelta: paired ? undefined : cliffsDelta(a, b),
+    cliffsDelta: paired ? undefined : cliffsDelta(wa, wb),
     z0,
     acceleration,
   };
+}
+
+export interface EstimationPanelGroup {
+  name: string;
+  values: number[];
+}
+
+export interface CummingPanelResult {
+  /** The reference group the slot subtracts from (the first group,
+   *  shared-control): the estimate is control − group, the same
+   *  direction the two-group panel and the linked t test report
+   *  (first group minus second), so adding groups never flips a sign. */
+  control: string;
+  /** The non-reference group the slot compares against the control. */
+  group: string;
+  result: EstimationBootstrapResult;
+}
+
+/** Cumming estimation panels: one seeded bootstrap difference per
+ *  non-first group — the first group minus each other group
+ *  ("shared-control", the default) or minus its successor ("adjacent"
+ *  pairs read predecessor − group). Panel i draws from seed + i, so
+ *  panel 0 is exactly the two-group bootstrap on the same seed and a
+ *  saved figure's panels are reproducible panel by panel. A failure
+ *  in any panel throws (the caller falls back loudly); no panel is
+ *  silently dropped. */
+export function cummingBootstrapPanels(
+  groups: EstimationPanelGroup[],
+  opts: EstimationBootstrapOptions & { layout?: EstimationLayout } = {},
+): CummingPanelResult[] {
+  if (groups.length < 2) throw new Error("A Cumming panel needs at least two groups.");
+  const layout = opts.layout ?? "shared-control";
+  const baseSeed = opts.seed ?? 940;
+  const panels: CummingPanelResult[] = [];
+  for (let i = 1; i < groups.length; i++) {
+    const ref = layout === "adjacent" ? groups[i - 1] : groups[0];
+    const result = estimationBootstrap(ref.values, groups[i].values, { ...opts, seed: baseSeed + (i - 1) });
+    panels.push({ control: ref.name, group: groups[i].name, result });
+  }
+  return panels;
 }

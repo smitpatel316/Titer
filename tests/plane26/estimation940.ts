@@ -335,7 +335,7 @@ check("the default t method draws exactly as before (no bootstrap panel)", () =>
   ok(!notes.some((n) => n.text?.includes("bootstrap")), "no bootstrap note under the t method");
 });
 
-check("a log-scale difference keeps its t interval and says why, even with BCa chosen", () => {
+check("a log-scale difference bootstraps on the logs (Round 28 fallthrough)", () => {
   const options = { ...newGraphOptions("estimation-plot"), estimationMethod: "bca" as const };
   const columns = [col("Control", [1, 2, 3]), col("Drug A", [2, 3, 4])];
   const fig = GRAPHS["estimation-plot"].build(columns, options, paintOf(options, 2));
@@ -360,11 +360,23 @@ check("a log-scale difference keeps its t interval and says why, even with BCa c
     options,
   );
   const traces = fig.data as Trace[];
-  ok(!traces.some((t) => t.side === "positive"), "no bootstrap half-violin on the log scale yet");
+  ok(traces.some((t) => t.side === "positive"), "the log bootstrap draws its half-violin");
+  const r = estimationBootstrap([1, 2, 3], [2, 3, 4], {
+    method: "bca",
+    reps: 2000,
+    seed: 940,
+    scale: "log",
+  });
+  const diamond = traces.find((t) => t.mode === "markers" && t.x?.[0] === 2);
+  strictEqual(diamond?.y?.[0], r.estimate);
+  strictEqual(
+    (diamond?.y?.[0] ?? Number.NaN) + (diamond?.error_y?.array?.[0] ?? Number.NaN),
+    r.high,
+  );
   const notes = (fig.layout.annotations as { text?: string }[] | undefined) ?? [];
   ok(
-    notes.some((n) => n.text?.includes("keeps its 95% CI from the t test")),
-    `the figure must say the t interval is kept, got ${JSON.stringify(notes.map((n) => n.text))}`,
+    notes.some((n) => n.text?.includes("natural logarithms")),
+    `the figure must say the bootstrap ran on the logs, got ${JSON.stringify(notes.map((n) => n.text))}`,
   );
 });
 

@@ -28,7 +28,7 @@
 // Psychology 72:19–32; Schuirmann (1987), J. Pharmacokin. Biopharm.
 // 15(6):657–680 (TOST); Lakens (2017), Soc. Psych. Personal. Sci.
 // 8(4):355–362.
-import { centralTCdf, centralTQuantile } from "./distributions";
+import { centralTCdf, centralTQuantile, noncentralTCdf } from "./distributions";
 import type { StatRow } from "./types";
 
 /** Default (Morey & Rouder "medium") JZS Cauchy prior scale. */
@@ -48,7 +48,10 @@ export function bayesTostParamError(p: {
   equivalenceLower?: number;
   equivalenceUpper?: number;
   equivalenceAlpha?: number;
+  equivalenceScale?: string;
 }): string | undefined {
+  if (p.equivalenceScale !== undefined && p.equivalenceScale !== "raw" && p.equivalenceScale !== "standardized")
+    return 'The equivalence scale must be "raw" or "standardized".';
   if (
     p.bayesPriorScaleR !== undefined &&
     (!Number.isFinite(p.bayesPriorScaleR) || p.bayesPriorScaleR <= 0)
@@ -477,5 +480,147 @@ export function tostRows(o: {
     { label: `${prefix}${ciLabel} lower (equivalence)`, value: r.ciLo },
     { label: `${prefix}${ciLabel} upper (equivalence)`, value: r.ciHi },
     { label: `${prefix}TOST verdict: ${verdict}`, value: null },
+  ];
+}
+
+export interface TostStandardizedResult {
+  /** Observed standardized effect δ̂ = t · deltaPerT (Cohen's d unpaired
+   *  pooled, d_z paired / one-sample, on the tested — possibly log — scale). */
+  estimate: number;
+  /** δ units per unit t: √(1/n0 + 1/n1) unpaired, 1/√n paired/one-sample. */
+  deltaPerT: number;
+  t: number;
+  df: number;
+  lower: number;
+  upper: number;
+  alpha: number;
+  /** One-sided P against H01: δ ≤ lower, from the noncentral t at the bound. */
+  pLower: number;
+  /** One-sided P against H02: δ ≥ upper. */
+  pUpper: number;
+  pTost: number;
+  ciPercent: number;
+  /** The (1 − 2α) CI for δ, by noncentrality inversion. */
+  ciLo: number;
+  ciHi: number;
+  decision: TostDecision;
+  equivalent: boolean;
+}
+
+/** The noncentrality λ solving F_nct(t; df, λ) = prob (F decreases in λ),
+ *  by bracket expansion from the observed t and bisection. */
+function ncpForProb(t: number, df: number, prob: number): number {
+  const F = (lam: number) => noncentralTCdf(t, df, lam);
+  let lo = t - 1;
+  let hi = t + 1;
+  let step = 1;
+  for (let i = 0; i < 200 && F(lo) < prob; i++) {
+    hi = lo;
+    lo -= step;
+    step *= 2;
+  }
+  step = 1;
+  for (let i = 0; i < 200 && F(hi) > prob; i++) {
+    lo = hi;
+    hi += step;
+    step *= 2;
+  }
+  for (let i = 0; i < 100; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (F(mid) > prob) lo = mid;
+    else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+/**
+ * Standardized (δ-scale) TOST equivalence (Round 28 fallthrough, the
+ * seq-938 held item): the bounds are in standardized-effect units, and
+ * each one-sided test is exact under its bound — the observed t is
+ * noncentral t with noncentrality δ/s at the bound δ (Lakens 2017's
+ * standardized TOST; the same noncentrality machinery the d CIs use).
+ * δ̂ = t·s with s = `deltaPerT`. Null outside the domain, like the
+ * raw-bounds TOST.
+ */
+export function tostStandardized(o: {
+  t: number;
+  df: number;
+  deltaPerT: number;
+  lower: number;
+  upper: number;
+  alpha: number;
+}): TostStandardizedResult | null {
+  const { t, df, deltaPerT: s, lower, upper, alpha } = o;
+  if (!Number.isFinite(t) || !Number.isFinite(df) || df <= 0) return null;
+  if (!Number.isFinite(s) || s <= 0) return null;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || lower >= upper) return null;
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 0.5) return null;
+
+  const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+  const pLower = clamp01(1 - noncentralTCdf(t, df, lower / s));
+  const pUpper = clamp01(noncentralTCdf(t, df, upper / s));
+  const pTost = Math.max(pLower, pUpper);
+
+  const ciPercent = (1 - 2 * alpha) * 100;
+  const ciLo = ncpForProb(t, df, 1 - alpha) * s;
+  const ciHi = ncpForProb(t, df, alpha) * s;
+
+  const decision: TostDecision =
+    pTost < alpha ? "equivalent" : ciHi <= lower || ciLo >= upper ? "not-equivalent" : "inconclusive";
+  return {
+    estimate: t * s,
+    deltaPerT: s,
+    t,
+    df,
+    lower,
+    upper,
+    alpha,
+    pLower,
+    pUpper,
+    pTost,
+    ciPercent,
+    ciLo,
+    ciHi,
+    decision,
+    equivalent: decision === "equivalent",
+  };
+}
+
+/** Standardized-TOST rows for one contrast; `prefix` names the column. */
+export function tostStandardizedRows(o: {
+  t: number | null;
+  df: number | null;
+  deltaPerT: number | null;
+  lower: number;
+  upper: number;
+  alpha: number;
+  prefix?: string;
+}): StatRow[] {
+  const prefix = o.prefix ?? "";
+  if (o.t == null || o.df == null || o.deltaPerT == null) return [];
+  const r = tostStandardized({
+    t: o.t,
+    df: o.df,
+    deltaPerT: o.deltaPerT,
+    lower: o.lower,
+    upper: o.upper,
+    alpha: o.alpha,
+  });
+  if (!r) return [];
+  const ciLabel = `${Number(r.ciPercent.toFixed(2))}% CI`;
+  const verdict =
+    r.decision === "equivalent"
+      ? "equivalent within bounds"
+      : r.decision === "not-equivalent"
+        ? "not equivalent (CI outside bounds)"
+        : "inconclusive (CI overlaps a bound)";
+  return [
+    { label: `${prefix}Standardized estimate (δ)`, value: r.estimate },
+    { label: `${prefix}TOST (standardized) equivalence P value`, value: r.pTost, p: true },
+    { label: `${prefix}TOST (standardized) P (lower bound)`, value: r.pLower, p: true },
+    { label: `${prefix}TOST (standardized) P (upper bound)`, value: r.pUpper, p: true },
+    { label: `${prefix}${ciLabel} lower (standardized equivalence)`, value: r.ciLo },
+    { label: `${prefix}${ciLabel} upper (standardized equivalence)`, value: r.ciHi },
+    { label: `${prefix}TOST verdict (standardized): ${verdict}`, value: null },
   ];
 }
