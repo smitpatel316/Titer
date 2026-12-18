@@ -1184,35 +1184,11 @@ fn normalise_pairs(pairs: &[(String, String)]) -> (Vec<(String, String)>, Vec<St
             "Canonicalised spillover keyword spelling(s) to the exact $SPILLOVER/$SPILL/$COMP form the reader requires"
                 .to_string(),
         );
-        // Two lone variants of one spillover keyword canonicalise to
-        // duplicate exact keys. Collapse to the LAST occurrence: that
-        // is the sweep-117 last-wins value `lookup` reads from the
-        // variants and the crate's hash map keeps, so staging must
-        // not resurrect an earlier duplicate beside it. (Only runs
-        // when a canonicalisation happened; a file with no spillover
-        // variant at all is staged exactly as before.)
-        let mut spill_deduped = 0;
-        for canonical in ["$SPILLOVER", "$SPILL", "$COMP"] {
-            let mut kept = false;
-            let mut i = out.len();
-            while i > 0 {
-                i -= 1;
-                if out[i].0 == canonical {
-                    if kept {
-                        out.remove(i);
-                        spill_deduped += 1;
-                    } else {
-                        kept = true;
-                    }
-                }
-            }
-        }
-        if spill_deduped > 0 {
-            notes.push(
-                "Dropped duplicate spillover keyword variant(s) canonicalised to the same exact spelling (last value kept)"
-                    .to_string(),
-            );
-        }
+        // Duplicate variants were already collapsed to the last
+        // occurrence by the sweep-136 block above (exact duplicates
+        // included), so at most one of each canonical key remains
+        // here. Sweep 137 removed the second collapse loop that
+        // merged in beside it: it could never find a duplicate.
     }
     for (k, v) in out.iter_mut() {
         // $BYTEORD keyword and value are case-insensitive / space-padded (Bug #124).

@@ -767,8 +767,11 @@ function readGatePredicate(
         const signA = Math.sign(c11) * Math.sign(c22);
         let logDet: number;
         if (signA < 0) {
-          const hi = Math.max(termA, termB);
-          logDet = hi + Math.log1p(Math.exp(Math.min(termA, termB) - hi));
+          // Sweep 137: c11·c22 < 0 makes det = c11·c22 − c12²
+          // negative (indefinite covariance) — log|det| here read
+          // diag(1, −1) as a unit circle instead of dropping the
+          // gate as the pre-sweep-136 detM > 0 check did.
+          logDet = -Infinity;
         } else if (termA <= termB) {
           logDet = -Infinity;
         } else {

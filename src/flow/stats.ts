@@ -166,6 +166,15 @@ export function resolvePopulationIndices(
 ): Map<string, number[]> {
   const total = columns.length ? columns[0].length : 0;
   const byParam = new Map(paramNames.map((name, i) => [name, columns[i]]));
+  // Sweep 137: duplicate ids collapsed silently in byId (the last
+  // population's predicate resolved for both) — refuse by the
+  // validator's own wording, like the boolean-arity checks below,
+  // since production callers reach this resolver unvalidated.
+  const seenIds = new Set<string>();
+  for (const pop of populations) {
+    if (seenIds.has(pop.id)) throw new Error(`Duplicate population id "${pop.id}".`);
+    seenIds.add(pop.id);
+  }
   const byId = new Map(populations.map((p) => [p.id, p]));
   for (const pop of populations) {
     if (pop.parentId !== null && !byId.has(pop.parentId)) {
@@ -355,6 +364,13 @@ export function computePopulationStats(
   indicesById: ReadonlyMap<string, readonly number[]>,
 ): PopulationStats[] {
   const total = columns[0]?.length ?? 0;
+  // Sweep 137: same duplicate-id refusal as the resolver — byId
+  // would otherwise report one population's parentage for both.
+  const seenIds = new Set<string>();
+  for (const pop of populations) {
+    if (seenIds.has(pop.id)) throw new Error(`Duplicate population id "${pop.id}".`);
+    seenIds.add(pop.id);
+  }
   const byId = new Map(populations.map((p) => [p.id, p]));
   return populations.map((pop) => {
     const indices = indicesById.get(pop.id) ?? [];
