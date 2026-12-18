@@ -51,6 +51,7 @@ export async function executeListPluginAnalyses(): Promise<JobCompletion> {
 }
 
 export async function executeCreatePluginAnalysis(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
+  if (deps.context) requireOperation(deps.context, "write-analysis");
   // M4: create the plugin analysis node (`titer_run_plugin_analysis`
   // awaits this job — creation is synchronous store work, so param
   // errors surface as tool errors — then enqueues `run-analysis`

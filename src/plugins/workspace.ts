@@ -1,6 +1,48 @@
 import type { ProjectNode } from "../store/types";
 import { tableDigest } from "../lib/release-source";
 import { operationContext, requireOperation } from "../services/context";
+import type { PluginRecord } from "../marketplace/loader-port";
+
+/** The open dock, keyed by plugin id + tab — never by a captured
+ *  record object, which the store replaces on every lifecycle
+ *  transition. The live record is resolved on each render. */
+export interface DockOpen {
+  pluginId: string;
+  tab: string;
+}
+
+export function dockSelection(
+  opened: DockOpen | undefined,
+  records: readonly PluginRecord[],
+  activeTabId: string,
+): PluginRecord | undefined {
+  if (!opened || opened.tab !== activeTabId) return undefined;
+  return records.find((r) => r.manifest.id === opened.pluginId);
+}
+
+/** What a context-menu open captured when the menu was built: the
+ *  tab, the node and the plugin id. Native menus can outlive all
+ *  three, so the action revalidates them live (and relaunches the
+ *  frame) instead of trusting a captured record or session. */
+export interface MenuCapture {
+  tab: string;
+  nodeId: string;
+  pluginId: string;
+}
+
+export function menuCapture(tab: string, nodeId: string, record: PluginRecord): MenuCapture {
+  return { tab, nodeId, pluginId: record.manifest.id };
+}
+
+export function menuCaptureLive(
+  capture: MenuCapture,
+  activeTabId: string,
+  node: ProjectNode | undefined,
+  records?: readonly PluginRecord[],
+): boolean {
+  if (capture.tab !== activeTabId || !node) return false;
+  return records === undefined || records.some((r) => r.manifest.id === capture.pluginId);
+}
 
 const sites = ["https://labforge.smitpatel.net", "https://labforge-staging.smitpatel.net"];
 export function reviewTarget(id: string, hosts: readonly string[], url: string) {
