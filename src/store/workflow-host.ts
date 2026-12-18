@@ -45,12 +45,22 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
   const check = (op: Parameters<typeof requireOperation>[1]) => {
     if (deps.context) requireOperation(deps.context, op);
   };
+  // A committed create must never throw merely because the tab
+  // switched during its settle: the node exists in the origin
+  // project, and a throw loses its id and invites a duplicate on
+  // retry. Creates therefore finish their own writes (figure patch,
+  // analysis rename) in the create tick, before any settle, and
+  // post-settle reads fall back to the requested name. The check()
+  // gates stay on every step that starts a new write.
+  const projectChanged = () =>
+    deps.context !== undefined && deps.context.current().projectId !== deps.context.projectId;
   const actualName = (nodeId: string, fallback: string) => deps.getNode(nodeId)?.name ?? fallback;
   return {
     createTable: async (tableType, data, name) => {
+      // Same pattern as createFigure: the create is the commit, so
+      // no post-settle check may throw it away (see projectChanged).
       const nodeId = insertTable(deps.createTableWithData, tableType, data, name ?? "Imported data", deps.context);
       await settleCommit();
-      check("read-table");
       return { nodeId, name: actualName(nodeId, name ?? "Imported data") };
     },
     updateTable: async (nodeId, data, label) => {
@@ -74,15 +84,26 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       check("write-analysis");
       check("run-analysis");
       const nodeId = deps.createAnalysis(tableNodeId, analysisType, params);
-      // The rename decision below reads the node back; the production
-      // store commits it only after React renders, so settle first or
-      // the lookup misses and the requested name is skipped (Low #245).
+      // Same pattern as createFigure: rename in the create tick, so a
+      // tab switch during settle cannot strand the node under its
+      // test-title or throw the committed create away. The dispatch
+      // queue applies create-then-rename in order; the reducer
+      // no-ops a same-name rename and refuses a sibling collision,
+      // so the name read back after settle is still the real name
+      // (Low #245's skipped rename cannot recur either).
+      if (name !== undefined) deps.renameNode(nodeId, name);
       await settleCommit();
-      // The step's recorded name wins when the node's test-title differs;
-      // the name read back is the node's real name (a refused rename —
-      // a sibling already has it — reports the name it kept).
-      check("write-analysis");
-      if (name !== undefined && actualName(nodeId, name) !== name) deps.renameNode(nodeId, name);
+      if (projectChanged()) {
+        // The analysis node exists in the origin project; running it
+        // now would read (and report on) the wrong project. Return
+        // the committed id with an explicit not-run outcome instead
+        // of throwing the receipt away.
+        return {
+          nodeId,
+          name: actualName(nodeId, name ?? analysisType),
+          outcome: { error: "The project changed during settle, so the analysis was created but not run. Return to the original project and run it there." },
+        };
+      }
       const table = deps.getNode(tableNodeId);
       const prepared = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
       const initial = deps.getNode(nodeId);
@@ -90,7 +111,21 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       if (!table?.data) outcome = { error: `table “${tableNodeId}” has no data to analyze.` };
       else if (prepared.error !== undefined) outcome = { error: prepared.error };
       else {
-        outcome = await runPreparedAnalysis(analysisType, table.data, prepared.params, run, deps.context);
+        try {
+          outcome = await runPreparedAnalysis(analysisType, table.data, prepared.params, run, deps.context);
+        } catch (err) {
+          // A switch/cancel landing during the run must not throw
+          // the committed analysis away either: the outcome is
+          // explicit and stale, the node id still returns.
+          if (err instanceof Error && /project changed|cancelled/i.test(err.message)) {
+            return {
+              nodeId,
+              name: actualName(nodeId, name ?? analysisType),
+              outcome: { error: "The project changed during execution. The stale result was discarded." },
+            };
+          }
+          throw err;
+        }
         const live = deps.getNode(nodeId);
         const current = prepareAnalysis(analysisType, params, deps.getSheets?.() ?? []);
         // The runner handles table replacement itself so it can refresh
@@ -111,12 +146,15 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
     createFigure: async (graphNodeIds, opts) => {
       check("create-figure");
       const nodeId = deps.createFigure(graphNodeIds);
-      await settleCommit();
-      check("create-figure");
+      // Patch in the same tick as the create: the dispatch queue
+      // applies create-then-patch in order, so a tab switch during
+      // settle can neither strand an unpatched figure nor throw the
+      // committed create away (no post-settle check here).
       const patch: Partial<{ figureTitle: string; dpi: Resolution }> = {};
       if (opts.title !== undefined) patch.figureTitle = opts.title;
       if (opts.dpi !== undefined) patch.dpi = opts.dpi;
       if (patch.figureTitle !== undefined || patch.dpi !== undefined) deps.updateFigure(nodeId, patch);
+      await settleCommit();
       return { nodeId, name: actualName(nodeId, nodeId) };
     },
     exportFile: async (req) => {

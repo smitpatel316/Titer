@@ -126,8 +126,13 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
       // Expiry still gates every step that can start or resume a write.
       if (intent.phase === "stopped") return { status: "stopped" };
       if (intent.phase === "done") return receipt(intent);
+      // Adoption is read-only: a committing import whose store settle
+      // lands after the TTL must still become answerable, or the
+      // settled table reads as lost and invites a duplicate. Expiry
+      // stays on every step that can start or resume a write (the
+      // confirm/commit validate() gates below), never on this read.
+      if (intent.phase === "committing" && adopt(intent)) return receipt(intent);
       if (now() >= intent.expires) return { status: "unresolved" };
-      if (intent.phase === "committing") adopt(intent);
       return receipt(intent);
     }
     if (!intent || args.operationId !== intent.id) throw new Error(changed);
