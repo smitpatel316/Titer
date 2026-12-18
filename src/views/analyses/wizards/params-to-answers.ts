@@ -126,6 +126,7 @@ export function answersFromParams(
           out.eqLower = eqLower;
           out.eqUpper = eqUpper;
           out.eqAlpha = storedNumber(p, "equivalenceAlpha") ?? 0.05;
+          if (storedString(p, "equivalenceScale") === "standardized") out.eqScale = "standardized";
         } else {
           out.tost = "no";
         }
@@ -228,6 +229,7 @@ export function answersFromParams(
           out.eqLower = eqLower;
           out.eqUpper = eqUpper;
           out.eqAlpha = storedNumber(p, "equivalenceAlpha") ?? 0.05;
+          if (storedString(p, "equivalenceScale") === "standardized") out.eqScale = "standardized";
         } else {
           out.tost = "no";
         }

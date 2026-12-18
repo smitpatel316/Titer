@@ -661,6 +661,15 @@ function ownStyle(context: SectionContext): React.ReactNode {
                     { value: "median", label: "Medians" },
                   ]}
                 />
+                <Choice
+                  label="Multi-group panels"
+                  value={options.estimationLayout ?? "shared-control"}
+                  onChange={(estimationLayout) => set({ estimationLayout })}
+                  items={[
+                    { value: "shared-control", label: "Each vs first (shared control)" },
+                    { value: "adjacent", label: "Adjacent groups" },
+                  ]}
+                />
                 <Stepper
                   label="Seed"
                   value={options.estimationSeed ?? 940}

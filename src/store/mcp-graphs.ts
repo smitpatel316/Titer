@@ -249,6 +249,7 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   scatterStyle: "scatterStyle",
   estimationMethod: "estimationMethod",
   estimationEffect: "estimationEffect",
+  estimationLayout: "estimationLayout",
   xyStyle: "xyStyle",
   xyReplicates: "xyReplicates",
   pieValue: "pieValue",

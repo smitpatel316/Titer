@@ -149,6 +149,10 @@ export const GRAPH_CHOICES = {
   // Estimation plot (seq 940): the bootstrap difference's estimand —
   // the mean difference, or the median difference.
   estimationEffect: ["mean", "median"],
+  // Estimation plot (Round 28 fallthrough): a Cumming panel's pairing —
+  // each group against the first (shared control), or against its
+  // predecessor (adjacent). One difference slot per non-first group.
+  estimationLayout: ["shared-control", "adjacent"],
   // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
   xyStyle: ["points", "line", "points+line", "spaghetti"],
   // Bar value annotations (seq 360): each bar's value written outside or inside it.
@@ -438,6 +442,9 @@ export interface GraphOptions {
   // interval exactly as before.
   estimationMethod: Choice<"estimationMethod">;
   estimationEffect: Choice<"estimationEffect">;
+  // Cumming pairing for a table with more than two groups (bootstrap
+  // methods only): shared-control (default) or adjacent differences.
+  estimationLayout: Choice<"estimationLayout">;
   estimationSeed: number;
   estimationReps: number;
   // XY scatter: markers only, connecting line only, both, or spaghetti
@@ -1063,6 +1070,7 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   estimationViolin: false,
   estimationMethod: "t",
   estimationEffect: "mean",
+  estimationLayout: "shared-control",
   estimationSeed: 940,
   estimationReps: 2000,
   xyStyle: "points",
