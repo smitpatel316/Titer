@@ -1501,11 +1501,24 @@ export function curveXs(xs: number[], scale: GraphOptions["xScale"], steps: numb
 
 /** An axis number format as a Plotly `tickformat` string: fixed decimals
  *  (".2f") or scientific (".2e"); automatic (or absent) draws Plotly's own
- *  ticks. `decimals` clamps to 0–15 — beyond that Plotly would print noise. */
+ *  ticks. The power (10⁶) and E (1E+6) formats (seq 946) have no tickformat
+ *  — Plotly writes them from `exponentformat` (see `numberExponentformat`).
+ *  `decimals` clamps to 0–15 — beyond that Plotly would print noise. */
 export function numberTickformat(fmt: AxisNumberFormat | undefined): string | undefined {
-  if (!fmt || fmt.format === "auto") return undefined;
+  if (!fmt || fmt.format === "auto" || fmt.format === "power" || fmt.format === "scientificE") return undefined;
   const decimals = Math.max(0, Math.min(15, Math.floor(fmt.decimals ?? 2)));
   return `.${decimals}${fmt.format === "decimal" ? "f" : "e"}`;
+}
+
+/** The Plotly `exponentformat` an axis number format takes (seq 946):
+ *  powers of 10 and uppercase-E notation, which no d3 `tickformat` writes
+ *  (".2e" is lowercase only). Undefined for every other format — those keep
+ *  the builder's exponent format (written out in full, never SI suffixes)
+ *  alongside their tickformat. */
+export function numberExponentformat(fmt: AxisNumberFormat | undefined): string | undefined {
+  if (fmt?.format === "power") return "power";
+  if (fmt?.format === "scientificE") return "E";
+  return undefined;
 }
 
 /** Applies each axis's number format to a built figure's numeric axes
@@ -1535,7 +1548,8 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       ];
   for (const [key, fmt] of axes) {
     const tickformat = numberTickformat(fmt);
-    if (!tickformat) continue;
+    const exponentformat = numberExponentformat(fmt);
+    if (!tickformat && !exponentformat) continue;
     const axis = fig.layout[key] as Record<string, unknown> | undefined;
     if (!axis || typeof axis !== "object") continue;
     if (axis.type === "category") continue;
@@ -1548,7 +1562,15 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
       continue;
     }
     if (axis.tickmode === "array") continue;
-    axis.tickformat = tickformat;
+    if (exponentformat) {
+      // Seq 946: powers of 10 / uppercase E ride Plotly's exponent format.
+      // A builder-set tickformat would fight it (Plotly applies the
+      // tickformat as written), so the exponent format replaces it.
+      axis.exponentformat = exponentformat;
+      delete axis.tickformat;
+    } else if (tickformat) {
+      axis.tickformat = tickformat;
+    }
   }
 }
 
@@ -1558,7 +1580,10 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
 function addedTickLabel(v: number, fmt: AxisNumberFormat | undefined): string {
   if (fmt && fmt.format !== "auto") {
     const decimals = Math.max(0, Math.min(15, Math.floor(fmt.decimals ?? 2)));
-    return fmt.format === "scientific" ? v.toExponential(decimals) : v.toFixed(decimals);
+    if (fmt.format === "power") return powerLabel(v, 10);
+    if (fmt.format === "scientific") return v.toExponential(decimals);
+    if (fmt.format === "scientificE") return v.toExponential(decimals).replace("e", "E");
+    return v.toFixed(decimals);
   }
   return num(v);
 }

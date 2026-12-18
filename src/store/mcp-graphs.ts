@@ -690,8 +690,11 @@ function validatedNumberFormat(job: McpJob, key: string, value: unknown): AxisNu
     if (!["format", "decimals"].includes(field))
       throw jobErr(job, `unknown number-format field “${field}” on “${key}” — use format or decimals.`);
   const format = value.format ?? "auto";
-  if (typeof format !== "string" || !["auto", "decimal", "scientific"].includes(format))
-    throw jobErr(job, `option “${key}.format” must be one of: auto, decimal, scientific — got ${JSON.stringify(format)}.`);
+  if (typeof format !== "string" || !["auto", "decimal", "scientific", "power", "scientificE"].includes(format))
+    throw jobErr(
+      job,
+      `option “${key}.format” must be one of: auto, decimal, scientific, power, scientificE — got ${JSON.stringify(format)}.`,
+    );
   const out: AxisNumberFormat = { format: format as AxisNumberFormat["format"] };
   if (value.decimals !== undefined) {
     if (typeof value.decimals !== "number" || !Number.isInteger(value.decimals) || value.decimals < 0 || value.decimals > 15)

@@ -1869,8 +1869,11 @@ function RefLines({
 }
 
 /** An axis's number format: automatic, a fixed number of decimal places,
- *  or scientific notation. Back to Automatic clears the format (the file
- *  stays lean — an absent format reads as automatic). */
+ *  scientific notation, powers of 10 (10⁶), or E notation (1E+6) — seq 946.
+ *  Back to Automatic clears the format (the file stays lean — an absent
+ *  format reads as automatic). The decimal-places stepper counts places for
+ *  Decimal/Scientific only; the power/E formats are written by Plotly's
+ *  exponent format, which takes no places count. */
 function NumberFormat({
   axis,
   value,
@@ -1891,9 +1894,11 @@ function NumberFormat({
           { value: "auto", label: "Automatic" },
           { value: "decimal", label: "Decimal places" },
           { value: "scientific", label: "Scientific" },
+          { value: "power", label: "Powers of 10" },
+          { value: "scientificE", label: "Scientific (E)" },
         ]}
       />
-      {format !== "auto" && (
+      {(format === "decimal" || format === "scientific") && (
         <Stepper
           label="Decimal places"
           value={value?.decimals ?? 2}

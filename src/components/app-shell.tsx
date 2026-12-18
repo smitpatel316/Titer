@@ -15,6 +15,9 @@ import { UniversalModal } from "./universal-modal";
 import { Dialog } from "../ui/dialog";
 const ConverterDialog = React.lazy(() => import("./converter-dialog").then((m) => ({ default: m.ConverterDialog })));
 const ExportAllDialog = React.lazy(() => import("./export-all-dialog").then((m) => ({ default: m.ExportAllDialog })));
+const ExportAllDataDialog = React.lazy(() =>
+  import("./export-all-data-dialog").then((m) => ({ default: m.ExportAllDataDialog })),
+);
 const TableDataExportDialog = React.lazy(() =>
   import("./table-data-export-dialog").then((m) => ({ default: m.TableDataExportDialog })),
 );
@@ -129,6 +132,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "script",
   "converter",
   "export-all-graphs",
+  "export-all-data",
   "export-table-data",
   "ai-connections",
   "marketplace",
@@ -658,6 +662,7 @@ export function AppShell() {
           <ConverterDialog onOpenRegenerate={() => documentActions.openRegenDialog()} />
         )}
         {keepMounted(selector?.kind === "export-all-graphs", "export-all-graphs") && <ExportAllDialog />}
+        {keepMounted(selector?.kind === "export-all-data", "export-all-data") && <ExportAllDataDialog />}
         {keepMounted(selector?.kind === "export-table-data", "export-table-data") && <TableDataExportDialog />}
         {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
         {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}

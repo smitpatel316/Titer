@@ -308,10 +308,14 @@ export const GRAPH_LIMITS = {
 } as const;
 
 /** An axis's number format (Prism's Format Axes "Number format"): automatic
- *  (Plotly's own ticks), a fixed number of decimal places, or scientific
- *  notation with that many decimals. `decimals` 0–15; omitted, 2. */
+ *  (Plotly's own ticks), a fixed number of decimal places, scientific notation
+ *  with that many decimals, powers of 10 (10⁶), or E notation (1E+6) —
+ *  seq 946, the Helix 1.1.6 axis formats. `decimals` 0–15; omitted, 2. It
+ *  counts places for decimal/scientific (and for a log axis's relabelled E
+ *  ticks); power and E take no tickformat on a linear axis — Plotly's
+ *  `exponentformat` writes them — so decimals do not count there. */
 export interface AxisNumberFormat {
-  format: "auto" | "decimal" | "scientific";
+  format: "auto" | "decimal" | "scientific" | "power" | "scientificE";
   decimals?: number;
 }
 
