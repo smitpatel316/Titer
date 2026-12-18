@@ -1,5 +1,6 @@
 import * as React from "react";
-import { useProjectStore } from "../store/use-project-store";
+import { useProjectActions, useProjectStore } from "../store/use-project-store";
+import { dockSelection, menuCapture, menuCaptureLive, type DockOpen } from "./workspace";
 import { XIcon } from "@phosphor-icons/react";
 import { Button, IconButton } from "../ui/controls";
 import { getMarketplaceStore } from "../marketplace/wiring";
@@ -79,22 +80,29 @@ function ReleaseStatus({ node }: { node: ProjectNode }) {
 
 export function useWorkspacePanels() {
   const { activeTabId, activeNodeId, nodes, selector, get, setActiveNode } = useProjectStore();
+  const actions = useProjectActions();
+  const currentTabId = () => actions.getTabEntries().find((t) => t.active)?.id ?? "";
   const node = activeNodeId ? nodes[activeNodeId] : undefined;
   const marketOpen = selector?.kind === "marketplace";
   const [installed, setInstalled] = React.useState<PluginRecord[]>([]);
-  const [opened, set] = React.useState<{ record: PluginRecord; tab: string }>();
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [opened, set] = React.useState<DockOpen>();
   React.useEffect(() => {
     let alive = true;
     let unsubscribe: (() => void) | undefined;
     void getMarketplaceStore().then(
       (store) => {
         if (!alive) return;
+        setLoadError(null);
         const refresh = () => setInstalled(store.listInstalled());
         refresh();
         unsubscribe = store.subscribeInstalled(refresh);
       },
-      () => {
-        if (alive) setInstalled([]);
+      (err: unknown) => {
+        if (alive) {
+          setInstalled([]);
+          setLoadError(err instanceof Error ? err.message : String(err));
+        }
       },
     );
     return () => {
@@ -103,32 +111,49 @@ export function useWorkspacePanels() {
     };
   }, [marketOpen]);
   const records = workspaceRecords(installed, node);
-  const selected =
-    opened && opened.tab === activeTabId && records.includes(opened.record) && selector?.kind !== "plugin-panel"
-      ? opened.record
-      : undefined;
+  const live = dockSelection(opened, records, activeTabId);
+  const selected = live && selector?.kind !== "plugin-panel" ? live : undefined;
   React.useEffect(() => {
     if (opened && !selected) set(undefined);
   }, [opened, selected]);
   const linked = records.find((r) => r.manifest.id === node?.releaseSource?.pluginId);
   const close = () => set(undefined);
-  const open = (record: PluginRecord) => set({ record, tab: activeTabId });
+  const open = (record: PluginRecord) => set({ pluginId: record.manifest.id, tab: activeTabId });
   return {
     menuFor: (nodeId: string) => {
-      const project = get();
-      const target = project.nodes[nodeId];
+      const target = get().nodes[nodeId];
       if (!target) return [];
-      return workspaceRecords(installed, target).map((record) => ({
-        text: "Open " + record.manifest.name.replace(/[\r\n&]/g, " ").slice(0, 64) + "…",
-        action: () => {
-          // Native menus can outlive a tab. Never select a recycled id.
-          if (project !== get() || !getPluginWebview(record.manifest.id)) return;
-          setActiveNode(nodeId);
-          open(record);
-        },
-      }));
+      return workspaceRecords(installed, target).map((record) => {
+        const capture = menuCapture(activeTabId, nodeId, record);
+        return {
+          text: "Open " + record.manifest.name.replace(/[\r\n&]/g, " ").slice(0, 64) + "…",
+          action: () => {
+            void (async () => {
+              // Native menus can outlive their tab, node and frame.
+              // Revalidate the capture live, relaunch the frame
+              // through the store's checks, then revalidate again
+              // across the await before opening the dock.
+              if (!menuCaptureLive(capture, currentTabId(), get().nodes[nodeId])) return;
+              const store = await getMarketplaceStore().catch(() => null);
+              if (!store) return;
+              const stillLive = () =>
+                menuCaptureLive(capture, currentTabId(), get().nodes[nodeId],
+                  workspaceRecords(store.listInstalled(), get().nodes[nodeId]));
+              if (!stillLive()) return;
+              const launched = await store.relaunchPanelFrame(capture.pluginId).catch(() => null);
+              if (!launched || !("session" in launched) || !stillLive()) return;
+              setActiveNode(nodeId);
+              set({ pluginId: capture.pluginId, tab: capture.tab });
+            })();
+          },
+        };
+      });
     },
-    actions: records.length > 0 && (
+    actions: loadError ? (
+      <p role="alert" className="ml-auto min-w-0 truncate text-small" title={loadError}>
+        Extensions unavailable — {loadError}
+      </p>
+    ) : records.length > 0 && (
       <div className="ml-auto flex min-w-0 items-center gap-2">
         {linked && node && <ReleaseStatus node={node} />}
         {records.length === 1 ? (

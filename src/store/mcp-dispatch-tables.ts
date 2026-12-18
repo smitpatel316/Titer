@@ -249,10 +249,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
   await settleAfterDispatch(deps, beforeRevision);
   if (deps.context) requireOperation(deps.context, "create-table");
   const after = deps.getState();
-  const createdId = importedId || (
-    after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-      ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table"));
+  const createdId = createdTableId(importedId, before, after);
   if (!createdId || !after.nodes[createdId]) {
     throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
   }
