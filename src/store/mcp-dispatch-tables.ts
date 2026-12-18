@@ -1,7 +1,7 @@
 import { createdTableId, insertTable } from "../services/tables";
 import { requireOperation } from "../services/context";
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
-import { sha256, tableDigest } from "../lib/release-source";
+import { isImportOperationId, sameReleaseSource, sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
 import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
@@ -206,9 +206,40 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
     throw new Error(err instanceof Error ? err.message : String(err));
   }
+  if (deps.releaseOperationId !== undefined &&
+      (!deps.releaseReference || !isImportOperationId(deps.releaseOperationId))) {
+    throw jobErr(job, "this import operation needs a valid release reference and operation id from the plugin host.");
+  }
   const releaseSource = deps.releaseReference && {
     ...deps.releaseReference, tableSha256: await tableDigest(table.tableType, table.data),
+    ...(deps.releaseOperationId && { importOperationId: deps.releaseOperationId }),
   };
+  // Idempotent retry: the same operation id with the same release returns
+  // the one table it already created instead of importing a second copy.
+  // The same id for a different release, or several matches, is refused —
+  // reconciliation never guesses and never recreates.
+  if (releaseSource && deps.releaseOperationId) {
+    const matches = Object.values(deps.getState().nodes).filter((node) =>
+      node.type === "table" && node.releaseSource?.importOperationId === deps.releaseOperationId);
+    if (matches.length > 0) {
+      const existing = matches[0];
+      if (matches.length !== 1 || !sameReleaseSource(existing.releaseSource, releaseSource)) {
+        throw jobErr(job, "this import operation was already used for a different release — start a new import instead.");
+      }
+      return {
+        result: {
+          project_id: job.project_id,
+          table_id: existing.id,
+          name: existing.name,
+          table_type: existing.tableType ? TABLES[existing.tableType].label : "",
+          rows: existing.data?.rows.length ?? 0,
+          data_columns: (existing.data?.columns.length ?? 1) - 1,
+          release_source: existing.releaseSource,
+        },
+        created: { table_id: existing.id },
+      };
+    }
+  }
   const tableName = name?.trim() ? name.trim() : fileTitle(path);
   const preState = deps.getState();
   const before = new Set(preState.rootOrder);

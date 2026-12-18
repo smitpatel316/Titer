@@ -1,4 +1,5 @@
 import { createTableOperation } from "../services/tables";
+import { withoutImportOperationId } from "../lib/release-source";
 import { workflowContext, operationContext } from "../services/context";
 import { infoSheetsOf } from "../lib/info-sheets";
 // The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
@@ -1216,7 +1217,16 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       const siblings = pid === null ? state.rootOrder : (state.childOrder[pid] ?? []);
       // "Tumor volume copy", "Tumor volume copy 2"…, as the Finder names copies.
       const taken = siblings.map((s) => state.nodes[s]?.name ?? "");
-      const nodes = { ...state.nodes, [id]: { ...source, id, name: uniqueName(`${source.name} copy`, taken) } };
+      const nodes = {
+        ...state.nodes,
+        // A duplicate keeps the release provenance but never the import
+        // operation id — that id names the one delivery that created the
+        // original, and receipt reconciliation requires exactly one match.
+        [id]: {
+          ...source, id, name: uniqueName(`${source.name} copy`, taken),
+          ...(source.releaseSource && { releaseSource: withoutImportOperationId(source.releaseSource) }),
+        },
+      };
       const after = siblings.indexOf(source.id) + 1;
       const placed = [...siblings.slice(0, after), id, ...siblings.slice(after)];
       if (pid !== null)
@@ -1434,6 +1444,9 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       // A frozen table's copy starts editable: freezing is the source's
       // state, not the copy's (seq 165).
       delete copy.frozen;
+      // The copy keeps the release provenance but never the import
+      // operation id (see the `duplicate` case).
+      if (copy.releaseSource) copy.releaseSource = withoutImportOperationId(copy.releaseSource);
       // Every child (analysis or graph, in sidebar order) is cloned with a
       // fresh id and re-parented to the copy; its params/options are deep
       // copies, so editing the copy's family never touches the source's.
@@ -1602,6 +1615,9 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // children, even for a table (its family stays behind).
       const clone: ProjectNode = JSON.parse(JSON.stringify(source));
       clone.id = genId(source.type);
+      // The clone keeps the release provenance but never the import
+      // operation id (see the `duplicate` case).
+      if (clone.releaseSource) clone.releaseSource = withoutImportOperationId(clone.releaseSource);
       const siblings =
         source.parentId === null ? state.rootOrder : (state.childOrder[source.parentId] ?? []);
       clone.name = uniqueName(

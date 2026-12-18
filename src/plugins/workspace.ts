@@ -1,5 +1,5 @@
 import type { ProjectNode } from "../store/types";
-import { tableDigest } from "../lib/release-source";
+import { containsBidiOrControl, tableDigest } from "../lib/release-source";
 import { operationContext, requireOperation } from "../services/context";
 
 const sites = ["https://labforge.smitpatel.net", "https://labforge-staging.smitpatel.net"];
@@ -21,7 +21,9 @@ export function snapshotHost(
   get: () => SnapshotState,
   tab: () => string,
   allowed: () => boolean,
-  confirm: (name: string, rows: number, columns: number) => Promise<boolean>,
+  /** The consent surface also receives a short form of the table
+   *  fingerprint about to be shared, so the dialog can show it. */
+  confirm: (name: string, rows: number, columns: number, digestShort: string) => Promise<boolean>,
 ) {
   let captured: { id: string; node: ProjectNode; state: SnapshotState; project: string } | undefined;
   return async (args: unknown) => {
@@ -60,12 +62,15 @@ export function snapshotHost(
         if (size > 1_000_000) throw new Error("Choose a smaller table.");
       }
     }
+    if (containsBidiOrControl(node.name)) {
+      throw new Error("This table's name contains characters that cannot be shown safely in a confirmation. Rename the table first.");
+    }
     const id = crypto.randomUUID();
     const ctx = operationContext("plugin", () => ({ projectId: tab(), revision: get().revision }), id, ["read-table"]);
-    if (!(await confirm(node.name, data.rows.length, data.columns.length))) throw new Error("Table capture cancelled.");
+    const digest = await tableDigest(tableType, data);
     requireOperation(ctx, "read-table", true);
     if (get() !== state || !allowed()) throw new Error("The table or permissions changed. Select it again.");
-    const digest = await tableDigest(tableType, data);
+    if (!(await confirm(node.name, data.rows.length, data.columns.length, digest.slice(0, 12)))) throw new Error("Table capture cancelled.");
     requireOperation(ctx, "read-table", true);
     if (get() !== state || !allowed()) throw new Error("The table or permissions changed. Select it again.");
     captured = { id, node, state, project: ctx.projectId };
