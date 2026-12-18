@@ -444,6 +444,24 @@ pub(crate) const WRITE_FILE_EXTENSIONS: &[&str] = &[
     "xml", "docx", "pptx", "wsp", "fcs", "r",
 ];
 
+/// Create an export folder (and its parents) for a bulk export batch:
+/// the dialogs default to a `<project-stem> Exports` folder that may not
+/// exist yet, and `write_file` deliberately does not create parents
+/// (sweep 139 — the first bulk export into the default folder failed
+/// every write). Async on the blocking pool, like `write_file`: creating
+/// a folder under ~/Documents can block on a macOS TCC prompt.
+#[tauri::command]
+pub(crate) async fn create_export_dir(path: String) -> Result<(), String> {
+    if path.trim().is_empty() {
+        return Err("missing export folder".to_string());
+    }
+    tokio::task::spawn_blocking(move || {
+        fs::create_dir_all(Path::new(&path)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Writes the raw request body to the (URL-encoded) `path` header, atomically.
 /// Async (seq 248): a save into ~/Documents, ~/Desktop or ~/Downloads can
 /// block in `open()` on a macOS TCC consent prompt, which would park the

@@ -421,6 +421,11 @@ export const currentDir = () => invoke<string>("app_current_dir");
  *  BEFORE reporting a successful save instead of stranding the file. */
 export const MAX_PROJECT_FILE_BYTES = 512 * 1024 * 1024;
 
+/** Create an export folder (and its parents) before a batch writes into
+ *  it: the bulk dialogs default to a `<project-stem> Exports` folder that
+ *  may not exist yet, and `write_file` does not create parents (sweep 139). */
+export const createExportDir = (path: string) => invoke<void>("create_export_dir", { path });
+
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {
   if (

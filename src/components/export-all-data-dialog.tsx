@@ -166,19 +166,31 @@ export function ExportAllDataDialog() {
         <Field label="Excluded values">
           <Select
             value={excludedValues}
-            onChange={(v) => setExcludedValues(v)}
+            onChange={(v) => {
+              setExcludedValues(v);
+              setDone(null);
+            }}
             options={EXCLUDED_VALUES_EXPORT_OPTIONS}
           />
         </Field>
         <Field label="Decimal separator">
           <Select
             value={decimalSeparator}
-            onChange={(v) => setDecimalSeparator(v)}
+            onChange={(v) => {
+              setDecimalSeparator(v);
+              setDone(null);
+            }}
             options={DECIMAL_SEPARATOR_OPTIONS}
           />
         </Field>
         <label className="flex items-center gap-2 text-regular">
-          <Checkbox checked={includeColumnTitles} onChange={(v) => setIncludeColumnTitles(v)} />
+          <Checkbox
+            checked={includeColumnTitles}
+            onChange={(v) => {
+              setIncludeColumnTitles(v);
+              setDone(null);
+            }}
+          />
           Include column titles
         </label>
       </fieldset>
@@ -207,8 +219,10 @@ export function ExportAllDataDialog() {
       {done && (
         <div className="flex flex-col gap-2">
           <p role="status" className="break-words text-regular">
-            {done.combined_path
-              ? `Exported ${done.exported_count} ${done.exported_count === 1 ? "table" : "tables"} to one workbook: “${done.combined_path}”`
+            {done.format === "xlsx"
+              ? `Exported ${done.exported_count} ${done.exported_count === 1 ? "table" : "tables"} to ${
+                  done.combined_path ? `one workbook: “${done.combined_path}”` : `“${done.folder}”`
+                }`
               : `Exported ${done.exported_count} ${done.exported_count === 1 ? "file" : "files"} to “${done.folder}”`}
             {done.skipped_count > 0 && `, skipped ${done.skipped_count}`}
             {done.failed_count > 0 && `, ${done.failed_count} failed`}.

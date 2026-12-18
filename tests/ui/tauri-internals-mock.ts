@@ -440,6 +440,10 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       if (!bytes) throw new Error(`mock fs: no such file ${String(a.path)}`);
       return Array.from(bytes);
     }
+    case "create_export_dir":
+      // The in-memory FS has no directories to create; the call itself is
+      // logged, so a spec can assert the batch ensured its folder.
+      return undefined;
     case "move_file": {
       const bytes = state.files.get(String(a.from));
       if (!bytes) throw new Error(`mock fs: no such file ${String(a.from)}`);

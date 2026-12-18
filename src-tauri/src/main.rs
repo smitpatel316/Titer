@@ -924,6 +924,7 @@ fn main() {
             read_image_bytes,
             app_current_dir,
             write_file,
+            create_export_dir,
             move_file,
             list_template_files,
             get_app_temp_dir,
