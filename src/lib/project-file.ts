@@ -89,6 +89,7 @@ import { isDateUnit, isoDateOf, parseDateCell, type XColumnFormat, type XConvers
 import { groupRuns, seriesKeyOf } from "./columns";
 import { regroupDropped, regroupTable, renestDropped, renestTable, summaryColumns } from "../views/tables/table-data";
 import { readCalculated, recomputeCalculated } from "./calcvars";
+import { readCellFormulas, resolveCellFormulas } from "./formula-engine";
 import { readLevelOrder, readVariableTypes } from "./variable-types";
 import { readLinkedPaste } from "./linked-paste";
 import { readSimulationSpec } from "../stats/simulation/simulate";
@@ -258,7 +259,7 @@ const NODE_KEYS = Object.keys({
 // prettier-ignore
 const DATA_KEYS = Object.keys({
   columns: 1, rowTitleHeader: 1, rows: 1, groups: 1, replicates: 1, summary: 1, subgroups: 1, rowGroups: 1, excluded: 1, cellBackgrounds: 1,
-  widths: 1, decimals: 1, freezeTitle: 1, hideRowTitles: 1, integerColumns: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
+  widths: 1, decimals: 1, freezeTitle: 1, hideRowTitles: 1, integerColumns: 1, notes: 1, summaryFormat: 1, errorFormat: 1, calculated: 1, cellFormulas: 1, linkedPaste: 1, simulation: 1, variableTypes: 1, labelVariable: 1, xFormat: 1, xConversion: 1, levelOrder: 1,
 } satisfies Record<keyof TableData, 1>);
 
 // Graph options without a default, by the kind of value they hold.
@@ -282,6 +283,8 @@ const OPTIONAL_OPTIONS = {
   fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  // Seq 939: the UpSet order / set-count labels (absent = their defaults).
+  upsetSort: "upsetSort", setShowCounts: "boolean",
   // Seq 721/723/726: error band, legend toggle, fixed-look lines.
   errorStyle: "errorStyle", errorFill: "color", errorBandOpacity: "number",
   showLegend: "boolean", lineColor: "color",
@@ -624,6 +627,8 @@ const READ_OPTION = {
   scaleBar: readScaleBar,
   text: (v: unknown) => (typeof v === "string" ? v : undefined),
   boolean: (v: unknown) => (typeof v === "boolean" ? v : undefined),
+  upsetSort: (v: unknown) =>
+    (GRAPH_CHOICES.upsetSort as readonly unknown[]).includes(v) ? (v as GraphOptions["upsetSort"]) : undefined,
   texts: (v: unknown) => {
     // A graph's significance pairs, keeping the usable ones (M6): one bad
     // entry used to drop the whole list.
@@ -827,6 +832,10 @@ function readData(
   // non-empty formula; a stored error is dropped — the values are recomputed
   // below (and on every edit), and the error is re-derived then.
   const calculated = readCalculated(d.calculated, columns);
+  // A1 cell formulas (seq 944) survive only as entries on a stored cell
+  // naming text that parses; the values are re-derived on load below, and
+  // the error is re-derived then, never trusted from the file.
+  const cellFormulas = readCellFormulas(d.cellFormulas, rows.length, columns.length);
   // A linked paste (Prism 11, seq 168) survives only as a well-formed link:
   // a hand-edited file holding anything else loses the link (and the caller
   // warns), instead of carrying a bogus source path into a refresh.
@@ -860,6 +869,7 @@ function readData(
     xFormat: readXFormat(d.xFormat, type),
     xConversion: readXConversion(d.xConversion),
     calculated,
+    cellFormulas,
     linkedPaste,
     // A variable type survives only as an entry naming a data column with a
     // known type: a hand-edited file holding a bogus type, or an entry for
@@ -1388,6 +1398,7 @@ function readFrozenData(raw: unknown, stats?: { badRows: number; dropped: number
       ? (cellBackgrounds as Record<string, CellBackgroundColor>)
       : undefined,
     calculated: readCalculated(d.calculated, columns),
+    cellFormulas: readCellFormulas(d.cellFormulas, rows.length, columns.length),
     linkedPaste: readLinkedPaste(d.linkedPaste),
     variableTypes: readVariableTypes(d.variableTypes, columns),
     labelVariable:
@@ -1876,6 +1887,9 @@ function readNode(
     // as its error, not as stale numbers). A table computed from another
     // never carries formulas — transformTable drops them.
     if (!node.transform && lower(n.tableType) === "multiple") node.data = recomputeCalculated(node.data);
+    // The same distrust for A1 cell formulas (seq 944): re-derive every
+    // formula cell's value on load (after any calculated variable it reads).
+    if (!node.transform && node.data) node.data = resolveCellFormulas(node.data);
     node.tableType = lower(n.tableType) as ProjectNode["tableType"];
     if (!isIn(TABLES, node.tableType)) {
       issues.push({

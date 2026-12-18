@@ -78,6 +78,13 @@ export type GraphType =
   | "waterfall"
   | "qq-plot"
   | "residuals"
+  // Set diagrams (seq 939): a Venn diagram (2–3 sets, area-proportional
+  // circles) and an UpSet plot (3–12 sets, intersection bars over a
+  // membership matrix), both read from a membership table — each set a
+  // group/column, each row an element in or out of it (see
+  // views/graphs/venn-upset.ts).
+  | "venn"
+  | "upset"
   // Multiple Variables kinds (Prism 11.1 gallery, seq 209): Prism-named
   // variants of shapes Titer already draws for other tables — a strip plot
   // is Individual values, a summary symbol / bar chart is Mean-or-median-
@@ -118,6 +125,9 @@ export const GRAPH_CHOICES = {
   xDateFormat: ["16-jan-2004", "jan 16, 2004", "2024-01-16", "16 jan 2004", "jan 2004", "2004", "16-jan", "01/16/2004"],
   xElapsedFormat: ["h", "h:mm", "h:mm:ss", "h:mm:ss.ms"],
   stackAs: ["values", "percent"],
+  // UpSet intersection order (seq 939): by size or by degree (the number of
+  // sets in the combination), largest first or last, or table order.
+  upsetSort: ["size-desc", "size-asc", "degree-desc", "degree-asc", "input"],
   shape: ["bar", "point", "line"],
   kind: ["box", "violin"],
   // A box's whiskers: min to max, Tukey's 1.5×IQR fences (outliers as points),
@@ -132,6 +142,13 @@ export const GRAPH_CHOICES = {
   // exactly), Expanded (a low-discrepancy spread that breaks visual patterns),
   // Aligned (no spread: dots stacked in a column — Prism's aligned dot plot).
   scatterStyle: ["standard", "classic", "expanded", "aligned"],
+  // Estimation plot (seq 940): how the difference panel's interval is
+  // estimated — the linked t test's interval, or a seeded bootstrap
+  // (percentile / BCa) of the two-group difference.
+  estimationMethod: ["t", "percentile", "bca"],
+  // Estimation plot (seq 940): the bootstrap difference's estimand —
+  // the mean difference, or the median difference.
+  estimationEffect: ["mean", "median"],
   // "spaghetti" (seq 362): one connecting line per replicate across X, points shown.
   xyStyle: ["points", "line", "points+line", "spaghetti"],
   // Bar value annotations (seq 360): each bar's value written outside or inside it.
@@ -279,6 +296,11 @@ export const GRAPH_LIMITS = {
    *  clamped to the components the linked PCA actually reported. */
   pcaX: { min: 1, max: 20 },
   pcaY: { min: 1, max: 20 },
+  // Estimation bootstrap (seq 940): seed is any non-negative integer;
+  // reps mirror the kernel's cap (MAX_ESTIMATION_REPS in
+  // stats/estimation-bootstrap.ts).
+  estimationSeed: { min: 0, max: 2147483647 },
+  estimationReps: { min: 200, max: 10000 },
   /** A flow plot's density-grid / histogram bins per axis (seq 442). */
   flowBins: FLOW_BIN_LIMITS,
   /** A flow scatter overlay's dot cap — never above the scatter cap. */
@@ -410,6 +432,14 @@ export interface GraphOptions {
   scatterStyle: Choice<"scatterStyle">;
   // Estimation plot: draw violins behind the raw points (else a scatterplot).
   estimationViolin: boolean;
+  // Estimation plot (seq 940, Gardner-Altman/Cumming): the difference
+  // panel's interval method and estimand, plus the seeded bootstrap's
+  // seed and resample count. "t" (the default) keeps the linked t test's
+  // interval exactly as before.
+  estimationMethod: Choice<"estimationMethod">;
+  estimationEffect: Choice<"estimationEffect">;
+  estimationSeed: number;
+  estimationReps: number;
   // XY scatter: markers only, connecting line only, both, or spaghetti
   // (one line per replicate across X, seq 362).
   xyStyle: Choice<"xyStyle">;
@@ -452,6 +482,12 @@ export interface GraphOptions {
   // column's total (sum) or mean; percentages vs. raw values on the slice labels.
   pieValue: Choice<"pieValue">;
   pieShowPercent: boolean;
+  // Venn/UpSet (seq 939): the UpSet's intersection order, and whether the
+  // exact-region counts (Venn) / intersection sizes (UpSet bars) are labelled.
+  // Optional like sigEnds: absent reads as the defaults ("size-desc" / true),
+  // so a file written before these keys existed opens clean, never "updated".
+  upsetSort?: Choice<"upsetSort">;
+  setShowCounts?: boolean;
   // Grouped bars/scatter (interleaved bars, horizontal bars, interleaved scatter):
   // interleave groups within each row, give each group its own block of
   // categories (Prism's "Separated" arrangement), or draw every group's bar
@@ -1025,6 +1061,10 @@ export const DEFAULT_GRAPH_OPTIONS: GraphOptions = {
   scatterStyle: "classic",
   showPoints: false,
   estimationViolin: false,
+  estimationMethod: "t",
+  estimationEffect: "mean",
+  estimationSeed: 940,
+  estimationReps: 2000,
   xyStyle: "points",
   xyReplicates: "mean",
   xError: false,
@@ -1650,6 +1690,15 @@ export interface TableData {
    *  `recomputeCalculated`, so every analysis and graph reads them exactly
    *  like typed variables. Omitted when the table has none. */
   calculated?: CalculatedVariable[];
+  /** A1 cell formulas (seq 944, phase 1): per-cell spreadsheet formulas over
+   *  the grid (`"=B2+C2"`, `"=SUM(B2:B5)"`), keyed by `"row,col"` over the
+   *  data rows/columns (row 0 = first data row, col 0 = Title — the
+   *  excluded/cellBackgrounds convention), each stored WITH its leading
+   *  `=`. Their values are materialized into `rows` by
+   *  `resolveCellFormulas` (lib/formula-engine.ts), so every analysis and
+   *  graph reads them exactly like typed values. Omitted when the table
+   *  has none. */
+  cellFormulas?: Record<string, string>;
   /** A Multiple Variables table's per-column variable types (seq 331):
    *  the resolved type of each data column, keyed by column name (so a
    *  rename carries it, like `widths`). An entry marked manual sticks —

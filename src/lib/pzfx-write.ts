@@ -63,7 +63,7 @@ import {
   parseElapsedCell,
   type XConversion,
 } from "./date-time";
-import { summaryFormatDef, type SummaryFormat } from "./summary-format";
+import { summaryFormatDef, summaryFormatOf, type SummaryFormat } from "./summary-format";
 import {
   collectGraphsLayoutsNotWritten,
   graphsLayoutsWarning,
@@ -177,7 +177,7 @@ const escapeXml = (s: unknown): string => {
  *  then singles, in that order; datasets sorted by first column position).
  *  Rule 0 covers Titer colon groups ("A:Y1"… / "A:Mean", "A:SD", "A:N"):
  *  native XY tables name subcolumns after the group, split at the LAST ":". */
-function groupYColumns(columns: WriteColumn[]): WriteSet[] {
+function groupYColumns(columns: WriteColumn[], format?: SummaryFormat): WriteSet[] {
   const sets: WriteSet[] = [];
   const used = new Set<number>();
   // 0. Titer colon groups: a summary set's suffixes are the summary
@@ -213,6 +213,25 @@ function groupYColumns(columns: WriteColumn[]): WriteSet[] {
       }
     }
     if (matched) continue;
+    // 0b. The model's declared format (Med #55, seq804): a renamed
+    // subcolumn ("A:Average") matches no canonical suffix above, but a
+    // consecutive run sharing this base at the format's width — and not
+    // canonical replicate names — is the summary set.
+    if (format && format !== "replicates") {
+      const def = summaryFormatDef(format);
+      const w = def.subcolumns.length;
+      const run = columns.slice(i, i + w);
+      const sameBase =
+        run.length === w &&
+        run.every((c, k) => !used.has(i + k) && c.name.slice(0, c.name.lastIndexOf(":")) === base);
+      const replicateNamed = run.every((c, k) => c.name.slice(c.name.lastIndexOf(":") + 1) === `Y${k + 1}`);
+      if (sameBase && !replicateNamed) {
+        const group = run.map((_, k) => i + k);
+        group.forEach((g) => used.add(g));
+        sets.push({ title: base, columns: group, yFormat: GROUPED_SUMMARY_YFORMAT[format] });
+        continue;
+      }
+    }
     if (first !== "Y1") continue;
     const group = [i];
     for (let n = 2; ; n++) {
@@ -243,7 +262,7 @@ function groupYColumns(columns: WriteColumn[]): WriteSet[] {
   // `Base_1` with no `Base_2` stays a single (same rule as groupDatasets).
   for (let i = 0; i < columns.length; i++) {
     if (used.has(i)) continue;
-    const m = /^(.*)_1$/.exec(columns[i].name);
+    const m = /^([\s\S]*)_1$/.exec(columns[i].name); // base may hold line breaks (sweep136 8c)
     if (!m) continue;
     const base = m[1];
     const group = [i];
@@ -423,35 +442,8 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         message: `${displayName} has ${droppedTableBits.join("; ")} — not written to .pzfx; every value is written.`,
       });
     }
-    // Line breaks in a title (the table name, a column name, a row title)
-    // are written verbatim, but Prism labels are single-line: reading the
-    // file back collapses each break (and its surrounding whitespace) to
-    // one space (pzfx.ts cleanTitle), and a title holding only breaks
-    // reads back blank. Data cells read through pzfxCellValue instead:
-    // interior breaks survive, breaks at a cell's edges trim away, and a
-    // break-only cell reads back blank. Name both at write time so the
-    // coming-back-different text is never a surprise (mirrors the .prism
-    // writer).
-    const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
-    const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
-    const titleValues = [name, ...data.columns.slice(1), ...data.rows.map((r) => r?.[0] ?? null)];
-    const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
-    const breakTitles = titleValues.filter(hasBreak).length;
-    const blankTitles = titleValues.filter(breakOnly).length;
-    const breakCells = cellValues.filter(hasBreak).length;
-    const blankCells = cellValues.filter(breakOnly).length;
-    if (breakTitles > 0) {
-      issues.push({
-        severity: "warning",
-        message: `${displayName} has ${breakTitles} title${breakTitles === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.${blankTitles > 0 ? ` ${blankTitles} title${blankTitles === 1 ? "" : "s"} holding only line breaks read${blankTitles === 1 ? "s" : ""} back blank instead of a space.` : ""}`,
-      });
-    }
-    if (breakCells > 0) {
-      issues.push({
-        severity: "warning",
-        message: `${displayName} has ${breakCells} data value${breakCells === 1 ? "" : "s"} with a line break — a break inside a value is kept, but breaks at a value's edges are trimmed when the file is read back; the breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank.` : ""}`,
-      });
-    }
+    // Line-break warnings are computed below, once the written titles
+    // are known and the table is known not to be left out (sweep 136).
     // A date/elapsed X conversion has no .pzfx home: the values are written
     // as numbers (years since the first date, or converted elapsed
     // amounts), so the units/start date/day-first reading is lost. Name
@@ -535,6 +527,52 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       continue;
     }
 
+    // Line breaks in a written title (the table name, the X title, a
+    // dataset/group title, a row title) are written verbatim, but Prism
+    // labels are single-line: reading the file back collapses each break
+    // (and its surrounding whitespace) to one space (pzfx.ts cleanTitle).
+    // Count the titles actually written — one per dataset/group, so a
+    // grouped "A\nB:Y1"/"A\nB:Y2" pair is ONE break title and a break in
+    // a subcolumn label alone ("A:Y\n1", regenerated as Y1 on read-back)
+    // is none; counting every data column did both wrong (sweep 136).
+    // A break-only table/X/dataset/group title reads back blank and the
+    // reader substitutes its fallback name, while a break-only row title
+    // reads back blank (null) — name each as it actually returns. Data
+    // cells read through pzfxCellValue instead: interior breaks survive,
+    // breaks at a cell's edges trim away, and a break-only cell reads
+    // back blank. This runs after the no-rows / no-Y left-out checks, so
+    // a dropped table gets no "written as-is" warning.
+    {
+      const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
+      const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+      const datasetTitles =
+        tableType === "grouped"
+          ? groupRuns(yColumns.map((c) => c.name)).map((r) => r.name)
+          : tableType === "contingency" || tableType === "survival"
+            ? yColumns.map((c) => c.name)
+            : groupYColumns(yColumns).map((set) => set.title);
+      const fallbackTitles = [name, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
+      const titleValues = [...fallbackTitles, ...rowTitles];
+      const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
+      const breakTitles = titleValues.filter(hasBreak).length;
+      const blankRowTitles = rowTitles.filter(breakOnly).length;
+      const fallbackCount = fallbackTitles.filter(breakOnly).length;
+      const breakCells = cellValues.filter(hasBreak).length;
+      const blankCells = cellValues.filter(breakOnly).length;
+      if (breakTitles > 0) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} has ${breakTitles} title${breakTitles === 1 ? "" : "s"} with a line break — Prism labels are single-line, so each break becomes one space when the file is read back; the breaks were written as-is.${blankRowTitles > 0 ? ` ${blankRowTitles} title${blankRowTitles === 1 ? "" : "s"} holding only line breaks read${blankRowTitles === 1 ? "s" : ""} back blank instead of a space.` : ""}${fallbackCount > 0 ? ` ${fallbackCount} title${fallbackCount === 1 ? "" : "s"} holding only line breaks take${fallbackCount === 1 ? "s" : ""} the reader's fallback name (“Imported table” for the table, “X” for the X column, “Group” for a group, “Y” for a data set) instead.` : ""}`,
+        });
+      }
+      if (breakCells > 0) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} has ${breakCells} data value${breakCells === 1 ? "" : "s"} with a line break — a break inside a value is kept, but breaks at a value's edges are trimmed when the file is read back; the breaks were written as-is.${blankCells > 0 ? ` ${blankCells} value${blankCells === 1 ? "" : "s"} holding only line breaks read${blankCells === 1 ? "s" : ""} back blank.` : ""}`,
+        });
+      }
+    }
+
     let prismTableType: string;
     let xFormat: string;
     let yFormat: string | null = null;
@@ -572,7 +610,24 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         return null;
       };
       const groupLabels = groups.map((g) => g.columns.map((ci) => sublabel(yColumns[ci])));
-      const groupShapes = groupLabels.map((labels) => shapeOf(labels) ?? "replicates");
+      // The model's format (stored, or a table of summaries' derived one)
+      // is the identity; labels are display text (Med #55, seq804) — a
+      // group at the declared width that is not canonical replicate names
+      // holds the declared shape even when a subcolumn was renamed.
+      const declaredFormat = summaryFormatOf(data);
+      const declaredDef = declaredFormat !== "replicates" ? summaryFormatDef(declaredFormat) : null;
+      const declaredYFormat =
+        declaredDef !== null ? GROUPED_SUMMARY_YFORMAT[declaredFormat as Exclude<SummaryFormat, "replicates">] : null;
+      const groupShapes = groupLabels.map((labels) => {
+        if (
+          declaredYFormat !== null &&
+          declaredDef !== null &&
+          labels.length === declaredDef.subcolumns.length &&
+          !labels.every((l, k) => l === `Y${k + 1}`)
+        )
+          return declaredYFormat;
+        return shapeOf(labels) ?? "replicates";
+      });
       const partGroups: { label: string; groups: { title: string; columns: number[] }[] }[] = [];
       groupShapes.forEach((label, gi) => {
         let part = partGroups.find((p) => p.label === label);
@@ -585,14 +640,11 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       // A declared summary format the columns do not hold writes by the
       // shape the columns actually have — name the mismatch (mirroring
       // the .prism writer's grouped fallback warning).
-      if (data.summaryFormat && data.summaryFormat !== "replicates") {
-        const declaredYFormat = GROUPED_SUMMARY_YFORMAT[data.summaryFormat];
-        if (!groupShapes.includes(declaredYFormat)) {
-          issues.push({
-            severity: "warning",
-            message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold that shape — it was written as ${groupShapes[0] ?? "replicates"} with all values preserved; the declared format itself is not carried.`,
-          });
-        }
+      if (declaredYFormat !== null && !groupShapes.includes(declaredYFormat)) {
+        issues.push({
+          severity: "warning",
+          message: `${displayName} declares the ${declaredFormat} summary format, but its columns do not hold that shape — it was written as ${groupShapes[0] ?? "replicates"} with all values preserved; the declared format itself is not carried.`,
+        });
       }
       const splitTitles = partGroups.map((p) => `${name} (${p.label})`);
       if (partGroups.length > 1) {
@@ -663,9 +715,10 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     }
 
     // Column / XY / Survival / Contingency.
+    const declaredElsewhere = summaryFormatOf(data);
     const sets = tableType === "contingency" || tableType === "survival"
       ? yColumns.map((c, i) => ({ title: c.name, columns: [i], yFormat: null }))
-      : groupYColumns(yColumns);
+      : groupYColumns(yColumns, declaredElsewhere !== "replicates" ? declaredElsewhere : undefined);
     // A table whose datasets mix Y formats splits into one table per
     // format (seq 163) — a single-format table yields one partition and
     // keeps its own title, exactly as before.

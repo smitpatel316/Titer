@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.8.0",
+    title: "Titer 2.8.0 \u2014 estimation, Bayes/TOST, Venn/UpSet, formulas",
+    items: [
+      "Estimation: seeded BCa and percentile Gardner-Altman estimation panel for two-group comparisons, with reproducible bootstrap intervals.",
+      "Bayes and equivalence: JZS Bayes factors and TOST equivalence tests for one-sample and two-group t tests.",
+      "Graphs and tables: Venn and UpSet set diagrams, A1 cell formulas in data tables, Copy-Methods sentences with journal export presets, plus sweep-136 graph/stats and CodeRabbit burn-down fixes.",
+    ],
+  },
+  {
     version: "2.7.5",
     title: "Titer 2.7.5 \u2014 sweeps 136/139, FlowJo spillover duplicates",
     items: [

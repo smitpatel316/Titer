@@ -247,9 +247,12 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   whisker: "whisker",
   violinVariant: "violinVariant",
   scatterStyle: "scatterStyle",
+  estimationMethod: "estimationMethod",
+  estimationEffect: "estimationEffect",
   xyStyle: "xyStyle",
   xyReplicates: "xyReplicates",
   pieValue: "pieValue",
+  upsetSort: "upsetSort",
   groupLayout: "groupLayout",
   stackAs: "stackAs",
   sigDisplay: "sigDisplay",
@@ -319,6 +322,7 @@ const BOOLEAN_FIELDS = [
   "estimationViolin",
   "xError",
   "pieShowPercent",
+  "setShowCounts",
   "regShowLine",
   "regShowBand",
   "regShowEquation",
@@ -2189,7 +2193,14 @@ export function executeDeleteLayout(job: McpJob, deps: GraphJobDeps): GraphJobOu
 /** A drawing object's fields as a job holds them: the kind and geometry
  *  required, the rest only when well-formed. A picture needs its image
  *  as a data URL under the cap, like the Insert Picture picker. */
-function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
+function validateDrawingObject(
+  job: McpJob,
+  raw: unknown,
+  // The patch validator probes through here with a dummy rect: the real
+  // object's kind is checked there, so the probe must not refuse a crop
+  // for being on the dummy — and its errors name "patch.crop".
+  opts: { forPatch?: boolean } = {},
+): DrawingObject {
   if (!isPlainObject(raw)) throw jobErr(job, `“object” must be an object { kind, x, y, width, height, ... }.`);
   const kind = raw.kind;
   if (typeof kind !== "string" || !(DRAWING_OBJECT_KINDS as readonly string[]).includes(kind))
@@ -2260,8 +2271,24 @@ function validateDrawingObject(job: McpJob, raw: unknown): DrawingObject {
     if (raw.locked) object.locked = true;
   }
   if (raw.crop !== undefined) {
-    if (typeof raw.crop !== "object" || raw.crop === null)
-      throw jobErr(job, `“object.crop” must be an object { left, top, width, height } of fractions.`);
+    // The same shaped-crop check the patch path makes (sweep 136): a
+    // malformed crop must refuse, not silently normalize to a crop the
+    // caller never asked for (a string width defaulted to 1-left), and
+    // only a picture can carry one — a rect/text crop would sit in the
+    // store until read-back normalization dropped it.
+    const c = raw.crop as Record<string, unknown> | null;
+    const shaped =
+      c !== null &&
+      typeof c === "object" &&
+      !Array.isArray(c) &&
+      ["left", "top", "width", "height"].every((k) => typeof c[k] === "number" && Number.isFinite(c[k]));
+    if (!shaped)
+      throw jobErr(
+        job,
+        `“${opts.forPatch ? "patch" : "object"}.crop” must be an object { left, top, width, height } of fractions.`,
+      );
+    if (kind !== "picture" && !opts.forPatch)
+      throw jobErr(job, `only a picture object can be cropped — a ${kind} object can't carry a crop.`);
     const crop = normalizeCrop(raw.crop);
     if (crop) object.crop = crop;
   }
@@ -2297,29 +2324,24 @@ function validateDrawingPatch(job: McpJob, raw: unknown): Partial<Omit<DrawingOb
   }
   // Reuse the add's validation: a full object built from the patch's
   // fields, with dummy geometry, then only the patched fields kept.
-  const probe = validateDrawingObject(job, {
-    kind: "rect",
-    x: 0,
-    y: 0,
-    width: MIN_OBJECT_SIZE,
-    height: MIN_OBJECT_SIZE,
-    ...raw,
-  });
-  // A crop that is not a well-formed fraction object normalizes to
-  // "no crop" in the probe above, which would dispatch an
-  // undefined-valued crop and silently clear (or no-op) instead of
-  // refusing — require the four fractions up front. A well-formed
-  // full-frame crop still probes to undefined on purpose: the store
-  // reads that key as clearing the crop.
-  if (raw.crop !== undefined) {
-    const c = raw.crop as Record<string, unknown> | null;
-    const shaped =
-      c !== null &&
-      typeof c === "object" &&
-      !Array.isArray(c) &&
-      ["left", "top", "width", "height"].every((k) => typeof c[k] === "number" && Number.isFinite(c[k]));
-    if (!shaped) throw jobErr(job, `“patch.crop” must be an object { left, top, width, height } of fractions.`);
-  }
+  // forPatch: the probe's dummy kind must not refuse a crop (the real
+  // object's kind is checked in executeUpdateDrawingObject), and a
+  // malformed crop refuses as "patch.crop" instead of normalizing to
+  // "no crop" and silently clearing. A well-formed full-frame crop
+  // still probes to undefined on purpose: the store reads that key as
+  // clearing the crop.
+  const probe = validateDrawingObject(
+    job,
+    {
+      kind: "rect",
+      x: 0,
+      y: 0,
+      width: MIN_OBJECT_SIZE,
+      height: MIN_OBJECT_SIZE,
+      ...raw,
+    },
+    { forPatch: true },
+  );
   const patch: Partial<Omit<DrawingObject, "id" | "kind">> = {};
   for (const key of DRAWING_PATCH_FIELDS) {
     if (raw[key] !== undefined) (patch as Record<string, unknown>)[key] = probe[key];

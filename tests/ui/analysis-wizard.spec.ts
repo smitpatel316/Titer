@@ -25,6 +25,11 @@ test("AnalysisWizard steps through Back/Next/Run, edits params in place, and dis
   await dialog.getByRole("radio", { name: /Compute differences \(paired t test\)/ }).check();
   await dialog.getByRole("button", { name: "Next" }).click();
   await dialog.getByRole("radio", { name: "Two-tailed (recommended)" }).check();
+  // Seq 938: Bayes-factor and TOST opt-in steps follow the tails step.
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("radio", { name: "No — P value only (recommended)" }).check();
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("radio", { name: "No", exact: true }).check();
   await dialog.getByRole("button", { name: "Run" }).click();
 
   await expect(dialog).toBeHidden();
@@ -52,6 +57,9 @@ test("AnalysisWizard steps through Back/Next/Run, edits params in place, and dis
   await expect(dialog.getByRole("radio", { name: /Compute differences/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Next" }).click();
   await dialog.getByRole("radio", { name: /One-tailed: expect Ctrl < Treated/ }).check();
+  // One-tailed skips the Bayes step (two-sided only); TOST still follows.
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByRole("radio", { name: "No", exact: true }).check();
   await dialog.getByRole("button", { name: "Apply" }).click();
 
   await expect(dialog).toBeHidden();

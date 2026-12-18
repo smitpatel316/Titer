@@ -34,6 +34,7 @@ import { formatCellNumber, parseCell } from "./numeric";
 import { maxOf, mean, median, minOf, sd, sem } from "./summary";
 import type { CalculatedVariable, TableData } from "../store/types";
 import type { CellBackgroundColor } from "./cell-colors";
+import { remapCellFormulas } from "./formula-engine";
 
 /** One calculated variable: its column's name and its formula (without `=`).
  *  `error` is recomputed, never trusted from a file: a formula that cannot
@@ -2031,6 +2032,9 @@ export function removeCalculatedVariable(data: TableData, name: string): TableDa
     calculated: kept.length ? kept : undefined,
     excluded: remapExcludedAfterDelete(data, c),
     cellBackgrounds: remapCellBackgroundsAfterDelete(data, c),
+    // An A1 formula anchored in the deleted column goes with it; one past
+    // it shifts left with its cell (seq 944).
+    cellFormulas: remapCellFormulas(data, (r, col) => (col === c ? null : [r, col > c ? col - 1 : col])),
     widths: widthsWithout(data.widths, name),
     decimals: decimalsWithout(data.decimals, name),
     variableTypes: variableTypesWithout(data.variableTypes, name),

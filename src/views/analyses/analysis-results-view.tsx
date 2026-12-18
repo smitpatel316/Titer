@@ -6,7 +6,8 @@
 import type * as React from "react";
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import type { Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
+import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
+import { methodsSentence } from "../../lib/copy-methods";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
 import type { AnyAnalysisResult } from ".";
 import type { TableData, TableType } from "../../store/types";
@@ -210,6 +211,64 @@ function Checks({ checks }: { checks: Check[] }) {
   );
 }
 
+/** Copy Methods (seq 942): the one-click manuscript sentence for the top
+ *  analyses — test, statistic, df, exact P, effect with its CI, and the
+ *  assumption checks — with a Copy button. Renders nothing when the
+ *  analysis has no faithful sentence (`methodsSentence` undefined), so
+ *  unsupported and plugin results simply offer no button. Presentation
+ *  only: the text reads the result's own rows, never changes them. */
+function CopyMethods({
+  type,
+  params,
+  result,
+}: {
+  type: AnalysisType;
+  params?: AnalysisParams;
+  result: AnalysisResult;
+}) {
+  const text = methodsSentence(type, params, result);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    setCopied(false);
+  }, [text]);
+  if (!text) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // No async clipboard (permission refused): the synchronous textarea
+      // path still runs inside the click, as older webviews require.
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      } catch {
+        // Nothing more to try: the preview text stays selectable by hand.
+      }
+    }
+    setCopied(true);
+  };
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-strong">Methods</h3>
+      <p data-testid="methods-text" className="max-w-prose">
+        {text}
+      </p>
+      <div>
+        <Button data-testid="copy-methods" onClick={() => void copy()}>
+          {copied ? "Copied" : "Copy methods"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 /** The test's own P value, shown as Significant or not by the heading: its only one, or
  *  the one named "P value…" beside a side check (a t test's F test); none when it has
  *  several (one per group or factor). */
@@ -400,6 +459,7 @@ const SUMMARY_ROWS = DESCRIPTIVE_ROWS.filter(([label]) =>
  *  the tables are read-only, as in tests. */
 export function AnalysisResultsView({
   result,
+  params,
   onCreateTable,
   onCreateQQPlot,
   cellBackgrounds,
@@ -409,6 +469,10 @@ export function AnalysisResultsView({
   // id string): the view renders both the same way — statistics, groups,
   // notes — and the per-test tables below only match first-party types.
   result: AnyAnalysisResult;
+  /** The run's parameters (the node's stored choice), for the Copy-Methods
+   *  sentence's paired/one-tailed/lognormal branches; absent in static
+   *  renders (tests), where the sentence reads the result alone. */
+  params?: AnalysisParams;
   onCreateTable?: (tableType: TableType, table: TableData) => void;
   /** Opens a QQ plot of the data this normality test ran on. */
   onCreateQQPlot?: () => void;
@@ -562,6 +626,8 @@ export function AnalysisResultsView({
           {result.summary && <p className="max-w-prose">{result.summary}</p>}
         </section>
       )}
+
+      <CopyMethods type={result.testType as AnalysisType} params={params} result={result as AnalysisResult} />
 
       {result.checks && <Checks checks={result.checks} />}
 

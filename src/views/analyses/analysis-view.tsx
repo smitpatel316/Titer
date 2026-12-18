@@ -234,6 +234,7 @@ export function AnalysisView({ node }: { node: ProjectNode }) {
         {shown ? (
           <AnalysisResultsView
             result={shown}
+            params={node.analysisParams}
             onCreateTable={(tableType, table) => createTableWithData(tableType, table, "Extracted data")}
             onCreateQQPlot={
               qqOffered

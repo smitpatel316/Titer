@@ -15,6 +15,7 @@ import { CELL_BACKGROUND_HEX, cellBackgroundKey, isCellBackgroundColor, type Cel
 import { GROUPED_LIMITS, tableErrorFormat } from "../../store/types";
 import { isXColumnFormat, sameConversion, type XColumnFormat, type XConversion } from "../../lib/date-time";
 import { isCalculatedColumn, renameCalculatedReferences, renameCalculatedReferencesMany } from "../../lib/calcvars";
+import { remapCellFormulas } from "../../lib/formula-engine";
 import {
   commaDecimalCells,
   formatDecimalCell,
@@ -194,7 +195,26 @@ export function writeBlock(data: TableData, r: number, c: number, cells: Cell[][
       if ((value === "" || value === null) && c + j < width) excluded.delete(`${r + i},${c + j}`);
     }),
   );
-  return { ...data, columns, rows, rowGroups, excluded: excluded.size ? [...excluded] : undefined };
+  // Writing over a cell replaces it, formula included (seq 944): a typed or
+  // pasted value over an A1 formula cell takes the cell over, so its stored
+  // formula goes with the old computed value. The grid's `=` gesture sets a
+  // new formula through setCellFormula instead — never through here.
+  let cellFormulas = data.cellFormulas;
+  if (cellFormulas) {
+    const next = { ...cellFormulas };
+    let touched = false;
+    block.forEach((line, i) =>
+      line.forEach((_value, j) => {
+        const key = `${r + i},${c + j}`;
+        if (c + j < width && key in next) {
+          delete next[key];
+          touched = true;
+        }
+      }),
+    );
+    if (touched) cellFormulas = Object.keys(next).length ? next : undefined;
+  }
+  return { ...data, columns, rows, rowGroups, cellFormulas, excluded: excluded.size ? [...excluded] : undefined };
 }
 
 /** Where a paste that didn't fit says to make room (upstream 1.1.2): an XY
@@ -241,7 +261,21 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
     }
     if (row) rows[r] = row;
   }
-  if (value !== null) return { ...data, rows };
+  // Filling replaces values, formulas included (seq 944): scan the (small)
+  // formula map for the range rather than formatting a key per cell.
+  let cellFormulas = data.cellFormulas;
+  if (cellFormulas) {
+    let next: Record<string, string> | null = null;
+    for (const key of Object.keys(cellFormulas)) {
+      const [fr, fc] = key.split(",").map(Number);
+      if (fr >= range.r0 && fr <= range.r1 && fc >= range.c0 && fc <= range.c1) {
+        next ??= { ...cellFormulas };
+        delete next[key];
+      }
+    }
+    if (next) cellFormulas = Object.keys(next).length ? next : undefined;
+  }
+  if (value !== null) return { ...data, rows, cellFormulas };
   // Drop the cleared cells' exclusions by scanning the marks, not the
   // range: formatting a "row,col" key per cell made a whole-table Delete
   // allocate millions of strings even with nothing excluded, and a range
@@ -249,7 +283,7 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
   // The marks are the smaller side. Bounds are the range as given (not
   // clamped to stored rows/cols), and only a canonical in-range key
   // drops — exactly the keys the per-cell delete could name.
-  if (!data.excluded?.length) return { ...data, rows, excluded: undefined };
+  if (!data.excluded?.length) return { ...data, rows, cellFormulas, excluded: undefined };
   const excluded = new Set(data.excluded);
   for (const key of excluded) {
     const comma = key.indexOf(",");
@@ -259,7 +293,7 @@ export function fillRange(data: TableData, range: Range, value: Cell): TableData
     if (r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1 && key === `${r},${c}`)
       excluded.delete(key);
   }
-  return { ...data, rows, excluded: excluded.size ? [...excluded] : undefined };
+  return { ...data, rows, cellFormulas, excluded: excluded.size ? [...excluded] : undefined };
 }
 
 /** How many stored data cells (column ≥ 1) of `range` hold a value — the
@@ -487,6 +521,7 @@ export function insertRows(data: TableData, at: number, count: number): TableDat
     rows,
     excluded: remapExcluded(data, (r, c) => [shift(r), c]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [shift(r), c]),
+    cellFormulas: remapCellFormulas(data, (r, c) => [shift(r), c]),
     rowGroups: shiftRowGroupsForInsert(data.rowGroups, at, count),
     // An insert strictly inside the linked block tears it (only the anchor
     // could follow): the link goes, values stay — the same refusal class
@@ -564,6 +599,7 @@ export function sortRowsByColumn(data: TableData, column: number, direction: Row
     rows: order.map((r) => data.rows[r]),
     excluded: remapExcluded(data, (r, c) => [at.get(r) ?? r, c]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [at.get(r) ?? r, c]),
+    cellFormulas: remapCellFormulas(data, (r, c) => [at.get(r) ?? r, c]),
     linkedPaste: data.linkedPaste ? { ...data.linkedPaste, row: at.get(data.linkedPaste.row) ?? data.linkedPaste.row } : undefined,
   };
 }
@@ -585,6 +621,7 @@ export function deleteRows(data: TableData, at: number, count: number): TableDat
     rows,
     excluded: remapExcluded(data, (r, c) => (shift(r) === null ? null : [shift(r)!, c])),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (shift(r) === null ? null : [shift(r)!, c])),
+    cellFormulas: remapCellFormulas(data, (r, c) => (shift(r) === null ? null : [shift(r)!, c])),
     rowGroups: shiftRowGroupsForDelete(data.rowGroups, at, count),
     // A deletion starting strictly inside the linked block tears it (the
     // span would outlive the block by the deleted rows): link goes.
@@ -612,6 +649,7 @@ export function insertColumns(data: TableData, at: number, count: number, type: 
     rows,
     excluded: remapExcluded(data, (r, c) => [r, c >= at ? c + count : c]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [r, c >= at ? c + count : c]),
+    cellFormulas: remapCellFormulas(data, (r, c) => [r, c >= at ? c + count : c]),
     // Interior column insert tears the block, as on rows (plane6 lane G).
     linkedPaste:
       data.linkedPaste && data.linkedPaste.col < at && at < data.linkedPaste.col + data.linkedPaste.cols
@@ -776,6 +814,7 @@ export function deleteColumns(data: TableData, at: number, count: number): Table
     rows: data.rows.map((row) => row.filter(keep)),
     excluded: remapExcluded(data, (r, c) => (c < at ? [r, c] : c >= at + n ? [r, c - n] : null)),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (c < at ? [r, c] : c >= at + n ? [r, c - n] : null)),
+    cellFormulas: remapCellFormulas(data, (r, c) => (c < at ? [r, c] : c >= at + n ? [r, c - n] : null)),
     widths: widthsOf(data.widths, columns),
     decimals: decimalsOf(data.decimals, columns),
     integerColumns: integerColumnsOfColumns(data.integerColumns, columns),
@@ -820,6 +859,7 @@ export function permuteColumns(data: TableData, order: number[]): TableData {
     rows: data.rows.map((row) => order.map((c) => row[c] ?? null)),
     excluded: remapExcluded(data, (r, c) => [r, at(c)]),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => [r, at(c)]),
+    cellFormulas: remapCellFormulas(data, (r, c) => [r, at(c)]),
     // The link survives only when the block itself moves whole, in order:
     // a permutation that scatters or reorders its columns tears the span
     // (plane6 lane G) — values stay, the link goes.
@@ -854,6 +894,10 @@ export function dropColumns(data: TableData, columns: number[]): TableData {
       return to < 0 ? null : [r, to];
     }),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => {
+      const to = at(c);
+      return to < 0 ? null : [r, to];
+    }),
+    cellFormulas: remapCellFormulas(data, (r, c) => {
       const to = at(c);
       return to < 0 ? null : [r, to];
     }),
@@ -1241,6 +1285,7 @@ export function regroupTable(
     replicates: subs,
     excluded: remapExcluded(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
+    cellFormulas: remapCellFormulas(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     widths: widthsOf(data.widths, columns),
     decimals: decimalsOf(data.decimals, columns),
     // Regrouping rebuilds the columns, but the link's anchor is a position
@@ -1298,6 +1343,10 @@ export function applySummaryFormat(data: TableData, format: SummaryFormat): Tabl
       return to === null ? null : [r, to];
     }),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => {
+      const to = c === 0 ? 0 : at(c);
+      return to === null ? null : [r, to];
+    }),
+    cellFormulas: remapCellFormulas(data, (r, c) => {
       const to = c === 0 ? 0 : at(c);
       return to === null ? null : [r, to];
     }),
@@ -1380,6 +1429,11 @@ export function applySummaryFormatXY(data: TableData, format: SummaryFormat): Ta
       return to === null ? null : [r, to];
     }),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => {
+      if (c < lead) return [r, c];
+      const to = at(c);
+      return to === null ? null : [r, to];
+    }),
+    cellFormulas: remapCellFormulas(data, (r, c) => {
       if (c < lead) return [r, c];
       const to = at(c);
       return to === null ? null : [r, to];
@@ -1467,6 +1521,10 @@ export function applySummaryFormatNested(data: TableData, format: SummaryFormat)
       return to === null ? null : [r, to];
     }),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => {
+      const to = c === 0 ? 0 : at(c);
+      return to === null ? null : [r, to];
+    }),
+    cellFormulas: remapCellFormulas(data, (r, c) => {
       const to = c === 0 ? 0 : at(c);
       return to === null ? null : [r, to];
     }),
@@ -1633,6 +1691,7 @@ export function renestTable(data: TableData, groups: number, subgroups: number, 
     replicates,
     excluded: remapExcluded(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
+    cellFormulas: remapCellFormulas(data, (r, c) => (to(c) < 0 ? null : [r, to(c)])),
     widths: widthsOf(data.widths, columns),
     decimals: decimalsOf(data.decimals, columns),
     // Renesting rebuilds the columns, but the link's anchor is a position
@@ -1750,6 +1809,7 @@ export function convertColumnToNested(data: TableData, spec: ConvertToNestedSpec
     replicates,
     excluded: remapExcluded(data, (r, c) => to(r, c)),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => to(r, c)),
+    cellFormulas: remapCellFormulas(data, (r, c) => to(r, c)),
     widths: carry(data.widths),
     decimals: carry(data.decimals),
   };
@@ -1908,6 +1968,7 @@ export function convertNestedImportToNested(data: TableData): TableData {
     replicates,
     excluded: remapExcluded(data, (r, c) => to(r, c)),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => to(r, c)),
+    cellFormulas: remapCellFormulas(data, (r, c) => to(r, c)),
     widths: carry(data.widths),
     decimals: carry(data.decimals),
   };
@@ -2603,6 +2664,7 @@ export function transposeTable(data: TableData, type: TableType): TableData {
     rows,
     excluded: remapExcluded(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
     cellBackgrounds: remapCellBackgrounds(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
+    cellFormulas: remapCellFormulas(data, (r, c) => (c >= 1 ? [c - 1, r + 1] : null)),
     rowTitleHeader: undefined,
     widths: undefined,
     decimals: undefined,
@@ -2724,6 +2786,15 @@ function htmlCellText(inner: string): string | null {
  *  names as row 0, and a foreign Excel-style thead is likewise kept as
  *  data instead of being treated as a header). */
 export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] {
+  return parseClipboardHTMLRefused(html, manyDigits) ?? [];
+}
+
+/** The HTML-table parse, refusing (null) past the expanded-cell budget
+ *  instead of returning an empty block: an empty block says "no table
+ *  here" and lets the caller fall back to the text format, but a refusal
+ *  says the table was there and too big — the paste must not land in
+ *  another shape (Med #56, seq805). */
+function parseClipboardHTMLRefused(html: string, manyDigits: boolean): Cell[][] | null {
   const table = /<table\b[^>]*>([\s\S]*?)<\/table\s*>/i.exec(html);
   if (!table) return [];
   const rows: Cell[][] = [];
@@ -2788,7 +2859,7 @@ export function parseClipboardHTML(html: string, manyDigits: boolean): Cell[][] 
       const raw = manyDigits && full ? (full[1] ?? full[2] ?? "") : shown;
       const value = raw === null ? null : raw.trim();
       expanded += colspan * rowspan;
-      if (expanded > EXPANDED_CELL_LIMIT) return [];
+      if (expanded > EXPANDED_CELL_LIMIT) return null;
       row[col] = value === null || value === "" ? null : value;
       for (let k = 1; k < colspan; k++) row[col + k] = null;
       if (rowspan > 1)
@@ -2826,7 +2897,10 @@ export function pasteSpecialBlock(
   const cells = parseTiterCells(cellsPayload);
   if (cells !== null) return cells;
   if (html === null) return parseTSV(text, true);
-  const fromHtml = parseClipboardHTML(html, opts.manyDigits);
+  const fromHtml = parseClipboardHTMLRefused(html, opts.manyDigits);
+  // Past the expanded-cell budget the paste refuses outright (Med #56,
+  // seq805) — falling back to the text would still change the table.
+  if (fromHtml === null) return [];
   return fromHtml.length ? fromHtml : parseTSV(text, true);
 }
 

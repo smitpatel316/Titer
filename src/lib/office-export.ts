@@ -245,12 +245,24 @@ const escapeXml = (text: string) =>
 
 /** The image's size in inches, fitted inside `maxW`×`maxH` without cropping. */
 function fittedInches(image: OfficeImage, maxW: number, maxH: number) {
-  if (!(image.widthPx > 0 && image.heightPx > 0)) throw new Error("Office export needs a positive image size.");
-  if (!(image.dpi > 0)) throw new Error("Office export needs a positive DPI.");
+  // Finite as well as positive (sweep 136, the keynoteSizePoints rule):
+  // an infinite pixel size passed `> 0`, scaled by 0, and wrote
+  // cx="NaN" into the OOXML; an infinite DPI silently sized the image
+  // to 0. Finite inputs can still overflow/underflow the division
+  // (1e308 px at 1e-308 dpi), so the inches — and the fitted result —
+  // are checked too.
+  if (!(image.widthPx > 0 && image.heightPx > 0) || !Number.isFinite(image.widthPx) || !Number.isFinite(image.heightPx))
+    throw new Error("Office export needs a positive image size.");
+  if (!(image.dpi > 0) || !Number.isFinite(image.dpi)) throw new Error("Office export needs a positive DPI.");
   const widthIn = image.widthPx / image.dpi;
   const heightIn = image.heightPx / image.dpi;
+  if (!(widthIn > 0 && heightIn > 0) || !Number.isFinite(widthIn) || !Number.isFinite(heightIn))
+    throw new Error("Office export needs a positive image size.");
   const scale = Math.min(1, maxW / widthIn, maxH / heightIn);
-  return { widthIn: widthIn * scale, heightIn: heightIn * scale };
+  const fitted = { widthIn: widthIn * scale, heightIn: heightIn * scale };
+  if (!(fitted.widthIn > 0 && fitted.heightIn > 0) || !Number.isFinite(fitted.widthIn) || !Number.isFinite(fitted.heightIn))
+    throw new Error("Office export needs a positive image size.");
+  return fitted;
 }
 
 function checkPng(png: Uint8Array) {
@@ -305,7 +317,7 @@ async function buildWord(images: OfficeImage[]): Promise<Uint8Array> {
     )
     .join("");
   const embeddedDefaults = embeddedExts
-    .map((ext) => `<Default Extension="${ext}" ContentType="${embeddedContentType(`x.${ext}`)}"/>`)
+    .map((ext) => `<Default Extension="${escapeXml(ext)}" ContentType="${embeddedContentType(`x.${ext}`)}"/>`)
     .join("");
   const zip = new JSZip();
   zip.file(
@@ -391,7 +403,7 @@ async function buildPowerPoint(images: OfficeImage[]): Promise<Uint8Array> {
     )
     .join("");
   const embeddedDefaults = embeddedExts
-    .map((ext) => `<Default Extension="${ext}" ContentType="${embeddedContentType(`x.${ext}`)}"/>`)
+    .map((ext) => `<Default Extension="${escapeXml(ext)}" ContentType="${embeddedContentType(`x.${ext}`)}"/>`)
     .join("");
   const zip = new JSZip();
   zip.file(
@@ -489,7 +501,12 @@ export function keynoteSizePoints(widthPx: number, heightPx: number, dpi: number
   // infinite DPI silently sized the slide to 0 pt.
   if (!(widthPx > 0 && heightPx > 0) || !Number.isFinite(widthPx) || !Number.isFinite(heightPx)) throw new Error("Send to Keynote needs a positive image size.");
   if (!(dpi > 0) || !Number.isFinite(dpi)) throw new Error("Send to Keynote needs a positive DPI.");
-  return { widthPt: (widthPx / dpi) * PT_PER_INCH, heightPt: (heightPx / dpi) * PT_PER_INCH };
+  const size = { widthPt: (widthPx / dpi) * PT_PER_INCH, heightPt: (heightPx / dpi) * PT_PER_INCH };
+  // Finite inputs can still overflow (1e308 px at 1e-308 dpi) or
+  // underflow to 0 — the result is what reaches the script (sweep 136).
+  if (!(size.widthPt > 0 && size.heightPt > 0) || !Number.isFinite(size.widthPt) || !Number.isFinite(size.heightPt))
+    throw new Error("Send to Keynote needs a positive image size.");
+  return size;
 }
 
 export interface KeynoteScriptInput {
@@ -533,7 +550,10 @@ function appleScriptNumber(value: number): string {
  *  this lane; the Mac proof batch may add it. */
 export function buildKeynoteScript(input: KeynoteScriptInput): string {
   const { pngPath, outPath, title, widthPt, heightPt } = input;
-  if (!(widthPt > 0 && heightPt > 0)) throw new Error("Send to Keynote needs a positive image size.");
+  // Finite as well as positive: Infinity passed `> 0` and rendered as a
+  // literal "Infinity" slide size in the script (sweep 136).
+  if (!(widthPt > 0 && heightPt > 0) || !Number.isFinite(widthPt) || !Number.isFinite(heightPt))
+    throw new Error("Send to Keynote needs a positive image size.");
   return [
     'tell application "Keynote"',
     "\tactivate",
@@ -582,7 +602,8 @@ export function buildKeynoteScript(input: KeynoteScriptInput): string {
 export function buildKeynoteScriptMulti(images: Omit<KeynoteScriptInput, "outPath">[], outPath: string): string {
   if (images.length === 0) throw new Error("Send to Keynote needs at least one graph.");
   for (const image of images)
-    if (!(image.widthPt > 0 && image.heightPt > 0)) throw new Error("Send to Keynote needs a positive image size.");
+    if (!(image.widthPt > 0 && image.heightPt > 0) || !Number.isFinite(image.widthPt) || !Number.isFinite(image.heightPt))
+      throw new Error("Send to Keynote needs a positive image size.");
   const lines: string[] = [
     'tell application "Keynote"',
     "\tactivate",

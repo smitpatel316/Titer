@@ -67,7 +67,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 - **Delivered:**
   - Decomposed `src/stats/xy/nonlinear-fit.ts` (3,559 L → 690 L barrel + fit runner) into `src/stats/xy/nonlinear-models.ts` (2,137 L) and `src/stats/xy/nonlinear-options.ts` (998 L).
-  - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 3,070 L) into `src/lib/project-file-params.ts` (807 L).
+  - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 3,084 L) into `src/lib/project-file-params.ts` (808 L).
   - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 3,045 L) into `src/store/project-tabs.ts` (199 L).
   - Created `tests/checks/` submodule architecture (`tests/checks/types.ts`, `tests/checks/tracks.ts`, `tests/checks/ai-chat.ts`) wired into `tests/checks.ts` with all Track 1–7 pins intact.
 
@@ -137,7 +137,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 ## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed, re-scoped — seq 741)*
 
 - **Delivered:**
-  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (181 L), `src/views/graphs/format-sections-stats.tsx` (1094 L), `src/views/graphs/format-sections-data.tsx` (793 L), and `src/views/graphs/format-sections-style.tsx` (923 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (181 L), `src/views/graphs/format-sections-stats.tsx` (1094 L), `src/views/graphs/format-sections-data.tsx` (816 L), and `src/views/graphs/format-sections-style.tsx` (980 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
   - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (125 L) (`registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
 - **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it was still a single file (4,875 L) at the time — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above.
 
@@ -187,4 +187,4 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`205` lines), `src/lib/vector-export-svg.ts` (`1,138` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
   - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,105` lines), `tools_and_jobs.rs` (`993` lines), `http_smoke.rs` (`1,734` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
-  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,317` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
+  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,318` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.

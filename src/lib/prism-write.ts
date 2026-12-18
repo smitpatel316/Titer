@@ -75,7 +75,7 @@ import type { ProjectFilePayload } from "./project-file";
 import type { NonlinearModel } from "../stats/types";
 import { groupRuns } from "./columns";
 import { isoDateOf, prismUnits, xZeroMs, type XConversion } from "./date-time";
-import { summaryFormatDef } from "./summary-format";
+import { summaryFormatDef, summaryFormatOf, type SummaryFormat } from "./summary-format";
 import {
   collectGraphsLayoutsNotWritten,
   formatWriteReport,
@@ -296,7 +296,7 @@ const datasetLetterIdx = (i: number): string => {
  *  1. summary suffix groups (`T_MEAN`/`T_SD`/`T_N` → one y_sd_n dataset);
  *  2. replicate groups (`T_1`…`T_n` → one y_replicates dataset);
  *  3. anything left is one y_single dataset per column. */
-function groupDatasets(columns: WriteColumn[]): WriteSet[] {
+function groupDatasets(columns: WriteColumn[], format?: SummaryFormat): WriteSet[] {
   const sets: WriteSet[] = [];
   const used = new Set<number>();
   // 0. Titer colon groups: a summary set's suffixes are the summary
@@ -332,6 +332,25 @@ function groupDatasets(columns: WriteColumn[]): WriteSet[] {
       }
     }
     if (matched) continue;
+    // 0b. The model's declared format (Med #55, seq804): a renamed
+    // subcolumn ("A:Average") matches no canonical suffix above, but a
+    // consecutive run sharing this base at the format's width — and not
+    // canonical replicate names — is the summary set.
+    if (format && format !== "replicates") {
+      const def = summaryFormatDef(format);
+      const w = def.subcolumns.length;
+      const run = columns.slice(i, i + w);
+      const sameBase =
+        run.length === w &&
+        run.every((c, k) => !used.has(i + k) && c.name.slice(0, c.name.lastIndexOf(":")) === base);
+      const replicateNamed = run.every((c, k) => c.name.slice(c.name.lastIndexOf(":") + 1) === `Y${k + 1}`);
+      if (sameBase && !replicateNamed && def.dataFormat) {
+        const group = run.map((_, k) => i + k);
+        group.forEach((g) => used.add(g));
+        sets.push({ title: base, columns: group, dataFormat: def.dataFormat });
+        continue;
+      }
+    }
     if (first !== "Y1") continue;
     const group = [i];
     for (let n = 2; ; n++) {
@@ -361,7 +380,7 @@ function groupDatasets(columns: WriteColumn[]): WriteSet[] {
   // 2. Replicate groups: `Base_1`…`Base_n`, consecutive from 1.
   for (let i = 0; i < columns.length; i++) {
     if (used.has(i)) continue;
-    const m = /^(.*)_1$/.exec(columns[i].name);
+    const m = /^([\s\S]*)_1$/.exec(columns[i].name); // base may hold line breaks (sweep136 8c)
     if (!m) continue;
     const base = m[1];
     const group = [i];
@@ -683,26 +702,28 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         yColumns.map((c) => c.name),
         splitLast,
       ).map((r) => ({ title: r.name, columns: r.columns }));
-      const def =
-        data.summaryFormat && data.summaryFormat !== "replicates" ? summaryFormatDef(data.summaryFormat) : null;
-      // A summary dataFormat only when the columns actually hold it (the
-      // first group's suffixes, in order) — a mismatched table writes as
-      // replicates instead of claiming a format its columns don't hold.
+      // The model's format (stored, or a table of summaries' derived one)
+      // is the identity; the suffixes are display text (Med #55, seq804) —
+      // a renamed subcolumn ("A:Mean" → "A:Average") keeps its format.
+      const declaredFormat = summaryFormatOf(data);
+      const def = declaredFormat !== "replicates" ? summaryFormatDef(declaredFormat) : null;
+      // A summary dataFormat only when the columns hold that width without
+      // being canonical replicate names (the project reader's rule) — a
+      // mismatched table writes as replicates instead of claiming a
+      // format its columns don't hold.
       const firstGroup = groups[0]?.columns ?? [];
-      const suffixesMatch =
-        def !== null &&
-        firstGroup.length === def.subcolumns.length &&
-        firstGroup.every(
-          (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === def.subcolumns[k],
-        );
+      const replicateNamed = firstGroup.every(
+        (ci, k) => yColumns[ci].name.slice(yColumns[ci].name.lastIndexOf(":") + 1) === `Y${k + 1}`,
+      );
+      const suffixesMatch = def !== null && firstGroup.length === def.subcolumns.length && !replicateNamed;
       const summaryDataFormat = suffixesMatch ? (def!.dataFormat ?? "y_replicates") : "y_replicates";
       if (def !== null && !suffixesMatch) {
-        // The declared summary format's subcolumns are not what the columns
+        // The declared summary format's width is not what the columns
         // hold, so the table writes as replicates — name the fallback
         // instead of letting the declared format vanish silently.
         issues.push({
           severity: "warning",
-          message: `${displayName} declares the ${data.summaryFormat} summary format, but its columns do not hold ${def.subcolumns.join("/")} — it was written as replicates (y_replicates) with all values preserved; the declared format itself is not carried.`,
+          message: `${displayName} declares the ${declaredFormat} summary format, but its columns do not hold ${def.subcolumns.join("/")} — it was written as replicates (y_replicates) with all values preserved; the declared format itself is not carried.`,
         });
       }
       sets = groups.map(({ title, columns: cols }) => ({
@@ -719,7 +740,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             : Math.max(...sets.map((s) => s.columns.length))
           : undefined;
     } else {
-      sets = groupDatasets(yColumns);
+      const declared = summaryFormatOf(data);
+      sets = groupDatasets(yColumns, declared !== "replicates" ? declared : undefined);
       // The table's dataFormat is its datasets' format when they agree
       // (the usual case — e.g. a y_sd_n table); otherwise y_replicates
       // when any dataset replicates, else y_single.

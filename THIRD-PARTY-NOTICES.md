@@ -11,6 +11,7 @@ license; the full texts come with each package's source.
 | [R](https://www.r-project.org) | 4.6.0 | GPL-2 or GPL-3 | Every statistical test |
 | [webR](https://github.com/r-wasm/webr) | 0.6.0 | Binaries: GPL-3; JavaScript: MIT | Runs R inside the app (R compiled to WebAssembly) |
 | jszip | 3.10.1 | MIT OR GPL-3.0-or-later |
+| [CurveBook](https://github.com/HauserGroup/curvebook) (`crates/stats/src/two_group/bayes.rs`, `parametric_tost.rs` @ 2650034f) | — | MIT (elected from MIT OR Apache-2.0) | Ported to TypeScript in `src/stats/bayes-tost.ts` (JZS Bayes factors for Student t tests; TOST equivalence design), © 2026 CurveBook contributors |
 | [survival](https://github.com/therneau/survival) (R package) | 3.8-12 | LGPL-2 or later | Survival analysis and Cox regression |
 | [Matrix](https://cran.r-project.org/package=Matrix) (R package, needed by survival) | 1.7-6 | GPL-2 or later | — |
 | [lattice](https://cran.r-project.org/package=lattice) (R package, needed by Matrix) | 0.23-1 | GPL-2 or later | — |
@@ -94,6 +95,7 @@ The app ships the following 72 R packages inside `dist/webr-repo` (webR 0.6.0, R
 | withr | 3.0.3 | MIT + file LICENSE |
 | zoo | 1.9-1 | GPL-2 \| GPL-3 |
 | [Plotly.js](https://github.com/plotly/plotly.js) | 4.1.2 | MIT | Drawing the graphs |
+| [Graphitix](https://github.com/michelwassef/Graphitix) (`js/shared/vennGeometryModel.js`, commit 6cd6fe88) | — | MIT, © 2026 Michel Wassef | Ported to TypeScript as `src/lib/venn-geometry.ts`: the area-proportional Venn circle placement (lens area, overlap bisection, trilateration) and its rect helpers. The UpSet plot's rendering is Titer's own. |
 | [React](https://react.dev) and React DOM | 19.3.0 | MIT | The interface |
 | [Tauri](https://tauri.app) (with its dialog, window-state and updater plugins) | 2.12 | MIT or Apache-2.0 | The native macOS app around the interface |
 | [objc2](https://github.com/madsmtm/objc2) | 0.6.4 | MIT | Talking to macOS from the native side |
@@ -101,6 +103,7 @@ The app ships the following 72 R packages inside `dist/webr-repo` (webR 0.6.0, R
 | [serde](https://serde.rs) | 1.0.229 | MIT or Apache-2.0 | Passing data between the windows and the native side |
 | [Phosphor Icons](https://phosphoricons.com) | 2.1.10 | MIT | Icons |
 | [Tailwind CSS](https://tailwindcss.com) | 4.3.3 | MIT | Styles (compiled into the app's stylesheet) |
+| [CurveBook](https://github.com/HauserGroup/curvebook) bootstrap kernels (adapted) | commit 94a60ff4 | MIT (of MIT OR Apache-2.0), © 2026 CurveBook contributors | The seeded percentile/BCa bootstrap, Hedges' g and Cliff's delta behind the estimation plot's Gardner-Altman panel (`src/stats/estimation-bootstrap.ts`), adapted from `crates/stats/src/bootstrap.rs` with `crates/math/src/rng.rs` and `crates/math/src/quantile.rs` |
 
 ### Build-time only (not shipped in the app)
 
@@ -129,6 +132,26 @@ A graph's palettes (`src/lib/palettes.ts`) are the authors' colors, in their ord
 | vlag | Michael Waskom | [Seaborn](https://seaborn.pydata.org) | BSD 3-Clause, © 2012-2023 Michael L. Waskom |
 | RdBu | Cynthia Brewer, Mark Harrower, The Pennsylvania State University | [ColorBrewer](https://colorbrewer2.org) | Apache 2.0, © 2002 |
 
+The CurveBook adaptation above keeps its MIT notice: Copyright (c) 2026
+CurveBook contributors. The estimation plot's panel layout was designed
+afresh from the published Gardner-Altman/Cumming estimation-graphics
+literature (Ho et al. 2019; Cumming 2012); no OctavaPlot code or text
+(GPL-3.0-only) was used.
+
+The Graphitix portion above is under the MIT License:
+
+> Copyright (c) 2026 Michel Wassef
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+> the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+> to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+> copyright notice and this permission notice shall be included in all copies or substantial portions of the
+> Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+> LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+> SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+> OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+> DEALINGS IN THE SOFTWARE.
 ## Test data
 
 The `.pzfx` files in `tests/testdata/` (used only by the test suite, not shipped in
@@ -136,6 +159,53 @@ the app) come from [pypzfx](https://github.com/yuejiang-nj/pypzfx) (MIT, © 2024
 Yue Jiang). The Prism importer itself (`src/lib/pzfx.ts`) was written from the
 `.pzfx` format as documented by pypzfx; it shares no code with it.
 
+## Design references (clean-room, nothing ported)
+
+Two product designs informed features implemented from scratch in Titer's
+own words and code; no source code or text was copied from either, so there
+is no license text to preserve for them:
+
+- **Variance** (GPL-or-later) — its Copy-Methods / narrative-results idea
+  (one-click methods sentence with the test, statistic, degrees of freedom,
+  exact P value, effect size with confidence interval, and assumption
+  checks) adapted as `src/lib/copy-methods.ts` (seq 942).
+- **Dioptra** (MIT, core) — its APA-style results-sheet formatting
+  (two-decimal statistics, exact `p` to three decimals with `p < .001`
+  below that) as the formatting reference for the same module. The
+  separate Dioptra Lab crate was not used or ported, and no Dioptra file
+  (with or without its MIT header) is included in this repository.
+
+## Adapted code: Graphitix formula engine
+
+Titer's A1 cell-formula engine (`src/lib/formula-engine.ts`, seq 944) is a
+TypeScript rewrite adapted from Graphitix's `js/shared/formulaEngine.js`
+([github.com/michelwassef/Graphitix](https://github.com/michelwassef/Graphitix)
+at commit `6cd6fe88f7b9cd31f741fef3007a01912e0b64fa`), used under the MIT
+License:
+
+> MIT License
+>
+> Copyright (c) 2026 Michel Wassef
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to
+> deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+> sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+> FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+> IN THE SOFTWARE.
+
+Graphitix's vendored xlsx/pako blobs and test fixtures were not ported.
 ## Source code
 
 Helix's source code is the mickaphd/Helix repository on GitHub. The source code of R is at

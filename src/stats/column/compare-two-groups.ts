@@ -3,6 +3,15 @@
 // based on `paired` / `gaussian` / `equalVariance` / `ratio` / `lognormal` / `tails`. Mirrors GraphPad Prism's
 // cascade of questions instead of listing every variant as its own test.
 import type { Column, CompareTwoGroupsParams, StatRow } from "../types";
+import {
+  JZS_DEFAULT_PRIOR_SCALE_R,
+  TOST_DEFAULT_ALPHA,
+  bayesFactorRows,
+  bayesTostParamError,
+  contrastSe,
+  hasEquivalenceBounds,
+  tostRows,
+} from "../bayes-tost";
 import { canonicalLevelOf, levelsOf } from "../../lib/dataset";
 import { labelPredictorError } from "../multiple/predictors";
 import {
@@ -44,6 +53,75 @@ const withDefaults = (params: CompareTwoGroupsParams | undefined): CompareTwoGro
   ...DEFAULTS,
   ...params,
 });
+
+/** The JZS Bayes factor exists for the pooled Student variants only (seq 938):
+ *  two-sided, Gaussian, and paired (any) or unpaired with equal variances —
+ *  Welch's fractional-df t and the rank tests have no standard JZS form. */
+const bayesSupported = (p: CompareTwoGroupsParams) =>
+  p.bayesFactor === true && p.gaussian && p.tails === "two-sided" && (p.paired || p.equalVariance);
+
+/** BF + TOST rows (seq 938) for one contrast, on its tested scale: `estimate` is
+ *  the mean difference, or the log ratio for the ratio/lognormal variants. */
+function bayesTostRows(
+  v: Record<string, number | null>,
+  groups: { n: number }[],
+  p: CompareTwoGroupsParams,
+  estimate: number | null,
+  ciLo: number | null,
+  ciHi: number | null,
+): StatRow[] {
+  const rows: StatRow[] = [];
+  const t = v.t ?? null;
+  const df = v.df ?? null;
+  if (bayesSupported(p) && t !== null && df !== null) {
+    const n0 = groups[0]?.n ?? 0;
+    const n1 = groups[1]?.n ?? 0;
+    const effectiveN = p.paired ? n0 : (n0 * n1) / (n0 + n1);
+    rows.push(
+      ...bayesFactorRows({
+        t,
+        effectiveN,
+        df,
+        priorScaleR: p.bayesPriorScaleR ?? JZS_DEFAULT_PRIOR_SCALE_R,
+      }),
+    );
+  }
+  if (p.gaussian && hasEquivalenceBounds(p)) {
+    rows.push(
+      ...tostRows({
+        estimate,
+        se: contrastSe(estimate, t, df, ciLo, ciHi),
+        df,
+        lower: p.equivalenceLower,
+        upper: p.equivalenceUpper,
+        alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+      }),
+    );
+  }
+  return rows;
+}
+
+/** The methods-text sentences for the seq-938 extras (asked for or not, they
+ *  describe the rows only when the extras actually ran). */
+function bayesTostNote(p: CompareTwoGroupsParams): string {
+  let s = "";
+  if (bayesSupported(p)) {
+    const r = p.bayesPriorScaleR ?? JZS_DEFAULT_PRIOR_SCALE_R;
+    s +=
+      ` Bayes factor: the two-sided JZS BF10 uses a Cauchy prior-scale r = ${Number(r.toFixed(4))} ` +
+      `on the standardized effect (BF10 > 1 favours the alternative; BF01 = 1/BF10 favours the null); ` +
+      `BF10 across r in [0.1, 2.0] is tabled as a robustness curve.`;
+  }
+  if (p.gaussian && hasEquivalenceBounds(p)) {
+    const alpha = p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA;
+    const scale = p.paired ? (p.ratio ? "log-ratio" : "difference") : p.lognormal ? "log" : "difference";
+    s +=
+      ` Equivalence (TOST): two one-sided tests at alpha = ${alpha} against bounds ` +
+      `[${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${scale} scale; the effect is equivalent ` +
+      `when the ${Number(((1 - 2 * alpha) * 100).toFixed(2))}% CI lies inside the bounds.`;
+  }
+  return s;
+}
 
 function subtitle(p: CompareTwoGroupsParams): string {
   if (!p.gaussian) return p.paired ? "Wilcoxon matched-pairs signed rank test" : "Mann-Whitney test";
@@ -222,6 +300,8 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
   // A ratio, or a logarithm, is of values above 0.
   check: (columns, params) => {
     const p = withDefaults(params);
+    const bayesErr = bayesTostParamError(p);
+    if (bayesErr) return bayesErr;
     if (p.groupBy !== undefined || p.response !== undefined) {
       const split = splitByGroup(columns, p);
       if ("error" in split) return split.error;
@@ -395,6 +475,9 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       return rows;
     }
     if (p.paired ? p.ratio : p.lognormal) {
+      const gmr = v.gmr ?? null;
+      const logEstimate = gmr !== null && gmr > 0 ? Math.log(gmr) : null;
+      const logCi = (x: number | null) => (x !== null && x > 0 ? Math.log(x) : null);
       return [
         { label: "t", value: v.t },
         { label: "df", value: v.df },
@@ -404,6 +487,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
           : groups.slice(0, 2).map((g, i) => ({ label: `Geometric mean (${g.name})`, value: v[`gm${i}`] }))),
         { label: p.paired ? "Geometric mean ratio" : "Ratio of geometric means", value: v.gmr },
         ...ciRows(p.tails, v.ci_lo, v.ci_hi, "", true),
+        ...bayesTostRows(v, groups, p, logEstimate, logCi(v.ci_lo ?? null), logCi(v.ci_hi ?? null)),
       ];
     }
     const rows: StatRow[] = [
@@ -438,6 +522,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         pRow("F test P value", v.Fp),
       );
     }
+    rows.push(...bayesTostRows(v, groups, p, v.md ?? null, v.ci_lo ?? null, v.ci_hi ?? null));
     return rows;
   },
   // The difference with its 95% CI, for an estimation plot: the mean
@@ -474,7 +559,15 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         label: "Difference of log means",
       };
     }
-    return { mode: "difference", estimate, low, high, label: p.paired ? "Mean of differences" : "Difference between means" };
+    return {
+      mode: "difference",
+      estimate,
+      low,
+      high,
+      label: p.paired ? "Mean of differences" : "Difference between means",
+      // Seq 940: paired only, so an unpaired result's shape is unchanged.
+      ...(p.paired ? { paired: true } : {}),
+    };
   },
   // Prism compares exactly two data sets: say which two, when the table has more.
   // A Multiple Variables test's groups are levels of one variable, not columns —
@@ -529,7 +622,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
           : "")
       );
     })();
-    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + rankNote + rows;
+    if (p.groupBy !== undefined || p.response !== undefined) return notes(p) + bayesTostNote(p) + rankNote + rows;
     const ignored = dataGroups(columns)
       .slice(2)
       .map((c) => c.name);
@@ -537,7 +630,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
       ? ` Compares “${groups[0].name}” and “${groups[1].name}”, the first two columns with data; ` +
         `not included: ${ignored.map((n) => `“${n}”`).join(", ")}.`
       : "";
-    return notes(p) + rankNote + rows + which;
+    return notes(p) + bayesTostNote(p) + rankNote + rows + which;
   },
   subtitle: (params) => subtitle(withDefaults(params)),
 };

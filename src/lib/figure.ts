@@ -703,7 +703,7 @@ export function composeFigureSvg(
   const parts: string[] = [];
   if (figure.figureTitle)
     parts.push(
-      `<text x="${widthPt / 2}" y="${fontSizePt + 6}" text-anchor="middle" font-family="${titleFamily}" font-size="${titleSize}" font-weight="${titleWeight}"${titleSlant}${titleDecoration}${titleFill}>${escapeXml(figure.figureTitle)}</text>`,
+      `<text x="${widthPt / 2}" y="${fontSizePt + 6}" text-anchor="middle" font-family="${escapeXml(titleFamily)}" font-size="${titleSize}" font-weight="${titleWeight}"${titleSlant}${titleDecoration}${titleFill}>${escapeXml(figure.figureTitle)}</text>`,
     );
   for (const panel of figure.panels) {
     const rect = rectOf.get(panel);
@@ -732,7 +732,7 @@ export function composeFigureSvg(
       position === "top-right" ? rect.x + rect.width - 6 : position === "above-panel" ? rect.x + rect.width / 2 : rect.x + 6;
     const anchor = position === "top-right" ? "end" : position === "above-panel" ? "middle" : "start";
     parts.push(
-      `<text x="${labelX}" y="${rect.y + fontSizePt + 2}" text-anchor="${anchor}" font-family="${labelFamily}" font-size="${fontSizePt}" font-weight="${fontWeight}"${labelSlant}${labelDecoration}${labelFill}>${escapeXml(panel.label)}</text>`,
+      `<text x="${labelX}" y="${rect.y + fontSizePt + 2}" text-anchor="${anchor}" font-family="${escapeXml(labelFamily)}" font-size="${fontSizePt}" font-weight="${fontWeight}"${labelSlant}${labelDecoration}${labelFill}>${escapeXml(panel.label)}</text>`,
     );
     if (panel.title) {
       const t = panel.titleStyle;
@@ -743,7 +743,7 @@ export function composeFigureSvg(
       const pDecoration = (t?.underline ?? figure.labelStyle.underline) ? ' text-decoration="underline"' : "";
       const pFill = t?.color ? ` fill="${escapeXml(t.color)}"` : labelFill;
       parts.push(
-        `<text x="${rect.x + rect.width / 2}" y="${rect.y + fontSizePt * 2 + 8}" text-anchor="middle" font-family="${pFamily}" font-size="${pSize}" font-weight="${pWeight}"${pSlant}${pDecoration}${pFill}>${escapeXml(panel.title)}</text>`,
+        `<text x="${rect.x + rect.width / 2}" y="${rect.y + fontSizePt * 2 + 8}" text-anchor="middle" font-family="${escapeXml(pFamily)}" font-size="${pSize}" font-weight="${pWeight}"${pSlant}${pDecoration}${pFill}>${escapeXml(panel.title)}</text>`,
       );
     }
   }
@@ -757,7 +757,7 @@ export function composeFigureSvg(
     sharedEntries.forEach((e, i) => {
       parts.push(
         `<rect x="${x}" y="${y - fontSizePt + 2}" width="${swatch}" height="${swatch}" fill="${escapeXml(e.color)}"/>`,
-        `<text x="${x + swatch + gap}" y="${y}" font-family="${fontFamily}" font-size="${fontSizePt}">${escapeXml(e.name)}</text>`,
+        `<text x="${x + swatch + gap}" y="${y}" font-family="${escapeXml(fontFamily)}" font-size="${fontSizePt}">${escapeXml(e.name)}</text>`,
       );
       x += widths[i] + gap;
     });
