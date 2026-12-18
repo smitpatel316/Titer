@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, open, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } from "node:fs/promises";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import app from "../../package.json";
 import { formatWriteReport, writePrism } from "../../src/lib/prism-write";
 import { parseProjectText, serializeProjectFile } from "../../src/lib/project-file";
@@ -130,6 +130,23 @@ async function writeNewFile(output: string, data: string | Uint8Array) {
   }
 }
 
+/** Canonical location: symlinks resolved for the nearest existing ancestor. */
+async function canonicalLocation(path: string): Promise<string> {
+  const missing: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      const real = await realpath(current);
+      return missing.length ? join(real, ...missing.reverse()) : real;
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolve(path);
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
 /** Converts one file to a new output, with the source-preservation guard. */
 async function convertToFile(input: string, output: string, inputType: InputType): Promise<Conversion> {
   const source = await readSource(input);
@@ -183,12 +200,24 @@ async function convertBatch(argv: string[]) {
   const outputDir = resolve(invocationDir, outputArg);
   const inputStat = await stat(inputDir).catch(() => null);
   if (!inputStat?.isDirectory()) usage(`Input folder “${inputDir}” isn't a folder — check the path.`);
-  if (outputDir === inputDir || outputDir.startsWith(inputDir + sep)) {
+  const canonicalInput = await canonicalLocation(inputDir);
+  const canonicalOutput = await canonicalLocation(outputDir);
+  if (canonicalOutput === canonicalInput || canonicalOutput.startsWith(canonicalInput + sep)) {
     usage("Output folder must be outside the input folder, so converted projects never land among the sources.");
   }
   await mkdir(outputDir, { recursive: true }).catch(() => {
     throw new Error(`Can't create output folder “${outputDir}” — check the path and permissions.`);
   });
+
+  const jsonPath = join(outputDir, "import-loss-report.json");
+  const textPath = join(outputDir, "import-loss-report.txt");
+  for (const reportPath of [jsonPath, textPath]) {
+    if (await lstat(reportPath).then(() => true, () => false)) {
+      throw new Error(
+        `Can't write the loss report “${reportPath}” — it already exists. Choose a different output folder so the earlier record is preserved.`,
+      );
+    }
+  }
 
   const entries = await readdir(inputDir, { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -227,14 +256,8 @@ async function convertBatch(argv: string[]) {
   }
 
   const report = summarizeBatch(files);
-  const jsonPath = join(outputDir, "import-loss-report.json");
-  const textPath = join(outputDir, "import-loss-report.txt");
-  await writeFile(jsonPath, `${JSON.stringify(report, null, 2)}\n`).catch(() => {
-    throw new Error(`Can't write the loss report “${jsonPath}” — check the folder and available disk space.`);
-  });
-  await writeFile(textPath, `${formatBatchReportText(report)}\n`).catch(() => {
-    throw new Error(`Can't write the loss report “${textPath}” — check the folder and available disk space.`);
-  });
+  await writeNewFile(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
+  await writeNewFile(textPath, `${formatBatchReportText(report)}\n`);
 
   if (asJson) {
     console.log(JSON.stringify(report, null, 2));

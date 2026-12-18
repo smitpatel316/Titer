@@ -12,7 +12,7 @@
 // output objects, not just in the report text.
 import { deepStrictEqual, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -485,6 +485,65 @@ const BAD_ERROR =
       colReport.files[0].error,
     );
     check("H8 existing output not overwritten", (await readFile(join(colOut, "a.hlx"), "utf8")) === "sentinel");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// ── I. Batch reports exclusive; output folder checked canonically ──────────
+{
+  const dir = await mkdtemp(join(tmpdir(), "titer-seq945-cr-"));
+  try {
+    const inDir = join(dir, "in");
+    const outDir = join(dir, "out");
+    await mkdir(inDir, { recursive: true });
+    await writeFile(join(inDir, "a.pzfx"), PZFX_TEXT);
+    const first = runCli(dir, "--batch", inDir, outDir);
+    check("I1 first batch exits 0", first.status === 0, `status=${first.status} ${first.stderr}`);
+    const json1 = await readFile(join(outDir, "import-loss-report.json"), "utf8");
+    const txt1 = await readFile(join(outDir, "import-loss-report.txt"), "utf8");
+    await writeFile(join(inDir, "b.pzfx"), PZFX_TEXT);
+    const second = runCli(dir, "--batch", inDir, outDir);
+    check(
+      "I2 rerun refuses before converting (reports exist)",
+      second.status === 1 && /loss report.*already exists/.test(`${second.stdout}${second.stderr}`),
+      `status=${second.status} out=${second.stdout} err=${second.stderr}`,
+    );
+    check(
+      "I3 earlier JSON record preserved byte-identical",
+      (await readFile(join(outDir, "import-loss-report.json"), "utf8")) === json1,
+    );
+    check(
+      "I4 earlier text record preserved byte-identical",
+      (await readFile(join(outDir, "import-loss-report.txt"), "utf8")) === txt1,
+    );
+    check("I5 rerun converted nothing new", !existsSync(join(outDir, "b.hlx")));
+
+    const sIn = join(dir, "s-in");
+    const sOut = join(dir, "s-out");
+    await mkdir(sIn, { recursive: true });
+    await mkdir(sOut, { recursive: true });
+    await writeFile(join(sIn, "a.pzfx"), PZFX_TEXT);
+    const sentinel = join(dir, "sentinel.txt");
+    await writeFile(sentinel, "sentinel");
+    await symlink(sentinel, join(sOut, "import-loss-report.json"));
+    const sRun = runCli(dir, "--batch", sIn, sOut);
+    check(
+      "I6 symlinked report path refused",
+      sRun.status === 1 && /loss report.*already exists/.test(`${sRun.stdout}${sRun.stderr}`),
+      `status=${sRun.status} out=${sRun.stdout} err=${sRun.stderr}`,
+    );
+    check("I7 sentinel target untouched", (await readFile(sentinel, "utf8")) === "sentinel");
+    check("I8 no conversion behind symlinked report", !existsSync(join(sOut, "a.hlx")));
+
+    const linkOut = join(dir, "link-out");
+    await symlink(inDir, linkOut);
+    const linkRun = runCli(dir, "--batch", inDir, linkOut);
+    check(
+      "I9 symlinked output into input refused",
+      linkRun.status === 2 && /outside the input folder/.test(linkRun.stderr),
+      `status=${linkRun.status} err=${linkRun.stderr}`,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
