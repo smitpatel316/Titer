@@ -2617,8 +2617,27 @@ export function refLineParts(
   const [value, across] = horizontal ? (["x", "y"] as const) : (["y", "x"] as const);
   const bandShapes = (lines ?? []).flatMap((l) => {
     const half = l.band && bandHalf ? bandHalf(l) : undefined;
-    if (half === undefined || !(half > 0) || (yScale !== "linear" && l.value - half <= 0)) return [];
-    const ink = l.band?.fill ?? l.color ?? INK;
+    // A non-finite half or edge (a typed amount near the double limit)
+    // is no band at all — an Infinity coordinate is not a shape Plotly
+    // can draw, and it serializes to null in an export (sweep 139).
+    if (
+      half === undefined ||
+      !Number.isFinite(half) ||
+      !(half > 0) ||
+      !Number.isFinite(l.value - half) ||
+      !Number.isFinite(l.value + half) ||
+      (yScale !== "linear" && l.value - half <= 0)
+    )
+      return [];
+    // `withOpacity` reads hex: a fill or line colour that isn't
+    // #rrggbb (a named colour an older MCP call stored) must fall back
+    // to the ink, never be misread as hex digits (sweep 139).
+    const hex = (c: string | undefined) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
+    const ink = hex(l.band?.fill) ?? hex(l.color) ?? INK;
+    const opacity =
+      l.band?.opacity !== undefined && Number.isFinite(l.band.opacity)
+        ? Math.min(1, Math.max(0, l.band.opacity))
+        : 0.25;
     return [
       {
         type: "rect",
@@ -2628,7 +2647,7 @@ export function refLineParts(
         [`${value}ref`]: value,
         [`${value}0`]: l.value - half,
         [`${value}1`]: l.value + half,
-        fillcolor: withOpacity(ink, l.band?.opacity ?? 0.25),
+        fillcolor: withOpacity(ink, opacity),
         line: { color: ink, width: 0 },
         layer: "below",
       },

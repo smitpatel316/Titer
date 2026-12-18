@@ -1,7 +1,8 @@
 // Analyses and graphs name the columns and groups they use: the data sets an analysis
 // runs on, a regression's X and Y, a multiple regression's variables, a scatter's variables, a
 // volcano's columns or groups, the comparisons drawn as stars, the
-// series styled by hand, and the points styled one by one (by column and row). When a
+// series styled by hand, a reference line's band group, and the points styled one by
+// one (by column and row). When a
 // table edit renames a column or group, or moves rows, its analyses and graphs follow,
 // so they keep working on the same data.
 import type { AnalysisParams } from "../stats/types";
@@ -164,6 +165,15 @@ export function followTable(node: ProjectNode, { renamed = {}, rows, permuted }:
     if (options.sigShifts)
       options.sigShifts = Object.fromEntries(Object.entries(options.sigShifts).map(([k, v]) => [renamePair(k), v]));
     if (options.series) options.series = Object.fromEntries(Object.entries(options.series).map(([k, v]) => [to(k), v]));
+    // A reference line's band names its group (seq 947): it follows a
+    // rename like the series and sets do, or the band silently stops
+    // resolving the moment its group is renamed (sweep 139).
+    if (options.refLines)
+      options.refLines = options.refLines.map((line) =>
+        line.band?.group && renamed[line.band.group]
+          ? { ...line, band: { ...line.band, group: renamed[line.band.group] } }
+          : line,
+      );
     if (options.points) options.points = movePoints(options.points, to, rows, columns);
     return { ...node, graphOptions: options };
   }

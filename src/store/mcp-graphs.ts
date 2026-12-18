@@ -726,8 +726,11 @@ function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
         job,
         `“refLines[${i}].width” must be between ${GRAPH_LIMITS.lineWidth.min} and ${GRAPH_LIMITS.lineWidth.max}.`,
       );
-    if (line.color !== undefined && typeof line.color !== "string")
-      throw jobErr(job, `“refLines[${i}].color” must be a color string.`);
+    if (line.color !== undefined && (typeof line.color !== "string" || !/^#[0-9a-f]{6}$/i.test(line.color)))
+      throw jobErr(
+        job,
+        `“refLines[${i}].color” must be a #rrggbb color (the saved-file format — anything else vanishes on reload, and a band without its own fill misreads it as hex).`,
+      );
     if (line.label !== undefined && typeof line.label !== "string")
       throw jobErr(job, `“refLines[${i}].label” must be a string.`);
     if (line.labelPlace !== undefined && !((REF_LABEL_PLACES as readonly string[]).includes(line.labelPlace as string)))
@@ -739,17 +742,24 @@ function validatedRefLines(job: McpJob, value: unknown): RefLine[] {
       const b = line.band;
       if (!((REF_BAND_KINDS as readonly string[]).includes(b.kind as string)))
         throw jobErr(job, `“refLines[${i}].band.kind” must be one of: ${REF_BAND_KINDS.join(", ")}.`);
-      if (b.kind === "plusminus" && (!isFiniteNumber(b.amount) || (b.amount as number) <= 0))
+      // The field the other kind reads may ride along (the panel keeps
+      // it across a kind toggle), but a present one must still be
+      // valid — never silently dropped (sweep 139).
+      if (b.amount !== undefined && (!isFiniteNumber(b.amount) || (b.amount as number) <= 0))
+        throw jobErr(job, `“refLines[${i}].band.amount” must be a number greater than 0.`);
+      if (b.kind === "plusminus" && b.amount === undefined)
         throw jobErr(job, `“refLines[${i}].band.amount” must be a number greater than 0 for a “plusminus” band.`);
-      if (b.kind !== "plusminus" && (typeof b.group !== "string" || !b.group))
+      if (b.group !== undefined && (typeof b.group !== "string" || !b.group))
+        throw jobErr(job, `“refLines[${i}].band.group” must be a data set name.`);
+      if (b.kind !== "plusminus" && b.group === undefined)
         throw jobErr(job, `“refLines[${i}].band.group” must be a data set name for a “${String(b.kind)}” band.`);
       if (b.fill !== undefined && (typeof b.fill !== "string" || !/^#[0-9a-f]{6}$/i.test(b.fill)))
         throw jobErr(job, `“refLines[${i}].band.fill” must be a #rrggbb color (the saved-file format).`);
       if (b.opacity !== undefined && (!isFiniteNumber(b.opacity) || (b.opacity as number) < 0 || (b.opacity as number) > 1))
         throw jobErr(job, `“refLines[${i}].band.opacity” must be between 0 and 1.`);
       band = { kind: b.kind as RefBandKind };
-      if (b.kind === "plusminus") band.amount = b.amount as number;
-      else band.group = b.group as string;
+      if (b.amount !== undefined) band.amount = b.amount as number;
+      if (b.group !== undefined) band.group = b.group as string;
       if (b.fill !== undefined) band.fill = b.fill as string;
       if (b.opacity !== undefined) band.opacity = b.opacity as number;
     }
