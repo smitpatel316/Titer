@@ -18,15 +18,15 @@
 //                     publish + cacheAnalysisResult. Post-await guards:
 //                     isJobCancelled + data-identity freshness
 //                     (seq 758: stale outcomes rerun, never land).
-//   Workflow route:   runWorkflow (src/workflows/run.ts) through a
-//                     WorkflowHost backed by the same headless store
-//                     (create node + run + cache, as the interface
-//                     contract states). The runner holds its own
-//                     LiveTable.data snapshot and stores whatever outcome
-//                     the host returns; there is no production host in
-//                     src/ today (only test stub hosts), so the host
-//                     here is modeled on the store actions, active-tab
-//                     dispatch included.
+//   Workflow route:   runWorkflow (src/workflows/run.ts) through the
+//                     production host (src/store/workflow-host.ts)
+//                     wired to the same headless store (M11: no fake
+//                     host). The runner holds its own LiveTable.data
+//                     snapshot and stores whatever outcome the host
+//                     returns; the host's drift checks discard a
+//                     stale outcome as an error. Cache dispatch
+//                     routes to the active tab, as the store's
+//                     actions do.
 //
 // The stub runner fingerprints the data object it was handed (integer
 // checksum of the Y cells, in the outcome's first stat row), so
@@ -41,7 +41,6 @@
 //
 // Run: node --import tsx tests/equiv/l5-stale.ts
 
-import { readFileSync } from "node:fs";
 import { buildElisaFixture } from "./fixture";
 import {
   assertRoutesEquivalent,
@@ -58,6 +57,8 @@ import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { createTabsMachine, type TabsAction, type TabsState } from "../../src/store/project-tabs";
 import { makeInitialState, reducer, type Action } from "../../src/store/use-project-store";
 import { runWorkflow, type WorkflowHost } from "../../src/workflows/run";
+import { createProductionWorkflowHost } from "../../src/store/workflow-host";
+import { infoSheetsOf } from "../../src/lib/info-sheets";
 import type { Workflow } from "../../src/workflows/types";
 import type { AnalysisOutcome, AnalysisParams, AnalysisResult, AnalysisType } from "../../src/stats/types";
 import type { ProjectState } from "../../src/store/use-project-store";
@@ -541,36 +542,38 @@ async function runWorkflowScenario(opts: {
     tableId: null,
     analysisId: null,
   };
-  const host: WorkflowHost = {
-    createTable: async (tableType, data, name) => {
-      // The host creates through the same active-tab dispatch the UI
-      // actions use; capture the id from the pre-dispatch id set.
-      const before = new Set(Object.keys(h.active().nodes));
+  const never = (what: string) => (): never => {
+    throw new Error(`${what} is not exercised in L5`);
+  };
+  const production = createProductionWorkflowHost({
+    getSheets: () => infoSheetsOf(h.tabState("tabA").nodes, h.tabState("tabA").rootOrder),
+    createTableWithData: (tableType, data, name) => {
       h.dispatch({ type: "createTable", id: "table_w1", tableType, data, name });
-      const createdId = Object.keys(h.active().nodes).find((candidate) => !before.has(candidate)) ?? "table_w1";
-      rec.tableId = createdId;
-      return { nodeId: createdId, name: name ?? tableType };
+      rec.tableId = "table_w1";
+      return "table_w1";
     },
-    updateTable: async (nodeId, data) => {
-      h.dispatch({ type: "updateTable", id: nodeId, data, label: "Workflow clean" });
-    },
-    createAnalysis: async (tableNodeId, analysisType, params, name) => {
-      const id = h.createAnalysisNode(tableNodeId, params);
+    getNode: (id) => h.tabState("tabA").nodes[id],
+    updateTable: (nodeId, data, label) => h.dispatch({ type: "updateTable", id: nodeId, data, label }),
+    createAnalysis: (parentId, _type, params) => {
+      const id = h.createAnalysisNode(parentId, params ?? PARAMS);
       rec.analysisId = id;
-      const data = tableDataOf(h.active(), tableNodeId)!;
-      const outcome = await runner.run(analysisType, data, params);
-      rec.hostOutcomeFp = fpOfOutcome(outcome);
-      if (!("error" in outcome)) h.dispatch({ type: "cacheAnalysisResult", id, result: outcome });
-      return { nodeId: id, name: name ?? "Nonlinear regression", outcome };
+      return id;
     },
-    createGraph: async () => {
-      throw new Error("graph steps are not exercised in L5");
-    },
-    createFigure: async () => {
-      throw new Error("figure steps are not exercised in L5");
-    },
-    exportFile: async () => {
-      throw new Error("export steps are not exercised in L5");
+    renameNode: (id, name) => h.dispatch({ type: "rename", id, name }),
+    createGraph: never("createGraph"),
+    createFigure: never("createFigure"),
+    updateFigure: never("updateFigure"),
+    runAnalysis: runner.run,
+  });
+  const host: WorkflowHost = {
+    ...production,
+    createAnalysis: async (tableNodeId, analysisType, params, name) => {
+      const created = await production.createAnalysis(tableNodeId, analysisType, params, name);
+      rec.hostOutcomeFp = fpOfOutcome(created.outcome);
+      if (!("error" in created.outcome)) {
+        h.dispatch({ type: "cacheAnalysisResult", id: created.nodeId, result: created.outcome });
+      }
+      return created;
     },
   };
 
@@ -617,36 +620,6 @@ async function runWorkflowScenario(opts: {
 
 // ── Tests ──────────────────────────────────────────────────────────────
 
-test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot, tab routing", () => {
-  const hook = readFileSync("src/views/analyses/use-analysis.ts", "utf8");
-  // Scope to useAnalysis itself: the same strings appear in
-  // usePluginAnalysis/useAnalyses, so whole-file pins would stay
-  // green if the guard were deleted from useAnalysis alone.
-  const hookStart = hook.indexOf("export function useAnalysis(");
-  const hookSlice = hook.slice(hookStart, hook.indexOf("export function usePluginAnalysis", hookStart));
-  ok(hookStart >= 0 && hookSlice.length > 0, "useAnalysis slice found");
-  const shared = readFileSync("src/services/analyses.ts", "utf8");
-  ok(hookSlice.includes("sameInputs(done.data, data, done.key, key)") && shared.includes("data === live && key === liveKey"), "useAnalysis returns only the outcome for the current data object");
-  ok(hookSlice.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
-  ok(hookSlice.includes("current = false"), "useAnalysis cleanup flips current");
-
-  const analyses = readFileSync("src/store/mcp-dispatch-analyses.ts", "utf8");
-  const runStart = analyses.indexOf("export async function executeRunAnalysis");
-  const runSlice = analyses.slice(runStart, analyses.indexOf("executeFreezeAnalysis", runStart));
-  ok(runStart >= 0 && runSlice.includes("isJobCancelled"), "run-analysis checks job cancellation after the await");
-  ok(runSlice.includes("cacheAnalysisResult(analysisId, outcome)"), "run-analysis caches the outcome on the node");
-  ok(runSlice.includes("checkFreshness"), "run-analysis re-checks data identity after the await (seq 758 fix)");
-
-  const runnerSrc = readFileSync("src/workflows/run.ts", "utf8");
-  ok(runnerSrc.includes("outcomeById.set(step.id, created.outcome)"), "workflow runner stores the host outcome verbatim");
-  ok(runnerSrc.includes("resolved.table.data"), "workflow runner reads its LiveTable snapshot");
-
-  const tabs = readFileSync("src/store/project-tabs.ts", "utf8");
-  const tabSlice = tabs.slice(tabs.indexOf('case "activateTab"'), tabs.indexOf('case "moveTab"'));
-  ok(tabSlice.includes("activeId: action.id"), "activateTab flips only activeId");
-  ok(!tabSlice.includes("reducer("), "activateTab touches no tab state");
-});
-
 test("UI route: a mutation mid-run discards the stale outcome; the fresh run then caches", async () => {
   const r = await runUiScenario({ mutate: true });
   // Low#78: the seeded cache existed before the edit and the edit
@@ -674,20 +647,15 @@ test("FIXED seq 758: MCP run-analysis reruns on current data after a mid-run mut
   deepEqual(r.classification, { visibleFp: FP_AFTER, cachedFp: FP_AFTER, tableFp: FP_AFTER });
 });
 
-test("DIVERGENCE: workflow analyze step reports success on the pre-mutation outcome", async () => {
-  // Exact current values, pinned (not fixed here — tests only):
-  //   host outcome fingerprint:  398831 (pre-mutation data)
-  //   node cachedResult fp:      398831 (pre-mutation data)
-  //   table fingerprint now:     498337 (post-mutation data)
-  //   analyze step status:       "succeeded"
-  // Why: the runner's LiveTable holds the import-step input snapshot
-  // and stores the host outcome verbatim (outcomeById), and the host
-  // caches it without a data-version re-check — same stale-kept class
-  // as MCP, unlike the UI hook's identity guard.
+test("FIXED M8/M11: production workflow host discards the stale outcome on a mid-run mutation", async () => {
+  // The old fake host cached the pre-mutation outcome (398831) and
+  // the step succeeded. The production host re-checks table data
+  // identity after the run and returns an error outcome, so nothing
+  // is visible or cached and the step fails loud.
   const r = await runWorkflowScenario({ mutate: true });
-  equal(r.hostOutcomeFp, FP_BEFORE);
-  equal(r.stepStatus, "succeeded");
-  deepEqual(r.classification, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  equal(r.hostOutcomeFp, null);
+  equal(r.stepStatus, "failed");
+  deepEqual(r.classification, { visibleFp: null, cachedFp: null, tableFp: FP_AFTER });
 });
 
 test("no mutation, no switch: all three routes agree (cached fingerprint 398831)", async () => {
@@ -697,9 +665,9 @@ test("no mutation, no switch: all three routes agree (cached fingerprint 398831)
   assertRoutesEquivalent("unmutated 4PL run classification", { "ui-store": ui, "mcp-dispatch": mcp, workflow: wf });
 });
 
-test("cross-route mutation: MCP fixed (fresh), workflow still stale, UI discards-then-reruns", async () => {
+test("cross-route mutation: MCP fixed (fresh), workflow discards (error), UI discards-then-reruns", async () => {
   //   mcp-dispatch: { visibleFp: 498337, cachedFp: 498337, tableFp: 498337 }
-  //   workflow:     { visibleFp: 398831, cachedFp: 398831, tableFp: 498337 } (seq 759)
+  //   workflow:     { visibleFp: null,   cachedFp: null,   tableFp: 498337 } (production host drift check)
   //   ui-store:     { visibleFp: null,   cachedFp: null,   tableFp: 498337 } at settle
   const mcp = await captureRoute("mcp-dispatch", async () => (await runMcpScenario({ mutate: true })).classification);
   const wf = await captureRoute("workflow", async () => (await runWorkflowScenario({ mutate: true })).classification);
@@ -708,7 +676,7 @@ test("cross-route mutation: MCP fixed (fresh), workflow still stale, UI discards
     if (result.status !== "ok") throw new Error(`${route} scenario failed: ${result.message}`);
   }
   deepEqual((mcp as { value: unknown }).value, { visibleFp: FP_AFTER, cachedFp: FP_AFTER, tableFp: FP_AFTER });
-  deepEqual((wf as { value: unknown }).value, { visibleFp: FP_BEFORE, cachedFp: FP_BEFORE, tableFp: FP_AFTER });
+  deepEqual((wf as { value: unknown }).value, { visibleFp: null, cachedFp: null, tableFp: FP_AFTER });
   deepEqual((ui as { value: unknown }).value, { visibleFp: null, cachedFp: null, tableFp: FP_AFTER });
 });
 

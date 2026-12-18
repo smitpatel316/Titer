@@ -37,7 +37,7 @@ import { defaultStorage, type StorageLike } from "./storage";
 export const MARKETPLACE_INSTALLED_KEY = "titer.marketplace.installed.v1";
 
 export interface MarketplaceStoreDeps {
-  managed?: { listing: MarketplaceListing; allowed: readonly PluginPermission[] };
+  managed?: { listing: MarketplaceListing; allowed: readonly PluginPermission[]; incompatibility?: string };
   loader: PluginLoaderPort;
   storage?: StorageLike;
   /** Fetch index text. Default: global fetch. */

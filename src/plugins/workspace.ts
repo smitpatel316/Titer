@@ -44,6 +44,29 @@ export function menuCaptureLive(
   return records === undefined || records.some((r) => r.manifest.id === capture.pluginId);
 }
 
+/** Workspace panels that cannot run on this build but would be
+ *  dock-eligible for `node` if they could (M7): the dock actions bar
+ *  alerts with the incompatibility reason instead of the panel
+ *  vanishing silently. Eligibility mirrors workspaceRecords. */
+export function incompatiblePanels(
+  installed: readonly PluginRecord[],
+  node?: ProjectNode,
+): PluginRecord[] {
+  return installed.filter(({ status, manifest }) => {
+    if (status !== "incompatible" || !manifest.entry) return false;
+    switch (manifest.workspacePanel) {
+      case "flow":
+        return !!node?.flowSample;
+      case "table":
+        return node?.type === "table";
+      case "project":
+        return true;
+      default:
+        return false;
+    }
+  });
+}
+
 const sites = ["https://labforge.smitpatel.net", "https://labforge-staging.smitpatel.net"];
 export function reviewTarget(id: string, hosts: readonly string[], url: string) {
   if (id !== "titer.labforge") return null;

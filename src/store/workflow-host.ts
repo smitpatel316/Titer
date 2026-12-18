@@ -97,6 +97,7 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
         // The runner handles table replacement itself so it can refresh
         // its input for a later independent step. Here we own parameter drift.
         if ((initial && !live) || deps.getNode(tableNodeId)?.data !== dataAtStart ||
+            initial?.parentId !== live?.parentId ||
             initial?.analysisParams !== live?.analysisParams ||
             !sameInputs(initial?.analysisType, live?.analysisType, prepared.key, current.key)) {
           outcome = { error: "The analysis inputs changed during execution. The stale result was discarded." };
@@ -108,6 +109,13 @@ export function createProductionWorkflowHost(deps: WorkflowHostDeps): WorkflowHo
       check("create-graph");
       const nodeId = deps.createGraph(tableNodeId, graphType, options);
       await settleCommit();
+      // Parent drift (M8): a graph dragged under another table during
+      // the settle is no longer the step's graph of this table — fail
+      // the step loud instead of reporting it under the wrong parent.
+      const live = deps.getNode(nodeId);
+      if (live && live.parentId !== tableNodeId) {
+        throw new Error("The graph was moved to another table while it was being created, so the step was stopped.");
+      }
       return { nodeId, name: actualName(nodeId, graphType) };
     },
     createFigure: async (graphNodeIds, opts) => {
