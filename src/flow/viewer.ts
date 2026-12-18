@@ -54,8 +54,10 @@ export interface FlowPlotOptions {
   highlightPopulation?: { indices: readonly number[]; name: string };
   /** Gate overlay (seq 450, F3): the drawn gate shapes for this
    *  parameter pair, as Plotly layout shapes. Range / boolean
-   *  predicates have no 2-D geometry and contribute no shape. */
-  gateOverlay?: FlowPopulationPredicate[];
+   *  predicates have no 2-D geometry and contribute no shape. An entry
+   *  may carry a label (the population's name + % — Dec 18 QA: a drawn
+   *  gate must say what it caught, on the plot). */
+  gateOverlay?: (FlowPopulationPredicate | { predicate: FlowPopulationPredicate; label: string })[];
   /** Restrict the plot to one gated population (seq 450, F3): only that
    *  population's events are binned / drawn. The population's predicate
    *  comes from `gatingPopulations` (the sample's gating tree) and is
@@ -104,6 +106,10 @@ export interface FlowHistogramOptions {
   gatingPopulations?: FlowPopulationRef[];
 }
 
+// Axis titles in Plotly's object form ({ title: { text } }), as every
+// other graph family draws them, with automargin so the title always has
+// room (Dec 18 QA: string titles on flow graphs never showed — Smit
+// couldn't tell X=FSC-A from Y=SSC-A on the dot plot).
 const layoutFor = (
   title: string,
   xName: string,
@@ -112,9 +118,9 @@ const layoutFor = (
   xAxisExtra: Record<string, unknown> = {},
   yAxisExtra: Record<string, unknown> = {},
 ): Record<string, unknown> => ({
-  title,
-  xaxis: { title: xName, ...xAxisExtra },
-  yaxis: { title: yName, ...yAxisExtra },
+  title: { text: title },
+  xaxis: { title: { text: xName }, automargin: true, ...xAxisExtra },
+  yaxis: { title: { text: yName }, automargin: true, ...yAxisExtra },
   ...extra,
 });
 
@@ -339,6 +345,72 @@ export function gateShapesForPredicates(
   return predicates.flatMap((p) => gateShapeForPredicate(p, xParam, yParam));
 }
 
+/** Where a gate's label sits: the top-centre of its geometry, in axis
+ *  values; none when the predicate has no 2-D geometry on this pair. */
+function gateLabelAt(
+  predicate: FlowPopulationPredicate,
+  xParam: string,
+  yParam: string,
+): { x: number; y: number } | undefined {
+  switch (predicate.kind) {
+    case "rect":
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return undefined;
+      return { x: (predicate.xMin + predicate.xMax) / 2, y: predicate.yMax };
+    case "ellipse":
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return undefined;
+      return { x: predicate.cx, y: predicate.cy + predicate.ry };
+    case "polygon": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam || !predicate.vertices.length)
+        return undefined;
+      const xs = predicate.vertices.map(([x]) => x);
+      const ys = predicate.vertices.map(([, y]) => y);
+      return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.max(...ys) };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The layout pieces a gate overlay contributes: its shapes plus a label
+ *  annotation per labelled gate on this parameter pair. */
+function gateOverlayParts(opts: FlowPlotOptions): {
+  shapes: Record<string, unknown>[];
+  annotations: Record<string, unknown>[];
+} {
+  const shapes: Record<string, unknown>[] = [];
+  const annotations: Record<string, unknown>[] = [];
+  for (const entry of opts.gateOverlay ?? []) {
+    const predicate = "predicate" in entry ? entry.predicate : entry;
+    shapes.push(...gateShapeForPredicate(predicate, opts.xParam, opts.yParam));
+    if ("label" in entry) {
+      const at = gateLabelAt(predicate, opts.xParam, opts.yParam);
+      if (at) {
+        annotations.push({
+          text: entry.label,
+          x: at.x,
+          y: at.y,
+          xref: "x",
+          yref: "y",
+          xanchor: "center",
+          yanchor: "bottom",
+          showarrow: false,
+          font: { size: 12, color: "#ef4444" },
+        });
+      }
+    }
+  }
+  return { shapes, annotations };
+}
+
+/** The layout extra a gate overlay contributes (shapes + labels). */
+function gateExtra(opts: FlowPlotOptions): Record<string, unknown> {
+  const gates = gateOverlayParts(opts);
+  return {
+    ...(gates.shapes.length ? { shapes: gates.shapes } : {}),
+    ...(gates.annotations.length ? { annotations: gates.annotations } : {}),
+  };
+}
+
 /** Dot plot: WebGL scattergl, density-aware by construction — the capped
  *  overlay sits on the full-data computation underneath, never 1:1. When
  *  restricted to a population, the cap applies to that population's
@@ -379,10 +451,12 @@ export function buildFlowDotPlot(opts: FlowPlotOptions): FlowFigure {
       showlegend: true,
     });
   }
-  const shapes = opts.gateOverlay ? gateShapesForPredicates(opts.gateOverlay, opts.xParam, opts.yParam) : [];
+  const gates = gateOverlayParts(opts);
+  const shapes = gates.shapes;
   const notes = cappedNote(idx.length, count);
   if (opts.highlightPopulation)
     notes.push(...cappedNote(highlightDrawn, highlightTotal, "Highlight", notes.length));
+  notes.push(...gates.annotations);
 
   return {
     data,
@@ -427,7 +501,7 @@ export function buildFlowDensityPlot(opts: FlowPlotOptions): FlowFigure {
       `Density: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      {},
+      gateExtra(opts),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),
@@ -453,7 +527,7 @@ export function buildFlowContourPlot(opts: FlowPlotOptions): FlowFigure {
       `Contour: ${opts.yParam} vs ${opts.xParam}${pop ? ` — ${pop}` : ""}`,
       opts.xParam,
       opts.yParam,
-      {},
+      gateExtra(opts),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
     ),
@@ -489,8 +563,12 @@ export function buildFlowPseudocolorPlot(opts: FlowPlotOptions): FlowFigure {
       opts.xParam,
       opts.yParam,
       (() => {
-        const notes = cappedNote(idx.length, x.length);
-        return notes.length ? { annotations: notes } : {};
+        const gates = gateOverlayParts(opts);
+        const notes = [...cappedNote(idx.length, x.length), ...gates.annotations];
+        return {
+          ...(gates.shapes.length ? { shapes: gates.shapes } : {}),
+          ...(notes.length ? { annotations: notes } : {}),
+        };
       })(),
       axisTicks(opts.xTransform),
       axisTicks(opts.yTransform),
