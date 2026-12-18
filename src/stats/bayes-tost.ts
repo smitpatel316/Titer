@@ -57,8 +57,8 @@ export function bayesTostParamError(p: {
   const { equivalenceLower: lo, equivalenceUpper: hi, equivalenceAlpha: alpha } = p;
   if ((lo === undefined) !== (hi === undefined))
     return "Equivalence bounds need both a lower and an upper bound.";
-  if (lo !== undefined && hi !== undefined && !(lo < hi))
-    return "The equivalence lower bound must be below the upper bound.";
+  if (lo !== undefined && hi !== undefined && (!Number.isFinite(lo) || !Number.isFinite(hi) || !(lo < hi)))
+    return "The equivalence bounds must be finite numbers, with the lower bound below the upper bound.";
   if (alpha !== undefined && (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 0.5))
     return "The equivalence alpha must be between 0 and 0.5 (0.05 is the standard level).";
   return undefined;

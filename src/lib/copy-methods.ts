@@ -35,8 +35,9 @@ export function apaStripZero(value: number | null | undefined): string {
  *  else three decimals with no leading zero. */
 export function apaP(p: number | null | undefined): string {
   if (p == null || Number.isNaN(p)) return "p = —";
-  if (!Number.isFinite(p)) return p > 0 ? "p = ∞" : "p = −∞";
+  if (!Number.isFinite(p) || p < 0 || p > 1) return "p = —";
   if (p < 0.001) return "p < .001";
+  if (p > 0.999) return "p > .999";
   const fixed = p.toFixed(3);
   return `p = ${fixed.startsWith("0.") ? fixed.slice(1) : fixed}`;
 }
@@ -145,7 +146,9 @@ function compareTwoGroups(p: Params, result: AnalysisResult): string | undefined
     }
     const d = stat("Cohen's d");
     if (finite(d)) {
-      text += ` Cohen's d was ${apaNum(d)} (95% CI ${apaCi(stat("Cohen's d 95% CI lower"), stat("Cohen's d 95% CI upper"))}).`;
+      const dLo = stat("Cohen's d 95% CI lower");
+      const dHi = stat("Cohen's d 95% CI upper");
+      text += ` Cohen's d was ${apaNum(d)}${finite(dLo) && finite(dHi) ? ` (95% CI ${apaCi(dLo, dHi)})` : ""}.`;
     }
   }
   return text;
@@ -196,7 +199,7 @@ function anova(p: Params, result: AnalysisResult): string | undefined {
   if (!names) return undefined;
   const subject =
     welch != null
-      ? "Welch's and Brown-Forsythe ANOVAs"
+      ? "A Welch's ANOVA"
       : `A one-way ANOVA${p?.lognormal === true ? " on the logarithms" : ""}`;
   let text = `${subject} compared the means of ${names}: F(${apaDf(dfn)}, ${apaDf(dfd)}) = ${apaNum(f)}, ${apaP(pv)}${tailNote(p)}.`;
   const eta2 = stat("R squared (eta squared)");
