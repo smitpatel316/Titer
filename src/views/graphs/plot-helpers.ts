@@ -1297,7 +1297,7 @@ export const legendRightMargin = (options: GraphOptions, names: string[]): numbe
 /** Page skeleton shared by every graph family (background, static-chart dragmode,
  *  font, margins, title) — only the axis shape differs per family. `rightMargin`
  *  overrides the right margin where a legend or colorbar needs the room (M13). */
-function chromeLayout(options: GraphOptions, rightMargin?: number): Record<string, unknown> {
+export function chromeLayout(options: GraphOptions, rightMargin?: number): Record<string, unknown> {
   const background = options.background === "transparent" ? "rgba(0,0,0,0)" : "#ffffff";
   return {
     paper_bgcolor: background,
@@ -1329,7 +1329,7 @@ function chromeLayout(options: GraphOptions, rightMargin?: number): Record<strin
 /** The legend, right of the plot, or where it was moved — in the legend's
  *  own font when it has one (2.0.19 F13); otherwise Plotly takes the
  *  graph's font, as before. */
-const legendOf = (options: GraphOptions) => {
+export const legendOf = (options: GraphOptions) => {
   const font = fontOverrides(options.legendStyle);
   return { x: 1.02, y: 1, xanchor: "left", ...(Object.keys(font).length ? { font } : {}), ...options.legend };
 };

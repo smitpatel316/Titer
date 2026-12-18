@@ -230,6 +230,7 @@ export const TELEMETRY_GRAPH_TYPES: readonly string[] = [
   "waterfall",
   "qq-plot",
   "residuals",
+  "radar",
   "venn",
   "upset",
   "mv-strip-plot",
