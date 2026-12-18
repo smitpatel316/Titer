@@ -101,12 +101,35 @@ export function fillSeries(data: TableData, column: number, startRow: number, va
     throw new Error(`there is no column ${column} to fill — the table has ${data.columns.length - 1} data columns.`);
   if (startRow < 0 || !Number.isInteger(startRow)) throw new Error("the start row must be a whole number from 0.");
   if (values.length === 0) return data;
+  if (values.length > MAX_SERIES_VALUES)
+    throw new Error(
+      `the number of values must be at most ${MAX_SERIES_VALUES.toLocaleString()} — select fewer rows, or run it in parts.`,
+    );
+  if (values.some((v) => typeof v !== "number" || !Number.isFinite(v)))
+    throw new Error("every series value must be a finite number.");
+  // A calculated column's cells are owned by its formula: the store
+  // funnel recomputes them after every edit, so a series written here
+  // would vanish behind an apparent success. Refuse instead, like the
+  // grid refuses typing into one.
+  if (data.calculated?.some((v) => v.name === data.columns[column]))
+    throw new Error(`"${data.columns[column]}" is a calculated variable — its formula owns its values.`);
+  // Only a Column table of summaries is one row high. Grouped/XY
+  // summary tables carry `groups` and hold many rows, but writeBlock's
+  // row limit keys off the table type this function used to hardcode
+  // as "column" — so a series into a grouped/XY summary table (the XY
+  // X column included) silently kept only its first value. Name the
+  // grouped shape when the data has it, and refuse a series that
+  // cannot fit the one-row Column summary shape rather than
+  // truncating it behind a success.
+  const groupedShape = typeof data.groups === "number" && data.groups > 0;
+  if (data.summary && !groupedShape && startRow + values.length > 1)
+    throw new Error("a Column table of summaries holds one row — the series does not fit.");
   return writeBlock(
     data,
     startRow,
     column,
     values.map((v) => [formatSeriesValue(v)]),
-    "column",
+    groupedShape ? "grouped" : "column",
   );
 }
 
