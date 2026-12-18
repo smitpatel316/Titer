@@ -27,7 +27,10 @@ function checkedRgbaImage(image: RgbaImage): RgbaImage {
   return image;
 }
 function checkedDpi(dpi: number): number {
-  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error(`Resolution must be a positive number of DPI — got ${dpi}.`);
+  // Bounded as well as positive: below 0.5 the TIFF resolution rational
+  // rounds to 0/1, and a huge dpi wraps the 32-bit resolution/ppm fields.
+  if (!Number.isFinite(dpi) || dpi < 0.5 || dpi > 10_000_000)
+    throw new Error(`Resolution must be between 0.5 and 10,000,000 DPI — got ${dpi}.`);
   return dpi;
 }
 function checkedRgb(rgb: Uint8Array): void {

@@ -26,7 +26,7 @@ export interface LossIssue {
 }
 
 /** ".prism" | ".pzfx" | ".hlx" for converted/failed files; the entry's actual
- *  extension (or "directory") for skipped ones. */
+ *  extension (or "directory" / "file" when it has none) for skipped ones. */
 export type LossFormat = string;
 
 export interface FileLossReport {
@@ -192,7 +192,12 @@ export function pzfxLossReport(imported: PzfxImportLike, source: string, output?
 }
 
 /** Loss report for a `.hlx` → Prism write, from the writer's report. */
-export function writeLossReport(report: WriteReportLike, source: string, output?: string): FileLossReport {
+export function writeLossReport(
+  report: WriteReportLike,
+  source: string,
+  output?: string,
+  readIssues: LossIssue[] = [],
+): FileLossReport {
   const transferred = [
     ...report.tables.map(tableEntry),
     ...report.analyses.map(analysisEntry),
@@ -216,7 +221,9 @@ export function writeLossReport(report: WriteReportLike, source: string, output?
     transferred,
     regenerated: [],
     dropped,
-    warnings: report.issues,
+    // Read-side issues (migrations, dropped hand-edited fields) are part
+    // of the loss picture too — the human text already names them.
+    warnings: [...readIssues, ...report.issues],
   };
 }
 

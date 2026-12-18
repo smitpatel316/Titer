@@ -545,12 +545,19 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     {
       const hasBreak = (v: unknown) => typeof v === "string" && /[\r\n]/.test(v);
       const breakOnly = (v: unknown) => hasBreak(v) && (v as string).replace(/\s/g, "") === "";
+      // Mirror the grouping the write below actually uses, declared
+      // format included — a renamed summary subcolumn ("A:Average")
+      // groups as one dataset there, so it must count as one title here.
+      const declaredForTitles = summaryFormatOf(data);
       const datasetTitles =
         tableType === "grouped"
           ? groupRuns(yColumns.map((c) => c.name)).map((r) => r.name)
           : tableType === "contingency" || tableType === "survival"
             ? yColumns.map((c) => c.name)
-            : groupYColumns(yColumns).map((set) => set.title);
+            : groupYColumns(
+                yColumns,
+                declaredForTitles !== "replicates" ? declaredForTitles : undefined,
+              ).map((set) => set.title);
       const fallbackTitles = [name, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
       const titleValues = [...fallbackTitles, ...rowTitles];
       const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));

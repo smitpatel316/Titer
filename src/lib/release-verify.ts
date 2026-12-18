@@ -70,7 +70,7 @@ function isChannelHostUrl(url: string): boolean {
 function containsExact(haystack: string, needle: string): boolean {
   for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
     const next = haystack[at + needle.length];
-    if (next === undefined || !/[0-9A-Za-z.+-]/.test(next)) return true;
+    if (next === undefined || !/[0-9A-Za-z._+-]/.test(next)) return true;
   }
   return false;
 }
