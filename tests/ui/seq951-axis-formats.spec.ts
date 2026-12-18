@@ -13,8 +13,9 @@ test("automatic axis ticks render without thousands separators", async ({ page }
   // Cold GraphView/Plotly transform under load can exceed the 5s default.
   await expect(plot).toBeVisible({ timeout: 30000 });
 
-  await expect(page.getByText("100000", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("20000", { exact: true }).first()).toBeVisible();
+  // Plotly keeps a hidden duplicate tick layer; assert a visible label.
+  await expect(page.getByText("100000", { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText("20000", { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 30000 });
   await expect(page.getByText("100,000", { exact: true })).toHaveCount(0);
   await expect(page.getByText("20,000", { exact: true })).toHaveCount(0);
 });

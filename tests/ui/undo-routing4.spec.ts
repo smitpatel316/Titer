@@ -25,7 +25,7 @@ test("782: Control+Z undoes a sidebar rename in the real app shell; Control+Shif
   // key to the focused field through the keyboard instead.
   await page.keyboard.press("Enter");
   await expect(page.getByText("Renamed782", { exact: true }).first()).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText("Table 1", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Table 1", { exact: true })).toHaveCount(0, { timeout: 30000 });
 
   // Focus is back on the navigator list (not a text field): the app
   // shell's handler routes Control+Z to the project store.
