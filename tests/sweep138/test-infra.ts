@@ -40,8 +40,8 @@ await pin("multi-window: page B diagnostics registered before goto", () => {
 
 await pin("pin-mutation audit: flag values, unknown ids, same-mutant addressing", () => {
   const src = read("../../scripts/pin-mutation-audit.mjs");
-  ok(src.includes("needs a value"), "valueless --only/--write-report refuse");
-  ok(src.includes("value.length === 0"), "empty-string flag values refuse too");
+  ok(src.includes("needs a nonempty value"), "valueless --only/--write-report refuse");
+  ok(src.includes("value.trim() === \"\""), "empty/whitespace flag values refuse too");
   ok(src.includes("--only names unknown sample ids"), "unknown --only ids refuse even mixed with valid");
   ok(src.includes("pin not found in"), "classifier refuses an unfound pin instead of 'behavioral'");
   ok(
@@ -80,7 +80,7 @@ await pin("plane27/d G1 compares per-file corpus counts", () => {
 await pin("headless harness: vacuous checks and status failures refuse", () => {
   const src = read("../plane27/headless-harness.ts");
   ok(src.includes("vacuous numeric check"), "fieldless numeric check throws");
-  ok(src.includes("fieldsByKind"), "only the selected kind's fields count as asserted");
+  ok(src.includes("assertedForKind"), "only the selected kind's fields count as asserted");
   ok(src.includes('expect(status, `outcome ${i} status`).toBe("computed")'), "non-computed status fails");
 });
 
