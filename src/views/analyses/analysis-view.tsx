@@ -48,7 +48,8 @@ function Running({
     if (!isNative) return;
     let shown = false;
     const timer = setTimeout(() => {
-      const { left, top, width, height } = ref.current!.getBoundingClientRect();
+      if (!ref.current) return; // unmounted before the delay (gate q41 pageerror)
+      const { left, top, width, height } = ref.current.getBoundingClientRect();
       shown = true;
       setSpinner([left + width / 2, top + height / 2]);
     }, 500);

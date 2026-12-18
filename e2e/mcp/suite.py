@@ -287,10 +287,10 @@ class Suite:
 
     # -- case runner --------------------------------------------------------
     def case(self, name, fn):
-        if self.only is not None and name not in self.only:
-            # Filtered out (seq 935): not run, not counted. Returning
-            # True keeps run()'s tools_list early-exit from firing when
-            # tools_list itself is filtered out (cargo pins it).
+        if self.only is not None and name not in self.only and name != "tools_list":
+            # Filtered out (seq 935): not run, not counted. tools_list
+            # always runs: it performs initialize, without which every
+            # residue case fails "Session ID is required" (gate 2.9.0).
             print(f"[SKIP] {name} (filtered by --only)", flush=True)
             return True
         t0 = time.time()
