@@ -28023,11 +28023,43 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
   // matching — `includes("npm run test:sweep137")` also matched
   // test:sweep1370 and a commented/echoed fragment, so a renamed or
   // dropped leg could pass. A leg counts only as a whole && segment.
-  const esc = (v: string) => v.replace(/\./g, "\\.");
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Executable text only: quoted spans and a trailing shell comment
+  // cannot make a dropped leg look wired (`echo skipped # && npm run
+  // test:sweep137` runs nothing).
+  const executable = (chain: string | undefined): string => {
+    const s = chain ?? "";
+    let out = "";
+    let quote: string | null = null;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) {
+        if (c === "\\" && quote === '"') i++;
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        continue;
+      }
+      if (c === "#" && (i === 0 || /[\s;&|]/.test(s[i - 1]))) break;
+      out += c;
+    }
+    return out;
+  };
   const runsScript = (chain: string | undefined, script: string) =>
-    new RegExp(`(^|&&\\s*)npm run ${esc(script)}(\\s*&&|$)`).test(chain ?? "");
+    new RegExp(`(^|&&\\s*)npm run ${esc(script)}(\\s*&&|$)`).test(executable(chain));
   const runsPinFile = (chain: string | undefined, rel: string) =>
-    new RegExp(`(^|&&\\s*)node --import tsx tests/${esc(rel)}(\\s*&&|$)`).test(chain ?? "");
+    new RegExp(`(^|&&\\s*)node --import tsx tests/${esc(rel)}(\\s*&&|$)`).test(executable(chain));
+  ok(runsScript("npm run test:sweep137 && npm run test:plane16", "test:sweep137"), "matcher: active leg counts");
+  ok(!runsScript("echo skipped # && npm run test:sweep137", "test:sweep137"), "matcher: commented leg does not count");
+  ok(!runsScript('echo "npm run test:sweep137"', "test:sweep137"), "matcher: quoted leg does not count");
+  ok(!runsScript("npm run test:sweep1370", "test:sweep137"), "matcher: suffix leg does not count");
+  ok(runsPinFile("node --import tsx tests/sweep138/test-infra.ts", "sweep138/test-infra.ts"), "matcher: active pin counts");
+  ok(
+    !runsPinFile("echo skipped # && node --import tsx tests/sweep138/test-infra.ts", "sweep138/test-infra.ts"),
+    "matcher: commented pin does not count",
+  );
   for (const [dir, script] of Object.entries(dirScripts)) {
     ok(runsScript(scripts.test, script), `npm test must run the ${dir} pins via ${script}`);
     ok(

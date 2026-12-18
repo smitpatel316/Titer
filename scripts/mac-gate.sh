@@ -175,7 +175,7 @@ PLIST_EOF
   if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://localhost:1420/)" = "200" ]; then
     echo "VITE_PORT_1420_OCCUPIED — a foreign dev server already answers on :1420; refusing to verdict its frontend"
   else
-    "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
+    NO_COLOR=1 FORCE_COLOR=0 "$WT/node_modules/.bin/vite" > "$WT/mac-vite-dev.log" 2>&1 &
     VITE_PID=$!
     echo "vite dev server pid: $VITE_PID"
     for i in $(seq 1 30); do

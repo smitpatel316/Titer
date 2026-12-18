@@ -25,10 +25,10 @@ await pin("suite.py: empty --only refuses instead of running all 102", () => {
   ok(src.includes("set(only) if only is not None else None"), "empty only set is not widened to all");
 });
 
-await pin("mock reset clears queued openings and menu tree", () => {
+await pin("mock reset clears queued openings, keeps mounted menu tree", () => {
   const src = read("../ui/tauri-internals-mock.ts");
   ok(src.includes("state.openings.length = 0;"), "reset clears openings queue");
-  ok(src.includes("menuChildren.clear();"), "reset clears menu tree");
+  ok(!src.includes("menuChildren.clear();"), "reset keeps the mounted menu's children");
 });
 
 await pin("multi-window: page B diagnostics registered before goto", () => {
@@ -41,6 +41,7 @@ await pin("multi-window: page B diagnostics registered before goto", () => {
 await pin("pin-mutation audit: flag values, unknown ids, same-mutant addressing", () => {
   const src = read("../../scripts/pin-mutation-audit.mjs");
   ok(src.includes("needs a value"), "valueless --only/--write-report refuse");
+  ok(src.includes("value.length === 0"), "empty-string flag values refuse too");
   ok(src.includes("--only names unknown sample ids"), "unknown --only ids refuse even mixed with valid");
   ok(src.includes("pin not found in"), "classifier refuses an unfound pin instead of 'behavioral'");
   ok(
@@ -79,6 +80,7 @@ await pin("plane27/d G1 compares per-file corpus counts", () => {
 await pin("headless harness: vacuous checks and status failures refuse", () => {
   const src = read("../plane27/headless-harness.ts");
   ok(src.includes("vacuous numeric check"), "fieldless numeric check throws");
+  ok(src.includes("fieldsByKind"), "only the selected kind's fields count as asserted");
   ok(src.includes('expect(status, `outcome ${i} status`).toBe("computed")'), "non-computed status fails");
 });
 
@@ -100,6 +102,7 @@ await pin("mac-gate: git-status failure stops gate; vite must claim :1420 in its
   const src = read("../../scripts/mac-gate.sh");
   ok(src.includes("GIT STATUS FAILED"), "broken git status is not read as clean");
   ok(src.includes('grep -q "localhost:1420" "$WT/mac-vite-dev.log"'), "our vite log must claim :1420");
+  ok(src.includes("NO_COLOR=1"), "vite log carries no ANSI splitting the URL");
 });
 
 await pin("seq-551 wiring checks are boundary-anchored, not substring", () => {
@@ -107,6 +110,7 @@ await pin("seq-551 wiring checks are boundary-anchored, not substring", () => {
   ok(src.includes("const runsScript ="), "npm-test chain matched per && segment");
   ok(src.includes("const runsPinFile ="), "pin files matched per && segment");
   ok(!src.includes("scripts.test?.includes(`npm run ${script}`)"), "substring chain probe is gone");
+  ok(src.includes("commented leg does not count"), "matcher excludes shell comments behaviorally");
 });
 
 await pin("test:sweep138 wiring: package, npm chain, scoped gate, dirScripts", () => {

@@ -254,11 +254,20 @@ export function checkOutcome(res: Outcome, check: NumericCheck): void {
   const rel = check.rel ?? 1e-4;
   // Sweep 138: a fieldless group/comp/coef/interp/hr check asserted
   // only existence — vacuous. Refuse checks with nothing to compare.
-  const asserted = [
-    check.value, check.p, check.diff, check.mean, check.sd, check.sem, check.median,
-    check.n, check.ciLow, check.ciHigh, check.estimate, check.low, check.high,
-    check.ratio, check.y, check.x, check.conc, check.lo, check.hi,
-  ].some((v) => v !== undefined);
+  // Only the fields the selected kind actually compares count: a
+  // comp check carrying an unrelated mean asserts nothing.
+  const fieldsByKind: Record<NumericCheck["kind"], (keyof NumericCheck)[]> = {
+    stat: ["value"],
+    p: ["value"],
+    group: ["mean", "sd", "sem", "median", "n", "ciLow", "ciHigh"],
+    comp: ["diff", "p"],
+    coef: ["estimate", "p", "low", "high"],
+    fit: ["value"],
+    fitRange: ["lo", "hi"],
+    interp: ["y", "x", "conc", "low", "high"],
+    hr: ["ratio", "low", "high", "p"],
+  };
+  const asserted = fieldsByKind[check.kind].some((f) => check[f] !== undefined);
   if (!asserted) throw new Error(`vacuous numeric check (no expected value): ${JSON.stringify(check)}`);
   switch (check.kind) {
     case "stat":

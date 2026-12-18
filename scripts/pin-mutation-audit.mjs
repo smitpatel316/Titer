@@ -300,7 +300,7 @@ function main() {
     const value = args[args.indexOf(flag) + 1];
     // Sweep 138: a valueless flag silently meant "no report" /
     // "full sample" — refuse instead of auditing the wrong set.
-    if (value === undefined || value.startsWith("--")) throw new Error(`${flag} needs a value`);
+    if (value === undefined || value.length === 0 || value.startsWith("--")) throw new Error(`${flag} needs a value`);
     return value;
   };
   const writeAt = flagValue("--write-report");
