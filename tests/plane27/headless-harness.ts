@@ -252,23 +252,28 @@ export interface NumericCheck {
 /** cases_numeric._check_* dispatch over generated check data. */
 export function checkOutcome(res: Outcome, check: NumericCheck): void {
   const rel = check.rel ?? 1e-4;
-  // Sweep 138: a fieldless group/comp/coef/interp/hr check asserted
-  // only existence — vacuous. Refuse checks with nothing to compare.
-  // Only the fields the selected kind actually compares count: a
-  // comp check carrying an unrelated mean asserts nothing.
-  const fieldsByKind: Record<NumericCheck["kind"], (keyof NumericCheck)[]> = {
+  // CodeRabbit #393 (4975923075): a check must assert a field its own
+  // kind compares. `{kind:"comp", mean:3}` used to pass by checking
+  // existence only (the comp branch compares diff/p), so a mistyped
+  // expectation could read as a pass. Refuse fieldless-for-kind checks.
+  const assertedForKind: Record<NumericCheck["kind"], (keyof NumericCheck)[]> = {
     stat: ["value"],
     p: ["value"],
     group: ["mean", "sd", "sem", "median", "n", "ciLow", "ciHigh"],
     comp: ["diff", "p"],
-    coef: ["estimate", "p", "low", "high"],
+    coef: ["estimate", "low", "high", "p"],
     fit: ["value"],
     fitRange: ["lo", "hi"],
     interp: ["y", "x", "conc", "low", "high"],
     hr: ["ratio", "low", "high", "p"],
   };
-  const asserted = fieldsByKind[check.kind].some((f) => check[f] !== undefined);
-  if (!asserted) throw new Error(`vacuous numeric check (no expected value): ${JSON.stringify(check)}`);
+  const fields = assertedForKind[check.kind];
+  if (!fields?.length || !fields.some((f) => check[f] !== undefined))
+    throw new Error(
+      `vacuous numeric check: kind "${check.kind}" asserts none of ${(fields ?? []).join("/")}: ${JSON.stringify(check)}`,
+    );
+  if (check.kind === "fitRange" && (check.lo === undefined || check.hi === undefined))
+    throw new Error(`vacuous numeric check: kind "fitRange" needs both lo and hi: ${JSON.stringify(check)}`);
   switch (check.kind) {
     case "stat":
       expectClose(statValue(res, check.label!), check.value!, `stat ${check.label}`, rel);

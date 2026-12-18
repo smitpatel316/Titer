@@ -455,6 +455,9 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
                 .set_title("Open Project")
                 .add_filter("Titer Project", &["hlx", "pzt"])
                 .add_filter("Flow Cytometry (FCS)", &["fcs"])
+                // Data files (incl. microplate exports) open through the
+                // data importer in the window they land in (plane30 lane D).
+                .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"])
                 .pick_file(move |file| {
                     callback_app
                         .state::<dialog_gate::DialogGateState>()
@@ -924,6 +927,7 @@ fn main() {
             read_image_bytes,
             app_current_dir,
             write_file,
+            create_export_dir,
             move_file,
             list_template_files,
             get_app_temp_dir,

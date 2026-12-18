@@ -558,7 +558,53 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
                 yColumns,
                 declaredForTitles !== "replicates" ? declaredForTitles : undefined,
               ).map((set) => set.title);
-      const fallbackTitles = [name, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
+      // The table titles actually emitted: an unsplit table keeps its
+      // name, but a table split into one per Y format (column partitions,
+      // or grouped mixed-format parts) is emitted under
+      // "<name> (<label>)" titles. A break-only name that splits thus
+      // yields titles with breaks but never blank read-backs — counting
+      // the original name predicted a fallback that never happens
+      // (CodeRabbit #359). Shape/partition rules mirror the branches
+      // below exactly.
+      const finalTableTitles: string[] = (() => {
+        if (tableType === "grouped") {
+          const groups = groupRuns(yColumns.map((c) => c.name));
+          const shapeOf = (labels: string[]): string | null => {
+            for (const [value, yF] of Object.entries(GROUPED_SUMMARY_YFORMAT) as [SummaryFormat, string][]) {
+              const def = summaryFormatDef(value);
+              if (labels.length === def.subcolumns.length && labels.every((l, k) => l === def.subcolumns[k])) return yF;
+            }
+            return null;
+          };
+          const declaredFormat = summaryFormatOf(data);
+          const declaredDef = declaredFormat !== "replicates" ? summaryFormatDef(declaredFormat) : null;
+          const declaredYFormat =
+            declaredDef !== null ? GROUPED_SUMMARY_YFORMAT[declaredFormat as Exclude<SummaryFormat, "replicates">] : null;
+          const shapes = groups.map((g) => {
+            const labels = g.columns.map((ci) => {
+              const n = yColumns[ci]!.name;
+              return n.includes(":") ? n.slice(n.lastIndexOf(":") + 1) : n;
+            });
+            if (
+              declaredYFormat !== null &&
+              declaredDef !== null &&
+              labels.length === declaredDef.subcolumns.length &&
+              !labels.every((l, k) => l === `Y${k + 1}`)
+            )
+              return declaredYFormat;
+            return shapeOf(labels) ?? "replicates";
+          });
+          const distinct = [...new Set(shapes)];
+          return distinct.length > 1 ? distinct.map((l) => `${name} (${l})`) : [name];
+        }
+        if (tableType === "contingency" || tableType === "survival") return [name];
+        const declaredElsewhere = summaryFormatOf(data);
+        const parts = partitionSetsByFormat(
+          groupYColumns(yColumns, declaredElsewhere !== "replicates" ? declaredElsewhere : undefined),
+        );
+        return parts.length > 1 ? parts.map((p) => `${name} (${p.label})`) : [name];
+      })();
+      const fallbackTitles = [...finalTableTitles, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
       const titleValues = [...fallbackTitles, ...rowTitles];
       const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
       const breakTitles = titleValues.filter(hasBreak).length;

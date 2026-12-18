@@ -815,26 +815,36 @@ function noncentralTTwinSeriesModeCentered(x: number, df: number, del: number, m
 /** Poisson weights for a Poisson-mixture series, in log space around the
  *  mode: the window covers the mass to < 1e-15, and the weights are
  *  returned normalised (they sum to 1 over the window). Shared by the
- *  noncentral F and chi-square CDFs below. */
+ *  noncentral F and chi-square CDFs below.
+ *
+ *  A huge lambda (a power query at n in the billions) puts millions of
+ *  terms in the +-15-sigma window, and every caller paid an incomplete
+ *  beta/gamma per term. The weights and the central CDFs they weight vary
+ *  on the window's own scale (sigma = sqrt(mu)), so past ~4096 terms the
+ *  window is strided to about that many sampled terms — a Riemann sum at
+ *  a step far below sigma — and renormalised as before. Below the cap
+ *  every term is sampled, exactly as before (ordinary statistics are
+ *  bit-identical). */
 function poissonMixtureWeights(lambda: number): { j: number; w: number }[] {
   const mu = lambda / 2;
   const mode = Math.floor(mu);
   const spread = 15 * Math.sqrt(mu + 1) + 10;
   const lo = Math.max(0, Math.floor(mode - spread));
   const hi = Math.ceil(mode + spread);
+  const step = Math.max(1, Math.ceil((hi - lo + 1) / 4096));
   const logs: number[] = [];
   let maxLog = -Infinity;
-  for (let j = lo; j <= hi; j++) {
+  for (let j = lo; j <= hi; j += step) {
     const lj = j * Math.log(mu) - mu - lgamma(j + 1);
     logs.push(lj);
     if (lj > maxLog) maxLog = lj;
   }
   const out: { j: number; w: number }[] = [];
   let wsum = 0;
-  for (let j = lo; j <= hi; j++) {
-    const w = Math.exp(logs[j - lo]! - maxLog);
+  for (let k = 0; k < logs.length; k++) {
+    const w = Math.exp(logs[k]! - maxLog);
     wsum += w;
-    out.push({ j, w });
+    out.push({ j: lo + k * step, w });
   }
   for (const entry of out) entry.w /= wsum;
   return out;

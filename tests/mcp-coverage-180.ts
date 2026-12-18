@@ -267,7 +267,7 @@ const scopeText = (scope: string): string => {
 };
 
 const EXPECTED_TOOL_COUNT = 112;
-const EXPECTED_ANALYSIS_TYPES = 62;
+const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
 // ── Global invariants (run first; any failure is a regression) ──────────

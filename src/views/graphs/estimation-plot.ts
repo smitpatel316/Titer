@@ -75,6 +75,13 @@ export function estimationBootstrapLabel(result: EstimationBootstrapResult, labe
 function bootstrapColumns(columns: Column[], groupNames: string[]): Column[] {
   const withData = columns.filter((c) => c.values.length > 0);
   const named = groupNames.map((n) => withData.find((c) => c.name === n));
+  // Sweep 139: named groups that are not columns (a Multiple Variables
+  // test's levels, or renamed columns) must refuse, not fall back to
+  // bootstrapping whatever variables happen to hold data under the
+  // linked test's difference. The fallback below is only for results
+  // carrying no group names (older saved results).
+  if (named.length >= 2 && named.some((c) => c === undefined))
+    throw new Error("the linked test's groups are not columns of this table, so its difference cannot be bootstrapped from them");
   if (named.length >= 2 && named.every((c) => c !== undefined)) {
     const ordered = named as Column[];
     for (const c of withData) if (!ordered.includes(c)) ordered.push(c);
@@ -104,6 +111,9 @@ function estimandLabel(
   if (diff.mode === "log-difference")
     return effect === "median" ? "Median difference of log means" : "Difference of log means";
   if (effect === "median") return paired ? "Median of differences" : "Median difference";
+  // Sweep 139: the bootstrap estimand is a mean difference, never the
+  // Hodges-Lehmann shift the rank test reported — label it as drawn.
+  if (diff.label === "Hodges-Lehmann difference") return paired ? "Mean of differences" : "Mean difference";
   return diff.label;
 }
 
@@ -203,10 +213,10 @@ function applyLogScale(fig: GraphFigure, columns: Column[], options: GraphOption
   if (!options.yLabel) yaxis.title = { text: "Log value", standoff: options.yTitleGap };
 }
 
-/** Draw the linked t test's difference with its 95% CI onto an
+/** Draw the linked test's difference with its 95% CI onto an
  *  estimation-plot figure (its build's raw data). A result with no
- *  difference — a non-parametric test computes no CI, a one-tailed test's
- *  is one-sided — leaves the raw data alone and says why. */
+ *  difference — a one-tailed test's CI is one-sided — leaves the raw
+ *  data alone and says why. */
 export function addEstimationPlot(
   fig: GraphFigure,
   columns: Column[],
@@ -335,6 +345,18 @@ export function addEstimationPlot(
           : diff.mode === "ratio"
             ? " The bootstrap resamples pairs; Hedges' g is for the log ratios."
             : "";
+      // Paired panels resample the same subjects: rows complete across
+      // every plotted group, which can be fewer than the linked pair's
+      // own rows when a further group has blanks (CodeRabbit on #403).
+      // Say so on the figure whenever that restriction actually bites.
+      const sharedRowsNote = (() => {
+        if (!paired || cols.length < 3) return "";
+        const pairRows = cols[0].rows.filter((r) => cols[1].byRow[r] != null).length;
+        const sharedRows = cols[0].rows.filter((r) => cols.every((c) => c.byRow[r] != null)).length;
+        return sharedRows < pairRows
+          ? ` Paired panels use the ${sharedRows} rows complete across all ${cols.length} plotted groups (the linked pair alone has ${pairRows}).`
+          : "";
+      })();
       const panelNote = (panel: CummingPanelResult) =>
         `Hedges' g ${num(panel.result.hedgesG)}` +
         `${panel.result.cliffsDelta !== undefined ? ` · Cliff's δ ${num(panel.result.cliffsDelta)}` : ""}` +
@@ -345,8 +367,9 @@ export function addEstimationPlot(
         multi
           ? `Cumming panels (${(options.estimationLayout ?? "shared-control") === "adjacent" ? "adjacent groups" : `each group against the first (“${panels[0].control}”)`}): ` +
               panels.map(panelNote).join(" ") +
-              modeSuffix
-          : panelNote(panels[0]) + modeSuffix,
+              modeSuffix +
+              sharedRowsNote
+          : panelNote(panels[0]) + modeSuffix + sharedRowsNote,
         options,
         "estimation-bootstrap",
       );
@@ -354,7 +377,7 @@ export function addEstimationPlot(
     } catch (err) {
       addNote(
         fig,
-        `The bootstrap difference could not be drawn (${err instanceof Error ? err.message : String(err)}), so the difference keeps its 95% CI from the t test.`,
+        `The bootstrap difference could not be drawn (${err instanceof Error ? err.message : String(err)}), so the difference keeps its 95% CI from the linked test.`,
         options,
         "estimation-bootstrap",
       );

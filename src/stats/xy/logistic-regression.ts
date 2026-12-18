@@ -15,6 +15,7 @@ import { describe, rVec } from "../column/base";
 import { pairUp, splitXY, xyProblem } from "../../lib/dataset";
 import { num } from "../../lib/format";
 import { evalNamedVector } from "../webr";
+import { expBound, glmProfileStatements } from "../glm-profile";
 
 /** Complete separation makes glm diverge (huge coefficients, no convergence):
  *  R still returns numbers, so the guard below refuses to present them. */
@@ -59,8 +60,12 @@ export async function runSimpleLogisticRegression(
     return { error: "X has only one distinct value." };
   }
 
+  const profile = params?.ciMethod === "profile";
   const code =
     `x<-${rVec(x)};y<-${rVec(y)};m<-glm(y~x,family=binomial);s<-summary(m);co<-s$coefficients;` +
+    // Profile-likelihood bounds for the slope (glm-profile.ts); absent on
+    // the Wald path, which stays byte-identical to the historical code.
+    (profile ? `X<-cbind(1,x);${glmProfileStatements("binomial()", [2])};` : "") +
     `c(intercept=unname(co[1,1]),slope=unname(co[2,1]),` +
     `seInt=unname(co[1,2]),seSlope=unname(co[2,2]),` +
     `zInt=unname(co[1,3]),zSlope=unname(co[2,3]),` +
@@ -72,7 +77,9 @@ export async function runSimpleLogisticRegression(
     `slopeHi=unname(co[2,1])+1.96*unname(co[2,2]),` +
     `nullDev=m$null.deviance,nullDf=m$df.null,` +
     `residDev=m$deviance,residDf=m$df.residual,aic=m$aic,` +
-    `converged=as.numeric(m$converged))`;
+    `converged=as.numeric(m$converged)` +
+    (profile ? `,plo2=plo2,phi2=phi2` : "") +
+    `)`;
 
   const v = await evalNamedVector(code);
   const coefficients: RegressionCoefficient[] = [
@@ -92,10 +99,10 @@ export async function runSimpleLogisticRegression(
     v.nullDev != null && v.nullDev !== 0 && v.residDev != null ? 1 - v.residDev / v.nullDev : null;
   const stats: StatRow[] = [
     { label: "Odds ratio (per 1 unit X)", value: v.or ?? null },
-    { label: "Odds ratio 95% CI lower", value: v.orLo ?? null },
-    { label: "Odds ratio 95% CI upper", value: v.orHi ?? null },
-    { label: "Slope 95% CI lower", value: v.slopeLo ?? null },
-    { label: "Slope 95% CI upper", value: v.slopeHi ?? null },
+    { label: "Odds ratio 95% CI lower", value: profile ? expBound(v.plo2) : (v.orLo ?? null) },
+    { label: "Odds ratio 95% CI upper", value: profile ? expBound(v.phi2) : (v.orHi ?? null) },
+    { label: "Slope 95% CI lower", value: profile ? (v.plo2 ?? null) : (v.slopeLo ?? null) },
+    { label: "Slope 95% CI upper", value: profile ? (v.phi2 ?? null) : (v.slopeHi ?? null) },
     { label: "Null deviance", value: v.nullDev ?? null },
     { label: "Null deviance DF", value: v.nullDf ?? null },
     { label: "Residual deviance", value: v.residDev ?? null },
@@ -121,7 +128,12 @@ export async function runSimpleLogisticRegression(
     notes:
       `Simple logistic regression of “${yCol.name}” on “${xCol.name}” (n = ${y.length}). ` +
       "The odds ratio is per one-unit increase in X. " +
-      "The 95% confidence intervals are Wald intervals (a normal approximation).",
+      (profile
+        ? "The 95% confidence intervals are profile-likelihood intervals (each bound is where the deviance rises by 3.84 when the slope is fixed there and the intercept refitted)." +
+          (v.plo2 == null || v.phi2 == null
+            ? " A profile bound shown blank is unbounded on that side — the likelihood does not fall enough within the search range, so no finite bound exists there."
+            : "")
+        : "The 95% confidence intervals are Wald intervals (a normal approximation)."),
     coefficients,
     // The coefficients table's statistic is a z, not a t.
     statisticLabel: "z",

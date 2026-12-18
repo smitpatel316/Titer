@@ -359,6 +359,47 @@ export async function pickFolder(title: string, defaultPath: string) {
   return dialogGate.runDialog("pickFolder", () => open({ title, defaultPath, directory: true, multiple: false }));
 }
 
+/** How long the gate holds the slot for a print panel whose
+ *  `afterprint` never fires (an engine that presents the panel but
+ *  drops the event): generous against a user reading the panel,
+ *  finite against a wedged gate. Expiry is logged, never silent. */
+export const PRINT_PANEL_TIMEOUT_MS = 120_000;
+
+/** Print the page through the dialog gate (seq 750 residual, plane30):
+ *  `window.print()` presents the native print panel, so it shows
+ *  through the gate like every other panel — one at a time, never
+ *  over an in-flight render/export span in any window. The slot is
+ *  held until `afterprint` (the event the gallery print cleanup
+ *  already trusts) or the timeout above. A throwing print() rejects
+ *  to the caller and releases the gate. */
+export async function printDocument(): Promise<void> {
+  return dialogGate.runDialog("print", async () => {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener("afterprint", onAfterPrint);
+        clearTimeout(timer);
+        if (err !== undefined) reject(err instanceof Error ? err : new Error(String(err)));
+        else resolve();
+      };
+      const onAfterPrint = () => finish();
+      const timer = setTimeout(() => {
+        console.info("[titer/dialog] print gate released by timeout (afterprint never fired)");
+        finish();
+      }, PRINT_PANEL_TIMEOUT_MS);
+      (timer as { unref?: () => void }).unref?.();
+      window.addEventListener("afterprint", onAfterPrint, { once: true });
+      try {
+        window.print();
+      } catch (err) {
+        finish(err);
+      }
+    });
+  });
+}
+
 /** Moves a file on disk (File ▸ Rename… / Move To…): the shell refuses a
  *  collision and a missing source — see `move_file` in main.rs. */
 export const moveFile = (from: string, to: string) => invoke<void>("move_file", { from, to });
@@ -421,6 +462,11 @@ export const currentDir = () => invoke<string>("app_current_dir");
  *  reopenable, so the write path refuses text past the read cap
  *  BEFORE reporting a successful save instead of stranding the file. */
 export const MAX_PROJECT_FILE_BYTES = 512 * 1024 * 1024;
+
+/** Create an export folder (and its parents) before a batch writes into
+ *  it: the bulk dialogs default to a `<project-stem> Exports` folder that
+ *  may not exist yet, and `write_file` does not create parents (sweep 139). */
+export const createExportDir = (path: string) => invoke<void>("create_export_dir", { path });
 
 /** Atomic write (temp file + rename). Bytes go as a raw body, not JSON. */
 export function writeFile(path: string, data: string | Uint8Array) {

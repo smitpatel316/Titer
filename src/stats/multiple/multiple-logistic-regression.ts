@@ -21,6 +21,7 @@ import {
   aliasedPredictorsError,
 } from "./predictors";
 import { evalNamedVector } from "../webr";
+import { expBound, glmProfileStatements } from "../glm-profile";
 import { num } from "../../lib/format";
 
 /** Complete separation makes glm diverge (huge coefficients, no convergence):
@@ -114,11 +115,22 @@ export async function runMultipleLogisticRegression(
           `orHi${t}=if(nal) NA else exp(co[${t + 1},1]+1.96*co[${t + 1},2])`;
   });
   const aliasAssigns = Array.from({ length: p }, (_, i) => `al${i}=as.numeric(na[${i + 2}])`);
+  const profile = params?.ciMethod === "profile";
   const code =
     `${decls.join(";")};m<-glm(${formula},family=binomial);s<-summary(m);co<-s$coefficients;na<-is.na(coef(m));nal<-any(na);` +
+    (profile
+      ? `X<-cbind(1,${design.map((_, i) => `x${i}`).join(",")});${glmProfileStatements(
+          "binomial()",
+          design.map((_, i) => i + 2),
+        )};`
+      : "") +
     `c(dev=m$deviance,nulldev=m$null.deviance,residDf=m$df.residual,aic=m$aic,` +
     `modelP=pchisq(m$null.deviance-m$deviance,${p},lower.tail=FALSE),converged=as.numeric(m$converged),` +
-    `aliased=as.numeric(nal),${aliasAssigns.join(",")},${coefAssigns.join(",")})`;
+    `aliased=as.numeric(nal),${aliasAssigns.join(",")},${coefAssigns.join(",")}` +
+    (profile
+      ? design.map((_, i) => `,plo${i + 2}=if(nal) NA else plo${i + 2},phi${i + 2}=if(nal) NA else phi${i + 2}`).join("")
+      : "") +
+    `)`;
 
   const v = await evalNamedVector(code);
   if (v.aliased === 1) {
@@ -155,8 +167,14 @@ export async function runMultipleLogisticRegression(
       const t = i + 1;
       return [
         { label: `Odds ratio (${d.term})`, value: v[`or${t}`] ?? null },
-        { label: `Odds ratio 95% CI lower (${d.term})`, value: v[`orLo${t}`] ?? null },
-        { label: `Odds ratio 95% CI upper (${d.term})`, value: v[`orHi${t}`] ?? null },
+        {
+          label: `Odds ratio 95% CI lower (${d.term})`,
+          value: profile ? expBound(v[`plo${t + 1}`]) : (v[`orLo${t}`] ?? null),
+        },
+        {
+          label: `Odds ratio 95% CI upper (${d.term})`,
+          value: profile ? expBound(v[`phi${t + 1}`]) : (v[`orHi${t}`] ?? null),
+        },
       ];
     }),
     { label: "Residual deviance", value: v.dev ?? null },
@@ -191,7 +209,12 @@ export async function runMultipleLogisticRegression(
     groups: described,
     notes:
       `Multiple logistic regression of “${dep.name}” on ${p} predictor(s), fit on ${n} complete rows. ` +
-      "The odds ratios are per one-unit increase in each predictor, with Wald 95% confidence intervals (a normal approximation). " +
+      (profile
+        ? "The odds ratios are per one-unit increase in each predictor, with profile-likelihood 95% confidence intervals (each bound is where the deviance rises by 3.84 with that coefficient fixed and the rest refitted). " +
+          (design.some((_, i) => v[`plo${i + 2}`] == null || v[`phi${i + 2}`] == null)
+            ? "A profile bound shown blank is unbounded on that side. "
+            : "")
+        : "The odds ratios are per one-unit increase in each predictor, with Wald 95% confidence intervals (a normal approximation). ") +
       "Each predictor's P value tests whether its coefficient differs from zero, holding the others fixed." +
       categoricalPredictorsNote(sel.categorical, sel.singleLevel) +
       droppedPredictorsNote(dropped) +

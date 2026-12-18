@@ -262,8 +262,18 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   "simple-logistic-regression": {
     questions: (_, table) => [
       yNames(table).length > 1 && choice("y", "Which Y data set holds the outcome, 1 or 0?", names(yNames(table))),
+      choice("ciMethod", "95% confidence intervals by…", [
+        ["wald", "Wald (normal approximation — recommended)"],
+        ["profile", "Profile likelihood (asymmetric; refits the model at each candidate value)"],
+      ]),
     ],
-    finish: (a) => ({ type: "simple-logistic-regression", params: a.y === undefined ? {} : { y: a.y as string } }),
+    finish: (a) => ({
+      type: "simple-logistic-regression",
+      params: {
+        ...(a.y === undefined ? {} : { y: a.y as string }),
+        ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
+      },
+    }),
     checklist: () => CHECKLISTS["simple-logistic-regression"],
   },
 

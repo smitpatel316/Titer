@@ -53,6 +53,8 @@ export type AnalysisType =
   | "cox-proportional-hazards"
   | "mixed-effects"
   | "bland-altman"
+  | "icc"
+  | "kappa"
   | "roc-curve"
   | "frequency-distribution"
   | "monte-carlo"
@@ -738,6 +740,11 @@ export interface DemingRegressionParams {
 export interface SimpleLogisticRegressionParams {
   /** Omitted defaults to the first Y data column. */
   y?: string;
+  /** 95% CI method (plane30 lane D): "wald" (estimate ± 1.96·SE, the
+   *  default when absent) or "profile" (profile-likelihood: each bound
+   *  is where the deviance rises by 3.84 with that coefficient fixed
+   *  and the rest refitted; asymmetric, and a side can be unbounded). */
+  ciMethod?: "wald" | "profile";
 }
 
 /** Params for "area-under-curve": trapezoidal-rule AUC of every Y series against X,
@@ -1072,6 +1079,11 @@ export interface MultipleRegressionParams {
  *  params stay type-checked per analysis. */
 export interface MultipleLogisticRegressionParams {
   dependent: string;
+  /** 95% CI method (plane30 lane D): "wald" (estimate ± 1.96·SE, the
+   *  default when absent) or "profile" (profile-likelihood: each bound
+   *  is where the deviance rises by 3.84 with that coefficient fixed
+   *  and the rest refitted; asymmetric, and a side can be unbounded). */
+  ciMethod?: "wald" | "profile";
   /** A text column is a categorical predictor, dummy-coded with its first level as the reference
    *  (coefficients named Variable[Level]); a text column with a single level is left out
    *  (explicitly choosing one errors). */
@@ -1090,6 +1102,11 @@ export interface PoissonRegressionParams {
    *  (explicitly choosing one errors). */
   predictors?: string[];
   quasi: boolean;
+  /** 95% CI method (plane30 lane D): "wald" (estimate ± 1.96·SE, the
+   *  default when absent) or "profile" (profile-likelihood: each bound
+   *  is where the deviance rises by 3.84 with that coefficient fixed
+   *  and the rest refitted; asymmetric, and a side can be unbounded). */
+  ciMethod?: "wald" | "profile";
 }
 
 /** Params for "principal-component-analysis" (Multiple Variables table):
@@ -3143,9 +3160,9 @@ export interface MonteCarloResult {
  *  differences, in the data's units; `log-difference` = the difference of the
  *  log means (unpaired lognormal t test), on the natural-log scale (its
  *  exponential is the ratio of geometric means); `ratio` = the geometric
- *  mean ratio (paired ratio t test), plotted on a log axis against 1. Only a
- *  two-tailed parametric t test reports one: a non-parametric test computes
- *  no CI, and a one-tailed test's CI is one-sided (one bound infinite). */
+ *  mean ratio (paired ratio t test), plotted on a log axis against 1. A
+ *  rank test reports its Hodges-Lehmann difference with wilcox.test's CI;
+ *  a one-tailed test reports none (its CI is one-sided, one bound infinite). */
 export interface DifferenceResult {
   mode: "difference" | "log-difference" | "ratio";
   estimate: number;

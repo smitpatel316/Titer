@@ -9,7 +9,7 @@
 // free-text project/table names, absolute paths, unknown enum strings,
 // NaN/Infinity counts, homoglyph keys, datetime strings in `day`, and
 // free-form `appVersion` must never validate; small per-type counts must
-// fold to `other` (62-dim + 66-dim vectors are near-unique fingerprints);
+// fold to `other` (64-dim + 69-dim vectors are near-unique fingerprints);
 // consent must read OFF for anything except the literal "1".
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
 import {

@@ -687,11 +687,19 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           kind: "names",
           options: predictorNames(table, a.dependent as string | undefined),
         },
+      choice("ciMethod", "95% confidence intervals by…", [
+        ["wald", "Wald (normal approximation — recommended)"],
+        ["profile", "Profile likelihood (asymmetric; refits the model at each candidate value)"],
+      ]),
       ];
     },
     finish: (a) => ({
       type: "multiple-logistic-regression",
-      params: { dependent: a.dependent as string, predictors: a.predictors as string[] },
+      params: {
+        dependent: a.dependent as string,
+        predictors: a.predictors as string[],
+        ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
+      },
     }),
     checklist: () => CHECKLISTS["multiple-logistic-regression"],
   },
@@ -713,6 +721,10 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
           ["yes", "Yes — scale standard errors for overdispersion"],
         ],
       ),
+      choice("ciMethod", "95% confidence intervals by…", [
+        ["wald", "Wald (normal approximation — recommended)"],
+        ["profile", "Profile likelihood (asymmetric; refits the model at each candidate value)"],
+      ]),
     ],
     finish: (a) => ({
       type: "poisson-regression",
@@ -720,6 +732,7 @@ export const MULTIPLE_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         dependent: a.dependent as string,
         predictors: a.predictors as string[],
         quasi: a.quasi === "yes",
+        ...(a.ciMethod === "profile" ? { ciMethod: "profile" as const } : {}),
       },
     }),
     checklist: () => CHECKLISTS["poisson-regression"],

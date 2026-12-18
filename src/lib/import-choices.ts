@@ -48,6 +48,7 @@
 //     rows runs across a single row, by columns fills a single block.
 import { detectDelimiter, parseDelimited } from "./tabular-import";
 import { applyFlowJoToRows, type FlowJoColumnRole, type FlowJoLayout } from "./flowjo-table";
+import { applyPlateToRows } from "./plate-reader";
 import { fileTitle } from "./paths";
 import { newConstantId } from "./info-sheets";
 import { parseCell } from "./numeric";
@@ -646,6 +647,21 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
     flowJoMetadata = fj.metadata;
     flowJoNotes.push(...fj.notes);
   }
+  // A microplate reader export (plane30 lane D): strict grid detection
+  // maps it to one row per well (the View tab previews the mapped rows,
+  // like the FlowJo mapping), and the plate header joins the info
+  // constants. Runs only when the FlowJo mapping did not claim the
+  // file, so a FlowJo table's import is unchanged.
+  let plateMetadata: { name: string; value: string }[] = [];
+  const plateNotes: string[] = [];
+  if (!choices.flowJo?.enabled) {
+    const plate = applyPlateToRows(dataRows);
+    if (plate.detection.isPlate) {
+      rows = plate.rows;
+      plateMetadata = plate.metadata;
+      plateNotes.push(...plate.notes);
+    }
+  }
   const filtered = applyImportFilter(rows, choices);
   const placed = applyImportPlacement(filtered.rows, choices);
   if (placed.rows.length === 0)
@@ -653,7 +669,7 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
   const sectionConstants = infoRows
     .map((r) => ({ name: (r[0] ?? "").trim(), value: r.slice(1).filter((c) => c !== "").join(" ") }))
     .filter((c) => c.name !== "");
-  const infoConstants = [...sectionConstants, ...flowJoMetadata];
+  const infoConstants = [...sectionConstants, ...flowJoMetadata, ...plateMetadata];
   const notesText = notesRows
     .map((r) => r.filter((c) => c !== "").join(" "))
     .filter((s) => s !== "")
@@ -668,7 +684,11 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
     notes.push(
       `${flowJoMetadata.length} experiment info constant${flowJoMetadata.length === 1 ? "" : "s"} taken from the FlowJo header.`,
     );
-  notes.push(...flowJoNotes, ...filtered.notes, ...placed.notes);
+  if (plateMetadata.length > 0)
+    notes.push(
+      `${plateMetadata.length} plate info constant${plateMetadata.length === 1 ? "" : "s"} taken from the file header.`,
+    );
+  notes.push(...flowJoNotes, ...plateNotes, ...filtered.notes, ...placed.notes);
   return { rows: placed.rows, infoConstants, notesText, notes };
 }
 

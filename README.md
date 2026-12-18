@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.11.0/Titer-2.11.0-x64.dmg) is v2.11.0.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.12.0/Titer-2.12.0-x64.dmg) is v2.12.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -133,7 +133,7 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
+**64 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
 and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
@@ -198,11 +198,12 @@ reference-result, parity and package suites — and is green.
 
 ### Graphs
 
-**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
+**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
-  grouped lines, grouped stacked bars, grouped horizontal bars, grouped box plots
+  grouped lines, grouped stacked bars, grouped horizontal bars, grouped box plots,
+  radar charts
 - **XY data:** scatter, bubble plots, bars, area, smooth curves, logistic curves
 - **Specialized:** heatmaps, volcano plots, survival (Kaplan–Meier) curves, forest plots,
   estimation plots, Bland–Altman plots, ROC curves, Schild plots, observed-vs-fitted

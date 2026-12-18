@@ -165,6 +165,11 @@ export class SharedProcessGate implements ProcessGateBackend {
   private showing: { seq: number; window: string; label: string } | null = null;
   private readonly queue: QueuedAcquire[] = [];
   private readonly renderQueue: QueuedProcessRender[] = [];
+  /** Destroyed windows (plane30, mirroring the Rust tombstone): a
+   *  late begin/acquire for a forgotten label refuses at once
+   *  instead of re-parking forever — the Rust gate keeps its
+   *  `forgotten` set for exactly this, and labels are never reused. */
+  private readonly forgotten = new Set<string>();
   private nextSeq = 1;
 
   constructor(private readonly log: DialogLogLine = defaultLog) {}
@@ -184,6 +189,10 @@ export class SharedProcessGate implements ProcessGateBackend {
   }
 
   beginRender(window: string, label: string, opts?: RenderSpanOptions): Promise<void> {
+    if (this.forgotten.has(window)) {
+      this.log(`xwindow refused render "${label}" (window=${window}: window forgotten)`);
+      return Promise.reject(new Error(`window ${window} closed before render "${label}" was queued`));
+    }
     // Sweep 133: mirror the Rust gate — exempt registers at once
     // only under THIS window's showing dialog. The old twin
     // granted exempt unconditionally, so a callback span from
@@ -227,6 +236,10 @@ export class SharedProcessGate implements ProcessGateBackend {
   }
 
   acquireDialog(window: string, label: string): Promise<number> {
+    if (this.forgotten.has(window)) {
+      this.log(`xwindow refused "${label}" (window=${window}: window forgotten)`);
+      return Promise.reject(new Error(`window ${window} closed before "${label}" was queued`));
+    }
     return new Promise<number>((resolve, reject) => {
       const entry: QueuedAcquire = { seq: this.nextSeq++, window, label, resolve, reject };
       this.queue.push(entry);
@@ -268,6 +281,7 @@ export class SharedProcessGate implements ProcessGateBackend {
    *  its showing slot — if it held one — frees the next waiter.
    *  Mirrors the Rust Destroyed-event cleanup. */
   forgetWindow(window: string): void {
+    this.forgotten.add(window);
     const busy = this.busyByWindow.get(window) ?? 0;
     if (busy > 0) this.busyByWindow.delete(window);
     let noted = busy > 0;
@@ -281,6 +295,7 @@ export class SharedProcessGate implements ProcessGateBackend {
     }
     for (let i = this.renderQueue.length - 1; i >= 0; i--) {
       if (this.renderQueue[i].window === window) {
+        noted = true;
         const [gone] = this.renderQueue.splice(i, 1);
         this.log(`xwindow forget queued render "${gone.label}" (window=${window}: window gone)`);
         gone.reject(new Error(`window ${window} closed while render "${gone.label}" was queued`));

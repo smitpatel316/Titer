@@ -36,7 +36,7 @@ import {
 } from "../lib/office-export";
 import { graphDrawSize, renderGraphImage, runExportAllBatch, runOfficeSendBatch } from "../store/mcp-export";
 import { sanitizeExportAllStem } from "../lib/export-all";
-import { alert, pickFolder, pickSavePath } from "../native";
+import { alert, pickFolder, pickSavePath, printDocument } from "../native";
 import { isMacOs } from "../lib/channel";
 
 const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -150,7 +150,7 @@ async function printGallery(items: GalleryItem[], nodes: GalleryNodes, rootOrder
     }
     document.body.append(body);
     window.addEventListener("afterprint", cleanup, { once: true });
-    window.print();
+    await printDocument();
   } catch (error) {
     cleanup();
     throw error;

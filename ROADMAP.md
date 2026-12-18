@@ -38,7 +38,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 - **Motivation:** While Rust (`main.rs`, `mcp.rs`) had already been modularized, four frontend files exceeded 3,400 lines, headless `titer export` only handled single-table CSV, and OpenAI-compatible AI providers lacked `list_hosted_tool_models` dispatch.
 - **Delivered:**
-  - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 1,019 L, `nonlinear-helpers.ts` 2,181 L, `nonlinear-global.ts` 982 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 593–1,426 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,694 L + `document-helpers.ts` 239 L + `document-import.ts` 1,203 L), backed by `tests/ts-source.ts`.
+  - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 1,019 L, `nonlinear-helpers.ts` 2,181 L, `nonlinear-global.ts` 982 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 593–1,426 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,718 L + `document-helpers.ts` 239 L + `document-import.ts` 1,210 L), backed by `tests/ts-source.ts`.
   - Expanded headless `titer export` (`src-tauri/src/cli.rs`, `src-tauri/tauri.conf.json`) to support `--format csv|tsv|json` and `--all` directory export with filename sanitization and deduplication.
   - Added `list_openai_compat_tool_models` in `src-tauri/src/ai_provider.rs`, enabling hosted AI chat tool calling for `DeepSeek`, `Qwen`, `Kimi`, `Glm`, and `Muse` alongside `OpenAI`, `Gemini`, `Anthropic`, and `OpenRouter`.
 
@@ -67,8 +67,8 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 - **Delivered:**
   - Decomposed `src/stats/xy/nonlinear-fit.ts` (3,559 L → 690 L barrel + fit runner) into `src/stats/xy/nonlinear-models.ts` (2,137 L) and `src/stats/xy/nonlinear-options.ts` (998 L).
-  - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 3,139 L) into `src/lib/project-file-params.ts` (809 L).
-  - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 3,045 L) into `src/store/project-tabs.ts` (199 L).
+  - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 3,140 L) into `src/lib/project-file-params.ts` (811 L).
+  - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 3,966 L) into `src/store/project-tabs.ts` (199 L).
   - Created `tests/checks/` submodule architecture (`tests/checks/types.ts`, `tests/checks/tracks.ts`, `tests/checks/ai-chat.ts`) wired into `tests/checks.ts` with all Track 1–7 pins intact.
 
 ---
@@ -187,4 +187,4 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`215` lines), `src/lib/vector-export-svg.ts` (`1,150` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
   - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,105` lines), `tools_and_jobs.rs` (`993` lines), `http_smoke.rs` (`1,734` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
-  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,367` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
+  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,372` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.

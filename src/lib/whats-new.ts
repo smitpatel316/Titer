@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.12.0",
+    title: "Titer 2.12.0 \u2014 radar charts, plate import, agreement",
+    items: [
+      "Graphs: a new Radar chart type for comparing profiles across axes.",
+      "Tables: microplate-reader import brings plate layouts straight into a table.",
+      "Analyses: agreement statistics \u2014 intraclass correlation (ICC) and Cohen's kappa \u2014 plus profile-likelihood confidence intervals for GLMs, and equivalence bounds can be set in standardized (Cohen's d) units.",
+      "Fixes: sweep-139 and CodeRabbit burn-down fixes across statistics, Check-in-R, reference bands, export/MCP, dialogs and test infrastructure.",
+    ],
+  },
+  {
     version: "2.11.0",
     title: "Titer 2.11.0 \u2014 grouped outliers, named factors, one selection",
     items: [

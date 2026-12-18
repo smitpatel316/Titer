@@ -98,6 +98,7 @@ import {
 import {
   copyPngToClipboard,
   copyTableToClipboard,
+  createExportDir,
   ensureSaveExtension,
   handoffPngsToKeynote,
   writeFile as nativeWriteFile,
@@ -124,9 +125,45 @@ export interface ExportJobState {
  *  table jobs run in node. */
 export interface ExportIo {
   writeFile: (path: string, data: string | Uint8Array) => Promise<unknown>;
+  /** Create the batch folder (and parents) before writing into it. The
+   *  dialogs default to a `<project-stem> Exports` folder that may not
+   *  exist yet, and `write_file` does not create parents — without this
+   *  the first bulk export into the default folder failed every write
+   *  (sweep 139). Optional: a harness stubbing `writeFile` need not
+   *  model directories. */
+  ensureDir?: (folder: string) => Promise<unknown>;
 }
 
-export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile };
+export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile, ensureDir: createExportDir };
+
+/** A batch folder as the runners use it: trimmed, trailing slashes gone —
+ *  but a folder that is only slashes is the filesystem root the user
+ *  explicitly named, not an empty folder (sweep 139: "/" used to trim
+ *  to "" and be refused as missing). An actually empty folder is still
+ *  refused, so no caller writes a batch to the root by omission. */
+function exportBatchFolder(raw: string, label: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error(`${label} needs a folder to write into.`);
+  return trimmed.replace(/\/+$/, "") || "/";
+}
+
+/** `folder` + a file name, without doubling the separator at a root
+ *  ("/", "C:\\") or a trailing-backslash Windows folder. */
+function joinExportPath(folder: string, name: string): string {
+  return /[/\\]$/.test(folder) ? `${folder}${name}` : `${folder}/${name}`;
+}
+
+/** Create the batch folder before the first write (see `ExportIo.ensureDir`). */
+async function ensureExportFolder(io: ExportIo, folder: string): Promise<void> {
+  if (!io.ensureDir) return;
+  try {
+    await io.ensureDir(folder);
+  } catch (err) {
+    throw new Error(
+      `Couldn't create the export folder “${folder}”: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 /** The system clipboard as a PNG writer: the native pasteboard write
  *  (`copyPngToClipboard` in src/native.ts — temp PNG + osascript as
@@ -1105,14 +1142,10 @@ export async function runExportAllBatch(
   options: RunExportAllOptions,
   deps: Pick<ExportJobDeps, "io" | "render" | "pageRender" | "run">,
 ): Promise<ExportAllBatchOutcome> {
-  // An empty folder would land files in "/" after the trailing-slash
-  // trim below — refuse it here, so no caller (MCP, GUI, future) can
-  // write a batch to the filesystem root by mistake. The MCP path
-  // rejects it earlier (`reqStr`); the GUI validates before calling.
-  const folder = options.folder.trim().replace(/\/+$/, "");
-  if (!folder) throw new Error("Export-all needs a folder to write into.");
+  const folder = exportBatchFolder(options.folder, "Export-all");
   const plan = planExportAll(state, options);
   const io = deps.io ?? defaultExportIo;
+  await ensureExportFolder(io, folder);
   const outcome: ExportAllBatchOutcome = {
     folder,
     format: plan.format,
@@ -1130,7 +1163,7 @@ export async function runExportAllBatch(
     // and the batch goes on — the file just has fewer pages. When
     // nothing rendered at all there is no file to write.
     const pageRender = deps.pageRender ?? defaultExportAllPage;
-    const combinedPath = `${folder}/${plan.combinedFileName!}`;
+    const combinedPath = joinExportPath(folder, plan.combinedFileName!);
     const fragments: PdfPageFragment[] = [];
     for (const item of plan.items) {
       try {
@@ -1158,8 +1191,18 @@ export async function runExportAllBatch(
       }
     }
     if (fragments.length) {
-      await io.writeFile(combinedPath, assemblePdf(fragments));
-      outcome.combined_path = combinedPath;
+      try {
+        await io.writeFile(combinedPath, assemblePdf(fragments));
+        outcome.combined_path = combinedPath;
+      } catch (err) {
+        // The one file did not land: every rendered page failed with it,
+        // listed per item like a failed render (sweep 139 — this used to
+        // throw the whole outcome away after counting the pages).
+        const error = err instanceof Error ? err.message : String(err);
+        for (const entry of outcome.exported)
+          outcome.failed.push({ id: entry.id, kind: entry.kind, name: entry.name, error });
+        outcome.exported = [];
+      }
     }
     outcome.exported_count = outcome.exported.length;
     outcome.failed_count = outcome.failed.length;
@@ -1169,7 +1212,7 @@ export async function runExportAllBatch(
   for (const item of plan.items) {
     try {
       const out = await render(item, plan.format, plan.dpi, state.nodes, deps.run, state.rootOrder);
-      const path = `${folder}/${item.fileName}`;
+      const path = joinExportPath(folder, item.fileName);
       await io.writeFile(path, out.bytes);
       const entry: ExportAllBatchOutcome["exported"][number] = {
         id: item.id,
@@ -1982,7 +2025,12 @@ export function sheetName(name: string): string {
   // Invalid XML chars strip BEFORE the 31-unit cut (Low #90): truncating
   // first can leave only control chars, which escapeXmlAttr then empties
   // into name=""; the "Table" fallback judges the sanitized name.
-  const clean = stripInvalidXmlChars(name.replace(/[[\]:*?/\\]/g, "")).trim();
+  // Excel also refuses a sheet name beginning or ending with an
+  // apostrophe, and the reserved name "History" (sweep 139: a table
+  // called History, or 'Dose', wrote a workbook Excel would not open).
+  const clean = stripInvalidXmlChars(name.replace(/[[\]:*?/\\]/g, ""))
+    .trim()
+    .replace(/^['\s]+|['\s]+$/g, "");
   if (!clean) return "Table";
   // Excel's 31-character limit counts UTF-16 code units (its native
   // string), not code points: 31 astral characters are 62 units and
@@ -2001,6 +2049,11 @@ export function sheetName(name: string): string {
     if (out.length + ch.length > 31) break;
     out += ch;
   }
+  // The 31-unit cut can itself land on an apostrophe ("…a'bc" cut after
+  // the quote), which Excel refuses as an ending just the same.
+  out = out.replace(/['\s]+$/, "");
+  if (!out) return "Table";
+  if (/^history$/i.test(out)) return `${out}_`;
   return out;
 }
 
@@ -2405,6 +2458,32 @@ function dedupedSheetName(base: string, used: Set<string>): string {
   }
 }
 
+/** A bulk file's stem: `sanitizeExportAllStem`, then cut to a byte
+ *  budget a real filesystem accepts, and a Windows device stem prefixed.
+ *  The sanitizer cuts at 200 UTF-16 units — 200 CJK characters are 600
+ *  UTF-8 bytes, past the 255-byte component limit on macOS/Linux, and
+ *  the cut can split a surrogate pair; and "CON.csv" is a reserved
+ *  device name on Windows, extension and all (sweep 139, mirroring
+ *  `fcsExportFileName`). 180 bytes leaves room for the dedupe suffix
+ *  and the extension inside the limit. */
+function bulkExportStem(name: string, fallback: string): string {
+  const stem = sanitizeExportAllStem(name, fallback);
+  const encoder = new TextEncoder();
+  let cut = "";
+  let bytes = 0;
+  for (const ch of stem) {
+    const n = encoder.encode(ch).length;
+    if (bytes + n > 180) break;
+    cut += ch;
+    bytes += n;
+  }
+  const trimmed = cut.replace(/[. ]+$/, "") || fallback;
+  const device = trimmed.split(".")[0]!.replace(/[. ]+$/, "");
+  return /^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(device)
+    ? `_${trimmed}`
+    : trimmed;
+}
+
 /** The bulk plan for a project: which tables export, to which sheet/file
  *  names, and which an Excel sheet cannot hold. Same-named tables get
  *  " (2)", " (3)", … — a batch never overwrites its own earlier entry.
@@ -2441,7 +2520,7 @@ export function planExportAllData(state: ExportAllDataState, options: PlanExport
         continue;
       }
     }
-    const stem = sanitizeExportAllStem(node.name, "table");
+    const stem = bulkExportStem(node.name, "table");
     let fileName = `${stem}.${format}`;
     let n = 2;
     while (usedFiles.has(fileName.normalize("NFC").toLowerCase())) {
@@ -2460,7 +2539,7 @@ export function planExportAllData(state: ExportAllDataState, options: PlanExport
     );
   }
   const combinedFileName = singleFile
-    ? `${sanitizeExportAllStem((options.combinedFileName ?? "All tables").replace(/\.xlsx$/i, ""), "All tables")}.xlsx`
+    ? `${bulkExportStem((options.combinedFileName ?? "All tables").replace(/\.xlsx$/i, ""), "All tables")}.xlsx`
     : null;
   return { items, skipped, format, singleFile, combinedFileName };
 }
@@ -2503,10 +2582,7 @@ export async function runExportAllDataBatch(
   options: RunExportAllDataOptions,
   deps: Pick<ExportJobDeps, "io">,
 ): Promise<ExportAllDataBatchOutcome> {
-  // An empty folder would land files in "/" after the trailing-slash trim
-  // below — refuse it here (mirrors `runExportAllBatch`).
-  const folder = options.folder.trim().replace(/\/+$/, "");
-  if (!folder) throw new Error("Export-all-data needs a folder to write into.");
+  const folder = exportBatchFolder(options.folder, "Export-all-data");
   const plan = planExportAllData(state, {
     format: options.format,
     includeColumnTitles: options.includeColumnTitles,
@@ -2518,6 +2594,7 @@ export async function runExportAllDataBatch(
     includeColumnTitles: options.includeColumnTitles,
   });
   const io = deps.io ?? defaultExportIo;
+  await ensureExportFolder(io, folder);
   const outcome: ExportAllDataBatchOutcome = {
     folder,
     format: plan.format,
@@ -2552,10 +2629,18 @@ export async function runExportAllDataBatch(
       includedItems.push(item);
     }
     if (included.length) {
-      const combinedPath = `${folder}/${plan.combinedFileName!}`;
-      await io.writeFile(combinedPath, await tablesToXlsx(included, resolved.decimalSeparator, resolved));
-      outcome.combined_path = combinedPath;
-      outcome.exported = includedItems.map((item) => ({ id: item.id, name: item.name, path: combinedPath }));
+      const combinedPath = joinExportPath(folder, plan.combinedFileName!);
+      try {
+        await io.writeFile(combinedPath, await tablesToXlsx(included, resolved.decimalSeparator, resolved));
+        outcome.combined_path = combinedPath;
+        outcome.exported = includedItems.map((item) => ({ id: item.id, name: item.name, path: combinedPath }));
+      } catch (err) {
+        // The workbook did not land: list every included table as failed
+        // with the reason, as the csv/txt path lists a failed write —
+        // never throw the skips away with it (sweep 139).
+        const error = err instanceof Error ? err.message : String(err);
+        for (const item of includedItems) outcome.failed.push({ id: item.id, name: item.name, error });
+      }
     }
   } else {
     for (const item of plan.items) {
@@ -2565,7 +2650,7 @@ export async function runExportAllDataBatch(
           plan.format === "csv"
             ? tableToCsv(data, resolved.decimalSeparator, resolved)
             : tableToTxt(data, resolved.decimalSeparator, resolved);
-        const path = `${folder}/${item.fileName}`;
+        const path = joinExportPath(folder, item.fileName);
         await io.writeFile(path, text);
         outcome.exported.push({ id: item.id, name: item.name, path });
       } catch (err) {

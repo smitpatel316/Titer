@@ -73,14 +73,14 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
     ok(!src.includes("saved on this Mac"), "allowlist copy must not claim a Mac");
   });
 
-  check("L6 ai starter prompt: 62 analysis types, 63 graph types plus flow, merge formats incl. .pzf (seq 787 decision), this machine", () => {
+  check("L6 ai starter prompt: 64 analysis types, 64 graph types plus flow, merge formats incl. .pzf (seq 787 decision), this machine", () => {
     const src = readFileSync("src/lib/ai-prompt.ts", "utf8");
-    // 62 since competing-risks joined the union, the runner registry and
-    // the Rust params schema together (plane2 lane G).
-    ok(src.includes("62 analysis types"), "the AnalysisType union and the params schema both hold 62");
+    // 64 since ICC + kappa joined the union (plane30 lane D).
+    ok(src.includes("64 analysis types"), "the AnalysisType union and the params schema both hold 64");
+    ok(!src.includes("62 analysis types"), "62 is stale (pre ICC/kappa)");
     ok(!src.includes("61 analysis types"), "61 is stale (pre competing-risks)");
     ok(!src.includes("53 analysis types"), "53 is stale");
-    ok(src.includes("63 graph types, plus five flow graphs with the FlowJo module"), "63 table-offered graph types plus the five flow graphs");
+    ok(src.includes("64 graph types, plus five flow graphs with the FlowJo module"), "64 table-offered graph types plus the five flow graphs");
     ok(!src.includes("57 graph types"), "57 is stale (pre raincloud/slopegraph/density additions)");
     ok(!src.includes("54 graph types"), "54 is stale (pre raincloud/slopegraph/CIF and the mv-* types)");
     ok(!src.includes("33 graph types"), "33 is stale");

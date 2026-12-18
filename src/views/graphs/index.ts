@@ -79,6 +79,7 @@ import {
 import { monteCarloHistogram, MONTE_CARLO_HISTOGRAM_SERIES } from "./monte-carlo-histogram";
 import { qqPlot } from "./qq-plot";
 import { residuals } from "./residuals";
+import { radar } from "./radar";
 
 /** A Plotly figure (untyped traces/layout — built as plain objects per module). */
 export interface GraphFigure {
@@ -109,12 +110,15 @@ type GraphFamily =
   | "multiple"
   // Set diagrams (seq 939): Venn and UpSet — axis-less like a pie (their sets
   // are the table's groups/columns, their counts the membership regions).
-  | "sets";
+  | "sets"
+  // Radar: a polar polygon chart — its axes are angles/radii on the polar
+  // subplot, not cartesian x/y, so it is axis-less here like a pie.
+  | "radar";
 
 /** Whether a graph has a value axis to draw reference lines across (a volcano has its own
  *  cutoffs; a pie and a heatmap have none). */
 export const hasValueAxis = (family: GraphFamily) =>
-  family !== "pie" && family !== "heatmap" && family !== "volcano" && family !== "sets";
+  family !== "pie" && family !== "heatmap" && family !== "volcano" && family !== "sets" && family !== "radar";
 
 /** Whether a graph shows (Format panel) and draws (graph view / figure
  *  builder) reference lines: the legacy family rule, plus any graph
@@ -381,6 +385,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "monte-carlo-histogram": monteCarloHistogram,
   "qq-plot": qqPlot,
   residuals,
+  radar,
   // FlowJo (seq 442): registered, so the export pipeline + registry reuse
   // is real — but offered in NO GRAPH_OPTIONS_BY_TABLE list, so no picker
   // shows them while the flow toggle is off (opt-in, off by default).
@@ -806,6 +811,8 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     // Seq 939: each group a set, each row an element (over 0 = in the set).
     "venn",
     "upset",
+    // Round 30: each group a polygon across the row categories (its axes).
+    "radar",
   ]),
   // A nested table's groups plot one series per group across the rows, as a
   // grouped table's do — the grouped builders read the groups through
@@ -823,17 +830,17 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   contingency: optionsFor(["grouped-bars", "grouped-stacked", "grouped-hbars", "heatmap", "grouped-scatter", "grouped-box", "floating-bars"]),
   survival: optionsFor(["survival"]),
   // Rows are the mutually exclusive categories, columns the data sets: a pie
-  // of one data set (slices are its rows) and a stacked bar (one bar per data
-  // set, segments are the rows) — Prism's two Parts-of-Whole graphs. The
-  // donut is Titer's pie variant, as on Column tables.
-  "parts-of-whole": optionsFor(["pie", "donut", "pow-stacked"]),
+  // of one data set (slices are its rows), a stacked bar (one bar per data
+  // set, segments are the rows) and a radar (one polygon per data set across
+  // the rows). The donut is Titer's pie variant, as on Column tables.
+  "parts-of-whole": optionsFor(["pie", "donut", "pow-stacked", "radar"]),
 };
 
 /** The graphs of a table of summaries: those that draw each data set's mean and its error. */
 const SUMMARY_GRAPHS: Partial<Record<TableType, SelectorOption<GraphType>[]>> = {
   column: [{ value: "mean-error", label: "Mean and Error" }, { value: "column-hbars", label: "Horizontal bars" }], // no median: the mean typed
   xy: optionsFor(["xy-scatter", "xy-bar", "xy-area"]),
-  grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap"]),
+  grouped: optionsFor(["grouped-bars", "grouped-lines", "grouped-stacked", "grouped-hbars", "heatmap", "radar"]),
 };
 
 /** The graphs a table offers: its type's, or a table of summaries'. */
@@ -865,6 +872,7 @@ export function graphGlyph(type: GraphType, options: Partial<GraphOptions> = {})
       return "box";
     case "grouped-lines":
     case "xy-area":
+    case "radar":
       return "lines";
     case "grouped-hbars":
     case "column-hbars":

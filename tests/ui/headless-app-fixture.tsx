@@ -56,6 +56,7 @@ window.__TITER_E2E_APP__ = {
     askToUpdate: native.askToUpdate,
     pickSavePath: native.pickSavePath,
     pickFolder: native.pickFolder,
+    printDocument: native.printDocument,
     writeFile: native.writeFile,
     readText: native.readText,
     moveFile: native.moveFile,

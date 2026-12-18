@@ -78,6 +78,9 @@ export type GraphType =
   | "waterfall"
   | "qq-plot"
   | "residuals"
+  // Radar (spider) chart: one closed polygon per group/data set across the
+  // row categories (the axes), on a polar subplot — see views/graphs/radar.ts.
+  | "radar"
   // Set diagrams (seq 939): a Venn diagram (2–3 sets, area-proportional
   // circles) and an UpSet plot (3–12 sets, intersection bars over a
   // membership matrix), both read from a membership table — each set a
@@ -1454,9 +1457,11 @@ export type RefBandKind = (typeof REF_BAND_KINDS)[number];
  *  line's colour; `opacity` none is 0.25. */
 export interface RefBand {
   kind: RefBandKind;
-  /** `plusminus` only: the typed ± amount (value-axis units, ≥ 0). */
+  /** The typed ± amount (value-axis units, > 0), read by `plusminus`.
+   *  It may ride along on a group band (and `group` on a typed one) so
+   *  toggling the kind in the panel restores it instead of resetting. */
   amount?: number;
-  /** The group kinds only: the data set whose numbers set the half-width. */
+  /** The data set whose numbers set the half-width, read by the group kinds. */
   group?: string;
   fill?: string;
   opacity?: number;

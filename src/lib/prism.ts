@@ -104,6 +104,14 @@ export interface PrismTableIndexEntry {
    *  to; the importer records the position, and the regression runner
    *  uses it (TITER-588 follow-up). */
   datasetColumnIndexes?: Record<string, number[]>;
+  /** Resolved subcolumn width per dataset uid — the layout count the
+   *  importer actually used, including a width inferred from the
+   *  declared columns / CSV width when the dataset's own ranges were
+   *  malformed or its count came only from an unusable table
+   *  replicatesCount. The regen planner must plan from this width,
+   *  never re-derive one from the original metadata (which reads 0
+   *  for exactly those inferred datasets). */
+  datasetSubcolumnCounts?: Record<string, number>;
   replicatesCount?: number;
 }
 
@@ -1890,6 +1898,7 @@ export async function convertPrism(
       datasetUids: setUids,
       datasetColumns,
       datasetColumnIndexes,
+      datasetSubcolumnCounts: Object.fromEntries(layoutSets.map((e, i) => [setUids[i], e.count])),
       ...(replicatesCount !== undefined ? { replicatesCount } : {}),
     });
     report.tables.push(name);

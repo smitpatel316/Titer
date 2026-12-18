@@ -38,7 +38,7 @@ import {
   type SeriesStyle,
 } from "../../store/types";
 import { readTable } from "../../lib/dataset";
-import { bandGroupNames } from "../../lib/reference-band";
+import { bandGroupNames, nextRefBand, refBandKindOptions, refBandSets } from "../../lib/reference-band";
 import { axisKind, GRAPHS, graphHasGrandStat, graphHasValueAxis, newGraphOptions } from ".";
 import {
   EXPORT_FORMATS,
@@ -317,7 +317,9 @@ export function FormatPanel(props: Props) {
     const data = graph?.frozen && graph.frozenData ? graph.frozenData : parent?.data;
     if (!data) return [];
     const dataset = readTable(data);
-    return bandGroupNames(dataset.sets, dataset.summary);
+    // An XY/Survival table's X column is no group of the value axis
+    // (sweep 139) — the draw paths exclude it the same way.
+    return bandGroupNames(refBandSets(dataset.sets, parent?.tableType), dataset.summary);
   }, [nodes, props.graphId]);
   // The data set on the right Y axis, if the pick is still a series (a stale or
   // renamed name silently falls back to the left axis — see rightYDataset).
@@ -1807,19 +1809,12 @@ function RefLines({
                   change(i, { band: undefined });
                   return;
                 }
-                const shared = { fill: l.band?.fill, opacity: l.band?.opacity };
-                const band: RefBand =
-                  kind === "plusminus"
-                    ? { kind, amount: l.band?.amount ?? 1, ...shared }
-                    : {
-                        kind: kind as RefBand["kind"],
-                        group:
-                          l.band?.group && bandGroups.includes(l.band.group) ? l.band.group : (bandGroups[0] ?? l.band?.group),
-                        ...shared,
-                      };
-                change(i, { band });
+                // The old band's amount, group, fill and opacity ride
+                // along (nextRefBand) — a kind change never resets
+                // the amount or reassigns a stale group (sweep 139).
+                change(i, { band: nextRefBand(l.band, kind as RefBand["kind"], bandGroups) });
               }}
-              options={REF_BAND_OPTIONS}
+              options={REF_BAND_OPTIONS.filter((o) => refBandKindOptions(l.band, bandGroups).includes(o.value))}
             />
           </Row>
           {l.band?.kind === "plusminus" && (
@@ -1845,7 +1840,6 @@ function RefLines({
                     : []),
                   ...bandGroups.map((g) => ({ value: g, label: g })),
                 ]}
-                placeholder="None"
               />
             </Row>
           )}

@@ -305,6 +305,9 @@ export function answersFromParams(
       const sets = storedStrings(p, "sets") ?? [];
       return { first: sets[0] ?? "", second: sets[1] ?? "" };
     }
+    case "icc":
+    case "kappa":
+      return { sets: storedStrings(p, "sets") ?? [] };
     case "roc-curve": {
       const out: Answers = {
         truth: storedString(p, "truth") ?? "",
@@ -355,7 +358,11 @@ export function answersFromParams(
       return { y: storedString(p, "y") ?? "", lambda: storedNumber(p, "lambda") ?? 1 };
     case "simple-logistic-regression": {
       const y = storedString(p, "y");
-      return y === undefined ? {} : { y };
+      const ciMethod = storedString(p, "ciMethod");
+      return {
+        ...(y === undefined ? {} : { y }),
+        ...(ciMethod === "profile" ? { ciMethod } : {}),
+      };
     }
     case "area-under-curve": {
       const out: Answers = {
@@ -557,17 +564,23 @@ export function answersFromParams(
       }
       return out;
     }
-    case "multiple-logistic-regression":
+    case "multiple-logistic-regression": {
+      const ciMethod = storedString(p, "ciMethod");
       return {
         dependent: storedString(p, "dependent") ?? "",
         predictors: storedStrings(p, "predictors") ?? [],
+        ...(ciMethod === "profile" ? { ciMethod } : {}),
       };
-    case "poisson-regression":
+    }
+    case "poisson-regression": {
+      const ciMethod = storedString(p, "ciMethod");
       return {
         dependent: storedString(p, "dependent") ?? "",
         predictors: storedStrings(p, "predictors") ?? [],
         quasi: storedBool(p, "quasi") ? "yes" : "no",
+        ...(ciMethod === "profile" ? { ciMethod } : {}),
       };
+    }
     case "principal-component-analysis":
       return { scale: storedString(p, "scale") ?? "correlation", components: storedNumber(p, "components") ?? 0 };
     case "k-means":

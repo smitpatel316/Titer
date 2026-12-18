@@ -5,7 +5,7 @@
 import { WIZARDS } from "./views/analyses/wizards";
 import { changeParamsTargets } from "./views/analyses/change-params";
 import * as React from "react";
-import { closeAll, isMac, isNative, newProject, onFocusChange, setTheme, type Theme } from "./native";
+import { closeAll, isMac, isNative, newProject, onFocusChange, printDocument, setTheme, type Theme } from "./native";
 import { THEME_CHANGED_EVENT, THEME_KEY, loadTheme } from "./lib/theme";
 import { projectItems, separator as sep, setMenuBar } from "./menus";
 import { adjacentProjectTab, useProjectStore } from "./store/use-project-store";
@@ -576,7 +576,7 @@ export function useAppMenu(doc: DocumentActions) {
           sep,
           // Seq 227: Print prints the sheet as shown, on the paper Page Setup chose.
           { text: "Page Setup…", action: () => latest.current.store.openSelector({ kind: "preferences", section: "print" }) },
-          { text: "Print…", accelerator: "CmdOrCtrl+P", action: () => window.print() },
+          { text: "Print…", accelerator: "CmdOrCtrl+P", action: () => void printDocument() },
           sep,
           // Save Special (plan 38): a template / example / method file is this
           // project with a `template` envelope block, under a `.pzt`/`.pzm`

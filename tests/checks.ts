@@ -18732,6 +18732,8 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
       "correlation-matrix",
       "cox-proportional-hazards",
       "deming-regression",
+      "icc",
+      "kappa",
       "linear-regression",
       "mcnemar",
       "multifactor-anova",
@@ -28006,6 +28008,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep136: "test:sweep136",
     sweep137: "test:sweep137",
     sweep138: "test:sweep138",
+    sweep139: "test:sweep139",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",
@@ -28021,6 +28024,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane27: "test:plane27",
     plane28: "test:plane28",
     plane29: "test:plane29",
+    plane30: "test:plane30",
   };
   // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
   // matching — `includes("npm run test:sweep137")` also matched
@@ -36250,11 +36254,12 @@ check("the ROC wizard asks truth, score and positive class, defaulting to the la
   );
   // The menu offers ROC curve after Bland-Altman on column tables, and ROC
   // curve after Interpolate on XY tables — Plot a function last on both.
+  // (Plane30 lane D added ICC/Kappa between Bland-Altman and ROC curve.)
   deepStrictEqual(
     analysisOptionsForTable("column")
       .map((o) => o.value)
       .slice(-3),
-    ["bland-altman", "roc-curve", "plot-function"],
+    ["kappa", "roc-curve", "plot-function"],
   );
   deepStrictEqual(
     analysisOptionsForTable("xy")
@@ -39653,7 +39658,7 @@ check("the multiple logistic regression wizard offers only 0/1 columns as the ou
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["dependent", "predictors"],
+    ["dependent", "predictors", "ciMethod"],
   );
   // Only the binary column is offered as the dependent; with none chosen yet,
   // the predictors are every data column.
@@ -40326,7 +40331,7 @@ check("the poisson regression wizard asks for the dependent, predictors, and qua
   );
   deepStrictEqual(
     qs.map((q) => q.id),
-    ["dependent", "predictors", "quasi"],
+    ["dependent", "predictors", "quasi", "ciMethod"],
   );
   const quasi = qs.find((q) => q.id === "quasi");
   ok(quasi && quasi.kind === "choice");
@@ -73559,50 +73564,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.11.0", "2.10.0", "2.9.0"],
+    ["2.12.0", "2.11.0", "2.10.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.11.0", "2.10.0", "2.9.0"],
+    ["2.12.0", "2.11.0", "2.10.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.11.0", "2.10.0", "2.9.0"],
+    ["2.12.0", "2.11.0", "2.10.0"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.11.0", "2.10.0", "2.9.0"],
+    ["2.12.0", "2.11.0", "2.10.0"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.11.0", "2.10.0", "2.9.0"],
+    ["2.12.0", "2.11.0", "2.10.0"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.11.0", "2.10.0", "2.9.0"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.12.0", "2.11.0", "2.10.0"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.10.0")), ["2.11.0"], "prev 2.10.0 sees only the new entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.11.0")), ["2.12.0"], "prev 2.11.0 sees only the new entry");
   deepStrictEqual(
-    shownVersions(visibleWhatsNewEntries("2.9.0")),
-    ["2.11.0", "2.10.0"],
-    "prev 2.9.0 sees the two newer entries",
+    shownVersions(visibleWhatsNewEntries("2.10.0")),
+    ["2.12.0", "2.11.0"],
+    "prev 2.10.0 sees the two newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.11.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.11.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.12.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.12.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.11.0"],
+    ["2.12.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -83331,15 +83336,15 @@ check("L2 help texts: autosave, frozen updates, guide paths and platform wording
 });
 
 // README/docs audit (lane L3): the counts and licence badge in the public
-// docs must match the code — 66 registered graph types (61 picker + 5 FlowJo),
+// docs must match the code — 69 registered graph types (64 picker + 5 FlowJo),
 // the full export format/DPI lists, the GPL-3.0-or-later grant, the Intel
 // DMG release, the main-suite check count, and the vendored webR package table.
 check("README and repo docs state counts, formats and licence that match the code", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   ok(
-    readme.includes("**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types)"),
-    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (68; seq939 Venn+UpSet)",
+    readme.includes("**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    "README graph-type count must match GRAPHS in src/views/graphs/index.ts (69; Round 30 radar)",
   );
   ok(
     readme.includes("EPS or BMP at 100, 150, 300, 600, 900 or 1200 DPI"),
