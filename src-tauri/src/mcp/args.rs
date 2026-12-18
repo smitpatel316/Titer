@@ -1315,7 +1315,7 @@ pub struct RunAnalysisArgs {
     pub project_id: Option<String>,
     /// The table to analyse, as shown by titer_list_tables.
     pub table_id: String,
-    /// One of the 62 analysis types — never "compare-many-groups" or
+    /// One of the 64 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Params for that analysis (the AnalysisParams member for the type);
@@ -1403,7 +1403,7 @@ pub struct RerunAnalysisArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetAnalysisParamsArgs {
-    /// One of the 62 analysis types — never "compare-many-groups" or
+    /// One of the 64 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Window label of the project ("project-1"); omit for the front project.

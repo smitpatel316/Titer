@@ -133,7 +133,7 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**62 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
+**64 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
 and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
