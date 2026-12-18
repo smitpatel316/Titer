@@ -1567,7 +1567,9 @@ export function applyNumberFormats(fig: GraphFigure, options: GraphOptions, hori
     if (!axis || typeof axis !== "object") continue;
     if (axis.type === "category" || axis.type === "date") continue;
     if (axis.type === "log") {
-      if (!tickformat) continue;
+      // Power/E formats have no tickformat (seq 946) but still relabel
+      // log powers; only automatic/absent leaves log labels untouched.
+      if (!fmt || fmt.format === "auto") continue;
       // Seq 404: relabel the listed powers in the chosen format. Runs
       // before seq 402's added ticks, which preserve these labels.
       const vals = axis.tickvals;
