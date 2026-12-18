@@ -67,7 +67,7 @@ export const GRAPH_TYPE_KEYS: readonly string[] = [
   "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot",
   "silhouette-plot", "gap-plot", "monte-carlo-histogram", "bubble-plot",
   "histogram", "density-plot", "ridgeline-plot", "raincloud-plot",
-  "slopegraph", "waterfall", "qq-plot", "residuals", "venn", "upset", "mv-strip-plot",
+  "slopegraph", "waterfall", "qq-plot", "residuals", "radar", "venn", "upset", "mv-strip-plot",
   "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip",
   "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart",
   "flow-dot-plot", "flow-density-plot", "flow-contour-plot",

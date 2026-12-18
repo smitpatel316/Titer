@@ -265,12 +265,13 @@ ok(graphsIndex.graphGlyph("competing-risks-cif") === "lines", "B6 glyph is lines
 // both stood at 66 (61 standard + 5 FlowJo) on base c122cf5d; the
 // 63 / 60-55 expectations were stale on base too (identical lines).
 // Seq 939 (2.8.0) adds Venn + UpSet to the standard pickers: 68
-// total (63 standard + 5 FlowJo).
-ok(Object.keys(graphsIndex.GRAPHS).length === 68, `B6 registry count 68 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
+// total (63 standard + 5 FlowJo). Round 30 adds Radar: 69 total
+// (64 standard + 5 FlowJo).
+ok(Object.keys(graphsIndex.GRAPHS).length === 69, `B6 registry count 69 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
 const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
 ok(
-  readme.includes("**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types)"),
-  "B6 README count 68/63 updated",
+  readme.includes("**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
+  "B6 README count 69/64 updated",
 );
 
 if (graphMod && cifLib) {

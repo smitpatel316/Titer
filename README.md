@@ -198,11 +198,12 @@ reference-result, parity and package suites — and is green.
 
 ### Graphs
 
-**68 graph types** (63 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
+**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
-  grouped lines, grouped stacked bars, grouped horizontal bars, grouped box plots
+  grouped lines, grouped stacked bars, grouped horizontal bars, grouped box plots,
+  radar charts
 - **XY data:** scatter, bubble plots, bars, area, smooth curves, logistic curves
 - **Specialized:** heatmaps, volcano plots, survival (Kaplan–Meier) curves, forest plots,
   estimation plots, Bland–Altman plots, ROC curves, Schild plots, observed-vs-fitted

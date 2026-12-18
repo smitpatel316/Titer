@@ -78,6 +78,9 @@ export type GraphType =
   | "waterfall"
   | "qq-plot"
   | "residuals"
+  // Radar (spider) chart: one closed polygon per group/data set across the
+  // row categories (the axes), on a polar subplot — see views/graphs/radar.ts.
+  | "radar"
   // Set diagrams (seq 939): a Venn diagram (2–3 sets, area-proportional
   // circles) and an UpSet plot (3–12 sets, intersection bars over a
   // membership matrix), both read from a membership table — each set a
