@@ -108,6 +108,9 @@ check("A1d percentage alpha 50% is 0.5", parseColor("rgba(255, 0, 0, 50%)")?.a =
 check("A1e percentage channel 120% clamps to 255", parseColor("rgb(120%, 0%, 0%)")?.r === 255);
 check("A1f empty components are malformed, not black", parseColor("rgb(,,)") === null);
 check("A1g empty alpha is malformed, not transparent", parseColor("rgba(1, 2, 3,)") === null);
+check("A1i bare-% channel is malformed, not 0", parseColor("rgb(%, 0, 0)") === null, JSON.stringify(parseColor("rgb(%, 0, 0)")));
+check("A1j bare-% alpha is malformed, not transparent", parseColor("rgba(255, 0, 0, %)") === null, JSON.stringify(parseColor("rgba(255, 0, 0, %)")));
+check("A1k valid 0%/50% percentages unchanged", eq(parseColor("rgb(0%, 50%, 0%)"), { r: 0, g: 128, b: 0, a: 1 }) && parseColor("rgba(255, 0, 0, 0%)")?.a === 0);
 check("A1h grayString of clamped white is #ffffff", grayString(parseColor("rgb(1000, 1000, 1000)")!) === "#ffffff", grayString(parseColor("rgb(1000, 1000, 1000)")!));
 
 // ── A2: decodePng tRNS + palette bounds ──────────────────────────────────

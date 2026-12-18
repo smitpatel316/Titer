@@ -71,7 +71,9 @@ export function parseColor(value: string): Rgb | null {
     const num = (s: string | undefined): number | null => {
       if (s === undefined || s === "") return null;
       if (s.endsWith("%")) {
-        const n = Number(s.slice(0, -1));
+        const digits = s.slice(0, -1).trim();
+        if (digits === "") return null;
+        const n = Number(digits);
         return Number.isFinite(n) ? clamp255((n * 255) / 100) : null;
       }
       const n = Number(s);
@@ -85,7 +87,9 @@ export function parseColor(value: string): Rgb | null {
     if (parts.length === 4) {
       const raw = parts[3]!;
       if (raw === "") return null;
-      const av = raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+      const avText = raw.endsWith("%") ? raw.slice(0, -1).trim() : raw;
+      if (avText === "") return null;
+      const av = raw.endsWith("%") ? Number(avText) / 100 : Number(avText);
       if (!Number.isFinite(av)) return null;
       a = Math.min(1, Math.max(0, av));
     }
