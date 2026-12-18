@@ -286,6 +286,7 @@ const OPTIONAL_OPTIONS = {
   fitColor: "color", bandColor: "color", fitDash: "dash", noTitles: "texts",
   legend: "place", note: "place", refLines: "refLines", drawings: "drawings", sets: "texts", sigShifts: "shifts",
   sigEnds: "boolean",
+  groupBands: "boolean",
   // Seq 939: the UpSet order / set-count labels (absent = their defaults).
   upsetSort: "upsetSort", setShowCounts: "boolean",
   // Seq 721/723/726: error band, legend toggle, fixed-look lines.

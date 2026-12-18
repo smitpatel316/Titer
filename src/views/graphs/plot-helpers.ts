@@ -3256,6 +3256,9 @@ interface CategoryPositions {
   tickvals: number[];
   ticktext: string[];
   range: [number, number];
+  /** Rows per group block — set only by `separatedPositions`, whose blocks
+   *  are contiguous on the axis (seq 950's group bands key off it). */
+  blockRows?: number;
 }
 
 /** A grouped bar's width and center within its row's slot, matching what
@@ -3326,7 +3329,63 @@ export function separatedPositions(groups: number, labels: string[]): CategoryPo
     tickvals,
     ticktext,
     range: [-0.5, groups * blockWidth - gap - 0.5],
+    blockRows: rows,
   };
+}
+
+/** Extra bottom margin (px) the group-band label row needs under the tick
+ *  labels (seq 950): tick row, a gap, then the band names. */
+const GROUP_BAND_MARGIN_PX = 36;
+
+/** The Separated arrangement's group bands (seq 950): one centred label per
+ *  group block under the repeated row tick labels, plus alternating block
+ *  shading behind the data, so a reader can tell which block is which group
+ *  from the axis alone. Only the separated positions have contiguous blocks
+ *  to name (`blockRows`); interleaved/superimposed groups share each row's
+ *  slot and stay legend-keyed. Off unless `groupBands` is on and there are
+ *  at least two groups — with one group the block is the whole axis. The
+ *  annotations/shapes are plain layout data, so SVG/PNG export carries them
+ *  exactly as drawn. */
+function groupBandChrome(
+  options: GraphOptions,
+  seriesNames: string[],
+  positions: CategoryPositions | undefined,
+): { annotations: Record<string, unknown>[]; shapes: Record<string, unknown>[] } | undefined {
+  const rows = positions?.blockRows;
+  if (options.groupBands !== true || rows === undefined || rows < 1 || seriesNames.length < 2) return undefined;
+  const blockWidth = rows + 1;
+  const annotations = seriesNames.map((name, g) => ({
+    x: g * blockWidth + (rows - 1) / 2,
+    y: 0,
+    xref: "x",
+    yref: "paper",
+    // Below the tick labels: one label-height plus a gap past the plot edge.
+    yshift: -(options.fontSize + 16),
+    text: name,
+    showarrow: false,
+    xanchor: "center",
+    yanchor: "top",
+    font: { size: options.fontSize, color: INK },
+  }));
+  const shapes = seriesNames.flatMap((_, g) =>
+    g % 2 === 1
+      ? [
+          {
+            type: "rect",
+            xref: "x",
+            yref: "paper",
+            x0: g * blockWidth - 0.5,
+            x1: g * blockWidth + rows - 0.5,
+            y0: 0,
+            y1: 1,
+            fillcolor: "rgba(0,0,0,0.045)",
+            line: { width: 0 },
+            layer: "below",
+          },
+        ]
+      : [],
+  );
+  return { annotations, shapes };
 }
 
 /** Bar layout for the grouped family: a category axis for the rows and a numeric
@@ -3363,11 +3422,24 @@ export function groupedBarLayout(
     ...axisChrome(options, categoryGrid),
     ...axisTitle(options.xLabel, options.xTitleGap, options.xLabelStyle),
   };
+  const seriesNames = opts.seriesNames ?? [];
+  const chrome = chromeLayout(
+    options,
+    legendShown(options, seriesCount > 1) ? legendRightMargin(options, seriesNames) : undefined,
+  );
+  // Group bands name the Separated blocks on the category axis (seq 950) —
+  // vertical graphs only: horizontal bars put the categories on Y, where
+  // the Format panel does not offer the toggle.
+  const bands = opts.horizontal ? undefined : groupBandChrome(options, seriesNames, opts.positions);
   return {
-    ...chromeLayout(
-      options,
-      legendShown(options, seriesCount > 1) ? legendRightMargin(options, opts.seriesNames ?? []) : undefined,
-    ),
+    ...chrome,
+    ...(bands
+      ? {
+          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + GROUP_BAND_MARGIN_PX },
+          annotations: bands.annotations,
+          shapes: bands.shapes,
+        }
+      : {}),
     showlegend: legendShown(options, seriesCount > 1),
     legend: legendOf(options),
     xaxis: opts.horizontal ? value : category,
@@ -3386,11 +3458,20 @@ export function groupedScatterLayout(
   seriesNames: string[] = [],
   atValues?: boolean,
 ): Record<string, unknown> {
+  const chrome = chromeLayout(
+    options,
+    legendShown(options, seriesCount > 1) ? legendRightMargin(options, seriesNames) : undefined,
+  );
+  const bands = groupBandChrome(options, seriesNames, positions);
   return {
-    ...chromeLayout(
-      options,
-      legendShown(options, seriesCount > 1) ? legendRightMargin(options, seriesNames) : undefined,
-    ),
+    ...chrome,
+    ...(bands
+      ? {
+          margin: { ...(chrome.margin as Record<string, number>), b: (chrome.margin as { b: number }).b + GROUP_BAND_MARGIN_PX },
+          annotations: bands.annotations,
+          shapes: bands.shapes,
+        }
+      : {}),
     showlegend: legendShown(options, seriesCount > 1),
     legend: legendOf(options),
     xaxis: atValues
