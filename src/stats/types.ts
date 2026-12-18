@@ -517,6 +517,18 @@ export interface CompareTwoGroupsParams {
   response?: string;
   /** Multiple Variables tables, unpaired: the grouping variable whose two levels are the groups. */
   groupBy?: string;
+  /** Report the two-sided JZS Bayes factor BF10/BF01 (plus the 12-point r-robustness
+   *  curve) for the pooled Student variants — unpaired pooled, paired (difference or
+   *  ratio) and pooled lognormal; never Welch's or a rank test (seq 938). */
+  bayesFactor?: boolean;
+  /** Cauchy prior scale r on the standardized effect; default √2/2. */
+  bayesPriorScaleR?: number;
+  /** TOST equivalence bounds on the tested scale (the mean/log-ratio difference);
+   *  both bounds together switch the equivalence test on (seq 938). */
+  equivalenceLower?: number;
+  equivalenceUpper?: number;
+  /** TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI). */
+  equivalenceAlpha?: number;
 }
 
 /** Params for "one-sample-t": tests each column against a hypothetical value —
@@ -529,6 +541,17 @@ export interface OneSampleTParams {
   lognormal?: boolean;
   /** Include Cohen's d and Hedges' g with their 95% CIs; false reports the test without them. */
   effectSizes?: boolean;
+  /** Report the two-sided JZS Bayes factor BF10/BF01 per column (plus the 12-point
+   *  r-robustness curve) for the Gaussian variants (seq 938). */
+  bayesFactor?: boolean;
+  /** Cauchy prior scale r on the standardized effect; default √2/2. */
+  bayesPriorScaleR?: number;
+  /** TOST equivalence bounds on the tested scale (mean, or log geometric mean);
+   *  both bounds together switch the equivalence test on (seq 938). */
+  equivalenceLower?: number;
+  equivalenceUpper?: number;
+  /** TOST level: two one-sided tests at alpha; default 0.05 (a 90% CI). */
+  equivalenceAlpha?: number;
 }
 
 /** The theoretical distributions a one-sample Kolmogorov–Smirnov test can

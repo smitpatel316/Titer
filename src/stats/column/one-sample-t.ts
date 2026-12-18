@@ -2,10 +2,60 @@
 // user-chosen hypothetical value. Resolves to a one-sample t test (parametric), its
 // lognormal form (the geometric mean: a t test of the logarithms against the value's),
 // or a Wilcoxon signed-rank test (non-parametric), Prism-wizard style.
-import type { OneSampleTParams } from "../types";
+import type { OneSampleTParams, StatRow } from "../types";
+import {
+  JZS_DEFAULT_PRIOR_SCALE_R,
+  TOST_DEFAULT_ALPHA,
+  bayesFactorRows,
+  bayesTostParamError,
+  contrastSe,
+  hasEquivalenceBounds,
+  tostRows,
+} from "../bayes-tost";
 import { ciRows, declareGroups, extremeScale, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
 
 const DEFAULTS: OneSampleTParams = { hypotheticalValue: 0, tails: "two-sided", gaussian: true, effectSizes: true };
+
+/** BF + TOST rows for one column's t test (seq 938), on its tested scale. */
+function bayesTostRows(
+  v: Record<string, number | null>,
+  i: number,
+  n: number,
+  p: OneSampleTParams,
+  estimate: number | null,
+  ciLo: number | null,
+  ciHi: number | null,
+  prefix: string,
+) {
+  const rows: StatRow[] = [];
+  const t = v[`t${i}`] ?? null;
+  const df = v[`df${i}`] ?? null;
+  if (p.bayesFactor === true && p.gaussian && p.tails === "two-sided" && t !== null && df !== null) {
+    rows.push(
+      ...bayesFactorRows({
+        t,
+        effectiveN: n,
+        df,
+        priorScaleR: p.bayesPriorScaleR ?? JZS_DEFAULT_PRIOR_SCALE_R,
+        prefix,
+      }),
+    );
+  }
+  if (p.gaussian && hasEquivalenceBounds(p)) {
+    rows.push(
+      ...tostRows({
+        estimate,
+        se: contrastSe(estimate, t, df, ciLo, ciHi),
+        df,
+        lower: p.equivalenceLower,
+        upper: p.equivalenceUpper,
+        alpha: p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA,
+        prefix,
+      }),
+    );
+  }
+  return rows;
+}
 
 export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   testType: "one-sample-t",
@@ -15,6 +65,8 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
   minValues: 1,
   check: (_, params) => {
     const p = { ...DEFAULTS, ...params };
+    const bayesErr = bayesTostParamError(p);
+    if (bayesErr) return bayesErr;
     if (p.gaussian && p.lognormal && !(p.hypotheticalValue > 0))
       return `A geometric mean is compared to a value above 0, not ${p.hypotheticalValue}.`;
   },
@@ -121,13 +173,29 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       ]);
     }
     if (p.lognormal)
-      return groups.flatMap((g, i) => [
-        { label: `${g.name} — t`, value: v[`t${i}`] },
-        { label: `${g.name} — df`, value: v[`df${i}`] },
-        pRow(`${g.name} — P value`, v[`p${i}`]),
-        { label: `${g.name} — Geometric mean`, value: v[`gm${i}`] },
-        ...ciRows(p.tails, v[`ci_lo${i}`], v[`ci_hi${i}`], `${g.name} — Geometric mean `, true),
-      ]);
+      return groups.flatMap((g, i) => {
+        const gm = v[`gm${i}`] ?? null;
+        const logEst = gm !== null && gm > 0 ? Math.log(gm) - Math.log(p.hypotheticalValue) : null;
+        const logLo = v[`ci_lo${i}`];
+        const logHi = v[`ci_hi${i}`];
+        return [
+          { label: `${g.name} — t`, value: v[`t${i}`] },
+          { label: `${g.name} — df`, value: v[`df${i}`] },
+          pRow(`${g.name} — P value`, v[`p${i}`]),
+          { label: `${g.name} — Geometric mean`, value: v[`gm${i}`] },
+          ...ciRows(p.tails, v[`ci_lo${i}`], v[`ci_hi${i}`], `${g.name} — Geometric mean `, true),
+          ...bayesTostRows(
+            v,
+            i,
+            g.n,
+            p,
+            logEst,
+            logLo != null && logLo > 0 ? Math.log(logLo) - Math.log(p.hypotheticalValue) : null,
+            logHi != null && logHi > 0 ? Math.log(logHi) - Math.log(p.hypotheticalValue) : null,
+            `${g.name} — `,
+          ),
+        ];
+      });
     return groups.flatMap((g, i) => [
       { label: `${g.name} — t`, value: v[`t${i}`] },
       { label: `${g.name} — df`, value: v[`df${i}`] },
@@ -142,6 +210,7 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
             { label: `${g.name} — Hedges' g`, value: v[`g${i}`] },
             ...ciRows(p.tails, v[`gLo${i}`], v[`gHi${i}`], `${g.name} — Hedges' g `),
           ]),
+      ...bayesTostRows(v, i, g.n, p, v[`md${i}`] ?? null, v[`ci_lo${i}`] ?? null, v[`ci_hi${i}`] ?? null, `${g.name} — `),
     ]);
   },
   notes: (params, groups) => {
@@ -159,9 +228,16 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
           : "")
       );
     }
+    const extra =
+      (p.bayesFactor === true && p.tails === "two-sided"
+        ? ` Bayes factor: the two-sided JZS BF10 uses a Cauchy prior-scale r = ${Number((p.bayesPriorScaleR ?? JZS_DEFAULT_PRIOR_SCALE_R).toFixed(4))} on the standardized effect (BF10 > 1 favours the alternative; BF01 = 1/BF10 favours the null); BF10 across r in [0.1, 2.0] is tabled as a robustness curve.`
+        : "") +
+      (hasEquivalenceBounds(p)
+        ? ` Equivalence (TOST): two one-sided tests at alpha = ${p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA} against bounds [${p.equivalenceLower}, ${p.equivalenceUpper}] on the ${p.lognormal ? "log" : "difference"} scale; the effect is equivalent when the ${Number(((1 - 2 * (p.equivalenceAlpha ?? TOST_DEFAULT_ALPHA)) * 100).toFixed(2))}% CI lies inside the bounds.`
+        : "");
     if (p.lognormal)
-      return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}`;
-    return `Tests whether each column's mean differs from the hypothetical value ${p.hypotheticalValue}. Assumes normally distributed data. ${tail}`;
+      return `Tests whether each column's geometric mean differs from the hypothetical value ${p.hypotheticalValue}: a t test of the logarithms against log(${p.hypotheticalValue}). Assumes lognormally distributed data. ${tail}${extra}`;
+    return `Tests whether each column's mean differs from the hypothetical value ${p.hypotheticalValue}. Assumes normally distributed data. ${tail}${extra}`;
   },
   subtitle: (params) => {
     const p = { ...DEFAULTS, ...params };

@@ -11,6 +11,7 @@ license; the full texts come with each package's source.
 | [R](https://www.r-project.org) | 4.6.0 | GPL-2 or GPL-3 | Every statistical test |
 | [webR](https://github.com/r-wasm/webr) | 0.6.0 | Binaries: GPL-3; JavaScript: MIT | Runs R inside the app (R compiled to WebAssembly) |
 | jszip | 3.10.1 | MIT OR GPL-3.0-or-later |
+| [CurveBook](https://github.com/HauserGroup/curvebook) (`crates/stats/src/two_group/bayes.rs`, `parametric_tost.rs` @ 2650034f) | — | MIT (elected from MIT OR Apache-2.0) | Ported to TypeScript in `src/stats/bayes-tost.ts` (JZS Bayes factors for Student t tests; TOST equivalence design), © 2026 CurveBook contributors |
 | [survival](https://github.com/therneau/survival) (R package) | 3.8-12 | LGPL-2 or later | Survival analysis and Cox regression |
 | [Matrix](https://cran.r-project.org/package=Matrix) (R package, needed by survival) | 1.7-6 | GPL-2 or later | — |
 | [lattice](https://cran.r-project.org/package=lattice) (R package, needed by Matrix) | 0.23-1 | GPL-2 or later | — |

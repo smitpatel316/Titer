@@ -92,7 +92,8 @@ export type ParamKind =
   | Limits;
 // prettier-ignore
 export const PARAMS = {
-  paired: "yes/no", gaussian: "yes/no", equalVariance: "yes/no", ratio: "yes/no", forceOrigin: "yes/no", compareSlopes: "yes/no", pooledSd: "yes/no", quasi: "yes/no", fixHillSlope: "yes/no", trendOrdered: "yes/no", continuityCorrection: "yes/no", effectSizes: "yes/no",
+  paired: "yes/no", gaussian: "yes/no", equalVariance: "yes/no", ratio: "yes/no", forceOrigin: "yes/no", compareSlopes: "yes/no", pooledSd: "yes/no", quasi: "yes/no", fixHillSlope: "yes/no", trendOrdered: "yes/no", continuityCorrection: "yes/no", effectSizes: "yes/no", bayesFactor: "yes/no",
+  bayesPriorScaleR: "number", equivalenceLower: "number", equivalenceUpper: "number", equivalenceAlpha: "number",
   equalSd: "yes/no", sphericity: "yes/no", interpolate: "yes/no", tails: TAILS, posthoc: [...ANOVA_POSTHOCS, ...RANK_POSTHOCS, "fdr"], mixed: "yes/no", trend: "yes/no",
   // `model` is shared by nonlinear-regression and the binding runners:
   // the reader only sanitizes, each runner validates its own.
@@ -521,8 +522,8 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   ],
   transpose: ["sets"],
   "prune-rows": ["ys", "x", "condition", "threshold", "low", "high", "sets"],
-  "compare-two-groups": ["paired", "gaussian", "equalVariance", "ratio", "lognormal", "tails", "response", "groupBy", "effectSizes", "sets"],
-  "one-sample-t": ["hypotheticalValue", "tails", "gaussian", "lognormal", "effectSizes", "sets"],
+  "compare-two-groups": ["paired", "gaussian", "equalVariance", "ratio", "lognormal", "tails", "response", "groupBy", "effectSizes", "sets", "bayesFactor", "bayesPriorScaleR", "equivalenceLower", "equivalenceUpper", "equivalenceAlpha"],
+  "one-sample-t": ["hypotheticalValue", "tails", "gaussian", "lognormal", "effectSizes", "sets", "bayesFactor", "bayesPriorScaleR", "equivalenceLower", "equivalenceUpper", "equivalenceAlpha"],
   anova: ["posthoc", "equalSd", "control", "compared", "lognormal", "effectSizes", "trend", "sets"],
   "kruskal-wallis": ["posthoc", "effectSizes", "sets"],
   "rm-anova": ["posthoc", "sphericity", "compared", "mixed", "dfMethod", "effectSizes", "sets"],
