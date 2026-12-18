@@ -564,14 +564,14 @@ const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse
 /** The drawings of a graph: each of a known kind, at finite places (a text's text, the ends
  *  or corners of the others), its style within the limits every line, fill and text takes;
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
-function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }): Drawing[] | undefined {
+function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }, emphasisCut?: { count: number }): Drawing[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
     .filter(isObj)
     .map((raw) => {
       // prettier-ignore
       const d = canonical(raw, [
-        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "behind",
+        "kind", "x0", "y0", "x1", "y1", "color", "width", "dash", "fill", "opacity", "text", "fontSize", "textColor", "behind", "bold", "italic", "underline",
       ]);
       const kind = oneOf(DRAWING_KINDS, d.kind);
       const text = typeof d.text === "string" && d.text ? d.text : undefined;
@@ -580,6 +580,14 @@ function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCu
         isFiniteNumber(d.y0) &&
         (kind === "text" ? text !== undefined : isFiniteNumber(d.x1) && isFiniteNumber(d.y1));
       if (!kind || !placed) return undefined;
+      // A drawing's emphasis (seq 952) is strict: only true sets it. A
+      // present non-boolean ("yes", 1) is a hand-edited file's malformed
+      // rich text — counted here so readOptions can say it out loud (the
+      // cap-cut pattern below), never coerced.
+      const badEmphasis = (["bold", "italic", "underline"] as const).some(
+        (f) => f in d && typeof d[f] !== "boolean",
+      );
+      if (badEmphasis && emphasisCut) emphasisCut.count++;
       return defined({
         ...d,
         kind,
@@ -593,6 +601,9 @@ function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCu
         fontSize: within(d.fontSize, DRAWING_FONT_SIZE),
         textColor: isHex(d.textColor) ? d.textColor : undefined,
         behind: d.behind === true && kind !== "text" && kind !== "arrow" ? true : undefined,
+        bold: d.bold === true ? true : undefined,
+        italic: d.italic === true ? true : undefined,
+        underline: d.underline === true ? true : undefined,
       }) as Drawing;
     })
     .filter((d): d is Drawing => d !== undefined);
@@ -1037,12 +1048,21 @@ function readOptions(raw: unknown, label: string, issues: ProjectIssue[]): Graph
     // entries included) and the cap's share of it, instead of two
     // warnings for the same loss.
     const capCut = { count: 0 };
+    const emphasisCut = { count: 0 };
     out[key] =
       kind === "refLines"
         ? readRefLines(raw, undefined, label, capCut)
         : kind === "drawings"
-          ? readDrawings(raw, undefined, label, capCut)
+          ? readDrawings(raw, undefined, label, capCut, emphasisCut)
           : READ_OPTION[kind](raw);
+    // Malformed drawing emphasis (seq 952): the drawings are kept (so the
+    // cap warning above stays silent), but the loss is said out loud here
+    // rather than stripped silently.
+    if (kind === "drawings" && emphasisCut.count > 0)
+      issues.push({
+        severity: "warning",
+        message: `Graph “${label}”: ${emphasisCut.count} drawing${emphasisCut.count === 1 ? "" : "s"} had a bold/italic/underline setting that wasn't true or false; that emphasis was left off.`,
+      });
     if ((kind === "texts" || kind === "drawings" || kind === "refLines") && Array.isArray(raw) && raw.length) {
       const kept = Array.isArray(out[key]) ? (out[key] as unknown[]).length : 0;
       if (kept < raw.length) {

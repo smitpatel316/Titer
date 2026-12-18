@@ -242,6 +242,49 @@ export function DrawingStyle({
         // A text left without words is no text: it goes.
         onBlur={() => isText && !d.text && onDelete()}
       />
+      {(isText || d.text) && (
+        <>
+          <button
+            type="button"
+            aria-label="Bold"
+            title="Bold"
+            aria-pressed={!!d.bold}
+            onClick={() => onChange({ bold: d.bold ? undefined : true })}
+            className={cn(
+              "h-7 w-9 shrink-0 rounded-md text-regular font-bold ring-1 ring-separator",
+              d.bold ? "bg-chosen text-primary shadow-sm" : "text-secondary",
+            )}
+          >
+            B
+          </button>
+          <button
+            type="button"
+            aria-label="Italic"
+            title="Italic"
+            aria-pressed={!!d.italic}
+            onClick={() => onChange({ italic: d.italic ? undefined : true })}
+            className={cn(
+              "h-7 w-9 shrink-0 rounded-md text-regular font-bold italic ring-1 ring-separator",
+              d.italic ? "bg-chosen text-primary shadow-sm" : "text-secondary",
+            )}
+          >
+            I
+          </button>
+          <button
+            type="button"
+            aria-label="Underline"
+            title="Underline"
+            aria-pressed={!!d.underline}
+            onClick={() => onChange({ underline: d.underline ? undefined : true })}
+            className={cn(
+              "h-7 w-9 shrink-0 rounded-md text-regular font-bold underline ring-1 ring-separator",
+              d.underline ? "bg-chosen text-primary shadow-sm" : "text-secondary",
+            )}
+          >
+            U
+          </button>
+        </>
+      )}
       {d.text && (
         <Setting
           label="Text size"

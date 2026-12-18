@@ -1490,6 +1490,13 @@ export interface Drawing {
   text?: string;
   fontSize?: number;
   textColor?: string;
+  /** Its text's emphasis (seq 952), as Selected Text styles a title: drawn
+   *  as `<b>`/`<i>`/`<u>` markup around the text (a text itself, or a line's,
+   *  shape's label). Absent reads as off; typed `**`/`*` markers in the
+   *  text itself still compose (seq 336). */
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
   /** A line, rectangle or ellipse drawn under the graph's data (a graph's alone). */
   behind?: boolean;
 }
