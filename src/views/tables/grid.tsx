@@ -27,6 +27,12 @@
 import * as React from "react";
 import { clamp, DEFAULT_GRAPH_OPTIONS, SAME_AS_FILL, type TableData, type TableType } from "../../store/types";
 import { useProjectActions, useProjectStore } from "../../store/use-project-store";
+import {
+  clearUnifiedSelection,
+  selectionAppliesTo,
+  setUnifiedFromTable,
+  useUnifiedSelection,
+} from "../../store/unified-selection";
 import { paletteOf } from "../../lib/palettes";
 import { pointStyleItems } from "../graphs/style-menus";
 import type { TableMove } from "../../store/references";
@@ -356,6 +362,32 @@ export function Grid({
   };
   const range = toRange(sel);
   const active = sel.anchor; // the cell typing goes to, as in Excel
+  // Unified selection (seq 953): this grid's row span is the shared
+  // selection's rows, so points ring on the table's graphs. Publishing
+  // is skipped on mount (a graph's selection reflected here must not be
+  // clobbered by the grid's resting cursor) and once after Escape
+  // clears the shared selection (the collapse to the active cell must
+  // not republish it). Rows picked on a graph of this table light the
+  // same row headers (`reflectedRows` below); the grid's own cell
+  // selection/editing state stays local, as before.
+  const uni = useUnifiedSelection();
+  const publishInit = React.useRef(true);
+  const suppressPublish = React.useRef(false);
+  React.useEffect(() => {
+    if (publishInit.current) {
+      publishInit.current = false;
+      return;
+    }
+    if (suppressPublish.current) {
+      suppressPublish.current = false;
+      return;
+    }
+    const rows: number[] = [];
+    for (let r = range.r0; r <= range.r1; r++) rows.push(r);
+    setUnifiedFromTable({ tabId: activeTabId, tableId: id, graphId: null }, rows);
+  }, [range.r0, range.r1, activeTabId, id]);
+  const reflectedRows =
+    uni.origin === "graph" && selectionAppliesTo(uni, activeTabId, id) ? uni.rows : null;
   // The decimal separator (Preferences ▸ Data Entry): entry, paste, copy
   // and the cell display all read it; changing it re-renders at once.
   const [separator, setSeparator] = React.useState<DecimalSeparator>(loadDecimalSeparator);
@@ -787,7 +819,16 @@ export function Grid({
     // another control already handled (Find, say) is theirs — it must
     // not also discard the paste offer or collapse the selection.
     else if (e.key === "Escape" && pasteOffer && !e.defaultPrevented) setPasteOffer(null);
-    else if (e.key === "Escape" && !e.defaultPrevented) setSel({ anchor: active, focus: active });
+    else if (e.key === "Escape" && !e.defaultPrevented) {
+      // Seq 953: Escape also clears the shared selection (the collapse
+      // below is the grid's own, unchanged); suppressPublish keeps the
+      // collapsed span from immediately republishing rows — armed only
+      // when the span actually collapses, else it would swallow the
+      // next genuine publish.
+      if (range.r0 !== range.r1 || range.c0 !== range.c1) suppressPublish.current = true;
+      clearUnifiedSelection();
+      setSel({ anchor: active, focus: active });
+    }
     else if (e.key === " " && e.shiftKey) setSel({ anchor: { r: range.r0, c: 0 }, focus: { r: range.r1, c: lastCol } });
     else if (e.key === " " && e.ctrlKey) setSel({ anchor: { r: 0, c: range.c0 }, focus: { r: lastRow, c: range.c1 } });
     else return; // other keys type into the input, which starts editing
@@ -1878,7 +1919,7 @@ export function Grid({
                     aria-label={`Row ${r + 1}`}
                     className={cn(
                       "h-full border-r border-b border-separator text-center leading-[24px] text-secondary tabular-nums",
-                      selectedRow(r) && "bg-control text-primary",
+                      (selectedRow(r) || reflectedRows?.has(r)) && "bg-control text-primary",
                     )}
                     onPointerDown={onRowDown}
                     onContextMenu={(e) => showMenu(e, "row")}

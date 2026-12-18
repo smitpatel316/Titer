@@ -80,6 +80,14 @@ import {
   useSelectedText,
 } from "../../store/selected-text";
 import {
+  clearUnifiedSelection,
+  getUnifiedSelection,
+  keysInRows,
+  selectionAppliesTo,
+  setUnifiedFromGraph,
+  useUnifiedSelection,
+} from "../../store/unified-selection";
+import {
   applyTextStyle,
   GRAPH_TEXT_ELEMENT_LABELS,
   graphTextStyle,
@@ -151,7 +159,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector } =
+  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId } =
     useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
@@ -663,6 +671,33 @@ export function GraphView({ node }: { node: ProjectNode }) {
 
   // The figure's traces as last drawn, without the selection ring.
   const [drawn, setDrawn] = React.useState<unknown[]>([]);
+  // Unified selection (seq 953): points picked here publish their keys
+  // and rows; rows picked in the table (or on a sibling graph of the
+  // same table) ring here as every drawn point in those rows. The
+  // reflection runs once per published row set (the signature), so a
+  // local clear the user makes afterwards is not resurrected by the
+  // redraw that follows it. A selection scoped to another tab/table
+  // never applies (stale-selection guard in the store).
+  const uni = useUnifiedSelection();
+  const reflectedSig = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (selected.size) {
+      setUnifiedFromGraph({ tabId: activeTabId, tableId: parent?.id ?? null, graphId: node.id }, selected);
+    } else if (getUnifiedSelection().scope?.graphId === node.id) {
+      clearUnifiedSelection();
+    }
+  }, [selected, activeTabId, node.id, parent?.id]);
+  React.useEffect(() => {
+    if (!selectionAppliesTo(uni, activeTabId, parent?.id ?? null)) return;
+    if (uni.scope?.graphId === node.id) return;
+    const sig = `${uni.origin}:${[...uni.rows].sort((a, b) => a - b).join(",")}`;
+    if (reflectedSig.current === sig || drawn.length === 0) return;
+    reflectedSig.current = sig;
+    const derived = keysInRows(drawnKeys(drawn), uni.rows);
+    setSelected((s) =>
+      s.size === derived.size && [...derived].every((k) => s.has(k)) ? s : derived,
+    );
+  }, [uni, drawn, activeTabId, node.id, parent?.id]);
   // Each point made bigger or smaller from the size it is drawn at.
   const resizeSelected = (keys: ReadonlySet<string>, by: number) =>
     set({ points: resizePoints(options.points, drawn, keys, by) });
@@ -763,6 +798,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
         setTool("select");
         setChosen(null);
         clearSelection();
+        // Seq 953: Escape clears the shared selection too, so a table's
+        // rows reflected here do not ring again on the next redraw.
+        clearUnifiedSelection();
         clearSelectedText();
       } else if ((e.key === "Backspace" || e.key === "Delete") && !e.metaKey && !e.ctrlKey) deleteChosen();
       else if (e.key.startsWith("Arrow") && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey) {
