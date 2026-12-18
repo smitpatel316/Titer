@@ -148,7 +148,11 @@ export function journalDrawSize(
   own: { width: number; height: number },
 ): { width: number; height: number } {
   const width = Math.round(journalFinalWidthIn(preset, span) * PX_PER_INCH);
-  return { width, height: Math.round((width * own.height) / own.width) };
+  const height =
+    Number.isFinite(own.width) && own.width > 0 && Number.isFinite(own.height) && own.height > 0
+      ? Math.round((width * own.height) / own.width)
+      : width;
+  return { width, height };
 }
 
 /** A point size in px at `dpi`: 7 pt labels are 7·dpi/72 px, so the vector

@@ -136,7 +136,7 @@ export function shiftFormulaReferences(
     if (i === rowStart) return null;
     const prev = index > 0 ? text[index - 1] : "";
     const next = i < text.length ? text[i] : "";
-    if (isWord(prev) || isWord(next)) return null;
+    if (isWord(prev) || isWord(next) || next === "(") return null;
     const parsedCol = labelToCol(letters);
     const parsedRow = Number(text.slice(rowStart, i)) - 1;
     if (parsedCol == null || parsedCol < 0 || !Number.isInteger(parsedRow) || parsedRow < 0) return null;
@@ -428,6 +428,10 @@ export class FormulaModel {
   private taintedSet = new Set<string>();
   rowCount = 0;
   colCount = 0;
+  /** Grid bounds the dependency edges were last wired against: a range's
+   *  edges are clipped to the bounds, so growing the grid must rewire. */
+  private wiredRowCount = 0;
+  private wiredColCount = 0;
   /** The formula cells the last recalculation evaluated, dependencies
    *  first — the chain order a dependent formula recomputes in. */
   lastRecalculated: CellRef[] = [];
@@ -672,6 +676,25 @@ export class FormulaModel {
    *  them, dependencies first. Cycle-tainted cells resolve to #CYCLE!. */
   private recalculate(changedKeys: string[]): void {
     const affected = new Set<string>(changedKeys);
+    if (this.wiredRowCount !== this.rowCount || this.wiredColCount !== this.colCount) {
+      // The grid grew (a write past its old edge): ranges that were
+      // clipped to the old bounds now reach further, so rewire every
+      // formula and recalculate any whose dependency set changed —
+      // otherwise the new cells are invisible to SUM(A1:A999)-style
+      // formulas and their resolved values stay stale.
+      for (const key of [...this.formulas.keys()]) {
+        const before = this.dependencies.get(key);
+        const { row } = keyRef(key);
+        this.wireFormula(key, row, this.raw.get(key) ?? "");
+        const after = this.dependencies.get(key);
+        const changed =
+          !before || !after || before.size !== after.size || [...after].some((d) => !before.has(d));
+        if (changed) affected.add(key);
+      }
+      this.wiredRowCount = this.rowCount;
+      this.wiredColCount = this.colCount;
+      this.refreshCycles();
+    }
     const queue = [...changedKeys];
     while (queue.length) {
       const key = queue.shift()!;
@@ -856,13 +879,16 @@ export function isA1FormulaText(text: string): boolean {
   const parsed = parseCellFormula(trimmed);
   if ("error" in parsed) return false;
   if (astHasReference(parsed.ast)) return true;
-  return /^[0-9.+\-(]/.test(trimmed.slice(1).trim());
+  // A plain aggregate of literals (=SUM(1,2)) is this engine's too; a
+  // named calculated-variable call (=SUM(Response)) never parses here.
+  return /^[0-9.+\-(]/.test(trimmed.slice(1).trim()) || /^[+-]?\s*(SUM|AVERAGE|AVG|COUNT|MIN|MAX)\s*\(/i.test(trimmed.slice(1).trim());
 }
 
 /** A table's valid cell formulas: keys on a stored cell naming text that
  *  parses under the table addressing. Anything else (a hand-edited file)
  *  is dropped on its own. */
 function validCellFormulas(data: TableData): { row: number; col: number; formula: string }[] {
+  const byCell = new Map<string, { row: number; col: number; formula: string }>();
   const out: { row: number; col: number; formula: string }[] = [];
   for (const [key, value] of Object.entries(data.cellFormulas ?? {})) {
     if (!/^\d+,\d+$/.test(key)) continue;
@@ -871,8 +897,9 @@ function validCellFormulas(data: TableData): { row: number; col: number; formula
     const formula = typeof value === "string" ? normalizeStoredFormula(value) : null;
     if (!formula) continue;
     if ("error" in parseCellFormula(formula)) continue;
-    out.push({ row, col, formula });
+    byCell.set(cellKey(row, col), { row, col, formula });
   }
+  out.push(...byCell.values());
   return out.sort((a, b) => a.row - b.row || a.col - b.col);
 }
 
@@ -975,11 +1002,13 @@ export function clearCellFormula(data: TableData, row: number, col: number): Tab
   const rows = data.rows.map((r, i) =>
     i === row && (r[col] ?? null) !== null ? r.map((v, c) => (c === col ? null : v)) : r,
   );
-  return {
+  // Dependents of the cleared cell re-derive at once: leaving their
+  // materialized values standing would keep quoting the cleared cell.
+  return resolveCellFormulas({
     ...data,
     rows,
     cellFormulas: Object.keys(rest).length ? rest : undefined,
-  };
+  });
 }
 
 /** Where a formula cell's value comes from, for display (the grid cell's
@@ -1034,7 +1063,9 @@ export function readCellFormulas(raw: unknown, rowCount: number, colCount: numbe
     if (typeof value !== "string") continue;
     const formula = normalizeStoredFormula(value);
     if (!formula || "error" in parseCellFormula(formula)) continue;
-    out[key] = formula;
+    // Canonical key: a hand-edited "01,2" must land where cellFormulaAt
+    // looks ("1,2"), not in a parallel entry nothing reads.
+    out[cellKey(r, c)] = formula;
   }
   return Object.keys(out).length ? out : undefined;
 }

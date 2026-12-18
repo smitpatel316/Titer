@@ -11,15 +11,18 @@ const OVERFLOW_AREA_EPSILON = 1e-7;
 
 /** The lens area two circles of radii `r1`, `r2` with centres `d` apart overlap. */
 export function circleIntersectionArea(r1: number, r2: number, d: number): number {
+  if (!Number.isFinite(r1) || !Number.isFinite(r2) || !Number.isFinite(d) || r1 <= 0 || r2 <= 0 || d < 0) return 0;
   if (d >= r1 + r2) return 0;
   if (d <= Math.abs(r1 - r2)) return Math.PI * Math.min(r1, r2) ** 2;
-  const a = 2 * Math.acos((r1 * r1 + d * d - r2 * r2) / (2 * r1 * d));
-  const b = 2 * Math.acos((r2 * r2 + d * d - r1 * r1) / (2 * r2 * d));
+  const a = 2 * Math.acos(Math.min(1, Math.max(-1, (r1 * r1 + d * d - r2 * r2) / (2 * r1 * d))));
+  const b = 2 * Math.acos(Math.min(1, Math.max(-1, (r2 * r2 + d * d - r1 * r1) / (2 * r2 * d))));
   return 0.5 * r1 * r1 * (a - Math.sin(a)) + 0.5 * r2 * r2 * (b - Math.sin(b));
 }
 
 /** The centre distance at which two circles overlap by `target` area (bisection). */
 export function distanceForOverlap(r1: number, r2: number, target: number): number {
+  if (!Number.isFinite(r1) || !Number.isFinite(r2) || r1 <= 0 || r2 <= 0) return 0;
+  if (!Number.isFinite(target)) target = 0;
   const maxA = Math.PI * Math.min(r1, r2) ** 2;
   const t = Math.max(0, Math.min(target, maxA));
   let lo = Math.max(0, Math.abs(r1 - r2));
@@ -63,12 +66,13 @@ export interface VennLayout {
  * still honours A and B and puts C as close as trilateration allows.
  */
 export function layoutFromCounts(nA: number, nB: number, nC: number, nAB: number, nAC: number, nBC: number): VennLayout {
-  const rA = Math.sqrt(Math.max(nA, 0) / Math.PI);
-  const rB = Math.sqrt(Math.max(nB, 0) / Math.PI);
-  const rC = Math.sqrt(Math.max(nC, 0) / Math.PI);
-  const dAB = distanceForOverlap(rA, rB, Math.max(nAB, 0));
-  const dAC = distanceForOverlap(rA, rC, Math.max(nAC, 0));
-  const dBC = distanceForOverlap(rB, rC, Math.max(nBC, 0));
+  const count = (n: number) => (Number.isFinite(n) ? Math.max(n, 0) : 0);
+  const rA = Math.sqrt(count(nA) / Math.PI);
+  const rB = Math.sqrt(count(nB) / Math.PI);
+  const rC = Math.sqrt(count(nC) / Math.PI);
+  const dAB = distanceForOverlap(rA, rB, count(nAB));
+  const dAC = distanceForOverlap(rA, rC, count(nAC));
+  const dBC = distanceForOverlap(rB, rC, count(nBC));
   return { ...trilaterate(dAB, dAC, dBC), rA, rB, rC, dAB, dAC, dBC };
 }
 

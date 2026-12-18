@@ -117,7 +117,7 @@ export function compareCheckInR(bundle: CheckInRBundle, rValues: Record<string, 
     if (q.expected == null) return { key: q.key, label: q.label, expected: null, actual, difference: null, verdict: "NOT CHECKED" as const };
     if (actual == null)
       return { key: q.key, label: q.label, expected: q.expected, actual: null, difference: null, verdict: "FAIL" as const };
-    const difference = Math.abs(actual - q.expected);
+    const difference = actual === q.expected ? 0 : Math.abs(actual - q.expected);
     const verdict = difference <= tol.abs + tol.rel * Math.abs(q.expected) ? "PASS" : "FAIL";
     return { key: q.key, label: q.label, expected: q.expected, actual, difference, verdict: verdict as CheckInRVerdict };
   });
@@ -152,7 +152,10 @@ const csvCell = (v: string | number): string => {
 const sanitizeName = (name: string, used: Set<string>): string => {
   let base = name.replace(/[^A-Za-z0-9_.]/g, "_").replace(/^(\d)/, "x_$1");
   if (base === "" || base === ".") base = "x";
-  if (/^\.$/.test(base)) base = "x";
+  // A name R cannot take unquoted as a data.frame argument (`.5_dose`
+  // lexes as a number; TRUE/FALSE/NA/NULL/Inf/NaN are literals) would
+  // make the webR twin unparseable even though read.csv renames it.
+  if (/^\.\d/.test(base) || ["TRUE", "FALSE", "NA", "NULL", "Inf", "NaN"].includes(base)) base = `x_${base}`;
   let candidate = base;
   let n = 2;
   while (used.has(candidate)) candidate = `${base}_${n++}`;
@@ -174,6 +177,9 @@ const slugOf = (title: string, fallback: string): string => {
 };
 
 const rVec = (values: readonly number[]): string => `c(${values.map((v) => rNum(v)).join(",")})`;
+/** Text safe to splice into an R comment: a newline in a title or group
+ *  name must not end the comment and become executable R in the script. */
+const rComment = (s: string): string => s.replace(/[\r\n]+/g, " ");
 const rVecStr = (values: readonly string[]): string => `c(${values.map(rStr).join(",")})`;
 
 const rAlt = (tails: string | undefined): string =>
@@ -911,9 +917,9 @@ export function prepareCheckInR(input: {
   const createdAt = input.createdAt ?? new Date().toISOString();
   const pkgLines = built.requiredPackages.map((pkg) => `# Requires the R package "${pkg}" (loaded below).`);
   const lines: string[] = [
-    `# ${title} — Check-in-R (seq 941)`,
+    `# ${rComment(title)} — Check-in-R (seq 941)`,
     `# Analysis type: ${result.testType}`,
-    `# Created: ${createdAt}`,
+    `# Created: ${rComment(createdAt)}`,
     `#`,
     `# This script recomputes the analysis from the companion data file and`,
     `# compares each quantity with the value Titer reported, under the`,
@@ -930,7 +936,7 @@ export function prepareCheckInR(input: {
     `dat <- read.csv(${rStr(csvName)}, stringsAsFactors=FALSE, fileEncoding="UTF-8-BOM")`,
     ``,
     `## 2. Recomputation`,
-    ...built.notes.map((n) => `# ${n}`),
+    ...built.notes.map((n) => `# ${rComment(n)}`),
     ...built.computeLines,
     ``,
     `## 3. Comparison with Titer's values`,

@@ -82,6 +82,7 @@ export class EstimationRng {
 export function quantileType6Sorted(sorted: number[], p: number): number {
   const n = sorted.length;
   if (n === 0) throw new Error("A quantile needs at least one value.");
+  if (!Number.isFinite(p)) throw new Error("A quantile level must be a finite number.");
   if (n === 1) return sorted[0];
   const pc = Math.min(1, Math.max(0, p));
   const pos = pc * (n + 1);
@@ -169,6 +170,7 @@ export function bcaAdjustedQuantiles(
   if (!(propLess > 0 && propLess < 1))
     throw new Error("BCa needs bootstrap differences on both sides of the estimate (the data may be constant).");
   if (!Number.isFinite(acceleration)) throw new Error("BCa could not compute its acceleration from the data.");
+  if (!(confidence > 0 && confidence < 1)) throw new Error("The confidence level must lie between 0 and 1.");
   const alpha = 1 - confidence;
   const z0 = normalQuantile(propLess);
   const zLo = normalQuantile(alpha / 2);
