@@ -80,6 +80,8 @@ let nextMenuRid = 100;
 interface MockFlowSample {
   name: string;
   paramNames: string[];
+  paramBits: number[];
+  paramRanges: number[];
   columns: Float32Array[];
   spillover: { fluorochromes: string[]; rows: number; cols: number; matrix: number[][] } | null;
   instrument: string | null;
@@ -93,7 +95,35 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
   const num = (from: number, to: number) => Number(text.slice(from, to).trim()) || 0;
   const textBegin = num(10, 18), textEnd = num(18, 26);
   const delim = text[textBegin];
-  const parts = text.slice(textBegin + 1, textEnd).split(delim);
+  // Sweep 137: FCS 3.1 TEXT doubles the delimiter inside a value
+  // ($FIL "a//b.fcs" is the name a/b.fcs) — tokenise escape-aware
+  // like production parse_text. The one shape that reading welds is
+  // an empty value ("$FIL//$CYT/...": the doubled delimiter is the
+  // empty value, not an escape, and the escape-aware key token
+  // carries delimiter+$); production unwelds exactly that shape, so
+  // fall back to the split-everywhere tokens when a key-position
+  // token contains the delimiter or pairing breaks.
+  const seg = text.slice(textBegin + 1, textEnd);
+  const escapeParts: string[] = [];
+  {
+    let cur = "";
+    for (let i = 0; i < seg.length; i++) {
+      if (seg[i] === delim && seg[i + 1] === delim) {
+        cur += delim;
+        i++;
+      } else if (seg[i] === delim) {
+        escapeParts.push(cur);
+        cur = "";
+      } else {
+        cur += seg[i];
+      }
+    }
+    escapeParts.push(cur);
+  }
+  const welded =
+    escapeParts.length % 2 !== 0 ||
+    escapeParts.some((tok, i) => i % 2 === 0 && tok.includes(delim));
+  const parts = welded ? seg.split(delim) : escapeParts;
   const kw = new Map<string, string>();
   // Sweep 136: mirror production `lookup` tiers — keys match
   // trimmed + case-insensitively, an exact-spelling occurrence wins
@@ -113,13 +143,29 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
   const little = (kw.get("$BYTEORD") ?? "1,2,3,4").startsWith("1");
   const datatype = (kw.get("$DATATYPE") ?? "F").toUpperCase();
   const paramNames: string[] = [];
+  const paramBits: number[] = [];
+  const paramRanges: number[] = [];
   const columns: Float32Array[] = [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = beginData;
   const widths: number[] = [];
+  // Production reads $PnB/$PnR through lookup (trim, exact-wins) and
+  // reports a missing/non-numeric one as 0 — never a hardcoded
+  // 32/262144 (sweep 137: the hardcode made variant/missing $PnB
+  // shapes invisible to every spec).
+  const kwUsize = (key: string): number => {
+    const v = kw.get(key)?.trim() ?? "";
+    return /^\d+$/.test(v) ? Number(v) : 0;
+  };
   for (let i = 1; i <= par; i++) {
-    paramNames.push(kw.get(`$P${i}N`) ?? `P${i}`);
-    widths.push(Number(kw.get(`$P${i}B`) ?? 32) / 8);
+    const pname = kw.get(`$P${i}N`);
+    // Production refuses a missing $PnN naming it (plane7 pin);
+    // a fabricated "P{i}" name enshrined the divergence (comp4 a2).
+    if (pname === undefined) throw new Error(`mock flow: FCS file is missing $P${i}N`);
+    paramNames.push(pname);
+    paramBits.push(kwUsize(`$P${i}B`));
+    paramRanges.push(kwUsize(`$P${i}R`));
+    widths.push((paramBits[i - 1] || 32) / 8);
     columns.push(new Float32Array(tot));
   }
   for (let e = 0; e < tot; e++) {
@@ -147,7 +193,13 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
     const cells = spillRaw.split(",").map((c) => c.trim());
     const n = Number(cells[0]);
     const fluorochromes = Number.isInteger(n) && n > 0 ? cells.slice(1, 1 + n) : [];
-    const values = Number.isInteger(n) && n > 0 ? cells.slice(1 + n, 1 + n + n * n).map(Number) : [];
+    // Sweep 137: Number("") is 0 and Number("0x1") is 1 — an empty
+    // or hex matrix cell fabricated a coefficient instead of
+    // reporting the malformed winner as no spillover. Only plain
+    // decimal tokens (the crate's f64 grammar) count.
+    const decimal = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+    const rawValues = Number.isInteger(n) && n > 0 ? cells.slice(1 + n, 1 + n + n * n) : [];
+    const values = rawValues.every((c) => decimal.test(c)) ? rawValues.map(Number) : [];
     if (
       Number.isInteger(n) && n > 0 &&
       fluorochromes.length === n && fluorochromes.every(Boolean) &&
@@ -158,9 +210,12 @@ function parseFcs(bytes: Uint8Array): MockFlowSample {
     }
   }
   return {
-    name: kw.get("$FIL") ?? "sample.fcs",
-    paramNames, columns, spillover,
-    instrument: kw.get("$CYT") ?? null,
+    // Production trims $FIL/$CYT and treats empty as absent (name
+    // falls back to the file stem at the import site, instrument to
+    // null); verbatim padded/empty values diverged (comp4 a2).
+    name: kw.get("$FIL")?.trim() ?? "",
+    paramNames, paramBits, paramRanges, columns, spillover,
+    instrument: kw.get("$CYT")?.trim() || null,
     version,
   };
 }
@@ -409,14 +464,16 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       const sample = parseFcs(bytes);
       const sampleId = String(a.sampleId ?? `flow-${flowSamples.size + 1}`);
       flowSamples.set(sampleId, sample);
+      // Empty/absent $FIL: production falls back to the file stem.
+      const stem = path.split("/").pop()?.replace(/\.[^.]*$/, "") || "FCS sample";
       return {
         sampleId,
-        name: String(a.name ?? sample.name),
+        name: String(a.name ?? (sample.name || stem)),
         sourcePath: path,
         version: sample.version,
         dataset: 0,
         eventCount: sample.columns[0]?.length ?? 0,
-        parameters: sample.paramNames.map((name) => ({ name, bits: 32, range: 262144 })),
+        parameters: sample.paramNames.map((name, i) => ({ name, bits: sample.paramBits[i], range: sample.paramRanges[i] })),
         datasets: [{ index: 0, parameters: sample.paramNames.length, events: sample.columns[0]?.length ?? 0 }],
         spillover: sample.spillover,
         instrument: sample.instrument,

@@ -49,6 +49,7 @@ await test("headless batch includes plane23-search + plane24-frame-provenance", 
     "tests/ui/headless-flow-comp.spec.ts",
     "tests/ui/headless-flow-comp2.spec.ts",
     "tests/ui/headless-flow-comp3.spec.ts",
+    "tests/ui/headless-flow-comp4.spec.ts",
     "tests/ui/plane23-search.spec.ts",
     "tests/ui/plane24-frame-provenance.spec.ts",
   ])
@@ -82,9 +83,9 @@ await test("plane23/24 specs are mocked-bridge specs eligible for the batch", ()
 });
 
 // ── Wiring: test:sweep136 ───────────────────────────────────────────
-// graphs-stats lane (#359) landed after the 2.7.5 freeze and joins
-// next snapshot; this pin
-// asserts the wiring surfaces, the gate at drain runs the files.
+// The graphs-stats lane pin was dropped post-freeze at gate275, so
+// four lane files is the whole set; this pin asserts the wiring
+// surfaces, the gate at drain runs the files.
 await test("test:sweep136 wiring: package, scoped gate, dirScripts", () => {
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
   const lanes = ["flow", "plugins", "updater-rust", "ui"];

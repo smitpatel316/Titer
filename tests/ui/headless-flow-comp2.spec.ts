@@ -411,9 +411,11 @@ test("(b)+(c) nested hierarchy propagates to stats, plot, Gating-ML and the expo
         fitcOnlyFitc: paramStats("FITC-only", "FITC-A"),
         fitcOnlyPe: paramStats("FITC-only", "PE-A"),
         tableHead: table.rows.map((r: (string | null)[]) => r.slice(0, 5)),
-        // FITC-A median cell: 5 leading cols + param block 2 (FITC-A) -> col 31.
-        dpFitcMedianCell: table.rows[4][31],
-        fitcOnlyFitcMedianCell: table.rows[6][31],
+        // FITC-A median cells found by header name (sweep 137: the
+        // hard-coded column 31 silently re-pointed at another stat
+        // if the per-parameter block ever changed width/order).
+        dpFitcMedianCell: table.rows[4][table.columns.indexOf("FITC-A median")],
+        fitcOnlyFitcMedianCell: table.rows[6][table.columns.indexOf("FITC-A median")],
         plotY: plotNames.map((n) => byName[n].pctParent),
         svgHasDp: svg.includes("FITC+PE+"),
         svgHasTitle: svg.includes("Nested populations"),

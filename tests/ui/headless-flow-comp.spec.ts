@@ -241,7 +241,10 @@ test("FlowJo compensation (runtime-generated): oracle values, exact gate counts,
         tableRowNames: table.rows.map((r: (string | null)[]) => r[0]),
         svgHasTitle: svg.includes("Population"),
         svgHasFitc: svg.includes("FITC"),
-        svgHas30: svg.includes(">30<") || svg.includes("30"),
+        // Sweep 137: a bare includes("30") matches SVG coordinates
+        // (300, 30.5, ...) whatever the bars say — only the rendered
+        // tick/value text node counts.
+        svgHas30: svg.includes(">30<"),
         gatingMl,
         sampled,
       };

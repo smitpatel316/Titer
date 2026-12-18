@@ -1,10 +1,9 @@
 // Round 25 Lane E: FlowJo compensation E2E extension (comp4).
 // Builds on landed #325 (comp), #333 (comp2: spillover spellings,
-// 3-level hierarchy, stats export) and FROZEN #345 (comp3: spelling
-// case family, 5-level hierarchy, %-chain oracle). This file is new
-// and touches no #345 file; the shared mock is not edited, and
-// scripts/run-headless-e2e.mjs batch wiring is left for Atlas
-// (that file belongs to #345).
+// 3-level hierarchy, stats export) and #345 (comp3: spelling
+// case family, 5-level hierarchy, %-chain oracle). Wired into the
+// default headless batch at gate275 (sweep 137: the sweep136 batch
+// pins now list it, so dropping it cannot stay green).
 //
 // Sample hunt verdict (re-checked Round 25): still no usable
 // clearly-public real compensation sample offline (committed FCS
@@ -16,12 +15,13 @@
 //   (a) Header/label reflection in import: $PnN/$PnB spelling variants
 //       (lowercase, mixed-suffix), lowercase $fil/$cyt keys, duplicate
 //       $P3N (last wins, both readers), $EXP ignored beside $FIL/$CYT,
-//       and the name-override argument. Asserted cases are only those
-//       where mock and production readers AGREE (mock uppercases TEXT
-//       keys; production lookup/canonicalisation is case-insensitive
-//       per Bug #124 + Plane 7). Divergent edges (padded-space keys,
-//       missing $PnN/$FIL, padded/empty $FIL, delimiter-escaped $FIL)
-//       are IMPORT-PROBED in (a2) with no outcome assertion.
+//       and the name-override argument. Production lookup/
+//       canonicalisation is case/space-insensitive per Bug #124 +
+//       Plane 7 and the mock mirrors it (sweep 136 tiers; sweep 137
+//       $FIL/$CYT trim + stem fallback, missing-$PnN refusal,
+//       delimiter-escaped values), so the former divergent edges
+//       (padded-space keys, missing $PnN/$FIL, padded/empty $FIL,
+//       delimiter-escaped $FIL) are ASSERTED in (a2), not probed.
 //   (b) Degenerate/identity compensation through the app store:
 //       identity applies exactly, singular/zero/unknown/empty matrices
 //       refuse BY NAME and leave any prior compensation intact,
@@ -296,27 +296,24 @@ test("(a) header/Pn label reflection: FIL/CYT/EXP, Pn variants, dup $PnN, name o
   expect(override.refName).toBe("Override Name");
 });
 
-test("(a2) header-edge divergence probes: import only, NO outcome assertion", async ({ page }) => {
+test("(a2) header edges asserted: padded $PnN, missing $PnN refused, $FIL trim/stem/escape", async ({ page }) => {
   await openHeadlessApp(page);
-  // DOCUMENTED DIVERGENCES — mock vs production readers disagree by
-  // construction on each edge below, so asserting the mock outcome
-  // would enshrine a divergence (#333/#345 precedent):
-  //  - padded " $P3N " key: mock misses (no key trim) -> "P3";
-  //    production canonical_param_key trims -> "FITC-A".
-  //  - missing $P6N: mock falls back "P6"; production fallback is the
-  //    crate's (not pinned here).
-  //  - missing/empty/padded $FIL: mock returns "sample.fcs" / "" /
-  //    verbatim; production trims and falls back to the file stem.
-  //  - delimiter-escaped $FIL "a//b.fcs" (last keyword): mock naive
-  //    split reads "a"; production reads "a/b.fcs".
-  // Each probe asserts only that the file still imports all events.
-  const cases: [string, GenOpts][] = [
-    ["d-padded-pn", { pnStyle: "padded3" }],
-    ["d-missing-pn6", { omitPnN: 6 }],
-    ["d-missing-fil", { fil: null }],
-    ["d-padded-fil", { fil: "  Padded.fcs  " }],
-    ["d-empty-fil", { fil: "" }],
-    ["d-delim-fil", { fil: "a//b.fcs", filLast: true }],
+  // Sweep 137: these were import-only probes with NO outcome
+  // assertion, and their divergence notes had gone stale — the
+  // sweep-136 mock already trims keys (padded $P3N resolves), and
+  // production truth is on record for the rest: a missing $PnN
+  // refuses naming it (plane7 Rust pin), $FIL trims and empty/
+  // absent falls back to the file stem, a doubled delimiter in a
+  // value is a literal delimiter. The mock now mirrors all four,
+  // so every outcome is asserted.
+  // [caseId, genOpts, expected name (null = import refuses), params]
+  const cases: [string, GenOpts, string | null, string[]][] = [
+    ["d-padded-pn", { pnStyle: "padded3" }, "Baseline Sample.fcs", PARAMS],
+    ["d-missing-pn6", { omitPnN: 6 }, null, []],
+    ["d-missing-fil", { fil: null }, "d-missing-fil", PARAMS],
+    ["d-padded-fil", { fil: "  Padded.fcs  " }, "Padded.fcs", PARAMS],
+    ["d-empty-fil", { fil: "" }, "d-empty-fil", PARAMS],
+    ["d-delim-fil", { fil: "a//b.fcs", filLast: true }, "a/b.fcs", PARAMS],
   ];
   const payload = cases.map(([id, opts]) => ({ id, bytes: generateFcs(opts).bytes }));
   const result = await e2e(
@@ -326,24 +323,42 @@ test("(a2) header-edge divergence probes: import only, NO outcome assertion", as
       const out: Record<string, unknown> = {};
       for (const { id, bytes } of arg as { id: string; bytes: number[] }[]) {
         app.mock.setFileBytes(`/mock/home/${id}.fcs`, bytes);
-        const summary = await flow.importFcs(`/mock/home/${id}.fcs`, id);
-        out[id] = {
-          eventCount: summary.eventCount,
-          name: summary.name,
-          instrument: summary.instrument ?? null,
-          paramNames: summary.parameters.map((p: { name: string }) => p.name),
-        };
+        try {
+          const summary = await flow.importFcs(`/mock/home/${id}.fcs`, id);
+          out[id] = {
+            eventCount: summary.eventCount,
+            name: summary.name,
+            paramNames: summary.parameters.map((p: { name: string }) => p.name),
+            error: null as string | null,
+          };
+        } catch (e) {
+          out[id] = {
+            eventCount: null as number | null,
+            name: null as string | null,
+            paramNames: [] as string[],
+            error: e instanceof Error ? e.message : String(e),
+          };
+        }
       }
       return out;
     },
     payload,
   );
-  for (const [id] of cases) {
-    const got = result[id] as { eventCount: number; name: string; paramNames: string[] };
-    expect(got.eventCount, `${id} must still import all events`).toBe(TOTAL);
-    console.log(
-      `comp4 DIVERGENCE-DOCUMENTED ${id}: mock name=${JSON.stringify(got.name)} params=${JSON.stringify(got.paramNames)} (production truth per Bug #124/Plane-7 lookup, not asserted here)`,
-    );
+  for (const [id, , wantName, wantParams] of cases) {
+    const got = result[id] as {
+      eventCount: number | null;
+      name: string | null;
+      paramNames: string[];
+      error: string | null;
+    };
+    if (wantName === null) {
+      expect(got.error, `${id} must refuse naming the missing keyword`).toContain("$P6N");
+      continue;
+    }
+    expect(got.error, `${id} must import`).toBeNull();
+    expect(got.eventCount, `${id} eventCount`).toBe(TOTAL);
+    expect(got.name, `${id} summary name`).toBe(wantName);
+    expect(got.paramNames, `${id} parameter names`).toEqual(wantParams);
   }
 });
 
@@ -622,12 +637,17 @@ test("(c) 7-level hierarchy + wide fan-out + %Total chain export (oracle-checked
   expect(result.freq["FITC-only"][0] + result.freq["FITC+PE+"][0]).toBe(result.freq["FITC+"][0]);
   expect(result.freq["QUAD+"][0] + result.freq["TP-BVneg"][0]).toBe(result.freq["FITC+PE+APC+"][0]);
   expect(result.freq["FITC-NOTPE"][0]).toBe(result.freq["FITC-only"][0]);
-  // %Total chain oracle: QUAD share = product of the four link fractions.
+  // %Total chain oracle (sweep 137): the product of the RETURNED
+  // %Parent values down the chain reconstructs the returned
+  // %Total. The old form multiplied count ratios — an algebra
+  // identity on counts already asserted exactly above (the same
+  // vacuity sweep 136 removed from comp3, reintroduced here).
   const chain =
-    (result.freq["QUAD+"][0] / result.freq["FITC+PE+APC+"][0]) *
-    (result.freq["FITC+PE+APC+"][0] / result.freq["FITC+PE+"][0]) *
-    (result.freq["FITC+PE+"][0] / result.freq["FITC+"][0]) *
-    (result.freq["FITC+"][0] / TOTAL);
+    (result.freq["QUAD+"][1] / 100) *
+    (result.freq["FITC+PE+APC+"][1] / 100) *
+    (result.freq["FITC+PE+"][1] / 100) *
+    (result.freq["FITC+"][1] / 100);
+  expect(Math.abs(chain - result.freq["QUAD+"][3] / 100)).toBeLessThan(1e-12);
   expect(Math.abs(chain - 0.075)).toBeLessThan(1e-12);
 
   // Independent QUAD BV605-A oracle stats from Laplace-compensated rows.
@@ -666,4 +686,54 @@ test("(c) 7-level hierarchy + wide fan-out + %Total chain export (oracle-checked
       expect(Math.abs(gotVal - want[i]), `QUAD event ${e} fluor ${i}`).toBeLessThan(0.02 + 1e-4 * Math.abs(want[i]));
     });
   });
+});
+
+test("(d) boolean-arity resolver refusals: NOT/AND/OR arity, duplicate and unknown operands", async ({ page }) => {
+  await openHeadlessApp(page);
+  // Sweep 137: Round 25 taught resolvePopulationIndices to refuse
+  // bad boolean arity by name (production callers reach it without
+  // validateGatingTree; base was a raw TypeError for NOT-over-empty
+  // and silent degeneration otherwise) — but no spec or pin
+  // anywhere exercised a single refusal, so the fix could regress
+  // invisibly. Every bad shape is asserted here by message, with
+  // valid NOT/AND controls resolving to exact counts.
+  const result = await e2e(page, async (app) => {
+    const flow = app.flow;
+    const columns = [new Float32Array([2000, 2000, 100, 100]), new Float32Array([2000, 100, 2000, 100])];
+    const paramNames = ["FITC-A", "PE-A"];
+    const base = [
+      { id: "all", name: "All events", parentId: null },
+      { id: "fitc", name: "FITC+", parentId: "all", predicate: { kind: "range", param: "FITC-A", min: 1000 } },
+      { id: "pe", name: "PE+", parentId: "all", predicate: { kind: "range", param: "PE-A", min: 1000 } },
+    ];
+    const attempt = (op: string, populationIds: string[]) => {
+      try {
+        const indices = flow.resolvePopulationIndices(columns, paramNames, [
+          ...base,
+          { id: "bad", name: "BAD", parentId: "all", predicate: { kind: "boolean", op, populationIds } },
+        ]);
+        return { count: indices.get("bad")!.length, error: null as string | null };
+      } catch (e) {
+        return { count: null as number | null, error: e instanceof Error ? e.message : String(e) };
+      }
+    };
+    return {
+      notEmpty: attempt("not", []),
+      notTwo: attempt("not", ["fitc", "pe"]),
+      andOne: attempt("and", ["fitc"]),
+      orEmpty: attempt("or", []),
+      andDuplicate: attempt("and", ["fitc", "fitc"]),
+      andUnknown: attempt("and", ["fitc", "nope"]),
+      notValid: attempt("not", ["pe"]),
+      andValid: attempt("and", ["fitc", "pe"]),
+    };
+  });
+  expect(result.notEmpty.error).toContain("uses NOT over 0 populations — NOT takes exactly one");
+  expect(result.notTwo.error).toContain("uses NOT over 2 populations — NOT takes exactly one");
+  expect(result.andOne.error).toContain("uses AND over 1 populations — AND / OR need at least two");
+  expect(result.orEmpty.error).toContain("uses OR over 0 populations — AND / OR need at least two");
+  expect(result.andDuplicate.error).toContain("repeats a boolean operand");
+  expect(result.andUnknown.error).toContain('references unknown population "nope"');
+  expect(result.notValid).toEqual({ count: 2, error: null });
+  expect(result.andValid).toEqual({ count: 1, error: null });
 });
