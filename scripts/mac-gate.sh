@@ -4,9 +4,13 @@
 # presentation (seq-750 shape), keychain, session gate, identity
 # migration, native menus/TCC/quit, CLI/Finder open, macOS-cfg cargo.
 # Everything else gates headless: npm run test:e2e:headless
-# (docs/headless-e2e.md). This script still runs the full historical
-# leg set until the 102 MCP cases finish migrating; shrink it leg by
-# leg as headless replacements land, never ahead of them.
+# (docs/headless-e2e.md). Seq 935 (Round 27): the 102 MCP cases have
+# migrated headless (90 full + 1 batch-1 + 1 cargo-pinned + 5 partial
+# halves; disposition in tests/plane27/e2e-headless.ts), so leg 7 now
+# runs ONLY the residue subset via suite.py --only (native
+# launch/quit/window cases + the Rust-queue/close halves of the
+# partial cases). Legs 1-6 and the DMG leg stay: cargo proves the
+# macOS cfg paths, Playwright leg 6 runs the headless batch.
 # Titer Mac release gate — full leg: npm ci, cargo check/test, vite build,
 # debug build, Playwright, GUI E2E MCP suite (wrapper .app + open), aarch64
 # DMG + launch proof.
@@ -85,7 +89,13 @@ df -h / | tail -1
 npx playwright test > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec"; leg_fail "$ec"
 tail -5 "$WT/mac-playwright.log"
 
-# --- 7. GUI E2E MCP suite (wrapper .app + open; NEVER from SSH) ---
+# --- 7. GUI E2E MCP suite, RESIDUE ONLY (seq 935; wrapper .app + open; NEVER from SSH) ---
+# Migrated cases (90 full + partial halves) assert the same pins in
+# the leg-6 headless batch; this leg proves only what headless
+# cannot: native launch/quit/window behavior and the Rust
+# queue/close halves. Keep the --only list in sync with
+# tests/plane27/e2e-headless.ts (RESIDUE + PARTIAL sets, minus
+# state_t99 whose search remainder plane23-search covers headless).
 if [ -x "$WT/src-tauri/target/debug/titer" ]; then
   PROFILE="$WT/e2e-home-mcp-gui"
   APPDATA="$PROFILE/Library/Application Support/net.smitpatel.titer"
@@ -162,7 +172,7 @@ PLIST_EOF
     echo "waiting 20s for the cold-start file open to land before the suite"
     sleep 20
     DISCOVERY="$APPDATA/mcp/discovery.json"
-    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" > "$WT/e2e-suite-gui.log" 2>&1; ec=$?; echo "E2E_GUI_EXIT=$ec"; leg_fail "$ec"
+    TITER_E2E_EXPECT_LAUNCH_FILE="$LAUNCH" /opt/homebrew/bin/python3 -B e2e/mcp/suite.py --repo . --profile "$PROFILE" --discovery "$DISCOVERY" --out-dir "$WT/e2e-out-gui" --only "state_q77_cli_arg,state_q42_clean_quit,state_m10_open_dedupe,state_m11_closed_window_jobs,state_q76_launch_isolation,state_q16_cancel_job,state_q35_cancel_paths,state_u02_first_launch,state_m09_fresh_reads" > "$WT/e2e-suite-gui.log" 2>&1; ec=$?; echo "E2E_GUI_EXIT=$ec"; leg_fail "$ec"
     tail -3 "$WT/e2e-suite-gui.log"
   else
     echo "NO DISCOVERY AFTER 180s"; leg_fail 1
