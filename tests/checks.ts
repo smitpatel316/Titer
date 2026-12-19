@@ -28010,6 +28010,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep138: "test:sweep138",
     sweep139: "test:sweep139",
     sweep140: "test:sweep140",
+    sweep142: "test:sweep142",
     plane16: "test:plane16",
     plane16b: "test:plane16b",
     plane17: "test:plane17",

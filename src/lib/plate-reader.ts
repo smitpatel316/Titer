@@ -201,8 +201,15 @@ export function detectPlateGrid(rows: string[][]): PlateDetection {
       const later = plateHeaderAt(rows[j] ?? []);
       if (later === null) continue;
       const letterAt2 = later.start === 0 ? 0 : later.start - 1;
-      const next = rows[j + 1] ?? [];
-      if (rowLetterAt((next[letterAt2] ?? "").trim()) === "A") extraGrids++;
+      // A real second plate carries a letter run, not just a header
+      // and a row A in a footer fragment (sweep 142).
+      let run = 0;
+      while (
+        run < MIN_PLATE_ROWS &&
+        rowLetterAt(((rows[j + 1 + run] ?? [])[letterAt2] ?? "").trim()) ===
+          String.fromCharCode(65 + run)
+      ) run++;
+      if (run >= MIN_PLATE_ROWS) extraGrids++;
     }
     const { metadata, title } = extractPreamble(rows, h);
     return {
