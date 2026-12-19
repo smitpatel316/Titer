@@ -78,14 +78,23 @@ export function menuCaptureLive(
 export function incompatiblePanels(
   installed: readonly PluginRecord[],
   node?: ProjectNode,
+  nodes?: Record<string, ProjectNode>,
 ): PluginRecord[] {
+  // Mirror workspaceRecords' parent chain (sweep 142): a child
+  // graph/analysis of a table or sample is dock-eligible there, so
+  // its incompatible panel must alert there too, not vanish.
+  const chain: ProjectNode[] = [];
+  for (let current = node; current; current = current.parentId ? nodes?.[current.parentId] : undefined) {
+    chain.push(current);
+    if (chain.length > 16) break;
+  }
   return installed.filter(({ status, manifest }) => {
     if (status !== "incompatible" || !manifest.entry) return false;
     switch (manifest.workspacePanel) {
       case "flow":
-        return !!node?.flowSample;
+        return chain.some((n) => !!n.flowSample);
       case "table":
-        return node?.type === "table";
+        return chain.some((n) => n.type === "table");
       case "project":
         return true;
       default:
@@ -176,7 +185,8 @@ export function snapshotHost(
       columns: [data.rowTitleHeader ?? data.columns[0], ...data.columns.slice(1)],
       rows: data.rows,
       excluded: data.excluded ?? [],
-      derived: !!(data.calculated?.length || data.summary || data.rowGroups?.length),
+      derived: !!(data.calculated?.length || data.summary || data.rowGroups?.length ||
+        (data.cellFormulas && Object.keys(data.cellFormulas).length) || data.linkedPaste || data.simulation),
     };
   };
 }

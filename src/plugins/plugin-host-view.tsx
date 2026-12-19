@@ -122,7 +122,7 @@ export function usePluginHostRouter(identity: PluginHostIdentity | null): Plugin
       if (containsBidiOrControl(pluginName) || containsBidiOrControl(project) || containsBidiOrControl(name)) return false;
       const table = availableTableName(actions.get(), name);
       const answer = await consent.run(
-        `import:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${project}:${name}:${source.csvSha256}`,
+        `import:${panel?.pluginId ?? pluginId ?? "panel"}:${tabId}:${project}:${name}:${source.origin}:${source.labId}:${source.runId}:${source.packageId}:${source.version}:${source.csvSha256}`,
         "pluginImportCsv",
         () => permitted("titer.importCsv"),
         "",

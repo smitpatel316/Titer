@@ -37,7 +37,7 @@ export async function managedChannel(
     if (!(KNOWN_PERMISSIONS as readonly string[]).includes(grant)) {
       throw new Error(`Managed grants include unknown permission “${String(raw)}”.`);
     }
-    grants.push(grant);
+    if (!grants.includes(grant)) grants.push(grant);
   }
   const bytes = Uint8Array.from(atob(bundle.bytes), (c) => c.charCodeAt(0));
   if ((await sha256Hex(bytes)) !== bundle.sha256) throw new Error("Managed ZIP digest mismatch.");
@@ -80,12 +80,17 @@ export async function managedChannel(
   const storage: StorageLike = {
     getItem(name) {
       if (name !== MARKETPLACE_INSTALLED_KEY) return null;
-      const consent = incompatibility ? null : local.getItem(key);
+      let consent: string | null = null;
+      try {
+        consent = incompatibility ? null : local.getItem(key);
+      } catch {
+        /* denied storage reads as no consent (sweep 142) */
+      }
       if (consent) {
         try {
           const grants: unknown = JSON.parse(consent);
           if (Array.isArray(grants) && grants.every((p) => allowed.includes(p))) {
-            return JSON.stringify([{ ...record, status: "enabled", grantedPermissions: grants }]);
+            return JSON.stringify([{ ...record, status: "enabled", grantedPermissions: [...new Set(grants)] }]);
           }
         } catch {
           /* unreadable consent leaves the verified record disabled */
@@ -95,13 +100,27 @@ export async function managedChannel(
     },
     setItem(name, value) {
       if (name !== MARKETPLACE_INSTALLED_KEY) return;
-      const saved = (JSON.parse(value) as PluginRecord[]).find((r) => r.manifest.id === manifest.id);
-      if (saved?.status === "enabled" && saved.grantedPermissions.every((p) => allowed.includes(p))) {
-        local.setItem(key, JSON.stringify(saved.grantedPermissions));
-      } else local.removeItem(key);
+      let saved: PluginRecord | undefined;
+      try {
+        saved = (JSON.parse(value) as PluginRecord[]).find((r) => r.manifest.id === manifest.id);
+      } catch {
+        return;
+      }
+      try {
+        if (saved?.status === "enabled" && saved.grantedPermissions.every((p) => allowed.includes(p))) {
+          local.setItem(key, JSON.stringify([...new Set(saved.grantedPermissions)]));
+        } else local.removeItem(key);
+      } catch {
+        /* denied storage must not break the lifecycle write (sweep 142) */
+      }
     },
     removeItem(name) {
-      if (name === MARKETPLACE_INSTALLED_KEY) local.removeItem(key);
+      if (name !== MARKETPLACE_INSTALLED_KEY) return;
+      try {
+        local.removeItem(key);
+      } catch {
+        /* denied storage: consent simply stays unreadable */
+      }
     },
   };
   const listing: MarketplaceListing = {

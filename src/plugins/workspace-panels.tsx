@@ -103,7 +103,7 @@ export function useWorkspacePanels() {
     };
   }, [marketOpen]);
   const records = workspaceRecords(installed, node, nodes);
-  const incompatible = incompatiblePanels(installed, node);
+  const incompatible = incompatiblePanels(installed, node, nodes);
   const live = dockSelection(opened, records, activeTabId);
   const selected = live && selector?.kind !== "plugin-panel" ? live : undefined;
   React.useEffect(() => {
