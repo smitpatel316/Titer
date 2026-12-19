@@ -14,6 +14,7 @@ import { glmProfileStatements } from "../../src/stats/glm-profile";
 import { applyPlateToRows } from "../../src/lib/plate-reader";
 import { readTable, type Column } from "../../src/lib/dataset";
 import { WIZARDS } from "../../src/views/analyses/wizards";
+import { startR } from "../../src/stats/webr";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel: string) => readFileSync(resolve(root, rel), "utf8");
@@ -80,6 +81,13 @@ const ratingCol = (name: string, cells: string[]): Column => ({
 // Med: numeric rating codes were compared as text, so "1" vs "1.0" (the
 // same scale formatted differently per rater) counted as disagreement
 // in a category of its own — perfect agreement read as kappa 0.
+// Numeric rating columns make runKappa call describe() for the group
+// descriptives, which evaluates in R — boot the engine from the installed
+// webR dist first (the bare startR() default "/webr/" only exists in the
+// Tauri webview; in Node it dies with Cannot find module
+// /webr/webr-worker.js). Same bootstrap as the other R-using suites.
+await startR(fileURLToPath(new URL("../../node_modules/webr/dist/", import.meta.url)));
+
 await test("kappa treats 1 and 1.0 as the same numeric category", async () => {
   const out = await runKappa([
     ratingCol("R1", ["1", "1", "2", "2"]),
@@ -166,3 +174,5 @@ await test("poisson wizard drops profile under quasi-Poisson", () => {
 });
 
 console.log(`\nsweep140/stats-new: ${passed} passed`);
+// webR's worker keeps the event loop alive past the last assertion.
+process.exit(0);
