@@ -2038,7 +2038,7 @@ fn timestep_scaling_destroys(column: &[f32], step: f64) -> bool {
 /// 1 the identity. Both may apply (PnE first, then gain — FlowIO's
 /// preprocessing order). Returns the note to record, when anything was
 /// applied, plus a warning per malformed keyword: a calibration that
-/// cannot be real (f2 ≤ 0, negative gain, decades past any legacy amp,
+/// cannot be real (f2 < 0, negative gain, decades past any legacy amp,
 /// a third comma part, …) or whose application would overflow/zero
 /// the column is ignored with a warning and the raw column stands,
 /// like an unusable $TIMESTEP — never silently applied.
@@ -2093,9 +2093,13 @@ fn linearise_legacy_scaling(
                     // generous bound that still refuses overflow bait.
                     && decades <= 32.0
                     && log0.is_finite()
-                    && log0 > 0.0
+                    && log0 >= 0.0
                     && range > 0 =>
             {
+                // FACSCalibur-era files spell the log-amp floor as
+                // f2 = 0 ("4,0", data1.fcs); FlowIO/FlowKit read that
+                // as a floor of 1, not as a zeroing calibration.
+                let log0 = if log0 == 0.0 { 1.0 } else { log0 };
                 if apply_checked(column, |v| {
                     log0 * 10f64.powf(decades * v / range as f64)
                 }) {
@@ -2704,7 +2708,8 @@ mod tests {
 
     #[test]
     fn seq709_pne_png_linearisation() {
-        // data1.fcs (FACSCalibur, public): FL1-H $PnE 4,1 $PnR 1024 —
+        // data1.fcs (FACSCalibur, public): FL1-H $PnE 4,0 $PnR 1024
+        // (f2 spelled 0, read as a floor of 1) —
         // channel 252 -> 10^(4*252/1024) = 9.6466 (FlowKit median);
         // FSC-H $PnG 3.67 — 258 -> 70.2997. PnG 0/1 and PnE 0,0 are
         // no-ops (zero_gain corpus spells gain 0).
@@ -2716,6 +2721,16 @@ mod tests {
         assert!((col[0] as f64 - 10f64.powf(4.0 * 252.0 / 1024.0)).abs() < 1e-5, "{}", col[0]);
         assert!((col[1] - 1000.0).abs() < 1e-3, "768 channels = 3 decades: {}", col[1]);
         assert_eq!(col[2], 1.0, "channel 0 is f2");
+        // The FACSCalibur spelling "4,0" is the same calibration with
+        // the floor written as 0: linearised with a floor of 1 and
+        // recorded, never refused as malformed (data1.fcs corpus).
+        let mut col = vec![252.0f32, 0.0];
+        let (note, warnings) =
+            linearise_legacy_scaling(&mut col, Some("4,0"), None, 1024);
+        assert!(note.is_some(), "PnE 4,0 must record a note");
+        assert!(warnings.is_empty(), "PnE 4,0 must not warn: {warnings:?}");
+        assert!((col[0] as f64 - 10f64.powf(4.0 * 252.0 / 1024.0)).abs() < 1e-5, "{}", col[0]);
+        assert_eq!(col[1], 1.0, "channel 0 is the floor of 1");
         let mut col = vec![258.0f32];
         assert!(linearise_legacy_scaling(&mut col, Some("0.0,0.0"), Some("3.67"), 1024).0.is_some());
         assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
@@ -2727,12 +2742,11 @@ mod tests {
         assert!(linearise_legacy_scaling(&mut col, None, None, 0).0.is_none());
         assert_eq!(col[0], 42.0);
         // Sweep 127: malformed calibrations are ignored with a warning,
-        // never applied — f2 ≤ 0 zeroes/sign-flips the column, a
+        // never applied — f2 < 0 sign-flips the column, a
         // negative gain flips every sign, huge decades / f2 / a
         // subnormal gain overflow it to inf, a third comma part is
         // not the documented "f1,f2" shape.
         for (pne, png) in [
-            (Some("4,0"), None),
             (Some("4,-1"), None),
             (Some("-4,1"), None),
             (Some("1e308,1"), None),
@@ -2783,7 +2797,7 @@ mod tests {
         assert!(!timestep_scaling_destroys(&[0.0, f32::INFINITY], 1e308));
         // A malformed PnE does not block a valid PnG (and vice versa).
         let mut col = vec![258.0f32];
-        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("4,0"), Some("3.67"), 1024);
+        let (note, warnings) = linearise_legacy_scaling(&mut col, Some("4,-1"), Some("3.67"), 1024);
         assert!(note.is_some() && warnings.len() == 1, "{note:?} {warnings:?}");
         assert!((col[0] as f64 - 258.0 / 3.67).abs() < 1e-5, "{}", col[0]);
     }
@@ -3521,8 +3535,9 @@ mod tests {
             assert_eq!(sample.event_count, 13367);
             assert_eq!(sample.parameters.len(), 8);
             // Seq 709: FSC-H carries $PnG 3.67, so the stored column is
-            // linearised (flowio raw 323 -> 323/3.67); FL1-H $PnE 4,1
-            // over $PnR 1024 linearises its log-amp channels.
+            // linearised (flowio raw 323 -> 323/3.67); FL1-H $PnE 4,0
+            // (floor spelled 0, read as 1) over $PnR 1024 linearises
+            // its log-amp channels.
             assert!(
                 (sample.columns[0][0] as f64 - 323.0 / 3.67).abs() < 1e-4,
                 "data1 FSC-H[0] must be gain-divided: {}",
