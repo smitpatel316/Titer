@@ -22,6 +22,14 @@ check("seq926: changed src file referenced by a test is pinned, unreferenced is 
   );
 });
 
+check("sweep144: changed Rust file with no test reference is reported", () => {
+  const tests = ["readFileSync('src-tauri/src/backup.rs')"];
+  deepStrictEqual(
+    findUnpinned(["src-tauri/src/backup.rs", "src-tauri/src/never-pinned.rs"], tests),
+    ["src-tauri/src/never-pinned.rs"],
+  );
+});
+
 check("seq926: basename-stem import counts, empty diff reports nothing", () => {
   deepStrictEqual(findUnpinned(["src/views/graphs/legend.ts"], ['from "./legend"']), []);
   deepStrictEqual(findUnpinned([], []), []);

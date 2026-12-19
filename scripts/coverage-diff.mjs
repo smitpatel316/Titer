@@ -4,7 +4,8 @@
 //
 //   node scripts/coverage-diff.mjs [baseRef] [headRef] [--strict]
 //
-// Lists src/** files changed between the refs (default HEAD~1..HEAD)
+// Lists src/** and src-tauri/src/** files changed between the refs
+// (default HEAD~1..HEAD)
 // that no test file references — by repo path, by module specifier
 // (path without extension), or by basename stem. Report-only by
 // default (exit 0): the drain log records unpinned surface so it is a
@@ -18,7 +19,10 @@ import { fileURLToPath } from "node:url";
 export function findUnpinned(changedFiles, testTexts) {
   const haystack = testTexts.join("\n");
   return changedFiles.filter((file) => {
-    if (!file.startsWith("src/")) return false;
+    // Sweep 144: Rust surface counts too — src-tauri/src/** was
+    // silently exempt, so a changed Rust file with no pin never
+    // appeared in the report.
+    if (!file.startsWith("src/") && !file.startsWith("src-tauri/src/")) return false;
     const stem = basename(file, extname(file));
     const modulePath = file.replace(/\.[^.]+$/, "");
     return !(
@@ -52,7 +56,7 @@ function main() {
   const changed = execFileSync("git", ["diff", "--name-only", `${base}..${head}`], { encoding: "utf8" })
     .split("\n").filter(Boolean);
   const unpinned = findUnpinned(changed, collectTestTexts("tests"));
-  console.log(`coverage-diff ${base}..${head}: ${changed.length} changed file(s), ${unpinned.length} changed src file(s) with no test reference`);
+  console.log(`coverage-diff ${base}..${head}: ${changed.length} changed file(s), ${unpinned.length} changed source file(s) with no test reference`);
   for (const file of unpinned) console.log(`  unpinned: ${file}`);
   if (strict && unpinned.length) process.exit(1);
 }

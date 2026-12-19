@@ -349,6 +349,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
+    // Sweep 144: 2.13.1 published 2026-12-19; the bump left the
+    // 2.13.0 date (2026-12-18) in place.
+    ok(cff.includes("date-released: 2026-12-19"), "CITATION.cff date must match the 2.13.1 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
     ok(WHAT_S_NEW.some((entry) => entry.version === "2.13.1"), "WHAT_S_NEW must include 2.13.1 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
