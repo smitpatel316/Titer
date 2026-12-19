@@ -37,6 +37,7 @@ import {
   TELEMETRY_FILE_FORMATS,
   TELEMETRY_MAX_COUNT,
   TELEMETRY_MAX_FLOWJO_DAYS,
+  TELEMETRY_MAX_OS_MAJOR,
   TELEMETRY_MIN_CELL_SIZE,
   TELEMETRY_PLATFORMS,
   TELEMETRY_PROVIDER_CLASSES,
@@ -266,6 +267,8 @@ export interface BuildTelemetryOptions {
   lastSentDay?: string | null;
 }
 
+const PLATFORM_SET: ReadonlySet<string> = new Set(TELEMETRY_PLATFORMS);
+const ARCH_SET: ReadonlySet<string> = new Set(TELEMETRY_ARCHES);
 const ANALYSIS_SET: ReadonlySet<string> = new Set(ANALYSIS_TYPE_VALUES);
 const GRAPH_SET: ReadonlySet<string> = new Set(GRAPH_TYPE_VALUES);
 const FORMAT_SET: ReadonlySet<string> = new Set(TELEMETRY_FILE_FORMATS);
@@ -350,7 +353,7 @@ function normalizeAppVersion(value: unknown): string | null {
  *  bound must match the reference ingest validator (0..40) exactly —
  *  a client-valid payload above it would be rejected at the send
  *  gate and wedge the on-device queue behind it (plane13 Lane F). */
-export const MAX_OS_MAJOR = 40;
+export const MAX_OS_MAJOR = TELEMETRY_MAX_OS_MAJOR;
 
 function normalizeOsMajor(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_OS_MAJOR) return null;
@@ -438,8 +441,8 @@ export function buildTelemetryPayload(
   try {
     if (!isRecord(rollups) || !isRecord(ctx)) return null;
     if (!isValidTelemetryDay(ctx.day)) return null;
-    if (ctx.platform !== "macos" && ctx.platform !== "windows" && ctx.platform !== "linux") return null;
-    if (ctx.arch !== "arm64" && ctx.arch !== "x64" && ctx.arch !== "other") return null;
+    if (!PLATFORM_SET.has(ctx.platform)) return null;
+    if (!ARCH_SET.has(ctx.arch)) return null;
     const appVersion = normalizeAppVersion(ctx.appVersion);
     if (appVersion === null) return null;
     if (opts?.lastSentDay === ctx.day) return null;
@@ -621,10 +624,10 @@ export function assertAllowlisted(payload: unknown): asserts payload is Telemetr
   checkKeys(payload, PAYLOAD_KEYS, "payload");
   if (payload.v !== TELEMETRY_SCHEMA_VERSION) fail("v", "must be 1");
   if (!isValidTelemetryDay(payload.day)) fail("day", "must be a YYYY-MM-DD calendar day");
-  if (payload.platform !== "macos" && payload.platform !== "windows" && payload.platform !== "linux") {
+  if (typeof payload.platform !== "string" || !PLATFORM_SET.has(payload.platform)) {
     fail("platform", "unknown platform");
   }
-  if (payload.arch !== "arm64" && payload.arch !== "x64" && payload.arch !== "other") {
+  if (typeof payload.arch !== "string" || !ARCH_SET.has(payload.arch)) {
     fail("arch", "unknown arch");
   }
   if (typeof payload.appVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(payload.appVersion)) {

@@ -24,6 +24,11 @@ export const TELEMETRY_MIN_CELL_SIZE = 10;
  *  window cannot exceed one month's worth). */
 export const TELEMETRY_MAX_FLOWJO_DAYS = 31;
 
+/** Largest osMajor the wire accepts (a major-version number, never a
+ *  build). Schema, ingest, and audit must agree exactly: a client-valid
+ *  payload above the ingest bound wedges the on-device queue. */
+export const TELEMETRY_MAX_OS_MAJOR = 40;
+
 export const TELEMETRY_PLATFORMS = ["macos", "windows", "linux"] as const;
 export const TELEMETRY_ARCHES = ["arm64", "x64", "other"] as const;
 export const TELEMETRY_FILE_FORMATS = ["csv", "xlsx", "pzfx", "prism", "hlx", "pzf", "other"] as const;

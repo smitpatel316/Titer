@@ -29,9 +29,11 @@ import {
   TELEMETRY_FILE_FORMATS,
   TELEMETRY_MAX_COUNT,
   TELEMETRY_MAX_FLOWJO_DAYS,
+  TELEMETRY_MAX_OS_MAJOR,
   TELEMETRY_MIN_CELL_SIZE,
   TELEMETRY_PLATFORMS,
   TELEMETRY_PROVIDER_CLASSES,
+  TELEMETRY_SCHEMA_VERSION,
   TELEMETRY_UPDATE_STAGES,
   TIME_BUCKETS,
 } from "./telemetry-constants";
@@ -145,7 +147,7 @@ export interface ReliabilityRollup {
 }
 
 export interface TelemetryPayload {
-  v: 1;
+  v: typeof TELEMETRY_SCHEMA_VERSION;
   day: string;
   platform: string;
   arch: string;
@@ -234,13 +236,13 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
   for (const k of Object.keys(body)) {
     if (!TOP_KEYS.has(k)) errors.push(`payload: unknown field ${JSON.stringify(k)}`);
   }
-  if (body.v !== 1) errors.push("v: must be 1");
+  if (body.v !== TELEMETRY_SCHEMA_VERSION) errors.push(`v: must be ${TELEMETRY_SCHEMA_VERSION}`);
   if (!isValidDay(body.day)) errors.push("day: must be a real YYYY-MM-DD date");
   if (typeof body.platform !== "string" || !PLATFORMS.has(body.platform)) errors.push("platform: bad enum");
   if (typeof body.arch !== "string" || !ARCHES.has(body.arch)) errors.push("arch: bad enum");
   if (typeof body.appVersion !== "string" || !VERSION_RE.test(body.appVersion)) errors.push("appVersion: must be x.y.z");
-  if (!(body.osMajor === null || (typeof body.osMajor === "number" && Number.isSafeInteger(body.osMajor) && body.osMajor >= 0 && body.osMajor <= 40))) {
-    errors.push("osMajor: must be null or an integer 0..40");
+  if (!(body.osMajor === null || (typeof body.osMajor === "number" && Number.isSafeInteger(body.osMajor) && body.osMajor >= 0 && body.osMajor <= TELEMETRY_MAX_OS_MAJOR))) {
+    errors.push(`osMajor: must be null or an integer 0..${TELEMETRY_MAX_OS_MAJOR}`);
   }
   if (body.usage !== undefined) {
     if (!isRecord(body.usage)) errors.push("usage: not an object");
