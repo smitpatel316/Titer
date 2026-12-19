@@ -332,6 +332,16 @@ await check("B6 attestationPayload format, unattested defaults, and every bound 
   ];
   for (const v of variants) ok(v !== payload, "each bound-field change must change the signed bytes");
 });
+await check("B6b legacy pre-workspacePanel signature still verifies (LabForge 0.1.20)", async () => {
+  const m = baseManifest({ workspacePanel: "project", publisherAttestation: { publisher: "titer", keyId: "test-2026-1", signature: "AAAA" } });
+  const h = attestedHashes(ENTRY_SRC, []);
+  m.publisherAttestation!.signature = await signPayload(
+    attestationPayload(m, h.entrySha256, h.analysesSha256, { legacyPreWorkspacePanel: true }),
+  );
+  deepStrictEqual(verifyPublisherAttestation(m, h.entrySha256, h.analysesSha256, TEST_ROOT), { ok: true, attested: true });
+  // Tampered entry still refuses under legacy acceptance.
+  ok(!verifyPublisherAttestation(m, "f".repeat(64), h.analysesSha256, TEST_ROOT).ok);
+});
 await check("B7 attestedHashes: empty-entry KAT, key-order insensitivity, array-order sensitivity", () => {
   const EMPTY_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
   strictEqual(attestedHashes(undefined, []).entrySha256, EMPTY_SHA);

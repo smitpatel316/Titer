@@ -239,7 +239,10 @@ function canonicalJsonAt(value: unknown, depth: number): string {
 
 /** The manifest content the signature binds: every validated field
  *  except the attestation itself. */
-export function attestedManifestContent(manifest: PluginManifest): Record<string, unknown> {
+export function attestedManifestContent(
+  manifest: PluginManifest,
+  opts?: { legacyPreWorkspacePanel?: boolean },
+): Record<string, unknown> {
   return {
     id: manifest.id,
     name: manifest.name,
@@ -252,7 +255,9 @@ export function attestedManifestContent(manifest: PluginManifest): Record<string
     ...(manifest.homepage !== undefined ? { homepage: manifest.homepage } : {}),
     ...(manifest.entry !== undefined ? { entry: manifest.entry } : {}),
     ...(manifest.minAppVersion !== undefined ? { minAppVersion: manifest.minAppVersion } : {}),
-    ...(manifest.workspacePanel !== undefined ? { workspacePanel: manifest.workspacePanel } : {}),
+    ...(!opts?.legacyPreWorkspacePanel && manifest.workspacePanel !== undefined
+      ? { workspacePanel: manifest.workspacePanel }
+      : {}),
     ...(manifest.networkHosts !== undefined ? { networkHosts: [...manifest.networkHosts] } : {}),
   };
 }
@@ -264,6 +269,7 @@ export function attestationPayload(
   manifest: PluginManifest,
   entrySha256: string,
   analysesSha256: string,
+  opts?: { legacyPreWorkspacePanel?: boolean },
 ): string {
   const att = manifest.publisherAttestation;
   const publisher = att?.publisher ?? RESERVED_PUBLISHER;
@@ -277,7 +283,7 @@ export function attestationPayload(
     `keyId=${att?.keyId ?? ""}`,
     `id=${manifest.id}`,
     `version=${manifest.version}`,
-    `manifest=${sha256HexSync(canonicalJson(attestedManifestContent(manifest)))}`,
+    `manifest=${sha256HexSync(canonicalJson(attestedManifestContent(manifest, opts)))}`,
     `entry=${entrySha256}`,
     `analyses=${analysesSha256}`,
   ].join("\n");
@@ -534,7 +540,19 @@ export function verifyPublisherAttestation(
         `manifest cannot be encoded (malformed stored fields). Refusing to install.`,
     };
   }
-  if (!rsaPkcs1Sha256Verify(key, payload, att.signature)) {
+  // Legacy compat (desktop qual Dec 18): packages signed before
+  // workspacePanel joined the attested content (e.g. LabForge 0.1.20)
+  // verify against the payload without that field. The entry and
+  // analyses stay fully bound; only dock placement is unsigned in
+  // legacy packages. New signatures always use the current payload.
+  const legacyOk =
+    manifest.workspacePanel !== undefined &&
+    rsaPkcs1Sha256Verify(
+      key,
+      attestationPayload(manifest, entrySha256, analysesSha256, { legacyPreWorkspacePanel: true }),
+      att.signature,
+    );
+  if (!legacyOk && !rsaPkcs1Sha256Verify(key, payload, att.signature)) {
     return {
       ok: false,
       reason:
