@@ -491,11 +491,35 @@ pub(crate) async fn write_file(request: Request<'_>) -> Result<(), String> {
 /// `pub(crate)`: the FCS export command (`flow_export.rs`) writes through it too, and
 /// `backup` / `cloud` share the temp-name and dir-sync helpers below.
 pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
+    // Seq 947 (safer saving): a read-only target must fail loud, not
+    // be silently replaced — rename(2) over a 0444 file succeeds
+    // whenever the directory is writable, so without this check a
+    // "read-only" project saved without a word and lost its
+    // protection. The caller's dirty state survives the refusal.
+    let existing = fs::metadata(path).ok();
+    if let Some(meta) = &existing {
+        if meta.permissions().readonly() {
+            return Err(format!(
+                "{} is read-only — save to another name or make it writable first.",
+                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            ));
+        }
+    }
     let tmp = unique_tmp_path(path);
     let write = || -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut file, data)?;
         file.sync_all()?;
+        // Seq 947: the temp file carries default permissions, so the
+        // rename used to strip a restrictive mode (0600 -> 0644) on
+        // every save. Carry the existing file's permission bits
+        // (never setuid/setgid/sticky) onto the temp before renaming.
+        #[cfg(unix)]
+        if let Some(meta) = &existing {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = meta.permissions().mode() & 0o777;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
+        }
         fs::rename(&tmp, path)?;
         sync_parent_dir(path);
         Ok(())
@@ -783,6 +807,34 @@ mod fd_lane_tests {
         assert!(linked_image_read_allowed(Path::new("/elsewhere/pic.png"), project, true, true));
         // Approval on a RELATIVE given path does not authorize an escape.
         assert!(!linked_image_read_allowed(Path::new("/lab/evil.png"), project, true, false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_save_preserves_permissions_and_refuses_readonly_seq947() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("titer-seq947-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dose.hlx");
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        write_atomically(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "a 0600 project must stay 0600 after save"
+        );
+        // Read-only: refuse loud, original whole, no temp left behind.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let err = write_atomically(&path, b"clobber").unwrap_err();
+        assert!(err.contains("read-only"), "{err}");
+        assert_eq!(fs::read(&path).unwrap(), b"new", "original intact after refusal");
+        let leftovers: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(leftovers.len(), 1, "no temp file left: {leftovers:?}");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
