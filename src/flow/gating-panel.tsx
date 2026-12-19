@@ -20,6 +20,9 @@ export interface GatingTreePanelProps {
   /** Event counts per population id, when the caller has evaluated the
    *  tree (Rust `flow_evaluate_gates` or the TS resolver). */
   counts?: ReadonlyMap<string, number>;
+  /** Count + % of parent + % of total per population id, when the
+   *  caller evaluated the tree over the loaded events. */
+  stats?: ReadonlyMap<string, { count: number; pctParent: number; pctTotal: number }>;
   /** The id of the population currently drawn / edited on the plot. */
   selectedId?: string | null;
   onSelect?: (id: string) => void;
@@ -65,7 +68,7 @@ function predicateLabel(predicate: FlowPopulationPredicate | undefined): string 
 }
 
 export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement {
-  const { populations, counts, selectedId, onSelect, onCreate, onRename, onDelete, onReparent } = props;
+  const { populations, counts, stats, selectedId, onSelect, onCreate, onRename, onDelete, onReparent } = props;
   const [renamingId, setRenamingId] = React.useState<string | null>(null);
   const [renameDraft, setRenameDraft] = React.useState("");
   const [newName, setNewName] = React.useState("");
@@ -111,7 +114,11 @@ export function GatingTreePanel(props: GatingTreePanelProps): React.ReactElement
             </button>{" "}
             <span>
               {predicateLabel(pop.predicate)}
-              {counts?.has(pop.id) ? ` — ${counts.get(pop.id)} events` : ""}
+              {stats?.has(pop.id)
+                ? ` — ${stats.get(pop.id)!.count.toLocaleString()} events · ${stats.get(pop.id)!.pctParent.toFixed(1)}% of parent · ${stats.get(pop.id)!.pctTotal.toFixed(1)}% of total`
+                : counts?.has(pop.id)
+                  ? ` — ${counts.get(pop.id)} events`
+                  : ""}
             </span>{" "}
             {renamingId === pop.id ? (
               <span>

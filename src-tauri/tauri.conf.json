@@ -99,6 +99,13 @@
         ],
         "name": "Flow Cytometry File",
         "role": "Viewer"
+      },
+      {
+        "ext": [
+          "wsp"
+        ],
+        "name": "FlowJo Workspace",
+        "role": "Viewer"
       }
     ],
     "macOS": {

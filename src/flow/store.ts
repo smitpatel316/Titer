@@ -747,8 +747,28 @@ export function setFlowStoreBackend(next: InMemoryFlowStore): void {
   viewerBackend = next;
 }
 
+// The sync facade notifies on every mutation, so a view that read
+// `listSamples()` before an import's mirror landed re-renders when
+// the events arrive instead of claiming "not loaded" until some
+// unrelated edit (FCS lane A). Version is the useSyncExternalStore
+// snapshot: it only ever climbs.
+let viewerVersion = 0;
+const viewerListeners = new Set<() => void>();
+const notifyViewer = () => {
+  viewerVersion++;
+  for (const listener of viewerListeners) listener();
+};
+export function subscribeFlowStore(listener: () => void): () => void {
+  viewerListeners.add(listener);
+  return () => viewerListeners.delete(listener);
+}
+export function flowStoreVersion(): number {
+  return viewerVersion;
+}
+
 export function loadSample(id: string, columns: Float32Array[], paramNames: string[], meta?: FlowSampleMeta): void {
   viewerBackend.loadSampleSync(id, columns, paramNames, { name: meta?.fileName });
+  notifyViewer();
 }
 
 export function getColumn(sampleId: string, param: string): Float32Array {
@@ -770,6 +790,7 @@ export function listSamples(): string[] {
 
 export function unloadSample(id: string): void {
   viewerBackend.unloadSampleSync(id);
+  notifyViewer();
 }
 
 export function sampleStats(id: string): FlowSyncSampleStats {
@@ -785,7 +806,9 @@ export function sampleStats(id: string): FlowSyncSampleStats {
 /** Apply a spillover matrix to a sample (F2a, seq 447) — the sync
  *  facade's skin over `InMemoryFlowStore.applyCompensationSync`. */
 export function applyCompensation(sampleId: string, input: ApplyCompensationInput): FlowCompensationState {
-  return viewerBackend.applyCompensationSync(sampleId, input);
+  const state = viewerBackend.applyCompensationSync(sampleId, input);
+  notifyViewer();
+  return state;
 }
 
 export function getCompensation(sampleId: string): FlowCompensationState | null {
@@ -793,7 +816,9 @@ export function getCompensation(sampleId: string): FlowCompensationState | null 
 }
 
 export function clearCompensation(sampleId: string): boolean {
-  return viewerBackend.clearCompensationSync(sampleId);
+  const cleared = viewerBackend.clearCompensationSync(sampleId);
+  if (cleared) notifyViewer();
+  return cleared;
 }
 
 /** Transform one parameter's column through the transform (seq 448,
@@ -803,5 +828,7 @@ export function clearCompensation(sampleId: string): boolean {
  *  active, else raw) into a display-layer copy; raw is never mutated.
  *  Returns the before/after stats of the parameter. */
 export function applyTransform(sampleId: string, param: string, transform: FlowTransformRef): FlowTransformResult {
-  return viewerBackend.applyTransformSync(sampleId, param, transform);
+  const result = viewerBackend.applyTransformSync(sampleId, param, transform);
+  notifyViewer();
+  return result;
 }

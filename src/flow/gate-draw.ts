@@ -146,3 +146,21 @@ export function appendGatePopulation(
 /** A gate's on-plot label: its name and % of parent, one decimal. */
 export const gateLabel = (name: string, pctParent: number): string =>
   `${name} · ${Number.isFinite(pctParent) ? pctParent.toFixed(1) : "0.0"}%`;
+
+/** Shape-first entry (#423): rect/path shapes become predicates, any
+ *  other shape (or a degenerate drag) makes no gate. Ellipse gates go
+ *  through predicateFromDrawnShape with the tool in hand. */
+export function gatePredicateFromShape(
+  shape: DrawnGateShape,
+  xParam: string,
+  yParam: string,
+): FlowPopulationPredicate | null {
+  if (shape.type === "rect") return predicateFromDrawnShape("rect", shape, xParam, yParam) ?? null;
+  if (shape.type === "path") return predicateFromDrawnShape("polygon", shape, xParam, yParam) ?? null;
+  return null;
+}
+
+/** The next auto gate name ("Gate 1", "Gate 2", …), skipping taken names. */
+export function nextGateName(populations: readonly { name: string }[]): string {
+  return nextGateIdentity(populations as readonly FlowPopulationRef[]).name;
+}

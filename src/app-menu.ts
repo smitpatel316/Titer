@@ -499,6 +499,7 @@ export function useAppMenu(doc: DocumentActions) {
           { text: "Import Prism File…", action: () => void latest.current.doc.importPrism() },
           { text: "Import Data File…", action: () => void latest.current.doc.importData() },
           { text: "Import FCS File…", action: () => void latest.current.doc.importFcs() },
+          { text: "Import FlowJo Workspace…", action: () => void latest.current.doc.importWsp() },
           { text: "Merge…", action: () => void latest.current.doc.mergeProject() },
           {
             text: "Convert…",

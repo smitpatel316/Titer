@@ -136,9 +136,9 @@ ok(
 ok((figLayout.shapes?.length ?? 0) >= 1, "module gate shape drawn");
 
 // ── Wiring pins: on-graph selectors + gate tools, distinct from shapes ──
-const bar = readFileSync("src/views/graphs/flow-graph-bar.tsx", "utf8");
-ok(bar.includes('aria-label="Graph X parameter"'), "X selector on graph");
-ok(bar.includes('aria-label="Graph Y parameter"'), "Y selector on graph");
+const bar = readFileSync("src/views/graphs/flow-plot-bar.tsx", "utf8");
+ok(bar.includes('ariaLabel="Graph X parameter"'), "X selector on graph");
+ok(bar.includes('ariaLabel="Graph Y parameter"'), "Y selector on graph");
 ok(bar.includes("FLOW_GATE_TOOLS"), "gate tools from shared meta");
 const gateDraw = readFileSync("src/flow/gate-draw.ts", "utf8");
 for (const label of ["Rectangle gate", "Polygon gate", "Ellipse gate"]) {
@@ -147,7 +147,7 @@ for (const label of ["Rectangle gate", "Polygon gate", "Ellipse gate"]) {
 const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
 ok(view.includes("appendGatePopulation"), "drawn gate appends population");
 ok(view.includes("updateFlowSampleGating"), "gate writes gating tree");
-ok(view.includes("FlowGraphBar"), "flow bar rendered on graph");
+ok(view.includes("FlowPlotBar"), "flow bar rendered on graph");
 
 // ── UI import read-back race (Dec 18 gate): the drag-drop/Open import
 // path supplies only a zero-timer flush, and React can defer the

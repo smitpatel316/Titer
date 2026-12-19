@@ -525,6 +525,140 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
         store: { sampleId, eventCount: sample.columns[0]?.length ?? 0 },
       };
     }
+    case "flow_export_fcs": {
+      // Mock Rust FCS writer: evaluate the population chain over the
+      // mock store's columns, write a real FCS 3.1 float32 file into
+      // the mock FS, so an export can be re-imported by the same mock
+      // reader (the gated-export → reimport leg). The real writer
+      // stays cargo-tested; this mirrors its summary shape.
+      const sample = flowSamples.get(String(a.sampleId));
+      if (!sample) throw new Error(`mock flow: sample ${String(a.sampleId)} not loaded`);
+      type Pred = Record<string, unknown> & { kind?: string };
+      type Pop = { id: string; name: string; parentId: string | null; predicate?: Pred };
+      const pops = (Array.isArray(a.populations) ? a.populations : []) as Pop[];
+      const colOf = (name: unknown) => sample.columns[sample.paramNames.indexOf(String(name))] ?? new Float32Array(0);
+      const total = sample.columns[0]?.length ?? 0;
+      const inside = (pred: Pred | undefined, e: number, byId: Map<string, Set<number>>): boolean => {
+        if (!pred) return true;
+        const v = (name: unknown) => colOf(name)[e];
+        switch (pred.kind) {
+          case "range": {
+            const x = v(pred.param);
+            return (pred.min === undefined || x >= Number(pred.min)) && (pred.max === undefined || x < Number(pred.max));
+          }
+          case "rect": {
+            const x = v(pred.xParam), y = v(pred.yParam);
+            const upper = pred.upperExclusive === true;
+            return x >= Number(pred.xMin) && (upper ? x < Number(pred.xMax) : x <= Number(pred.xMax)) &&
+              y >= Number(pred.yMin) && (upper ? y < Number(pred.yMax) : y <= Number(pred.yMax));
+          }
+          case "polygon": {
+            const x = v(pred.xParam), y = v(pred.yParam);
+            const verts = pred.vertices as [number, number][];
+            let hit = false;
+            for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+              const [xi, yi] = verts[i], [xj, yj] = verts[j];
+              if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+            }
+            return hit;
+          }
+          case "ellipse": {
+            const dx = v(pred.xParam) - Number(pred.cx), dy = v(pred.yParam) - Number(pred.cy);
+            const th = ((Number(pred.rotation ?? 0)) * Math.PI) / 180;
+            const u = dx * Math.cos(th) + dy * Math.sin(th);
+            const w = -dx * Math.sin(th) + dy * Math.cos(th);
+            return (u / Number(pred.rx)) ** 2 + (w / Number(pred.ry)) ** 2 <= 1;
+          }
+          case "quadrant": {
+            const xHi = v(pred.xParam) >= Number(pred.xThreshold);
+            const yHi = v(pred.yParam) >= Number(pred.yThreshold);
+            return pred.quadrant === "Q1" ? xHi && yHi : pred.quadrant === "Q2" ? !xHi && yHi : pred.quadrant === "Q3" ? !xHi && !yHi : xHi && !yHi;
+          }
+          case "boolean": {
+            const sets = (pred.populationIds as string[]).map((id) => byId.get(id) ?? new Set<number>());
+            return pred.op === "or" ? sets.some((set) => set.has(e)) : pred.op === "not" ? !sets[0]?.has(e) : sets.every((set) => set.has(e));
+          }
+          default:
+            return true;
+        }
+      };
+      const byId = new Map<string, Set<number>>();
+      for (let pass = 0; pass <= pops.length; pass++) {
+        for (const pop of pops) {
+          if (byId.has(pop.id)) continue;
+          const parent = pop.parentId === null ? null : byId.get(pop.parentId);
+          if (pop.parentId !== null && !parent) continue;
+          const set = new Set<number>();
+          for (let e = 0; e < total; e++) {
+            if (parent && !parent.has(e)) continue;
+            if (inside(pop.predicate, e, byId)) set.add(e);
+          }
+          byId.set(pop.id, set);
+        }
+      }
+      const populationId = (a.populationId as string | null) ?? null;
+      const chosen = populationId ? byId.get(populationId) : undefined;
+      if (populationId && !chosen) throw new Error(`mock flow: unknown population ${populationId}`);
+      const indices = chosen ? [...chosen].sort((x, y) => x - y) : Array.from({ length: total }, (_, e) => e);
+      const path = String(a.path);
+      const name = String(a.name ?? path.split("/").pop() ?? "export.fcs");
+      const fluors = (a.sourceFluorochromes as string[] | null) ?? null;
+      const spill = (a.sourceSpillover as number[][] | null) ?? null;
+      const keywords: [string, string][] = [
+        ["$BEGINANALYSIS", "0"], ["$BEGINDATA", "0"], ["$BEGINSTEXT", "0"],
+        ["$BYTEORD", "1,2,3,4"], ["$DATATYPE", "F"], ["$ENDANALYSIS", "0"],
+        ["$ENDDATA", "0"], ["$ENDSTEXT", "0"], ["$FIL", name], ["$MODE", "L"],
+        ["$NEXTDATA", "0"], ["$PAR", String(sample.paramNames.length)], ["$TOT", String(indices.length)],
+      ];
+      sample.paramNames.forEach((param, i) => {
+        keywords.push([`$P${i + 1}B`, "32"], [`$P${i + 1}N`, param], [`$P${i + 1}R`, String(sample.paramRanges[i] || 262144)]);
+      });
+      if (fluors?.length && spill?.length) {
+        keywords.push(["$SPILLOVER", `${fluors.length},${fluors.join(",")},${spill.flat().join(",")}`]);
+      }
+      // Offsets depend on TEXT length and vice versa; iterate to a fixpoint.
+      let text = "";
+      let beginData = 0;
+      for (let i = 0; i < 6; i++) {
+        const endData = beginData + indices.length * sample.paramNames.length * 4 - 1;
+        const map = new Map(keywords);
+        map.set("$BEGINDATA", String(beginData));
+        map.set("$ENDDATA", String(Math.max(endData, beginData)));
+        text = "/" + [...map.entries()].map(([k, v]) => `${k}/${v.replaceAll("/", "//")}`).join("/") + "/";
+        const next = 58 + text.length;
+        if (next === beginData) break;
+        beginData = next;
+      }
+      const header =
+        "FCS3.1    " +
+        String(58).padStart(8) + String(58 + text.length - 1).padStart(8) +
+        String(beginData).padStart(8) + String(beginData + indices.length * sample.paramNames.length * 4 - 1).padStart(8) +
+        "       0       0";
+      const bytes = new Uint8Array(beginData + indices.length * sample.paramNames.length * 4);
+      bytes.set(new TextEncoder().encode(header.slice(0, 58)), 0);
+      bytes.set(new TextEncoder().encode(text), 58);
+      const view = new DataView(bytes.buffer);
+      let offset = beginData;
+      for (const e of indices) {
+        for (let i = 0; i < sample.paramNames.length; i++) {
+          view.setFloat32(offset, sample.columns[i][e], true);
+          offset += 4;
+        }
+      }
+      state.files.set(path, bytes);
+      return {
+        path,
+        sampleId: String(a.sampleId),
+        populationId,
+        populationName: populationId ? (pops.find((p) => p.id === populationId)?.name ?? null) : null,
+        eventCount: indices.length,
+        totalEvents: total,
+        parameters: sample.paramNames,
+        spillover: fluors?.length && spill?.length ? "preserved" : "none",
+        timeStep: (a.timeStep as number | null) ?? null,
+        bytes: bytes.length,
+      };
+    }
     case "flow_get_column": {
       const sample = flowSamples.get(String(a.sampleId));
       const idx = sample?.paramNames.indexOf(String(a.param)) ?? -1;
@@ -536,6 +670,41 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return { samples: flowSamples.size, bytes: 0, budgetBytes: 536870912 };
     case "flow_unload_sample":
       return flowSamples.delete(String(a.sampleId));
+    case "flow_apply_compensation": {
+      // Simulated Rust store: record + report applied (the math itself
+      // is pinned by the comp specs on the in-memory store).
+      const sample = flowSamples.get(String(a.sampleId));
+      if (!sample) throw new Error(`mock flow: sample ${String(a.sampleId)} is not loaded`);
+      return {
+        fluorochromes: a.fluorochromes,
+        spillover: a.matrix,
+        inverse: a.matrix,
+        source: a.source,
+        applied: true,
+      };
+    }
+    case "flow_get_compensation":
+      return null;
+    case "flow_clear_compensation":
+      return flowSamples.has(String(a.sampleId));
+    case "flow_apply_transform": {
+      const sample = flowSamples.get(String(a.sampleId));
+      if (!sample) throw new Error(`mock flow: sample ${String(a.sampleId)} is not loaded`);
+      const stats = { name: String(a.parameter), count: sample.columns[0]?.length ?? 0, min: 0, max: 0, mean: 0 };
+      return {
+        sampleId: String(a.sampleId),
+        parameter: String(a.parameter),
+        kind: String(a.kind),
+        eventCount: sample.columns[0]?.length ?? 0,
+        before: stats,
+        after: stats,
+      };
+    }
+    case "flow_get_base_column": {
+      const sample = flowSamples.get(String(a.sampleId));
+      const idx = sample?.paramNames.indexOf(String(a.param)) ?? -1;
+      return sample && idx >= 0 ? Array.from(sample.columns[idx]) : null;
+    }
 
     // ── AI chat bookkeeping ─────────────────────────────────────────
     case "ai_chat_list_threads":
@@ -611,6 +780,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "choose_prism_file":
     case "choose_data_file":
     case "choose_fcs_file":
+    case "choose_wsp_file":
     case "choose_method_file":
     case "choose_merge_file":
     case "set_recent_documents":

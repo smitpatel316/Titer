@@ -2928,15 +2928,33 @@ mod tests {
     }
 
     #[test]
-    fn fcs_import_id_remains_reserved_after_event_cache_eviction() {
+    fn fcs_import_id_reloads_same_file_after_eviction_but_not_a_different_one() {
+        // FCS Lane C (save/reopen): eviction drops the events while the
+        // saved sample/gates/graphs still name the ID, so re-importing
+        // the SAME file under that ID is the reload and must land.
+        // A different file under the reserved ID would silently
+        // repoint those sheets at other data and stays refused.
         let store = FlowStore::with_budget(240);
         let path = fixture("int-10_events_6_parameters.fcs");
         for id in ["first", "second"] {
             import_fcs_file(&path, Some(id.into()), None, 0, &store)
                 .expect("distinct IDs can be imported");
         }
+        // "first" was evicted by "second" (240-byte budget, 240 B each).
+        let reloaded = import_fcs_file(&path, Some("first".into()), None, 0, &store)
+            .expect("same file reloads under its evicted ID");
+        assert_eq!(reloaded.sample_id, "first");
+        assert_eq!(reloaded.event_count, 10);
+        // Still loaded: a second reload refuses as already loaded.
         let duplicate = import_fcs_file(&path, Some("first".into()), None, 0, &store);
-        assert!(duplicate.unwrap_err().contains("already imported"));
+        assert!(duplicate.unwrap_err().contains("already loaded"));
+        // A different file under an evicted reserved ID refuses.
+        let other = fixture("synth-spill.fcs");
+        let hijack = import_fcs_file(&other, Some("second".into()), None, 0, &store);
+        assert!(
+            hijack.unwrap_err().contains("already imported"),
+            "a different file must not take a reserved ID"
+        );
     }
 
     #[test]
@@ -4141,6 +4159,86 @@ mod tests {
             .expect("Titer's own export must re-import");
         assert_eq!(sample.columns[0], vec![100.0, 200.0, 300.0]);
         assert_eq!(sample.event_count, 3);
+    }
+
+    #[test]
+    fn lane_c_gated_export_with_spillover_reimports_counts_values_and_matrix() {
+        // FCS Lane C (export leg): the gated-population export shape —
+        // mask-selected events, several parameters, $SPILLOVER carried —
+        // must re-import through Titer's own reader with the gated
+        // count, the exact selected values in parameter order, and the
+        // source matrix verbatim (never its inverse). The whole-sample
+        // and $TIMESTEP round-trips above do not cover the mask or the
+        // matrix, and a byte-swapped or transposed export would pass
+        // both while corrupting every gated export.
+        let params = vec![
+            crate::flow_export::ExportParameter {
+                name: "FL1-A".to_string(),
+                range: Some(262144.0),
+                stain: Some("FITC".to_string()),
+            },
+            crate::flow_export::ExportParameter {
+                name: "FL2-A".to_string(),
+                range: Some(262144.0),
+                stain: Some("PE".to_string()),
+            },
+            crate::flow_export::ExportParameter {
+                name: "FL3-A".to_string(),
+                range: Some(262144.0),
+                stain: Some("APC".to_string()),
+            },
+        ];
+        let columns = vec![
+            vec![100.0, 200.0, 300.0, 400.0],
+            vec![200.0, 400.0, 600.0, 800.0],
+            vec![300.0, 600.0, 900.0, 1200.0],
+        ];
+        let fluorochromes = vec!["FL1-A".to_string(), "FL2-A".to_string(), "FL3-A".to_string()];
+        let matrix = vec![
+            vec![1.0, 0.05, 0.01],
+            vec![0.02, 1.0, 0.03],
+            vec![0.0, 0.04, 1.0],
+        ];
+        let bytes = crate::flow_export::build_fcs_bytes(
+            &params,
+            &columns,
+            Some(&[true, false, true, false]),
+            "lane-c-gated.fcs",
+            Some((&fluorochromes, &matrix)),
+            None,
+        )
+        .expect("gated export must build");
+        // Byte validity: HEADER offsets agree with the file's own size.
+        assert_eq!(&bytes[0..6], b"FCS3.1");
+        let field = |lo: usize, hi: usize| {
+            std::str::from_utf8(&bytes[lo..hi]).unwrap().trim().parse::<usize>().unwrap()
+        };
+        assert_eq!(field(10, 18), 58, "TEXT starts after the HEADER");
+        assert_eq!(field(26, 34), field(18, 26) + 1, "DATA follows TEXT");
+        assert_eq!(field(34, 42) + 1, bytes.len(), "DATA ends at EOF, no trailing bytes");
+        assert_eq!(field(34, 42) - field(26, 34) + 1, 2 * 3 * 4, "2 gated events x 3 params x f32");
+
+        let back = read_synth("lane-c-gated", &bytes).expect("gated export must re-import");
+        assert_eq!(back.event_count, 2, "re-imported count is the gated count");
+        assert_eq!(
+            back.parameters.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["FL1-A", "FL2-A", "FL3-A"],
+            "parameter order survives"
+        );
+        assert_eq!(back.columns[0], vec![100.0, 300.0], "FL1-A gated values exact");
+        assert_eq!(back.columns[1], vec![200.0, 600.0], "FL2-A gated values exact");
+        assert_eq!(back.columns[2], vec![300.0, 900.0], "FL3-A gated values exact");
+        let spill = back.spillover.expect("$SPILLOVER must survive the export");
+        assert_eq!(spill.fluorochromes, fluorochromes);
+        assert_eq!(
+            spill.matrix,
+            vec![
+                vec![1.0, 0.05, 0.01],
+                vec![0.02, 1.0, 0.03],
+                vec![0.0, 0.04, 1.0],
+            ],
+            "source matrix verbatim, not transposed or inverted"
+        );
     }
 
     #[test]

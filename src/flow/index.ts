@@ -92,7 +92,7 @@ export type { FlowFcsExportArgs, FlowFcsExportSummary } from "./fcs-export";
 export { exportFcs, fcsExportFileName } from "./fcs-export";
 // FlowJo track, seq 707: the .wsp workspace reader.
 export type { ParseFlowWorkspaceResult, ParsedWorkspaceSample } from "./wsp-reader";
-export { parseFlowWorkspace } from "./wsp-reader";
+export { parseFlowWorkspace, resolveWspSamplePath } from "./wsp-reader";
 // FlowJo track, seq 708: compensation from single-stain controls.
 export type { CompensationControl, SpilloverMatrix } from "./compensation";
 export { estimateSpilloverFromControls } from "./compensation";
