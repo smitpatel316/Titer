@@ -196,8 +196,22 @@ export async function executeImportFcs(
   const sampleNodeId = create(ref);
   if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
   else await deps.flush?.();
-  const after = deps.getState();
-  const created = after.nodes[sampleNodeId];
+  // The UI import path (document-import) provides only a one-macrotask
+  // flush, and React can defer the commit past it under load — the
+  // read-back then saw pre-dispatch state, threw "could not be read
+  // back", and the mirror below never ran, so the imported sample's
+  // graphs drew empty axes (2.13.0 gate, headless-flow-axis-gate).
+  // Wait bounded for the node itself to land, the same discipline as
+  // the MCP dispatcher's waitForRevision; a harness that applies the
+  // dispatch synchronously sees it at once and pays nothing.
+  let created = deps.getState().nodes[sampleNodeId];
+  if (!created) {
+    const deadline = Date.now() + 2000;
+    while (!created && Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      created = deps.getState().nodes[sampleNodeId];
+    }
+  }
   if (!created || created.type !== "sample") {
     throw new Error(
       "Imported the FCS file but its sample node could not be read back — ask titer_list_projects for the new sample.",

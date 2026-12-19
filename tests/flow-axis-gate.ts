@@ -11,7 +11,9 @@ import {
   gateLabel,
   predicateFromDrawnShape,
 } from "../src/flow/gate-draw";
-import { loadSample } from "../src/flow/store";
+import { getColumn, listSamples, loadSample, type FlowEventStore } from "../src/flow/store";
+import { setFlowEnabled } from "../src/flow/feature-flag";
+import { executeImportFcs } from "../src/store/mcp-flow";
 import {
   buildFlowContourPlot,
   buildFlowDensityPlot,
@@ -142,5 +144,66 @@ const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
 ok(view.includes("appendGatePopulation"), "drawn gate appends population");
 ok(view.includes("updateFlowSampleGating"), "gate writes gating tree");
 ok(view.includes("FlowGraphBar"), "flow bar rendered on graph");
+
+// ── Import read-back survives a deferred React commit (2.13.0 gate) ──
+// The UI import path flushes one macrotask; the sample node lands
+// several macrotasks later. Pre-fix executeImportFcs threw "could not
+// be read back" before mirroring, so the sample's graphs drew empty.
+await (async () => {
+  setFlowEnabled(true);
+  const nodes: Record<string, unknown> = {};
+  let revision = 0;
+  const columns: Record<string, Float32Array> = {
+    "FSC-A": Float32Array.from([1, 2, 3]),
+    "SSC-A": Float32Array.from([4, 5, 6]),
+  };
+  const out = await executeImportFcs(
+    {
+      getState: () => ({ nodes, rootOrder: [], childOrder: {}, activeNodeId: null, revision }) as never,
+      createFlowSample: (ref) => {
+        // Deferred commit: visible only after five macrotasks.
+        let hops = 5;
+        const land = () => {
+          if (--hops > 0) return void setTimeout(land, 0);
+          nodes[ref.sampleId] = { id: ref.sampleId, type: "sample", name: ref.name };
+          revision++;
+        };
+        setTimeout(land, 0);
+        return ref.sampleId;
+      },
+      // Exactly what document-import passes today.
+      flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+      importFcs: async (_path, sampleId) => ({
+        sampleId: sampleId!,
+        name: "deferred.fcs",
+        sourcePath: "/mock/deferred.fcs",
+        version: "FCS3.1",
+        dataset: 0,
+        eventCount: 3,
+        parameters: [
+          { name: "FSC-A", bits: 32, range: 262144 },
+          { name: "SSC-A", bits: 32, range: 262144 },
+        ],
+        datasets: [{ index: 0, parameters: 2, events: 3 }],
+        spillover: null,
+        instrument: null,
+        timeStep: null,
+        normalisations: [],
+        warnings: [],
+        store: { sampleId: sampleId!, eventCount: 3 } as never,
+      }),
+      flowStore: {
+        getColumn: async (_id: string, param: string) => columns[param] ?? null,
+      } as unknown as FlowEventStore,
+    },
+    { path: "/mock/deferred.fcs" },
+    "project-1",
+  );
+  const sampleId = (out.created as { sample_id: string }).sample_id;
+  ok(sampleId in nodes, "deferred-commit import read back its sample node");
+  ok(listSamples().includes(sampleId), "mirror loaded the viewer store after deferred commit");
+  eq(Array.from(getColumn(sampleId, "FSC-A")), [1, 2, 3], "mirrored column readable by the plot builders");
+  setFlowEnabled(false);
+})();
 
 console.log(`flow-axis-gate: ${n} pins passed`);

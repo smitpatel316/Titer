@@ -9,9 +9,26 @@ import { expect, test } from "./fixtures";
 import { e2e, openHeadlessApp } from "./headless-helpers";
 
 const fcsBytes = Array.from(readFileSync("tests/testdata/flow/fortessa-mock-comp.fcs"));
+const packageVersion: string = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+).version;
 
 test("flow dot plot: axis titles, X/Y selectors re-render, rectangle gate creates population + %", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("titer.flow.enabled", "1"));
+  await page.addInitScript((version) => {
+    localStorage.setItem("titer.flow.enabled", "1");
+    // Returning user: no What's New sheet over the sample sheet.
+    localStorage.setItem("titer.whats-new-seen", version);
+  }, packageVersion);
+  // The mock bridge reports no feedback-consent record, so the
+  // first-launch "Help improve Titer?" prompt presents through the
+  // launch queue and intercepts every click until answered (the
+  // 2.13.0 gate hang: the Flow Dot Plot click retried for 180 s
+  // against the modal). Answer it (Don't share) whenever it shows,
+  // as the extension specs do.
+  const decline = page.getByRole("button", { name: "Don't share", exact: true });
+  await page.addLocatorHandler(decline, async () => {
+    await decline.click();
+  });
   await openHeadlessApp(page);
   await e2e(page, (app, bytes) => {
     app.mock.setFileBytes("/mock/home/fortessa-mock-comp.fcs", bytes);
