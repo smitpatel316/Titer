@@ -9,6 +9,7 @@
 // `schemaVersion` is informative; nothing branches on it.
 
 import { readReleaseSource } from "./release-source";
+import { validNoteLink } from "./floating-note";
 import { boundedFlowCount } from "../flow/density";
 import {
   DEFAULT_GRAPH_OPTIONS,
@@ -1362,7 +1363,24 @@ function readFloatingNotes(raw: unknown, label: string, issues: ProjectIssue[]):
     // Unknown fields ride along verbatim (FF-F12, as nodes and panels keep
     // theirs): rebuilding the note field by field would silently drop a
     // newer Titer's note field on save.
-    notes.push(defined({ ...entry, id, text: entry.text, color: (color ?? "yellow") as FloatingNoteColor, x, y }) as FloatingNote);
+    // Seq 330: collapse is a plain flag; a link is kept only as a
+    // validated http/https address (anything else is dropped, counted
+    // as repaired — never opened, never silently rewritten).
+    const link = entry.link === undefined ? undefined : validNoteLink(entry.link);
+    if (entry.link !== undefined && link === null) repaired++;
+    if (entry.collapsed !== undefined && typeof entry.collapsed !== "boolean") repaired++;
+    notes.push(
+      defined({
+        ...entry,
+        id,
+        text: entry.text,
+        color: (color ?? "yellow") as FloatingNoteColor,
+        x,
+        y,
+        collapsed: entry.collapsed === true ? true : undefined,
+        link: link ?? undefined,
+      }) as FloatingNote,
+    );
   }
   if (dropped || repaired) {
     issues.push({
