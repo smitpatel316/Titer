@@ -38,45 +38,39 @@
 
 import { AI_CHAT_PROVIDERS, type AiProviderId } from "./ai-providers";
 import { loadTelemetryUsage, saveTelemetryUsage } from "./preferences";
+import {
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_FILE_FORMATS,
+  TELEMETRY_PROVIDER_CLASSES,
+  mcpToolBucketFor,
+  pluginBucketFor,
+  tableSizeBucketForRows,
+  type McpToolBucket,
+  type PluginBucket,
+  type TableSizeBucket,
+} from "./telemetry-constants";
+
+// Wire constants single-sourced in telemetry-constants.ts (seq 927).
+export { TABLE_SIZE_BUCKETS, TELEMETRY_FILE_FORMATS, type TableSizeBucket };
 
 // ── Schema v1 rollup shape (shared contract; Lane A canonical) ─────────
 
 /** Import/export format buckets. `.pzt` (a Titer template) reads as
  *  `hlx` — it is the native project format under another extension. */
-export type TelemetryFileFormat = "csv" | "xlsx" | "pzfx" | "prism" | "hlx" | "pzf" | "other";
+export type TelemetryFileFormat = (typeof TELEMETRY_FILE_FORMATS)[number];
 
-export const TELEMETRY_FILE_FORMATS: readonly TelemetryFileFormat[] = [
-  "csv",
-  "xlsx",
-  "pzfx",
-  "prism",
-  "hlx",
-  "pzf",
-  "other",
-];
 
-/** Table-size buckets by stored row count. */
-export type TableSizeBucket = "lt100" | "b100_1k" | "b1k_10k" | "b10k_100k" | "b100k_500k" | "gt500k";
-
-export const TABLE_SIZE_BUCKETS: readonly TableSizeBucket[] = [
-  "lt100",
-  "b100_1k",
-  "b1k_10k",
-  "b10k_100k",
-  "b100k_500k",
-  "gt500k",
-];
 
 /** Coarse AI provider classes. Model names are never recorded. */
-export type AiProviderClass = "anthropic" | "openai" | "google" | "ollama" | "other";
+export type AiProviderClass = (typeof TELEMETRY_PROVIDER_CLASSES)[number];
 
-export const AI_PROVIDER_CLASSES: readonly AiProviderClass[] = ["anthropic", "openai", "google", "ollama", "other"];
+export const AI_PROVIDER_CLASSES: readonly AiProviderClass[] = TELEMETRY_PROVIDER_CLASSES;
 
 /** Distinct MCP tools used in the window, bucketed. */
-export type McpDistinctToolsBucket = "0" | "1-5" | "6-20" | "21+";
+export type McpDistinctToolsBucket = McpToolBucket;
 
 /** Enabled plugins at rollup time, bucketed. */
-export type PluginsEnabledBucket = "0" | "1" | "2-5" | "6+";
+export type PluginsEnabledBucket = PluginBucket;
 
 /** The daily `usage` rollup (shared schema v1). Counts accumulate
  *  on-device since the last successful send; a daily payload built
@@ -311,30 +305,19 @@ export function classifyExportFormat(format: unknown): TelemetryFileFormat {
  *  can only come from a default/empty table at a seam. */
 export function tableSizeBucket(rowCount: unknown): TableSizeBucket {
   const n = typeof rowCount === "number" && Number.isFinite(rowCount) && rowCount > 0 ? Math.floor(rowCount) : 0;
-  if (n < 100) return "lt100";
-  if (n < 1000) return "b100_1k";
-  if (n < 10000) return "b1k_10k";
-  if (n < 100000) return "b10k_100k";
-  if (n < 500000) return "b100k_500k";
-  return "gt500k";
+  return tableSizeBucketForRows(n);
 }
 
 /** The distinct-tools bucket for a count of distinct MCP tools. */
 export function mcpDistinctToolsBucket(count: unknown): McpDistinctToolsBucket {
   const n = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
-  if (n === 0) return "0";
-  if (n <= 5) return "1-5";
-  if (n <= 20) return "6-20";
-  return "21+";
+  return mcpToolBucketFor(n);
 }
 
 /** The enabled-plugins bucket for a count of enabled plugins. */
 export function pluginsEnabledBucket(count: unknown): PluginsEnabledBucket {
   const n = typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
-  if (n === 0) return "0";
-  if (n === 1) return "1";
-  if (n <= 5) return "2-5";
-  return "6+";
+  return pluginBucketFor(n);
 }
 
 /** The coarse class for an AI provider id, or null when the id is not

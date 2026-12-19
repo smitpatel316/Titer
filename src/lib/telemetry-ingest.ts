@@ -20,13 +20,28 @@
 // - Fail-closed validation: any malformed, oversized, or poisoned payload
 //   is rejected whole; nothing partial is aggregated.
 import { findDuplicateJsonKeys } from "./telemetry-audit";
+import {
+  MCP_TOOL_BUCKETS,
+  PLUGIN_BUCKETS,
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_ARCHES,
+  TELEMETRY_ERROR_CLASSES,
+  TELEMETRY_FILE_FORMATS,
+  TELEMETRY_MAX_COUNT,
+  TELEMETRY_MAX_FLOWJO_DAYS,
+  TELEMETRY_MIN_CELL_SIZE,
+  TELEMETRY_PLATFORMS,
+  TELEMETRY_PROVIDER_CLASSES,
+  TELEMETRY_UPDATE_STAGES,
+  TIME_BUCKETS,
+} from "./telemetry-constants";
 
 /** Largest flowJoUsedDays the wire accepts: distinct days in a daily
  *  window cannot exceed one month's worth. Mirrors MAX_FLOWJO_DAYS in
  *  telemetry-schema.ts — the client never emits more, so a larger
  *  value is poison skewing aggregates, not a real report (plane13
  *  Lane F). Zero stays accepted (pinned leniency, tests/plane10). */
-export const MAX_FLOWJO_DAYS = 31;
+export const MAX_FLOWJO_DAYS = TELEMETRY_MAX_FLOWJO_DAYS;
 
 /** Runtime mirror of `AnalysisType` (src/stats/types.ts, 62 members).
  *  Duplicated on purpose: the server must not import app types, and a
@@ -77,26 +92,24 @@ export const GRAPH_TYPE_KEYS: readonly string[] = [
 /** Error classes: the error-log taxonomy (src/lib/error-log.ts `ErrorKind`)
  *  plus one coarse `other` bucket. Lane C maps every captured error onto
  *  one of these before counting — raw error names/messages never travel. */
-export const ERROR_CLASS_KEYS: readonly string[] = [
-  "uncaught-exception", "unhandled-rejection", "rust-panic", "other",
-];
+export const ERROR_CLASS_KEYS: readonly string[] = TELEMETRY_ERROR_CLASSES;
 
-const PLATFORMS = new Set(["macos", "windows", "linux"]);
-const ARCHES = new Set(["arm64", "x64", "other"]);
-const IMPORT_FORMATS = ["csv", "xlsx", "pzfx", "prism", "hlx", "pzf", "other"] as const;
-const TABLE_SIZE_BUCKETS = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"] as const;
-const AI_PROVIDER_CLASSES = ["anthropic", "openai", "google", "ollama", "other"] as const;
-const MCP_BUCKETS = new Set(["0", "1-5", "6-20", "21+"]);
-const PLUGIN_BUCKETS = new Set(["0", "1", "2-5", "6+"]);
-const COLD_START_BUCKETS = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"] as const;
-const ROWS_BUCKETS = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"] as const;
-const TIME_BUCKETS = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"] as const;
-const UPDATE_STAGES = ["check", "download", "install", "relaunch"] as const;
+const PLATFORMS = new Set<string>(TELEMETRY_PLATFORMS);
+const ARCHES = new Set<string>(TELEMETRY_ARCHES);
+const IMPORT_FORMATS = TELEMETRY_FILE_FORMATS;
+
+const AI_PROVIDER_CLASSES = TELEMETRY_PROVIDER_CLASSES;
+const MCP_BUCKETS = new Set<string>(MCP_TOOL_BUCKETS);
+const PLUGIN_BUCKETS_SET = new Set<string>(PLUGIN_BUCKETS);
+const COLD_START_BUCKETS = TIME_BUCKETS;
+const ROWS_BUCKETS = TABLE_SIZE_BUCKETS;
+
+const UPDATE_STAGES = TELEMETRY_UPDATE_STAGES;
 
 /** Hard ceilings. A legitimate daily rollup is a few KB and counts in the
  *  hundreds; anything near these bounds is poison or a bug, rejected. */
 export const MAX_PAYLOAD_BYTES = 16_384;
-export const MAX_COUNT = 1_000_000;
+export const MAX_COUNT = TELEMETRY_MAX_COUNT;
 export const MAX_MAP_KEYS = 128;
 
 /** Raw payloads are deleted server-side within this many days; only
@@ -106,7 +119,7 @@ export const RAW_RETENTION_DAYS = 30;
 
 /** Small-cell suppression threshold: no aggregate cell backed by fewer
  *  than this many installs is published or shown in any view. */
-export const SMALL_CELL_MIN_INSTALLS = 10;
+export const SMALL_CELL_MIN_INSTALLS = TELEMETRY_MIN_CELL_SIZE;
 
 export interface UsageRollup {
   analysesRunByType?: Record<string, number>;
@@ -241,7 +254,7 @@ export function validateTelemetryPayload(body: unknown, byteLength?: number): Va
       if (u.tableSizeBuckets !== undefined) checkFixedMap(u.tableSizeBuckets, TABLE_SIZE_BUCKETS, "usage.tableSizeBuckets", errors);
       if (u.aiChatDaysByProviderClass !== undefined) checkFixedMap(u.aiChatDaysByProviderClass, AI_PROVIDER_CLASSES, "usage.aiChatDaysByProviderClass", errors);
       if (u.mcpDistinctToolsBucket !== undefined && !(typeof u.mcpDistinctToolsBucket === "string" && MCP_BUCKETS.has(u.mcpDistinctToolsBucket))) errors.push("usage.mcpDistinctToolsBucket: bad enum");
-      if (u.pluginsEnabledBucket !== undefined && !(typeof u.pluginsEnabledBucket === "string" && PLUGIN_BUCKETS.has(u.pluginsEnabledBucket))) errors.push("usage.pluginsEnabledBucket: bad enum");
+      if (u.pluginsEnabledBucket !== undefined && !(typeof u.pluginsEnabledBucket === "string" && PLUGIN_BUCKETS_SET.has(u.pluginsEnabledBucket))) errors.push("usage.pluginsEnabledBucket: bad enum");
       if (u.flowJoUsedDays !== undefined && !(typeof u.flowJoUsedDays === "number" && Number.isSafeInteger(u.flowJoUsedDays) && u.flowJoUsedDays >= 0 && u.flowJoUsedDays <= MAX_FLOWJO_DAYS)) errors.push("usage.flowJoUsedDays: not a bounded count");
     }
   }

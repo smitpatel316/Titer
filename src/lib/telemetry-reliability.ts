@@ -30,24 +30,35 @@
 //   (throwing/full/absent storage included) and never throws to its
 //   caller. Telemetry must never crash or block the app.
 
+import {
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_ERROR_CLASSES,
+  TELEMETRY_UPDATE_STAGES,
+  TIME_BUCKETS,
+  tableSizeBucketForRows,
+  timeBucketForMs,
+  type TableSizeBucket,
+  type TimeBucket,
+} from "./telemetry-constants";
+
 /** Coarse duration buckets, shared by cold-start and large-open times.
  *  Boundaries: `<1000ms`, `1000–1999`, `2000–4999`, `5000–9999`,
  *  `>=10000` (lower bound inclusive). */
-export type DurationBucket = "lt1s" | "1_2s" | "2_5s" | "5_10s" | "gt10s";
+export type DurationBucket = TimeBucket;
 
 /** Coarse table-size buckets, aligned with the usage category's
  *  `tableSizeBuckets` keys so the two categories agree on what "large"
  *  means. Boundaries: `<100`, `100–999`, `1000–9999`, `10000–99999`,
  *  `100000–499999`, `>=500000` rows (lower bound inclusive). */
-export type RowsBucket = "lt100" | "b100_1k" | "b1k_10k" | "b10k_100k" | "b100k_500k" | "gt500k";
+export type RowsBucket = TableSizeBucket;
 
 /** Error classes from the EXISTING error-log taxonomy only
  *  (`src/lib/error-log.ts` ErrorKinds plus the shell's rust-panic kind,
  *  `src-tauri/src/mcp/settings.rs`). The free-form error name/message
  *  is deliberately dropped: it is caller-controlled text. */
-export type ErrorClass = "uncaught-exception" | "unhandled-rejection" | "rust-panic" | "other";
+export type ErrorClass = (typeof TELEMETRY_ERROR_CLASSES)[number];
 
-export type UpdateStage = "check" | "download" | "install" | "relaunch";
+export type UpdateStage = (typeof TELEMETRY_UPDATE_STAGES)[number];
 export type UpdateOutcome = "ok" | "fail";
 
 /** The reliability rollup for one day — exactly the shared schema v1
@@ -86,26 +97,17 @@ const MAX_COUNT = 1_000_000_000;
 // ── Pure bucket/classify helpers (pinned directly) ─────────────────────
 
 export function durationBucketOf(ms: number): DurationBucket {
-  if (!Number.isFinite(ms) || ms < 1000) return "lt1s";
-  if (ms < 2000) return "1_2s";
-  if (ms < 5000) return "2_5s";
-  if (ms < 10000) return "5_10s";
-  return "gt10s";
+  return timeBucketForMs(ms);
 }
 
 export function rowsBucketOf(rows: number): RowsBucket {
-  if (!Number.isFinite(rows) || rows < 100) return "lt100";
-  if (rows < 1000) return "b100_1k";
-  if (rows < 10000) return "b1k_10k";
-  if (rows < 100000) return "b10k_100k";
-  if (rows < 500000) return "b100k_500k";
-  return "gt500k";
+  return tableSizeBucketForRows(rows);
 }
 
-const ERROR_CLASSES: readonly ErrorClass[] = ["uncaught-exception", "unhandled-rejection", "rust-panic", "other"];
-const DURATION_BUCKETS: readonly DurationBucket[] = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"];
-const ROWS_BUCKETS: readonly RowsBucket[] = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"];
-const UPDATE_STAGES: readonly UpdateStage[] = ["check", "download", "install", "relaunch"];
+const ERROR_CLASSES: readonly ErrorClass[] = TELEMETRY_ERROR_CLASSES;
+const DURATION_BUCKETS: readonly DurationBucket[] = TIME_BUCKETS;
+const ROWS_BUCKETS: readonly RowsBucket[] = TABLE_SIZE_BUCKETS;
+const UPDATE_STAGES: readonly UpdateStage[] = TELEMETRY_UPDATE_STAGES;
 
 /** Map an error-log (kind, error_type) pair to a taxonomy class.
  *  Anything unrecognized — including crafted error names carrying

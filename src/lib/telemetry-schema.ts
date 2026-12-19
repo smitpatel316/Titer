@@ -28,56 +28,85 @@
 // session lengths, geography, and anything needing identity to be useful.
 
 import { preserveCorruptStoredValue } from "./stored";
+import {
+  MCP_TOOL_BUCKETS,
+  PLUGIN_BUCKETS,
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_ARCHES,
+  TELEMETRY_ERROR_CLASSES,
+  TELEMETRY_FILE_FORMATS,
+  TELEMETRY_MAX_COUNT,
+  TELEMETRY_MAX_FLOWJO_DAYS,
+  TELEMETRY_MIN_CELL_SIZE,
+  TELEMETRY_PLATFORMS,
+  TELEMETRY_PROVIDER_CLASSES,
+  TELEMETRY_SCHEMA_VERSION,
+  TELEMETRY_UPDATE_STAGES,
+  TIME_BUCKETS,
+  mcpToolBucketFor,
+  pluginBucketFor,
+  tableSizeBucketForRows,
+  timeBucketForMs,
+  type McpToolBucket,
+  type PluginBucket,
+  type TableSizeBucket,
+  type TimeBucket,
+} from "./telemetry-constants";
+
+// Wire constants are single-sourced in telemetry-constants.ts
+// (seq 927); re-exported here so existing imports keep working.
+export {
+  MCP_TOOL_BUCKETS,
+  PLUGIN_BUCKETS,
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_ARCHES,
+  TELEMETRY_FILE_FORMATS,
+  TELEMETRY_PLATFORMS,
+  TELEMETRY_SCHEMA_VERSION,
+  TIME_BUCKETS,
+  tableSizeBucketForRows,
+  timeBucketForMs,
+  type McpToolBucket,
+  type PluginBucket,
+  type TableSizeBucket,
+  type TimeBucket,
+};
 import type { AnalysisType } from "../stats/types";
 import type { GraphType } from "../store/types";
 
-/** The schema version a payload carries in its `v` field. */
-export const TELEMETRY_SCHEMA_VERSION = 1 as const;
-
 /** The largest count any field may carry; bigger inputs clamp to this. */
-export const MAX_COUNT = 1_000_000;
+export const MAX_COUNT = TELEMETRY_MAX_COUNT;
 
 /** Small-cell suppression threshold for published aggregates (Lane E):
  *  no aggregate cell built from fewer than this many installs is shown. */
-export const MIN_CELL_SIZE = 10;
+export const MIN_CELL_SIZE = TELEMETRY_MIN_CELL_SIZE;
 
 /** `flowJoUsedDays` counts days, so it clamps to a month's worth. */
-export const MAX_FLOWJO_DAYS = 31;
+export const MAX_FLOWJO_DAYS = TELEMETRY_MAX_FLOWJO_DAYS;
 
-export const TELEMETRY_PLATFORMS = ["macos", "windows", "linux"] as const;
 export type TelemetryPlatform = (typeof TELEMETRY_PLATFORMS)[number];
 
-export const TELEMETRY_ARCHES = ["arm64", "x64", "other"] as const;
 export type TelemetryArch = (typeof TELEMETRY_ARCHES)[number];
 
 /** Import/export formats, coarse: the extension family, not the file. */
-export const TELEMETRY_FILE_FORMATS = ["csv", "xlsx", "pzfx", "prism", "hlx", "pzf", "other"] as const;
 export type TelemetryFileFormat = (typeof TELEMETRY_FILE_FORMATS)[number];
 
-export const TABLE_SIZE_BUCKETS = ["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"] as const;
-export type TableSizeBucket = (typeof TABLE_SIZE_BUCKETS)[number];
 
 /** AI chat days by provider class: which provider family was used that
  *  day, never a model name, endpoint, prompt, or response. */
-export const PROVIDER_CLASSES = ["anthropic", "openai", "google", "ollama", "other"] as const;
+export const PROVIDER_CLASSES = TELEMETRY_PROVIDER_CLASSES;
 export type ProviderClass = (typeof PROVIDER_CLASSES)[number];
 
-export const MCP_TOOL_BUCKETS = ["0", "1-5", "6-20", "21+"] as const;
-export type McpToolBucket = (typeof MCP_TOOL_BUCKETS)[number];
 
-export const PLUGIN_BUCKETS = ["0", "1", "2-5", "6+"] as const;
-export type PluginBucket = (typeof PLUGIN_BUCKETS)[number];
 
 /** Duration buckets shared by cold starts and large opens. */
-export const TIME_BUCKETS = ["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"] as const;
-export type TimeBucket = (typeof TIME_BUCKETS)[number];
 
 /** Error classes from the existing error-log taxonomy only
  *  (`ErrorKind` in error-log.ts, plus the shell panic hook's kind). */
-export const ERROR_CLASSES = ["uncaught-exception", "unhandled-rejection", "rust-panic", "other"] as const;
+export const ERROR_CLASSES = TELEMETRY_ERROR_CLASSES;
 export type TelemetryErrorClass = (typeof ERROR_CLASSES)[number];
 
-export const UPDATE_STAGES = ["check", "download", "install", "relaunch"] as const;
+export const UPDATE_STAGES = TELEMETRY_UPDATE_STAGES;
 export type UpdateStage = (typeof UPDATE_STAGES)[number];
 
 /** Every analysis type the usage rollup may name — the 62-type union in
@@ -433,41 +462,13 @@ export function buildTelemetryPayload(
   }
 }
 
-/** The table-size bucket for a row count. Invalid input (NaN, negative)
- *  reads as the smallest bucket — the caller measured *something*. */
-export function tableSizeBucketForRows(rows: number): TableSizeBucket {
-  if (!Number.isFinite(rows) || rows < 100) return "lt100";
-  if (rows < 1_000) return "b100_1k";
-  if (rows < 10_000) return "b1k_10k";
-  if (rows < 100_000) return "b10k_100k";
-  if (rows < 500_000) return "b100k_500k"; // sweep 131: unify with usage/reliability (<500000; 500000 is gt500k)
-  return "gt500k";
-}
 
-/** The duration bucket for a millisecond span (cold starts, large opens). */
-export function timeBucketForMs(ms: number): TimeBucket {
-  if (!Number.isFinite(ms) || ms < 1_000) return "lt1s";
-  if (ms < 2_000) return "1_2s";
-  if (ms < 5_000) return "2_5s";
-  if (ms < 10_000) return "5_10s";
-  return "gt10s";
-}
 
 /** The distinct-MCP-tools bucket for a count of distinct tools used. */
-export function mcpDistinctToolsBucketFor(count: number): McpToolBucket {
-  if (!Number.isFinite(count) || count <= 0) return "0";
-  if (count <= 5) return "1-5";
-  if (count <= 20) return "6-20";
-  return "21+";
-}
+export const mcpDistinctToolsBucketFor = mcpToolBucketFor;
 
 /** The enabled-plugins bucket for a count of enabled plugins. */
-export function pluginsEnabledBucketFor(count: number): PluginBucket {
-  if (!Number.isFinite(count) || count <= 0) return "0";
-  if (count === 1) return "1";
-  if (count <= 5) return "2-5";
-  return "6+";
-}
+export const pluginsEnabledBucketFor = pluginBucketFor;
 
 /** The provider-class bucket for an `AiProviderId` (ai-providers.ts):
  *  anthropic/openai keep their names, gemini reads as its vendor
