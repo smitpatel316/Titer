@@ -425,6 +425,7 @@ impl FlowStore {
         self.insert_sample(sample_id, Some(name), Some(source_path), dataset, param_names, columns, true)
     }
 
+    #[allow(clippy::too_many_arguments)] // sample identity + payload, one call site family
     fn insert_sample(
         &self,
         sample_id: &str,
