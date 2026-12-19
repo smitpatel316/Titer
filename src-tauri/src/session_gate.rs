@@ -176,6 +176,61 @@ so the app would run without ever showing a window.\n\
 Relaunch from the Mac itself — Terminal, or `open /Applications/Titer.app`.\n\
 Headless commands still work over SSH: `titer convert …`, `titer export …`, `titer --version`.";
 
+
+/// Seq 788: a refused launch must leave a visible, dated log trace in
+/// app data — Dock-bounce + silent exit 3 is undiagnosable from a
+/// support report. Pure formatter so tests pin the content; the caller
+/// (main setup) owns the app-data path and the write. Values are the
+/// two gate signals + version + timestamp; SSH marker VALUES are never
+/// logged (they carry client IPs), only which markers were present.
+pub fn refusal_log_line(
+    timestamp_ms: u64,
+    version: &str,
+    probe_graphic_access: Option<bool>,
+    ssh_markers_present: &[&str],
+) -> String {
+    let probe = match probe_graphic_access {
+        Some(true) => "graphic-access",
+        Some(false) => "no-graphic-access",
+        None => "probe-failed",
+    };
+    format!(
+        "titer session-gate refusal ts_ms={timestamp_ms} version={version} probe={probe} ssh_markers={} exit=3 reason=no-gui-session\n",
+        if ssh_markers_present.is_empty() { "none".to_string() } else { ssh_markers_present.join(",") }
+    )
+}
+
+/// Seq 788: append the refusal line to `<app_data>/session-gate.log`,
+/// creating the directory if needed. Best-effort: a log failure must
+/// never change the refusal (or turn it into a launch).
+pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(app_data_dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(app_data_dir.join("session-gate.log"))
+    {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+/// Which SSH markers are present (names only, never values — seq 788).
+#[cfg(target_os = "macos")]
+pub fn ssh_markers_present_live() -> Vec<&'static str> {
+    SSH_ENV_VARS.iter().copied().filter(|name| std::env::var_os(name).is_some()).collect()
+}
+
+/// Probe verdict for the refusal log (macOS); `None` elsewhere.
+#[cfg(target_os = "macos")]
+pub fn probe_graphic_access_live() -> Option<bool> {
+    macos_probe::has_graphic_access()
+}
+#[cfg(not(target_os = "macos"))]
+pub fn probe_graphic_access_live() -> Option<bool> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +295,27 @@ mod tests {
         // The macOS probe's discrimination is proven live on the Mac, not
         // here — see the #677 Mac validation in the release record.
         assert_eq!(check_gui_session(), SessionGate::Gui);
+    }
+
+    #[test]
+    fn refusal_log_line_names_reason_without_marker_values_seq788() {
+        let line = refusal_log_line(1_800_000_000_000, "2.13.0", Some(false), &["SSH_CLIENT", "SSH_TTY"]);
+        assert!(line.contains("ts_ms=1800000000000"), "{line}");
+        assert!(line.contains("version=2.13.0"), "{line}");
+        assert!(line.contains("probe=no-graphic-access"), "{line}");
+        assert!(line.contains("ssh_markers=SSH_CLIENT,SSH_TTY"), "{line}");
+        assert!(line.contains("exit=3"), "{line}");
+        assert!(line.ends_with('\n'), "one line per refusal: {line:?}");
+    }
+
+    #[test]
+    fn write_refusal_log_appends_dated_trace_seq788() {
+        let dir = std::env::temp_dir().join(format!("titer-session-gate-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_refusal_log(&dir, &refusal_log_line(1, "2.13.0", Some(false), &["SSH_CLIENT"]));
+        write_refusal_log(&dir, &refusal_log_line(2, "2.13.0", Some(false), &["SSH_CLIENT"]));
+        let text = std::fs::read_to_string(dir.join("session-gate.log")).expect("log exists");
+        assert_eq!(text.lines().count(), 2, "refusals append, never truncate: {text}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
