@@ -6,9 +6,9 @@
 //   node --import tsx tests/plane34/seq330-notes.ts
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { noteSummary, validNoteLink } from "../../src/lib/floating-note.ts";
-import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file.ts";
-import type { ProjectNode } from "../../src/store/types.ts";
+import { noteSummary, validNoteLink } from "../../src/lib/floating-note";
+import { parseProjectFile, serializeProjectFile } from "../../src/lib/project-file";
+import type { ProjectNode } from "../../src/store/types";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 let passed = 0;

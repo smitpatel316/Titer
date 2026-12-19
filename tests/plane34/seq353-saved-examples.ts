@@ -6,7 +6,7 @@
 //   node --import tsx tests/plane34/seq353-saved-examples.ts
 import { ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { matched, type Matched } from "../../src/lib/graph-match.ts";
+import { matched, type Matched } from "../../src/lib/graph-match";
 import {
   deleteSavedExample,
   loadSavedExamples,
@@ -14,8 +14,8 @@ import {
   parseSavedExamples,
   saveGraphExample,
   savedExampleAsMatched,
-} from "../../src/lib/saved-graph-examples.ts";
-import { DEFAULT_GRAPH_OPTIONS } from "../../src/store/types.ts";
+} from "../../src/lib/saved-graph-examples";
+import { DEFAULT_GRAPH_OPTIONS } from "../../src/store/types";
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 let passed = 0;
