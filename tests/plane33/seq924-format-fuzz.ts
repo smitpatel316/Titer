@@ -177,7 +177,7 @@ check("wsp: 60 seeded samples build -> parse keeps gates", () => {
         },
       ],
     });
-    const built = buildFlowWorkspace({ samples: [{ sample, sourcePath: "/tmp/fuzz.fcs" }] });
+    const built = buildFlowWorkspace({ samples: [{ sample }] });
     const back = parseFlowWorkspace(built.xml);
     const pops = back.samples[0].sample.gating!.populations;
     const rect = pops.find((p) => p.name === "Rect")!;

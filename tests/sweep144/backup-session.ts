@@ -34,4 +34,15 @@ test("refusal log is capped", () => {
   assert.ok(gate.includes("refusal_log_is_capped_sweep144"));
 });
 
+test("restore caller keeps a verification-refused backup (CodeRabbit #431)", () => {
+  const doc = read("src/store/use-document.ts");
+  const refusal = doc.indexOf('String(err).includes("kept for inspection")');
+  assert.ok(refusal > 0, "refusal branch exists");
+  const branch = doc.slice(refusal, doc.indexOf("return;", refusal));
+  assert.ok(!branch.includes("backupDelete"), "refusal branch must not delete the backup");
+  assert.ok(branch.includes("refusedBackupIdentities.current.add"), "identity protected from timer/close-path");
+  const backup = read("src-tauri/src/backup.rs");
+  assert.ok(backup.includes("snapshot_path_for(dir, key, Some(meta))"), "size check follows committed generation");
+});
+
 console.log(`sweep144 backup-session: ${passed} passed`);

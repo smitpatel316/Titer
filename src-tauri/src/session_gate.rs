@@ -213,14 +213,15 @@ pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     use std::io::Write;
     let _ = std::fs::create_dir_all(app_data_dir);
     let path = app_data_dir.join("session-gate.log");
-    let oversized = std::fs::metadata(&path).map(|m| m.len() > REFUSAL_LOG_MAX_BYTES).unwrap_or(false);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(!oversized)
-        .truncate(oversized)
-        .open(&path)
-    {
+    // CodeRabbit #431: always append. Truncating via the open flags
+    // left a non-append handle at offset zero, so a slower writer
+    // could overwrite a newer trace appended meanwhile. Append mode
+    // writes at the then-current end; set_len(0) on an oversized log
+    // still starts it fresh, and a racing append survives either way.
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        if f.metadata().map(|m| m.len() > REFUSAL_LOG_MAX_BYTES).unwrap_or(false) {
+            let _ = f.set_len(0);
+        }
         let _ = f.write_all(line.as_bytes());
     }
 }

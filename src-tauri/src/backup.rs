@@ -246,7 +246,9 @@ fn entry_from_meta(dir: &Path, key: &str, meta: &BackupMeta) -> BackupEntry {
 /// (no recorded length) pass, as before.
 fn snapshot_size_matches(dir: &Path, key: &str, meta: &BackupMeta) -> bool {
     match meta.size_bytes {
-        Some(expected) => fs::metadata(snapshot_path(dir, key))
+        // Seq 946: the committed generation, not the legacy path —
+        // checking `<key>.hlx` would withhold every generation backup.
+        Some(expected) => fs::metadata(snapshot_path_for(dir, key, Some(meta)))
             .map(|m| m.len() == expected)
             .unwrap_or(false),
         None => true,
@@ -294,7 +296,20 @@ fn prune_backups(dir: &Path, now: u64) {
                 // committed pair stands. A corrupt sidecar keeps
                 // everything for inspection (seq 764).
                 if !meta_path(dir, key).exists() {
-                    let _ = fs::remove_file(entry.path());
+                    // CodeRabbit #431: a missing sidecar is also the
+                    // refused-restore state ("kept for inspection") —
+                    // keep the snapshot inside the retention window
+                    // (by mtime), prune only once it is stale.
+                    let mtime_ms = entry
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if is_stale(mtime_ms, now) {
+                        let _ = fs::remove_file(entry.path());
+                    }
                 } else if let Some(meta) = read_meta(dir, key) {
                     if snapshot_path_for(dir, key, Some(&meta)) != entry.path() {
                         let _ = fs::remove_file(entry.path());
@@ -319,7 +334,15 @@ fn prune_backups(dir: &Path, now: u64) {
             // Sweep 144: a corrupt sidecar with NO snapshot has no pair
             // left to keep for inspection — prune the orphan sidecar
             // instead of keeping it forever.
-            if !snapshot_path(dir, stem).exists() {
+            // Seq 946: any generation of this key counts as the pair.
+            let has_snapshot = fs::read_dir(dir)
+                .map(|entries| {
+                    entries.flatten().any(|e| {
+                        snapshot_key_of(&e.file_name().to_string_lossy()) == Some(stem)
+                    })
+                })
+                .unwrap_or(false);
+            if !has_snapshot {
                 let _ = fs::remove_file(meta_path(dir, stem));
             }
             continue;
@@ -665,7 +688,11 @@ mod tests {
         assert_eq!(list[0].display_name, "Fresh.hlx");
         assert!(!snapshot_path(&dir, &stale_key).exists(), "the stale snapshot should be pruned");
         assert!(!meta_path(&dir, &stale_key).exists(), "the stale sidecar should be pruned");
-        assert!(!snapshot_path(&dir, &orphan_key).exists(), "the orphan snapshot should be pruned");
+        // CodeRabbit #431: a fresh orphan (missing sidecar) is kept
+        // for inspection inside the retention window; past it, pruned.
+        assert!(snapshot_path(&dir, &orphan_key).exists(), "fresh orphan kept for inspection");
+        prune_backups(&dir, now_ms() + 5 * 24 * 60 * 60 * 1000);
+        assert!(!snapshot_path(&dir, &orphan_key).exists(), "stale orphan snapshot should be pruned");
         assert!(!stale_tmp.exists(), "the leftover temp should be pruned");
         cleanup(&data);
     }
@@ -872,13 +899,19 @@ mod tests {
         let dir = backups_dir(&data);
         let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
             .expect("write");
-        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":99}").expect("bit-flip");
+        // Seq 946: corrupt the committed generation, not the legacy path.
+        let committed = snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref());
+        fs::write(&committed, b"{\"cell\":99}").expect("bit-flip");
         fs::write(meta_path(&dir, &entry.key), b"{not json").expect("corrupt sidecar");
         let err = read_backup(&data, &entry.key).expect_err("corrupt sidecar must not skip verification");
         assert!(err.contains("unverified"), "{err}");
-        assert!(snapshot_path(&dir, &entry.key).exists(), "pair kept");
+        assert!(committed.exists(), "pair kept");
         fs::remove_file(meta_path(&dir, &entry.key)).expect("drop sidecar");
         assert!(read_backup(&data, &entry.key).is_err(), "missing sidecar must not skip verification");
+        // CodeRabbit #431: listing (which prunes) must not delete the
+        // refused snapshot inside the retention window.
+        assert!(list_backups(&data).expect("list").is_empty());
+        assert!(committed.exists(), "refused snapshot kept after list/prune");
         cleanup(&data);
     }
 
@@ -888,10 +921,11 @@ mod tests {
         let dir = backups_dir(&data);
         let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
             .expect("write");
-        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":4").expect("truncate");
+        let committed = snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref());
+        fs::write(&committed, b"{\"cell\":4").expect("truncate");
         assert!(list_backups(&data).expect("list").is_empty(), "truncated backup not listed");
         assert!(backup_status(&data, "file:/Dose.hlx").expect("status").is_none(), "not offered");
-        assert!(snapshot_path(&dir, &entry.key).exists(), "pair kept for inspection");
+        assert!(committed.exists(), "pair kept for inspection");
         assert!(meta_path(&dir, &entry.key).exists(), "pair kept for inspection");
         cleanup(&data);
     }

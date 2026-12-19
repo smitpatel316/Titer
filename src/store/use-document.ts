@@ -2369,6 +2369,21 @@ export function useDocument() {
       text = new TextDecoder("utf-8", { fatal: true }).decode(base64ToBytes(await native.backupRead(found.entry.key)));
     } catch (err) {
       logDiagnostic("backup-corrupt", err);
+      // CodeRabbit #431: a verification refusal (missing/corrupt
+      // sidecar, checksum/size mismatch) keeps the backup files for
+      // inspection — deleting here would destroy the only copy the
+      // backend just refused to hand back unverified. Protect the
+      // identity like the newer-schema refusal below so the backup
+      // timer / close-path cannot overwrite or delete it either.
+      if (String(err).includes("kept for inspection")) {
+        refusedBackupIdentities.current.add(found.identity);
+        await native.alert(
+          "Couldn't Restore Backup",
+          "That backup couldn't be verified, so it wasn't restored. Your current project is unchanged, and the backup is kept for inspection.",
+          "error",
+        );
+        return;
+      }
       // Unreadable: say so (the current project is untouched), then drop
       // the backup rather than offering a broken file on every launch.
       await native.alert(
