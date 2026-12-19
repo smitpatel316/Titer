@@ -420,7 +420,18 @@ export async function executeImportFlowWorkspace(
       };
     }
     const beforeRevision = deps.getState().revision;
-    const nodeId = create(ref);
+    let nodeId: string;
+    try {
+      nodeId = create(ref);
+    } catch (e) {
+      // One sample's create failing must not strand the samples
+      // already imported behind a whole-workspace failure with no
+      // report (sweep 142): warn by name and carry on.
+      warnings.push(
+        `Sample "${ref.name}": its sample sheet could not be created (${e instanceof Error ? e.message : String(e)}) — skipped.`,
+      );
+      continue;
+    }
     if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
     else await deps.flush?.();
     createdIds.push(nodeId);

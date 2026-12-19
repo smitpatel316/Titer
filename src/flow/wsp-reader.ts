@@ -302,7 +302,13 @@ export function resolveWspSamplePath(workspacePath: string, sourcePath: string):
   const cut = Math.max(workspacePath.lastIndexOf("/"), workspacePath.lastIndexOf("\\"));
   if (cut < 0) return sourcePath;
   const dir = workspacePath.slice(0, cut);
-  const rel = sep === "\\" ? sourcePath.replace(/\//g, "\\") : sourcePath;
+  // A drive-relative "C:file.fcs" names a file beside the workspace
+  // when the workspace is on that drive; its separators follow the
+  // workspace's style either way (a Windows-written "sub\\file.fcs"
+  // beside a POSIX workspace is a subfolder, not a backslash in a
+  // filename) — sweep 142.
+  const rel0 = /^[A-Za-z]:/.test(sourcePath) ? sourcePath.slice(2) : sourcePath;
+  const rel = sep === "\\" ? rel0.replace(/\//g, "\\") : rel0.replace(/\\/g, "/");
   return dir ? `${dir}${sep}${rel}` : `${sep}${rel}`;
 }
 

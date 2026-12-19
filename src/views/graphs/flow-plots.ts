@@ -112,7 +112,15 @@ export function effectiveFlowParams(options: GraphOptions): { x?: string; y?: st
       defaults = {};
     }
   }
-  return { x: options.flowXParam ?? defaults.x, y: options.flowYParam ?? defaults.y };
+  const x = options.flowXParam ?? defaults.x;
+  const y = options.flowYParam ?? defaults.y;
+  // A lone pick equal to the other axis's default (X picked as
+  // SSC-A, Y unpicked) must not plot a parameter against itself
+  // (sweep 142): the unpicked axis stays unpicked.
+  return {
+    x: options.flowXParam || x !== y ? x : undefined,
+    y: options.flowYParam || x !== y ? y : undefined,
+  };
 }
 
 /** The gate overlay for a 2-D flow graph: every population gated on this
