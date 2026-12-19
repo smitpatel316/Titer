@@ -335,13 +335,38 @@ test("joined chain: drag-drop seeded FCS -> compensate -> nested gates -> histog
   expect(got.graphOptions?.flowXParam).toBe("PE-A");
   expect(got.graphOptions?.flowPopulationId).toBe("dp");
   expect(got.svgHasSvg).toBe(true);
-  // The exported flow-histogram SVG carries no axis-title text in
-  // this build; its tick labels are the plotted-values evidence:
-  // x ticks span the compensated PE-A range of the 200-event DP
-  // population (medians ~8000, lognormal tail past 15000) and y
-  // ticks top out at 20 events/bin — an all-events histogram of
-  // 1,500 events would read ~8x taller. Pinned exactly.
-  expect(got.svgTexts).toEqual(["2000", "4000", "6000", "8000", "10000", "12000", "14000", "16000", "0", "5", "10", "15", "20", "chain31.fcs", "PE-A", "Count"]); // #421 axis titles + automargin tick density
+  // The exported flow-histogram SVG's text is the plotted-values
+  // evidence. Since the axis-titles fix (4a51a344, merged into
+  // staging/2.13.0 after this spec was pinned) the figure carries
+  // its graph title (the sample file name) and axis titles
+  // (PE-A / Count) in Plotly object form with automargin; the
+  // wider plot area also lets Plotly pick a finer x dtick.
+  // Verified against the seeded ground truth, not just re-pinned:
+  // the histogram bins the DP population on the WHOLE sample's
+  // compensated PE-A range (~40..16393, 32 bins), so x ticks
+  // 2000..16000 span that range with the 200-event DP cluster
+  // (4299..15768, median ~7989) inside it, and y ticks top out
+  // at 20 — the tallest DP bin holds ~21 events, where an
+  // all-events histogram of 1,500 events would read ~8x taller.
+  // Pinned exactly.
+  expect(got.svgTexts).toEqual([
+    "2000",
+    "4000",
+    "6000",
+    "8000",
+    "10000",
+    "12000",
+    "14000",
+    "16000",
+    "0",
+    "5",
+    "10",
+    "15",
+    "20",
+    "chain31.fcs",
+    "PE-A",
+    "Count",
+  ]);
   expect(got.svgLength).toBeGreaterThan(1000);
 });
 
