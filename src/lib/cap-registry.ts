@@ -111,7 +111,7 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
     kind: "rust",
     cap: "provider file caps (cloud.rs shared client)",
     timeout: "shared cloud client timeouts",
-    evidence: "cloud",
+    evidence: "BROKER_PROBE_TIMEOUT_SECS",
   },
   {
     id: "src-tauri/src/file_io.rs:read",
@@ -148,7 +148,7 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
     kind: "mcp",
     cap: "per-tool payload caps in Rust readers; table pages bounded",
     timeout: "local dispatch",
-    evidence: "mcp",
+    evidence: "mcp-run-job",
   },
 ];
 
