@@ -2603,7 +2603,11 @@ export function parseProjectFile(
       }
       continue;
     }
-    if (node.type !== "table" && nodeOf(node.parentId)?.type !== "table") {
+    // A flow graph hangs under its sample, not a table (seq 450): it
+    // survives the reopen like a table's graph does. Dropping it here
+    // silently deleted every saved flow plot (FCS lane A).
+    const parentType = nodeOf(node.parentId)?.type;
+    if (node.type !== "table" && parentType !== "table" && !(node.type === "graph" && parentType === "sample")) {
       delete nodes[node.id];
       skipped++;
     }

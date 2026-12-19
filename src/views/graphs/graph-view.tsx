@@ -42,7 +42,7 @@ import { FlowPlotBar, type FlowGateTool } from "./flow-plot-bar";
 import { gatePredicateFromShape, nextGateName } from "../../flow/gate-draw";
 import { createPopulation, validateGatingTree } from "../../flow/gating";
 import { computePopulationStats, resolvePopulationIndices } from "../../flow/stats";
-import { getColumn, listSamples } from "../../flow/store";
+import { flowStoreVersion, getColumn, listSamples, subscribeFlowStore } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
 import { addFittedCurve } from "./fitted-curve";
 import { addBindingCurve, addDoseResponseSpecialCurve, addEnzymeInhibitionCurve } from "./binding-curve";
@@ -549,6 +549,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // Per-population count / % of parent / % of total for the plot bar,
   // evaluated over the loaded events; unloaded, the bar shows the
   // pickers and gate tools without invented numbers.
+  const flowStoreTick = React.useSyncExternalStore(subscribeFlowStore, flowStoreVersion, flowStoreVersion);
   const flowStats = React.useMemo(() => {
     if (!isFlowGraph || !flowContext?.loaded || !flowContext.sampleId || !flowContext.populationRefs.length)
       return undefined;
@@ -565,7 +566,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
     } catch {
       return undefined;
     }
-  }, [isFlowGraph, flowContext]);
+    // flowStoreTick: stats appear when the import mirror lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFlowGraph, flowContext, flowStoreTick]);
   // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
   const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
   const atValues = !!rowsAt;
@@ -1733,8 +1736,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
     pValueTick,
     tool,
     flowGateTool,
-    // A gate edit on the sample redraws the flow plot (overlay shapes).
+    // A gate edit on the sample redraws the flow plot (overlay shapes);
+    // the import mirror landing redraws it with its events.
     flowContext,
+    flowStoreTick,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
@@ -2535,7 +2540,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         {/* The flow plot bar: X/Y parameter pickers, population and
             gate tools on the plot itself (Smit QA Dec 18). */}
         {isFlowGraph && flowContext && flowContext.params.length > 0 && (
-          <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-1.5rem)]">
+          <div className="absolute top-3 left-3 z-20 max-w-[min(38rem,calc(100%-1.5rem))]">
             <FlowPlotBar
               params={flowContext.params}
               xParam={flowPicks?.flowXParam}

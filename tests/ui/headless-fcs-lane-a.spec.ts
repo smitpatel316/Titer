@@ -69,8 +69,24 @@ function makeFcs(opts: {
 }
 
 async function openFlow(page: import("@playwright/test").Page) {
+  test.setTimeout(360000);
   await page.addInitScript(() => localStorage.setItem("titer.flow.enabled", "1"));
-  await openHeadlessApp(page);
+  // openHeadlessApp caps the test at 180s; this UI leg (import +
+  // gating + Plotly drag + save/reopen) needs longer on a loaded box,
+  // so it opens the same fixture itself.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+    Object.defineProperty(navigator, "userAgent", {
+      get: () => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Titer-E2E",
+    });
+  });
+  await page.goto("/tests/ui/headless-app.html", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    () => (window as unknown as { __TITER_E2E_APP__?: unknown }).__TITER_E2E_APP__ !== undefined,
+    undefined,
+    { timeout: 240000 },
+  );
+  await page.locator("main, [role='main']").first().waitFor({ state: "attached", timeout: 60000 });
   await e2e(page, (app, bytes) => {
     app.mock.setFileBytes("/mock/home/fortessa-mock-comp.fcs", bytes);
   }, fortessa);
@@ -81,10 +97,27 @@ async function openFlow(page: import("@playwright/test").Page) {
   await e2e(page, (app) =>
     app.mock.emitEvent("tauri://drag-drop", { paths: ["/mock/home/fortessa-mock-comp.fcs"], position: { x: 0, y: 0 } }),
   );
-  await expect(page.getByText(/10,000 events/).first()).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/10,000 events/).first()).toBeVisible({ timeout: 120000 });
+  // First-run sheets (telemetry consent, What's New) can cover the
+  // sample and arrive late under load; dismiss whichever appears,
+  // repeatedly, until neither is up.
+  for (let round = 0; round < 6; round++) {
+    let dismissed = false;
+    for (const name of ["Don't share", "OK"]) {
+      const button = page.getByRole("button", { name, exact: true });
+      if (await button.isVisible().catch(() => false)) {
+        await button.click({ timeout: 30000 }).catch(() => undefined);
+        dismissed = true;
+      }
+    }
+    if (!dismissed) break;
+    await page.waitForTimeout(500);
+  }
+  await expect(page.getByText(/Events loaded/)).toBeVisible({ timeout: 120000 });
 }
 
 test("UI: import → parameters/compensation → tree gating → dot plot pickers/titles → drawn gate → stats → gated sub-plot → save/reopen", async ({ page }) => {
+  page.setDefaultTimeout(90000);
   await openFlow(page);
 
   // Parameters + compensation display on the sample sheet.
@@ -115,7 +148,7 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
   await page.getByRole("combobox", { name: "Gate parameter" }).selectOption("FITC-A");
   await page.getByRole("spinbutton", { name: "Minimum" }).fill("8000");
   await page.getByRole("button", { name: "Save range gate" }).click();
-  await expect(tree.getByText(/FITC hi/)).toBeVisible();
+  await expect(tree.getByRole("button", { name: "FITC hi", exact: true })).toBeVisible();
   const treeText = await tree.innerText();
   expect(treeText).toMatch(/% of parent/);
 
@@ -136,13 +169,13 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
         title: plot?.querySelector(".gtitle")?.textContent ?? "",
       };
     });
-  await expect.poll(async () => (await axisTitles()).x, { timeout: 30000 }).toBe("FSC-A");
+  await expect.poll(async () => (await axisTitles()).x, { timeout: 90000 }).toBe("FSC-A");
   expect((await axisTitles()).y).toBe("SSC-A");
 
   // Pickers move the plot and its axis titles.
   await xPicker.selectOption("FITC-A");
   await yPicker.selectOption("PE-A");
-  await expect.poll(async () => (await axisTitles()).x, { timeout: 30000 }).toBe("FITC-A");
+  await expect.poll(async () => (await axisTitles()).x, { timeout: 90000 }).toBe("FITC-A");
   expect((await axisTitles()).y).toBe("PE-A");
   expect((await axisTitles()).title).toContain("PE-A vs FITC-A");
 
@@ -150,15 +183,32 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
   // stats — not an annotation.
   await page.getByRole("button", { name: "Rectangle gate" }).click();
   await expect(page.getByText(/becomes a population/)).toBeVisible();
-  const plotBox = await page.locator(".js-plotly-plot").first().boundingBox();
-  expect(plotBox).not.toBeNull();
-  const { x, y, width, height } = plotBox!;
-  await page.mouse.move(x + width * 0.4, y + height * 0.35);
+  // Drag a data-space rectangle over the dense lower-left cloud:
+  // convert FITC-A 200..6000 x PE-A 200..6000 to page pixels through
+  // Plotly's own axis transforms (the figure is centred in a much
+  // larger canvas, so canvas fractions land in empty data space).
+  const drag = await page.evaluate(() => {
+    const plot = document.querySelector(".js-plotly-plot") as unknown as {
+      _fullLayout: {
+        xaxis: { _offset: number; _length: number; range: [number, number] };
+        yaxis: { _offset: number; _length: number; range: [number, number] };
+      };
+      getBoundingClientRect: () => DOMRect;
+    };
+    const rect = plot.getBoundingClientRect();
+    const { xaxis, yaxis } = plot._fullLayout;
+    const px = (v: number) =>
+      rect.left + xaxis._offset + ((v - xaxis.range[0]) / (xaxis.range[1] - xaxis.range[0])) * xaxis._length;
+    const py = (v: number) =>
+      rect.top + yaxis._offset + (1 - (v - yaxis.range[0]) / (yaxis.range[1] - yaxis.range[0])) * yaxis._length;
+    return { x0: px(200), y0: py(6000), x1: px(6000), y1: py(200) };
+  });
+  await page.mouse.move(drag.x0, drag.y0);
   await page.mouse.down();
-  await page.mouse.move(x + width * 0.72, y + height * 0.68, { steps: 12 });
+  await page.mouse.move(drag.x1, drag.y1, { steps: 12 });
   await page.mouse.up();
   const statsList = page.getByRole("list", { name: "Population statistics" });
-  await expect(statsList.getByText(/Gate 1: [\d,]+ events · [\d.]+% of parent · [\d.]+% of total/)).toBeVisible({
+  await expect(statsList.getByText(/Gate 1: [1-9][\d,]* events · [\d.]+% of parent · [\d.]+% of total/)).toBeVisible({
     timeout: 30000,
   });
   await expect(statsList.getByText(/FITC\+:/)).toBeVisible();
@@ -168,7 +218,7 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
 
   // Gated sub-plot: restrict the plot to the drawn gate.
   await populationPicker.selectOption({ label: "Gate 1" });
-  await expect.poll(async () => (await axisTitles()).title, { timeout: 30000 }).toContain("Gate 1");
+  await expect.poll(async () => (await axisTitles()).title, { timeout: 90000 }).toContain("Gate 1");
   await page.screenshot({ path: "test-results/fcs-lane-a-gated-subplot.png" });
 
   // Save / reopen: serialize the live project, parse it back, reload
@@ -200,8 +250,10 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
 });
 
 test("fixtures: synth-spill compensation, int-gating, export-golden, five builders, gated export + reimport", async ({ page }) => {
+  test.setTimeout(360000);
   await page.addInitScript(() => localStorage.setItem("titer.flow.enabled", "1"));
   await openHeadlessApp(page);
+  test.setTimeout(360000);
 
   // synth-spill: FITC spills 15% into PE; compensation recovers truth.
   const synthRows: number[][] = [];

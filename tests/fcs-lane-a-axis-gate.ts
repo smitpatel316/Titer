@@ -16,9 +16,11 @@ import {
   buildFlowPseudocolorPlot,
 } from "../src/flow/viewer";
 import { flowDotPlot, flowHistogramPlot } from "../src/views/graphs/flow-plots";
+import { paintOf } from "../src/views/graphs/plot-helpers";
 import { computePopulationStats, resolvePopulationIndices } from "../src/flow/stats";
-import { getColumn } from "../src/flow/store";
+import { flowStoreVersion, getColumn, loadSample, subscribeFlowStore } from "../src/flow/store";
 import type { GraphOptions } from "../src/store/types";
+import { parseProjectText, serializeProjectFile } from "../src/lib/project-file";
 
 let passed = 0;
 const check = async (name: string, fn: () => void | Promise<void>) => {
@@ -53,10 +55,10 @@ await check("every flow builder titles both axes with the parameter names ({text
 });
 
 await check("axes-only flow graph (no sample yet) still titles axes from the picks", () => {
-  const fig = flowDotPlot.build([], { flowXParam: "FITC-A", flowYParam: "PE-A" } as GraphOptions);
+  const fig = flowDotPlot.build([], { flowXParam: "FITC-A", flowYParam: "PE-A" } as GraphOptions, paintOf({} as GraphOptions, 0));
   assert.equal(titleText(fig.layout as Record<string, unknown>, "xaxis"), "FITC-A");
   assert.equal(titleText(fig.layout as Record<string, unknown>, "yaxis"), "PE-A");
-  const hist = flowHistogramPlot.build([], { flowXParam: "FITC-A" } as GraphOptions);
+  const hist = flowHistogramPlot.build([], { flowXParam: "FITC-A" } as GraphOptions, paintOf({} as GraphOptions, 0));
   assert.equal(titleText(hist.layout as Record<string, unknown>, "xaxis"), "FITC-A");
   assert.equal(titleText(hist.layout as Record<string, unknown>, "yaxis"), "Count");
 });
@@ -76,7 +78,7 @@ await check("gate overlay shapes reach the dot plot through the graph module", (
     flowXParam: "CD4",
     flowYParam: "CD8",
     flowPopulations: populations,
-  } as unknown as GraphOptions);
+  } as unknown as GraphOptions, paintOf({} as GraphOptions, 0));
   const shapes = (fig.layout as { shapes?: { type?: string; x0?: number }[] }).shapes ?? [];
   assert.equal(shapes.length, 1, "one gate shape drawn on the plot");
   assert.equal(shapes[0].type, "rect");
@@ -158,6 +160,46 @@ await check("sample sheet shows compensation and population counts/% parent", ()
 await check("mocked bridge implements flow_export_fcs for the export/reimport leg", () => {
   const mock = readFileSync("tests/ui/tauri-internals-mock.ts", "utf8");
   assert.ok(mock.includes('"flow_export_fcs"'), "mock handles flow_export_fcs");
+});
+
+await check("viewer store notifies when an import mirror lands", () => {
+  const before = flowStoreVersion();
+  let heard = 0;
+  const off = subscribeFlowStore(() => heard++);
+  loadSample("lane-a-notify", [new Float32Array([1, 2])], ["CD4"]);
+  off();
+  assert.equal(heard, 1);
+  assert.ok(flowStoreVersion() > before);
+});
+
+await check("save/reopen keeps a flow graph parented to its sample, picks intact", () => {
+  const text = serializeProjectFile({
+    nodes: {
+      sample1: {
+        id: "sample1", type: "sample", name: "fortessa.fcs", parentId: null,
+        flowSample: {
+          sampleId: "sample1", sourcePath: "/mock/fortessa.fcs", sourceKind: "fcs",
+          name: "fortessa.fcs", eventCount: 10000,
+          parameters: [{ name: "FITC-A" }, { name: "PE-A" }],
+        },
+      },
+      graph1: {
+        id: "graph1", type: "graph", name: "Flow dot plot", parentId: "sample1",
+        graphType: "flow-dot",
+        graphOptions: { flowSampleId: "sample1", flowXParam: "FITC-A", flowYParam: "PE-A" },
+      },
+    },
+    rootOrder: ["sample1"],
+    childOrder: { sample1: ["graph1"] },
+    activeNodeId: "graph1",
+  } as never);
+  const parsed = parseProjectText(text);
+  assert.ok(!("error" in parsed), "project parses");
+  const graph = (parsed as { project: { nodes: Record<string, { graphOptions?: GraphOptions }> } })
+    .project.nodes.graph1;
+  assert.ok(graph, "flow graph survives reopen (not dropped as table-less)");
+  assert.equal(graph.graphOptions?.flowXParam, "FITC-A");
+  assert.equal(graph.graphOptions?.flowYParam, "PE-A");
 });
 
 console.log(`${passed} passed`);

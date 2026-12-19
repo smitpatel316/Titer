@@ -198,14 +198,18 @@ export async function executeImportFcs(
   else await deps.flush?.();
   const after = deps.getState();
   const created = after.nodes[sampleNodeId];
+  // The viewer reads the sync facade — mirror the imported columns into
+  // it, so the sample's plots draw in this session (seq 450). Mirror
+  // BEFORE the readback verdict: a lagging readback (the UI import
+  // path's flush is one tick) must not strand the events unloaded
+  // behind a "couldn't import" alert for a sample that did land
+  // (FCS lane A).
+  await mirrorSampleToViewer(deps, ref);
   if (!created || created.type !== "sample") {
     throw new Error(
       "Imported the FCS file but its sample node could not be read back — ask titer_list_projects for the new sample.",
     );
   }
-  // The viewer reads the sync facade — mirror the imported columns into
-  // it, so the sample's plots draw in this session (seq 450).
-  await mirrorSampleToViewer(deps, ref);
   return {
     result: {
       project_id: projectId,
