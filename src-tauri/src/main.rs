@@ -455,6 +455,7 @@ fn choose_project(app: AppHandle, window: WebviewWindow) {
                 .set_title("Open Project")
                 .add_filter("Titer Project", &["hlx", "pzt"])
                 .add_filter("Flow Cytometry (FCS)", &["fcs"])
+                .add_filter("FlowJo Workspace (WSP)", &["wsp"])
                 // Data files (incl. microplate exports) open through the
                 // data importer in the window they land in (plane30 lane D).
                 .add_filter("Data File", &["csv", "tsv", "txt", "dat", "prn", "xlsx"])
@@ -569,6 +570,37 @@ fn choose_fcs_file(app: AppHandle, window: WebviewWindow, folder: Option<String>
                     .picker_done(picker_id, &callback_label, "chooseFcsFile");
                 let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
                 let _ = callback_app.emit_to(callback_label.as_str(), "fcs-file-picked", picked);
+            });
+        }));
+}
+
+/// File > Import FlowJo Workspace...: the Open panel for a FlowJo
+/// workspace file (`.wsp`). Non-blocking, like choose_fcs_file; the
+/// event carries the path, or null on Cancel. (FCS Lane C: the .wsp
+/// reader had no user entry path at all.)
+#[tauri::command]
+fn choose_wsp_file(app: AppHandle, window: WebviewWindow, folder: Option<String>) {
+    let label = window.label().to_string();
+    let gate_window = label.clone();
+    app.clone()
+        .state::<dialog_gate::DialogGateState>()
+        .enqueue_picker(&gate_window, "chooseWspFile", move |picker_id| Box::new(move || {
+            let callback_app = app.clone();
+            let callback_label = label.clone();
+            let mut builder = app
+                .dialog()
+                .file()
+                .set_title("Import FlowJo Workspace")
+                .add_filter("FlowJo Workspace (WSP)", &["wsp"]);
+            if let Some(folder) = folder.filter(|f| !f.trim().is_empty() && std::path::Path::new(f).is_dir()) {
+                builder = builder.set_directory(folder);
+            }
+            builder.pick_file(move |file| {
+                callback_app
+                    .state::<dialog_gate::DialogGateState>()
+                    .picker_done(picker_id, &callback_label, "chooseWspFile");
+                let picked = file.and_then(|file| file.into_path().ok()).map(|path| path.to_string_lossy().into_owned());
+                let _ = callback_app.emit_to(callback_label.as_str(), "wsp-file-picked", picked);
             });
         }));
 }
@@ -901,6 +933,7 @@ fn main() {
             choose_prism_file,
             choose_data_file,
             choose_fcs_file,
+            choose_wsp_file,
             choose_method_file,
             choose_merge_file,
             dialog_gate::dialog_gate_begin,

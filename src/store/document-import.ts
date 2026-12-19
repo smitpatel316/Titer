@@ -55,7 +55,7 @@ import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 
 import type { FileHandle } from "../lib/cloud";
 import { alertImportReadFailure, isGoneReadError } from "./document-helpers";
-import { executeImportFcs } from "./mcp-flow";
+import { executeImportFcs, executeImportFlowWorkspace } from "./mcp-flow";
 import { isFlowEnabled } from "../flow/feature-flag";
 
 export interface DocumentImportContext {
@@ -875,8 +875,20 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
   };
 
   /** File ▸ Import FCS File…: pick an `.fcs` file and import it as a
-   *  flow sample. Native only — the Rust event store reads the file. */
+   *  flow sample. Native only — the Rust event store reads the file.
+   *  The module-off guard runs BEFORE the picker opens (FCS Lane C):
+   *  asking the user to pick a file the app then refuses to import is
+   *  a dead end; every other entry path already explains up front. */
   const importFcs = async (): Promise<void> => {
+    if (!isFlowEnabled()) {
+      report();
+      await native.alert(
+        "FlowJo Module Is Off",
+        "Turn on the FlowJo module in Settings, then import the FCS file again.",
+        "error",
+      );
+      return;
+    }
     if (!native.isNative) {
       await native.alert("Couldn't Import FCS File", "FCS import needs the desktop app.", "error");
       return;
@@ -886,6 +898,77 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       if (path) void importFcsFile(path);
     });
     await native.chooseFcsFile(defaultSaveFolder("imports", ""));
+  };
+
+  /** Imports one FlowJo `.wsp` workspace as flow samples with their
+   *  gates in this project — the same executor the workspace import
+   *  job uses. Every entry path (File ▸ Import FlowJo Workspace…,
+   *  File ▸ Open…, drag-drop, Open With, Open Recent) lands here; a
+   *  workspace is never read as a project. Warnings (a sample whose
+   *  FCS file is missing, an approximated transform) are shown, never
+   *  swallowed. Returns whether any sample landed. */
+  const importWspFile = async (path: string): Promise<boolean> => {
+    if (!isFlowEnabled()) {
+      report();
+      await native.alert(
+        "FlowJo Module Is Off",
+        `“${fileName(path)}” is a FlowJo workspace. Turn on the FlowJo module in Settings, then import it again.`,
+        "error",
+      );
+      return false;
+    }
+    try {
+      const out = await executeImportFlowWorkspace(
+        {
+          getState: () => latest.current.get(),
+          createFlowSample: (ref) => latest.current.createFlowSample(ref),
+          flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+        },
+        { path },
+        latest.current.activeTabId,
+      );
+      recordImport(path);
+      const result = out.result as { samples: { name: string; loaded: boolean }[]; warnings: string[] };
+      if (result.warnings.length) {
+        await native.alert(
+          "Imported FlowJo Workspace",
+          `Imported ${result.samples.length} sample(s) from “${fileName(path)}”.\n\n${result.warnings.join("\n")}`,
+        );
+      }
+      return result.samples.length > 0;
+    } catch (err) {
+      report();
+      await native.alert(
+        "Couldn't Import FlowJo Workspace",
+        `“${fileName(path)}” couldn't be imported as a FlowJo workspace. ${err instanceof Error ? err.message : "The workspace reader refused it."}`,
+        "error",
+      );
+      return false;
+    }
+  };
+
+  /** File ▸ Import FlowJo Workspace…: pick a `.wsp` file and import
+   *  its samples + gates. Native only, module-off guard first, like
+   *  Import FCS File…. */
+  const importWsp = async (): Promise<void> => {
+    if (!isFlowEnabled()) {
+      report();
+      await native.alert(
+        "FlowJo Module Is Off",
+        "Turn on the FlowJo module in Settings, then import the FlowJo workspace again.",
+        "error",
+      );
+      return;
+    }
+    if (!native.isNative) {
+      await native.alert("Couldn't Import FlowJo Workspace", "FlowJo workspace import needs the desktop app.", "error");
+      return;
+    }
+    const off = await native.onWspFilePicked((path) => {
+      off();
+      if (path) void importWspFile(path);
+    });
+    await native.chooseWspFile(defaultSaveFolder("imports", ""));
   };
 
   /** Applies a decoded method project to the active table (plan 38, shared
@@ -1224,6 +1307,8 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     importData,
     importFcsFile,
     importFcs,
+    importWspFile,
+    importWsp,
     applyMethodFile,
     applyMethod,
     applyTemplate,

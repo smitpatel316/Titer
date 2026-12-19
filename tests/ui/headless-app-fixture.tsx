@@ -165,6 +165,8 @@ function DocProbe() {
       return { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId };
     },
     loadProject: (payload: Parameters<typeof store.loadProject>[0]) => latest.current.loadProject(payload),
+    importWsp: () => actions.current!.importWsp(),
+    importWspFile: (path: string) => actions.current!.importWspFile(path),
   };
   return null;
 }

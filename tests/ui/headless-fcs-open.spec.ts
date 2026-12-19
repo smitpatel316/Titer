@@ -96,3 +96,96 @@ test("flow module off: drop explains, imports nothing", async ({ page }) => {
   expect(calls.imports).toEqual([]);
   expect(calls.dialogs).not.toContain("Couldn't Open Project");
 });
+
+// ── FCS Lane C: flow-off on every entry path + .wsp reachability ──
+// Simulated Tauri bridge, as above. Pre-fix: the Import FCS picker
+// opened while the module was off (pick first, refusal after), and a
+// .wsp workspace had no entry path at all (drop alerted "Can't Open
+// File"; the reader was unreachable despite What's New claiming
+// ".wsp workspaces open").
+const wspXml = `<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="20.0" flowJoVersion="10.8">
+<SampleList><Sample>
+<DataSet uri="file:fortessa-mock-comp.fcs"/>
+<Keywords>
+<Keyword name="$PAR" value="5"/><Keyword name="$TOT" value="10000"/>
+<Keyword name="$P1N" value="FSC-A"/><Keyword name="$P2N" value="SSC-A"/>
+<Keyword name="$P3N" value="FITC-A"/><Keyword name="$P4N" value="PE-A"/>
+<Keyword name="$P5N" value="APC-A"/>
+</Keywords>
+<SampleNode name="Workspace Sample" count="10000"><Subpopulations>
+<Population name="FITC+" count="3000"><Gate><RectangleGate eventsInside="1">
+<dimension><parameter name="FITC-A"/><min>1000</min><max>262144</max></dimension>
+</RectangleGate></Gate></Population>
+</Subpopulations></SampleNode>
+</Sample></SampleList></Workspace>`;
+
+async function seedWsp(page: import("@playwright/test").Page) {
+  await e2e(page, (app, xml) => app.mock.setFile("/mock/home/workspace.wsp", xml), wspXml);
+}
+
+test("flow module off: Open With and Import picker explain, import nothing, picker never opens", async ({ page }) => {
+  await openWithFlow(page, false);
+  await e2e(page, (app) => app.mock.emitEvent("open-in-tab", { path: "/mock/home/SAMPLE.FCS", untitled: false }));
+  await page.waitForFunction(() => {
+    const app = (window as unknown as { __TITER_E2E_APP__: { mock: { shownDialogs: { title: unknown }[] } } }).__TITER_E2E_APP__;
+    return app.mock.shownDialogs.some((d) => String(d.title).includes("FlowJo"));
+  });
+  await e2e(page, async (app) => { await app.doc.importFcs(); });
+  await page.waitForTimeout(500);
+  const calls = await e2e(page, (app) => ({
+    imports: app.mock.callsFor("flow_import_fcs").length,
+    pickers: app.mock.callsFor("choose_fcs_file").length,
+    dialogs: app.mock.shownDialogs.map((d: { title: unknown }) => String(d.title)),
+  }));
+  expect(calls.imports).toBe(0);
+  expect(calls.pickers).toBe(0);
+  expect(calls.dialogs).not.toContain("Couldn't Open Project");
+});
+
+test("drag-drop .wsp imports its sample with gates; flow-off .wsp explains", async ({ page }) => {
+  await openWithFlow(page);
+  await seedWsp(page);
+  await e2e(page, (app) => app.mock.emitEvent("tauri://drag-drop", { paths: ["/mock/home/workspace.wsp"], position: { x: 0, y: 0 } }));
+  await expect(page.getByText(/10,000 events/).first()).toBeVisible({ timeout: 30000 });
+  const calls = await importCalls(page);
+  // The relative DataSet uri resolved against the workspace folder.
+  expect(calls.imports).toEqual([PATH]);
+  expect(calls.dialogs).not.toContain("Can't Open File");
+  expect(calls.dialogs).not.toContain("Couldn't Open Project");
+  expect(calls.unhandled).toEqual([]);
+});
+
+test("File > Import FlowJo Workspace picker imports the workspace", async ({ page }) => {
+  await openWithFlow(page);
+  await seedWsp(page);
+  await e2e(page, async (app) => { await app.doc.importWsp(); });
+  await page.waitForFunction(() => {
+    const app = (window as unknown as { __TITER_E2E_APP__: { mock: { callsFor: (c: string) => unknown[] } } }).__TITER_E2E_APP__;
+    return app.mock.callsFor("choose_wsp_file").length === 1;
+  });
+  await e2e(page, (app) => app.mock.emitEvent("wsp-file-picked", "/mock/home/workspace.wsp"));
+  await expect(page.getByText(/10,000 events/).first()).toBeVisible({ timeout: 30000 });
+  expect((await importCalls(page)).imports).toEqual([PATH]);
+});
+
+test("flow module off: .wsp drop and Import picker explain, import nothing", async ({ page }) => {
+  await openWithFlow(page, false);
+  await seedWsp(page);
+  await e2e(page, (app) => app.mock.emitEvent("tauri://drag-drop", { paths: ["/mock/home/workspace.wsp"], position: { x: 0, y: 0 } }));
+  await page.waitForFunction(() => {
+    const app = (window as unknown as { __TITER_E2E_APP__: { mock: { shownDialogs: { title: unknown }[] } } }).__TITER_E2E_APP__;
+    return app.mock.shownDialogs.some((d) => String(d.title).includes("FlowJo"));
+  });
+  await e2e(page, async (app) => { await app.doc.importWsp(); });
+  await page.waitForTimeout(500);
+  const calls = await e2e(page, (app) => ({
+    imports: app.mock.callsFor("flow_import_fcs").length,
+    pickers: app.mock.callsFor("choose_wsp_file").length,
+    dialogs: app.mock.shownDialogs.map((d: { title: unknown }) => String(d.title)),
+  }));
+  expect(calls.imports).toBe(0);
+  expect(calls.pickers).toBe(0);
+  expect(calls.dialogs).not.toContain("Can't Open File");
+  expect(calls.dialogs).not.toContain("Couldn't Open Project");
+});

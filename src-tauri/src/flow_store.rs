@@ -65,7 +65,7 @@
 // top of raw (+ compensated, when active).
 
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -348,8 +348,12 @@ pub struct FlowStore {
 struct FlowStoreInner {
     samples: HashMap<String, LoadedSample>,
     // Eviction removes event data while project sheets may still refer to
-    // the ID. Keep IDs assigned to imports for the life of the store.
-    imported_ids: HashSet<String>,
+    // the ID. Keep each imported ID's source path for the life of the
+    // store: re-importing the SAME file under its ID is the save/reopen
+    // reload (FCS Lane C) and must succeed once evicted/unloaded, while
+    // a DIFFERENT file under a reserved ID would silently repoint every
+    // sheet/gate/graph that names it and stays refused.
+    imported_ids: HashMap<String, String>,
     bytes: u64,
     budget_bytes: u64,
 }
@@ -388,7 +392,7 @@ impl FlowStore {
         Self {
             samples: Mutex::new(FlowStoreInner {
                 samples: HashMap::new(),
-                imported_ids: HashSet::new(),
+                imported_ids: HashMap::new(),
                 bytes: 0,
                 budget_bytes: if budget_bytes > 0 { budget_bytes } else { FLOW_STORE_DEFAULT_BUDGET_BYTES },
             }),
@@ -455,8 +459,24 @@ impl FlowStore {
             if inner.samples.contains_key(sample_id) {
                 return Err(format!("Sample “{sample_id}” is already loaded. Choose a different sample ID."));
             }
-            if !inner.imported_ids.insert(sample_id.to_string()) {
-                return Err(format!("Sample “{sample_id}” was already imported in this session. Choose a different sample ID."));
+            if let Some(holder) = inner.imported_ids.get(sample_id) {
+                let incoming = source_path.as_deref().unwrap_or_default();
+                let same_file = match (
+                    std::fs::canonicalize(holder).ok(),
+                    std::fs::canonicalize(incoming).ok(),
+                ) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => holder == incoming,
+                };
+                if !same_file {
+                    return Err(format!("Sample “{sample_id}” was already imported in this session from a different file. Choose a different sample ID."));
+                }
+                // Same file, not currently loaded (evicted/unloaded, or
+                // a reopened project): the reload lands under its ID.
+            } else {
+                inner
+                    .imported_ids
+                    .insert(sample_id.to_string(), source_path.clone().unwrap_or_default());
             }
         }
         if let Some(old) = inner.samples.remove(sample_id) {

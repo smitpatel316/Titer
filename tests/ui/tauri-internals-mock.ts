@@ -670,6 +670,41 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       return { samples: flowSamples.size, bytes: 0, budgetBytes: 536870912 };
     case "flow_unload_sample":
       return flowSamples.delete(String(a.sampleId));
+    case "flow_apply_compensation": {
+      // Simulated Rust store: record + report applied (the math itself
+      // is pinned by the comp specs on the in-memory store).
+      const sample = flowSamples.get(String(a.sampleId));
+      if (!sample) throw new Error(`mock flow: sample ${String(a.sampleId)} is not loaded`);
+      return {
+        fluorochromes: a.fluorochromes,
+        spillover: a.matrix,
+        inverse: a.matrix,
+        source: a.source,
+        applied: true,
+      };
+    }
+    case "flow_get_compensation":
+      return null;
+    case "flow_clear_compensation":
+      return flowSamples.has(String(a.sampleId));
+    case "flow_apply_transform": {
+      const sample = flowSamples.get(String(a.sampleId));
+      if (!sample) throw new Error(`mock flow: sample ${String(a.sampleId)} is not loaded`);
+      const stats = { name: String(a.parameter), count: sample.columns[0]?.length ?? 0, min: 0, max: 0, mean: 0 };
+      return {
+        sampleId: String(a.sampleId),
+        parameter: String(a.parameter),
+        kind: String(a.kind),
+        eventCount: sample.columns[0]?.length ?? 0,
+        before: stats,
+        after: stats,
+      };
+    }
+    case "flow_get_base_column": {
+      const sample = flowSamples.get(String(a.sampleId));
+      const idx = sample?.paramNames.indexOf(String(a.param)) ?? -1;
+      return sample && idx >= 0 ? Array.from(sample.columns[idx]) : null;
+    }
 
     // ── AI chat bookkeeping ─────────────────────────────────────────
     case "ai_chat_list_threads":
@@ -745,6 +780,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "choose_prism_file":
     case "choose_data_file":
     case "choose_fcs_file":
+    case "choose_wsp_file":
     case "choose_method_file":
     case "choose_merge_file":
     case "set_recent_documents":

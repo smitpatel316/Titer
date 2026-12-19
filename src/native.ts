@@ -1689,6 +1689,17 @@ export async function onFcsFilePicked(handler: (path: string | null) => void) {
   return getCurrentWebviewWindow().listen<string | null>("fcs-file-picked", ({ payload }) => handler(payload));
 }
 
+/** File ▸ Import FlowJo Workspace…: the Open panel for a FlowJo `.wsp`
+ *  workspace file. Non-blocking, like chooseFcsFile. */
+export const chooseWspFile = (folder?: string) => invoke("choose_wsp_file", { folder: folder ?? null });
+
+/** Calls `handler` once with the path picked in the Import FlowJo
+ *  Workspace panel, or null if the user cancelled. */
+export async function onWspFilePicked(handler: (path: string | null) => void) {
+  if (!isNative) return () => {};
+  return getCurrentWebviewWindow().listen<string | null>("wsp-file-picked", ({ payload }) => handler(payload));
+}
+
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */
 export const readDataText = (path: string) => invoke<string>("read_data_text", { path });
 
