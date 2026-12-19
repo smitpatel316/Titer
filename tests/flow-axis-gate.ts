@@ -131,8 +131,8 @@ ok((figLayout.shapes?.length ?? 0) >= 1, "module gate shape drawn");
 
 // ── Wiring pins: on-graph selectors + gate tools, distinct from shapes ──
 const bar = readFileSync("src/views/graphs/flow-plot-bar.tsx", "utf8");
-ok(bar.includes('aria-label="Graph X parameter"'), "X selector on graph");
-ok(bar.includes('aria-label="Graph Y parameter"'), "Y selector on graph");
+ok(bar.includes('ariaLabel="Graph X parameter"'), "X selector on graph");
+ok(bar.includes('ariaLabel="Graph Y parameter"'), "Y selector on graph");
 ok(bar.includes("FLOW_GATE_TOOLS"), "gate tools from shared meta");
 const gateDraw = readFileSync("src/flow/gate-draw.ts", "utf8");
 for (const label of ["Rectangle gate", "Polygon gate", "Ellipse gate"]) {

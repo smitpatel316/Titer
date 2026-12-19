@@ -139,8 +139,13 @@ await check("drawn shape converts to a gate predicate, never an annotation", asy
 
 await check("graph view carries visible X/Y pickers and real gate tools", () => {
   const bar = readFileSync("src/views/graphs/flow-plot-bar.tsx", "utf8");
-  for (const needle of ["X parameter", "Y parameter", "Rectangle gate", "Polygon gate", "of parent"]) {
+  for (const needle of ["X parameter", "Y parameter", "FLOW_GATE_TOOLS", "of parent"]) {
     assert.ok(bar.includes(needle), `flow plot bar must offer ${needle}`);
+  }
+  // Gate labels come from the shared gate-tool meta the bar renders.
+  const gateDrawSrc = readFileSync("src/flow/gate-draw.ts", "utf8");
+  for (const label of ["Rectangle gate", "Polygon gate", "Ellipse gate"]) {
+    assert.ok(gateDrawSrc.includes(label), `gate tools must offer ${label}`);
   }
   const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
   assert.ok(view.includes("FlowPlotBar"), "graph view renders the flow plot bar");
