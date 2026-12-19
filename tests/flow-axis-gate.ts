@@ -11,7 +11,13 @@ import {
   gateLabel,
   predicateFromDrawnShape,
 } from "../src/flow/gate-draw";
-import { loadSample } from "../src/flow/store";
+import { InMemoryFlowStore, getColumn, listSamples, loadSample, unloadSample } from "../src/flow/store";
+import { setFlowEnabled } from "../src/flow/feature-flag";
+import { createSampleNode, type FlowSampleRef } from "../src/flow/sample";
+import type { FcsImportSummary } from "../src/flow/fcs";
+import { executeImportFcs } from "../src/store/mcp-flow";
+import type { DocumentState } from "../src/store/mcp-document";
+import type { ProjectNode } from "../src/store/types";
 import {
   buildFlowContourPlot,
   buildFlowDensityPlot,
@@ -142,5 +148,65 @@ const view = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
 ok(view.includes("appendGatePopulation"), "drawn gate appends population");
 ok(view.includes("updateFlowSampleGating"), "gate writes gating tree");
 ok(view.includes("FlowGraphBar"), "flow bar rendered on graph");
+
+// ── UI import read-back race (Dec 18 gate): the drag-drop/Open import
+// path supplies only a zero-timer flush, and React can defer the
+// sample-create commit past it. The executor must wait for the commit
+// (revision/node) before reading back and mirroring to the viewer
+// store — pre-fix it threw "sample node could not be read back", the
+// mirror never ran, and the dot plot drew empty axes with no capped
+// note. Simulated here: createFlowSample lands the node 25 ms later,
+// like a deferred commit, with only the zero-timer flush supplied.
+{
+  const sampleId = "axis-gate-deferred";
+  const asyncStore = new InMemoryFlowStore({ budgetBytes: 1024 * 1024 });
+  await asyncStore.loadSample(sampleId, [col(3), col(5)], ["FSC-A", "SSC-A"]);
+  const summary: FcsImportSummary = {
+    sampleId,
+    name: "Deferred",
+    sourcePath: "deferred.fcs",
+    version: "3.1",
+    dataset: 0,
+    eventCount: N,
+    parameters: [
+      { name: "FSC-A", bits: 32, range: 262144 },
+      { name: "SSC-A", bits: 32, range: 262144 },
+    ],
+    datasets: [{ index: 0, parameters: 2, events: N }],
+    normalisations: [],
+    warnings: [],
+    store: { sampleId, name: "Deferred", eventCount: N, parameterCount: 2, bytes: N * 2 * 4 },
+  };
+  const nodes: Record<string, ProjectNode> = {};
+  let revision = 1;
+  setFlowEnabled(true);
+  try {
+    const out = await executeImportFcs(
+      {
+        getState: () =>
+          ({ nodes, rootOrder: [], childOrder: {}, activeNodeId: null, revision, projectName: "axis-gate pin" }) as unknown as DocumentState,
+        flowStore: asyncStore,
+        importFcs: async () => summary,
+        createFlowSample: (ref: FlowSampleRef) => {
+          setTimeout(() => {
+            nodes[ref.sampleId] = createSampleNode(ref.sampleId, ref.name, ref);
+            revision++;
+          }, 25);
+          return ref.sampleId;
+        },
+        // The UI path's flush: one zero timer, no revision wait.
+        flush: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+      },
+      { path: "deferred.fcs", sample_id: sampleId },
+      "project-1",
+    );
+    eq(out.created?.sample_id, sampleId, "deferred-commit import still creates the sample");
+    ok(listSamples().includes(sampleId), "deferred-commit import mirrors into the viewer store");
+    eq(getColumn(sampleId, "FSC-A").length, N, "mirrored columns hold the events");
+  } finally {
+    setFlowEnabled(false);
+    unloadSample(sampleId);
+  }
+}
 
 console.log(`flow-axis-gate: ${n} pins passed`);

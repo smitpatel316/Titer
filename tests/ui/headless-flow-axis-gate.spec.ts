@@ -9,9 +9,25 @@ import { expect, test } from "./fixtures";
 import { e2e, openHeadlessApp } from "./headless-helpers";
 
 const fcsBytes = Array.from(readFileSync("tests/testdata/flow/fortessa-mock-comp.fcs"));
+const packageVersion: string = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+).version;
 
 test("flow dot plot: axis titles, X/Y selectors re-render, rectangle gate creates population + %", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("titer.flow.enabled", "1"));
+  await page.addInitScript((version) => {
+    localStorage.setItem("titer.flow.enabled", "1");
+    // Returning user: What's New already seen for this version, so the
+    // launch queue never presents it over the sheet (extension specs
+    // seed the same record).
+    localStorage.setItem("titer.whats-new-seen", version);
+  }, packageVersion);
+  // First launch: the feedback-consent prompt presents ahead of the
+  // sheet and intercepts pointer actions once granted (under suite
+  // load it beat the Flow dot plot click and held it to the 180s
+  // timeout). Answer it whenever it grants, as a first-launch user
+  // would (the extension specs' locator-handler pattern).
+  const decline = page.getByRole("button", { name: "Don't share", exact: true });
+  await page.addLocatorHandler(decline, async () => { await decline.click(); });
   await openHeadlessApp(page);
   await e2e(page, (app, bytes) => {
     app.mock.setFileBytes("/mock/home/fortessa-mock-comp.fcs", bytes);
