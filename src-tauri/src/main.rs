@@ -883,6 +883,29 @@ fn main() {
             // window opens or session restores.
             if let session_gate::SessionGate::NoGui = session_gate::check_gui_session() {
                 eprintln!("{}", session_gate::NO_GUI_SESSION_MESSAGE);
+                // Seq 788: leave a dated trace in app data before
+                // exiting — a Dock bounce with no window and no log is
+                // undiagnosable from a support report. Marker names
+                // only, never values (they carry client IPs).
+                if let Ok(dir) = app.handle().path().app_data_dir() {
+                    #[cfg(target_os = "macos")]
+                    let markers = session_gate::ssh_markers_present_live();
+                    #[cfg(not(target_os = "macos"))]
+                    let markers: Vec<&str> = Vec::new();
+                    let ts_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    session_gate::write_refusal_log(
+                        &dir,
+                        &session_gate::refusal_log_line(
+                            ts_ms,
+                            env!("CARGO_PKG_VERSION"),
+                            session_gate::probe_graphic_access_live(),
+                            &markers,
+                        ),
+                    );
+                }
                 app.handle().exit(3);
                 return Ok(());
             }
