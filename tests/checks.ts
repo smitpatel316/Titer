@@ -28031,6 +28031,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane31: "test:plane31",
     plane32: "test:plane32",
     plane33: "test:plane33",
+    plane34: "test:plane34",
     "coverage-diff": "test:coverage-diff",
   };
   // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
