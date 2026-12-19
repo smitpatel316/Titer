@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.13.2",
+    title: "Titer 2.13.2 \u2014 crash-safe backups and safer saving",
+    items: [
+      "Backups: a crash mid-backup can no longer tear the snapshot/sidecar pair, and a backup that fails verification is kept for inspection instead of being deleted.",
+      "Saving: read-only files are refused instead of overwritten, and atomic saves preserve file permissions.",
+      "Flow cytometry: Unicode names in Gating-ML workspaces import correctly; plus sweep-144 fixes and gate hardening.",
+    ],
+  },
+  {
     version: "2.13.1",
     title: "Titer 2.13.1 \u2014 backup integrity and flow fixes",
     items: [
