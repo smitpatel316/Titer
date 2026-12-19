@@ -75,7 +75,13 @@ await pin("CONTROL choose_fcs_file inside the seq-750 gate (wiring only)", () =>
   const body = main.slice(from, main.indexOf("#[tauri::command]", from + 1));
   ok(body.includes("enqueue_picker") && body.includes('"chooseFcsFile"'), "picker enqueued");
   ok(body.includes("picker_done"), "picker releases the gate");
-  deepStrictEqual((main.match(/\.pick_file\(/g) ?? []).length, 6, "six gated pickers");
+  // FCS Lane C added choose_wsp_file (Import FlowJo Workspace) as a
+  // seventh gated picker, enqueued like choose_fcs_file.
+  const wspFrom = main.indexOf("fn choose_wsp_file(");
+  const wspBody = main.slice(wspFrom, main.indexOf("#[tauri::command]", wspFrom + 1));
+  ok(wspBody.includes("enqueue_picker") && wspBody.includes('"chooseWspFile"'), "wsp picker enqueued");
+  ok(wspBody.includes("picker_done"), "wsp picker releases the gate");
+  deepStrictEqual((main.match(/\.pick_file\(/g) ?? []).length, 7, "seven gated pickers");
 });
 
 await pin("CONTROL schema carries bayes/TOST params on both t-test types", () => {
