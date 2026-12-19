@@ -2,6 +2,7 @@
 import { PAIR_CORRECTIONS, isFdrPValueMethod } from "../../../stats/types";
 import { type TableType } from "../../../store/types";
 import { isArithmeticTransform } from "../../../stats/column/transform-data";
+import { bayesPresetForScale } from "../../../stats/bayes-tost";
 
 import type { AnalysisParams, AnalysisType, TransformFunction } from "../../../stats/types";
 import { type Dataset } from "../../../lib/dataset";
@@ -116,6 +117,7 @@ export function answersFromParams(
         if (storedBool(p, "bayesFactor")) {
           out.bayes = "yes";
           out.bayesR = storedNumber(p, "bayesPriorScaleR") ?? Math.SQRT1_2;
+          out.bayesPreset = bayesPresetForScale(out.bayesR);
         } else {
           out.bayes = "no";
         }
@@ -219,6 +221,7 @@ export function answersFromParams(
         if (storedBool(p, "bayesFactor")) {
           out.bayes = "yes";
           out.bayesR = storedNumber(p, "bayesPriorScaleR") ?? Math.SQRT1_2;
+          out.bayesPreset = bayesPresetForScale(out.bayesR);
         } else {
           out.bayes = "no";
         }

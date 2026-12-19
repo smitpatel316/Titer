@@ -3,6 +3,7 @@ import { minOf } from "../../../lib/summary";
 import { DOSE_MODELS, PAIR_CORRECTIONS, fdrQError } from "../../../stats/types";
 import { hasXColumn, type RowGroup, type TableType, type Transform } from "../../../store/types";
 import { incompleteRows, pairIndices } from "../../../stats/column/base";
+import { JZS_PRIOR_PRESETS } from "../../../stats/bayes-tost";
 import { flattenThreeWay, groupRows, rowGroupBands, rowName, threeWayTermCells } from "../../../stats/grouped/base";
 
 import type { MixedEffectsDfMethod } from "../../../stats/types";
@@ -26,6 +27,36 @@ export const choice = (
   normality,
   ...(emptyMessage ? { emptyMessage } : {}),
 });
+
+/**
+ * The seq-938 Bayes-factor follow-ups (plane 31 lane F presets): asked
+ * exactly where the bayes choice stands — a named Cauchy-r preset
+ * (medium first, the wizard default), and the free-number question only
+ * under "custom" (or a legacy answer set with no preset), so a named
+ * preset never asks twice.
+ */
+export const bayesPresetSteps = (a: Answers, asked: boolean): (Question | false)[] => [
+  asked &&
+    a.bayes === "yes" &&
+    choice(
+      "bayesPreset",
+      "Cauchy prior scale r preset (√2/2 ≈ 0.7071 is the usual medium default):",
+      JZS_PRIOR_PRESETS.map((p) => [p.id, p.label] as [string, string]),
+    ),
+  asked &&
+    a.bayes === "yes" &&
+    // A preset answer always stands by the time the real wizard reaches
+    // here (first option is its default); an absent one is a legacy/API
+    // answer set carrying only bayesR, which keeps its number question.
+    (a.bayesPreset === "custom" || a.bayesPreset === undefined) && {
+      id: "bayesR",
+      ask: "Cauchy prior scale r on the standardized effect (any number above 0):",
+      kind: "number",
+      label: "Prior scale r",
+      initial: Math.SQRT1_2,
+      validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
+    },
+];
 
 /** The denominator-DF choice for the mixed-effects wizard (seq 181):
  *  Automatic first — a choice's first option is the wizard's default, and
@@ -384,15 +415,7 @@ export const twoGroupsTail = (
         ["no", "No — P value only (recommended)"],
         ["yes", "Yes — JZS Bayes factor with a prior-robustness curve"],
       ]),
-    bayesAsked &&
-      a.bayes === "yes" && {
-        id: "bayesR",
-        ask: "Cauchy prior scale r on the standardized effect (√2/2 ≈ 0.7071 is the usual medium default; r = 1 is wide, √2 ultrawide):",
-        kind: "number",
-        label: "Prior scale r",
-        initial: Math.SQRT1_2,
-        validate: (v: number) => (v > 0 ? undefined : "The prior scale r must be above 0."),
-      },
+    ...bayesPresetSteps(a, bayesAsked),
     tostAsked &&
       choice("tost", "Also test equivalence (TOST) within bounds?", [
         ["no", "No"],
