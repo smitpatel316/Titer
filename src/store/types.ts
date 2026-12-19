@@ -1536,6 +1536,12 @@ export interface FloatingNote {
   color: FloatingNoteColor;
   x: number;
   y: number;
+  /** Minimised to its first line (seq 330, Prism's collapse). Omitted:
+   *  expanded, as every note drew before. */
+  collapsed?: boolean;
+  /** A web link on the note (seq 330, Prism's Note > Create Link):
+   *  http/https only, validated by lib/floating-note.ts. Omitted: none. */
+  link?: string;
 }
 
 /** A drawing object on a graph or figure sheet (seq 238): a text box, a

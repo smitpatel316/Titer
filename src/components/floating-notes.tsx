@@ -9,10 +9,12 @@
 // beneath keeps working; a note drags from its body, edits on click, and
 // deletes with its × (Undo brings it back).
 import * as React from "react";
-import { PlusIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon, LinkIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { FLOATING_NOTE_COLORS, type FloatingNote, type FloatingNoteColor, type ProjectNode } from "../store/types";
 import { useProjectActions } from "../store/use-project-store";
 import { useNoteFont } from "../lib/note-font";
+import { noteSummary, validNoteLink } from "../lib/floating-note";
+import { openUrl } from "../native";
 import { Button, cn } from "../ui/controls";
 
 /** A note's sticky colors: pale fill, a darker edge, dark ink. */
@@ -71,6 +73,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
   const layerRef = React.useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
+  const [draftLink, setDraftLink] = React.useState("");
   const [drag, setDrag] = React.useState<{ id: string; x: number; y: number } | null>(null);
   const dragStart = React.useRef<{ px: number; py: number; x: number; y: number; moved: boolean; onText: boolean } | null>(null);
 
@@ -85,7 +88,10 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
   };
 
   const commitDraft = (id: string) => {
-    setNotes(notes.map((n) => (n.id === id ? { ...n, text: draft } : n)));
+    // Seq 330: the link field commits with the text; an invalid or
+    // empty link clears it (validNoteLink is the one rule).
+    const link = validNoteLink(draftLink) ?? undefined;
+    setNotes(notes.map((n) => (n.id === id ? { ...n, text: draft, link } : n)));
     setEditingId(null);
   };
 
@@ -162,6 +168,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                 // here is the note container (pointer capture), not the
                 // element under the pointer, so it must not be consulted.
                 setDraft(note.text);
+                setDraftLink(note.link ?? "");
                 setEditingId(note.id);
               }
             }}
@@ -191,6 +198,24 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                   />
                 ))}
               </span>
+              <span className="flex items-center gap-0.5">
+              <button
+                type="button"
+                title={note.collapsed ? "Expand note" : "Minimize note"}
+                aria-label={note.collapsed ? "Expand note" : "Minimize note"}
+                aria-expanded={!note.collapsed}
+                className="rounded p-0.5 text-black/50 hover:bg-black/10 hover:text-black"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setNotes(
+                    notes.map((n) =>
+                      n.id === note.id ? { ...n, collapsed: n.collapsed ? undefined : true } : n,
+                    ),
+                  );
+                }}
+              >
+                {note.collapsed ? <CaretRightIcon className="size-3.5" /> : <CaretDownIcon className="size-3.5" />}
+              </button>
               <button
                 type="button"
                 title="Delete note (Undo brings it back)"
@@ -203,8 +228,18 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
               >
                 <XIcon className="size-3.5" />
               </button>
+              </span>
             </div>
-            {editing ? (
+            {note.collapsed && !editing ? (
+              <p
+                data-note-text
+                className={cn("truncate px-2.5 pt-0.5 pb-2 text-regular", !note.text && "italic opacity-50")}
+                title="Minimized note — expand to read or edit"
+              >
+                {noteSummary(note.text) || "Write a note…"}
+              </p>
+            ) : editing ? (
+              <>
               <textarea
                 autoFocus
                 value={draft}
@@ -219,7 +254,20 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                   else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commitDraft(note.id);
                 }}
               />
+              <input
+                value={draftLink}
+                aria-label="Note link"
+                placeholder="Link (https://…) — optional"
+                className="mx-1.5 mb-1.5 rounded bg-white/60 px-1.5 py-1 text-regular text-black outline-none focus-visible:ring-2 focus-visible:ring-note-ring"
+                onChange={(e) => setDraftLink(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditingId(null);
+                  else if (e.key === "Enter") commitDraft(note.id);
+                }}
+              />
+              </>
             ) : (
+              <>
               <p
                 data-note-text
                 className={cn("px-2.5 pt-0.5 pb-2 text-regular break-words whitespace-pre-wrap", !note.text && "italic opacity-50")}
@@ -227,6 +275,22 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
               >
                 {note.text || "Write a note…"}
               </p>
+              {note.link && (
+                <button
+                  type="button"
+                  title={note.link}
+                  aria-label={`Open note link ${note.link}`}
+                  className="mx-1.5 mb-1.5 flex items-center gap-1 truncate rounded px-1 py-0.5 text-left text-regular text-blue-800 underline hover:bg-black/10"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void openUrl(note.link!);
+                  }}
+                >
+                  <LinkIcon className="size-3.5 shrink-0" />
+                  <span className="truncate">{note.link.replace(/^https?:\/\//, "")}</span>
+                </button>
+              )}
+              </>
             )}
           </div>
         );
