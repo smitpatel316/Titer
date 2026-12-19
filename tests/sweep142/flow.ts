@@ -68,4 +68,28 @@ await test("swapping the flow backend notifies subscribers", () => {
   assert.ok(store.slice(at, at + 300).includes("notifyViewer()"));
 });
 
+await test("bow-tie polygon gate keeps its lobes and repeated junctions (CodeRabbit #425)", () => {
+  const bowtie = predicateFromDrawnShape("polygon", { path: "M0,0 L2,2 L0,2 L2,0 Z" }, "FSC-A", "SSC-A");
+  assert.ok(bowtie && bowtie.kind === "polygon" && bowtie.vertices.length === 4);
+  const joined = predicateFromDrawnShape(
+    "polygon",
+    { path: "M0,0 L2,0 L2,2 L0,2 L0,0 L-2,0 L-2,-2 L0,-2 Z" },
+    "FSC-A",
+    "SSC-A",
+  );
+  assert.ok(joined && joined.kind === "polygon");
+  assert.deepEqual(joined.vertices, [[0,0],[2,0],[2,2],[0,2],[0,0],[-2,0],[-2,-2],[0,-2]]);
+});
+
+await test("WSP drive-relative path on another drive is not resolved beside the workspace (CodeRabbit #425)", () => {
+  assert.equal(resolveWspSamplePath("C:\\data\\ws.wsp", "D:file.fcs"), "D:file.fcs");
+  assert.equal(resolveWspSamplePath("C:\\data\\ws.wsp", "c:file.fcs"), "C:\\data\\file.fcs");
+  assert.equal(resolveWspSamplePath("/data/ws.wsp", "D:file.fcs"), "D:file.fcs");
+});
+
+await test("histogram X ignores the unused Y pick; stats memo references flowTick (CodeRabbit #425)", () => {
+  assert.ok(read("src/views/graphs/flow-plots.ts").includes("flowYParam: undefined"));
+  assert.ok(read("src/views/flow/sample-view.tsx").includes("void flowTick;"));
+});
+
 console.log(`sweep142 flow: ${passed} passed`);

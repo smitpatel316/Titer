@@ -56,6 +56,10 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
   // Population count / % of parent / % of total over the loaded
   // events, shown in the gating tree; unloaded, no invented numbers.
   const populationStats = React.useMemo(() => {
+    // flowTick invalidates this memo when the viewer store lands new
+    // events (the dep below); referencing it keeps the exhaustive-deps
+    // lint satisfied without dropping the invalidation (CodeRabbit #425).
+    void flowTick;
     if (!loaded || !populations.length) return undefined;
     try {
       const params = ref.parameters.map((p) => p.name);

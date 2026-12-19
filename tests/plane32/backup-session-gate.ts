@@ -28,7 +28,7 @@ check("seq764: sidecar carries checksum+length, legacy sidecars default", () => 
 
 check("seq764: read verifies and corrupt sidecar is never pruned", () => {
   ok(backup.includes("verify_snapshot(&meta, &bytes)?"), "restore path verifies");
-  ok(!backup.includes("unwrap_or(true)"), "corrupt sidecar must not read as stale");
+  ok(!backup.includes(".unwrap_or(true)"), "corrupt sidecar must not read as stale"); // dot: the fix comment names the old call
   ok(backup.includes("bit_flipped_snapshot_is_refused_and_kept_seq764"), "rust pin present");
   ok(backup.includes("corrupt_sidecar_pair_survives_prune_seq764"), "rust pin present");
 });

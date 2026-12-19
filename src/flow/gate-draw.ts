@@ -77,17 +77,23 @@ export function predicateFromDrawnShape(
     // Distinct, non-collinear vertices only: a click-drag that traces
     // a line (or repeats one point) is a zero-area gate, like the
     // degenerate rect above — no population from it (sweep 142).
+    // Distinctness/collinearity only validate: the stored ring is the
+    // drawn one, repeated junctions included, or dedup would invent
+    // edges the user never drew; and signed area must not be the
+    // degeneracy test — a self-intersecting (bow-tie) gate has zero
+    // signed area but nonempty lobes under even-odd membership
+    // (CodeRabbit #425).
     const distinct = vertices.filter(
       (v, i) => vertices.findIndex((w) => w[0] === v[0] && w[1] === v[1]) === i,
     );
     if (distinct.length < 3) return undefined;
     const [ax, ay] = distinct[0];
-    const area2 = distinct.reduce((sum, [x, y], i) => {
-      const [nx, ny] = distinct[(i + 1) % distinct.length];
-      return sum + (x - ax) * (ny - ay) - (nx - ax) * (y - ay);
-    }, 0);
-    if (area2 === 0) return undefined;
-    return { kind: "polygon", xParam, yParam, vertices: distinct };
+    const [bx, by] = distinct[1];
+    const collinear = distinct.every(
+      ([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax) === 0,
+    );
+    if (collinear) return undefined;
+    return { kind: "polygon", xParam, yParam, vertices };
   }
   const { x0, y0, x1, y1 } = shape;
   if (!finite(x0) || !finite(y0) || !finite(x1) || !finite(y1)) return undefined;

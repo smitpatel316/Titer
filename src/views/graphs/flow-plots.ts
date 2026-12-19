@@ -307,7 +307,9 @@ const flowHistogram: GraphModule = {
   defaults: { fill: 0.7 },
   patterns: () => true,
   build: (_columns: Column[], options: GraphOptions) => {
-    const { x: xParam } = effectiveFlowParams(options);
+    // A histogram has no Y axis, so a stale Y pick equal to the
+    // default X must not suppress that X (CodeRabbit #425).
+    const { x: xParam } = effectiveFlowParams({ ...options, flowYParam: undefined });
     if (!options.flowSampleId || !xParam) {
       return axesOnly(xParam ?? "", "Count", options);
     }

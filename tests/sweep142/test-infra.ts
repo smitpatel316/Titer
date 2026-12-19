@@ -13,19 +13,21 @@ async function test(name: string, fn: () => Promise<void> | void) {
   await fn(); passed++; console.log(`ok   ${name}`);
 }
 
+// 4 well columns: MIN_PLATE_COLUMNS is 4, so a 3-column fixture is
+// not a plate at all and extraGrids would read 0 either way.
 const plate = (extra: string[][]) => [
-  ["", "1", "2", "3"],
-  ["A", "1", "2", "3"], ["B", "4", "5", "6"], ["C", "7", "8", "9"],
+  ["", "1", "2", "3", "4"],
+  ["A", "1", "2", "3", "4"], ["B", "4", "5", "6", "7"], ["C", "7", "8", "9", "10"],
   ...extra,
 ];
 
 await test("a header+row-A footer fragment is not a second plate", () => {
-  assert.equal(detectPlateGrid(plate([["", "1", "2", "3"], ["A", "1", "2", "3"]])).extraGrids, 0);
+  assert.equal(detectPlateGrid(plate([["", "1", "2", "3", "4"], ["A", "1", "2", "3", "4"]])).extraGrids, 0);
 });
 
 await test("a real second plate still counts", () => {
   assert.equal(detectPlateGrid(plate([
-    ["", "1", "2", "3"], ["A", "1", "2", "3"], ["B", "4", "5", "6"], ["C", "7", "8", "9"],
+    ["", "1", "2", "3", "4"], ["A", "1", "2", "3", "4"], ["B", "4", "5", "6", "7"], ["C", "7", "8", "9", "10"],
   ])).extraGrids, 1);
 });
 
