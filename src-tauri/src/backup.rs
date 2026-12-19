@@ -70,6 +70,17 @@ struct BackupMeta {
     checksum: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     size_bytes: Option<u64>,
+    /// Seq 946: the snapshot generation this sidecar commits, as a
+    /// bare file name (`<key>.<saved_at_ms>-<counter>.hlx`). The
+    /// sidecar write is the commit point: a crash after the new
+    /// snapshot lands but before the sidecar does leaves the OLD
+    /// pair whole and the new snapshot an unreferenced orphan the
+    /// prune drops — the old order (overwrite snapshot, then
+    /// sidecar) left a new snapshot under an old checksum, so
+    /// neither generation could restore. `None` on legacy sidecars,
+    /// whose snapshot is the plain `<key>.hlx`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    snapshot_file: Option<String>,
 }
 
 /// FNV-1a over the snapshot bytes, 16 lowercase hex chars (same hash as
@@ -157,6 +168,49 @@ fn snapshot_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.hlx"))
 }
 
+/// A snapshot file name this module could have produced for `key`:
+/// the legacy `<key>.hlx`, or a generation `<key>.<digits>-<digits>.hlx`.
+/// Anything else in a sidecar is not followed (no traversal, ever).
+fn is_snapshot_name(key: &str, name: &str) -> bool {
+    if name == format!("{key}.hlx") {
+        return true;
+    }
+    let Some(gen) = name
+        .strip_prefix(key)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".hlx"))
+    else {
+        return false;
+    };
+    let Some((a, b)) = gen.split_once('-') else { return false };
+    !a.is_empty()
+        && a.bytes().all(|c| c.is_ascii_digit())
+        && !b.is_empty()
+        && b.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// The snapshot a sidecar commits (seq 946), or the legacy path when
+/// the sidecar predates generations or names nothing valid.
+fn snapshot_path_for(dir: &Path, key: &str, meta: Option<&BackupMeta>) -> PathBuf {
+    if let Some(name) = meta.and_then(|m| m.snapshot_file.as_deref()) {
+        if is_snapshot_name(key, name) {
+            return dir.join(name);
+        }
+    }
+    snapshot_path(dir, key)
+}
+
+/// The key a snapshot file name belongs to, legacy or generation.
+fn snapshot_key_of(name: &str) -> Option<&str> {
+    let stem = name.strip_suffix(".hlx")?;
+    let key = stem.split('.').next()?;
+    if is_valid_key(key) && is_snapshot_name(key, name) {
+        Some(key)
+    } else {
+        None
+    }
+}
+
 fn meta_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.json"))
 }
@@ -181,7 +235,7 @@ fn entry_from_meta(dir: &Path, key: &str, meta: &BackupMeta) -> BackupEntry {
         source_path: meta.source_path.clone(),
         saved_at_ms: meta.saved_at_ms,
         source_mtime_ms: source_mtime_ms(meta.source_path.as_deref()),
-        size_bytes: fs::metadata(snapshot_path(dir, key)).map(|m| m.len()).unwrap_or(0),
+        size_bytes: fs::metadata(snapshot_path_for(dir, key, Some(meta))).map(|m| m.len()).unwrap_or(0),
     }
 }
 
@@ -191,10 +245,12 @@ fn entry_from_meta(dir: &Path, key: &str, meta: &BackupMeta) -> BackupEntry {
 /// merely contains `.tmp-` is an unrelated file and is never pruned.
 fn is_managed_temp_name(name: &str) -> bool {
     let Some((base, suffix)) = name.split_once(".tmp-") else { return false };
-    let Some(key) = base.strip_suffix(".hlx").or_else(|| base.strip_suffix(".json")) else {
+    let Some(stem) = base.strip_suffix(".hlx").or_else(|| base.strip_suffix(".json")) else {
         return false;
     };
-    if !is_valid_key(key) {
+    // Legacy `<key>`, generation `<key>.<gen>`, or sidecar `<key>`.
+    let key = stem.split('.').next().unwrap_or(stem);
+    if !is_valid_key(key) || !(stem == key || is_snapshot_name(key, &format!("{stem}.hlx"))) {
         return false;
     }
     let Some((pid, counter)) = suffix.split_once('-') else { return false };
@@ -218,9 +274,17 @@ fn prune_backups(dir: &Path, now: u64) {
             // `.hlx` here also deleted complete pairs: the snapshot a
             // `write_backup` had just written, so no backup ever survived
             // to be listed or restored.
-            if let Some(stem) = name.strip_suffix(".hlx") {
-                if is_valid_key(stem) && !meta_path(dir, stem).exists() {
+            if let Some(key) = snapshot_key_of(&name) {
+                // Seq 946: an unreferenced generation is a crash
+                // between snapshot and sidecar commit — drop it, the
+                // committed pair stands. A corrupt sidecar keeps
+                // everything for inspection (seq 764).
+                if !meta_path(dir, key).exists() {
                     let _ = fs::remove_file(entry.path());
+                } else if let Some(meta) = read_meta(dir, key) {
+                    if snapshot_path_for(dir, key, Some(&meta)) != entry.path() {
+                        let _ = fs::remove_file(entry.path());
+                    }
                 }
             } else if is_managed_temp_name(&name) {
                 // A leftover temp from a crashed `write_atomic`: the
@@ -241,9 +305,10 @@ fn prune_backups(dir: &Path, now: u64) {
         let stale = is_stale(meta.saved_at_ms, now);
         // A sidecar with no snapshot is a crash between the snapshot delete
         // and the sidecar delete (or a hand-removed file): nothing to offer.
-        let no_snapshot = !snapshot_path(dir, stem).exists();
+        let referenced = snapshot_path_for(dir, stem, Some(&meta));
+        let no_snapshot = !referenced.exists();
         if stale || no_snapshot {
-            let _ = fs::remove_file(snapshot_path(dir, stem));
+            let _ = fs::remove_file(&referenced);
             let _ = fs::remove_file(meta_path(dir, stem));
         }
     }
@@ -291,16 +356,30 @@ pub fn write_backup(
     let _store = lock_store(&dir)?;
     let key = backup_key(identity);
     let now = now_ms();
-    write_atomic(&snapshot_path(&dir, &key), bytes)?;
+    // Seq 946: write the new snapshot as a fresh generation, then
+    // commit it by atomically replacing the sidecar. A crash/power
+    // cut anywhere before the sidecar lands leaves the previous
+    // committed pair whole; after it, the new pair is whole. The
+    // superseded generation is deleted only after the commit.
+    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let gen = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let snapshot_name = format!("{key}.{now}-{gen}.hlx");
+    let previous = read_meta(&dir, &key);
+    let previous_path = snapshot_path_for(&dir, &key, previous.as_ref());
+    write_atomic(&dir.join(&snapshot_name), bytes)?;
     let meta = BackupMeta {
         display_name: display_name.to_string(),
         source_path: source_path.map(|s| s.to_string()),
         saved_at_ms: now,
         checksum: Some(snapshot_checksum(bytes)),
         size_bytes: Some(bytes.len() as u64),
+        snapshot_file: Some(snapshot_name),
     };
     let meta_bytes = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
     write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes())?;
+    if previous_path != dir.join(meta.snapshot_file.as_deref().unwrap_or_default()) {
+        let _ = fs::remove_file(&previous_path);
+    }
     prune_backups(&dir, now);
     Ok(BackupEntry {
         key,
@@ -356,12 +435,12 @@ pub fn backup_status(data_dir: &Path, identity: &str) -> Result<Option<BackupEnt
         return Ok(None);
     };
     if is_stale(meta.saved_at_ms, now_ms()) {
-        let _ = fs::remove_file(snapshot_path(&dir, &key));
+        let _ = fs::remove_file(snapshot_path_for(&dir, &key, Some(&meta)));
         let _ = fs::remove_file(meta_path(&dir, &key));
         return Ok(None);
     }
     // A sidecar with no snapshot offers nothing to restore: drop it.
-    if !snapshot_path(&dir, &key).exists() {
+    if !snapshot_path_for(&dir, &key, Some(&meta)).exists() {
         let _ = fs::remove_file(meta_path(&dir, &key));
         return Ok(None);
     }
@@ -376,11 +455,12 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     }
     let dir = backups_dir(data_dir);
     let _store = lock_store(&dir)?;
-    let bytes = fs::read(snapshot_path(&dir, key)).map_err(|e| e.to_string())?;
+    let meta = read_meta(&dir, key);
+    let bytes = fs::read(snapshot_path_for(&dir, key, meta.as_ref())).map_err(|e| e.to_string())?;
     // Seq 764 (F4/F5): verify before handing bytes to the restore path,
     // and on mismatch keep both files (never delete-then-fail) so the
     // user/support can inspect or salvage them.
-    if let Some(meta) = read_meta(&dir, key) {
+    if let Some(meta) = meta {
         verify_snapshot(&meta, &bytes)?;
     }
     Ok(bytes)
@@ -397,7 +477,17 @@ pub fn delete_backup(data_dir: &Path, key: &str) -> Result<(), String> {
         return Ok(());
     }
     let _store = lock_store(&dir)?;
-    for path in [snapshot_path(&dir, key), meta_path(&dir, key)] {
+    // Every generation of this key goes, committed or orphaned.
+    let mut paths = vec![meta_path(&dir, key)];
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if snapshot_key_of(&name) == Some(key) {
+                paths.push(entry.path());
+            }
+        }
+    }
+    for path in paths {
         match fs::remove_file(&path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -470,7 +560,7 @@ mod tests {
         assert_eq!(entry.display_name, "Dose.hlx");
         assert_eq!(entry.source_path.as_deref(), Some("/Research/Dose.hlx"));
         assert_eq!(entry.size_bytes, bytes.len() as u64);
-        assert!(snapshot_path(&dir, &entry.key).exists(), "the snapshot should be on disk");
+        assert!(snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref()).exists(), "the snapshot should be on disk");
         assert!(meta_path(&dir, &entry.key).exists(), "the sidecar should be on disk");
         // A second write overwrites the same key: still one backup.
         let entry2 = write_backup(&data, "file:/Research/Dose.hlx", "Dose.hlx", Some("/Research/Dose.hlx"), b"v2")
@@ -483,7 +573,7 @@ mod tests {
         // Status finds it; delete removes it; status then reports none.
         assert!(backup_status(&data, "file:/Research/Dose.hlx").expect("status").is_some(), "status should find it");
         delete_backup(&data, &entry.key).expect("delete");
-        assert!(!snapshot_path(&dir, &entry.key).exists(), "delete should remove the snapshot");
+        assert!(!snapshot_path_for(&dir, &entry.key, None).exists(), "delete should remove the snapshot");
         assert!(!meta_path(&dir, &entry.key).exists(), "delete should remove the sidecar");
         assert!(backup_status(&data, "file:/Research/Dose.hlx").expect("status").is_none(), "status should report none after delete");
         assert!(list_backups(&data).expect("list").is_empty(), "the list should be empty after delete");
@@ -515,6 +605,7 @@ mod tests {
             saved_at_ms: now_ms().saturating_sub(5 * 24 * 60 * 60 * 1000),
             checksum: None,
             size_bytes: None,
+            snapshot_file: None,
         };
         fs::write(snapshot_path(&dir, &stale_key), b"old").expect("stale snapshot");
         fs::write(meta_path(&dir, &stale_key), serde_json::to_string(&stale_meta).expect("stale meta"))
@@ -564,7 +655,7 @@ mod tests {
         started.recv().expect("reader started");
         let early_result = finished.recv_timeout(Duration::from_millis(250));
         let survived = snapshot_path(&dir, &key).exists();
-        let meta = BackupMeta { display_name: "In progress".into(), source_path: None, saved_at_ms: now_ms(), checksum: None, size_bytes: None };
+        let meta = BackupMeta { display_name: "In progress".into(), source_path: None, saved_at_ms: now_ms(), checksum: None, size_bytes: None, snapshot_file: None };
         fs::write(meta_path(&dir, &key), serde_json::to_vec(&meta).expect("meta JSON")).expect("sidecar");
         drop(lock);
         reader.join().expect("reader completed");
@@ -649,10 +740,10 @@ mod tests {
         let dir = backups_dir(&data);
         let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
             .expect("write");
-        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":99}").expect("bit-flip");
+        fs::write(snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref()), b"{\"cell\":99}").expect("bit-flip");
         let err = read_backup(&data, &entry.key).expect_err("altered snapshot must be refused");
         assert!(err.contains("corrupt"), "refusal names corruption: {err}");
-        assert!(snapshot_path(&dir, &entry.key).exists(), "snapshot kept for inspection");
+        assert!(snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref()).exists(), "snapshot kept for inspection");
         assert!(meta_path(&dir, &entry.key).exists(), "sidecar kept for inspection");
         cleanup(&data);
     }
@@ -663,7 +754,7 @@ mod tests {
         let dir = backups_dir(&data);
         let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
             .expect("write");
-        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":4").expect("truncate");
+        fs::write(snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref()), b"{\"cell\":4").expect("truncate");
         assert!(read_backup(&data, &entry.key).is_err(), "length mismatch must be refused");
         cleanup(&data);
     }
@@ -681,6 +772,39 @@ mod tests {
         assert!(list.is_empty(), "unreadable sidecar is not offered");
         assert!(snapshot_path(&dir, &key).exists(), "snapshot must survive prune");
         assert!(meta_path(&dir, &key).exists(), "sidecar must survive prune");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn crash_between_snapshot_and_sidecar_keeps_previous_backup_seq946() {
+        // Kill/power-cut mid-backup: the new generation snapshot has
+        // landed but the committing sidecar has not. The previous
+        // committed pair must still restore whole, and the orphan
+        // generation is pruned — never a new snapshot under an old
+        // checksum (the pre-seq946 torn pair).
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "untitled:crash", "Untitled", None, b"v1-edits")
+            .expect("first write");
+        let orphan = dir.join(format!("{}.{}-999.hlx", entry.key, now_ms()));
+        fs::write(&orphan, b"v2-edits-never-committed").expect("orphan generation");
+        assert_eq!(
+            read_backup(&data, &entry.key).expect("previous backup restores"),
+            b"v1-edits",
+            "the committed generation stands after a mid-write crash"
+        );
+        let list = list_backups(&data).expect("list");
+        assert_eq!(list.len(), 1, "one backup offered");
+        assert!(!orphan.exists(), "unreferenced generation pruned");
+        // A completed second write commits v2 and drops v1's file.
+        write_backup(&data, "untitled:crash", "Untitled", None, b"v2-edits").expect("second write");
+        assert_eq!(read_backup(&data, &entry.key).expect("read v2"), b"v2-edits");
+        let snapshots: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".hlx"))
+            .collect();
+        assert_eq!(snapshots.len(), 1, "superseded generation deleted: {snapshots:?}");
         cleanup(&data);
     }
 
