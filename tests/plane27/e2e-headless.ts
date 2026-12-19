@@ -168,6 +168,7 @@ const batchBody = (/const batch = \[([^\]]*)\]/.exec(batchSrc)?.[1] ?? "")
   .replace(/\/\/.*$/gm, "");
 const batch = [...batchBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 for (const spec of [
+  "seq750-print.spec.ts",
   "headless-numeric-a.spec.ts",
   "headless-numeric-b.spec.ts",
   "headless-core.spec.ts",

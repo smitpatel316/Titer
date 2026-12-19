@@ -57,6 +57,7 @@ const legs = new Map([
   ["sweep137", [npm, "run", "test:sweep137"]],
   ["sweep138", [npm, "run", "test:sweep138"]],
   ["sweep139", [npm, "run", "test:sweep139"]],
+  ["sweep140", [npm, "run", "test:sweep140"]],
   ["plane16", [npm, "run", "test:plane16"]],
   ["plane16b", [npm, "run", "test:plane16b"]],
   ["plane17", [npm, "run", "test:plane17"]],

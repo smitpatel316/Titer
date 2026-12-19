@@ -1,9 +1,16 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { GraphView } from "../../src/views/graphs/graph-view";
+import { loadPlotly } from "../../src/views/graphs/plotly";
 import { LayoutProvider, useLayout } from "../../src/store/use-layout";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
 import "../../src/styles.css";
+
+// Sweep 140: expose Plotly so the spec's toImage export leg
+// runs unconditionally instead of skipping on a missing global.
+void loadPlotly().then((p) => {
+  (window as unknown as { Plotly?: unknown }).Plotly = p;
+});
 
 // Seq 939 fixture: a grouped membership table (each group a set, each row an
 // element; 1 = in the set) with a Venn and an UpSet graph on it.

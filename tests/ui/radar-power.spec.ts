@@ -34,11 +34,12 @@ test("grouped radar renders one polygon per group with the row titles as axes", 
   for (const label of ["Speed", "Strength", "Endurance", "Flexibility", "Control", "Drug"])
     expect(svg).toContain(label);
 
+  // Sweep 140: the export leg must actually run — the fixture
+  // exposes Plotly, so an empty export is a failure, not a skip.
+  await expect.poll(async () => (await exportedSvg(page)).length, { timeout: 30000 }).toBeGreaterThan(0);
   const exported = await exportedSvg(page);
-  if (exported) {
-    expect(exported).toContain("Speed");
-    expect(exported).toContain("Drug");
-  }
+  expect(exported).toContain("Speed");
+  expect(exported).toContain("Drug");
 });
 
 test("parts-of-whole radar renders one polygon per data set across the categories", async ({ page }) => {
@@ -53,11 +54,10 @@ test("parts-of-whole radar renders one polygon per data set across the categorie
   // Category axis labels A-D are single letters that appear in any SVG
   // markup, so pin the export string instead (present when Plotly exposes
   // its global); the unit pins in tests/plane30 pin the ticktext exactly.
+  await expect.poll(async () => (await exportedSvg(page)).length, { timeout: 30000 }).toBeGreaterThan(0);
   const exported = await exportedSvg(page);
-  if (exported) {
-    expect(exported).toContain("Pre");
-    expect(exported).toContain("Post");
-  }
+  expect(exported).toContain("Pre");
+  expect(exported).toContain("Post");
 
   // Switching back to the grouped radar keeps the harness live (no stale plot).
   await page.getByRole("button", { name: "Show grouped radar" }).click();
