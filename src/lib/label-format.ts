@@ -333,7 +333,7 @@ function formatRawLabel(label: string): string {
 
 // The allowlisted tags/entities, as one splitter: the text between two
 // matches of this is a plain segment of an already-formatted label.
-const FORMATTED_PART = /<\/?(?:sup|sub|br|b|i)\s*\/?>|&(?:amp|lt|gt|#42|#94|#95);/g;
+const FORMATTED_PART = /<\/?(?:sup|sub|br|b|i|u)\s*\/?>|&(?:amp|lt|gt|#42|#94|#95);/g;
 
 /** An already-formatted label with raw content left in it (bug #82):
  *  format the text segments between its tags/entities, preserving those

@@ -11,7 +11,7 @@
 // graph view, `buildGraphFigure` (exports) and the panel builder alike.
 import type { GraphInset, GraphOptions } from "../../store/types";
 import type { GraphFigure } from ".";
-import { AUTO_TICKFORMAT, axisChrome } from "./plot-helpers";
+import { AUTO_TICKFORMAT, axisChrome, numberExponentformat, numberTickformat } from "./plot-helpers";
 
 /** The inset as drawn, or null when the stored option can't draw one: no
  *  inset asked for, a window with no width (xMin ≥ xMax, yMin ≥ yMax), or a
@@ -251,9 +251,17 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
   // the inset occludes the main panel under it; on a transparent one it
   // stays transparent instead of painting a white patch over dark chrome.
   const bgcolor = typeof fig.layout.plot_bgcolor === "string" ? fig.layout.plot_bgcolor : "#ffffff";
+  // The inset is the same axes zoomed, so it writes numbers as they do:
+  // the chosen format when one is set, plain figures when automatic
+  // (seq 951) — stamping AUTO unconditionally silently dropped an
+  // explicit decimal/scientific/power choice on the inset (sweep 140).
+  const insetFormat = (fmt: GraphOptions["xNumberFormat"]) => {
+    const exponentformat = numberExponentformat(fmt);
+    return exponentformat ? { exponentformat } : { tickformat: numberTickformat(fmt) ?? AUTO_TICKFORMAT };
+  };
   fig.layout[xAxis.key] = {
     ...axisChrome(options),
-    tickformat: AUTO_TICKFORMAT,
+    ...insetFormat(options.xNumberFormat),
     domain: inset.xDomain,
     anchor: yAxis.id,
     range: [inset.xMin, inset.xMax],
@@ -263,7 +271,7 @@ export function withInset(fig: GraphFigure, options: GraphOptions): GraphFigure 
   };
   fig.layout[yAxis.key] = {
     ...axisChrome(options),
-    tickformat: AUTO_TICKFORMAT,
+    ...insetFormat(options.yNumberFormat),
     domain: inset.yDomain,
     anchor: xAxis.id,
     range: [inset.yMin, inset.yMax],
