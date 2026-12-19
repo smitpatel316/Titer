@@ -152,6 +152,36 @@ async function mirrorSampleToViewer(deps: FlowJobDeps, ref: FlowSampleRef): Prom
   }
 }
 
+/** Wait for a created sample node to be readable through `getState()`.
+ *  The MCP dispatcher supplies `flushUntilRevision` (the v1.6 race fix);
+ *  the UI import path (drag-drop / Open / Import FCS File) supplies only
+ *  a zero-timer `flush`, and React can defer the create commit — and the
+ *  layout effect that keeps `getState()` current — past that timer, so
+ *  the read-back below saw pre-create state, threw, and the viewer
+ *  mirror never ran: the sample sheet said "Events not loaded" and its
+ *  graphs drew empty axes (Dec 18 gate). Poll the monotonic revision
+ *  (or the node itself, for a harness whose revision never moves)
+ *  instead of trusting the clock; bounded, so a create that truly never
+ *  lands still falls through to the plain read-back error. */
+async function settleAfterSampleCreate(
+  deps: FlowJobDeps,
+  beforeRevision: number,
+  sampleNodeId: string,
+): Promise<void> {
+  if (deps.flushUntilRevision) {
+    await deps.flushUntilRevision(beforeRevision);
+    return;
+  }
+  await deps.flush?.();
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    const state = deps.getState();
+    if (state.revision > beforeRevision || state.nodes[sampleNodeId]?.type === "sample") return;
+    if (Date.now() >= deadline) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+}
+
 /** Import one FCS file as a sample node in this project. Returns the
  *  import summary (counts, parameter names, spillover presence,
  *  normalisations, warnings) — never event arrays. */
@@ -194,8 +224,7 @@ export async function executeImportFcs(
   ensureAvailable(ref.sampleId);
   const beforeRevision = deps.getState().revision;
   const sampleNodeId = create(ref);
-  if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
-  else await deps.flush?.();
+  await settleAfterSampleCreate(deps, beforeRevision, sampleNodeId);
   const after = deps.getState();
   const created = after.nodes[sampleNodeId];
   if (!created || created.type !== "sample") {
