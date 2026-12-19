@@ -507,8 +507,6 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     }
     let dir = backups_dir(data_dir);
     let _store = lock_store(&dir)?;
-    let meta = read_meta(&dir, key);
-    let bytes = fs::read(snapshot_path_for(&dir, key, meta.as_ref())).map_err(|e| e.to_string())?;
     // Seq 764 (F4/F5): verify before handing bytes to the restore path,
     // and on mismatch keep both files (never delete-then-fail) so the
     // user/support can inspect or salvage them.
@@ -516,16 +514,18 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     // and hand back unverified (possibly altered) bytes — that defeats
     // seq 764 for exactly the corruption it exists to catch. Legacy
     // sidecars still parse (checksum None) and restore as before.
-    // Seq 946: `meta` also names the committed snapshot generation
-    // read above; a missing/corrupt sidecar reads the legacy path
-    // only to reach this refusal, never to hand bytes back.
-    let Some(meta) = meta else {
+    // Seq 946: refuse BEFORE reading — with no readable sidecar the
+    // committed generation is unknown, and reading the legacy path
+    // would surface a bare IO error instead of this refusal (the
+    // caller keeps refused backups; it deletes unreadable ones).
+    let Some(meta) = read_meta(&dir, key) else {
         return Err(
             "backup sidecar is missing or corrupt; refusing to restore unverified data \
              — the backup files are kept for inspection"
                 .to_string(),
         );
     };
+    let bytes = fs::read(snapshot_path_for(&dir, key, Some(&meta))).map_err(|e| e.to_string())?;
     verify_snapshot(&meta, &bytes)?;
     Ok(bytes)
 }
