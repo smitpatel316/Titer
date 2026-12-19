@@ -38,6 +38,18 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.13.0",
+    title: "Titer 2.13.0 \u2014 workspace extensions, FlowJo gating, Venn/UpSet",
+    items: [
+      "Extensions: workspace extension panels with signed packages, scoped consent, managed installs and verified LabForge handoffs.",
+      "Flow cytometry: flow graphs now label their axes, offer on-graph X/Y parameter pickers, and rectangle/polygon/ellipse gate tools that create populations with % of parent.",
+      "Graphs: Venn and UpSet diagrams from Multiple Variables tables, with honest notes for overlaps that cannot be drawn exactly.",
+      "Analyses: JZS Bayes-factor prior presets in the t-test wizards; Copy-Methods sentences for repeated-measures ANOVA, Friedman, chi-square, normality and KS tests.",
+      "Import: an in-app Prism import summary shows what converted cleanly and what was lost; table formulas now fail loudly on bad references instead of reading as zero.",
+      "Fixes: sweep-140 fixes across statistics, graphs, MCP/Rust, store/UI and test infrastructure.",
+    ],
+  },
+  {
     version: "2.12.0",
     title: "Titer 2.12.0 \u2014 radar charts, plate import, agreement",
     items: [
