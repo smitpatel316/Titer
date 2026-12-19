@@ -75,7 +75,7 @@ const legs = new Map([
   ["plane30", [npm, "run", "test:plane30"]],
   ["plane31", [npm, "run", "test:plane31"]],
   ["fcs-open", [npm, "run", "test:fcs-open"]],
-  ["plane31", [npm, "run", "test:plane31"]],
+  ["fcs-lane-a", [npm, "run", "test:fcs-lane-a"]],
   ["headless-e2e", [npm, "run", "test:e2e:headless"]],
   ["coverage", [npm, "run", "test:coverage"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],

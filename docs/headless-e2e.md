@@ -89,6 +89,7 @@ case in `tests/plane27/e2e-headless.ts`):
 | `headless-state.spec.ts` | 17 tests | 12 state cases full (`q15 q67 d02 d03 q34 q78 t96 t100 t103 t104 t107 t112`) + 5 partial halves (`q16` frontend cancel, `q35` leg d, `m09` legs 1–4+explicit export, `u02` in-session, `t99` file half) |
 | `headless-plotly.spec.ts` | 2 | `plotly_svg_ids_deterministic`, `plotly_figure_svg_deterministic` — graph/figure jobs, byte-identical repeat SVG |
 | `headless-flowjo-chain31.spec.ts` | 3 | Round 31 Lane D joined chain on seeded synthetic FCS (simulated bridge): drag-drop -> compensate -> nested gates -> histogram export (Cramer-oracle pinned), plus Open Recent (Welcome) FCS routing module-on and module-off (never damaged) |
+| `headless-fcs-lane-a.spec.ts` | 2 | FCS lane A (Smit QA Dec 18): UI import → parameters/compensation → Gating-tree Add population + sub-gate → dot-plot X/Y pickers + axis titles → rectangle gate drawn on the plot → stats/% of parent → gated sub-plot → save/reopen; synth-spill/int-gating/export-golden fixtures, five builders, gated FCS export + reimport (simulated bridge) |
 | `headless-flow-chain.spec.ts` | 1 | FlowJo job-level chain (new): `import-fcs` → `apply-flow-compensation` → `flow-population-stats` → `flow-histogram` export via MCP jobs (handle-level chain already batch-1 `headless-flow`; gating UI in `flow-gating.spec.ts`) |
 
 Disposition of all 102: 90 migrated full this lane + 5 partial halves

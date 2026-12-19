@@ -9,7 +9,8 @@ import type { ProjectNode } from "../../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../graphs";
 import { isFlowEnabled, subscribeFlowEnabled } from "../../flow/feature-flag";
 import { exportFcs, fcsExportFileName } from "../../flow/fcs-export";
-import { listSamples } from "../../flow/store";
+import { flowStoreVersion, getColumn, listSamples, subscribeFlowStore } from "../../flow/store";
+import { computePopulationStats, resolvePopulationIndices } from "../../flow/stats";
 import { confirmDelete, pickSavePath } from "../../native";
 import { readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../../flow/sample";
 import { FlowGateEditor, GatingTreePanel } from "../../flow/gating-panel";
@@ -38,14 +39,35 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
   const { createGraph, openSelector, updateFlowSampleGating } = useProjectActions();
   const { get } = useProjectStore();
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
+  // Re-render when the import mirror lands the events in the viewer
+  // store; without this the sheet claimed "not loaded" after import.
+  React.useSyncExternalStore(subscribeFlowStore, flowStoreVersion, flowStoreVersion);
   const loaded = listSamples().includes(ref.sampleId);
-  const populations = ref.gating?.populations ?? [];
+  const populations = React.useMemo(() => ref.gating?.populations ?? [], [ref.gating]);
   // FCS export (seq 635): the gated population to write, or the whole
   // sample — the file name follows the choice.
   const [exportPopulationId, setExportPopulationId] = React.useState("");
   const [exportNote, setExportNote] = React.useState<string | null>(null);
   const [gateError, setGateError] = React.useState<string | null>(null);
   const selectedPopulation = populations.find((population) => population.id === exportPopulationId);
+  // Population count / % of parent / % of total over the loaded
+  // events, shown in the gating tree; unloaded, no invented numbers.
+  const populationStats = React.useMemo(() => {
+    if (!loaded || !populations.length) return undefined;
+    try {
+      const params = ref.parameters.map((p) => p.name);
+      const cols = params.map((name) => getColumn(ref.sampleId, name));
+      const indices = resolvePopulationIndices(cols, params, populations);
+      return new Map(
+        computePopulationStats(cols, params, populations, indices).map((s) => [
+          s.id,
+          { count: s.count, pctParent: s.pctParent, pctTotal: s.pctTotal },
+        ]),
+      );
+    } catch {
+      return undefined;
+    }
+  }, [loaded, populations, ref.parameters, ref.sampleId]);
   const editTree = (change: (tree: readonly FlowPopulationRef[]) => FlowPopulationRef[]) => {
     const current = readFlowSample(get().nodes[nodeId]?.flowSample);
     if (!current) return;
@@ -112,10 +134,49 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
           ))}
         </div>
       </div>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-regular font-semibold">Compensation</h2>
+        {ref.compensation ? (
+          <>
+            <p className="text-small text-secondary">
+              Spillover matrix from{" "}
+              {ref.compensation.source === "file" ? "the FCS file" : ref.compensation.source} ·{" "}
+              {ref.compensation.applied ? "applied to the stored events" : "not applied yet"}
+            </p>
+            <table className="w-fit text-small" aria-label="Spillover matrix">
+              <thead>
+                <tr>
+                  <th className="pr-2 text-left font-semibold"> </th>
+                  {ref.compensation.fluorochromes.map((name) => (
+                    <th key={name} className="pr-2 text-left font-semibold">
+                      {name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ref.compensation.spillover.map((row, r) => (
+                  <tr key={ref.compensation!.fluorochromes[r]}>
+                    <th className="pr-2 text-left font-semibold">{ref.compensation!.fluorochromes[r]}</th>
+                    {row.map((value, c) => (
+                      <td key={c} className="pr-2">
+                        {value}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <p className="text-small text-secondary">No spillover matrix in this file.</p>
+        )}
+      </div>
       {flowOn && (
         <div className="flex flex-col gap-2">
           <GatingTreePanel
             populations={populations}
+            stats={populationStats}
             selectedId={exportPopulationId}
             onSelect={setExportPopulationId}
             onCreate={(population) => editTree((tree) => createPopulation(tree, population))}

@@ -846,6 +846,17 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
           getState: () => latest.current.get(),
           createFlowSample: (ref) => latest.current.createFlowSample(ref),
           flush: () => new Promise((resolve) => setTimeout(resolve, 0)),
+          // The executor reads the created node back; one tick is not
+          // always enough for the dispatch to land in get(), and a
+          // stale readback reported a landed import as failed and
+          // skipped the viewer mirror (FCS lane A). Wait for the
+          // revision to move, bounded like the MCP path.
+          flushUntilRevision: async (before: number) => {
+            const deadline = Date.now() + 2000;
+            while (latest.current.get().revision <= before && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 16));
+            }
+          },
         },
         { path },
         latest.current.activeTabId,
