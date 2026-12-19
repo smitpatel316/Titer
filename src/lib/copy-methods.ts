@@ -421,16 +421,18 @@ function chiSquare(p: Params, result: AnalysisResult): string | undefined {
   if (finite(v)) {
     const [lo, hi] = [stat("Cramér's V 95% CI lower"), stat("Cramér's V 95% CI upper")];
     text += ` Cramér's V was ${apaStripZero(v)}${finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
-    const [trend, trendP] = [stat("Chi-square for trend"), stat("P value (test for trend)")];
-    if (finite(trend) && finite(trendP))
-      text += ` The chi-square test for trend was χ²(1) = ${apaNum(trend)}, ${apaP(trendP)}.`;
-    return text;
+  } else {
+    const phi = stat("Phi");
+    if (finite(phi)) {
+      const [lo, hi] = [stat("Phi 95% CI lower"), stat("Phi 95% CI upper")];
+      text += ` Phi was ${apaStripZero(phi)}${finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
+    }
   }
-  const phi = stat("Phi");
-  if (finite(phi)) {
-    const [lo, hi] = [stat("Phi 95% CI lower"), stat("Phi 95% CI upper")];
-    text += ` Phi was ${apaStripZero(phi)}${finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
-  }
+  // The trend test is its own result: it must not vanish when
+  // Cramér's V is unavailable (sweep 142).
+  const [trend, trendP] = [stat("Chi-square for trend"), stat("P value (test for trend)")];
+  if (finite(trend) && finite(trendP))
+    text += ` The chi-square test for trend was χ²(1) = ${apaNum(trend)}, ${apaP(trendP)}.`;
   return text;
 }
 
@@ -440,13 +442,19 @@ function chiSquare(p: Params, result: AnalysisResult): string | undefined {
  *  lognormal run's rows are present. */
 function normality(p: Params, result: AnalysisResult): string | undefined {
   void p;
-  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
-  const symbolOf = (name: string) =>
-    ["W", "K2", "A²", "D"].find((sym) => finite(stat(`${name} — ${sym}`)));
+  // Nth-match lookup (sweep 142): duplicate group names emit
+  // duplicate labels in group order; first-match would quote the
+  // first group's W/P for every namesake.
+  const statNth = (label: string, nth: number) =>
+    result.stats.filter((s) => s.label === label)[nth]?.value;
   const testName = result.subtitle ?? "Shapiro–Wilk test";
   const sentences: string[] = [];
+  const seen = new Map<string, number>();
   for (const g of result.groups) {
-    const sym = symbolOf(g.name);
+    const nth = seen.get(g.name) ?? 0;
+    seen.set(g.name, nth + 1);
+    const stat = (label: string) => statNth(label, nth);
+    const sym = ["W", "K2", "A²", "D"].find((s) => finite(stat(`${g.name} — ${s}`)));
     const pv = stat(`${g.name} — P value`);
     if (!sym || !finite(pv)) return undefined;
     sentences.push(`${article(testName)} evaluated ${g.name}: ${sym} = ${apaNum(stat(`${g.name} — ${sym}`))}, ${apaP(pv)}.`);
@@ -472,10 +480,14 @@ function kolmogorovSmirnov(p: Params, result: AnalysisResult): string | undefine
 }
 
 function oneSampleKs(p: Params, result: AnalysisResult): string | undefined {
-  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
   const testName = result.subtitle ?? "One-sample Kolmogorov–Smirnov test";
   const sentences: string[] = [];
+  const seen = new Map<string, number>();
   for (const g of result.groups) {
+    const nth = seen.get(g.name) ?? 0;
+    seen.set(g.name, nth + 1);
+    // Nth-match, as in normality: duplicate names, duplicate labels.
+    const stat = (label: string) => result.stats.filter((s) => s.label === label)[nth]?.value;
     const [d, pv] = [stat(`${g.name} — KS distance D`), stat(`${g.name} — P value`)];
     if (!finite(d) || !finite(pv)) return undefined;
     sentences.push(`${article(testName)} evaluated ${g.name}: D = ${apaNum(d)}, ${apaP(pv)}${tailNote(p)}.`);

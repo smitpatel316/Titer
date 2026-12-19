@@ -255,7 +255,7 @@ export async function runIcc(columns: Column[]): Promise<AnalysisOutcome> {
         ? " The ICC(2,k) could not be computed: the residual variation dwarfs the subject signal, so that form's denominator is not positive."
         : "") +
       (s.icc21.icc !== null && (s.icc21.lo === null || (s.icc2k.icc !== null && s.icc2k.lo === null))
-        ? " An ICC(2,·) confidence bound shown blank could not be computed on these data, so only the point value is reported there."
+        ? " An ICC(2,·) confidence bound shown blank could not be computed on these data; the point value and any computed bound are reported."
         : "") +
       undefinedNote,
   };
