@@ -115,6 +115,10 @@ check("Match section offers saved examples and saving this graph", () => {
   ok(ui.includes("Save This Graph as Example"), "save action");
   ok(ui.includes("Delete Saved Example"), "delete action");
   ok(!ui.includes("if (!others.length) return null"), "section shows in a one-graph project");
+  ok(
+    ui.includes("!parentTable?.data") && ui.includes("Match is for"),
+    "flow graphs (sample parent, no table) never reach asMatched",
+  );
 });
 
 console.log(`plane34 seq353: ${passed} checks passed`);

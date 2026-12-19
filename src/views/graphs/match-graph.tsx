@@ -77,7 +77,15 @@ export function MatchSection({
 
   const others = examplesFor(graphId, tables, nodes);
 
-  const target = asMatched(nodes[graphId], nodes);
+  // A flow graph's parent is a sample, not a data table: asMatched
+  // would read series off a table that is not there. Match is for
+  // table graphs only (the old no-other-graphs early return masked
+  // this in one-graph flow projects).
+  const graphNode = nodes[graphId];
+  const parentTable = graphNode?.parentId ? nodes[graphNode.parentId] : undefined;
+  if (!graphNode?.graphType || !parentTable?.data || !parentTable.tableType) return null;
+
+  const target = asMatched(graphNode, nodes);
   // A saved example's id rides behind a prefix no node id carries.
   const savedExample = exampleId?.startsWith("saved:")
     ? saved.find((e) => `saved:${e.id}` === exampleId)
