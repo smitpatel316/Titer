@@ -338,9 +338,11 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     await settleAfterDispatch(deps, beforeRevision);
     const projectChanged = contextProjectChanged(deps);
     const after = deps.getState();
-    // M8: a void return is read back through createdTableId, so a
-    // concurrent edit creating a second new table makes the receipt
-    // ambiguous and fails loud instead of guessing the active sheet.
+    // Same receipt discipline as executeCreateTable: a returned id
+    // must read back as a new table, and a void return resolves only
+    // when exactly one new table appeared — a concurrent edit that
+    // creates a second sheet makes the receipt ambiguous, so fail
+    // loud instead of guessing the active/first new table.
     const createdId = projectChanged ? importedId : createdTableId(importedId, before, after);
     const created = !projectChanged && createdId ? after.nodes[createdId] : undefined;
     if (!createdId || (!projectChanged && !created)) {
