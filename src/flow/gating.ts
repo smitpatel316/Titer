@@ -808,7 +808,16 @@ function parseXml(xml: string): XmlElement {
   const cleaned = stripCommentsAndEscapeCdata(xml);
   const root: XmlElement = { tag: "", attrs: {}, children: [], text: "" };
   const stack: XmlElement[] = [root];
-  const tokenRe = /<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+  // XML names are Unicode (seq 898, CodeRabbit Low #200): a name starts
+  // with a letter, "_" or ":" and continues with letters, marks, digits,
+  // "_", ":", "-" or ".". The ASCII-only pattern refused valid files
+  // carrying e.g. <données café="oui"> as malformed. Token continuity
+  // (below) still refuses genuinely invalid names like <1bad>.
+  const xmlName = String.raw`[\p{L}_:][\p{L}\p{M}\p{N}_:.-]*`;
+  const tokenRe = new RegExp(
+    String.raw`<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)(${xmlName})((?:\s+${xmlName}\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)`,
+    "gu",
+  );
   let m: RegExpExecArray | null;
   // Tokenisation is anchored: every match must start exactly where
   // the previous one ended. Without this the regex advances past
@@ -835,7 +844,7 @@ function parseXml(xml: string): XmlElement {
       continue;
     }
     const attrs: Record<string, string> = {};
-    const attrRe = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    const attrRe = new RegExp(String.raw`(${xmlName})\s*=\s*(?:"([^"]*)"|'([^']*)')`, "gu");
     let a: RegExpExecArray | null;
     while ((a = attrRe.exec(attrText)) !== null) {
       if (Object.hasOwn(attrs, a[1])) {
