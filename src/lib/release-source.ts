@@ -143,7 +143,6 @@ function legacyTableDigest(type: TableType, data: TableData): Promise<string> {
   return sha256(new TextEncoder().encode(JSON.stringify(contents)));
 }
 
-/** True when the table still matches a stored digest (current or legacy). */
 /** The 2.13.0 v2 digest (before sweep 142 added cellFormulas /
  *  linkedPaste / simulation): still accepted so an untouched table
  *  imported by that build never reads as edited after upgrading. */
@@ -155,9 +154,20 @@ function priorV2TableDigest(type: TableType, data: TableData): Promise<string> {
   return sha256(new TextEncoder().encode(canonical([DIGEST_VERSION, ...contents])));
 }
 
+/** True when the table still matches a stored digest (current or legacy). */
 export async function tableMatchesDigest(type: TableType, data: TableData, expected: string): Promise<boolean> {
   if (await tableDigest(type, data) === expected) return true;
-  if (await priorV2TableDigest(type, data) === expected) return true;
+  // Sweep 144: the prior-v2 digest does not cover cellFormulas /
+  // linkedPaste / simulation, so accepting it unconditionally reads a
+  // table edited in exactly those fields as unedited. An untouched
+  // imported table carries none of them (a CSV import mints none), so
+  // accept the prior digest only while they are absent.
+  const hasNewSemanticFields = !!(
+    (data.cellFormulas && Object.keys(data.cellFormulas).length) ||
+    data.linkedPaste ||
+    data.simulation
+  );
+  if (!hasNewSemanticFields && (await priorV2TableDigest(type, data)) === expected) return true;
   return (await legacyTableDigest(type, data)) === expected;
 }
 

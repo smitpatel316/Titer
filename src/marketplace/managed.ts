@@ -100,14 +100,26 @@ export async function managedChannel(
     },
     setItem(name, value) {
       if (name !== MARKETPLACE_INSTALLED_KEY) return;
+      // Sweep 144: fail closed. A malformed lifecycle write (unparseable
+      // value, non-array grantedPermissions) used to return/throw before
+      // the consent removal, leaving stale consent that re-enabled the
+      // plugin on the next launch. Anything that is not a well-formed
+      // enabled record with in-ceiling grants removes consent.
       let saved: PluginRecord | undefined;
       try {
-        saved = (JSON.parse(value) as PluginRecord[]).find((r) => r.manifest.id === manifest.id);
+        const parsed: unknown = JSON.parse(value);
+        saved = Array.isArray(parsed)
+          ? (parsed as PluginRecord[]).find((r) => r?.manifest?.id === manifest.id)
+          : undefined;
       } catch {
-        return;
+        saved = undefined;
       }
       try {
-        if (saved?.status === "enabled" && saved.grantedPermissions.every((p) => allowed.includes(p))) {
+        if (
+          saved?.status === "enabled" &&
+          Array.isArray(saved.grantedPermissions) &&
+          saved.grantedPermissions.every((p) => allowed.includes(p))
+        ) {
           local.setItem(key, JSON.stringify([...new Set(saved.grantedPermissions)]));
         } else local.removeItem(key);
       } catch {
