@@ -1,12 +1,12 @@
 {
   "ts": {
-    "servedLinePct": 28.05,
+    "servedLinePct": 52.11,
     "overallLinePct": 18.93
   },
   "rust": {
     "linePct": 66.05,
     "note": "measured; floor 66.0 in scripts/rust-coverage-baseline.json (node scripts/rust-coverage.mjs --measure)"
   },
-  "updated": "2026-12-16",
-  "source": "CI ui-smoke full Playwright suite, Chromium JS coverage, innermost-range, sourcemap-mapped (460/504 src files served)"
+  "updated": "2026-12-18",
+  "source": "2.13.0 release gate measured served 52.11% (seq 929: floor raised from stale 2026-12-16 28.05% so the ratchet can fail; overall floor unchanged pending a whole-suite re-measure that records it)"
 }
