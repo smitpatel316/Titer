@@ -808,12 +808,19 @@ function parseXml(xml: string): XmlElement {
   const cleaned = stripCommentsAndEscapeCdata(xml);
   const root: XmlElement = { tag: "", attrs: {}, children: [], text: "" };
   const stack: XmlElement[] = [root];
-  // XML names are Unicode (seq 898, CodeRabbit Low #200): a name starts
-  // with a letter, "_" or ":" and continues with letters, marks, digits,
-  // "_", ":", "-" or ".". The ASCII-only pattern refused valid files
-  // carrying e.g. <données café="oui"> as malformed. Token continuity
-  // (below) still refuses genuinely invalid names like <1bad>.
-  const xmlName = String.raw`[\p{L}_:][\p{L}\p{M}\p{N}_:.-]*`;
+  // XML names are Unicode (seq 898, CodeRabbit Low #200): an NCName
+  // starts with a letter or "_" and continues with letters, marks,
+  // digits, "_", "-" or "."; a QName is an NCName optionally prefixed
+  // by one NCName and a single ":". The ASCII-only pattern refused
+  // valid files carrying e.g. <données café="oui"> as malformed.
+  // Sweep 146: ":" is not a name-start char here — the seq-898 pattern
+  // admitted <:RectangleGate> / :id, which namespace canonicalisation
+  // then rewrote through the default namespace into a real
+  // gating:RectangleGate / gating:id, and a:b:c / gating: names the
+  // collector silently ignored. Token continuity (below) refuses
+  // those and genuinely invalid names like <1bad> as malformed.
+  const ncName = String.raw`[\p{L}_][\p{L}\p{M}\p{N}_.-]*`;
+  const xmlName = String.raw`(?:${ncName}:)?${ncName}`;
   const tokenRe = new RegExp(
     String.raw`<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)(${xmlName})((?:\s+${xmlName}\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)`,
     "gu",
@@ -843,7 +850,10 @@ function parseXml(xml: string): XmlElement {
       if (!top || top.tag !== tag) throw new Error(`Mismatched closing tag </${tag}> in Gating-ML.`);
       continue;
     }
-    const attrs: Record<string, string> = {};
+    // Sweep 146: null-prototype, so an attribute literally named
+    // "__proto__" is stored (and its duplicate refused below) instead
+    // of vanishing into the Object.prototype setter.
+    const attrs: Record<string, string> = Object.create(null) as Record<string, string>;
     const attrRe = new RegExp(String.raw`(${xmlName})\s*=\s*(?:"([^"]*)"|'([^']*)')`, "gu");
     let a: RegExpExecArray | null;
     while ((a = attrRe.exec(attrText)) !== null) {
@@ -931,7 +941,7 @@ function parseXml(xml: string): XmlElement {
     // Two prefixes bound to one canonical URI (gating:id + g:id)
     // canonicalise to the same name: refuse like the raw duplicate
     // check in tokenisation, never silently keep the last value.
-    const canonicalAttrs: Record<string, string> = {};
+    const canonicalAttrs: Record<string, string> = Object.create(null) as Record<string, string>;
     for (const [k, v] of Object.entries(el.attrs)) {
       const name = k === "xmlns" || k.startsWith("xmlns:") ? k : attributeName(k);
       if (Object.hasOwn(canonicalAttrs, name)) {
