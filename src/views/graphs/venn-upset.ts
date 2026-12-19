@@ -18,7 +18,7 @@ import type { GraphOptions, TableType } from "../../store/types";
 import type { GraphFigure, GraphModule } from ".";
 import { seriesKeyOf } from "../../lib/columns";
 import type { Column } from "../../lib/dataset";
-import { layoutFromCounts } from "../../lib/venn-geometry";
+import { circleIntersectionArea, layoutFromCounts } from "../../lib/venn-geometry";
 import { num } from "../../lib/format";
 import { INK, addNote, graphFontFamily, pieLayout, rowCountOf, type Paint } from "./plot-helpers";
 
@@ -222,7 +222,32 @@ function buildVenn(columns: Column[], options: GraphOptions, paint: Paint, _titl
     notes.push(`${zeroSets.map((s) => `“${s.name}”`).join(", ")} ${zeroSets.length === 1 ? "is empty" : "are empty"} (no element is in ${zeroSets.length === 1 ? "it" : "them"}), so ${zeroSets.length === 1 ? "its circle" : "their circles"} draw at zero size.`);
 
   const [nA, nB, nC] = [0, 1, 2].map((i) => shown[i]?.size ?? 0);
-  const L = layoutFromCounts(nA, nB, nC, pairTotal(model, 0, 1), pairTotal(model, 0, 2), pairTotal(model, 1, 2));
+  const pairAB = pairTotal(model, 0, 1);
+  const pairAC = pairTotal(model, 0, 2);
+  const pairBC = pairTotal(model, 1, 2);
+  const L = layoutFromCounts(nA, nB, nC, pairAB, pairAC, pairBC);
+  if (shown.length === 3) {
+    // Not every pairwise triple is realizable by three circles: when the
+    // demanded distances violate the triangle inequality, trilateration
+    // clamps C and a drawn lens can come out far from its pair total
+    // (plane31: B and C each inside A but disjoint draws AC as empty).
+    // Never let that pass silently — the labelled counts stay exact, so
+    // say on the figure that the overlap areas are approximate. A
+    // deviation under half an element is invisible at any drawn size.
+    const realised: [number, number][] = [
+      [circleIntersectionArea(L.rA, L.rB, Math.hypot(L.Bx - L.Ax, L.By - L.Ay)), pairAB],
+      [circleIntersectionArea(L.rA, L.rC, Math.hypot(L.Cx - L.Ax, L.Cy - L.Ay)), pairAC],
+      [circleIntersectionArea(L.rB, L.rC, Math.hypot(L.Cx - L.Bx, L.Cy - L.By)), pairBC],
+    ];
+    const off = realised.some(([got, want]) => {
+      const dev = Math.abs(got - want);
+      return dev > 0.5 && dev > 0.01 * Math.max(got, want);
+    });
+    if (off)
+      notes.push(
+        "Three circles cannot show all pairwise overlaps exactly for these counts, so the overlap areas are approximate — the labelled counts are exact.",
+      );
+  }
   const raw = [
     { x: L.Ax, y: L.Ay, r: L.rA },
     { x: L.Bx, y: L.By, r: L.rB },

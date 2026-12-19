@@ -528,7 +528,9 @@ export function plotColumns(
     // (seq 357 remainder): a hand-labelled numeric column drops out here,
     // as it does from the heatmap above. Untyped tables are untouched.
     const pool =
-      tableType === "multiple" && type.startsWith("mv-") ? numeric.filter((c) => c.variableType !== "label") : numeric;
+      tableType === "multiple" && (type.startsWith("mv-") || type === "venn" || type === "upset")
+        ? numeric.filter((c) => c.variableType !== "label")
+        : numeric;
     return pool.filter(keep);
   }
   if (tableType === "multiple") {
@@ -566,7 +568,7 @@ export function choosableSets(type: GraphType, table: Dataset, tableType: TableT
         // so a label-only set must not be choosable there either.
         !(
           tableType === "multiple" &&
-          (type.startsWith("mv-") || family === "heatmap") &&
+          (type.startsWith("mv-") || type === "venn" || type === "upset" || family === "heatmap") &&
           s.columns.every((c) => c.variableType === "label")
         ),
     )
@@ -655,7 +657,8 @@ export function graphSeriesDataset(
   const series = seriesOfDataset(dataset, tableType);
   // An MV graph kind never plots its label variable, so a label-only
   // set is not a series either — offering it would style nothing drawn.
-  if (tableType === "multiple" && type.startsWith("mv-"))
+  // The set diagrams read an MV table the same way (plane31).
+  if (tableType === "multiple" && (type.startsWith("mv-") || type === "venn" || type === "upset"))
     return series.filter((name) => {
       const set = dataset.sets.find((s) => s.name === name);
       return !set || !set.columns.every((c) => c.variableType === "label");
@@ -822,7 +825,11 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // columns of a nested summary table; see mean-error.ts).
   // Seq 212: floating bars — one bar per row × group × subgroup cell.
   nested: optionsFor(["grouped-bars", "grouped-bars-scatter", "grouped-scatter", "grouped-lines", "mean-error", "floating-bars"]),
-  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"]),
+  // Seq 939 remainder (plane31): an MV table's variables are its sets, the
+  // same binary reading as a Column table's columns — each variable a set,
+  // each row an element (over 0 = in the set). A label variable is never a
+  // set here, exactly as on the MV graph kinds and the heatmap.
+  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"]),
   // Outcomes as series across the row categories, as Prism graphs contingency tables.
   // Seq 210: scatter and box-and-violin too (one value per cell: a box from a
   // single value is degenerate, a line — but that is what Prism offers).
