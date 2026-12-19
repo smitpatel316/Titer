@@ -338,10 +338,10 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     await settleAfterDispatch(deps, beforeRevision);
     const projectChanged = contextProjectChanged(deps);
     const after = deps.getState();
-    const createdId = projectChanged ? importedId : importedId || (
-      after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-        ? after.activeNodeId
-        : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table"));
+    // M8: a void return is read back through createdTableId, so a
+    // concurrent edit creating a second new table makes the receipt
+    // ambiguous and fails loud instead of guessing the active sheet.
+    const createdId = projectChanged ? importedId : createdTableId(importedId, before, after);
     const created = !projectChanged && createdId ? after.nodes[createdId] : undefined;
     if (!createdId || (!projectChanged && !created)) {
       throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");

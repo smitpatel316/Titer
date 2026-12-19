@@ -117,7 +117,7 @@ await pin("Pearson matrix pairs are magnitude-scaled; Spearman pairs stay raw", 
         params: { method },
       }),
     );
-  ok(mk("pearson").webRCode.includes("a_0_1 / max(abs(a_0_1))"), mk("pearson").webRCode);
+  ok(mk("pearson").webRCode.includes("a_0_1 / max(abs(a_0_1), .Machine$double.xmin)"), mk("pearson").webRCode);
   const spearman = mk("spearman");
   ok(spearman.webRCode.includes('cor.test(dat[["A"]][ok_0_1], dat[["B"]][ok_0_1], method="spearman")'), spearman.webRCode);
   ok(!spearman.webRCode.includes("max(abs("), spearman.webRCode);
