@@ -168,6 +168,26 @@ export async function tableMatchesDigest(type: TableType, data: TableData, expec
     data.simulation
   );
   if (!hasNewSemanticFields && (await priorV2TableDigest(type, data)) === expected) return true;
+  // Sweep 146: same scope hole one level down. The legacy v1 digest
+  // covers neither the v2 semantic fields (calculated, variableTypes,
+  // labelVariable, levelOrder, errorFormat, xConversion, summaryFormat,
+  // integerColumns) nor the sweep-142 fields above, so accepting it
+  // unconditionally reads a pre-v2 import edited in any of them as
+  // unedited. An untouched CSV import carries none of them (the import
+  // mints a plain column/XY table), so accept the legacy digest only
+  // while they are all absent.
+  const hasLegacyUncoveredFields = !!(
+    hasNewSemanticFields ||
+    data.calculated?.length ||
+    (data.variableTypes && Object.keys(data.variableTypes).length) ||
+    data.labelVariable ||
+    (data.levelOrder && Object.keys(data.levelOrder).length) ||
+    data.errorFormat ||
+    data.xConversion ||
+    data.summaryFormat ||
+    (data.integerColumns && Object.keys(data.integerColumns).length)
+  );
+  if (hasLegacyUncoveredFields) return false;
   return (await legacyTableDigest(type, data)) === expected;
 }
 
