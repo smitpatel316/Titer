@@ -217,7 +217,9 @@ async function testProductionStaleDiscarded(): Promise<void> {
   const step = report.steps.find((s) => s.stepId === "s2");
   check(
     "759/prod: mid-run mutation fails the analyze step as stale (not success on the old outcome)",
-    step?.status === "failed" && (step.message ?? "").includes("changed while the analysis was running"),
+    // #373 M8 (dc905057): host-side data-drift discard copy preempts the
+    // runner's stale-table message on the production route.
+    step?.status === "failed" && (step.message ?? "").includes("analysis inputs changed during execution. The stale result was discarded"),
     `status=${step?.status} message=${step?.message}`,
   );
   check("759/prod: report is completed-with-failures", report.status === "completed-with-failures", report.status);
