@@ -568,6 +568,11 @@ const fills = (kind: string | undefined) => kind === "rect" || kind === "ellipse
  *  one that isn't is left out alone. What this version doesn't know of one is kept. */
 function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCut?: { count: number }, emphasisCut?: { count: number }): Drawing[] | undefined {
   if (!Array.isArray(v)) return undefined;
+  // Valid drawings seen so far: only the first MAX_DRAWINGS are kept,
+  // so only their malformed emphasis is counted below — a drawing the
+  // cap drops is already named by the cap warning, and counting its
+  // emphasis too double-reported one loss (sweep 140).
+  let keptSoFar = 0;
   const out = v
     .filter(isObj)
     .map((raw) => {
@@ -589,7 +594,8 @@ function readDrawings(v: unknown, issues?: ProjectIssue[], label?: string, capCu
       const badEmphasis = (["bold", "italic", "underline"] as const).some(
         (f) => f in d && typeof d[f] !== "boolean",
       );
-      if (badEmphasis && emphasisCut) emphasisCut.count++;
+      if (badEmphasis && emphasisCut && keptSoFar < MAX_DRAWINGS) emphasisCut.count++;
+      keptSoFar++;
       return defined({
         ...d,
         kind,

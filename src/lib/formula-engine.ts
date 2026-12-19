@@ -695,7 +695,12 @@ export class FormulaModel {
       this.wiredColCount = this.colCount;
       this.refreshCycles();
     }
-    const queue = [...changedKeys];
+    // Seed with every affected cell, not just the changed ones: a
+    // formula the rewire above added to `affected` (its range grew)
+    // is already in the set, so seeding only `changedKeys` would
+    // never traverse ITS dependents — a chain downstream of a
+    // rewired formula kept its stale resolved value (sweep 140).
+    const queue = [...affected];
     while (queue.length) {
       const key = queue.shift()!;
       for (const dependent of this.dependents.get(key) ?? []) {

@@ -604,11 +604,25 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
         );
         return parts.length > 1 ? parts.map((p) => `${name} (${p.label})`) : [name];
       })();
-      const fallbackTitles = [...finalTableTitles, ...(xColumn ? [xColumn.name] : []), ...datasetTitles];
-      const titleValues = [...fallbackTitles, ...rowTitles];
+      // A split table re-emits its X title and row titles in every
+      // part (the branches below write both per part), so they count
+      // once per final title — counting each once undercounted the
+      // break/fallback warning for exactly the split tables the
+      // final-title count above was fixed for (sweep 140). Dataset
+      // titles sit in one part each and count once.
+      const partCount = finalTableTitles.length;
+      const fallbackTitles = [
+        ...finalTableTitles,
+        ...(xColumn ? Array.from({ length: partCount }, () => xColumn.name) : []),
+        ...datasetTitles,
+      ];
+      const titleValues = [
+        ...fallbackTitles,
+        ...Array.from({ length: partCount }, () => rowTitles).flat(),
+      ];
       const cellValues = data.rows.flatMap((r) => (r ?? []).slice(1));
       const breakTitles = titleValues.filter(hasBreak).length;
-      const blankRowTitles = rowTitles.filter(breakOnly).length;
+      const blankRowTitles = rowTitles.filter(breakOnly).length * partCount;
       const fallbackCount = fallbackTitles.filter(breakOnly).length;
       const breakCells = cellValues.filter(hasBreak).length;
       const blankCells = cellValues.filter(breakOnly).length;
