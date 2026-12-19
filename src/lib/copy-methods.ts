@@ -11,7 +11,12 @@
 // it reads a finished result's own rows and never changes a number, so
 // every statistic is bit-identical to the results sheet. Analyses with
 // no faithful one-sentence form (curve fits compared across data sets,
-// matrices, transforms) return undefined and offer no button.
+// matrices, transforms) return undefined and offer no button. Plane 31
+// adds the remaining top tests whose runners emit a single faithful
+// headline: repeated-measures ANOVA (its mixed-effects form keeps a
+// different DFd label, so it still offers no sentence), Friedman,
+// chi-square/Fisher contingency tests, the normality tests, and the
+// two Kolmogorov-Smirnov tests.
 import { factorPhrase, threeWayTermPhrase } from "./factor-names";
 import { andList } from "./format";
 import type { AnalysisParams, AnalysisResult, AnalysisType } from "../stats/types";
@@ -64,10 +69,11 @@ const finite = (v: number | null | undefined): v is number => v != null && Numbe
  *  capital mid-sentence; proper names (Welch's, Mann-Whitney, Pearson)
  *  keep theirs. */
 function article(name: string): string {
-  const demoted = /^(Paired|Unpaired|Ratio|Lognormal|One-sample)\b/.test(name)
+  const demoted = /^(Paired|Unpaired|Ratio|Lognormal|One-sample|Chi-square)\b/.test(name)
     ? name[0].toLowerCase() + name.slice(1)
     : name;
-  return /^[aeiou]/i.test(demoted) ? `An ${demoted}` : `A ${demoted}`;
+  // "one-…" takes "A" (the /w/ sound), not "An".
+  return /^[aeiou]/i.test(demoted) && !/^one\b/i.test(demoted) ? `An ${demoted}` : `A ${demoted}`;
 }
 
 /** Group names as a list ("A, B and C"). */
@@ -359,6 +365,124 @@ function multifactorAnova(p: Params, result: AnalysisResult): string | undefined
   return `A multifactor ANOVA examined the effects of ${andList(factors.map((f) => `“${f}”`))}${on}: ${clauses.join("; ")}.`;
 }
 
+function rmAnova(p: Params, result: AnalysisResult): string | undefined {
+  void p;
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [f, dfn, dfd, pv] = [stat("F"), stat("DFn"), stat("DFd"), stat("P value")];
+  if (!finite(f) || !finite(dfn) || !finite(dfd) || !finite(pv)) return undefined;
+  const names = nameList(result.groups.map((g) => g.name));
+  if (!names) return undefined;
+  let text = `A repeated-measures one-way ANOVA compared the means of ${names}: F(${apaDf(dfn)}, ${apaDf(dfd)}) = ${apaNum(f)}, ${apaP(pv)}.`;
+  const eta2 = stat("R squared (eta squared)");
+  if (finite(eta2)) text += ` Eta squared was ${apaStripZero(eta2)}.`;
+  const eps = stat("Geisser-Greenhouse epsilon");
+  if (finite(eps)) text += ` The Geisser-Greenhouse correction (epsilon = ${apaNum(eps)}) was applied.`;
+  return text;
+}
+
+function friedman(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [q, df, pv] = [stat("Friedman statistic (Q)"), stat("df"), stat("P value")];
+  if (!finite(q) || !finite(df) || !finite(pv)) return undefined;
+  const names = nameList(result.groups.map((g) => g.name));
+  if (!names) return undefined;
+  let text = `${article(result.subtitle ?? "Friedman test")} compared ${names}: Q(${apaDf(df)}) = ${apaNum(q)}, ${apaP(pv)}${tailNote(p)}.`;
+  const w = stat("Kendall's W");
+  if (finite(w)) text += ` Kendall's W was ${apaStripZero(w)}.`;
+  return text;
+}
+
+/** The contingency sentence, in whichever branch the runner took: Fisher's
+ *  exact test on a 2 × 2 (odds ratio), Pearson's/Yates' chi-square (Phi on
+ *  a 2 × 2, Cramér's V on a larger table, plus the trend test when run).
+ *  The branch is read from the row labels the runner emitted, never from
+ *  params, so a saved result sentences as it was actually computed. */
+function chiSquare(p: Params, result: AnalysisResult): string | undefined {
+  void p;
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const fisherP = stat("P value (Fisher's exact test)");
+  if (finite(fisherP)) {
+    const orRow = result.stats.find((s) => s.label.startsWith("Odds ratio ("));
+    if (!orRow || !finite(orRow.value)) return undefined;
+    const base = orRow.label.replace(/ \(.*\)$/, "");
+    const [lo, hi] = [stat(`${base} 95% CI lower`), stat(`${base} 95% CI upper`)];
+    const ci = finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : "";
+    return `${article(result.subtitle ?? "Fisher's exact test")} examined the 2 × 2 contingency table: the odds ratio was ${apaNum(orRow.value)}${ci}, ${apaP(fisherP)}.`;
+  }
+  const chiRow =
+    result.stats.find((s) => s.label === "Chi-square") ?? result.stats.find((s) => s.label === "Chi-square (Yates' correction)");
+  const [df, pv] = [stat("df"), stat("P value")];
+  if (!chiRow || !finite(chiRow.value) || !finite(df) || !finite(pv)) return undefined;
+  const is2x2 = chiRow.label !== "Chi-square" || stat("Phi") != null;
+  let text =
+    `${article(result.subtitle ?? "Pearson's chi-square test")} examined the ${is2x2 ? "2 × 2 " : ""}contingency table: ` +
+    `χ²(${apaDf(df)}) = ${apaNum(chiRow.value)}, ${apaP(pv)}.`;
+  const v = stat("Cramér's V");
+  if (finite(v)) {
+    const [lo, hi] = [stat("Cramér's V 95% CI lower"), stat("Cramér's V 95% CI upper")];
+    text += ` Cramér's V was ${apaStripZero(v)}${finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
+    const [trend, trendP] = [stat("Chi-square for trend"), stat("P value (test for trend)")];
+    if (finite(trend) && finite(trendP))
+      text += ` The chi-square test for trend was χ²(1) = ${apaNum(trend)}, ${apaP(trendP)}.`;
+    return text;
+  }
+  const phi = stat("Phi");
+  if (finite(phi)) {
+    const [lo, hi] = [stat("Phi 95% CI lower"), stat("Phi 95% CI upper")];
+    text += ` Phi was ${apaStripZero(phi)}${finite(lo) && finite(hi) ? ` (95% CI ${apaCi(lo, hi)})` : ""}.`;
+  }
+  return text;
+}
+
+/** The normality tests (Shapiro–Wilk by default): one clause per group,
+ *  the statistic symbol read from the group's own row labels (W, K2, A²
+ *  or D by the chosen test), plus the logarithms clause when the
+ *  lognormal run's rows are present. */
+function normality(p: Params, result: AnalysisResult): string | undefined {
+  void p;
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const symbolOf = (name: string) =>
+    ["W", "K2", "A²", "D"].find((sym) => finite(stat(`${name} — ${sym}`)));
+  const testName = result.subtitle ?? "Shapiro–Wilk test";
+  const sentences: string[] = [];
+  for (const g of result.groups) {
+    const sym = symbolOf(g.name);
+    const pv = stat(`${g.name} — P value`);
+    if (!sym || !finite(pv)) return undefined;
+    sentences.push(`${article(testName)} evaluated ${g.name}: ${sym} = ${apaNum(stat(`${g.name} — ${sym}`))}, ${apaP(pv)}.`);
+    const logP = stat(`${g.name} — log P value`);
+    if (finite(logP)) {
+      const logV = stat(`${g.name} — log ${sym}`);
+      if (!finite(logV)) return undefined;
+      sentences.push(
+        `${article(testName)} on the logarithms evaluated ${g.name}: ${sym} = ${apaNum(logV)}, ${apaP(logP)}.`,
+      );
+    }
+  }
+  return sentences.length ? sentences.join(" ") : undefined;
+}
+
+function kolmogorovSmirnov(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const [d, pv] = [stat("KS distance D"), stat("P value")];
+  if (!finite(d) || !finite(pv)) return undefined;
+  const [A, B] = result.groups.map((g) => g.name);
+  if (!A || !B) return undefined;
+  return `${article(result.subtitle ?? "Kolmogorov-Smirnov test (two-sample)")} compared ${A} and ${B}: D = ${apaNum(d)}, ${apaP(pv)}${tailNote(p)}.`;
+}
+
+function oneSampleKs(p: Params, result: AnalysisResult): string | undefined {
+  const stat = (label: string) => result.stats.find((s) => s.label === label)?.value;
+  const testName = result.subtitle ?? "One-sample Kolmogorov–Smirnov test";
+  const sentences: string[] = [];
+  for (const g of result.groups) {
+    const [d, pv] = [stat(`${g.name} — KS distance D`), stat(`${g.name} — P value`)];
+    if (!finite(d) || !finite(pv)) return undefined;
+    sentences.push(`${article(testName)} evaluated ${g.name}: D = ${apaNum(d)}, ${apaP(pv)}${tailNote(p)}.`);
+  }
+  return sentences.length ? sentences.join(" ") : undefined;
+}
+
 /** The analysis types with a Copy-Methods sentence (the top analyses). */
 export const COPY_METHODS_TYPES: AnalysisType[] = [
   "compare-two-groups",
@@ -370,6 +494,12 @@ export const COPY_METHODS_TYPES: AnalysisType[] = [
   "two-way-anova",
   "three-way-anova",
   "multifactor-anova",
+  "rm-anova",
+  "friedman",
+  "chi-square",
+  "shapiro-wilk",
+  "kolmogorov-smirnov",
+  "one-sample-ks",
 ];
 
 /** The manuscript methods text for a finished result — test, statistic,
@@ -411,6 +541,24 @@ export function methodsSentence(
       break;
     case "multifactor-anova":
       body = multifactorAnova(p, result);
+      break;
+    case "rm-anova":
+      body = rmAnova(p, result);
+      break;
+    case "friedman":
+      body = friedman(p, result);
+      break;
+    case "chi-square":
+      body = chiSquare(p, result);
+      break;
+    case "shapiro-wilk":
+      body = normality(p, result);
+      break;
+    case "kolmogorov-smirnov":
+      body = kolmogorovSmirnov(p, result);
+      break;
+    case "one-sample-ks":
+      body = oneSampleKs(p, result);
       break;
     default:
       body = undefined;

@@ -31358,8 +31358,8 @@ check("upstream 1.1.4: a vector PDF names Titer in its /Creator Info dict", () =
   ok(infoNum !== undefined, "the trailer points at an Info dict");
   ok(pdf.includes(`/Creator (${SOFTWARE})`), "the PDF Info dict names the software that made it");
   ok(
-    pdf.includes(`${infoNum} 0 obj\n<< /Creator (${SOFTWARE}) >>`),
-    "the Info object carries the Creator",
+    pdf.includes(`${infoNum} 0 obj\n<< /Creator (${SOFTWARE}) /Producer (${SOFTWARE}) >>`),
+    "the Info object carries the Creator and Producer (plane31)",
   );
 });
 

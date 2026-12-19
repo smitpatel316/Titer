@@ -353,7 +353,7 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
     }
   });
   const creator = SOFTWARE.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-  objects.push({ head: `<< /Creator (${creator}) >>` });
+  objects.push({ head: `<< /Creator (${creator}) /Producer (${creator}) >>` });
   const infoObj = objects.length;
   const parts: Uint8Array[] = [new TextEncoder().encode("%PDF-1.4\n")];
   const offsets = [0];
