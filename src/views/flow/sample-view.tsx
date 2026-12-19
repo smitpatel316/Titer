@@ -42,7 +42,7 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
   const flowOn = React.useSyncExternalStore(subscribeFlowEnabled, isFlowEnabled, isFlowEnabled);
   // Re-render when the import mirror lands the events in the viewer
   // store; without this the sheet claimed "not loaded" after import.
-  React.useSyncExternalStore(subscribeFlowStore, flowStoreVersion, flowStoreVersion);
+  const flowTick = React.useSyncExternalStore(subscribeFlowStore, flowStoreVersion, flowStoreVersion);
   const loaded = listSamples().includes(ref.sampleId);
   const populations = React.useMemo(() => ref.gating?.populations ?? [], [ref.gating]);
   // FCS export (seq 635): the gated population to write, or the whole
@@ -56,6 +56,10 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
   // Population count / % of parent / % of total over the loaded
   // events, shown in the gating tree; unloaded, no invented numbers.
   const populationStats = React.useMemo(() => {
+    // flowTick invalidates this memo when the viewer store lands new
+    // events (the dep below); referencing it keeps the exhaustive-deps
+    // lint satisfied without dropping the invalidation (CodeRabbit #425).
+    void flowTick;
     if (!loaded || !populations.length) return undefined;
     try {
       const params = ref.parameters.map((p) => p.name);
@@ -70,7 +74,7 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
     } catch {
       return undefined;
     }
-  }, [loaded, populations, ref.parameters, ref.sampleId]);
+  }, [loaded, populations, ref.parameters, ref.sampleId, flowTick]);
   const editTree = (change: (tree: readonly FlowPopulationRef[]) => FlowPopulationRef[]) => {
     const current = readFlowSample(get().nodes[nodeId]?.flowSample);
     if (!current) return;
@@ -93,7 +97,11 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
     try {
       const out = await executeReloadFlowSample(
         { getState: () => get() as never, flush: () => new Promise((resolve) => setTimeout(resolve, 0)) },
-        { sample_id: ref.sampleId },
+        // The executor looks the node up by node id, which differs
+        // from ref.sampleId when createFlowSample suffixed a
+        // collision — passing the sample id reloaded the wrong
+        // sample (or none) for exactly those samples (sweep 142).
+        { sample_id: nodeId },
         nodeId,
       );
       const result = out.result as { event_count: number; warnings: string[] };

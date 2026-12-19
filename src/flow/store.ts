@@ -745,6 +745,9 @@ let viewerBackend: InMemoryFlowStore = new InMemoryFlowStore();
  *  reached via `createFlowStore()`, not here. */
 export function setFlowStoreBackend(next: InMemoryFlowStore): void {
   viewerBackend = next;
+  // Views reading listSamples() must re-read against the new backend
+  // (sweep 142). notifyViewer is module-initialised before any call.
+  notifyViewer();
 }
 
 // The sync facade notifies on every mutation, so a view that read

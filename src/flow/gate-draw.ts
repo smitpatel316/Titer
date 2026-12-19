@@ -74,7 +74,25 @@ export function predicateFromDrawnShape(
     ) {
       vertices.pop();
     }
-    if (vertices.length < 3) return undefined;
+    // Distinct, non-collinear vertices only: a click-drag that traces
+    // a line (or repeats one point) is a zero-area gate, like the
+    // degenerate rect above — no population from it (sweep 142).
+    // Distinctness/collinearity only validate: the stored ring is the
+    // drawn one, repeated junctions included, or dedup would invent
+    // edges the user never drew; and signed area must not be the
+    // degeneracy test — a self-intersecting (bow-tie) gate has zero
+    // signed area but nonempty lobes under even-odd membership
+    // (CodeRabbit #425).
+    const distinct = vertices.filter(
+      (v, i) => vertices.findIndex((w) => w[0] === v[0] && w[1] === v[1]) === i,
+    );
+    if (distinct.length < 3) return undefined;
+    const [ax, ay] = distinct[0];
+    const [bx, by] = distinct[1];
+    const collinear = distinct.every(
+      ([x, y]) => (bx - ax) * (y - ay) - (by - ay) * (x - ax) === 0,
+    );
+    if (collinear) return undefined;
     return { kind: "polygon", xParam, yParam, vertices };
   }
   const { x0, y0, x1, y1 } = shape;
@@ -105,7 +123,9 @@ export function defaultFlowParams(params: readonly string[]): { x?: string; y?: 
     params.find((p) => p === exact) ?? params.find((p) => p.toUpperCase().startsWith(prefix));
   const rest = params.filter((p) => p.toLowerCase() !== "time");
   const x = pick("FSC-A", "FSC") ?? rest[0] ?? params[0];
-  const y = pick("SSC-A", "SSC") ?? rest.find((p) => p !== x) ?? params.find((p) => p !== x);
+  // Time is never the default Y either (sweep 142): a Time+FSC file
+  // has no scatter pair, so Y stays unpicked instead of Time.
+  const y = pick("SSC-A", "SSC") ?? rest.find((p) => p !== x);
   return { x, y: y === x ? undefined : y };
 }
 
@@ -134,7 +154,14 @@ export function appendGatePopulation(
   if (!parent) parent = tree.find((p) => p.parentId === null);
   if (!parent) {
     parent = { id: "all-events", name: "All events", parentId: null };
-    if (tree.some((p) => p.id === parent!.id)) parent = { ...parent, id: "all-events-root" };
+    // Skip every taken id, not just the first fallback (sweep 142):
+    // a tree already holding both spellings as non-roots must not
+    // gain a second population with a duplicate id.
+    let suffix = 1;
+    while (tree.some((p) => p.id === parent!.id)) {
+      suffix++;
+      parent = { ...parent, id: suffix === 2 ? "all-events-root" : `all-events-root-${suffix}` };
+    }
     tree.push(parent);
   }
   const { id, name } = nextGateIdentity(tree);

@@ -302,7 +302,19 @@ export function resolveWspSamplePath(workspacePath: string, sourcePath: string):
   const cut = Math.max(workspacePath.lastIndexOf("/"), workspacePath.lastIndexOf("\\"));
   if (cut < 0) return sourcePath;
   const dir = workspacePath.slice(0, cut);
-  const rel = sep === "\\" ? sourcePath.replace(/\//g, "\\") : sourcePath;
+  // A drive-relative "C:file.fcs" names a file beside the workspace
+  // only when the workspace is on that same drive (sweep 142): on a
+  // different drive it must not silently resolve to an unrelated
+  // same-named file beside the workspace, so the drive-qualified
+  // reference passes through unresolved (CodeRabbit #425). Its
+  // separators follow the workspace's style either way (a
+  // Windows-written "sub\\file.fcs" beside a POSIX workspace is a
+  // subfolder, not a backslash in a filename).
+  const drive = /^([A-Za-z]):/.exec(sourcePath)?.[1];
+  if (drive && workspacePath[1] !== ":") return sourcePath;
+  if (drive && workspacePath[0].toLowerCase() !== drive.toLowerCase()) return sourcePath;
+  const rel0 = drive ? sourcePath.slice(2) : sourcePath;
+  const rel = sep === "\\" ? rel0.replace(/\//g, "\\") : rel0.replace(/\\/g, "/");
   return dir ? `${dir}${sep}${rel}` : `${sep}${rel}`;
 }
 

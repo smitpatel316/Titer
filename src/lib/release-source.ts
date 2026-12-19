@@ -125,7 +125,11 @@ function digestContents(type: TableType, data: TableData): unknown[] {
   return [type, data.columns, data.rows, [...(data.excluded ?? [])].sort(),
     data.groups, data.subgroups, data.replicates, data.summary, data.rowGroups, data.xFormat, data.rowTitleHeader,
     data.calculated, data.variableTypes, data.labelVariable, data.levelOrder,
-    data.errorFormat, data.xConversion, data.summaryFormat, data.integerColumns];
+    data.errorFormat, data.xConversion, data.summaryFormat, data.integerColumns,
+    // Sweep 142: cell formulas, a linked paste and a simulation spec
+    // all change what the table becomes on the next edit/refresh/
+    // re-run, so they are semantic, not presentation.
+    data.cellFormulas, data.linkedPaste, data.simulation];
 }
 
 export function tableDigest(type: TableType, data: TableData): Promise<string> {
@@ -140,8 +144,20 @@ function legacyTableDigest(type: TableType, data: TableData): Promise<string> {
 }
 
 /** True when the table still matches a stored digest (current or legacy). */
+/** The 2.13.0 v2 digest (before sweep 142 added cellFormulas /
+ *  linkedPaste / simulation): still accepted so an untouched table
+ *  imported by that build never reads as edited after upgrading. */
+function priorV2TableDigest(type: TableType, data: TableData): Promise<string> {
+  const contents = [type, data.columns, data.rows, [...(data.excluded ?? [])].sort(),
+    data.groups, data.subgroups, data.replicates, data.summary, data.rowGroups, data.xFormat, data.rowTitleHeader,
+    data.calculated, data.variableTypes, data.labelVariable, data.levelOrder,
+    data.errorFormat, data.xConversion, data.summaryFormat, data.integerColumns];
+  return sha256(new TextEncoder().encode(canonical([DIGEST_VERSION, ...contents])));
+}
+
 export async function tableMatchesDigest(type: TableType, data: TableData, expected: string): Promise<boolean> {
   if (await tableDigest(type, data) === expected) return true;
+  if (await priorV2TableDigest(type, data) === expected) return true;
   return (await legacyTableDigest(type, data)) === expected;
 }
 

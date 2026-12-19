@@ -61,6 +61,50 @@ struct BackupMeta {
     display_name: String,
     source_path: Option<String>,
     saved_at_ms: u64,
+    /// Seq 764 (F4): FNV-1a checksum + length of the snapshot bytes, so a
+    /// bit-flipped (still-valid-JSON) snapshot is refused on restore
+    /// instead of silently restoring altered data. `None` on sidecars
+    /// written before seq 764 — those restore as before (no checksum to
+    /// check against), and the next backup cycle rewrites them whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checksum: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size_bytes: Option<u64>,
+}
+
+/// FNV-1a over the snapshot bytes, 16 lowercase hex chars (same hash as
+/// `backup_key`, over bytes instead of the identity string). Not a
+/// security MAC — it catches disk corruption / torn writes, which is
+/// the seq 764 failure class.
+pub fn snapshot_checksum(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in bytes {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Seq 764 (F4): refuse a snapshot whose bytes no longer match the
+/// sidecar's checksum/length. Legacy sidecars (no checksum) pass.
+fn verify_snapshot(meta: &BackupMeta, bytes: &[u8]) -> Result<(), String> {
+    if let Some(expected) = &meta.checksum {
+        let actual = snapshot_checksum(bytes);
+        if &actual != expected {
+            return Err(format!(
+                "backup snapshot is corrupt (checksum {actual} != sidecar {expected}); refusing to restore altered data — the backup files are kept for inspection"
+            ));
+        }
+    }
+    if let Some(expected_len) = meta.size_bytes {
+        if bytes.len() as u64 != expected_len {
+            return Err(format!(
+                "backup snapshot is corrupt ({} bytes, sidecar says {expected_len}); refusing to restore — the backup files are kept for inspection",
+                bytes.len()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// FNV-1a, 64-bit: deterministic across runs (unlike `DefaultHasher`), so
@@ -189,7 +233,12 @@ fn prune_backups(dir: &Path, now: u64) {
         if !is_valid_key(stem) {
             continue;
         }
-        let stale = read_meta(dir, stem).map(|m| is_stale(m.saved_at_ms, now)).unwrap_or(true);
+        // Seq 764 (F6): a corrupt/unreadable sidecar is NOT stale — the
+        // old `unwrap_or(true)` pruned the snapshot+sidecar pair on the
+        // next list, destroying the only copy. Keep both for inspection;
+        // list/status simply do not offer what they cannot read.
+        let Some(meta) = read_meta(dir, stem) else { continue };
+        let stale = is_stale(meta.saved_at_ms, now);
         // A sidecar with no snapshot is a crash between the snapshot delete
         // and the sidecar delete (or a hand-removed file): nothing to offer.
         let no_snapshot = !snapshot_path(dir, stem).exists();
@@ -247,6 +296,8 @@ pub fn write_backup(
         display_name: display_name.to_string(),
         source_path: source_path.map(|s| s.to_string()),
         saved_at_ms: now,
+        checksum: Some(snapshot_checksum(bytes)),
+        size_bytes: Some(bytes.len() as u64),
     };
     let meta_bytes = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
     write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes())?;
@@ -325,7 +376,14 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     }
     let dir = backups_dir(data_dir);
     let _store = lock_store(&dir)?;
-    fs::read(snapshot_path(&dir, key)).map_err(|e| e.to_string())
+    let bytes = fs::read(snapshot_path(&dir, key)).map_err(|e| e.to_string())?;
+    // Seq 764 (F4/F5): verify before handing bytes to the restore path,
+    // and on mismatch keep both files (never delete-then-fail) so the
+    // user/support can inspect or salvage them.
+    if let Some(meta) = read_meta(&dir, key) {
+        verify_snapshot(&meta, &bytes)?;
+    }
+    Ok(bytes)
 }
 
 /// Deletes a project's backup (both files). Missing is fine — closing a
@@ -455,6 +513,8 @@ mod tests {
             display_name: "Old.hlx".to_string(),
             source_path: Some("/Old.hlx".to_string()),
             saved_at_ms: now_ms().saturating_sub(5 * 24 * 60 * 60 * 1000),
+            checksum: None,
+            size_bytes: None,
         };
         fs::write(snapshot_path(&dir, &stale_key), b"old").expect("stale snapshot");
         fs::write(meta_path(&dir, &stale_key), serde_json::to_string(&stale_meta).expect("stale meta"))
@@ -504,7 +564,7 @@ mod tests {
         started.recv().expect("reader started");
         let early_result = finished.recv_timeout(Duration::from_millis(250));
         let survived = snapshot_path(&dir, &key).exists();
-        let meta = BackupMeta { display_name: "In progress".into(), source_path: None, saved_at_ms: now_ms() };
+        let meta = BackupMeta { display_name: "In progress".into(), source_path: None, saved_at_ms: now_ms(), checksum: None, size_bytes: None };
         fs::write(meta_path(&dir, &key), serde_json::to_vec(&meta).expect("meta JSON")).expect("sidecar");
         drop(lock);
         reader.join().expect("reader completed");
@@ -579,6 +639,65 @@ mod tests {
         let data = scratch_dir();
         assert!(backup_status(&data, "file:/Never.hlx").expect("status").is_none(), "an unknown project has no backup");
         assert!(list_backups(&data).expect("list").is_empty(), "an empty store lists nothing");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn bit_flipped_snapshot_is_refused_and_kept_seq764() {
+        // F4: valid-JSON bit-flip (42 -> 99) must not restore altered.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
+            .expect("write");
+        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":99}").expect("bit-flip");
+        let err = read_backup(&data, &entry.key).expect_err("altered snapshot must be refused");
+        assert!(err.contains("corrupt"), "refusal names corruption: {err}");
+        assert!(snapshot_path(&dir, &entry.key).exists(), "snapshot kept for inspection");
+        assert!(meta_path(&dir, &entry.key).exists(), "sidecar kept for inspection");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn truncated_snapshot_is_refused_seq764() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
+            .expect("write");
+        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":4").expect("truncate");
+        assert!(read_backup(&data, &entry.key).is_err(), "length mismatch must be refused");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn corrupt_sidecar_pair_survives_prune_seq764() {
+        // F6: corrupt sidecar -> pair kept, simply not offered.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Corrupt.hlx");
+        fs::write(snapshot_path(&dir, &key), b"{\"cell\":42}").expect("snapshot");
+        fs::write(meta_path(&dir, &key), b"{not json").expect("corrupt sidecar");
+        let list = list_backups(&data).expect("list");
+        assert!(list.is_empty(), "unreadable sidecar is not offered");
+        assert!(snapshot_path(&dir, &key).exists(), "snapshot must survive prune");
+        assert!(meta_path(&dir, &key).exists(), "sidecar must survive prune");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn legacy_sidecar_without_checksum_still_restores_seq764() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Legacy.hlx");
+        fs::write(snapshot_path(&dir, &key), b"legacy").expect("snapshot");
+        fs::write(
+            meta_path(&dir, &key),
+            format!("{{\"display_name\":\"Legacy.hlx\",\"source_path\":null,\"saved_at_ms\":{}}}", now_ms()),
+        )
+        .expect("legacy sidecar");
+        assert_eq!(read_backup(&data, &key).expect("legacy read"), b"legacy");
+        assert_eq!(list_backups(&data).expect("list").len(), 1, "legacy backup still listed");
         cleanup(&data);
     }
 }
