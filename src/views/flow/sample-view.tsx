@@ -13,6 +13,7 @@ import { listSamples } from "../../flow/store";
 import { confirmDelete, pickSavePath } from "../../native";
 import { readFlowSample, type FlowPopulationRef, type FlowSampleRef } from "../../flow/sample";
 import { FlowGateEditor, GatingTreePanel } from "../../flow/gating-panel";
+import { executeReloadFlowSample } from "../../store/mcp-flow";
 import { createPopulation, deletePopulation, renamePopulation, reparentPopulation, setPopulationPredicate, validateGatingTree } from "../../flow/gating";
 import { AddFloatingNoteButton, FloatingNotesLayer } from "../../components/floating-notes";
 
@@ -45,6 +46,8 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
   const [exportPopulationId, setExportPopulationId] = React.useState("");
   const [exportNote, setExportNote] = React.useState<string | null>(null);
   const [gateError, setGateError] = React.useState<string | null>(null);
+  const [reloadNote, setReloadNote] = React.useState<string | null>(null);
+  const [, setReloadTick] = React.useState(0);
   const selectedPopulation = populations.find((population) => population.id === exportPopulationId);
   const editTree = (change: (tree: readonly FlowPopulationRef[]) => FlowPopulationRef[]) => {
     const current = readFlowSample(get().nodes[nodeId]?.flowSample);
@@ -57,6 +60,28 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
       if (!next.some((population) => population.id === exportPopulationId)) setExportPopulationId("");
     } catch (error) {
       setGateError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  // Save/reopen (FCS Lane C): a reopened project holds this reference,
+  // its gates and its graphs but no events. Reload imports the recorded
+  // FCS file under this sample's own id and reapplies compensation +
+  // transforms, so the existing gates/graphs draw live again — instead
+  // of minting a second sample they do not point at.
+  const doReload = async () => {
+    try {
+      const out = await executeReloadFlowSample(
+        { getState: () => get() as never, flush: () => new Promise((resolve) => setTimeout(resolve, 0)) },
+        { sample_id: ref.sampleId },
+        nodeId,
+      );
+      const result = out.result as { event_count: number; warnings: string[] };
+      setReloadNote(
+        `Reloaded ${result.event_count.toLocaleString()} events from ${ref.sourcePath}.` +
+          (result.warnings.length ? ` ${result.warnings.join(" ")}` : ""),
+      );
+      setReloadTick((tick) => tick + 1);
+    } catch (e) {
+      setReloadNote(`Reload failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
   const doExportFcs = async () => {
@@ -97,8 +122,20 @@ function FlowSampleSheet({ node, sample: ref }: { node: ProjectNode; sample: Flo
           {ref.acquiredAt ? ` · ${ref.acquiredAt}` : ""}
         </p>
         <p className="text-small text-secondary">
-          {loaded ? "Events loaded — its graphs draw live." : "Events not loaded — import its FCS file again to draw it."}
+          {loaded
+            ? "Events loaded — its graphs draw live."
+            : flowOn
+              ? "Events not loaded — reload them from its FCS file to draw its gates and graphs."
+              : "Events not loaded — turn on the FlowJo module in Settings, then reload them from its FCS file."}
         </p>
+        {!loaded && flowOn && (
+          <div>
+            <Button variant="ghost" onClick={() => void doReload()}>
+              Reload events from FCS file
+            </Button>
+          </div>
+        )}
+        {reloadNote && <p className="text-small text-secondary">{reloadNote}</p>}
       </div>
       <div className="flex flex-col gap-2">
         <h2 className="text-regular font-semibold">Parameters</h2>

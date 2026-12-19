@@ -88,6 +88,7 @@ for (const [fn, label] of [
   ["choose_prism_file", "choosePrismFile"],
   ["choose_data_file", "chooseDataFile"],
   ["choose_fcs_file", "chooseFcsFile"],
+  ["choose_wsp_file", "chooseWspFile"],
   ["choose_method_file", "chooseMethodFile"],
   ["choose_merge_file", "chooseMergeFile"],
 ] as const) {
@@ -105,8 +106,8 @@ check(
   mainRs.includes("DialogGateState>().forget_window(&label)"),
 );
 check(
-  "750 XWIN SRC no ungated pick_file outside presenters (6 pickers, all in choose_*)",
-  (mainRs.match(/\.pick_file\(/g) ?? []).length === 6,
+  "750 XWIN SRC no ungated pick_file outside presenters (7 pickers, all in choose_*)",
+  (mainRs.match(/\.pick_file\(/g) ?? []).length === 7,
   `${(mainRs.match(/\.pick_file\(/g) ?? []).length} pick_file sites`,
 );
 

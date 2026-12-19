@@ -29,9 +29,10 @@ import {
   type FlowTransformKind,
   type FlowTransformResult,
 } from "../flow/transforms";
+import { parseFlowWorkspace, resolveWspSamplePath } from "../flow/wsp-reader";
 import type { TableData } from "../store/types";
 import type { DocumentState } from "./mcp-document";
-import { writeFile as nativeWriteFile } from "../native";
+import { readText as nativeReadText, writeFile as nativeWriteFile } from "../native";
 
 /** What the flow jobs need, injectable so a harness can drive them
  *  without a webview (defaults: the real store actions + Tauri commands). */
@@ -73,6 +74,9 @@ export interface FlowJobDeps {
   /** The FCS exporter (seq 635; default: the real `flow_export_fcs`
    *  Tauri command). */
   exportFcs?: (args: FlowFcsExportArgs) => Promise<FlowFcsExportSummary>;
+  /** Read a text file (the `.wsp` workspace XML; default: the real
+   *  `read_text` call). Injectable so a harness can drive the import. */
+  readTextFile?: (path: string) => Promise<string>;
   /** Wait for the store to settle after a dispatch (see mcp-dispatch.ts). */
   flushUntilRevision?: (before: number) => Promise<void>;
   flush?: () => Promise<void>;
@@ -223,6 +227,271 @@ export async function executeImportFcs(
       warnings: summary.warnings,
     },
     created: { sample_id: sampleNodeId },
+  };
+}
+
+/** Apply a sample reference's recorded compensation (when asked) and
+ *  display transforms to its freshly imported store columns, in
+ *  raw → compensate → transform order. Gate coordinates live in
+ *  compensated + transformed space, so a `.wsp` import or a reload
+ *  that skipped this would evaluate every gate on raw values.
+ *  Failures warn by sample/parameter name and report what actually
+ *  applied — never a silent partial. */
+async function applyRecordedCompensationAndTransforms(
+  deps: FlowJobDeps,
+  ref: FlowSampleRef,
+  applyCompensation: boolean,
+  warnings: string[],
+): Promise<{ compensationApplied: boolean; transformsApplied: number }> {
+  let compensationApplied = false;
+  if (applyCompensation && ref.compensation) {
+    try {
+      const apply =
+        deps.applyCompensation ??
+        ((id: string, input: ApplyCompensationInput) => createFlowStore().applyCompensation(id, input));
+      const state = await apply(ref.sampleId, {
+        fluorochromes: ref.compensation.fluorochromes,
+        matrix: ref.compensation.spillover,
+        source: ref.compensation.source,
+      });
+      compensationApplied = state.applied;
+    } catch (e) {
+      warnings.push(
+        `Sample "${ref.name}": compensation could not be applied — ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  let transformsApplied = 0;
+  for (const transform of ref.transforms ?? []) {
+    try {
+      const apply = deps.applyFlowTransform ?? applyFlowTransform;
+      await apply(ref.sampleId, transform.parameter, transform);
+      transformsApplied++;
+    } catch (e) {
+      warnings.push(
+        `Sample "${ref.name}": transform on "${transform.parameter}" could not be applied — ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  return { compensationApplied, transformsApplied };
+}
+
+/** The `import-flow-workspace` job's args. */
+export interface ImportFlowWorkspaceJobArgs {
+  path?: unknown;
+}
+
+/** Import one FlowJo `.wsp` workspace (FCS Lane C): parse the
+ *  workspace, import each sample's FCS file (relative DataSet URIs
+ *  resolve against the workspace folder), and overlay the workspace's
+ *  gating tree, compensation and transforms on the imported sample —
+ *  applying compensation + transforms to the store so the gates
+ *  evaluate in the space they were drawn in. A sample whose FCS file
+ *  cannot be imported still lands as a reference node carrying its
+ *  gates (events not loaded), warned by name, so the workspace
+ *  structure is never silently dropped; it can be reloaded later.
+ *  This is the user entry the `.wsp` reader lacked: Open, drag-drop,
+ *  Open With, Open Recent and File ▸ Import FlowJo Workspace all land
+ *  here, and the module-off guard refuses before anything is read. */
+export async function executeImportFlowWorkspace(
+  deps: FlowJobDeps,
+  args: ImportFlowWorkspaceJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error(
+      "The FlowJo module is off — turn it on in Settings before importing a FlowJo workspace.",
+    );
+  }
+  const path = reqString(args.path, "path");
+  if (!path.trim()) throw new Error('Job argument "path" must not be empty.');
+  const create =
+    deps.createFlowSample ??
+    (() => {
+      throw new Error("This window can't create a flow sample (no createFlowSample).");
+    });
+  const read = deps.readTextFile ?? nativeReadText;
+  const parsed = parseFlowWorkspace(await read(path));
+  if (!parsed.samples.length) {
+    throw new Error(
+      `“${path}” lists no samples${parsed.warnings.length ? ` (${parsed.warnings.join("; ")})` : ""} — nothing was imported.`,
+    );
+  }
+  const warnings: string[] = [...parsed.warnings];
+  const importer = deps.importFcs ?? importFcs;
+  const samples: Record<string, unknown>[] = [];
+  const createdIds: string[] = [];
+  for (const { sample: wspRef } of parsed.samples) {
+    let sampleId = `wsp-${crypto.randomUUID()}`;
+    while (Object.hasOwn(deps.getState().nodes, sampleId)) sampleId = `wsp-${crypto.randomUUID()}`;
+    const sourcePath = resolveWspSamplePath(path, wspRef.sourcePath);
+    let ref: FlowSampleRef | null = null;
+    let loaded = false;
+    let compensationApplied = false;
+    let transformsApplied = 0;
+    if (!sourcePath) {
+      warnings.push(`Sample "${wspRef.name}": the workspace names no FCS file — imported as a reference only, events not loaded.`);
+    } else {
+      try {
+        const summary = await importer(sourcePath, sampleId, wspRef.name);
+        const imported = buildFlowSampleRef(summary);
+        ref = {
+          ...imported,
+          name: wspRef.name,
+          ...(wspRef.gating ? { gating: wspRef.gating } : {}),
+          ...(wspRef.transforms ? { transforms: wspRef.transforms } : {}),
+          ...(wspRef.compensation
+            ? { compensation: { ...wspRef.compensation, applied: false } }
+            : imported.compensation
+              ? { compensation: imported.compensation }
+              : {}),
+        };
+        const fcsParams = new Set(summary.parameters.map((p) => p.name));
+        const missing = (wspRef.parameters ?? []).map((p) => p.name).filter((name) => !fcsParams.has(name));
+        if (missing.length) {
+          warnings.push(
+            `Sample "${wspRef.name}": the FCS file has no parameter(s) ${missing.join(", ")} the workspace gates on.`,
+          );
+        }
+        if (wspRef.eventCount > 0 && wspRef.eventCount !== summary.eventCount) {
+          warnings.push(
+            `Sample "${wspRef.name}": the workspace recorded ${wspRef.eventCount} events but the FCS file holds ${summary.eventCount}.`,
+          );
+        }
+        // Only the workspace's own matrix applies: its gates were drawn
+        // against that compensation state. A matrix the FCS file merely
+        // carries (no workspace matrix) stays unapplied, exactly like a
+        // plain FCS import.
+        const applied = await applyRecordedCompensationAndTransforms(
+          deps,
+          ref,
+          wspRef.compensation !== undefined,
+          warnings,
+        );
+        compensationApplied = applied.compensationApplied;
+        transformsApplied = applied.transformsApplied;
+        if (ref.compensation) ref = { ...ref, compensation: { ...ref.compensation, applied: compensationApplied } };
+        loaded = true;
+      } catch (e) {
+        warnings.push(
+          `Sample "${wspRef.name}": its FCS file "${sourcePath}" could not be imported (${e instanceof Error ? e.message : String(e)}) — imported as a reference only, events not loaded.`,
+        );
+      }
+    }
+    if (!ref) {
+      ref = {
+        ...wspRef,
+        sampleId,
+        sourcePath,
+        ...(wspRef.compensation ? { compensation: { ...wspRef.compensation, applied: false } } : {}),
+      };
+    }
+    const beforeRevision = deps.getState().revision;
+    const nodeId = create(ref);
+    if (deps.flushUntilRevision) await deps.flushUntilRevision(beforeRevision);
+    else await deps.flush?.();
+    createdIds.push(nodeId);
+    if (loaded) await mirrorSampleToViewer(deps, ref);
+    samples.push({
+      sample_id: nodeId,
+      name: ref.name,
+      source_path: ref.sourcePath,
+      event_count: ref.eventCount,
+      populations: ref.gating?.populations.length ?? 0,
+      loaded,
+      compensation_applied: compensationApplied,
+      transforms_applied: transformsApplied,
+    });
+  }
+  return {
+    result: {
+      project_id: projectId,
+      path,
+      version: parsed.version ?? null,
+      flowjo_version: parsed.flowJoVersion ?? null,
+      samples,
+      warnings,
+    },
+    created: { sample_ids: createdIds },
+  };
+}
+
+/** The `reload-flow-sample` job's args. */
+export interface ReloadFlowSampleJobArgs {
+  sample_id?: unknown;
+}
+
+/** Reload one saved sample's events into its own sampleId (FCS Lane
+ *  C, save/reopen): a reopened project holds the sample reference,
+ *  gates and graphs but no events, and re-importing the FCS file
+ *  used to mint a second sample the gates/graphs do not point at.
+ *  This imports the recorded source file under the saved id, then
+ *  reapplies the recorded compensation (when it was applied) and
+ *  transforms, so the existing gates and graphs draw live again. */
+export async function executeReloadFlowSample(
+  deps: FlowJobDeps,
+  args: ReloadFlowSampleJobArgs,
+  projectId: string,
+): Promise<{ result: unknown; created?: Record<string, unknown> }> {
+  if (!isFlowEnabled()) {
+    throw new Error(
+      "The FlowJo module is off — turn it on in Settings before reloading a flow sample.",
+    );
+  }
+  const sampleId = reqString(args.sample_id, "sample_id");
+  const node = deps.getState().nodes[sampleId];
+  if (!node || node.type !== "sample" || !node.flowSample) {
+    throw new Error(`No flow sample "${sampleId}" in this project — import it first (titer_import_fcs).`);
+  }
+  const ref = readFlowSample(node.flowSample);
+  if (!ref) {
+    throw new Error(`Sample "${sampleId}" in this project is not a readable flow sample.`);
+  }
+  if (!ref.sourcePath) {
+    throw new Error(`Sample "${ref.name}" records no source file — there is nothing to reload from.`);
+  }
+  if (ref.sourceKind !== "fcs") {
+    throw new Error(
+      `Sample "${ref.name}" points at a ${ref.sourceKind} sidecar, which cannot be reloaded yet — re-import its FCS file.`,
+    );
+  }
+  const importer = deps.importFcs ?? importFcs;
+  const summary = await importer(ref.sourcePath, ref.sampleId, ref.name, ref.dataset);
+  if (summary.sampleId !== ref.sampleId) {
+    throw new Error(
+      `Reloaded "${ref.sourcePath}" under sample id "${summary.sampleId}", not the saved "${ref.sampleId}" — the saved gates would not see it.`,
+    );
+  }
+  const warnings: string[] = [...summary.warnings];
+  const fcsParams = new Set(summary.parameters.map((p) => p.name));
+  const missing = ref.parameters.map((p) => p.name).filter((name) => !fcsParams.has(name));
+  if (missing.length) {
+    warnings.push(`Sample "${ref.name}": the FCS file has no parameter(s) ${missing.join(", ")} the saved sample records.`);
+  }
+  if (summary.eventCount !== ref.eventCount) {
+    warnings.push(
+      `Sample "${ref.name}": the saved sample recorded ${ref.eventCount} events but the FCS file now holds ${summary.eventCount}.`,
+    );
+  }
+  const applied = await applyRecordedCompensationAndTransforms(
+    deps,
+    ref,
+    ref.compensation?.applied === true,
+    warnings,
+  );
+  await mirrorSampleToViewer(deps, ref);
+  return {
+    result: {
+      project_id: projectId,
+      sample_id: ref.sampleId,
+      name: ref.name,
+      source_path: ref.sourcePath,
+      event_count: summary.eventCount,
+      populations: ref.gating?.populations.length ?? 0,
+      compensation_applied: applied.compensationApplied,
+      transforms_applied: applied.transformsApplied,
+      warnings,
+    },
   };
 }
 

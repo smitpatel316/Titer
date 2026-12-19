@@ -96,6 +96,7 @@ import {
   isGoneReadError,
   isPrismFile,
   isRunOnOpenTrusted,
+  isWspFile,
   oversizeReadMessage,
   prismDropSkippedMessage,
   prismFileOpenMessage,
@@ -1096,6 +1097,10 @@ export function useDocument() {
     if (entry.kind === "local") {
       if (isFcsFile(entry.path)) {
         void importFcsFile(entry.path);
+        return;
+      }
+      if (isWspFile(entry.path)) {
+        void importWspFile(entry.path);
         return;
       }
       // A data file in Open Recent (plane30 lane D) re-imports as data —
@@ -3178,6 +3183,12 @@ export function useDocument() {
       await importFcsFile(opening.path);
       return;
     }
+    // A FlowJo workspace imports its samples + gates into the current
+    // project; it never takes a tab either.
+    if (isWspFile(opening.path)) {
+      await importWspFile(opening.path);
+      return;
+    }
     // A data file (plane30 lane D) imports as a table in the current
     // project, like FCS — it never takes a tab as a project load.
     if (isDataFilePath(opening.path)) {
@@ -3207,6 +3218,7 @@ export function useDocument() {
     // Open Recent, a Finder double-click) imports as a flow sample in
     // this project — it is never read as project text.
     if (isFcsFile(path)) return importFcsFile(path);
+    if (isWspFile(path)) return importWspFile(path);
     // A data file handed to the project opener (File ▸ Open…, Open
     // Recent via the shell, a Finder double-click — plane30 lane D)
     // imports as a table in this project through the ordinary data
@@ -3416,6 +3428,8 @@ export function useDocument() {
     importData,
     importFcsFile,
     importFcs,
+    importWspFile,
+    importWsp,
     applyMethodFile,
     applyMethod,
     applyTemplate,
@@ -3477,11 +3491,11 @@ export function useDocument() {
   const openPaths = (paths: string[]) => {
     // A `.pzt` opens as a project (the shell forgets its name — see
     // `opening_for` in main.rs); a `.pzm` applies to the active table.
-    const { projects, methods, prism, data, fcs, unknown } = classifyOpenPaths(paths);
+    const { projects, methods, prism, data, fcs, wsp, unknown } = classifyOpenPaths(paths);
     if (unknown.length) {
       void native.alert(
         "Can't Open File",
-        "Titer can only open .hlx project files and .pzt templates, apply .pzm method files, and import .pzfx / .prism / .pzf Prism files, .csv / .tsv / .txt / .dat / .prn / .xlsx data files and .fcs flow-cytometry files. To convert a Prism file without opening it, use File ▸ Convert….",
+        "Titer can only open .hlx project files and .pzt templates, apply .pzm method files, and import .pzfx / .prism / .pzf Prism files, .csv / .tsv / .txt / .dat / .prn / .xlsx data files and .fcs flow-cytometry / .wsp FlowJo workspace files. To convert a Prism file without opening it, use File ▸ Convert….",
       );
     }
     // FCS files import as flow samples — all of them, in drop order
@@ -3489,6 +3503,13 @@ export function useDocument() {
     if (fcs.length) {
       void (async () => {
         for (const path of fcs) await importFcsFile(path);
+      })();
+    }
+    // FlowJo workspaces import their samples + gates — all of them,
+    // in drop order, each failure alerting by name.
+    if (wsp.length) {
+      void (async () => {
+        for (const path of wsp) await importWspFile(path);
       })();
     }
     if (projects.length) openProjectsOrSay(projects);
@@ -3678,6 +3699,7 @@ export function useDocument() {
     importPrism,
     importData,
     importFcs,
+    importWsp,
     mergeProject,
     projectMerged,
     dismissProjectMerged,

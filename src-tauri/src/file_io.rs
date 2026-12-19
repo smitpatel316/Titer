@@ -283,7 +283,10 @@ pub(crate) fn read_file_text(path: &str, allowed: &[&str], fallback_decode: bool
 /// blocking-pool thread instead; the app stays responsive.
 #[tauri::command]
 pub(crate) async fn read_text(path: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["hlx", "pzt", "pzm"]))
+    // FCS Lane C: `.wsp` (FlowJo workspace XML) rides the same strict
+    // UTF-8 read; its cap stays the 64 MiB import bound (`read_cap_for`
+    // only grants the project bound to hlx/pzt/pzm).
+    tokio::task::spawn_blocking(move || read_text_with_bom(path, &["hlx", "pzt", "pzm", "wsp"]))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -287,6 +287,25 @@ function sourcePathFromUri(uri: string | undefined): string {
   return path;
 }
 
+/** Resolve one sample's DataSet path against the workspace file's
+ *  folder (FCS Lane C): FlowJo writes relative URIs for samples that
+ *  live beside the `.wsp`, and the importer must look there — not in
+ *  the process working directory. Absolute paths (POSIX, Windows
+ *  drive, UNC) pass through; an empty path stays empty. The join
+ *  keeps the workspace path's own separator style. */
+export function resolveWspSamplePath(workspacePath: string, sourcePath: string): string {
+  if (!sourcePath) return "";
+  if (sourcePath.startsWith("/") || sourcePath.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(sourcePath)) {
+    return sourcePath;
+  }
+  const sep = workspacePath.includes("\\") && !workspacePath.includes("/") ? "\\" : "/";
+  const cut = Math.max(workspacePath.lastIndexOf("/"), workspacePath.lastIndexOf("\\"));
+  if (cut < 0) return sourcePath;
+  const dir = workspacePath.slice(0, cut);
+  const rel = sep === "\\" ? sourcePath.replace(/\//g, "\\") : sourcePath;
+  return dir ? `${dir}${sep}${rel}` : `${sep}${rel}`;
+}
+
 function readCompensation(node: XmlNode | undefined, warnings: string[], sampleName: string): FlowCompensationRef | undefined {
   if (!node) return undefined;
   const paramsNode = childOf(node, "parameters");

@@ -112,6 +112,8 @@ function DocProbe() {
   (window.__TITER_E2E_APP__ as { doc?: unknown }).doc = {
     importFcs: () => actions.current!.importFcs(),
     importFcsFile: (path: string) => actions.current!.importFcsFile(path),
+    importWsp: () => actions.current!.importWsp(),
+    importWspFile: (path: string) => actions.current!.importWspFile(path),
   };
   return null;
 }

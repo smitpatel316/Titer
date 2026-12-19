@@ -20,6 +20,13 @@ export const isPrismFile = (path: string) => {
  *  never opened as a project. */
 export const isFcsFile = (path: string) => path.toLowerCase().endsWith(".fcs");
 
+/** A FlowJo workspace file (any case) — imported as flow samples with
+ *  their gates, never opened as a project. The reader
+ *  (`src/flow/wsp-reader.ts`) existed with no user entry path (FCS
+ *  Lane C, Dec 18 2026): every entry surface routes `.wsp` through
+ *  this classifier exactly like `.fcs`. */
+export const isWspFile = (path: string) => path.toLowerCase().endsWith(".wsp");
+
 /** Every file handed to Titer (drag-drop, Open With, Open Recent, the
  *  Open panel) routes by extension through this one classifier, so no
  *  entry path can send a file to the wrong opener. */
@@ -29,13 +36,15 @@ export interface OpenPathClasses {
   prism: string[];
   data: string[];
   fcs: string[];
+  wsp: string[];
   unknown: string[];
 }
 
 export function classifyOpenPaths(paths: readonly string[]): OpenPathClasses {
-  const out: OpenPathClasses = { projects: [], methods: [], prism: [], data: [], fcs: [], unknown: [] };
+  const out: OpenPathClasses = { projects: [], methods: [], prism: [], data: [], fcs: [], wsp: [], unknown: [] };
   for (const path of paths) {
     if (isFcsFile(path)) out.fcs.push(path);
+    else if (isWspFile(path)) out.wsp.push(path);
     else if (isProjectFile(path) || isTemplatePath(path)) out.projects.push(path);
     else if (isMethodPath(path)) out.methods.push(path);
     else if (isPrismFile(path)) out.prism.push(path);

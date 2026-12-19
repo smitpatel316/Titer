@@ -2585,7 +2585,10 @@ export function parseProjectFile(
   }
   /** The item with this id: one of the file's own, never a name every object has ("constructor"). */
   const nodeOf = (id: unknown) => (isIn(nodes, id) ? nodes[id as string] : undefined);
-  // Analyses and graphs belong to a table: drop those whose table didn't survive.
+  // Analyses belong to a table and graphs to a table or a flow sample
+  // (FCS Lane C: a flow graph hangs under its sample, seq 450 — the
+  // table-only check dropped every flow graph on reopen as
+  // "unreadable"): drop those whose parent didn't survive.
   // Figures, info sheets and samples live at the project root (a figure may span tables),
   // so they stay.
   // Orphaned analyses stay too (v2 item 5): their table is gone, and the saved
@@ -2603,7 +2606,12 @@ export function parseProjectFile(
       }
       continue;
     }
-    if (node.type !== "table" && nodeOf(node.parentId)?.type !== "table") {
+    const parentType = nodeOf(node.parentId)?.type;
+    if (
+      node.type !== "table" &&
+      parentType !== "table" &&
+      !(node.type === "graph" && parentType === "sample")
+    ) {
       delete nodes[node.id];
       skipped++;
     }
