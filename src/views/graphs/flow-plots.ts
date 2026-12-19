@@ -29,7 +29,11 @@ import {
   buildFlowPseudocolorPlot,
   type FlowFigure,
 } from "../../flow/viewer";
-import { XY_AXES, xAxisRange, yAxisRange } from "./plot-helpers";
+import { chromeLayout, titleOf, XY_AXES, xAxisRange, yAxisRange } from "./plot-helpers";
+import { defaultFlowParams, gateLabel } from "../../flow/gate-draw";
+import { getColumn, sampleStats } from "../../flow/store";
+import { resolvePopulationIndices } from "../../flow/stats";
+import type { FlowPopulationPredicate } from "../../flow/sample";
 
 /** The live gating tree for a flow graph's options: the sample node's
  *  gating populations, attached at render time (never persisted) so a
@@ -58,26 +62,95 @@ export const isFlowGraphType = (type: string): boolean => type.startsWith("flow-
  *  The axes-only figure gets it too, so the settings move the axes even
  *  before a sample is named. Titles are untouched: the range helpers
  *  return only type/ticks/range, never a title. */
-const withAxes = (fig: GraphFigure, options: GraphOptions): GraphFigure => ({
-  ...fig,
-  layout: {
-    ...fig.layout,
-    xaxis: {
-      ...((fig.layout.xaxis as Record<string, unknown> | undefined) ?? {}),
-      ...xAxisRange(options, undefined, options.gridX),
+const axisTitleText = (axis: unknown): string => {
+  const title = (axis as { title?: { text?: string } | string } | undefined)?.title;
+  return typeof title === "string" ? title : (title?.text ?? "");
+};
+
+const withAxes = (fig: GraphFigure, options: GraphOptions): GraphFigure => {
+  const chrome = chromeLayout(options);
+  // A title typed by hand wins over the builder's parameter title; a
+  // deleted title stays deleted (titleOf). The graph title likewise:
+  // the user's, else the builder's "Dot plot: Y vs X".
+  const xText = titleOf(options, "x", axisTitleText(fig.layout.xaxis));
+  const yText = titleOf(options, "y", axisTitleText(fig.layout.yaxis));
+  return {
+    ...fig,
+    layout: {
+      ...chrome,
+      ...fig.layout,
+      ...(options.title ? { title: chrome.title } : {}),
+      xaxis: {
+        ...((fig.layout.xaxis as Record<string, unknown> | undefined) ?? {}),
+        ...xAxisRange(options, undefined, options.gridX),
+        title: { text: xText },
+        automargin: true,
+      },
+      yaxis: {
+        ...((fig.layout.yaxis as Record<string, unknown> | undefined) ?? {}),
+        ...yAxisRange(options, undefined, options.gridY),
+        title: { text: yText },
+        automargin: true,
+      },
     },
-    yaxis: {
-      ...((fig.layout.yaxis as Record<string, unknown> | undefined) ?? {}),
-      ...yAxisRange(options, undefined, options.gridY),
-    },
-  },
-});
+  };
+};
+
+/** The parameters a flow graph plots: the picks in its options, else the
+ *  defaults for its sample (FSC-A × SSC-A when present — Dec 18 QA), so a
+ *  graph whose picks were cleared (sample changed) still draws labelled
+ *  axes instead of empty ones. Undefined when no sample is loaded. */
+export function effectiveFlowParams(options: GraphOptions): { x?: string; y?: string } {
+  if (options.flowXParam && options.flowYParam) {
+    return { x: options.flowXParam, y: options.flowYParam };
+  }
+  let defaults: { x?: string; y?: string } = {};
+  if (options.flowSampleId) {
+    try {
+      defaults = defaultFlowParams(sampleStats(options.flowSampleId).params.map((p) => p.name));
+    } catch {
+      defaults = {};
+    }
+  }
+  return { x: options.flowXParam ?? defaults.x, y: options.flowYParam ?? defaults.y };
+}
+
+/** The gate overlay for a 2-D flow graph: every population gated on this
+ *  parameter pair, labelled with its % of parent (Dec 18 QA: drawing a
+ *  gate must show what it caught). Membership is the stats engine's, so
+ *  the % is the population stats' %. Empty when the sample is unloaded
+ *  or no gate sits on this pair — the viewer filters by pair too. */
+function gateOverlayFor(
+  options: GraphOptions,
+): { predicate: FlowPopulationPredicate; label: string }[] {
+  const populations = options.flowPopulations ?? [];
+  const gated = populations.filter((p) => p.predicate);
+  if (!options.flowSampleId || !gated.length) return [];
+  try {
+    const paramNames = sampleStats(options.flowSampleId).params.map((p) => p.name);
+    const columns = paramNames.map((name) => getColumn(options.flowSampleId!, name));
+    const indices = resolvePopulationIndices(columns, paramNames, populations);
+    const total = sampleStats(options.flowSampleId).eventCount;
+    return gated.map((p) => {
+      const count = indices.get(p.id)?.length ?? 0;
+      const parentCount =
+        p.parentId === null ? total : (indices.get(p.parentId)?.length ?? total);
+      const pct = parentCount > 0 ? (count / parentCount) * 100 : 0;
+      return { predicate: p.predicate!, label: gateLabel(p.name, pct) };
+    });
+  } catch {
+    return [];
+  }
+}
 
 const axesOnly = (xName: string, yName: string, options: GraphOptions): GraphFigure =>
   withAxes(
     {
       data: [],
-      layout: { xaxis: { title: xName || "X" }, yaxis: { title: yName || "Y" } },
+      layout: {
+        xaxis: { title: { text: xName || "X" }, automargin: true },
+        yaxis: { title: { text: yName || "Y" }, automargin: true },
+      },
     },
     options,
   );
@@ -110,23 +183,25 @@ const dotPlot: GraphModule = {
   defaults: { pointSize: 4 },
   points: () => true,
   build: (_columns: Column[], options: GraphOptions) => {
-    if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
-      return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
+    const { x: xParam, y: yParam } = effectiveFlowParams(options);
+    if (!options.flowSampleId || !xParam || !yParam) {
+      return axesOnly(xParam ?? "", yParam ?? "", options);
     }
     return safeBuild(
       options,
       () =>
         buildFlowDotPlot({
           sampleId: options.flowSampleId!,
-          xParam: options.flowXParam!,
-          yParam: options.flowYParam!,
+          xParam,
+          yParam,
           bins: options.flowBins,
           downsampleCap: options.flowDownsampleCap,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayFor(options),
         }),
-      options.flowXParam,
-      options.flowYParam,
+      xParam,
+      yParam,
     );
   },
 };
@@ -137,22 +212,24 @@ const densityPlot: GraphModule = {
   axes: XY_AXES,
   palette: "viridis",
   build: (_columns: Column[], options: GraphOptions) => {
-    if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
-      return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
+    const { x: xParam, y: yParam } = effectiveFlowParams(options);
+    if (!options.flowSampleId || !xParam || !yParam) {
+      return axesOnly(xParam ?? "", yParam ?? "", options);
     }
     return safeBuild(
       options,
       () =>
         buildFlowDensityPlot({
           sampleId: options.flowSampleId!,
-          xParam: options.flowXParam!,
-          yParam: options.flowYParam!,
+          xParam,
+          yParam,
           bins: options.flowBins,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayFor(options),
         }),
-      options.flowXParam,
-      options.flowYParam,
+      xParam,
+      yParam,
     );
   },
 };
@@ -163,22 +240,24 @@ const contourPlot: GraphModule = {
   axes: XY_AXES,
   palette: "viridis",
   build: (_columns: Column[], options: GraphOptions) => {
-    if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
-      return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
+    const { x: xParam, y: yParam } = effectiveFlowParams(options);
+    if (!options.flowSampleId || !xParam || !yParam) {
+      return axesOnly(xParam ?? "", yParam ?? "", options);
     }
     return safeBuild(
       options,
       () =>
         buildFlowContourPlot({
           sampleId: options.flowSampleId!,
-          xParam: options.flowXParam!,
-          yParam: options.flowYParam!,
+          xParam,
+          yParam,
           bins: options.flowBins,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayFor(options),
         }),
-      options.flowXParam,
-      options.flowYParam,
+      xParam,
+      yParam,
     );
   },
 };
@@ -190,23 +269,25 @@ const pseudocolorPlot: GraphModule = {
   defaults: { pointSize: 4 },
   points: () => true,
   build: (_columns: Column[], options: GraphOptions) => {
-    if (!options.flowSampleId || !options.flowXParam || !options.flowYParam) {
-      return axesOnly(options.flowXParam ?? "", options.flowYParam ?? "", options);
+    const { x: xParam, y: yParam } = effectiveFlowParams(options);
+    if (!options.flowSampleId || !xParam || !yParam) {
+      return axesOnly(xParam ?? "", yParam ?? "", options);
     }
     return safeBuild(
       options,
       () =>
         buildFlowPseudocolorPlot({
           sampleId: options.flowSampleId!,
-          xParam: options.flowXParam!,
-          yParam: options.flowYParam!,
+          xParam,
+          yParam,
           bins: options.flowBins,
           downsampleCap: options.flowDownsampleCap,
           populationId: options.flowPopulationId,
           gatingPopulations: options.flowPopulations,
+          gateOverlay: gateOverlayFor(options),
         }),
-      options.flowXParam,
-      options.flowYParam,
+      xParam,
+      yParam,
     );
   },
 };
@@ -218,21 +299,22 @@ const flowHistogram: GraphModule = {
   defaults: { fill: 0.7 },
   patterns: () => true,
   build: (_columns: Column[], options: GraphOptions) => {
-    if (!options.flowSampleId || !options.flowXParam) {
-      return axesOnly(options.flowXParam ?? "", "Count", options);
+    const { x: xParam } = effectiveFlowParams(options);
+    if (!options.flowSampleId || !xParam) {
+      return axesOnly(xParam ?? "", "Count", options);
     }
     return safeBuild(
       options,
       () =>
         buildFlowHistogram({
           sampleId: options.flowSampleId!,
-          param: options.flowXParam!,
+          param: xParam,
           bins: options.flowBins,
           populationId: options.flowPopulationId,
           overlayPopulationIds: options.flowPopulationIds,
           gatingPopulations: options.flowPopulations,
         }),
-      options.flowXParam,
+      xParam,
       "Count",
     );
   },

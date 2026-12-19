@@ -37,7 +37,14 @@ import { useAnalysis, useAnalyses } from "../analyses/use-analysis";
 import { isPluginAnalysisResult } from "../analyses";
 import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
-import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
+import { effectiveFlowParams, isFlowGraphType, withFlowPopulations } from "./flow-plots";
+import { FlowGraphBar } from "./flow-graph-bar";
+import {
+  appendGatePopulation,
+  gateDragMode,
+  predicateFromDrawnShape,
+  type FlowGateTool,
+} from "../../flow/gate-draw";
 import { listSamples } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
 import { addFittedCurve } from "./fitted-curve";
@@ -159,7 +166,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
-  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId } =
+  const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId, updateFlowSampleGating } =
     useProjectStore();
   const type = node.graphType!;
   const family = GRAPHS[type].family;
@@ -224,6 +231,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // The drawing bar's tool in hand: the pointer, or a kind to draw; the drawing chosen, by
   // its place in the list (never saved, as the points picked).
   const [tool, setTool] = React.useState<DrawTool>("select");
+  // The gate tool in hand on a flow graph (Dec 18 QA): distinct from the
+  // annotation drawing tools — a gate drag creates a population. The two
+  // are mutually exclusive; picking one puts the other down.
+  const [gateTool, setGateTool] = React.useState<FlowGateTool | null>(null);
   const [chosen, setChosen] = React.useState<number | null>(null);
   // A search result found here: its drawing picked.
   useFound(node.id, (target) => {
@@ -521,6 +532,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFlowGraph, nodes, rootOrder, options.flowSampleId, parent?.id]);
+  // The sample node a gate drawn here belongs to, and the parameters the
+  // graph actually plots (picks, else FSC-A × SSC-A defaults) — the
+  // on-graph selectors show these, and a gate predicates on them.
+  const flowSampleNodeId = isFlowGraph
+    ? (options.flowSampleId ?? (parent?.type === "sample" ? parent.id : undefined) ?? flowContext?.samples[0]?.id)
+    : undefined;
+  const flowParams = isFlowGraph
+    ? effectiveFlowParams({ ...options, flowSampleId: flowSampleNodeId })
+    : { x: undefined, y: undefined };
   // Its axes: connected lines' rows can stand at their titles' values when all are numbers.
   const rowsAt = GRAPHS[type].placesRows ? rowValues(columns, dataset?.titles) : undefined;
   const atValues = !!rowsAt;
@@ -773,7 +793,26 @@ export function GraphView({ node }: { node: ProjectNode }) {
     // own texts, and a drawing's move is the drawing's own drag).
     onPlotMove.current = (moved, names) => {
       if (Array.isArray(moved.shapes)) {
-        const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number } | undefined;
+        const shape = moved.shapes.at(-1) as { type?: string; x0?: number; y0?: number; x1?: number; y1?: number; path?: string } | undefined;
+        // A gate tool's shape is a population, not an annotation
+        // (Dec 18 QA): predicate on the plotted pair, appended to the
+        // sample's gating tree under the population this graph plots
+        // (or the root). The redraw overlays it with its % label.
+        if (gateTool && shape && flowSampleNodeId && flowParams.x && flowParams.y) {
+          const predicate = predicateFromDrawnShape(gateTool, shape, flowParams.x, flowParams.y);
+          const sampleNode = nodes[flowSampleNodeId];
+          const ref = sampleNode?.type === "sample" ? readFlowSample(sampleNode.flowSample) : null;
+          if (predicate && ref) {
+            const { populations } = appendGatePopulation(
+              ref.gating?.populations ?? [],
+              predicate,
+              options.flowPopulationId,
+            );
+            updateFlowSampleGating(flowSampleNodeId, { populations });
+          }
+          setGateTool(null);
+          return;
+        }
         const drawing = shape && drawingOf(tool, shape, breaksRef.current);
         if (drawing) set({ drawings: [...drawings, drawing] });
         setTool("select");
@@ -812,6 +851,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") {
         setTool("select");
+        setGateTool(null);
         setChosen(null);
         clearSelection();
         // Seq 953: Escape clears the shared selection too, so a table's
@@ -1573,8 +1613,15 @@ export function GraphView({ node }: { node: ProjectNode }) {
       const keys = drawnKeys(fig.data);
       if (keys.size) Object.assign(fig.layout, { dragmode: "select", selectdirection: "d" });
       // A drawing tool in hand: Plotly draws its shape (a text is placed by a click).
+      // A gate tool in hand draws its gate instead, in the gate colour.
       const mode = drawMode(tool);
       if (mode !== undefined) Object.assign(fig.layout, { dragmode: mode, newshape: NEW_SHAPE });
+      if (gateTool) {
+        Object.assign(fig.layout, {
+          dragmode: gateDragMode(gateTool),
+          newshape: { line: { color: "#ef4444", width: 2 }, fillcolor: "rgba(239,68,68,0.08)", opacity: 1 },
+        });
+      }
       // Labels render with super/subscripts (seq 548): the drawn figure is
       // formatted, while `fig` itself stays raw — the selection keys and
       // `setDrawn` below read the raw series, and every export re-draws
@@ -1667,6 +1714,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     defaultFont,
     pValueTick,
     tool,
+    gateTool,
   ]);
 
   // Frees Plotly's resources when the chart disappears (no data, or leaving the view).
@@ -2467,7 +2515,28 @@ export function GraphView({ node }: { node: ProjectNode }) {
         {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
         {hasData && (axes.x || axes.y) && (
           <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
-            <DrawingBar tool={tool} onTool={setTool} />
+            {isFlowGraph && flowContext && (
+              <FlowGraphBar
+                params={flowContext.params}
+                xParam={flowParams.x}
+                yParam={flowParams.y}
+                histogram={type === "flow-histogram"}
+                gateTool={gateTool}
+                onXParam={(flowXParam) => set({ flowXParam })}
+                onYParam={(flowYParam) => set({ flowYParam })}
+                onGateTool={(next) => {
+                  setGateTool(next);
+                  if (next) setTool("select");
+                }}
+              />
+            )}
+            <DrawingBar
+              tool={tool}
+              onTool={(next) => {
+                setTool(next);
+                if (next !== "select") setGateTool(null);
+              }}
+            />
             {chosenDrawing && (
               <DrawingStyle
                 drawing={chosenDrawing}

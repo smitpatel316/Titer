@@ -80,6 +80,7 @@ import { galleryBatchDuplicate } from "../lib/gallery";
 import { cloneGraphPlan, type CloneOptions, type ClonePlan } from "../lib/clone-graph";
 import { propagateUnifyStyle, unifyGraphsPlan } from "../lib/graph-unify";
 import { createSampleNode, readFlowSample, type FlowCompensationRef, type FlowGatingRef, type FlowSampleRef, type FlowTransformRef } from "../flow/sample";
+import { defaultFlowParams } from "../flow/gate-draw";
 import { createSummaryTableNode } from "../flow/summary";
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, newFigurePanels } from "../lib/figure";
 import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
@@ -3446,18 +3447,20 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
             ? { ...newGraphOptions(graphType, parent?.data?.errorFormat), title: parent.name }
             : newGraphOptions(graphType, parent?.data?.errorFormat));
         // FlowJo (seq 450): a flow graph made from its sample starts
-        // plotted — the sample named, its first parameters picked — so the
+        // plotted — the sample named, FSC-A × SSC-A picked when the
+        // sample has them (Dec 18 QA; never Time by default) — so the
         // new graph draws at once instead of empty axes. Only the missing
         // picks fill in; a caller that named them keeps theirs.
         if (graphType.startsWith("flow-") && parent?.type === "sample") {
           const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
+          const defaults = defaultFlowParams(params);
           options = {
             ...options,
             flowSampleId: options.flowSampleId ?? parent.id,
-            flowXParam: options.flowXParam ?? params[0],
+            flowXParam: options.flowXParam ?? defaults.x,
             ...(graphType === "flow-histogram"
               ? {}
-              : { flowYParam: options.flowYParam ?? params[1] }),
+              : { flowYParam: options.flowYParam ?? defaults.y }),
           };
         }
         const id = genId("graph");
