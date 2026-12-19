@@ -74,7 +74,7 @@ await check("Low211 CONTROL: normalized inventories with ids catch a wrong paren
 // ── Low#77: workflow route outcome is the host-returned value. ──
 await check("Low77 FIX (source-contract): l1 records host-returned outcome for readBack", () => {
   const l1 = src("equiv/l1-4pl.ts");
-  ok(l1.includes("recordOutcome?.(outcome)"), "host must record the returned outcome");
+  ok(l1.includes("recordOutcome?.(created.outcome)"), "host must record the returned outcome");
   ok(l1.includes("readBack(store, tableId, analysisId, returnedOutcome)"), "readBack must consume the returned outcome");
   ok(!l1.includes("readBack(store, tableId, analysisId, persisted"), "readBack must not consume the persisted cache");
 });
