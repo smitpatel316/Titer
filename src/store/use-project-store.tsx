@@ -3482,6 +3482,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         if (graphType.startsWith("flow-") && parent?.type === "sample") {
           const params = readFlowSample(parent.flowSample)?.parameters.map((p) => p.name) ?? [];
           const defaults = defaultFlowParams(params);
+          // The autocomplete title is the sample's name; a flow plot's
+          // title names its parameter pair ("PE-A vs FITC-A") and must
+          // follow the pickers, so the suggested title does not stick.
+          // A caller-set title is the user's and stays.
+          if (!graphOptions && options.title === parent.name) {
+            const { title: _suggested, ...rest } = options;
+            options = rest;
+          }
           options = {
             ...options,
             flowSampleId: options.flowSampleId ?? parent.id,
