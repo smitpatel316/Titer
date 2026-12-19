@@ -3487,8 +3487,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           // follow the pickers, so the suggested title does not stick.
           // A caller-set title is the user's and stays.
           if (!graphOptions && options.title === parent.name) {
-            const { title: _suggested, ...rest } = options;
-            options = rest;
+            // Empty title = the builder's parameter-pair title, which
+            // follows the pickers (flow-plots withAxes).
+            options = { ...options, title: "" };
           }
           options = {
             ...options,
