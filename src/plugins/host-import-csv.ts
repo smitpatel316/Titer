@@ -145,8 +145,18 @@ export function createCsvImportSession(identity: PluginHostIdentity, host: CsvHo
         throw new Error("The CSV needs a table name, declared server and valid release checksum.");
       }
       intent.phase = "confirming";
-      const approved = await host.confirm(host.title(), name, source);
-      validate(intent);
+      let approved: boolean;
+      try {
+        approved = await host.confirm(host.title(), name, source);
+        validate(intent);
+      } catch (error) {
+        // A dialog failure (or a tab switch while it was up) must
+        // not brick the intent in "confirming" until expiry: it is
+        // stopped, answerable as such, and a fresh target can start
+        // (sweep 142).
+        if (intent.phase === "confirming") intent.phase = "stopped";
+        throw error;
+      }
       if (!approved) {
         intent.phase = "stopped";
         return { confirmed: false };
