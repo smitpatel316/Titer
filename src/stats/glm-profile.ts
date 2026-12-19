@@ -33,8 +33,17 @@ export function glmProfileStatements(family: "binomial()" | "poisson()", coefInd
     `if(is.null(f)||!isTRUE(f$converged)) Inf else f$deviance};` +
     `pbound<-function(j,sgn){bj<-unname(coef(m)[j]);sj<-unname(sqrt(diag(vcov(m)))[j]);` +
     `if(!is.finite(sj)||sj<=0) return(NA_real_);g<-function(b)pf(b,j)-(m$deviance+qchisq(0.95,1));` +
+    // pf answers Inf when a constrained refit fails or does not
+    // converge — at a candidate far past the bound that is the
+    // deviance having blown up, i.e. the crossing itself, not a
+    // reason to walk further out and report the bound unbounded.
+    // Bisect the bracket treating a non-finite g as the crossed
+    // side; first check g at the estimate itself is finite, so a
+    // refit that fails everywhere (an aliased start) stays NA.
+    `g0<-tryCatch(g(bj),error=function(e) Inf);if(!is.finite(g0)) return(NA_real_);` +
     `step<-sj;for(it in 1:80){cand<-bj+sgn*step;gv<-tryCatch(g(cand),error=function(e) Inf);` +
-    `if(is.finite(gv)&&gv>=0) return(tryCatch(uniroot(g,c(bj,cand),tol=1e-10)$root,error=function(e) NA_real_));` +
+    `if(is.na(gv)||gv>=0){lo<-bj;hi<-cand;for(it2 in 1:100){mid<-(lo+hi)/2;gm<-tryCatch(g(mid),error=function(e) Inf);` +
+    `if(is.finite(gm)&&gm<0) lo<-mid else hi<-mid};return((lo+hi)/2)};` +
     `step<-step*2;if(step>1e7*max(1,abs(bj))) break};NA_real_};` +
     `${assigns}`
   );

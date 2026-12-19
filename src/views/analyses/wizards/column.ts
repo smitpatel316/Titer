@@ -1260,9 +1260,12 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
   // Two raters give Cohen's kappa; three or more give Fleiss' kappa.
   kappa: {
     questions: (_, table, tableType) => {
+      // On an XY table the X set is not a rater; every Y set is offered
+      // — yNames would drop text rating columns (it keeps only sets
+      // holding numbers), leaving a text-ratings kappa unaskable.
       const raters =
         tableType === "xy"
-          ? yNames(table)
+          ? table.sets.slice(1).filter((s) => !isLabel(table, s.name)).map((s) => s.name)
           : table.columns.filter((c) => !isLabel(table, c.name)).map((c) => c.name);
       return [
         {

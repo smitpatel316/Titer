@@ -132,8 +132,17 @@ export function computeFleissKappa(countsBySubject: number[][]): FleissKappaStat
   return { nSubjects, nRaters, pBar: full.pBar, pe: full.pe, ...kappaInference(full.kappa, se) };
 }
 
-/** One column's category label per row: the trimmed cell text, null when blank. */
-const labelsOf = (c: Column): (string | null)[] => c.cells.map((v) => (v == null || v.trim() === "" ? null : v.trim()));
+/** One column's category label per row: the trimmed cell text, null when
+ *  blank. A numeric code is canonicalised ("1", "1.0" and "01" are the
+ *  same rating — two raters' columns routinely format the same scale
+ *  differently), while text labels keep their exact text. */
+const labelsOf = (c: Column): (string | null)[] =>
+  c.cells.map((v) => {
+    if (v == null || v.trim() === "") return null;
+    const t = v.trim();
+    const num = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t) ? Number(t) : NaN;
+    return Number.isFinite(num) && Math.abs(num) <= Number.MAX_SAFE_INTEGER ? String(num) : t;
+  });
 
 /** Category order: numeric ascending when every label is a number
  *  (rating scales read 1, 2, 3…), else first appearance down the

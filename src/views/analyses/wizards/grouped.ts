@@ -184,7 +184,9 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
               const quoted = (list: string[]) =>
                 andList([
                   ...list.slice(0, FACTOR_LIST_CAP).map((n) => `“${n}”`),
-                  ...(list.length > FACTOR_LIST_CAP ? [`and ${list.length - FACTOR_LIST_CAP} more`] : []),
+                  // andList supplies the "and" — prefixing it here read
+                  // "… and and 2 more" past the cap.
+                  ...(list.length > FACTOR_LIST_CAP ? [`${list.length - FACTOR_LIST_CAP} more`] : []),
                 ]);
               const aNames = chosenSets(a) ?? setNames(table);
               const bNames = dataRows(table);

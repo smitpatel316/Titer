@@ -195,7 +195,9 @@ export function detectPlateGrid(rows: string[][]): PlateDetection {
     if (letters.length < MIN_PLATE_ROWS) continue;
     // Further grids: later rows with the same header shape + letter run.
     let extraGrids = 0;
-    for (let j = r + 1; j < rows.length; j++) {
+    // From r itself: a second grid can follow the first with no blank
+    // separator line, and starting past it missed that grid entirely.
+    for (let j = r; j < rows.length; j++) {
       const later = plateHeaderAt(rows[j] ?? []);
       if (later === null) continue;
       const letterAt2 = later.start === 0 ? 0 : later.start - 1;
@@ -224,7 +226,12 @@ export function detectPlateGrid(rows: string[][]): PlateDetection {
  *  neutral "Value" — guessing "Absorbance" for a fluorescence read
  *  would mislabel the data. */
 function plateValueName(metadata: PlateMetadata[]): string {
-  const wavelength = metadata.find((m) => /wavelength|filter/i.test(m.name));
+  // A fluorescence read's excitation/emission wavelength is not an
+  // absorbance: only a plain wavelength/filter line names one.
+  const fluor = metadata.some((m) => /fluor|luminescen/i.test(`${m.name} ${m.value}`));
+  const wavelength = fluor
+    ? undefined
+    : metadata.find((m) => /wavelength|filter/i.test(m.name) && !/excit|emiss/i.test(m.name));
   if (wavelength) return `Absorbance (${wavelength.value})`;
   const kind = metadata.find((m) => /result|endpoint|read type|assay type|measurement/i.test(m.name));
   if (kind && kind.value.trim() !== "") return kind.value.trim().slice(0, 60);
