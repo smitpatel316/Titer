@@ -203,13 +203,23 @@ pub fn refusal_log_line(
 /// Seq 788: append the refusal line to `<app_data>/session-gate.log`,
 /// creating the directory if needed. Best-effort: a log failure must
 /// never change the refusal (or turn it into a launch).
+/// Sweep 144: cap the refusal log — a launch loop (a script retrying
+/// over SSH) appends one line per refusal forever otherwise. Past the
+/// cap the next refusal starts the file fresh; the newest trace, the
+/// one a support report needs, is always present.
+const REFUSAL_LOG_MAX_BYTES: u64 = 256 * 1024;
+
 pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     use std::io::Write;
     let _ = std::fs::create_dir_all(app_data_dir);
+    let path = app_data_dir.join("session-gate.log");
+    let oversized = std::fs::metadata(&path).map(|m| m.len() > REFUSAL_LOG_MAX_BYTES).unwrap_or(false);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
-        .append(true)
-        .open(app_data_dir.join("session-gate.log"))
+        .write(true)
+        .append(!oversized)
+        .truncate(oversized)
+        .open(&path)
     {
         let _ = f.write_all(line.as_bytes());
     }
@@ -316,6 +326,20 @@ mod tests {
         write_refusal_log(&dir, &refusal_log_line(2, "2.13.0", Some(false), &["SSH_CLIENT"]));
         let text = std::fs::read_to_string(dir.join("session-gate.log")).expect("log exists");
         assert_eq!(text.lines().count(), 2, "refusals append, never truncate: {text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refusal_log_is_capped_sweep144() {
+        let dir = std::env::temp_dir().join(format!("titer-session-gate-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("session-gate.log"), vec![b'x'; (REFUSAL_LOG_MAX_BYTES + 1) as usize])
+            .expect("oversized log");
+        write_refusal_log(&dir, &refusal_log_line(3, "2.13.1", Some(false), &["SSH_CLIENT"]));
+        let text = std::fs::read_to_string(dir.join("session-gate.log")).expect("log exists");
+        assert_eq!(text.lines().count(), 1, "oversized log restarts with the newest trace: {text}");
+        assert!(text.contains("ts_ms=3"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

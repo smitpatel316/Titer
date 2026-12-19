@@ -185,6 +185,20 @@ fn entry_from_meta(dir: &Path, key: &str, meta: &BackupMeta) -> BackupEntry {
     }
 }
 
+/// Sweep 144: a snapshot whose length no longer matches its sidecar
+/// (truncated/torn) is not offered as restorable — list/status would
+/// otherwise present a backup that restore then refuses. The pair is
+/// kept for inspection; only the offer is withheld. Legacy sidecars
+/// (no recorded length) pass, as before.
+fn snapshot_size_matches(dir: &Path, key: &str, meta: &BackupMeta) -> bool {
+    match meta.size_bytes {
+        Some(expected) => fs::metadata(snapshot_path(dir, key))
+            .map(|m| m.len() == expected)
+            .unwrap_or(false),
+        None => true,
+    }
+}
+
 /// True when `name` is a leftover temp from this module's own `write_atomic`:
 /// `<16-hex key>.hlx.tmp-<pid>-<counter>` (or the `.json` sidecar's temp) —
 /// the exact shape `crate::unique_tmp_path` produces. Anything else that
@@ -237,7 +251,15 @@ fn prune_backups(dir: &Path, now: u64) {
         // old `unwrap_or(true)` pruned the snapshot+sidecar pair on the
         // next list, destroying the only copy. Keep both for inspection;
         // list/status simply do not offer what they cannot read.
-        let Some(meta) = read_meta(dir, stem) else { continue };
+        let Some(meta) = read_meta(dir, stem) else {
+            // Sweep 144: a corrupt sidecar with NO snapshot has no pair
+            // left to keep for inspection — prune the orphan sidecar
+            // instead of keeping it forever.
+            if !snapshot_path(dir, stem).exists() {
+                let _ = fs::remove_file(meta_path(dir, stem));
+            }
+            continue;
+        };
         let stale = is_stale(meta.saved_at_ms, now);
         // A sidecar with no snapshot is a crash between the snapshot delete
         // and the sidecar delete (or a hand-removed file): nothing to offer.
@@ -335,7 +357,9 @@ pub fn list_backups(data_dir: &Path) -> Result<Vec<BackupEntry>, String> {
             continue;
         }
         if let Some(meta) = read_meta(&dir, stem) {
-            entries.push(entry_from_meta(&dir, stem, &meta));
+            if snapshot_size_matches(&dir, stem, &meta) {
+                entries.push(entry_from_meta(&dir, stem, &meta));
+            }
         }
     }
     entries.sort_by_key(|e| std::cmp::Reverse(e.saved_at_ms));
@@ -365,6 +389,11 @@ pub fn backup_status(data_dir: &Path, identity: &str) -> Result<Option<BackupEnt
         let _ = fs::remove_file(meta_path(&dir, &key));
         return Ok(None);
     }
+    // Sweep 144: a length-mismatched snapshot is corrupt; do not offer
+    // it (the pair stays on disk for inspection).
+    if !snapshot_size_matches(&dir, &key, &meta) {
+        return Ok(None);
+    }
     Ok(Some(entry_from_meta(&dir, &key, &meta)))
 }
 
@@ -380,9 +409,18 @@ pub fn read_backup(data_dir: &Path, key: &str) -> Result<Vec<u8>, String> {
     // Seq 764 (F4/F5): verify before handing bytes to the restore path,
     // and on mismatch keep both files (never delete-then-fail) so the
     // user/support can inspect or salvage them.
-    if let Some(meta) = read_meta(&dir, key) {
-        verify_snapshot(&meta, &bytes)?;
-    }
+    // Sweep 144: a missing/corrupt sidecar must not skip verification
+    // and hand back unverified (possibly altered) bytes — that defeats
+    // seq 764 for exactly the corruption it exists to catch. Legacy
+    // sidecars still parse (checksum None) and restore as before.
+    let Some(meta) = read_meta(&dir, key) else {
+        return Err(
+            "backup sidecar is missing or corrupt; refusing to restore unverified data \
+             — the backup files are kept for inspection"
+                .to_string(),
+        );
+    };
+    verify_snapshot(&meta, &bytes)?;
     Ok(bytes)
 }
 
@@ -698,6 +736,48 @@ mod tests {
         .expect("legacy sidecar");
         assert_eq!(read_backup(&data, &key).expect("legacy read"), b"legacy");
         assert_eq!(list_backups(&data).expect("list").len(), 1, "legacy backup still listed");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn corrupt_or_missing_sidecar_refuses_unverified_restore_sweep144() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
+            .expect("write");
+        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":99}").expect("bit-flip");
+        fs::write(meta_path(&dir, &entry.key), b"{not json").expect("corrupt sidecar");
+        let err = read_backup(&data, &entry.key).expect_err("corrupt sidecar must not skip verification");
+        assert!(err.contains("unverified"), "{err}");
+        assert!(snapshot_path(&dir, &entry.key).exists(), "pair kept");
+        fs::remove_file(meta_path(&dir, &entry.key)).expect("drop sidecar");
+        assert!(read_backup(&data, &entry.key).is_err(), "missing sidecar must not skip verification");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn truncated_snapshot_is_not_offered_sweep144() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "file:/Dose.hlx", "Dose.hlx", None, b"{\"cell\":42}")
+            .expect("write");
+        fs::write(snapshot_path(&dir, &entry.key), b"{\"cell\":4").expect("truncate");
+        assert!(list_backups(&data).expect("list").is_empty(), "truncated backup not listed");
+        assert!(backup_status(&data, "file:/Dose.hlx").expect("status").is_none(), "not offered");
+        assert!(snapshot_path(&dir, &entry.key).exists(), "pair kept for inspection");
+        assert!(meta_path(&dir, &entry.key).exists(), "pair kept for inspection");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn corrupt_orphan_sidecar_is_pruned_sweep144() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Orphan.hlx");
+        fs::write(meta_path(&dir, &key), b"{not json").expect("corrupt orphan sidecar");
+        assert!(list_backups(&data).expect("list").is_empty());
+        assert!(!meta_path(&dir, &key).exists(), "orphan corrupt sidecar pruned");
         cleanup(&data);
     }
 }
