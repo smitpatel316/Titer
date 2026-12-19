@@ -38,7 +38,11 @@ check("seq788: refusal log written in app data before exit(3), names only", () =
   const logAt = main.indexOf("write_refusal_log");
   const exitAt = main.indexOf("app.handle().exit(3)");
   ok(logAt > 0 && exitAt > logAt, "log write precedes exit(3) in main setup");
-  ok(!gate.includes("SSH_CLIENT\")") || gate.includes("never values"), "marker values never logged");
+  // Sweep 144: the old assertion was vacuous (the "never values"
+  // comment made the right side always true). Pin the mechanism: the
+  // log line takes marker NAMES, and no env value is read for logging.
+  ok(gate.includes("ssh_markers_present: &[&str]"), "log takes marker names only");
+  ok(!gate.includes('env::var("SSH_'), "marker values are never read for the log");
 });
 
 let failed = 0;

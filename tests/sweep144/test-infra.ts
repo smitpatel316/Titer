@@ -1,0 +1,38 @@
+/// <reference types="node" />
+// Sweep 144 pins (test-infra): window 87ad73cb..fd4c2e1f.
+// Run: node --import tsx tests/sweep144/test-infra.ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+// @ts-expect-error plain .mjs script, no types
+import { findUnpinned } from "../../scripts/coverage-diff.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (rel: string) => readFileSync(resolve(root, rel), "utf8");
+let passed = 0;
+function test(name: string, fn: () => void) { fn(); passed++; console.log(`ok   ${name}`); }
+
+test("coverage-diff reports unpinned Rust surface", () => {
+  assert.deepEqual(findUnpinned(["src-tauri/src/never-pinned.rs"], []), ["src-tauri/src/never-pinned.rs"]);
+  assert.deepEqual(findUnpinned(["src-tauri/src/backup.rs"], ["readFileSync('src-tauri/src/backup.rs')"]), []);
+});
+
+test("CITATION.cff date matches the 2.13.1 release (2026-12-19)", () => {
+  const cff = read("CITATION.cff");
+  assert.ok(cff.includes("version: 2.13.1"));
+  assert.ok(cff.includes("date-released: 2026-12-19"));
+});
+
+test("plane32 marker-values pin is not vacuous", () => {
+  const pin = read("tests/plane32/backup-session-gate.ts");
+  assert.ok(!pin.includes('|| gate.includes("never values")'));
+  assert.ok(pin.includes("ssh_markers_present: &[&str]"));
+});
+
+test("sweep144 suite is wired into test chain and scoped gate", () => {
+  assert.ok(read("package.json").includes('"test:sweep144"'));
+  assert.ok(read("scripts/scoped-gate.mjs").includes('"sweep144"'));
+});
+
+console.log(`sweep144 test-infra: ${passed} passed`);
