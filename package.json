@@ -73,20 +73,11 @@
     "test:fcs-open": "node --import tsx tests/fcs-open-routing.ts",
     "test:plane28": "node --import tsx tests/plane28/checkin-r.ts && node --import tsx tests/plane28/cumming-log-ratio.ts && node --import tsx tests/plane28/seq938-followon.ts && node --import tsx tests/plane28/seq946-gap1.ts && node --import tsx tests/plane28/seq947-refband.ts && node --import tsx tests/plane28/373-fixes-1.ts && node --import tsx tests/plane28/373-fixes-2.ts",
     "test:plane29": "node --import tsx tests/plane29/seq949-grouped-outliers.ts && node --import tsx tests/plane29/e.ts && node --import tsx tests/plane29/seq951-axis-formats.ts && node --import tsx tests/plane29/groups-on-x.ts && node --import tsx tests/plane29/seq948-factor-naming.ts && node --import tsx tests/plane29/seq953-selection.ts",
-    "test:plane30": "node --import tsx tests/plane30/cr-burndown-2.ts && node --import tsx tests/plane30/a.ts && node --import tsx tests/plane30/seq750.ts && node --import tsx tests/plane30/radar-power.ts && node --import tsx tests/plane30/d.ts",
+    "test:plane30": "node --import tsx tests/plane30/cr-burndown-2.ts && node --import tsx tests/plane30/a.ts && node --import tsx tests/plane30/seq750.ts && node --import tsx tests/plane30/radar-power.ts && node --import tsx tests/plane30/d.ts && node --import tsx tests/plane30/373-m6-residual.ts",
     "test:sweep139": "node --import tsx tests/sweep139/checkin-r.ts && node --import tsx tests/sweep139/estimation-stats.ts && node --import tsx tests/sweep139/export-mcp.ts && node --import tsx tests/sweep139/refband-ui.ts && node --import tsx tests/sweep139/test-infra.ts",
     "test:sweep140": "node --import tsx tests/sweep140/stats-new.ts && node --import tsx tests/sweep140/graphs.ts && node --import tsx tests/sweep140/store-ui.ts && node --import tsx tests/sweep140/mcp-rust.ts && node --import tsx tests/sweep140/test-infra.ts",
     "test:flow-axis-gate": "node --import tsx tests/flow-axis-gate.ts",
-    "test:plane31": "node --import tsx tests/plane31/373-laneA-receipts.ts",
-    "test:plane30": "node --import tsx tests/plane30/cr-burndown-2.ts && node --import tsx tests/plane30/a.ts && node --import tsx tests/plane30/seq750.ts && node --import tsx tests/plane30/radar-power.ts && node --import tsx tests/plane30/d.ts && node --import tsx tests/plane30/373-m6-residual.ts",
-    "test:plane31": "node --import tsx tests/plane31/373-laneB.ts",
-    "test:plane31": "node --import tsx tests/plane31/373-lane-c.ts",
-    "test:sweep139": "node --import tsx tests/sweep139/checkin-r.ts && node --import tsx tests/sweep139/estimation-stats.ts && node --import tsx tests/sweep139/export-mcp.ts && node --import tsx tests/sweep139/refband-ui.ts && node --import tsx tests/sweep139/test-infra.ts",
-    "test:plane31": "node --import tsx tests/plane31/formulas-badref.ts",
-    "test:plane31": "node --import tsx tests/plane31/venn-upset.ts",
-    "test:plane31": "node --import tsx tests/plane31/bayes-estimation.ts",
-    "test:plane31": "node --import tsx tests/plane31/loss-report-batch.ts",
-    "test:plane31": "node --import tsx tests/plane31/copy-methods.ts"
+    "test:plane31": "node --import tsx tests/plane31/formulas-badref.ts && node --import tsx tests/plane31/venn-upset.ts && node --import tsx tests/plane31/bayes-estimation.ts && node --import tsx tests/plane31/loss-report-batch.ts && node --import tsx tests/plane31/copy-methods.ts && node --import tsx tests/plane31/flowjo-chain.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

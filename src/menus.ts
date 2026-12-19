@@ -18,6 +18,7 @@ import { fileName } from "./lib/paths";
 import { checkForUpdates } from "./updates";
 import { version } from "../package.json";
 import { recentLabel, type RecentEntry } from "./store/recents";
+import { isFcsFile } from "./store/document-helpers";
 
 export const separator = { item: "Separator" } as const;
 
@@ -113,7 +114,7 @@ export function projectItems(
         ...recents.map((entry) => ({
           text: recentLabel(entry),
           action: () =>
-            entry.kind === "local"
+            entry.kind === "local" && !(isFcsFile(entry.path) && openRemoteEntry)
               ? openProjectsOrSay([entry.path], (gone) => forgetRecent({ kind: "local", path: gone }))
               : openRemoteEntry?.(entry),
         })),

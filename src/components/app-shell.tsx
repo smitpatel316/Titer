@@ -48,6 +48,7 @@ import { fileName } from "../lib/paths";
 const WelcomeDialog = React.lazy(() => import("./welcome-dialog").then((m) => ({ default: m.WelcomeDialog })));
 import { listClonableGraphs } from "../lib/clone-graph";
 import { openProjectsOrSay } from "../menus";
+import { isFcsFile } from "../store/document-helpers";
 const ConflictDialog = React.lazy(() => import("./conflict-dialog").then((m) => ({ default: m.ConflictDialog })));
 const BackupRecoveryDialog = React.lazy(() =>
   import("./backup-recovery-dialog").then((m) => ({ default: m.BackupRecoveryDialog })),
@@ -729,7 +730,7 @@ export function AppShell() {
             onApplyTemplate={(templateId) => documentActions.applyTemplate(templateId)}
             recents={documentActions.recents}
             onOpenRecent={(entry) =>
-              entry.kind === "local"
+              entry.kind === "local" && !isFcsFile(entry.path)
                 ? openProjectsOrSay([entry.path], (gone) =>
                     documentActions.forgetRecent({ kind: "local", path: gone }),
                   )
