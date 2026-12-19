@@ -38109,7 +38109,7 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // density and ridgeline plots (plane5).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(

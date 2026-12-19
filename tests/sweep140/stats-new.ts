@@ -152,7 +152,7 @@ await test("grouped wizard capped list has one 'and'", () => {
 // Low: poisson wizard let a stale profile answer ride along after
 // switching quasi-Poisson on, so the run refused itself.
 await test("poisson wizard drops profile under quasi-Poisson", () => {
-  const finish = WIZARDS["poisson-regression"]!.finish as (
+  const finish = WIZARDS["poisson-regression"]!.finish as unknown as (
     a: never,
   ) => { params: Record<string, unknown> };
   const out = finish({

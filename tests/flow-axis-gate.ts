@@ -21,6 +21,7 @@ import {
 } from "../src/flow/viewer";
 import { flowDotPlot } from "../src/views/graphs/flow-plots";
 import { DEFAULT_GRAPH_OPTIONS } from "../src/store/types";
+import { paintOf } from "../src/views/graphs/plot-helpers";
 
 let n = 0;
 const ok = (cond: unknown, msg: string) => { assert.ok(cond, msg); n++; };
@@ -118,7 +119,7 @@ const fig = flowDotPlot.build([], {
   flowSampleId: "axis-gate-sample",
   // No parameter picks: defaults must plot FSC-A x SSC-A, labelled.
   flowPopulations: populations,
-});
+}, paintOf(DEFAULT_GRAPH_OPTIONS, 0));
 const figLayout = fig.layout as Layout;
 eq(figLayout.xaxis?.title?.text, "FSC-A", "module default X title FSC-A");
 eq(figLayout.yaxis?.title?.text, "SSC-A", "module default Y title SSC-A");

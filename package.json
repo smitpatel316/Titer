@@ -77,7 +77,7 @@
     "test:sweep139": "node --import tsx tests/sweep139/checkin-r.ts && node --import tsx tests/sweep139/estimation-stats.ts && node --import tsx tests/sweep139/export-mcp.ts && node --import tsx tests/sweep139/refband-ui.ts && node --import tsx tests/sweep139/test-infra.ts",
     "test:sweep140": "node --import tsx tests/sweep140/stats-new.ts && node --import tsx tests/sweep140/graphs.ts && node --import tsx tests/sweep140/store-ui.ts && node --import tsx tests/sweep140/mcp-rust.ts && node --import tsx tests/sweep140/test-infra.ts",
     "test:flow-axis-gate": "node --import tsx tests/flow-axis-gate.ts",
-    "test:plane31": "node --import tsx tests/plane31/formulas-badref.ts && node --import tsx tests/plane31/venn-upset.ts && node --import tsx tests/plane31/bayes-estimation.ts && node --import tsx tests/plane31/loss-report-batch.ts && node --import tsx tests/plane31/copy-methods.ts && node --import tsx tests/plane31/flowjo-chain.ts"
+    "test:plane31": "node --import tsx tests/plane31/formulas-badref.ts && node --import tsx tests/plane31/venn-upset.ts && node --import tsx tests/plane31/bayes-estimation.ts && node --import tsx tests/plane31/loss-report-batch.ts && node --import tsx tests/plane31/copy-methods.ts && node --import tsx tests/plane31/flowjo-chain.ts && node --import tsx tests/plane31/373-laneA-receipts.ts && node --import tsx tests/plane31/373-laneB.ts && node --import tsx tests/plane31/373-lane-c.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

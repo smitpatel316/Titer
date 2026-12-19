@@ -4,7 +4,6 @@
 // was an annotation shape that gated nothing. This bar floats over the
 // desk above the graph, beside the drawing (annotation) bar, with text
 // labels and tooltips so a gate tool can never be mistaken for a shape.
-import * as React from "react";
 import { cn } from "../../ui/controls";
 import { FLOW_GATE_TOOLS, type FlowGateTool } from "../../flow/gate-draw";
 
