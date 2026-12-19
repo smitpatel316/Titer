@@ -1,4 +1,7 @@
+import { createdTableId, insertTable } from "../services/tables";
+import { requireOperation } from "../services/context";
 // Data-table import, create, write, edit, linked-refresh, conversion, and node tree handlers for MCP dispatch.
+import { isImportOperationId, sameReleaseSource, sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
 import { missingNodeMessage } from "../lib/missing-node";
 import { importTabularFile } from "../lib/tabular-import";
@@ -6,6 +9,7 @@ import { recordImport } from "../lib/telemetry-usage";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
 import { type McpJob } from "../native";
 import { listSavedWorkflows } from "../lib/workflow-library";
+import { workflowsForImport } from "../workflows";
 import { runWorkflowsOnImport } from "./workflow-host";
 import { workflowHostDeps } from "./mcp-dispatch-project";
 import type { ProjectNode, TableData } from "./types";
@@ -159,6 +163,50 @@ export async function executeFreezeTable(job: McpJob, deps: JobDeps): Promise<Jo
   };
 }
 
+/** In-flight import claims, keyed project + operation id. The claim
+ *  is taken synchronously (no await between the retry scan, the
+ *  claim check-and-set, and createTableWithData), so a concurrent
+ *  duplicate of the same operation waits for the holder and then
+ *  reconciles against the one table it created instead of importing
+ *  a second copy while the first settle is still deferred. */
+interface ImportClaim {
+  done: Promise<void>;
+  release: () => void;
+  /** Set immediately before the create dispatch: a waiter that finds
+   *  no matching table after a committed holder must refuse rather
+   *  than recreate (the table may merely be unreadable here). */
+  committed: boolean;
+}
+const importClaims = new Map<string, ImportClaim>();
+
+/** Whether the operation context's project is no longer the active
+ *  one (a tab switch during an await). Post-commit this must never
+ *  throw the receipt away — it only gates further writes/reads. */
+function contextProjectChanged(deps: JobDeps): boolean {
+  return deps.context !== undefined &&
+    deps.context.current().projectId !== deps.context.projectId;
+}
+
+/** The name the createTable reducer will give a table requested as
+ *  `requested` against the pre-commit state (nextName in
+ *  use-project-store: smallest unused "<requested> <n>" among root
+ *  names). Captured at commit so a receipt returned after a tab
+ *  switch names the table as it actually landed; the plane31 pin
+ *  drives the real reducer and catches drift between the two. */
+function capturedTableName(requested: string, preState: ReturnType<JobDeps["getState"]>): string {
+  const stem = `${requested} `;
+  const used = new Set<number>();
+  for (const id of preState.rootOrder) {
+    const name = preState.nodes[id]?.name ?? "";
+    if (!name.startsWith(stem)) continue;
+    const suffix = name.slice(stem.length);
+    if (/^\d+$/.test(suffix)) used.add(Number(suffix));
+  }
+  let i = 1;
+  while (used.has(i)) i++;
+  return `${requested} ${i}`;
+}
+
 export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
   // seq 155 MCP coverage: import a data file (.csv / .tsv / .txt /
   // .dat / .prn / .xlsx) as a NEW table in this project — the same parsers as
@@ -186,61 +234,169 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
   const io = deps.io ?? defaultDocumentIo;
   let table;
   try {
-    const content =
-      ext === "xlsx"
+    let content: string | Uint8Array;
+    if (deps.releaseReference) {
+      const bytes = await readFileWithTimeout(() => io.readDataBytes(path), path);
+      if (ext !== "csv" || await sha256(bytes) !== deps.releaseReference.csvSha256) {
+        throw new Error("The saved CSV differs from the released file. Download the approved table again.");
+      }
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } else {
+      content = ext === "xlsx"
         ? await readFileWithTimeout(() => io.readDataBytes(path), path)
         : await readFileWithTimeout(() => io.readDataText(path), path);
+    }
     table = await importTabularFile(path, content, forcedTableType, false);
   } catch (err) {
     if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
     throw new Error(err instanceof Error ? err.message : String(err));
   }
-  const tableName = name?.trim() ? name.trim() : fileTitle(path);
-  const preState = deps.getState();
-  const before = new Set(preState.rootOrder);
-  const beforeRevision = preState.revision;
-  actions.createTableWithData(table.tableType, table.data, tableName);
-  await settleAfterDispatch(deps, beforeRevision);
-  const after = deps.getState();
-  const createdId =
-    after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-      ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
-  if (!createdId) {
-    throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
+  if (deps.releaseOperationId !== undefined &&
+      (!deps.releaseReference || !isImportOperationId(deps.releaseOperationId))) {
+    throw jobErr(job, "this import operation needs a valid release reference and operation id from the plugin host.");
   }
-  const created = after.nodes[createdId]!;
-  // Saved-workflow library hookup (seq 94 remainder): every saved
-  // workflow whose on-import trigger matches this import runs against
-  // the imported table, in saved order. An empty library (the common
-  // case) changes nothing; reports ride in the result so a failed
-  // step is never silent.
-  const savedWorkflows = listSavedWorkflows();
-  const workflowReports =
-    savedWorkflows.length > 0 && deps.actions
-      ? await runWorkflowsOnImport(
-          workflowHostDeps(job, deps),
-          savedWorkflows,
-          table.tableType,
-          created.data ?? table.data,
-        )
-      : undefined;
-  // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
-  // data import, by format enum only (the path is never retained).
-  recordImport(path);
-  return {
-    result: {
-      project_id: job.project_id,
-      table_id: createdId,
-      name: created.name,
-      table_type: TABLES[table.tableType].label,
-      rows: created.data?.rows.length ?? 0,
-      data_columns: (created.data?.columns.length ?? 1) - 1,
-      notes: table.notes,
-      ...(workflowReports ? { workflow_reports: workflowReports } : {}),
-    },
-    created: { table_id: createdId },
+  const releaseSource = deps.releaseReference && {
+    ...deps.releaseReference, tableSha256: await tableDigest(table.tableType, table.data),
+    ...(deps.releaseOperationId && { importOperationId: deps.releaseOperationId }),
   };
+  const tableName = name?.trim() ? name.trim() : fileTitle(path);
+  // Idempotent retry: the same operation id with the same release returns
+  // the one table it already created instead of importing a second copy.
+  // The same id for a different release, or several matches, is refused —
+  // reconciliation never guesses and never recreates. The project is
+  // rechecked before every scan/return: a tab switch landing during the
+  // file read must not let the scan disclose (or answer with) another
+  // project's table, e.g. a duplicated tab carrying the operation id.
+  let claim: ImportClaim | undefined;
+  let claimKey: string | undefined;
+  if (releaseSource && deps.releaseOperationId) {
+    claimKey = `${deps.context?.projectId ?? job.project_id}\0${deps.releaseOperationId}`;
+    let waitedOnCommitted = false;
+    for (;;) {
+      if (deps.context) requireOperation(deps.context, "create-table");
+      const matches = Object.values(deps.getState().nodes).filter((node) =>
+        node.type === "table" && node.releaseSource?.importOperationId === deps.releaseOperationId);
+      if (matches.length > 0) {
+        const existing = matches[0];
+        if (matches.length !== 1 || !sameReleaseSource(existing.releaseSource, releaseSource)) {
+          throw jobErr(job, "this import operation was already used for a different release — start a new import instead.");
+        }
+        return {
+          result: {
+            project_id: job.project_id,
+            table_id: existing.id,
+            name: existing.name,
+            table_type: existing.tableType ? TABLES[existing.tableType].label : "",
+            rows: existing.data?.rows.length ?? 0,
+            data_columns: (existing.data?.columns.length ?? 1) - 1,
+            release_source: existing.releaseSource,
+            // Explicit: a retry never re-runs on-import workflows.
+            workflow_outcome: { status: "not-run", reason: "already-imported" },
+          },
+          created: { table_id: existing.id },
+        };
+      }
+      if (waitedOnCommitted) {
+        throw jobErr(job, "this import operation already created a table that could not be read back here — ask titer_list_tables for it, or start a new import instead of retrying.");
+      }
+      const held = importClaims.get(claimKey);
+      if (!held) {
+        // Synchronous check-and-set: no await between the scan above,
+        // this claim, and createTableWithData below.
+        let release!: () => void;
+        const done = new Promise<void>((resolve) => { release = resolve; });
+        claim = { done, release, committed: false };
+        importClaims.set(claimKey, claim);
+        break;
+      }
+      await held.done;
+      waitedOnCommitted = held.committed;
+    }
+  }
+  try {
+    const preState = deps.getState();
+    const before = new Set(preState.rootOrder);
+    const beforeRevision = preState.revision;
+    if (deps.context) requireOperation(deps.context, "create-table", true);
+    if (claim) claim.committed = true;
+    const importedId = actions.createTableWithData(table.tableType, table.data, tableName, releaseSource);
+    // Capture the receipt at commit: if the tab switches during the
+    // settle, the table still exists in the origin project and this
+    // receipt (not a post-commit throw) is what the caller gets, so
+    // a retry reconciles instead of duplicating. Production
+    // createTableWithData always returns the id; a void return falls
+    // back to the same-project read-back below.
+    const captured = importedId ? {
+      table_id: importedId,
+      name: capturedTableName(tableName, preState),
+      table_type: TABLES[table.tableType].label,
+      rows: table.data.rows.length,
+      data_columns: table.data.columns.length - 1,
+      notes: table.notes,
+      ...(releaseSource && { release_source: releaseSource }),
+    } : undefined;
+    await settleAfterDispatch(deps, beforeRevision);
+    const projectChanged = contextProjectChanged(deps);
+    const after = deps.getState();
+    const createdId = projectChanged ? importedId : importedId || (
+      after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
+        ? after.activeNodeId
+        : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table"));
+    const created = !projectChanged && createdId ? after.nodes[createdId] : undefined;
+    if (!createdId || (!projectChanged && !created)) {
+      throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
+    }
+    // Saved-workflow library hookup (seq 94 remainder): every saved
+    // workflow whose on-import trigger matches this import runs against
+    // the imported table, in saved order. The outcome is always
+    // explicit in the receipt; a context change during settle means
+    // matching workflows are NOT run in the wrong project — the
+    // receipt says not-run instead of silently skipping or throwing.
+    const matching = workflowsForImport(
+      listSavedWorkflows(), table.tableType, created?.data ?? table.data);
+    let workflowOutcome: { status: string; reason?: string; count?: number };
+    let workflowReports: Awaited<ReturnType<typeof runWorkflowsOnImport>> | undefined;
+    if (matching.length === 0) {
+      workflowOutcome = { status: "none" };
+    } else if (projectChanged) {
+      workflowOutcome = { status: "not-run", reason: "project-changed" };
+    } else if (!deps.actions) {
+      workflowOutcome = { status: "not-run", reason: "no-actions" };
+    } else {
+      workflowReports = await runWorkflowsOnImport(
+        workflowHostDeps(job, deps),
+        matching,
+        table.tableType,
+        created?.data ?? table.data,
+      );
+      workflowOutcome = { status: "ran", count: workflowReports.length };
+    }
+    // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
+    // data import, by format enum only (the path is never retained).
+    recordImport(path);
+    return {
+      result: {
+        project_id: job.project_id,
+        ...(created ? {
+          table_id: createdId,
+          name: created.name,
+          table_type: TABLES[table.tableType].label,
+          rows: created.data?.rows.length ?? 0,
+          data_columns: (created.data?.columns.length ?? 1) - 1,
+          notes: table.notes,
+          ...(created.releaseSource && { release_source: created.releaseSource }),
+        } : captured),
+        workflow_outcome: workflowOutcome,
+        ...(workflowReports ? { workflow_reports: workflowReports } : {}),
+      },
+      created: { table_id: createdId },
+    };
+  } finally {
+    if (claim && claimKey) {
+      if (importClaims.get(claimKey) === claim) importClaims.delete(claimKey);
+      claim.release();
+    }
+  }
 }
 
 export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<JobCompletion> {
@@ -254,42 +410,56 @@ export async function executeCreateTable(job: McpJob, deps: JobDeps): Promise<Jo
   const before = new Set(preState.rootOrder);
   const beforeRevision = preState.revision;
   const args = job.args as Record<string, unknown> | null | undefined;
+  if (deps.context) requireOperation(deps.context, "create-table");
+  let returned: string | void = undefined;
+  // Receipt fields captured at commit (below), so a tab switch
+  // during settle returns this receipt instead of throwing the
+  // committed create away and inviting a duplicate on retry.
+  const capturedName = capturedTableName(name ?? "Table", preState);
+  let capturedRows = 0;
+  let capturedDataColumns = 0;
   if (!hasColumns && !hasRows) {
     // Marks/colors address cells of the supplied data — without it there
     // is nothing to mark, and silently dropping them is seq 757.
     if (args?.excluded != null || args?.cell_backgrounds != null || args?.row_groups != null) {
       throw jobErr(job, "needs columns and rows with excluded, cell_backgrounds, or row_groups — pass them together, or omit all for an empty table.");
     }
-    // The empty table of that type — Table ▸ New Table, with its defaults.
-    if (name !== undefined) actions.createTableWithData(type, TABLES[type].defaultData(), name);
-    else actions.createTable(type);
+    // The empty table of that type — Table ▸ New Table, with its
+    // defaults. Routed through createTableWithData even unnamed
+    // (same reducer default data and nextName("Table") naming) so
+    // the commit returns the id the receipt is captured from.
+    const data = TABLES[type].defaultData();
+    capturedRows = data.rows.length;
+    capturedDataColumns = data.columns.length - 1;
+    returned = insertTable(actions.createTableWithData, type, data, name ?? "Table", deps.context);
   } else {
     if (!hasColumns || !hasRows) {
       throw jobErr(job, "needs columns and rows together — pass both, or neither for an empty table.");
     }
     const data = buildTableData(job, type, args?.columns, args?.rows, undefined, args?.excluded, args?.row_groups, args?.cell_backgrounds);
-    actions.createTableWithData(type, data, name ?? "Table");
+    capturedRows = data.rows.length;
+    capturedDataColumns = data.columns.length - 1;
+    returned = insertTable(actions.createTableWithData, type, data, name ?? "Table", deps.context);
   }
   await settleAfterDispatch(deps, beforeRevision);
+  const projectChanged = contextProjectChanged(deps);
   const after = deps.getState();
-  const createdId =
-    after.activeNodeId && !before.has(after.activeNodeId) && after.nodes[after.activeNodeId]?.type === "table"
-      ? after.activeNodeId
-      : after.rootOrder.find((id) => !before.has(id) && after.nodes[id]?.type === "table");
+  // No post-commit requireOperation throw: production
+  // createTableWithData always returns the id; a void return can
+  // only be read back in the same project.
+  const createdId = projectChanged ? returned : createdTableId(returned, before, after);
   if (!createdId) {
     throw jobErr(job, "created the table but its id could not be read back — ask titer_list_tables for the new table.");
   }
-  const created = after.nodes[createdId]!;
-  const rows = created.data?.rows.length ?? 0;
-  const dataColumns = (created.data?.columns.length ?? 1) - 1;
+  const created = projectChanged ? undefined : after.nodes[createdId];
   return {
     result: {
       project_id: job.project_id,
       table_id: createdId,
-      name: created.name,
+      name: created?.name ?? capturedName,
       table_type: TABLES[type].label,
-      rows,
-      data_columns: dataColumns,
+      rows: created ? created.data?.rows.length ?? 0 : capturedRows,
+      data_columns: created ? (created.data?.columns.length ?? 1) - 1 : capturedDataColumns,
     },
     created: { table_id: createdId },
   };

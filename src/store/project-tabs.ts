@@ -1,5 +1,6 @@
 // Multi-tab workspace state & reducer helpers for `use-project-store.tsx`.
 import { fileTitle } from "../lib/paths";
+import { withoutImportOperationId } from "../lib/release-source";
 import { GRAPH_ANALYSIS_ID_KEYS } from "../lib/template";
 import type { ProjectNode } from "./types";
 import type { Action, ProjectState } from "./use-project-store";
@@ -101,6 +102,13 @@ export function createTabsMachine(deps: {
       fileUnknowns: source.fileUnknowns,
       projectUnknowns: source.projectUnknowns,
     });
+    // A duplicated tab is a new project: its tables keep release
+    // provenance but must not carry the import operation id, or a
+    // retry scan in the copy could answer with the copy's table as
+    // the original import's receipt (same stripping as duplicateNode).
+    for (const node of Object.values(copy.nodes)) {
+      if (node.releaseSource) node.releaseSource = withoutImportOperationId(node.releaseSource);
+    }
     // Results are cached by analysis id within a window, including across tabs.
     const analysisIds = new Map<string, string>();
     for (const node of Object.values(copy.nodes)) {

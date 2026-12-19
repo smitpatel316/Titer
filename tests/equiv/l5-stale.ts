@@ -625,7 +625,8 @@ test("source pins: UI identity guard, MCP cancel-only guards, workflow snapshot,
   const hookStart = hook.indexOf("export function useAnalysis(");
   const hookSlice = hook.slice(hookStart, hook.indexOf("export function usePluginAnalysis", hookStart));
   ok(hookStart >= 0 && hookSlice.length > 0, "useAnalysis slice found");
-  ok(hookSlice.includes("done.data === data"), "useAnalysis returns only the outcome for the current data object");
+  const shared = readFileSync("src/services/analyses.ts", "utf8");
+  ok(hookSlice.includes("sameInputs(done.data, data, done.key, key)") && shared.includes("data === live && key === liveKey"), "useAnalysis returns only the outcome for the current data object");
   ok(hookSlice.includes("current && setDone"), "useAnalysis drops outcomes after effect cleanup");
   ok(hookSlice.includes("current = false"), "useAnalysis cleanup flips current");
 

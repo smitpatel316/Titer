@@ -8,6 +8,7 @@
 //      fields this version doesn't know are kept, so saving doesn't lose them.
 // `schemaVersion` is informative; nothing branches on it.
 
+import { readReleaseSource } from "./release-source";
 import { boundedFlowCount } from "../flow/density";
 import {
   DEFAULT_GRAPH_OPTIONS,
@@ -254,7 +255,7 @@ const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId", "proje
 const NODE_KEYS = Object.keys({
   id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
-  sourceTableIds: 1,
+  sourceTableIds: 1, releaseSource: 1,
   frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, frozenResultsByAnalysis: 1, drawingObjects: 1, drawingGuides: 1, drawingSnap: 1,
   panels: 1, grid: 1, figureSize: 1, labelStyle: 1, figureTitle: 1, figureTitleStyle: 1, sharedLegend: 1, figureBackground: 1, dpi: 1,
   info: 1, flowSample: 1, flowSourceSampleIds: 1,
@@ -1845,6 +1846,9 @@ function readNode(
     name: cellText(n.name) ?? "Untitled",
     parentId: typeof n.parentId === "string" ? n.parentId : null,
   } as ProjectNode;
+  const source = type === "table" ? readReleaseSource(n.releaseSource) : undefined;
+  if (source) node.releaseSource = source;
+  else delete node.releaseSource;
   // Floating notes are the sheet's own (any type): read forgivingly, and leave
   // the field off when the sheet has none, so an older file still opens clean.
   const floatingNotes = readFloatingNotes(n.floatingNotes, node.name, issues);

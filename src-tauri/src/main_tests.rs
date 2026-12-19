@@ -926,3 +926,14 @@ fn project_navigation_denies_everything_else() {
         );
     }
 }
+
+#[tokio::test]
+async fn read_data_bytes_keeps_the_exact_csv_for_release_import() {
+    let dir = move_scratch_dir("release-csv");
+    let path = dir.join("results.csv");
+    let csv = b"\xef\xbb\xbfSample,Value\r\nA,3\r\n";
+    fs::write(&path, csv).unwrap();
+    let raw = read_data_bytes(path.to_string_lossy().into_owned()).await.unwrap();
+    assert_eq!(raw, BASE64.encode(csv));
+    let _ = fs::remove_dir_all(&dir);
+}
