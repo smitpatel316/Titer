@@ -79,6 +79,8 @@ const legs = new Map([
   ["flow-axis-gate", [npm, "run", "test:flow-axis-gate"]],
   ["fcs-lane-a", [npm, "run", "test:fcs-lane-a"]],
   ["fcs-lane-c", [npm, "run", "test:fcs-lane-c"]],
+  ["plane32", [npm, "run", "test:plane32"]],
+  ["coverage-diff", [npm, "run", "test:coverage-diff"]],
   ["headless-e2e", [npm, "run", "test:e2e:headless"]],
   ["coverage", [npm, "run", "test:coverage"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],
