@@ -341,7 +341,7 @@ test("joined chain: drag-drop seeded FCS -> compensate -> nested gates -> histog
   // population (medians ~8000, lognormal tail past 15000) and y
   // ticks top out at 20 events/bin — an all-events histogram of
   // 1,500 events would read ~8x taller. Pinned exactly.
-  expect(got.svgTexts).toEqual(["5000", "10000", "15000", "0", "5", "10", "15", "20"]);
+  expect(got.svgTexts).toEqual(["2000", "4000", "6000", "8000", "10000", "12000", "14000", "16000", "0", "5", "10", "15", "20", "chain31.fcs", "PE-A", "Count"]); // #421 axis titles + automargin tick density
   expect(got.svgLength).toBeGreaterThan(1000);
 });
 

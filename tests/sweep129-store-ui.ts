@@ -158,7 +158,7 @@ await test("M2: production host mid-run edit fails the analyze step", async () =
   const report = await runWorkflow(ANALYZE_WF, createProductionWorkflowHost(deps), { inputs: [XY] });
   const s2 = report.steps.find((s) => s.stepId === "s2");
   assert.equal(s2?.status, "failed");
-  assert.match(s2?.message ?? "", /changed while the analysis was running/);
+  assert.match(s2?.message ?? "", /changed during execution/);
 });
 
 // ── M3: publish withdraw + params/info freshness ─────────────────────
