@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.13.3",
+    title: "Titer 2.13.3 \u2014 notes that minimize, Magic examples everywhere",
+    items: [
+      "Notes: floating notes can be minimized to one line and carry a web link that opens in your browser.",
+      "Graphs: save any graph as a Match example on this machine and apply its style in any project, not just the current one.",
+      "Backups: a backup generation can never reuse the previous snapshot's name after a relaunch; plus sweep-146 fixes.",
+    ],
+  },
+  {
     version: "2.13.2",
     title: "Titer 2.13.2 \u2014 crash-safe backups and safer saving",
     items: [
