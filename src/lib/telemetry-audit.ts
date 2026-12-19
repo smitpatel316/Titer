@@ -17,11 +17,25 @@ export const COARSE_MAX_COUNT = 50;
 
 /** Refuse counts above this at validation (a builder bug or a smuggled
  *  payload, never a real day). */
-export const MAX_TELEMETRY_COUNT = 1_000_000;
+import {
+  MCP_TOOL_BUCKETS,
+  PLUGIN_BUCKETS,
+  TABLE_SIZE_BUCKETS,
+  TELEMETRY_ARCHES,
+  TELEMETRY_FILE_FORMATS,
+  TELEMETRY_MAX_COUNT,
+  TELEMETRY_MIN_CELL_SIZE,
+  TELEMETRY_PLATFORMS,
+  TELEMETRY_PROVIDER_CLASSES,
+  TELEMETRY_UPDATE_STAGES,
+  TIME_BUCKETS as TELEMETRY_TIME_BUCKETS,
+} from "./telemetry-constants";
+
+export const MAX_TELEMETRY_COUNT = TELEMETRY_MAX_COUNT;
 
 /** Publish suppression threshold: no aggregate cell under this many
  *  installs is shown or published (shared privacy contract). */
-export const SMALL_CELL_K = 10;
+export const SMALL_CELL_K = TELEMETRY_MIN_CELL_SIZE;
 
 export type TelemetryPlatform = "macos" | "windows" | "linux";
 export type TelemetryArch = "arm64" | "x64" | "other";
@@ -72,16 +86,16 @@ export interface TelemetryKeySets {
   errorClasses: ReadonlySet<string>;
 }
 
-const PLATFORMS = new Set(["macos", "windows", "linux"]);
-const ARCHES = new Set(["arm64", "x64", "other"]);
-const FORMAT_KEYS = new Set(["csv", "xlsx", "pzfx", "prism", "hlx", "pzf", "other"]);
-const SIZE_BUCKETS = new Set(["lt100", "b100_1k", "b1k_10k", "b10k_100k", "b100k_500k", "gt500k"]);
-const PROVIDER_CLASSES = new Set(["anthropic", "openai", "google", "ollama", "other"]);
-const MCP_TOOL_BUCKETS = new Set(["0", "1-5", "6-20", "21+"]);
-const PLUGIN_BUCKETS = new Set(["0", "1", "2-5", "6+"]);
-const COLD_START_BUCKETS = new Set(["lt1s", "1_2s", "2_5s", "5_10s", "gt10s"]);
-const UPDATE_STAGES = new Set(["check", "download", "install", "relaunch"]);
-const TIME_BUCKETS = new Set(["lt1s", "1_2s", "2_5s", "5_10s", "gt10s", "lt100ms", "100ms_1s"]);
+const PLATFORMS = new Set<string>(TELEMETRY_PLATFORMS);
+const ARCHES = new Set<string>(TELEMETRY_ARCHES);
+const FORMAT_KEYS = new Set<string>(TELEMETRY_FILE_FORMATS);
+const SIZE_BUCKETS = new Set<string>(TABLE_SIZE_BUCKETS);
+const PROVIDER_CLASSES = new Set<string>(TELEMETRY_PROVIDER_CLASSES);
+const MCP_TOOL_BUCKET_SET = new Set<string>(MCP_TOOL_BUCKETS);
+const PLUGIN_BUCKET_SET = new Set<string>(PLUGIN_BUCKETS);
+const COLD_START_BUCKETS = new Set<string>(TELEMETRY_TIME_BUCKETS);
+const UPDATE_STAGES = new Set<string>(TELEMETRY_UPDATE_STAGES);
+const TIME_BUCKETS = new Set<string>([...TELEMETRY_TIME_BUCKETS, "lt100ms", "100ms_1s"]);
 
 const TOP_KEYS = new Set(["v", "day", "platform", "arch", "appVersion", "osMajor", "usage", "reliability"]);
 const USAGE_KEYS = new Set([
@@ -210,10 +224,10 @@ function assertUsage(value: unknown, ctx: TelemetryKeySets): void {
   if (value.exportsByFormat !== undefined) assertCountMap(value.exportsByFormat, FORMAT_KEYS, "usage.exportsByFormat");
   if (value.tableSizeBuckets !== undefined) assertCountMap(value.tableSizeBuckets, SIZE_BUCKETS, "usage.tableSizeBuckets");
   if (value.aiChatDaysByProviderClass !== undefined) assertCountMap(value.aiChatDaysByProviderClass, PROVIDER_CLASSES, "usage.aiChatDaysByProviderClass");
-  if (value.mcpDistinctToolsBucket !== undefined && (typeof value.mcpDistinctToolsBucket !== "string" || !MCP_TOOL_BUCKETS.has(value.mcpDistinctToolsBucket))) {
+  if (value.mcpDistinctToolsBucket !== undefined && (typeof value.mcpDistinctToolsBucket !== "string" || !MCP_TOOL_BUCKET_SET.has(value.mcpDistinctToolsBucket))) {
     throw new Error("telemetry: bad mcpDistinctToolsBucket");
   }
-  if (value.pluginsEnabledBucket !== undefined && (typeof value.pluginsEnabledBucket !== "string" || !PLUGIN_BUCKETS.has(value.pluginsEnabledBucket))) {
+  if (value.pluginsEnabledBucket !== undefined && (typeof value.pluginsEnabledBucket !== "string" || !PLUGIN_BUCKET_SET.has(value.pluginsEnabledBucket))) {
     throw new Error("telemetry: bad pluginsEnabledBucket");
   }
   if (value.flowJoUsedDays !== undefined) assertCount(value.flowJoUsedDays, "usage.flowJoUsedDays");
