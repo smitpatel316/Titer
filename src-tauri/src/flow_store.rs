@@ -353,7 +353,7 @@ struct FlowStoreInner {
     // reload (FCS Lane C) and must succeed once evicted/unloaded, while
     // a DIFFERENT file under a reserved ID would silently repoint every
     // sheet/gate/graph that names it and stays refused.
-    imported_ids: HashMap<String, String>,
+    imported_ids: HashMap<String, (String, usize)>,
     bytes: u64,
     budget_bytes: u64,
 }
@@ -409,7 +409,7 @@ impl FlowStore {
         param_names: Vec<String>,
         columns: Vec<Vec<f32>>,
     ) -> Result<FlowSampleInfo, String> {
-        self.insert_sample(sample_id, name, source_path, param_names, columns, false)
+        self.insert_sample(sample_id, name, source_path, 0, param_names, columns, false)
     }
 
     /// An FCS import creates a new sample shared by all project windows.
@@ -418,10 +418,11 @@ impl FlowStore {
         sample_id: &str,
         name: String,
         source_path: String,
+        dataset: usize,
         param_names: Vec<String>,
         columns: Vec<Vec<f32>>,
     ) -> Result<FlowSampleInfo, String> {
-        self.insert_sample(sample_id, Some(name), Some(source_path), param_names, columns, true)
+        self.insert_sample(sample_id, Some(name), Some(source_path), dataset, param_names, columns, true)
     }
 
     fn insert_sample(
@@ -429,6 +430,7 @@ impl FlowStore {
         sample_id: &str,
         name: Option<String>,
         source_path: Option<String>,
+        dataset: usize,
         param_names: Vec<String>,
         columns: Vec<Vec<f32>>,
         importing: bool,
@@ -459,24 +461,29 @@ impl FlowStore {
             if inner.samples.contains_key(sample_id) {
                 return Err(format!("Sample “{sample_id}” is already loaded. Choose a different sample ID."));
             }
-            if let Some(holder) = inner.imported_ids.get(sample_id) {
+            if let Some((holder, holder_dataset)) = inner.imported_ids.get(sample_id) {
                 let incoming = source_path.as_deref().unwrap_or_default();
-                let same_file = match (
-                    std::fs::canonicalize(holder).ok(),
-                    std::fs::canonicalize(incoming).ok(),
-                ) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => holder == incoming,
-                };
+                // Same path is not the same sample: a chained file's
+                // later dataset under a reserved ID would repoint
+                // every sheet/gate at different events (sweep 142).
+                let same_file = *holder_dataset == dataset
+                    && match (
+                        std::fs::canonicalize(holder).ok(),
+                        std::fs::canonicalize(incoming).ok(),
+                    ) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => holder == incoming,
+                    };
                 if !same_file {
                     return Err(format!("Sample “{sample_id}” was already imported in this session from a different file. Choose a different sample ID."));
                 }
                 // Same file, not currently loaded (evicted/unloaded, or
                 // a reopened project): the reload lands under its ID.
             } else {
-                inner
-                    .imported_ids
-                    .insert(sample_id.to_string(), source_path.clone().unwrap_or_default());
+                inner.imported_ids.insert(
+                    sample_id.to_string(),
+                    (source_path.clone().unwrap_or_default(), dataset),
+                );
             }
         }
         if let Some(old) = inner.samples.remove(sample_id) {
@@ -1816,5 +1823,26 @@ mod tests {
             "base_column must stay untransformed compensated data after display transform",
         );
         close(sample.readable_column(0)[0], 0.23672, "readable_column applies log display transform");
+    }
+
+    #[test]
+    fn sweep142_reserved_id_rejects_a_different_dataset_of_the_same_file() {
+        // Same path, later $NEXTDATA dataset: different events under a
+        // reserved ID must refuse, while the same dataset reloads.
+        let store = FlowStore::with_budget(8);
+        let cols = || vec![vec![1.0f32, 2.0]];
+        store
+            .insert_import("s", "S".into(), "/tmp/chain.fcs".into(), 0, vec!["FSC-A".into()], cols())
+            .expect("first import lands");
+        store
+            .insert_import("t", "T".into(), "/tmp/other.fcs".into(), 0, vec!["FSC-A".into()], cols())
+            .expect("second import evicts the first");
+        let hijack = store.insert_import(
+            "s", "S".into(), "/tmp/chain.fcs".into(), 1, vec!["FSC-A".into()], cols(),
+        );
+        assert!(hijack.unwrap_err().contains("already imported"));
+        store
+            .insert_import("s", "S".into(), "/tmp/chain.fcs".into(), 0, vec!["FSC-A".into()], cols())
+            .expect("same file and dataset reloads");
     }
 }

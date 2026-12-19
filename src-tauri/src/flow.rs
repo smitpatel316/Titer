@@ -2554,6 +2554,7 @@ pub(crate) fn import_fcs_sample(
         &sample_id,
         display_name.clone(),
         path.to_string(),
+        sample.dataset,
         sample.parameters.iter().map(|p| p.name.clone()).collect(),
         sample.columns,
     )?;

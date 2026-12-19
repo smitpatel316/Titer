@@ -362,9 +362,15 @@ function gateLabelAt(
     case "polygon": {
       if (predicate.xParam !== xParam || predicate.yParam !== yParam || !predicate.vertices.length)
         return undefined;
-      const xs = predicate.vertices.map(([x]) => x);
-      const ys = predicate.vertices.map(([, y]) => y);
-      return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.max(...ys) };
+      // Loop, never spread: a workspace polygon can carry more
+      // vertices than the argument stack holds (sweep 142).
+      let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const [x, y] of predicate.vertices) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      return { x: (minX + maxX) / 2, y: maxY };
     }
     default:
       return undefined;
