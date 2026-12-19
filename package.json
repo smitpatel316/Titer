@@ -84,7 +84,8 @@
     "test:sweep139": "node --import tsx tests/sweep139/checkin-r.ts && node --import tsx tests/sweep139/estimation-stats.ts && node --import tsx tests/sweep139/export-mcp.ts && node --import tsx tests/sweep139/refband-ui.ts && node --import tsx tests/sweep139/test-infra.ts",
     "test:plane31": "node --import tsx tests/plane31/formulas-badref.ts",
     "test:plane31": "node --import tsx tests/plane31/venn-upset.ts",
-    "test:plane31": "node --import tsx tests/plane31/bayes-estimation.ts"
+    "test:plane31": "node --import tsx tests/plane31/bayes-estimation.ts",
+    "test:plane31": "node --import tsx tests/plane31/loss-report-batch.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

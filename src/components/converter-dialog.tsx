@@ -37,6 +37,8 @@ import {
 import { yieldToPaint } from "../lib/yield-to-paint";
 import { defaultSaveFolder } from "../lib/preferences";
 import { formatWriteReport, type PrismWriteResult } from "../lib/prism-write-report";
+import { prismImportSummary, prismWriteSummary, type LossBuckets } from "../lib/import-loss-summary";
+import { ImportLossSummaryPanel } from "./import-loss-summary";
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
 import { fileTitle } from "../lib/paths";
@@ -55,6 +57,9 @@ interface Done {
   savedPath?: string;
   /** Graph-regen plans for the converted project (Prism → Titer only). */
   graphPlans?: GraphPlan[];
+  /** Plane 31: transferred / regenerated / dropped buckets (the same
+   *  loss report the CLI writes), shown above the text report. */
+  summary: LossBuckets;
 }
 
 const baseName = (name: string) => name.replace(/\.(prism|hlx)$/i, "");
@@ -148,6 +153,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         reportText: formatReport(converted.report),
         project: converted.project,
         graphPlans,
+        summary: prismImportSummary(converted.report),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "This file couldn't be converted.");
@@ -241,6 +247,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
         sourceName: project.filePath ? fileTitle(project.filePath) : "Untitled",
         reportText: format === "prism" ? formatWriteReport(written.report) : formatPzfxWriteReport(written.report),
         bytes: written.bytes,
+        summary: prismWriteSummary(written.report, format),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : `This project couldn't be written as .${format}.`);
@@ -420,6 +427,7 @@ export function ConverterDialog({ onOpenRegenerate }: { onOpenRegenerate?: () =>
       )}
       {done && (
         <div className="flex flex-col gap-2">
+          <ImportLossSummaryPanel summary={done.summary} />
           <pre className="max-h-64 overflow-auto rounded-md bg-control p-3 text-small whitespace-pre-wrap">
             {done.reportText}
           </pre>

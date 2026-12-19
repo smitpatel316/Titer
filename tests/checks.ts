@@ -28026,6 +28026,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane28: "test:plane28",
     plane29: "test:plane29",
     plane30: "test:plane30",
+    plane31: "test:plane31",
   };
   // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
   // matching — `includes("npm run test:sweep137")` also matched
