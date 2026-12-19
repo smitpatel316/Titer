@@ -879,7 +879,7 @@ function parseXml(xml: string): XmlElement {
     [DATATYPE_NS, "data-type"],
     [TITER_NS, "titer"],
   ]);
-  const walk = (el: XmlElement, scope: Map<string, string>) => {
+  const walk = (el: XmlElement, scope: Map<string, string | null>) => {
     const local = new Map(scope);
     for (const [name, uri] of Object.entries(el.attrs)) {
       if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
@@ -889,23 +889,34 @@ function parseXml(xml: string): XmlElement {
       // unbind the outer canonical binding for this subtree — keeping
       // it canonicalised e.g. <g:RectangleGate> under
       // xmlns:g="http://example.invalid" as a gating gate.
-      if (canonical) local.set(prefix, canonical);
-      else local.delete(prefix);
+      // Seq 924: record the foreign binding (null), do not just
+      // delete it — deleting left the RAW name in place, so a gate
+      // rebinding its own prefix (<gating:RectangleGate
+      // xmlns:gating="http://example.invalid">) still read as
+      // "gating:RectangleGate" to the collector and imported. A
+      // foreign-bound name gets a sentinel prefix no collector
+      // matches; a merely unbound prefix keeps the legacy leniency.
+      local.set(prefix, canonical ?? null);
     }
     const elementName = (name: string): string => {
       const at = name.indexOf(":");
       if (at < 0) {
         const canonical = local.get("");
-        return canonical ? `${canonical}:${name}` : name;
+        if (canonical) return `${canonical}:${name}`;
+        return local.has("") ? `\0foreign:${name}` : name;
       }
-      const canonical = local.get(name.slice(0, at));
-      return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
+      const prefix = name.slice(0, at);
+      const canonical = local.get(prefix);
+      if (canonical) return `${canonical}:${name.slice(at + 1)}`;
+      return local.has(prefix) ? `\0foreign:${name}` : name;
     };
     const attributeName = (name: string): string => {
       const at = name.indexOf(":");
       if (at < 0) return name;
-      const canonical = local.get(name.slice(0, at));
-      return canonical ? `${canonical}:${name.slice(at + 1)}` : name;
+      const prefix = name.slice(0, at);
+      const canonical = local.get(prefix);
+      if (canonical) return `${canonical}:${name.slice(at + 1)}`;
+      return local.has(prefix) ? `\0foreign:${name}` : name;
     };
     el.tag = elementName(el.tag);
     // Two prefixes bound to one canonical URI (gating:id + g:id)
