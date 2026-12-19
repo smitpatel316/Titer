@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.13.1",
+    title: "Titer 2.13.1 \u2014 backup integrity and flow fixes",
+    items: [
+      "Backups: restore now verifies a checksum before using a snapshot, and a corrupt backup is kept for inspection instead of being pruned or restored.",
+      "Flow cytometry: drawn polygon gates keep their exact shape, workspace imports resolve sample paths on the right drive, and flow histograms keep their default axis.",
+      "Fixes: sweep-142 fixes across flow, plugins, Copy-Methods and plate import, plus a launch-refusal log so a refused start leaves a trace.",
+    ],
+  },
+  {
     version: "2.13.0",
     title: "Titer 2.13.0 \u2014 workspace extensions, FlowJo gating, Venn/UpSet",
     items: [
