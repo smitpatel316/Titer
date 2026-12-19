@@ -63,13 +63,21 @@ await pin("scoped gate offers a leg for every npm-test-chained test:* script", (
   ok(gate.includes('["fcs-open", [npm, "run", "test:fcs-open"]]'), "fcs-open leg by name");
 });
 
-// ── Plane28 wiring: all five specs, every surface ──────────────────
+// ── Plane28 wiring: all seven specs, every surface ─────────────────
 await pin("plane28 specs wired in script, npm chain, scoped gate, dirScripts", () => {
-  const specs = ["checkin-r", "cumming-log-ratio", "seq938-followon", "seq946-gap1", "seq947-refband"];
+  const specs = [
+    "checkin-r",
+    "cumming-log-ratio",
+    "seq938-followon",
+    "seq946-gap1",
+    "seq947-refband",
+    "373-fixes-1",
+    "373-fixes-2",
+  ];
   strictEqual(
     pkg.scripts["test:plane28"],
     specs.map((s) => `node --import tsx tests/plane28/${s}.ts`).join(" && "),
-    "test:plane28 runs all five plane28 specs",
+    "test:plane28 runs all seven plane28 specs",
   );
   ok(/(^|&&\s*)npm run test:plane28(\s*&&|$)/.test(pkg.scripts.test), "npm test chains plane28");
   ok(
