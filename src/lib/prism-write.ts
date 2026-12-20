@@ -265,7 +265,7 @@ const PRISM_EQUATION: Partial<
   "quartic": prismEquation("Fourth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4", ["B0", "B1", "B2", "B3", "B4"]),
   "quintic": prismEquation("Fifth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4+B5*X^5", ["B0", "B1", "B2", "B3", "B4", "B5"]),
   "sextic": prismEquation("Sixth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4+B5*X^5+B6*X^6", ["B0", "B1", "B2", "B3", "B4", "B5", "B6"]),
-  "hyperbola": prismEquation("Hyperbola (X is concentration)", "Y=Bmax*X/(Kd+X)", ["Bmax", "Kd"]),
+  "hyperbola": prismEquation("Hyperbola (X is concentration)", "Y=Bmax*X/(Kd+X)", ["Bmax", "Kd"], { Kd: { value: 1.0, rule: "X_AT_YMID" } }),
   "agonist-3pl-logx": prismEquation("log(agonist) vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+10^(LogEC50-X))", ["Bottom", "Top", "LogEC50"]),
   "inhibitor-3pl-logx": prismEquation("log(inhibitor) vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+10^(X-LogIC50))", ["Bottom", "Top", "LogIC50"]),
   "inhibitor-3pl-x": prismEquation("[Inhibitor] vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+X/IC50)", ["Bottom", "Top", "IC50"]),
@@ -276,9 +276,9 @@ const PRISM_EQUATION: Partial<
   "exponential-growth": prismEquation("Exponential growth equation", "Y=Y0*exp(K*X)", ["Y0", "K"]),
   "logistic-growth": prismEquation("Logistic growth", "Y=YM*Y0/((YM-Y0)*exp(-K*X)+Y0)", ["Y0", "YM", "K"]),
   "gompertz-growth": prismEquation("Gompertz growth", "Y=YM*(Y0/YM)^exp(-K*X)", ["Y0", "YM", "K"]),
-  "michaelis-menten": prismEquation("Michaelis-Menten", "Y=Vmax*X/(Km+X)", ["Vmax", "Km"]),
-  "allosteric-sigmoidal": prismEquation("Allosteric sigmoidal", "Y=Vmax*X^HillSlope/(Khalf^HillSlope+X^HillSlope)", ["Vmax", "Khalf", "HillSlope"]),
-  "substrate-inhibition": prismEquation("Substrate inhibition", "Y=Vmax*X/(Km+X+X^2/Ki)", ["Vmax", "Km", "Ki"]),
+  "michaelis-menten": prismEquation("Michaelis-Menten", "Y=Vmax*X/(Km+X)", ["Vmax", "Km"], { Km: { value: 1.0, rule: "X_AT_YMID" } }),
+  "allosteric-sigmoidal": prismEquation("Allosteric sigmoidal", "Y=Vmax*X^HillSlope/(Khalf^HillSlope+X^HillSlope)", ["Vmax", "Khalf", "HillSlope"], { Khalf: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
+  "substrate-inhibition": prismEquation("Substrate inhibition", "Y=Vmax*X/(Km+X+X^2/Ki)", ["Vmax", "Km", "Ki"], { Km: { value: 1.0, rule: "X_AT_YMID" } }),
   "pade-11": prismEquation("Pade (1,1) approximant", "Y=(A0+A1*X)/(1+B1*X)", ["A0", "A1", "B1"]),
   "power-series": prismEquation("Power series: Y=A*X^B + C*X^D", "Y=A*X^B+C*X^D", ["A", "B", "C", "D"]),
   "exponential-plateau": prismEquation("Exponential plateau", "Y=YM-(YM-Y0)*exp(-K*X)", ["Y0", "YM", "K"]),
@@ -320,6 +320,16 @@ const PRISM_EQUATION: Partial<
   "inhibitor-4pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response -- Variable slope", "Y=100/(1+10^((X-LogIC50)*HillSlope))", ["LogIC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMin - YatXMax)" } }),
   "inhibitor-3pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response", "Y=100/(1+X/IC50)", ["IC50"]),
   "inhibitor-4pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response -- Variable slope", "Y=100/(1+(X/IC50)^HillSlope)", ["IC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMin - YatXMax)" } }),
+  // Ideation tranche 5 (post-2.15.3, seq 289 remainder): linear-quadratic
+  // cell-death family, exact modelSpec forms. A/B are killing rates, so
+  // their starts are small YMAX multipliers (modelSpec starts 0.1/0.01;
+  // a full *YMAX start makes exp(-(A*X+B*X^2)) flat zero).
+  "lq-fraction-surviving": prismEquation("Linear quadratic cell death (Y is fraction of cells surviving)", "Y=exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  "lq-percent-surviving": prismEquation("Linear quadratic survival (Y is percentage)", "Y=100*exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  "lq-fraction-dead": prismEquation("Linear quadratic cell death (Y is fraction of dead cells)", "Y=1-exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  "lq-percent-dead": prismEquation("Linear quadratic survival (Y is percentage cells dead)", "Y=100*(1-exp(-(A*X+B*X^2)))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  "lq-count-alive": prismEquation("Linear quadratic survival (Y is # alive cells)", "Y=Total*exp(-(A*X+B*X^2))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  "lq-count-dead": prismEquation("Linear quadratic survival (Y is # dead cells)", "Y=Total*(1-exp(-(A*X+B*X^2)))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer
