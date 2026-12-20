@@ -200,6 +200,18 @@ fn snapshot_path_for(dir: &Path, key: &str, meta: Option<&BackupMeta>) -> PathBu
     snapshot_path(dir, key)
 }
 
+/// The first generation name for `key` at `now` (from counter `gen`
+/// upward) that is not already on disk (sweep 146).
+fn fresh_generation_name(dir: &Path, key: &str, now: u64, mut gen: u64) -> String {
+    loop {
+        let name = format!("{key}.{now}-{gen}.hlx");
+        if !dir.join(&name).exists() {
+            return name;
+        }
+        gen = gen.wrapping_add(1);
+    }
+}
+
 /// The key a snapshot file name belongs to, legacy or generation.
 fn snapshot_key_of(name: &str) -> Option<&str> {
     let stem = name.strip_suffix(".hlx")?;
@@ -408,7 +420,12 @@ pub fn write_backup(
     // superseded generation is deleted only after the commit.
     static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let gen = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let snapshot_name = format!("{key}.{now}-{gen}.hlx");
+    // Sweep 146: the counter restarts at 0 per process, so a relaunch
+    // writing in the same millisecond as the previous committed
+    // generation would reuse its name and overwrite the committed
+    // snapshot before the new sidecar lands — the torn pair seq 946
+    // exists to prevent. Skip any generation name already on disk.
+    let snapshot_name = fresh_generation_name(&dir, &key, now, gen);
     let previous = read_meta(&dir, &key);
     let previous_path = snapshot_path_for(&dir, &key, previous.as_ref());
     write_atomic(&dir.join(&snapshot_name), bytes)?;
@@ -927,6 +944,29 @@ mod tests {
         assert!(backup_status(&data, "file:/Dose.hlx").expect("status").is_none(), "not offered");
         assert!(committed.exists(), "pair kept for inspection");
         assert!(meta_path(&dir, &entry.key).exists(), "pair kept for inspection");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn generation_name_never_reuses_a_committed_snapshot_sweep146() {
+        // Counter reset on relaunch + same millisecond: the committed
+        // generation's name must be skipped, never overwritten.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Dose.hlx");
+        let committed = format!("{key}.123456789-0.hlx");
+        fs::write(dir.join(&committed), b"committed").expect("committed generation");
+        fs::write(dir.join(format!("{key}.123456789-1.hlx")), b"orphan").expect("orphan generation");
+        assert_eq!(
+            fresh_generation_name(&dir, &key, 123456789, 0),
+            format!("{key}.123456789-2.hlx"),
+            "existing generation names are skipped"
+        );
+        assert_eq!(
+            fs::read(dir.join(&committed)).expect("committed intact"),
+            b"committed"
+        );
         cleanup(&data);
     }
 

@@ -20,6 +20,13 @@ import {
   type Matched,
   type Property,
 } from "../../lib/graph-match";
+import {
+  deleteSavedExample,
+  loadSavedExamples,
+  saveGraphExample,
+  savedExampleAsMatched,
+  type SavedGraphExample,
+} from "../../lib/saved-graph-examples";
 import { Toggle } from "./panel-controls";
 import { MatchPreview } from "./match-preview";
 import { BatchMagicDialog, type BatchMagicGroup } from "./batch-magic-dialog";
@@ -45,7 +52,9 @@ function readTicked(): string[] {
   }
 }
 
-/** The Match section, left out while the project has no other graph. */
+/** The Match section: examples are the project's other graphs plus
+ *  graphs saved as examples on this machine (seq 353), so the section
+ *  shows even in a one-graph project. */
 export function MatchSection({
   graphId,
   set,
@@ -62,15 +71,29 @@ export function MatchSection({
   const [exampleId, setExampleId] = React.useState<string | null>(null);
   const [ticked, setTicked] = React.useState(readTicked);
   const [batchOpen, setBatchOpen] = React.useState(false);
+  const [saved, setSaved] = React.useState<SavedGraphExample[]>(loadSavedExamples);
   // A popup already open ignores further clicks (QAB-1 re-entrancy guard).
   const popupOpen = React.useRef(false);
 
   const others = examplesFor(graphId, tables, nodes);
-  if (!others.length) return null;
 
-  const target = asMatched(nodes[graphId], nodes);
-  const exampleNode = exampleId ? nodes[exampleId] : undefined; // none once deleted
-  const example = exampleNode && asMatched(exampleNode, nodes);
+  // A flow graph's parent is a sample, not a data table: asMatched
+  // would read series off a table that is not there. Match is for
+  // table graphs only (the old no-other-graphs early return masked
+  // this in one-graph flow projects).
+  const graphNode = nodes[graphId];
+  const parentTable = graphNode?.parentId ? nodes[graphNode.parentId] : undefined;
+  if (!graphNode?.graphType || !parentTable?.data || !parentTable.tableType) return null;
+
+  const target = asMatched(graphNode, nodes);
+  // A saved example's id rides behind a prefix no node id carries.
+  const savedExample = exampleId?.startsWith("saved:")
+    ? saved.find((e) => `saved:${e.id}` === exampleId)
+    : undefined;
+  const exampleNode = exampleId && !savedExample ? nodes[exampleId] : undefined; // none once deleted
+  const example = savedExample
+    ? savedExampleAsMatched(savedExample)
+    : exampleNode && asMatched(exampleNode, nodes);
   const offered = example ? PROPERTIES.filter((p) => changes(p, target, example)).map((p) => p.id) : [];
   const chosen = ticked.filter((id) => offered.includes(id));
   const tick = (id: string, on: boolean) => {
@@ -98,11 +121,24 @@ export function MatchSection({
       button.scrollIntoView({ behavior: "instant", block: "nearest" });
       const rect = button.getBoundingClientRect();
       await popupMenu(
-        others.flatMap(({ table, graphs }, i) => [
-          ...(i > 0 ? [separator] : []),
-          { text: table, enabled: false },
-          ...graphs.map((g) => ({ text: g.name, checked: g.id === exampleId, action: () => setExampleId(g.id) })),
-        ]),
+        [
+          ...(saved.length
+            ? [
+                { text: "Saved examples", enabled: false },
+                ...saved.map((e) => ({
+                  text: e.name,
+                  checked: exampleId === `saved:${e.id}`,
+                  action: () => setExampleId(`saved:${e.id}`),
+                })),
+                ...(others.length ? [separator] : []),
+              ]
+            : []),
+          ...others.flatMap(({ table, graphs }, i) => [
+            ...(i > 0 ? [separator] : []),
+            { text: table, enabled: false },
+            ...graphs.map((g) => ({ text: g.name, checked: g.id === exampleId, action: () => setExampleId(g.id) })),
+          ]),
+        ],
         { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 },
       );
     } finally {
@@ -167,7 +203,7 @@ export function MatchSection({
             await choose(event);
           }}
         >
-          <span className="truncate">{exampleNode?.name ?? "Choose…"}</span>
+          <span className="truncate">{savedExample?.name ?? exampleNode?.name ?? "Choose…"}</span>
           <span className="flex-1" />
           <CaretUpDownIcon className="size-3.5 shrink-0 text-secondary" />
         </button>
@@ -189,19 +225,33 @@ export function MatchSection({
           <Button variant="accent" disabled={!chosen.length} onClick={() => set(matched(target, example, chosen))}>
             Apply
           </Button>
-          <Button
-            disabled={!example}
-            title="Take the example graph's style and stay linked: later style changes to either graph apply to the other (data, title and axis ranges stay its own)."
-            onClick={() => {
-              if (!example || !exampleId) return;
-              unifyGraphs(exampleId, [graphId]);
-            }}
-          >
-            Unify
-          </Button>
-          <Button disabled={!chosen.length} onClick={() => setBatchOpen(true)}>
-            Apply to Multiple Graphs…
-          </Button>
+          {!savedExample && (
+            <>
+              <Button
+                disabled={!example}
+                title="Take the example graph's style and stay linked: later style changes to either graph apply to the other (data, title and axis ranges stay its own)."
+                onClick={() => {
+                  if (!example || !exampleId) return;
+                  unifyGraphs(exampleId, [graphId]);
+                }}
+              >
+                Unify
+              </Button>
+              <Button disabled={!chosen.length} onClick={() => setBatchOpen(true)}>
+                Apply to Multiple Graphs…
+              </Button>
+            </>
+          )}
+          {savedExample && (
+            <Button
+              onClick={() => {
+                setSaved(deleteSavedExample(savedExample.id));
+                setExampleId(null);
+              }}
+            >
+              Delete Saved Example
+            </Button>
+          )}
           {batchOpen && exampleNode && (
             <BatchMagicDialog
               exampleName={exampleNode.name}
@@ -214,6 +264,12 @@ export function MatchSection({
           )}
         </>
       )}
+      <Button
+        title="Save this graph's style as a Match example on this machine, offered in every project (Prism Magic's saved examples)."
+        onClick={() => setSaved(saveGraphExample(nodes[graphId].name, target))}
+      >
+        Save This Graph as Example
+      </Button>
     </Section>
   );
 }

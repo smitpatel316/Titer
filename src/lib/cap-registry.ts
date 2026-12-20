@@ -111,7 +111,7 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
     kind: "rust",
     cap: "provider file caps (cloud.rs shared client)",
     timeout: "shared cloud client timeouts",
-    evidence: "cloud",
+    evidence: "BROKER_PROBE_TIMEOUT_SECS",
   },
   {
     id: "src-tauri/src/file_io.rs:read",
@@ -148,7 +148,7 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
     kind: "mcp",
     cap: "per-tool payload caps in Rust readers; table pages bounded",
     timeout: "local dispatch",
-    evidence: "mcp",
+    evidence: "mcp-run-job",
   },
 ];
 
@@ -175,6 +175,7 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/project-parse.ts:parseWorthWorker": "length check only",
   "src/lib/release-verify.ts:parseSiteCards": "own release site HTML, CI-side",
   "src/lib/saved-layouts.ts:parseSavedLayouts": "own stored layouts",
+  "src/lib/saved-graph-examples.ts:parseSavedExamples": "own stored examples, capped at 24",
   "src/lib/search.ts:parseQuery": "one search box query",
   "src/lib/startup-guide.ts:parseGuideSeen": "one stored flag",
   "src/lib/template.ts:parseTemplateInfo": "template inside a capped project file",
