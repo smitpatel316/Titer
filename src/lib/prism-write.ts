@@ -331,13 +331,14 @@ const PRISM_EQUATION: Partial<
   "lq-count-alive": prismEquation("Linear quadratic survival (Y is # alive cells)", "Y=Total*exp(-(A*X+B*X^2))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
   "lq-count-dead": prismEquation("Linear quadratic survival (Y is # dead cells)", "Y=Total*(1-exp(-(A*X+B*X^2)))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
   // Ideation tranche 6 (post-2.15.4, seq 289 remainder): semilog/log-log
-  // lines (exact lm forms modelSpec fits; Prism log() is natural log) and
+  // lines (exact lm forms modelSpec fits; ln() because Prism log() is
+  // base-10 — CodeRabbit #456) and
   // two-site competition. FractionHi keeps the biphasic Frac *YMAX start
   // precedent — a constant 0.5 rule needs a real-Prism read-back (owed).
   // Still unwritten: centered polynomials, segmental, plateau-decay/
   // association, cumulative Gaussian, homologous — each needs Prism
   // syntax/constant read-back before writing (seq 289 remainder).
-  "semilog-line": prismEquation("Semilog line -- X is log, Y is linear", "Y=Intercept+Slope*log(X)", ["Intercept", "Slope"]),
+  "semilog-line": prismEquation("Semilog line -- X is log, Y is linear", "Y=Intercept+Slope*ln(X)", ["Intercept", "Slope"]),
   "semilog-y-log": prismEquation("Semilog line -- X is linear,  Y is log", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
   "log-log-line": prismEquation("Log-log line -- X and Y both log", "Y=exp(Intercept)*X^Slope", ["Intercept", "Slope"]),
   "exponential-growth-log": prismEquation("Exponential growth with log(population)", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
