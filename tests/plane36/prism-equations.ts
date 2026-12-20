@@ -108,11 +108,23 @@ check("initialValueRules cover exactly the parameters", badRules.length === 0,
 // Whole-token match (CodeRabbit #449): substring includes() would let the
 // 5PL parameter S "match" inside HillSlope even if standalone S vanished.
 const badDefs = equations.filter((e) => {
-  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []);
+  const tokens = new Set((e.definition ?? "").match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []);
   return !(e.parameters ?? []).every((param) => tokens.has(param));
 });
 check("definition mentions every parameter", badDefs.length === 0,
   badDefs.map((e) => e.name).join(", ") || "all present");
+// Reverse: no definition token may be an undeclared name (typo'd parameter
+// or invented function). Allowlist is every non-parameter token observed
+// across all PRISM_EQUATION definitions: variables X/Y, exp/log/log10/sin,
+// and the pi constant.
+const ALLOWED_TOKENS = new Set(["X", "Y", "exp", "log", "log10", "pi", "sin"]);
+const badTokens = equations.filter((e) => {
+  const tokens = (e.definition ?? "").match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  const params = new Set(e.parameters ?? []);
+  return tokens.some((token) => !params.has(token) && !ALLOWED_TOKENS.has(token));
+});
+check("definition tokens are parameters or known functions/constants", badTokens.length === 0,
+  badTokens.map((e) => e.name).join(", ") || "all accounted for");
 
 
 const byName = new Map(equations.map((e) => [e.name, e]));
@@ -122,5 +134,37 @@ check("beta Te/Tm start distinct", !!beta && beta.initialValueRules!.Te.value !=
 const logn = byName.get("Lognormal");
 check("lognormal GeoSD does not start at 1*YMAX", !!logn && logn.initialValueRules!.GeoSD.value !== 1.0,
   `GeoSD=${JSON.stringify(logn?.initialValueRules?.GeoSD)}`);
+const biphasicLogx = byName.get("Biphasic, X is log(concentration)");
+check("biphasic logx midpoints at X_AT_YMID, nH1/nH2 start distinct",
+  !!biphasicLogx && biphasicLogx.initialValueRules!.LogEC50_1.rule === "X_AT_YMID" && biphasicLogx.initialValueRules!.LogEC50_2.rule === "X_AT_YMID" && biphasicLogx.initialValueRules!.nH1.value !== biphasicLogx.initialValueRules!.nH2.value,
+  `LogEC50_1=${JSON.stringify(biphasicLogx?.initialValueRules?.LogEC50_1)} LogEC50_2=${JSON.stringify(biphasicLogx?.initialValueRules?.LogEC50_2)} nH1=${JSON.stringify(biphasicLogx?.initialValueRules?.nH1)} nH2=${JSON.stringify(biphasicLogx?.initialValueRules?.nH2)}`);
+const biphasicX = byName.get("Biphasic, X is concentration");
+check("biphasic x midpoints at X_AT_YMID, nH1/nH2 start distinct",
+  !!biphasicX && biphasicX.initialValueRules!.EC50_1.rule === "X_AT_YMID" && biphasicX.initialValueRules!.EC50_2.rule === "X_AT_YMID" && biphasicX.initialValueRules!.nH1.value !== biphasicX.initialValueRules!.nH2.value,
+  `EC50_1=${JSON.stringify(biphasicX?.initialValueRules?.EC50_1)} EC50_2=${JSON.stringify(biphasicX?.initialValueRules?.EC50_2)} nH1=${JSON.stringify(biphasicX?.initialValueRules?.nH1)} nH2=${JSON.stringify(biphasicX?.initialValueRules?.nH2)}`);
+const bellLogx = byName.get("Bell-shaped, X is log(concentration)");
+check("bell-shaped logx Dip/Plateau/midpoint rules, nH1/nH2 start distinct",
+  !!bellLogx && bellLogx.initialValueRules!.Dip.rule === "*YMIN" && bellLogx.initialValueRules!.Plateau1.rule === "*YMAX" && bellLogx.initialValueRules!.Plateau2.rule === "*YMAX" && bellLogx.initialValueRules!.LogEC50_1.rule === "X_AT_YMID" && bellLogx.initialValueRules!.LogEC50_2.rule === "X_AT_YMID" && bellLogx.initialValueRules!.nH1.value !== bellLogx.initialValueRules!.nH2.value,
+  `Dip=${JSON.stringify(bellLogx?.initialValueRules?.Dip)} Plateau1=${JSON.stringify(bellLogx?.initialValueRules?.Plateau1)} Plateau2=${JSON.stringify(bellLogx?.initialValueRules?.Plateau2)} LogEC50_1=${JSON.stringify(bellLogx?.initialValueRules?.LogEC50_1)} LogEC50_2=${JSON.stringify(bellLogx?.initialValueRules?.LogEC50_2)} nH1=${JSON.stringify(bellLogx?.initialValueRules?.nH1)} nH2=${JSON.stringify(bellLogx?.initialValueRules?.nH2)}`);
+const bellX = byName.get("Bell-shaped, X is concentration");
+check("bell-shaped x Dip/Plateau/midpoint rules, nH1/nH2 start distinct",
+  !!bellX && bellX.initialValueRules!.Dip.rule === "*YMIN" && bellX.initialValueRules!.Plateau1.rule === "*YMAX" && bellX.initialValueRules!.Plateau2.rule === "*YMAX" && bellX.initialValueRules!.EC50_1.rule === "X_AT_YMID" && bellX.initialValueRules!.EC50_2.rule === "X_AT_YMID" && bellX.initialValueRules!.nH1.value !== bellX.initialValueRules!.nH2.value,
+  `Dip=${JSON.stringify(bellX?.initialValueRules?.Dip)} Plateau1=${JSON.stringify(bellX?.initialValueRules?.Plateau1)} Plateau2=${JSON.stringify(bellX?.initialValueRules?.Plateau2)} EC50_1=${JSON.stringify(bellX?.initialValueRules?.EC50_1)} EC50_2=${JSON.stringify(bellX?.initialValueRules?.EC50_2)} nH1=${JSON.stringify(bellX?.initialValueRules?.nH1)} nH2=${JSON.stringify(bellX?.initialValueRules?.nH2)}`);
+const absoluteLogx = byName.get("Absolute IC50, X is log(concentration)");
+check("absolute IC50 logx HillSlope sign follows the data",
+  !!absoluteLogx && absoluteLogx.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
+  `HillSlope=${JSON.stringify(absoluteLogx?.initialValueRules?.HillSlope)}`);
+const absoluteX = byName.get("Absolute IC50, X is concentration");
+check("absolute IC50 x HillSlope sign follows the data",
+  !!absoluteX && absoluteX.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
+  `HillSlope=${JSON.stringify(absoluteX?.initialValueRules?.HillSlope)}`);
+const asymmetricX = byName.get("Asymmetric Sigmoidal, 5PL, X is concentration");
+check("asymmetric 5PL x HillSlope sign follows the data",
+  !!asymmetricX && asymmetricX.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
+  `HillSlope=${JSON.stringify(asymmetricX?.initialValueRules?.HillSlope)}`);
+const asymmetricLogx = byName.get("Asymmetric Sigmoidal, 5PL, X is log(concentration)");
+check("asymmetric 5PL logx HillSlope sign follows the data",
+  !!asymmetricLogx && asymmetricLogx.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
+  `HillSlope=${JSON.stringify(asymmetricLogx?.initialValueRules?.HillSlope)}`);
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);
