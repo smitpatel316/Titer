@@ -15,6 +15,24 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Sweep 146: boundary-anchored mention — a plain substring let an
+// unrelated mention vouch for a changed file ("my-graph.ts" pinned
+// graph.ts, "src/lib/backup-session" pinned src/lib/backup.ts), so
+// unpinned surface silently dropped out of the report. The needle
+// must not be glued to a word character or hyphen on either side
+// (slash-prefixed stem needles carry their own left boundary).
+const WORDISH = /[A-Za-z0-9_-]/;
+function mentions(haystack, needle, checkBefore = true) {
+  let at = haystack.indexOf(needle);
+  while (at !== -1) {
+    const before = at > 0 ? haystack[at - 1] : "";
+    const after = haystack[at + needle.length] ?? "";
+    if ((!checkBefore || !WORDISH.test(before)) && !WORDISH.test(after)) return true;
+    at = haystack.indexOf(needle, at + 1);
+  }
+  return false;
+}
+
 /** Changed src files with no test reference. Pure — unit-pinned. */
 export function findUnpinned(changedFiles, testTexts) {
   const haystack = testTexts.join("\n");
@@ -26,13 +44,13 @@ export function findUnpinned(changedFiles, testTexts) {
     const stem = basename(file, extname(file));
     const modulePath = file.replace(/\.[^.]+$/, "");
     return !(
-      haystack.includes(file) ||
-      haystack.includes(modulePath) ||
-      haystack.includes(`/${stem}"`) ||
-      haystack.includes(`/${stem}'`) ||
-      haystack.includes(`${stem}.ts`) ||
-      haystack.includes(`${stem}.tsx`) ||
-      haystack.includes(`${stem}.rs`)
+      mentions(haystack, file) ||
+      mentions(haystack, modulePath) ||
+      mentions(haystack, `/${stem}"`, false) ||
+      mentions(haystack, `/${stem}'`, false) ||
+      mentions(haystack, `${stem}.ts`) ||
+      mentions(haystack, `${stem}.tsx`) ||
+      mentions(haystack, `${stem}.rs`)
     );
   });
 }
