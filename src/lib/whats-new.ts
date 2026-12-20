@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.5",
+    title: "Titer 2.15.5 \u2014 semilog and log-log curves write to Prism",
+    items: [
+      "Prism export: semilog, log-log, exponential-growth (log population), and two-site competition models now write to .prism instead of being dropped (seq 289 tranche 6).",
+      "Dose-response initial values fixed: every EC50/IC50 midpoint now starts at the midpoint concentration (sweep 154).",
+    ],
+  },
+  {
     version: "2.15.4",
     title: "Titer 2.15.4 \u2014 cell-death curves write to Prism",
     items: [
