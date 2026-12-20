@@ -359,6 +359,16 @@ fn prune_backups(dir: &Path, now: u64) {
         // next list, destroying the only copy. Keep both for inspection;
         // list/status simply do not offer what they cannot read.
         let Some(meta) = read_meta(dir, stem) else {
+            // CodeRabbit #447: a sidecar that cannot be READ (permission,
+            // transient IO) is not confirmed corrupt — keep the pair
+            // however old the snapshot is, so inspection/recovery can
+            // resume when access returns. Only a readable-but-unparseable
+            // sidecar ages out below.
+            if let Err(e) = fs::read_to_string(meta_path(dir, stem)) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    continue;
+                }
+            }
             // Sweep 144: a corrupt sidecar with NO snapshot has no pair
             // left to keep for inspection — prune the orphan sidecar
             // instead of keeping it forever.
@@ -379,8 +389,11 @@ fn prune_backups(dir: &Path, now: u64) {
                             .metadata()
                             .and_then(|m| m.modified())
                             .ok()
-                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map(|d| d.as_millis() as u64)
+                            .map(|t| {
+                                t.duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0)
+                            })
                         {
                             Some(ms) => {
                                 newest_snapshot_ms =
@@ -1058,6 +1071,23 @@ mod tests {
         prune_backups(&dir, now_ms() + 5 * 24 * 60 * 60 * 1000);
         assert!(!snapshot_path(&dir, &key).exists(), "stale corrupt snapshot pruned");
         assert!(!meta_path(&dir, &key).exists(), "stale corrupt sidecar pruned");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn unreadable_sidecar_pair_kept_past_retention_cr447() {
+        // CodeRabbit #447: read failure != confirmed corruption. A
+        // directory where the sidecar file belongs makes read_to_string
+        // fail with a non-NotFound error; the pair must survive prune
+        // even past retention.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Unreadable.hlx");
+        fs::write(snapshot_path(&dir, &key), b"{\"cell\":42}").expect("snapshot");
+        fs::create_dir_all(meta_path(&dir, &key)).expect("sidecar as directory");
+        prune_backups(&dir, now_ms() + 30 * 24 * 60 * 60 * 1000);
+        assert!(snapshot_path(&dir, &key).exists(), "unreadable-sidecar snapshot kept");
         cleanup(&data);
     }
 

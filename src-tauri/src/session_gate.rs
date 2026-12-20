@@ -225,7 +225,12 @@ pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     // writer appended its trace, deleting that trace — append mode
     // alone does not make check-then-truncate atomic.
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = f.lock();
+        // CodeRabbit #447: best-effort log must never block the refusal
+        // exit behind a stuck lock holder — try_lock, skip the trace
+        // if contended.
+        if f.try_lock().is_err() {
+            return;
+        }
         if f.metadata().map(|m| m.len() > REFUSAL_LOG_MAX_BYTES).unwrap_or(false) {
             let _ = f.set_len(0);
         }

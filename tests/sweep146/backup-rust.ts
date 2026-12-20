@@ -37,8 +37,8 @@ test("refusal log check-truncate-append holds the file lock", () => {
   const gate = read("src-tauri/src/session_gate.rs");
   const at = gate.indexOf("pub fn write_refusal_log");
   const seg = gate.slice(at, gate.indexOf("ssh_markers_present_live", at));
-  assert.ok(seg.includes("f.lock()"), "lock held across cap check and truncation");
-  assert.ok(seg.indexOf("f.lock()") < seg.indexOf("set_len(0)"), "lock before truncation");
+  assert.ok(seg.includes("f.try_lock()"), "lock held across cap check and truncation");
+  assert.ok(seg.indexOf("f.try_lock()") < seg.indexOf("set_len(0)"), "lock before truncation");
 });
 
 test("atomic save chmods the temp before fsync so the preserved mode is durable", () => {
