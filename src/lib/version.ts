@@ -80,6 +80,11 @@ const MAIN_PACKAGE =
  *  fallback are both small static files. */
 export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 
+/** Byte cap on the fallback package.json body (sweep 146: the read was
+ *  time-bounded but not size-bounded, so a fast hostile body could
+ *  buffer unbounded text inside the timeout window). */
+export const MAX_VERSION_BODY_BYTES = 1024 * 1024;
+
 /** `fetch` that gives up after `timeoutMs` instead of hanging forever:
  *  the abort rejects (an `AbortError`), which the callers treat like any
  *  other failed read. The budget covers the wait for response headers;
@@ -123,9 +128,15 @@ export async function latestVersion(): Promise<unknown> {
         if (!reader) return main.json();
         const decoder = new TextDecoder();
         let text = "";
+        let seen = 0;
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          seen += value.byteLength;
+          if (seen > MAX_VERSION_BODY_BYTES) {
+            await reader.cancel().catch(() => undefined);
+            throw new Error(`package.json body over ${MAX_VERSION_BODY_BYTES} bytes — refused`);
+          }
           text += decoder.decode(value, { stream: true });
         }
         text += decoder.decode();
