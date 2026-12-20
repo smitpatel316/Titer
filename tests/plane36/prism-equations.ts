@@ -234,6 +234,38 @@ for (const [name, params] of doseMidpoints) {
       `${param}=${JSON.stringify(eq?.initialValueRules?.[param])}`);
   }
 }
+// Sweep 155: two-site phases must not start identical (FractionHi
+// unidentifiable, biphasic precedent); LQ A/B multipliers are
+// per-variant so starts match modelSpec (0.1/0.01) at nominal YMAX;
+// log-Y Intercept/Slope start at unit SIGN, never exp(YMAX).
+const twoSite = byName.get("Two site competition");
+check("two site midpoints start distinct at X_AT_YMID",
+  !!twoSite && twoSite.initialValueRules!.LogIC50Hi.rule === "X_AT_YMID" && twoSite.initialValueRules!.LogIC50Lo.rule === "X_AT_YMID" && twoSite.initialValueRules!.LogIC50Hi.value !== twoSite.initialValueRules!.LogIC50Lo.value,
+  `LogIC50Hi=${JSON.stringify(twoSite?.initialValueRules?.LogIC50Hi)} LogIC50Lo=${JSON.stringify(twoSite?.initialValueRules?.LogIC50Lo)}`);
+const lqMultipliers: [string, number, number][] = [
+  ["Linear quadratic cell death (Y is fraction of cells surviving)", 0.1, 0.01],
+  ["Linear quadratic survival (Y is percentage)", 0.001, 0.0001],
+  ["Linear quadratic cell death (Y is fraction of dead cells)", 0.1, 0.01],
+  ["Linear quadratic survival (Y is percentage cells dead)", 0.001, 0.0001],
+  ["Linear quadratic survival (Y is # alive cells)", 0.0001, 0.00001],
+  ["Linear quadratic survival (Y is # dead cells)", 0.0001, 0.00001],
+];
+for (const [name, a, b] of lqMultipliers) {
+  const eq = byName.get(name);
+  check(`${name} A/B multipliers match its Y scale`,
+    !!eq && eq.initialValueRules!.A.value === a && eq.initialValueRules!.B.value === b,
+    `A=${JSON.stringify(eq?.initialValueRules?.A)} B=${JSON.stringify(eq?.initialValueRules?.B)}`);
+}
+for (const name of ["Semilog line -- X is linear,  Y is log", "Log-log line -- X and Y both log", "Exponential growth with log(population)"]) {
+  const eq = byName.get(name);
+  check(`${name} Intercept/Slope start at unit SIGN, not YMAX`,
+    !!eq && eq.initialValueRules!.Intercept.rule === "SIGN(YatXMax - YatXMin)" && eq.initialValueRules!.Slope.rule === "SIGN(YatXMax - YatXMin)",
+    `Intercept=${JSON.stringify(eq?.initialValueRules?.Intercept)} Slope=${JSON.stringify(eq?.initialValueRules?.Slope)}`);
+}
+const semilogLine = byName.get("Semilog line -- X is log, Y is linear");
+check("semilog line definition uses ln(X), not log(X)",
+  !!semilogLine && (semilogLine.definition ?? "").includes("ln(X)") && !(semilogLine.definition ?? "").includes("log(X)"),
+  `definition=${semilogLine?.definition}`);
 const allosteric = byName.get("Allosteric sigmoidal");
 check("allosteric HillSlope starts at unit magnitude, not YMAX",
   !!allosteric && allosteric.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
