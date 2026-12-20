@@ -8,14 +8,14 @@
 // Properties:
 //   pzfx      random column tables: write -> parse is cell-identical;
 //             legacy/hostile mutations (quoted-attribute markers,
-//             CDATA entities, truncated XML) parse or refuse loudly,
+//             truncated XML) parse or refuse loudly,
 //             never silently coerce.
 //   Gating-ML random rect/range/polygon trees: export -> import keeps
 //             predicate kinds and bounds (inclusive max within 1 ULP);
 //             namespace-rebinding and legacy-dialect fixtures import
 //             or refuse by name.
-//   .wsp      build -> parse keeps population names/predicates;
-//             log base/floor legacy fixture keeps bounds.
+//   .wsp      build -> parse keeps population names and predicate
+//             kinds.
 //   FCS       legacy corpus fixtures exist and carry the sweep-131
 //             shapes (headerless chained, blank ANALYSIS, bare SPILL);
 //             the Rust reader pins live in cargo (flow.rs tests) —
@@ -87,7 +87,7 @@ check("pzfx: 120 seeded column tables round-trip cell-identical", () => {
   }
 });
 
-check("pzfx legacy/hostile: CDATA entity stays literal, truncation refuses", () => {
+check("pzfx legacy/hostile: quoted marker stays literal, truncation refuses", () => {
   const base = readFileSync(new URL("../testdata/column.pzfx", import.meta.url), "utf8");
   ok(base.length > 0, "fixture present");
   const truncated = parsePzfx(base.slice(0, Math.floor(base.length / 2)));
@@ -97,6 +97,7 @@ check("pzfx legacy/hostile: CDATA entity stays literal, truncation refuses", () 
   );
   // A quoted-attribute marker must not be read as markup (sweep-131).
   const mutated = base.replace(/<Table /, '<Table data-note="</Table><Table " ');
+  ok(mutated !== base, "quoted-marker mutation actually applied (not vacuous)");
   const parsed = parsePzfx(mutated);
   ok(parsed.tables.length >= 1, "quoted marker does not split the table");
 });
@@ -145,6 +146,40 @@ check("gating-ml: 120 seeded rect/range trees round-trip bounds", () => {
     const gp = range.predicate as { min?: number; max?: number };
     strictEqual(gp.min, x0, `range min iter ${iter}`);
     ok(gp.max !== undefined && gp.max >= x1 && gp.max < x1 + 1e-9, `range max inclusive iter ${iter}: ${gp.max}`);
+  }
+});
+
+check("gating-ml: 60 seeded polygon trees round-trip vertices", () => {
+  const rand = mulberry32(924_004);
+  for (let iter = 0; iter < 60; iter++) {
+    const x0 = Math.round(rand() * 1000) / 10;
+    const x1 = x0 + 1 + Math.round(rand() * 1000) / 10;
+    const y0 = Math.round(rand() * 1000) / 10;
+    const y1 = y0 + 1 + Math.round(rand() * 1000) / 10;
+    const vertices: [number, number][] = [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ];
+    const sample = sampleWith({
+      populations: [
+        { id: "root", name: "root", parentId: null },
+        {
+          id: "poly",
+          name: "Poly",
+          parentId: "root",
+          predicate: { kind: "polygon", xParam: "FSC-H", yParam: "SSC-H", vertices },
+        },
+      ],
+    });
+    const back = importGatingMl(exportGatingMl(sample));
+    const poly = back.populations.find((p) => p.id === "poly")!;
+    strictEqual(poly.predicate?.kind, "polygon", `polygon iter ${iter}`);
+    const pp = poly.predicate as { xParam: string; yParam: string; vertices: [number, number][] };
+    strictEqual(pp.xParam, "FSC-H", `polygon xParam iter ${iter}`);
+    strictEqual(pp.yParam, "SSC-H", `polygon yParam iter ${iter}`);
+    deepStrictEqual(pp.vertices, vertices, `polygon vertices iter ${iter}`);
   }
 });
 
