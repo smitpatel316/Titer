@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.4",
+    title: "Titer 2.15.4 \u2014 cell-death curves write to Prism",
+    items: [
+      "Prism export: six linear-quadratic cell-death models now write to .prism instead of being dropped, with small-multiplier starting values (seq 289 tranche 5).",
+      "Dose-response initial values fixed: Kd/Km/Khalf midpoints start at the midpoint concentration and allosteric Hill slope at unit sign (sweep 153).",
+    ],
+  },
+  {
     version: "2.15.3",
     title: "Titer 2.15.3 \u2014 normalized curves write to Prism",
     items: [
