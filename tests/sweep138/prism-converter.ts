@@ -36,11 +36,11 @@ function payload(tableType: string, data: TableData): ProjectFilePayload {
   } as unknown as ProjectFilePayload;
 }
 
-await pin("CITATION.cff names the package version released 2026-12-19", () => {
+await pin("CITATION.cff names the package version released 2026-12-20", () => {
   const cff = readFileSync("CITATION.cff", "utf8");
   const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
   ok(cff.includes(`version: ${version}`), "CITATION version must match package.json");
-  ok(cff.includes("date-released: 2026-12-19"), "date-released is the local release day");
+  ok(cff.includes("date-released: 2026-12-20"), "date-released is the local release day");
 });
 
 await pin("package-lock @msgpack/msgpack version matches its resolved tarball", () => {
