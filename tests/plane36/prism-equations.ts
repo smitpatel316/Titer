@@ -62,6 +62,12 @@ const MODELS: [string, string][] = [
   ["inhibitor-4pl-normalized-logx", "log(inhibitor) vs. normalized response -- Variable slope"],
   ["inhibitor-3pl-normalized-x", "[Inhibitor] vs. normalized response"],
   ["inhibitor-4pl-normalized-x", "[Inhibitor] vs. normalized response -- Variable slope"],
+  ["lq-fraction-surviving", "Linear quadratic cell death (Y is fraction of cells surviving)"],
+  ["lq-percent-surviving", "Linear quadratic survival (Y is percentage)"],
+  ["lq-fraction-dead", "Linear quadratic cell death (Y is fraction of dead cells)"],
+  ["lq-percent-dead", "Linear quadratic survival (Y is percentage cells dead)"],
+  ["lq-count-alive", "Linear quadratic survival (Y is # alive cells)"],
+  ["lq-count-dead", "Linear quadratic survival (Y is # dead cells)"],
 ];
 
 const nodes: Record<string, unknown> = {
@@ -178,5 +184,21 @@ for (const [name, rule] of normalizedSlopes) {
     !!eq && eq.initialValueRules!.HillSlope.value === 1.0 && eq.initialValueRules!.HillSlope.rule === rule,
     `HillSlope=${JSON.stringify(eq?.initialValueRules?.HillSlope)}`);
 }
+const midpointRules: [string, string][] = [
+  ["Hyperbola (X is concentration)", "Kd"],
+  ["Michaelis-Menten", "Km"],
+  ["Allosteric sigmoidal", "Khalf"],
+  ["Substrate inhibition", "Km"],
+];
+for (const [name, param] of midpointRules) {
+  const eq = byName.get(name);
+  check(`${name} ${param} starts at X_AT_YMID, not YMAX`,
+    !!eq && eq.initialValueRules![param].rule === "X_AT_YMID",
+    `${param}=${JSON.stringify(eq?.initialValueRules?.[param])}`);
+}
+const allosteric = byName.get("Allosteric sigmoidal");
+check("allosteric HillSlope starts at unit magnitude, not YMAX",
+  !!allosteric && allosteric.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
+  `HillSlope=${JSON.stringify(allosteric?.initialValueRules?.HillSlope)}`);
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);
