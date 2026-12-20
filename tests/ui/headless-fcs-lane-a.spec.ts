@@ -68,6 +68,25 @@ function makeFcs(opts: {
   return Array.from(bytes);
 }
 
+/** First-run sheets (telemetry consent, What's New) can cover the
+ *  sample and arrive late under load — even after openFlow returns,
+ *  intercepting gating clicks (2.15.1 gate). Dismiss whichever is up,
+ *  repeatedly, until neither is. */
+async function dismissSheets(page: import("@playwright/test").Page) {
+  for (let round = 0; round < 6; round++) {
+    let dismissed = false;
+    for (const name of ["Don't share", "OK"]) {
+      const button = page.getByRole("button", { name, exact: true });
+      if (await button.isVisible().catch(() => false)) {
+        await button.click({ timeout: 30000 }).catch(() => undefined);
+        dismissed = true;
+      }
+    }
+    if (!dismissed) break;
+    await page.waitForTimeout(500);
+  }
+}
+
 async function openFlow(page: import("@playwright/test").Page) {
   test.setTimeout(360000);
   await page.addInitScript(() => localStorage.setItem("titer.flow.enabled", "1"));
@@ -98,21 +117,7 @@ async function openFlow(page: import("@playwright/test").Page) {
     app.mock.emitEvent("tauri://drag-drop", { paths: ["/mock/home/fortessa-mock-comp.fcs"], position: { x: 0, y: 0 } }),
   );
   await expect(page.getByText(/10,000 events/).first()).toBeVisible({ timeout: 120000 });
-  // First-run sheets (telemetry consent, What's New) can cover the
-  // sample and arrive late under load; dismiss whichever appears,
-  // repeatedly, until neither is up.
-  for (let round = 0; round < 6; round++) {
-    let dismissed = false;
-    for (const name of ["Don't share", "OK"]) {
-      const button = page.getByRole("button", { name, exact: true });
-      if (await button.isVisible().catch(() => false)) {
-        await button.click({ timeout: 30000 }).catch(() => undefined);
-        dismissed = true;
-      }
-    }
-    if (!dismissed) break;
-    await page.waitForTimeout(500);
-  }
+  await dismissSheets(page);
   await expect(page.getByText(/Events loaded/)).toBeVisible({ timeout: 120000 });
 }
 
@@ -134,11 +139,14 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
   // The panel can remount while events finish loading, clearing the
   // controlled name input after fill() — refill until Add enables
   // (2.15.1 gate: 90s click timeout on the disabled button).
+  await dismissSheets(page);
   await expect(async () => {
+    await dismissSheets(page);
     await tree.getByRole("textbox", { name: "New population name" }).fill("FITC+");
     await expect(tree.getByRole("button", { name: "Add population" })).toBeEnabled({ timeout: 2000 });
   }).toPass({ timeout: 60000 });
   await tree.getByRole("button", { name: "Add population" }).click();
+  await dismissSheets(page);
   await tree.getByRole("button", { name: "FITC+", exact: true }).click();
   await page.getByRole("combobox", { name: "Gate parameter" }).selectOption("FITC-A");
   await page.getByRole("spinbutton", { name: "Minimum" }).fill("1000");
