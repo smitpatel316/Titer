@@ -38,6 +38,13 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.2",
+    title: "Titer 2.15.2 \u2014 seven more curves write to Prism",
+    items: [
+      "Prism export: asymmetric 5PL, biphasic, bell-shaped, and absolute IC50 fits (concentration and log-concentration forms) now write to .prism instead of being dropped.",
+    ],
+  },
+  {
     version: "2.15.1",
     title: "Titer 2.15.1 \u2014 five more curves write to Prism",
     items: [
