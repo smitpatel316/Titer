@@ -4,6 +4,7 @@ import { Stepper } from "../../components/inspector";
 import { GRAPH_LIMITS, SAME_AS_FILL, type GraphType } from "../../store/types";
 import { GRAPHS } from ".";
 import { paletteOf } from "../../lib/palettes";
+import { legendLabelFor, withLegendLabel } from "../../lib/legend-labels";
 import {
   Choice,
   ColorRow,
@@ -123,7 +124,7 @@ function screenGroup({ graphType, options, set }: SectionContext) {
  *  rule (shown when there is more than one series, and the heatmap's
  *  color legend); Show/Hide override it. Absent in the file is Automatic,
  *  so old files render as they always did. */
-function legendGroup({ graphType, options, set }: SectionContext) {
+function legendGroup({ graphType, options, set, seriesNames }: SectionContext) {
   const heatmap = graphType === "heatmap" || graphType === "covariance-heatmap";
   return (
     <Group title="Legend">
@@ -137,6 +138,36 @@ function legendGroup({ graphType, options, set }: SectionContext) {
           { value: "hide", label: "Hide" },
         ]}
       />
+      {!heatmap && seriesNames.length > 1 && (
+        <>
+          {seriesNames.map((name) => (
+            <TextRow
+              key={name}
+              label={`Legend text: ${name}`}
+              value={legendLabelFor(options, name)}
+              onChange={(v) => set({ legendLabels: withLegendLabel(options, name, v) })}
+            />
+          ))}
+          {options.legendLabels && (
+            <button
+              type="button"
+              className="text-small text-secondary underline"
+              onClick={() => set({ legendLabels: undefined })}
+            >
+              Revert legend to column titles
+            </button>
+          )}
+          <Choice
+            label="Legend key"
+            value={options.legendKeyShape ?? "square"}
+            onChange={(v) => set({ legendKeyShape: v === "square" ? undefined : v })}
+            items={[
+              { value: "square", label: "Square" },
+              { value: "rectangular", label: "Rectangular" },
+            ]}
+          />
+        </>
+      )}
     </Group>
   );
 }

@@ -131,6 +131,7 @@ export const GRAPH_CHOICES = {
   // UpSet intersection order (seq 939): by size or by degree (the number of
   // sets in the combination), largest first or last, or table order.
   upsetSort: ["size-desc", "size-asc", "degree-desc", "degree-asc", "input"],
+  legendKeyShape: ["square", "rectangular"],
   shape: ["bar", "point", "line"],
   kind: ["box", "violin"],
   // A box's whiskers: min to max, Tukey's 1.5×IQR fences (outliers as points),
@@ -898,6 +899,11 @@ export interface GraphOptions {
   // `heatmapShowScale`); false hides it, true shows it even for one
   // series. A figure's shared legend still hides per-panel legends.
   showLegend?: boolean;
+  // Edited legend text by series name (seq 355): breaks the column-title
+  // hot-link for that entry; absent/empty reverts to the column title.
+  legendLabels?: Record<string, string>;
+  // Legend key shape (seq 355): rectangular bar-graph keys; absent square.
+  legendKeyShape?: Choice<"legendKeyShape">;
   // The mean-or-median connector line's color (seq 721/726): none is
   // the guide gray it has always drawn in.
   lineColor?: string;
@@ -1217,6 +1223,11 @@ export interface GraphLayoutStyle {
   // `heatmapShowScale`); false hides it, true shows it even for one
   // series. A figure's shared legend still hides per-panel legends.
   showLegend?: boolean;
+  // Edited legend text by series name (seq 355): breaks the column-title
+  // hot-link for that entry; absent/empty reverts to the column title.
+  legendLabels?: Record<string, string>;
+  // Legend key shape (seq 355): rectangular bar-graph keys; absent square.
+  legendKeyShape?: Choice<"legendKeyShape">;
   // The mean-or-median connector line's color (seq 721/726): none is
   // the guide gray it has always drawn in.
   lineColor?: string;

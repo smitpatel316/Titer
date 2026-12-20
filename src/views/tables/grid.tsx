@@ -1513,15 +1513,19 @@ export function Grid({
 
   /** Header editor (renaming a column or group), opened with the name selected. */
   const headerEditor = (value: string, style: React.CSSProperties) => (
-    <input
+    // Seq 336: Shift+Enter breaks a title over two lines (Prism);
+    // Enter/Tab still commit.
+    <textarea
       autoFocus
+      rows={Math.min(4, value.split("\n").length)}
       onFocus={(e) => e.target.select()}
       value={value}
-      style={style}
+      style={{ ...style, height: "auto", minHeight: style.height }}
       className={EDITOR}
       onChange={(e) => editing && setEditing({ ...editing, value: e.target.value })}
       onBlur={() => finishEdit(false)}
       onKeyDown={(e) => {
+        if (e.key === "Enter" && e.shiftKey) return;
         if (e.key === "Enter" || e.key === "Tab") finishEdit(false);
         else if (e.key === "Escape") finishEdit(true);
         else return;

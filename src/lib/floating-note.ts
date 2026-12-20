@@ -13,7 +13,10 @@ export function validNoteLink(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const text = raw.trim();
   if (!text || text.length > MAX_NOTE_LINK_CHARS || /\s/.test(text)) return null;
-  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
+  // Sweep 147: a bare host with a port ("example.com:8080/paper") is
+  // not a scheme — a colon followed by a digit is a port separator.
+  const candidate =
+    /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : `https://${text}`;
   let url: URL;
   try {
     url = new URL(candidate);
@@ -22,6 +25,8 @@ export function validNoteLink(raw: unknown): string | null {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (!url.hostname) return null;
+  // Credentials never ride in a stored note link (shown in its tooltip).
+  if (url.username || url.password) return null;
   return url.toString();
 }
 
@@ -29,5 +34,6 @@ export function validNoteLink(raw: unknown): string | null {
  *  ellipsised past a glanceable length. */
 export function noteSummary(text: string): string {
   const line = text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
-  return line.length > 42 ? `${line.slice(0, 41)}…` : line;
+  const chars = Array.from(line);
+  return chars.length > 42 ? `${chars.slice(0, 41).join("")}…` : line;
 }

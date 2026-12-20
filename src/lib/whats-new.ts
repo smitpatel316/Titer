@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.14.0",
+    title: "Titer 2.14.0 \u2014 legend text, Resize Graph, multi-line titles",
+    items: [
+      "Graphs: edit legend text per series (revert to column titles any time) and choose square or rectangular legend keys.",
+      "Graphs: Resize Graph scales the graph together with its fonts and symbols (80% / 125% in the Format panel).",
+      "Tables: column titles can break over two lines with Shift+Enter; plus sweep-146/147 backup, telemetry and flow fixes.",
+    ],
+  },
+  {
     version: "2.13.3",
     title: "Titer 2.13.3 \u2014 notes that minimize, Magic examples everywhere",
     items: [

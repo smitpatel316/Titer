@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.13.3", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.14.0", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.13.3", "package.json must be bumped to 2.13.3");
+    strictEqual(ver, "2.14.0", "package.json must be bumped to 2.14.0");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -349,11 +349,11 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
-    // Sweep 144: 2.13.3 published 2026-12-19; the bump left the
+    // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-19"), "CITATION.cff date must match the 2.13.3 release date");
+    ok(cff.includes("date-released: 2026-12-19"), "CITATION.cff date must match the 2.14.0 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.13.3"), "WHAT_S_NEW must include 2.13.3 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.14.0"), "WHAT_S_NEW must include 2.14.0 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.

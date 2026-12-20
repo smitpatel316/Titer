@@ -116,6 +116,7 @@ import { coxSurvivalColumns } from "./survival";
 import { volcanoPair } from "./volcano";
 import { labelPlotGeometry, pointLabels } from "./selection";
 import { formatFigureLabels } from "../../lib/label-format";
+import { applyLegendLabels } from "../../lib/legend-labels";
 import { isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import {
   addNote,
@@ -330,6 +331,7 @@ export function buildBaseFigure(
     applyAxisFrame(fig, options, { horizontal: GRAPHS[type].horizontal });
     applyMinorTicks(fig, options, GRAPHS[type].horizontal);
     applyAxisReversal(fig, options, GRAPHS[type].horizontal);
+    applyLegendLabels(fig, options);
     // Label extras run in buildGraphFigure, after the breaks (below).
     const formatted = formatFigureLabels(fig);
     return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
@@ -407,6 +409,7 @@ export function buildBaseFigure(
   // formatted here, and the full figure again after its overlays (the
   // overlay annotations are built from raw titles) — formatting is
   // idempotent, so the second pass is a no-op for the base chart.
+  applyLegendLabels(fig, buildOptions);
   const formatted = formatFigureLabels(fig);
   return opts.hideLegend ? { ...formatted, layout: { ...formatted.layout, showlegend: false } } : formatted;
 }
@@ -1078,5 +1081,6 @@ export async function buildGraphFigure(
     dateX: hasTableXAxis(type, buildOptions) && (data.xFormat === "date" || data.xFormat === "elapsed"),
   });
   applyShowLegend(fig, buildOptions);
+  applyLegendLabels(fig, buildOptions);
   return { figure: formatFigureLabels(fig), overlays };
 }

@@ -174,7 +174,7 @@ function hasUnformattedContent(label: string): boolean {
       const m = FORMATTED_ENTITY.exec(label.slice(i));
       if (!m) return false;
       i += m[1]!.length - 1;
-    } else if (ch === "^" || ch === "_" || ch === ">") {
+    } else if (ch === "^" || ch === "_" || ch === ">" || ch === "\n") {
       return true;
     }
   }
@@ -296,6 +296,13 @@ export function richTitleSegments(label: string): RichSegment[] {
  *  everything else is escaped exactly once. Shared by the raw-label and
  *  the already-formatted-label formatters below. */
 const formatText = (text: string): string =>
+  // Seq 336: a multi-line title's line breaks draw as breaks.
+  text
+    .split("\n")
+    .map((line) => formatLine(line))
+    .join("<br>");
+
+const formatLine = (text: string): string =>
   richTitleSegments(text)
     .map((seg) => {
       const inner = labelRuns(seg.text)
@@ -377,20 +384,24 @@ export function formatLabelForPlotly(label: string): string {
  *  displayed header is formatted. */
 export function formatLabelNodes(label: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  richTitleSegments(label).forEach((seg, s) => {
+  // Seq 336: multi-line titles break where the author broke them.
+  label.split("\n").forEach((line, li) => {
+    if (li > 0) nodes.push(createElement("br", { key: `br${li}` }));
+    richTitleSegments(line).forEach((seg, s) => {
     const inner = labelRuns(seg.text).map((run, i) => {
       const t = run.text.replace(/\\\*/g, "*");
       // Keys carry the segment too: plain segments flatten into one
       // array, where a per-segment index alone duplicates (sweep 129 L9).
       return run.script === "super"
-        ? createElement("sup", { key: `${s}-${i}` }, t)
+        ? createElement("sup", { key: `${li}-${s}-${i}` }, t)
         : run.script === "sub"
-          ? createElement("sub", { key: `${s}-${i}` }, t)
+          ? createElement("sub", { key: `${li}-${s}-${i}` }, t)
           : t;
     });
-    if (seg.bold) nodes.push(createElement("strong", { key: `s${s}` }, ...inner));
-    else if (seg.italic) nodes.push(createElement("em", { key: `s${s}` }, ...inner));
-    else nodes.push(...inner);
+      if (seg.bold) nodes.push(createElement("strong", { key: `${li}-s${s}` }, ...inner));
+      else if (seg.italic) nodes.push(createElement("em", { key: `${li}-s${s}` }, ...inner));
+      else nodes.push(...inner);
+    });
   });
   return nodes;
 }
