@@ -209,7 +209,6 @@ const REFUSAL_LOG_MAX_BYTES: u64 = 256 * 1024;
 /// Seq 788: append the refusal line to `<app_data>/session-gate.log`,
 /// creating the directory if needed. Best-effort: a log failure must
 /// never change the refusal (or turn it into a launch).
-
 pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     use std::io::Write;
     let _ = std::fs::create_dir_all(app_data_dir);
