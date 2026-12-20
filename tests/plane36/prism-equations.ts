@@ -126,9 +126,9 @@ check("definition mentions every parameter", badDefs.length === 0,
   badDefs.map((e) => e.name).join(", ") || "all present");
 // Reverse: no definition token may be an undeclared name (typo'd parameter
 // or invented function). Allowlist is every non-parameter token observed
-// across all PRISM_EQUATION definitions: variables X/Y, exp/log/log10/sin,
+// across all PRISM_EQUATION definitions: variables X/Y, exp/log/log10/ln/sin,
 // and the pi constant.
-const ALLOWED_TOKENS = new Set(["X", "Y", "exp", "log", "log10", "pi", "sin"]);
+const ALLOWED_TOKENS = new Set(["X", "Y", "exp", "log", "log10", "ln", "pi", "sin"]);
 const badTokens = equations.filter((e) => {
   const tokens = (e.definition ?? "").match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
   const params = new Set(e.parameters ?? []);
