@@ -108,14 +108,22 @@ export { formatWriteReport, type PrismWriteIssue, type PrismWriteReport, type Pr
 /** Build a PRISM_EQUATION entry with the proven *YMIN/*YMAX/X_AT_YMID
  *  initial-value rule atoms (seq 247 P2): Bottom/Plateau/Baseline/B0 start
  *  at YMIN, midpoints at X_AT_YMID, everything else at YMAX. */
-const prismEquation = (name: string, definition: string, parameters: string[]) => ({
+const prismEquation = (
+  name: string,
+  definition: string,
+  parameters: string[],
+  // Per-model overrides where the default rule makes the starting curve
+  // undefined (CodeRabbit #449): beta Te/Tm must differ (Te-Tm divides),
+  // lognormal GeoSD must not start at 1 (log(GeoSD) divides).
+  overrides: Record<string, { value: number; rule: string }> = {},
+) => ({
   name,
   definition,
   parameters,
   initialValueRules: Object.fromEntries(
     parameters.map((param) => [
       param,
-      {
+      overrides[param] ?? {
         value: 1.0,
         rule: /^(Bottom|Plateau|Baseline|B0)$/.test(param)
           ? "*YMIN"
@@ -274,11 +282,18 @@ const PRISM_EQUATION: Partial<
   "pade-11": prismEquation("Pade (1,1) approximant", "Y=(A0+A1*X)/(1+B1*X)", ["A0", "A1", "B1"]),
   "power-series": prismEquation("Power series: Y=A*X^B + C*X^D", "Y=A*X^B+C*X^D", ["A", "B", "C", "D"]),
   "exponential-plateau": prismEquation("Exponential plateau", "Y=YM-(YM-Y0)*exp(-K*X)", ["Y0", "YM", "K"]),
-  "beta-growth-decay": prismEquation("Beta growth then decay", "Y=Wmax*(1+(Te-X)/(Te-Tm))*(X/Te)^(Te/(Te-Tm))", ["Wmax", "Te", "Tm"]),
+  "beta-growth-decay": prismEquation("Beta growth then decay", "Y=Wmax*(1+(Te-X)/(Te-Tm))*(X/Te)^(Te/(Te-Tm))", ["Wmax", "Te", "Tm"], { Te: { value: 2.0, rule: "*YMAX" } }),
   "sum-of-two-gaussians": prismEquation("Sum of two Gaussians", "Y=Amplitude1*exp(-0.5*((X-Mean1)/SD1)^2)+Amplitude2*exp(-0.5*((X-Mean2)/SD2)^2)", ["Amplitude1", "Mean1", "SD1", "Amplitude2", "Mean2", "SD2"]),
   "sum-of-two-lorentzians": prismEquation("Sum of two Lorentzians", "Y=Amplitude1/(1+((X-Center1)/Width1)^2)+Amplitude2/(1+((X-Center2)/Width2)^2)", ["Amplitude1", "Center1", "Width1", "Amplitude2", "Center2", "Width2"]),
-  "lognormal": prismEquation("Lognormal", "Y=(A/X)*exp(-0.5*(log(X/GeoMean)/log(GeoSD))^2)", ["A", "GeoMean", "GeoSD"]),
+  "lognormal": prismEquation("Lognormal", "Y=(A/X)*exp(-0.5*(log(X/GeoMean)/log(GeoSD))^2)", ["A", "GeoMean", "GeoSD"], { GeoSD: { value: 2.0, rule: "*YMAX" } }),
   "standard-sine-wave": prismEquation("Standard sine wave", "Y=Amplitude*sin((2*pi*X/Wavelength)+PhaseShift)", ["Amplitude", "Wavelength", "PhaseShift"]),
+  // Ideation tranche 2 (post-2.15.0, seq 289 remainder): same import-name +
+  // modelSpec-formula rule as tranche 1.
+  "agonist-3pl-x": prismEquation("[Agonist] vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+EC50/X)", ["Bottom", "Top", "EC50"]),
+  "damped-sine-wave": prismEquation("Damped sine wave", "Y=Amplitude*exp(-K*X)*sin((2*pi*X/Wavelength)+PhaseShift)", ["Amplitude", "Wavelength", "PhaseShift", "K"]),
+  "sinc": prismEquation("Sinc()", "Y=Amplitude*sin(2*pi*X/Wavelength)/(2*pi*X/Wavelength)", ["Amplitude", "Wavelength"]),
+  "line-through-origin": prismEquation("Line through origin", "Y=Slope*X", ["Slope"]),
+  "horizontal-line": prismEquation("Horizontal line", "Y=Mean", ["Mean"]),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer

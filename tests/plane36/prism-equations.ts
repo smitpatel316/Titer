@@ -38,6 +38,11 @@ const MODELS: [string, string][] = [
   ["sum-of-two-lorentzians", "Sum of two Lorentzians"],
   ["lognormal", "Lognormal"],
   ["standard-sine-wave", "Standard sine wave"],
+  ["agonist-3pl-x", "[Agonist] vs. response (three parameters)"],
+  ["damped-sine-wave", "Damped sine wave"],
+  ["sinc", "Sinc()"],
+  ["line-through-origin", "Line through origin"],
+  ["horizontal-line", "Horizontal line"],
 ];
 
 const nodes: Record<string, unknown> = {
@@ -65,7 +70,7 @@ check("no nonlinear analysis dropped", written.report.analysesNotWritten.length 
   written.report.analysesNotWritten.join("; ") || `${MODELS.length} models written`);
 
 const zip = await JSZip.loadAsync(written.bytes);
-const equations: { name?: string; definition?: string; parameters?: string[]; initialValueRules?: Record<string, unknown> }[] = [];
+const equations: { name?: string; definition?: string; parameters?: string[]; initialValueRules?: Record<string, { value: number; rule: string }> }[] = [];
 for (const p of Object.keys(zip.files)) {
   if (!p.startsWith("analyses/") || !p.endsWith("/parameters.json") || zip.files[p].dir) continue;
   const params = JSON.parse(await zip.file(p)!.async("string")) as {
@@ -81,9 +86,22 @@ const badRules = equations.filter(
 );
 check("initialValueRules cover exactly the parameters", badRules.length === 0,
   badRules.map((e) => e.name).join(", ") || "all exact");
-const badDefs = equations.filter((e) => !(e.parameters ?? []).every((param) => (e.definition ?? "").includes(param)));
+// Whole-token match (CodeRabbit #449): substring includes() would let the
+// 5PL parameter S "match" inside HillSlope even if standalone S vanished.
+const badDefs = equations.filter((e) => {
+  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9]*/g) ?? []);
+  return !(e.parameters ?? []).every((param) => tokens.has(param));
+});
 check("definition mentions every parameter", badDefs.length === 0,
   badDefs.map((e) => e.name).join(", ") || "all present");
 
+
+const byName = new Map(equations.map((e) => [e.name, e]));
+const beta = byName.get("Beta growth then decay");
+check("beta Te/Tm start distinct", !!beta && beta.initialValueRules!.Te.value !== beta.initialValueRules!.Tm.value,
+  `Te=${JSON.stringify(beta?.initialValueRules?.Te)} Tm=${JSON.stringify(beta?.initialValueRules?.Tm)}`);
+const logn = byName.get("Lognormal");
+check("lognormal GeoSD does not start at 1*YMAX", !!logn && logn.initialValueRules!.GeoSD.value !== 1.0,
+  `GeoSD=${JSON.stringify(logn?.initialValueRules?.GeoSD)}`);
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);
