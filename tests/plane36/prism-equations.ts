@@ -270,5 +270,25 @@ const allosteric = byName.get("Allosteric sigmoidal");
 check("allosteric HillSlope starts at unit magnitude, not YMAX",
   !!allosteric && allosteric.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
   `HillSlope=${JSON.stringify(allosteric?.initialValueRules?.HillSlope)}`);
+// Sweep 155: paired phases must not start identical (unidentifiable spans/
+// fractions at a symmetric start) — second-phase rate/center/midpoint
+// multipliers differ from the first (nH2/Te precedent).
+for (const [name, p1, p2] of [
+  ["Two phase decay", "K1", "K2"],
+  ["Three phase decay", "K1", "K3"],
+  ["Two phase association", "K1", "K2"],
+  ["Sum of two Gaussians", "Mean1", "Mean2"],
+  ["Sum of two Lorentzians", "Center1", "Center2"],
+  ["Biphasic, X is log(concentration)", "LogEC50_1", "LogEC50_2"],
+  ["Biphasic, X is concentration", "EC50_1", "EC50_2"],
+  ["Bell-shaped, X is log(concentration)", "LogEC50_1", "LogEC50_2"],
+  ["Bell-shaped, X is concentration", "EC50_1", "EC50_2"],
+  ["Two site competition", "LogIC50Hi", "LogIC50Lo"],
+] as const) {
+  const eq = byName.get(name);
+  check(`sweep155 ${name} ${p1}/${p2} starts distinct`,
+    !!eq && eq.initialValueRules![p1].value !== eq.initialValueRules![p2].value,
+    eq ? `${p1}=${eq.initialValueRules![p1].value} ${p2}=${eq.initialValueRules![p2].value}` : "missing");
+}
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);
