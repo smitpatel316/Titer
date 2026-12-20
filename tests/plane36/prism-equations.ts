@@ -50,6 +50,18 @@ const MODELS: [string, string][] = [
   ["bell-shaped-x", "Bell-shaped, X is concentration"],
   ["absolute-ic50-logx", "Absolute IC50, X is log(concentration)"],
   ["absolute-ic50-x", "Absolute IC50, X is concentration"],
+  ["line", "Line"],
+  ["quadratic", "Second order polynomial (quadratic)"],
+  ["gaussian", "Gaussian"],
+  ["lorentzian", "Lorentzian"],
+  ["agonist-3pl-normalized-logx", "log(agonist) vs. normalized response"],
+  ["agonist-4pl-normalized-logx", "log(agonist) vs. normalized response -- Variable slope"],
+  ["agonist-3pl-normalized-x", "[Agonist] vs. normalized response"],
+  ["agonist-4pl-normalized-x", "[Agonist] vs. normalized response -- Variable slope"],
+  ["inhibitor-3pl-normalized-logx", "log(inhibitor) vs. normalized response"],
+  ["inhibitor-4pl-normalized-logx", "log(inhibitor) vs. normalized response -- Variable slope"],
+  ["inhibitor-3pl-normalized-x", "[Inhibitor] vs. normalized response"],
+  ["inhibitor-4pl-normalized-x", "[Inhibitor] vs. normalized response -- Variable slope"],
 ];
 
 const nodes: Record<string, unknown> = {

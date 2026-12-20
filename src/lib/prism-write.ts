@@ -309,6 +309,17 @@ const PRISM_EQUATION: Partial<
   "bell-shaped-x": prismEquation("Bell-shaped, X is concentration", "Y=Dip+(Plateau1-Dip)/(1+(EC50_1/X)^nH1)+(Plateau2-Dip)/(1+(X/EC50_2)^nH2)", ["Plateau1", "Plateau2", "Dip", "EC50_1", "EC50_2", "nH1", "nH2"], { nH2: { value: 2.0, rule: "*YMAX" } }),
   "absolute-ic50-logx": prismEquation("Absolute IC50, X is log(concentration)", "Y=Bottom+(Top-Bottom)/(1+10^((LogEC50-X)*HillSlope))", ["Bottom", "Top", "LogEC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
   "absolute-ic50-x": prismEquation("Absolute IC50, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50/X)^HillSlope)", ["Bottom", "Top", "EC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
+  // Ideation tranche 4 (post-2.15.2, seq 289 remainder): same import-name +
+  // modelSpec-formula rule. Normalized forms are the Bottom=0/Top=100
+  // curves modelSpec fits (X=0 guard is the limit of the written form).
+  "agonist-3pl-normalized-logx": prismEquation("log(agonist) vs. normalized response", "Y=100/(1+10^(LogEC50-X))", ["LogEC50"]),
+  "agonist-4pl-normalized-logx": prismEquation("log(agonist) vs. normalized response -- Variable slope", "Y=100/(1+10^((LogEC50-X)*HillSlope))", ["LogEC50", "HillSlope"]),
+  "agonist-3pl-normalized-x": prismEquation("[Agonist] vs. normalized response", "Y=100/(1+EC50/X)", ["EC50"]),
+  "agonist-4pl-normalized-x": prismEquation("[Agonist] vs. normalized response -- Variable slope", "Y=100/(1+(EC50/X)^HillSlope)", ["EC50", "HillSlope"]),
+  "inhibitor-3pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response", "Y=100/(1+10^(X-LogIC50))", ["LogIC50"]),
+  "inhibitor-4pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response -- Variable slope", "Y=100/(1+10^((X-LogIC50)*HillSlope))", ["LogIC50", "HillSlope"]),
+  "inhibitor-3pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response", "Y=100/(1+X/IC50)", ["IC50"]),
+  "inhibitor-4pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response -- Variable slope", "Y=100/(1+(X/IC50)^HillSlope)", ["IC50", "HillSlope"]),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer

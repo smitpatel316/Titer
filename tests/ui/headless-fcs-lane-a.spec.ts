@@ -68,22 +68,45 @@ function makeFcs(opts: {
   return Array.from(bytes);
 }
 
-/** First-run sheets (telemetry consent, What's New) can cover the
+/** First-run sheets (feedback consent, What's New) can cover the
  *  sample and arrive late under load — even after openFlow returns,
- *  intercepting gating clicks (2.15.1 gate). Dismiss whichever is up,
- *  repeatedly, until neither is. */
+ *  intercepting gating clicks (2.15.1 gate). The What's New sheet is
+ *  launch-queue gated and can arrive 900ms-15s after the feedback
+ *  consent is dismissed (sweep 152), so a single quiet round is not
+ *  enough: dismiss whichever sheet is up, then keep polling until no
+ *  sheet has been visible for a continuous ~2s quiet window, bounded
+ *  at ~30s total. */
 async function dismissSheets(page: import("@playwright/test").Page) {
-  for (let round = 0; round < 6; round++) {
+  const deadline = Date.now() + 30000;
+  let quietSince: number | null = null;
+  while (Date.now() < deadline) {
+    let sheetVisible = false;
     let dismissed = false;
     for (const name of ["Don't share", "OK"]) {
       const button = page.getByRole("button", { name, exact: true });
-      if (await button.isVisible().catch(() => false)) {
-        await button.click({ timeout: 30000 }).catch(() => undefined);
-        dismissed = true;
+      if (!(await button.isVisible().catch(() => false))) continue;
+      sheetVisible = true;
+      // A busy sheet can leave its button disabled; clicking it would
+      // burn the whole click timeout. Only click an enabled button,
+      // with a short timeout, and count only a successful click as a
+      // dismissal — otherwise keep polling (the quiet window resets
+      // while any sheet is visible).
+      if (await button.isEnabled().catch(() => false)) {
+        dismissed =
+          (await button
+            .click({ timeout: 5000 })
+            .then(() => true)
+            .catch(() => false)) || dismissed;
       }
     }
-    if (!dismissed) break;
-    await page.waitForTimeout(500);
+    if (sheetVisible || dismissed) {
+      quietSince = null;
+    } else if (quietSince === null) {
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= 2000) {
+      return;
+    }
+    await page.waitForTimeout(250);
   }
 }
 
@@ -142,7 +165,7 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
   await dismissSheets(page);
   await expect(async () => {
     await dismissSheets(page);
-    await tree.getByRole("textbox", { name: "New population name" }).fill("FITC+");
+    await tree.getByRole("textbox", { name: "New population name" }).fill("FITC+", { timeout: 5000 });
     await expect(tree.getByRole("button", { name: "Add population" })).toBeEnabled({ timeout: 2000 });
   }).toPass({ timeout: 60000 });
   await tree.getByRole("button", { name: "Add population" }).click();
@@ -150,17 +173,20 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
   await tree.getByRole("button", { name: "FITC+", exact: true }).click();
   await page.getByRole("combobox", { name: "Gate parameter" }).selectOption("FITC-A");
   await page.getByRole("spinbutton", { name: "Minimum" }).fill("1000");
+  await dismissSheets(page);
   await page.getByRole("button", { name: "Save range gate" }).click();
   await expect(tree.getByText(/FITC\+/).first()).toBeVisible();
   await expect(tree.getByText(/events · [\d.]+% of parent/)).toBeVisible({ timeout: 30000 });
 
   // Sub-gating: a child population inside FITC+.
+  await dismissSheets(page);
   await tree.getByRole("textbox", { name: "New population name" }).fill("FITC hi");
   await tree.getByRole("combobox", { name: "Parent of the new population" }).selectOption({ label: "FITC+" });
   await tree.getByRole("button", { name: "Add population" }).click();
   await tree.getByRole("button", { name: "FITC hi", exact: true }).click();
   await page.getByRole("combobox", { name: "Gate parameter" }).selectOption("FITC-A");
   await page.getByRole("spinbutton", { name: "Minimum" }).fill("8000");
+  await dismissSheets(page);
   await page.getByRole("button", { name: "Save range gate" }).click();
   await expect(tree.getByRole("button", { name: "FITC hi", exact: true })).toBeVisible();
   const treeText = await tree.innerText();
