@@ -105,6 +105,28 @@ export { formatWriteReport, type PrismWriteIssue, type PrismWriteReport, type Pr
  *  SpanFast/SpanSlow, same curve family). The written name is the guide's
  *  — "Two phase decay", unhyphenated — and the importer accepts the
  *  hyphenated spelling too, so either round-trips. */
+/** Build a PRISM_EQUATION entry with the proven *YMIN/*YMAX/X_AT_YMID
+ *  initial-value rule atoms (seq 247 P2): Bottom/Plateau/Baseline/B0 start
+ *  at YMIN, midpoints at X_AT_YMID, everything else at YMAX. */
+const prismEquation = (name: string, definition: string, parameters: string[]) => ({
+  name,
+  definition,
+  parameters,
+  initialValueRules: Object.fromEntries(
+    parameters.map((param) => [
+      param,
+      {
+        value: 1.0,
+        rule: /^(Bottom|Plateau|Baseline|B0)$/.test(param)
+          ? "*YMIN"
+          : /^(LogEC50|LogIC50|EC50|IC50|V50)$/.test(param)
+            ? "X_AT_YMID"
+            : "*YMAX",
+      },
+    ]),
+  ),
+});
+
 const PRISM_EQUATION: Partial<
   Record<
     NonlinearModel,
@@ -227,6 +249,36 @@ const PRISM_EQUATION: Partial<
       K2: { value: 1.0, rule: "*YMAX" },
     },
   },
+  // Ideation round post-2.14.0 (seq 289 remainder): every model below
+  // already round-trips on IMPORT (name verbatim in prism.ts
+  // NONLINEAR_MODELS) and its definition is the exact curve modelSpec
+  // fits, so writing it can no longer silently drop the analysis.
+  "cubic": prismEquation("Third order polynomial (cubic)", "Y=B0+B1*X+B2*X^2+B3*X^3", ["B0", "B1", "B2", "B3"]),
+  "quartic": prismEquation("Fourth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4", ["B0", "B1", "B2", "B3", "B4"]),
+  "quintic": prismEquation("Fifth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4+B5*X^5", ["B0", "B1", "B2", "B3", "B4", "B5"]),
+  "sextic": prismEquation("Sixth order polynomial", "Y=B0+B1*X+B2*X^2+B3*X^3+B4*X^4+B5*X^5+B6*X^6", ["B0", "B1", "B2", "B3", "B4", "B5", "B6"]),
+  "hyperbola": prismEquation("Hyperbola (X is concentration)", "Y=Bmax*X/(Kd+X)", ["Bmax", "Kd"]),
+  "agonist-3pl-logx": prismEquation("log(agonist) vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+10^(LogEC50-X))", ["Bottom", "Top", "LogEC50"]),
+  "inhibitor-3pl-logx": prismEquation("log(inhibitor) vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+10^(X-LogIC50))", ["Bottom", "Top", "LogIC50"]),
+  "inhibitor-3pl-x": prismEquation("[Inhibitor] vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+X/IC50)", ["Bottom", "Top", "IC50"]),
+  "asymmetric-5pl-logx": prismEquation("Asymmetric Sigmoidal, 5PL, X is log(concentration)", "Y=Bottom+(Top-Bottom)/(1+10^((LogEC50+log10(2^(1/S)-1)/HillSlope-X)*HillSlope))^S", ["Bottom", "Top", "LogEC50", "HillSlope", "S"]),
+  "three-phase-decay": prismEquation("Three phase decay", "Y=Plateau+Span1*exp(-K1*X)+Span2*exp(-K2*X)+Span3*exp(-K3*X)", ["Plateau", "Span1", "K1", "Span2", "K2", "Span3", "K3"]),
+  "one-phase-association": prismEquation("One phase association", "Y=Y0+(Plateau-Y0)*(1-exp(-K*X))", ["Y0", "Plateau", "K"]),
+  "two-phase-association": prismEquation("Two phase association", "Y=Y0+Span1*(1-exp(-K1*X))+Span2*(1-exp(-K2*X))", ["Y0", "Span1", "K1", "Span2", "K2"]),
+  "exponential-growth": prismEquation("Exponential growth equation", "Y=Y0*exp(K*X)", ["Y0", "K"]),
+  "logistic-growth": prismEquation("Logistic growth", "Y=YM*Y0/((YM-Y0)*exp(-K*X)+Y0)", ["Y0", "YM", "K"]),
+  "gompertz-growth": prismEquation("Gompertz growth", "Y=YM*(Y0/YM)^exp(-K*X)", ["Y0", "YM", "K"]),
+  "michaelis-menten": prismEquation("Michaelis-Menten", "Y=Vmax*X/(Km+X)", ["Vmax", "Km"]),
+  "allosteric-sigmoidal": prismEquation("Allosteric sigmoidal", "Y=Vmax*X^HillSlope/(Khalf^HillSlope+X^HillSlope)", ["Vmax", "Khalf", "HillSlope"]),
+  "substrate-inhibition": prismEquation("Substrate inhibition", "Y=Vmax*X/(Km+X+X^2/Ki)", ["Vmax", "Km", "Ki"]),
+  "pade-11": prismEquation("Pade (1,1) approximant", "Y=(A0+A1*X)/(1+B1*X)", ["A0", "A1", "B1"]),
+  "power-series": prismEquation("Power series: Y=A*X^B + C*X^D", "Y=A*X^B+C*X^D", ["A", "B", "C", "D"]),
+  "exponential-plateau": prismEquation("Exponential plateau", "Y=YM-(YM-Y0)*exp(-K*X)", ["Y0", "YM", "K"]),
+  "beta-growth-decay": prismEquation("Beta growth then decay", "Y=Wmax*(1+(Te-X)/(Te-Tm))*(X/Te)^(Te/(Te-Tm))", ["Wmax", "Te", "Tm"]),
+  "sum-of-two-gaussians": prismEquation("Sum of two Gaussians", "Y=Amplitude1*exp(-0.5*((X-Mean1)/SD1)^2)+Amplitude2*exp(-0.5*((X-Mean2)/SD2)^2)", ["Amplitude1", "Mean1", "SD1", "Amplitude2", "Mean2", "SD2"]),
+  "sum-of-two-lorentzians": prismEquation("Sum of two Lorentzians", "Y=Amplitude1/(1+((X-Center1)/Width1)^2)+Amplitude2/(1+((X-Center2)/Width2)^2)", ["Amplitude1", "Center1", "Width1", "Amplitude2", "Center2", "Width2"]),
+  "lognormal": prismEquation("Lognormal", "Y=(A/X)*exp(-0.5*(log(X/GeoMean)/log(GeoSD))^2)", ["A", "GeoMean", "GeoSD"]),
+  "standard-sine-wave": prismEquation("Standard sine wave", "Y=Amplitude*sin((2*pi*X/Wavelength)+PhaseShift)", ["Amplitude", "Wavelength", "PhaseShift"]),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer
