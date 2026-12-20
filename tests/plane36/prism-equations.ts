@@ -21,6 +21,7 @@ const MODELS: [string, string][] = [
   ["inhibitor-3pl-logx", "log(inhibitor) vs. response (three parameters)"],
   ["inhibitor-3pl-x", "[Inhibitor] vs. response (three parameters)"],
   ["asymmetric-5pl-logx", "Asymmetric Sigmoidal, 5PL, X is log(concentration)"],
+  ["two-phase-decay", "Two phase decay"],
   ["three-phase-decay", "Three phase decay"],
   ["one-phase-association", "One phase association"],
   ["two-phase-association", "Two phase association"],
