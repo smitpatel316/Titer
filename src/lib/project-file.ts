@@ -293,7 +293,7 @@ const OPTIONAL_OPTIONS = {
   upsetSort: "upsetSort", setShowCounts: "boolean",
   // Seq 721/723/726: error band, legend toggle, fixed-look lines.
   errorStyle: "errorStyle", errorFill: "color", errorBandOpacity: "number",
-  showLegend: "boolean", lineColor: "color",
+  showLegend: "boolean", legendLabels: "textsRecord", legendKeyShape: "legendKeyShape", lineColor: "color",
   sigWidth: "number", sigColor: "color", guideColor: "color", guideWidth: "number", guideDash: "dash",
   survivalBandFill: "number", censorSize: "number", censorWidth: "number", whiskerWidth: "number",
   // Bracket / survival formatting completion (seq 398/422/423).
@@ -717,6 +717,18 @@ const READ_OPTION = {
   censorSymbol: (v: unknown) => oneOf(GRAPH_CHOICES.censorSymbol, lower(v)),
   barLabels: (v: unknown) => oneOf(GRAPH_CHOICES.barLabels, lower(v)),
   plotOrder: (v: unknown) => oneOf(GRAPH_CHOICES.plotOrder, lower(v)),
+  legendKeyShape: (v: unknown) => oneOf(GRAPH_CHOICES.legendKeyShape, lower(v)),
+  // Edited legend text (seq 355): string entries only, capped.
+  textsRecord: (v: unknown) => {
+    if (!isObj(v)) return undefined;
+    const out = Object.fromEntries(
+      Object.entries(v)
+        .filter(([, t]) => typeof t === "string" && t.trim() !== "")
+        .slice(0, 200)
+        .map(([k, t]) => [k, (t as string).slice(0, 500)]),
+    );
+    return Object.keys(out).length ? out : undefined;
+  },
   // Hand-nudged points (seq 365) by point key: only finite {x, y} offsets
   // under a point key survive; anything else is left out entry by entry.
   places: (v: unknown) => {

@@ -4,9 +4,14 @@
 // gate noticed. Every hostile-input entry point declares its byte /
 // row / count cap and timeout here, with `evidence` naming the exact
 // source text that enforces it. tests/plane33/seq925-cap-registry.ts
-// enumerates exported parse/import functions, fetch call sites, Rust
-// fetch modules, and MCP dispatch modules, and fails on any that is
-// not declared here (or in SMALL_INPUT_PARSERS with a reason).
+// enumerates exported parse/import functions and fetch call sites
+// across all of src/ (recursively — sweep 146: the first audit only
+// scanned src/lib + src/flow parsers and src/lib/flow/store fetch
+// sites, so the marketplace, plugin, workflow, clipboard, and WebR
+// surfaces shipped undeclared, one of them with no cap at all), Rust
+// fetch modules (recursively, tests excluded), and MCP dispatch
+// modules, and fails on any that is not declared here (or in
+// SMALL_INPUT_PARSERS / FETCH_SITE_EXEMPTIONS with a reason).
 
 export interface CapEntry {
   /** Stable id: "<file>:<entry point>". */
@@ -49,12 +54,25 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
   parser("src/lib/vector-export-svg.ts:parseSvg", "own generated SVG; shape cap at export", "parseSvg"),
   parser("src/flow/gating.ts:importGatingMl", "XML depth 200, tree depth 1000, names 512", "stack.length > 200"),
   parser("src/flow/wsp-reader.ts:parseFlowWorkspace", "XML depth 200, compensation names 512", "depth > 200"),
-  parser("src/flow/compensation.ts:parseSpilloverKeyword", "matrix bounded by parameter count", "columns.length > paramNames.length"),
-  parser("src/flow/compensation.ts:parseSpilloverCsv", "matrix bounded by parameter count", "parseSpilloverCsv"),
+  parser("src/flow/compensation.ts:parseSpilloverKeyword", "fluorochromes <= MAX_SPILLOVER_PARAMETERS (512)", "MAX_SPILLOVER_PARAMETERS"),
+  parser("src/flow/compensation.ts:parseSpilloverCsv", "fluorochromes <= MAX_SPILLOVER_PARAMETERS (512)", "MAX_SPILLOVER_PARAMETERS"),
   parser("src/flow/fcs.ts:importFcs", "Rust: file <= 2 GiB, datasets <= 16", "importFcs"),
   parser("src/lib/calcvars.ts:parseFormula", "one cell's formula text", "parseFormula"),
   parser("src/lib/formula-engine.ts:parseFormulaBody", "one cell's formula text", "parseFormulaBody"),
   parser("src/lib/formula-engine.ts:parseCellFormula", "one cell's formula text", "parseCellFormula"),
+
+  // ── Parsers outside src/lib + src/flow (sweep 146: invisible to the
+  // first audit's enumeration) ─────────────────────────────────────
+  parser("src/marketplace/index.ts:parseMarketplaceIndex", "index text <= MAX_MARKETPLACE_INDEX_BYTES (8 MiB) at fetch; listings field-validated", "v.listings"),
+  parser("src/plugins/loader.ts:parsePluginPackage", "zip reader caps: 10 MiB total text, 5 MiB/entry, 1000 entries", "MAX_PLUGIN_ZIP_TOTAL_BYTES"),
+  parser("src/workflows/serialize.ts:parseWorkflowFile", "caller file-read cap 64 MiB (file_io MAX_READ_BYTES); kind/version gated", "WORKFLOW_FILE_VERSION"),
+  parser("src/views/tables/table-data.ts:parseClipboardHTML", "expanded cells <= COPY_CELL_LIMIT (4M), span cap 1000", "EXPANDED_CELL_LIMIT"),
+  parser("src/views/tables/table-data.ts:parseTSV", "user clipboard payload; paste lands under the COPY_CELL_LIMIT grid ceiling", "COPY_CELL_LIMIT"),
+  parser("src/views/tables/table-data.ts:parseTiterCells", "own clipboard payload, shape-validated cell block", "COPY_CELL_LIMIT"),
+  parser("src/views/tables/table-data.ts:parseTiterCellsFull", "own clipboard payload, shape-validated cell block + marks", "COPY_CELL_LIMIT"),
+  parser("src/store/recent-analyses.ts:parseRecentAnalyses", "own stored list, kept <= MAX_RECENT_ANALYSES (5)", "MAX_RECENT_ANALYSES"),
+  parser("src/store/recents.ts:parseRecents", "own stored list, kept <= MAX_RECENTS (10)", "MAX_RECENTS"),
+  parser("src/views/graphs/panel-controls.tsx:parseTicksText", "ticks kept <= MAX_TICKS (500)", "MAX_TICKS"),
 
   // ── Fetch hops ───────────────────────────────────────────────────
   {
@@ -67,9 +85,9 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
   {
     id: "src/lib/version.ts:fetch",
     kind: "fetch",
-    cap: "update manifest, streamed with abort",
+    cap: "package.json body <= MAX_VERSION_BODY_BYTES (1 MiB), streamed with abort",
     timeout: "UPDATE_CHECK_TIMEOUT_MS via AbortController",
-    evidence: "UPDATE_CHECK_TIMEOUT_MS",
+    evidence: "MAX_VERSION_BODY_BYTES",
   },
   {
     id: "src/lib/drawing-object-export.ts:fetch",
@@ -128,6 +146,56 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
     evidence: "MAX_FLOW_FILE_BYTES",
   },
 
+  {
+    id: "src/marketplace/store.ts:fetch",
+    kind: "fetch",
+    cap: "index <= MAX_MARKETPLACE_INDEX_BYTES (8 MiB); plugin zip <= MAX_PLUGIN_DOWNLOAD_BYTES (64 MiB), streamed",
+    timeout: "AbortSignal.timeout 30s index / 120s download",
+    evidence: "readResponseBytesCapped",
+  },
+  {
+    id: "src/marketplace/wiring.ts:fetch",
+    kind: "fetch",
+    cap: "own bundled plugin zip asset (BUNDLED_ZIPS), hash-verified at install",
+    timeout: "local bundled asset, no network host",
+    evidence: "BUNDLED_ZIPS",
+  },
+  {
+    id: "src/stats/webr.ts:fetch",
+    kind: "fetch",
+    cap: "CRAN PACKAGES index text from the configured repo",
+    timeout: "AbortSignal.timeout(10_000)",
+    evidence: "AbortSignal.timeout(10_000)",
+  },
+  {
+    id: "src/views/figures/figure-export.ts:fetch",
+    kind: "fetch",
+    cap: "own Plotly data: URLs + validated linked-panel image data",
+    timeout: "in-memory data URL, no network",
+    evidence: "fetch(url)",
+  },
+  {
+    id: "src/views/graphs/graph-export.ts:fetch",
+    kind: "fetch",
+    cap: "own Plotly data: URLs, raster size-capped before render",
+    timeout: "in-memory data URL, no network",
+    evidence: "fetch(url)",
+  },
+  {
+    id: "src/views/graphs/script-graph-export.ts:fetch",
+    kind: "fetch",
+    cap: "own Plotly data: URLs, raster size-capped before render",
+    timeout: "in-memory data URL, no network",
+    evidence: "fetch(url)",
+  },
+  {
+    id: "src-tauri/src/mcp/clients.rs:post_feedback_entry",
+    kind: "rust",
+    cap: "one saved feedback entry POST; issue_url string read back",
+    timeout: "FEEDBACK_POST_TIMEOUT_SECS (10s) client timeout",
+    evidence: "FEEDBACK_POST_TIMEOUT_SECS",
+  },
+
   // ── MCP surfaces ─────────────────────────────────────────────────
   {
     id: "src-tauri/src/mcp/readers.rs:activity_payload",
@@ -184,4 +252,41 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/vector-export-color.ts:parseColor": "one color value",
   "src/lib/vector-export-svg.ts:parseLength": "one length value",
   "src/lib/vector-export-svg.ts:parsePathData": "path data in own generated SVG",
+  // Sweep 146: outside src/lib + src/flow, same one-value justification.
+  "src/marketplace/semver.ts:parseSemver": "one version value",
+  "src/plugins/manifest.ts:parseSemver": "one version value",
+  "src/plugins/registry.ts:parsePluginAnalysisId": "one analysis id string",
+  "src/stats/column/transform-data.ts:parseUserFormula": "one formula text the user typed",
+  "src/stats/xy/enzyme-inhibition.ts:parseInhibitorConcentration": "one column title",
+  "src/stats/xy/nonlinear-fit.ts:parseFit": "already-parsed R vector + model spec",
+  "src/stats/xy/user-defined.ts:parseUserEquation": "one equation the user typed",
+  "src/stats/xy/user-defined.ts:parseCustomParameters": "one parameter-list text the user typed",
+  "src/store/mcp-document.ts:parseSaveFormat": "one format string",
+  "src/store/mcp-document.ts:importWarnings": "already-built conversion report object",
+  "src/views/analyses/wizards/types.ts:parseUnknowns": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseExpectedValues": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseSpar": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseOptionalPositive": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseOptionalNumber": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseOptionalPositiveInteger": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseHookableNumber": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseHookableRequiredNumber": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseHookableBounds": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseHookableRequiredPositive": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseRequiredPositive": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseRequiredNonNegative": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseGroupLevels": "one wizard field text",
+  "src/views/analyses/wizards/types.ts:parseSelectTransformEquation": "one wizard field text",
+  "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
+};
+
+/** Files whose text matches the fetch pattern without a fetch call
+ *  site (a detection pattern or a comment). The audit skips exactly
+ *  these, with the reason recorded — a real call added to one of them
+ *  must remove its exemption and declare the site instead. */
+export const FETCH_SITE_EXEMPTIONS: Readonly<Record<string, string>> = {
+  "src/lib/cap-registry.ts": "the registry names fetch sites, it is not one",
+  "src/lib/channel.ts": "comment prose only; manifest fetch is the shell curl (updater.rs)",
+  "src/plugins/gates.ts": "fetch detection pattern for plugin code, not a call",
+  "src/plugins/plugin-host.ts": "comment prose only; plugin fetch hops go through plugin_fetch.rs",
 };

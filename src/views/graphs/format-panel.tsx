@@ -16,6 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { Button, Select } from "../../ui/controls";
 import { titleCase } from "../../lib/format";
+import { scaledGraphOptions } from "../../lib/graph-resize";
 import { Row, Section, Stepper } from "../../components/inspector";
 import { useProjectStore } from "../../store/use-project-store";
 import { allConstantNames } from "../../lib/info-sheets";
@@ -1306,6 +1307,12 @@ export function FormatPanel(props: Props) {
         action={reset(["width", "height", "background", "paperColor", "plotColor"])}
       >
         <SizeRow width={options.width} height={options.height} onChange={set} />
+        <Row label="Resize graph + fonts">
+          <span className="flex gap-1">
+            <Button onClick={() => set(scaledGraphOptions(options, 0.8))}>80%</Button>
+            <Button onClick={() => set(scaledGraphOptions(options, 1.25))}>125%</Button>
+          </span>
+        </Row>
         <Choice
           label="Background"
           value={options.background}

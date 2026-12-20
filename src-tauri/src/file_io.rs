@@ -509,17 +509,20 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> Result<(), String> {
     let write = || -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut file, data)?;
-        file.sync_all()?;
         // Seq 947: the temp file carries default permissions, so the
         // rename used to strip a restrictive mode (0600 -> 0644) on
         // every save. Carry the existing file's permission bits
         // (never setuid/setgid/sticky) onto the temp before renaming.
+        // Sweep 146: chmod BEFORE the fsync — syncing first left the
+        // mode change itself unsynced, so a power cut after the
+        // rename could resurrect the temp's default mode.
         #[cfg(unix)]
         if let Some(meta) = &existing {
             use std::os::unix::fs::PermissionsExt;
             let mode = meta.permissions().mode() & 0o777;
             fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
         }
+        file.sync_all()?;
         fs::rename(&tmp, path)?;
         sync_parent_dir(path);
         Ok(())

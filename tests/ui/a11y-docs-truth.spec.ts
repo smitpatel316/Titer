@@ -75,11 +75,18 @@ test("780: the web menu fallback renders the grid context menu with its actions,
       async () =>
         page.evaluate(() => {
           const el = document.activeElement as HTMLInputElement | null;
-          return el && el.tagName === "INPUT" ? el.value : "";
+          return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") ? el.value : "";
         }),
       { message: "choosing Rename opens the header editor" },
     )
     .toBeTruthy();
+  // Seq 336: Shift+Enter breaks the title over two lines in the editor.
+  await page.keyboard.press("Shift+Enter");
+  await expect
+    .poll(async () =>
+      page.evaluate(() => (document.activeElement as HTMLTextAreaElement | null)?.value ?? ""),
+    )
+    .toContain("\n");
   await page.keyboard.press("Escape");
   await expect(input).toBeFocused();
 });

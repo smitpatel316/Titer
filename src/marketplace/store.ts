@@ -70,16 +70,64 @@ function sameOriginSet(a: readonly string[] | undefined, b: readonly string[] | 
   return sa.size === sb.size && [...sa].every((h) => sb.has(h));
 }
 
+/** Hostile-input caps for the default fetchers (sweep 146: these were
+ *  the one network surface with neither a deadline nor a byte cap —
+ *  a hostile or broken index/download host could stream unbounded
+ *  bytes into memory, or hang the install forever). The index is a
+ *  JSON catalogue; a plugin zip past the file-read ceiling is refused
+ *  before its hash is even checked. */
+export const MAX_MARKETPLACE_INDEX_BYTES = 8 * 1024 * 1024;
+export const MAX_PLUGIN_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+export const MARKETPLACE_INDEX_TIMEOUT_MS = 30_000;
+export const PLUGIN_DOWNLOAD_TIMEOUT_MS = 120_000;
+
+/** Read a response body with a hard byte cap, cancelling the stream
+ *  the moment it is exceeded instead of buffering the whole body. */
+export async function readResponseBytesCapped(
+  res: Response,
+  maxBytes: number,
+  what: string,
+): Promise<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(`${what} is too large (over ${maxBytes} bytes) — refused.`);
+    }
+    return bytes;
+  }
+  const chunks: Uint8Array[] = [];
+  let seen = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen += value.byteLength;
+    if (seen > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`${what} is too large (over ${maxBytes} bytes) — refused.`);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(seen);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 async function defaultFetchText(url: string): Promise<string> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(MARKETPLACE_INDEX_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Could not fetch the marketplace index (${res.status} ${url}).`);
-  return res.text();
+  const bytes = await readResponseBytesCapped(res, MAX_MARKETPLACE_INDEX_BYTES, "The marketplace index");
+  return new TextDecoder().decode(bytes);
 }
 
 async function defaultFetchBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(PLUGIN_DOWNLOAD_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Could not download the plugin (${res.status} ${url}).`);
-  return new Uint8Array(await res.arrayBuffer());
+  return readResponseBytesCapped(res, MAX_PLUGIN_DOWNLOAD_BYTES, "The plugin download");
 }
 
 export class MarketplaceStore {

@@ -22,6 +22,11 @@
 // (`parseSpilloverCsv`), or an explicit nested array (MCP args).
 // Per-sample matrix editing is re-applying with a new matrix.
 
+/** Largest spillover matrix read: the same 512-parameter limit the
+ *  Gating-ML and FlowJo workspace readers enforce (sweep 146 — these
+ *  parsers previously had no size cap of their own). */
+export const MAX_SPILLOVER_PARAMETERS = 512;
+
 /** Where a compensation matrix came from. */
 export type CompensationSource = "file" | "csv" | "manual";
 
@@ -274,6 +279,11 @@ export function parseSpilloverKeyword(value: string): SpilloverMatrix {
     throw new Error(`A $SPILLOVER value must start with its size: got “${nRaw}”.`);
   }
   const n = parseInt(nRaw, 10);
+  if (Number.isInteger(n) && n > MAX_SPILLOVER_PARAMETERS) {
+    throw new Error(
+      `A $SPILLOVER value names ${n} fluorochromes — over the ${MAX_SPILLOVER_PARAMETERS}-parameter limit Titer reads. Refused.`,
+    );
+  }
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error(`A $SPILLOVER value must start with its size: got “${nRaw}”.`);
   }
@@ -333,6 +343,11 @@ export function parseSpilloverCsv(text: string): SpilloverMatrix {
     rows.slice(1).every((row) => row.length === header.length && row.every((cell) => cell !== "" && Number.isFinite(Number(cell))));
   const labelled = !commented && !bareRows;
   const fluorochromes = labelled ? header.slice(1) : header;
+  if (fluorochromes.length > MAX_SPILLOVER_PARAMETERS) {
+    throw new Error(
+      `A compensation matrix text names ${fluorochromes.length} fluorochromes — over the ${MAX_SPILLOVER_PARAMETERS}-parameter limit Titer reads. Refused.`,
+    );
+  }
   if (fluorochromes.length === 0 || fluorochromes.some((f) => !f)) {
     throw new Error("A compensation matrix text needs fluorochrome names in its header row.");
   }

@@ -24,9 +24,12 @@ import {
   TELEMETRY_ARCHES,
   TELEMETRY_FILE_FORMATS,
   TELEMETRY_MAX_COUNT,
+  TELEMETRY_MAX_FLOWJO_DAYS,
+  TELEMETRY_MAX_OS_MAJOR,
   TELEMETRY_MIN_CELL_SIZE,
   TELEMETRY_PLATFORMS,
   TELEMETRY_PROVIDER_CLASSES,
+  TELEMETRY_SCHEMA_VERSION,
   TELEMETRY_UPDATE_STAGES,
   TIME_BUCKETS as TELEMETRY_TIME_BUCKETS,
 } from "./telemetry-constants";
@@ -37,8 +40,8 @@ export const MAX_TELEMETRY_COUNT = TELEMETRY_MAX_COUNT;
  *  installs is shown or published (shared privacy contract). */
 export const SMALL_CELL_K = TELEMETRY_MIN_CELL_SIZE;
 
-export type TelemetryPlatform = "macos" | "windows" | "linux";
-export type TelemetryArch = "arm64" | "x64" | "other";
+export type TelemetryPlatform = (typeof TELEMETRY_PLATFORMS)[number];
+export type TelemetryArch = (typeof TELEMETRY_ARCHES)[number];
 
 export interface UsageRollupV1 {
   analysesRunByType: Record<string, number>;
@@ -64,7 +67,7 @@ export interface ReliabilityRollupV1 {
 }
 
 export interface TelemetryPayloadV1 {
-  v: 1;
+  v: typeof TELEMETRY_SCHEMA_VERSION;
   day: string;
   platform: TelemetryPlatform;
   arch: TelemetryArch;
@@ -95,7 +98,7 @@ const MCP_TOOL_BUCKET_SET = new Set<string>(MCP_TOOL_BUCKETS);
 const PLUGIN_BUCKET_SET = new Set<string>(PLUGIN_BUCKETS);
 const COLD_START_BUCKETS = new Set<string>(TELEMETRY_TIME_BUCKETS);
 const UPDATE_STAGES = new Set<string>(TELEMETRY_UPDATE_STAGES);
-const TIME_BUCKETS = new Set<string>([...TELEMETRY_TIME_BUCKETS, "lt100ms", "100ms_1s"]);
+const TIME_BUCKETS = new Set<string>(TELEMETRY_TIME_BUCKETS);
 
 const TOP_KEYS = new Set(["v", "day", "platform", "arch", "appVersion", "osMajor", "usage", "reliability"]);
 const USAGE_KEYS = new Set([
@@ -190,7 +193,7 @@ export function coarsenAppVersion(version: unknown): string | null {
 export function assertAllowlistedTelemetry(payload: unknown, ctx: TelemetryKeySets): asserts payload is TelemetryPayloadV1 {
   if (!isRecord(payload)) throw new Error("telemetry: payload must be an object");
   assertExactKeys(payload, TOP_KEYS, "payload");
-  if (payload.v !== 1) throw new Error("telemetry: v must be 1");
+  if (payload.v !== TELEMETRY_SCHEMA_VERSION) throw new Error(`telemetry: v must be ${TELEMETRY_SCHEMA_VERSION}`);
   if (!isValidTelemetryDay(payload.day)) throw new Error("telemetry: bad day");
   if (typeof payload.platform !== "string" || !PLATFORMS.has(payload.platform)) {
     throw new Error("telemetry: bad platform");
@@ -202,7 +205,7 @@ export function assertAllowlistedTelemetry(payload: unknown, ctx: TelemetryKeySe
     throw new Error("telemetry: appVersion must be a plain x.y.z core");
   }
   const osMajor = payload.osMajor;
-  if (osMajor !== null && !(typeof osMajor === "number" && Number.isSafeInteger(osMajor) && osMajor >= 0 && osMajor <= 99)) {
+  if (osMajor !== null && !(typeof osMajor === "number" && Number.isSafeInteger(osMajor) && osMajor >= 0 && osMajor <= TELEMETRY_MAX_OS_MAJOR)) {
     throw new Error("telemetry: bad osMajor");
   }
   if (payload.usage !== undefined) assertUsage(payload.usage, ctx);
@@ -230,7 +233,12 @@ function assertUsage(value: unknown, ctx: TelemetryKeySets): void {
   if (value.pluginsEnabledBucket !== undefined && (typeof value.pluginsEnabledBucket !== "string" || !PLUGIN_BUCKET_SET.has(value.pluginsEnabledBucket))) {
     throw new Error("telemetry: bad pluginsEnabledBucket");
   }
-  if (value.flowJoUsedDays !== undefined) assertCount(value.flowJoUsedDays, "usage.flowJoUsedDays");
+  if (value.flowJoUsedDays !== undefined) {
+    assertCount(value.flowJoUsedDays, "usage.flowJoUsedDays");
+    if ((value.flowJoUsedDays as number) > TELEMETRY_MAX_FLOWJO_DAYS) {
+      throw new Error("telemetry: bad count in usage.flowJoUsedDays");
+    }
+  }
 }
 
 function assertReliability(value: unknown, ctx: TelemetryKeySets): void {
