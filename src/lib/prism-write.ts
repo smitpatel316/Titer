@@ -254,7 +254,8 @@ const PRISM_EQUATION: Partial<
       Span1: { value: 1.0, rule: "*YMAX" },
       K1: { value: 1.0, rule: "*YMAX" },
       Span2: { value: 1.0, rule: "*YMAX" },
-      K2: { value: 1.0, rule: "*YMAX" },
+      // Sweep 155: K1=K2 identical phases leave Span1/Span2 unidentifiable.
+      K2: { value: 2.0, rule: "*YMAX" },
     },
   },
   // Ideation round post-2.14.0 (seq 289 remainder): every model below
@@ -270,9 +271,9 @@ const PRISM_EQUATION: Partial<
   "inhibitor-3pl-logx": prismEquation("log(inhibitor) vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+10^(X-LogIC50))", ["Bottom", "Top", "LogIC50"], { LogIC50: { value: 1.0, rule: "X_AT_YMID" } }),
   "inhibitor-3pl-x": prismEquation("[Inhibitor] vs. response (three parameters)", "Y=Bottom+(Top-Bottom)/(1+X/IC50)", ["Bottom", "Top", "IC50"], { IC50: { value: 1.0, rule: "X_AT_YMID" } }),
   "asymmetric-5pl-logx": prismEquation("Asymmetric Sigmoidal, 5PL, X is log(concentration)", "Y=Bottom+(Top-Bottom)/(1+10^((LogEC50+log10(2^(1/S)-1)/HillSlope-X)*HillSlope))^S", ["Bottom", "Top", "LogEC50", "HillSlope", "S"], { LogEC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
-  "three-phase-decay": prismEquation("Three phase decay", "Y=Plateau+Span1*exp(-K1*X)+Span2*exp(-K2*X)+Span3*exp(-K3*X)", ["Plateau", "Span1", "K1", "Span2", "K2", "Span3", "K3"]),
+  "three-phase-decay": prismEquation("Three phase decay", "Y=Plateau+Span1*exp(-K1*X)+Span2*exp(-K2*X)+Span3*exp(-K3*X)", ["Plateau", "Span1", "K1", "Span2", "K2", "Span3", "K3"], { K2: { value: 2.0, rule: "*YMAX" }, K3: { value: 4.0, rule: "*YMAX" } }),
   "one-phase-association": prismEquation("One phase association", "Y=Y0+(Plateau-Y0)*(1-exp(-K*X))", ["Y0", "Plateau", "K"]),
-  "two-phase-association": prismEquation("Two phase association", "Y=Y0+Span1*(1-exp(-K1*X))+Span2*(1-exp(-K2*X))", ["Y0", "Span1", "K1", "Span2", "K2"]),
+  "two-phase-association": prismEquation("Two phase association", "Y=Y0+Span1*(1-exp(-K1*X))+Span2*(1-exp(-K2*X))", ["Y0", "Span1", "K1", "Span2", "K2"], { K2: { value: 2.0, rule: "*YMAX" } }),
   "exponential-growth": prismEquation("Exponential growth equation", "Y=Y0*exp(K*X)", ["Y0", "K"]),
   "logistic-growth": prismEquation("Logistic growth", "Y=YM*Y0/((YM-Y0)*exp(-K*X)+Y0)", ["Y0", "YM", "K"]),
   "gompertz-growth": prismEquation("Gompertz growth", "Y=YM*(Y0/YM)^exp(-K*X)", ["Y0", "YM", "K"]),
@@ -283,8 +284,8 @@ const PRISM_EQUATION: Partial<
   "power-series": prismEquation("Power series: Y=A*X^B + C*X^D", "Y=A*X^B+C*X^D", ["A", "B", "C", "D"]),
   "exponential-plateau": prismEquation("Exponential plateau", "Y=YM-(YM-Y0)*exp(-K*X)", ["Y0", "YM", "K"]),
   "beta-growth-decay": prismEquation("Beta growth then decay", "Y=Wmax*(1+(Te-X)/(Te-Tm))*(X/Te)^(Te/(Te-Tm))", ["Wmax", "Te", "Tm"], { Te: { value: 2.0, rule: "*YMAX" } }),
-  "sum-of-two-gaussians": prismEquation("Sum of two Gaussians", "Y=Amplitude1*exp(-0.5*((X-Mean1)/SD1)^2)+Amplitude2*exp(-0.5*((X-Mean2)/SD2)^2)", ["Amplitude1", "Mean1", "SD1", "Amplitude2", "Mean2", "SD2"]),
-  "sum-of-two-lorentzians": prismEquation("Sum of two Lorentzians", "Y=Amplitude1/(1+((X-Center1)/Width1)^2)+Amplitude2/(1+((X-Center2)/Width2)^2)", ["Amplitude1", "Center1", "Width1", "Amplitude2", "Center2", "Width2"]),
+  "sum-of-two-gaussians": prismEquation("Sum of two Gaussians", "Y=Amplitude1*exp(-0.5*((X-Mean1)/SD1)^2)+Amplitude2*exp(-0.5*((X-Mean2)/SD2)^2)", ["Amplitude1", "Mean1", "SD1", "Amplitude2", "Mean2", "SD2"], { Mean2: { value: 2.0, rule: "*YMAX" }, SD2: { value: 2.0, rule: "*YMAX" } }),
+  "sum-of-two-lorentzians": prismEquation("Sum of two Lorentzians", "Y=Amplitude1/(1+((X-Center1)/Width1)^2)+Amplitude2/(1+((X-Center2)/Width2)^2)", ["Amplitude1", "Center1", "Width1", "Amplitude2", "Center2", "Width2"], { Center2: { value: 2.0, rule: "*YMAX" }, Width2: { value: 2.0, rule: "*YMAX" } }),
   "lognormal": prismEquation("Lognormal", "Y=(A/X)*exp(-0.5*(log(X/GeoMean)/log(GeoSD))^2)", ["A", "GeoMean", "GeoSD"], { GeoSD: { value: 2.0, rule: "*YMAX" } }),
   "standard-sine-wave": prismEquation("Standard sine wave", "Y=Amplitude*sin((2*pi*X/Wavelength)+PhaseShift)", ["Amplitude", "Wavelength", "PhaseShift"]),
   // Ideation tranche 2 (post-2.15.0, seq 289 remainder): same import-name +
@@ -303,10 +304,10 @@ const PRISM_EQUATION: Partial<
   // S/Frac/nH magnitude + midpoint separation still need a real-Prism
   // read-back before inventing constant rules (owed).
   "asymmetric-5pl-x": prismEquation("Asymmetric Sigmoidal, 5PL, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50*(2^(1/S)-1)^(1/HillSlope)/X)^HillSlope)^S", ["Bottom", "Top", "EC50", "HillSlope", "S"], { EC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
-  "biphasic-logx": prismEquation("Biphasic, X is log(concentration)", "Y=Bottom+(Top-Bottom)*Frac/(1+10^((LogEC50_1-X)*nH1))+(Top-Bottom)*(1-Frac)/(1+10^((LogEC50_2-X)*nH2))", ["Bottom", "Top", "LogEC50_1", "LogEC50_2", "nH1", "nH2", "Frac"], { LogEC50_1: { value: 1.0, rule: "X_AT_YMID" }, LogEC50_2: { value: 1.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
-  "biphasic-x": prismEquation("Biphasic, X is concentration", "Y=Bottom+(Top-Bottom)*Frac/(1+(EC50_1/X)^nH1)+(Top-Bottom)*(1-Frac)/(1+(EC50_2/X)^nH2)", ["Bottom", "Top", "EC50_1", "EC50_2", "nH1", "nH2", "Frac"], { EC50_1: { value: 1.0, rule: "X_AT_YMID" }, EC50_2: { value: 1.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
-  "bell-shaped-logx": prismEquation("Bell-shaped, X is log(concentration)", "Y=Dip+(Plateau1-Dip)/(1+10^((LogEC50_1-X)*nH1))+(Plateau2-Dip)/(1+10^((X-LogEC50_2)*nH2))", ["Plateau1", "Plateau2", "Dip", "LogEC50_1", "LogEC50_2", "nH1", "nH2"], { LogEC50_1: { value: 1.0, rule: "X_AT_YMID" }, LogEC50_2: { value: 1.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
-  "bell-shaped-x": prismEquation("Bell-shaped, X is concentration", "Y=Dip+(Plateau1-Dip)/(1+(EC50_1/X)^nH1)+(Plateau2-Dip)/(1+(X/EC50_2)^nH2)", ["Plateau1", "Plateau2", "Dip", "EC50_1", "EC50_2", "nH1", "nH2"], { EC50_1: { value: 1.0, rule: "X_AT_YMID" }, EC50_2: { value: 1.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
+  "biphasic-logx": prismEquation("Biphasic, X is log(concentration)", "Y=Bottom+(Top-Bottom)*Frac/(1+10^((LogEC50_1-X)*nH1))+(Top-Bottom)*(1-Frac)/(1+10^((LogEC50_2-X)*nH2))", ["Bottom", "Top", "LogEC50_1", "LogEC50_2", "nH1", "nH2", "Frac"], { LogEC50_1: { value: 1.0, rule: "X_AT_YMID" }, LogEC50_2: { value: 2.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
+  "biphasic-x": prismEquation("Biphasic, X is concentration", "Y=Bottom+(Top-Bottom)*Frac/(1+(EC50_1/X)^nH1)+(Top-Bottom)*(1-Frac)/(1+(EC50_2/X)^nH2)", ["Bottom", "Top", "EC50_1", "EC50_2", "nH1", "nH2", "Frac"], { EC50_1: { value: 1.0, rule: "X_AT_YMID" }, EC50_2: { value: 2.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
+  "bell-shaped-logx": prismEquation("Bell-shaped, X is log(concentration)", "Y=Dip+(Plateau1-Dip)/(1+10^((LogEC50_1-X)*nH1))+(Plateau2-Dip)/(1+10^((X-LogEC50_2)*nH2))", ["Plateau1", "Plateau2", "Dip", "LogEC50_1", "LogEC50_2", "nH1", "nH2"], { LogEC50_1: { value: 1.0, rule: "X_AT_YMID" }, LogEC50_2: { value: 2.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
+  "bell-shaped-x": prismEquation("Bell-shaped, X is concentration", "Y=Dip+(Plateau1-Dip)/(1+(EC50_1/X)^nH1)+(Plateau2-Dip)/(1+(X/EC50_2)^nH2)", ["Plateau1", "Plateau2", "Dip", "EC50_1", "EC50_2", "nH1", "nH2"], { EC50_1: { value: 1.0, rule: "X_AT_YMID" }, EC50_2: { value: 2.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
   "absolute-ic50-logx": prismEquation("Absolute IC50, X is log(concentration)", "Y=Bottom+(Top-Bottom)/(1+10^((LogEC50-X)*HillSlope))", ["Bottom", "Top", "LogEC50", "HillSlope"], { LogEC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
   "absolute-ic50-x": prismEquation("Absolute IC50, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50/X)^HillSlope)", ["Bottom", "Top", "EC50", "HillSlope"], { EC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
   // Ideation tranche 4 (post-2.15.2, seq 289 remainder): same import-name +
@@ -342,7 +343,7 @@ const PRISM_EQUATION: Partial<
   "semilog-y-log": prismEquation("Semilog line -- X is linear,  Y is log", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
   "log-log-line": prismEquation("Log-log line -- X and Y both log", "Y=exp(Intercept)*X^Slope", ["Intercept", "Slope"]),
   "exponential-growth-log": prismEquation("Exponential growth with log(population)", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
-  "two-site-competition-logx": prismEquation("Two site competition", "Y=Bottom+(Top-Bottom)*(FractionHi/(1+10^(X-LogIC50Hi))+(1-FractionHi)/(1+10^(X-LogIC50Lo)))", ["Bottom", "Top", "LogIC50Hi", "LogIC50Lo", "FractionHi"], { LogIC50Hi: { value: 1.0, rule: "X_AT_YMID" }, LogIC50Lo: { value: 1.0, rule: "X_AT_YMID" } }),
+  "two-site-competition-logx": prismEquation("Two site competition", "Y=Bottom+(Top-Bottom)*(FractionHi/(1+10^(X-LogIC50Hi))+(1-FractionHi)/(1+10^(X-LogIC50Lo)))", ["Bottom", "Top", "LogIC50Hi", "LogIC50Lo", "FractionHi"], { LogIC50Hi: { value: 1.0, rule: "X_AT_YMID" }, LogIC50Lo: { value: 2.0, rule: "X_AT_YMID" } }),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer
