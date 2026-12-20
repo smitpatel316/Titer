@@ -200,14 +200,15 @@ pub fn refusal_log_line(
     )
 }
 
+// Sweep 144: cap the refusal log — a launch loop (a script retrying
+// over SSH) appends one line per refusal forever otherwise. Past the
+// cap the next refusal starts the file fresh; the newest trace, the
+// one a support report needs, is always present.
+const REFUSAL_LOG_MAX_BYTES: u64 = 256 * 1024;
+
 /// Seq 788: append the refusal line to `<app_data>/session-gate.log`,
 /// creating the directory if needed. Best-effort: a log failure must
 /// never change the refusal (or turn it into a launch).
-/// Sweep 144: cap the refusal log — a launch loop (a script retrying
-/// over SSH) appends one line per refusal forever otherwise. Past the
-/// cap the next refusal starts the file fresh; the newest trace, the
-/// one a support report needs, is always present.
-const REFUSAL_LOG_MAX_BYTES: u64 = 256 * 1024;
 
 pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     use std::io::Write;
@@ -217,8 +218,14 @@ pub fn write_refusal_log(app_data_dir: &std::path::Path, line: &str) {
     // left a non-append handle at offset zero, so a slower writer
     // could overwrite a newer trace appended meanwhile. Append mode
     // writes at the then-current end; set_len(0) on an oversized log
-    // still starts it fresh, and a racing append survives either way.
+    // still starts it fresh.
+    // Sweep 146: hold the file lock across the size check, the
+    // truncation, and the append. Without it a writer that had
+    // already seen an oversized log could set_len(0) AFTER a racing
+    // writer appended its trace, deleting that trace — append mode
+    // alone does not make check-then-truncate atomic.
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = f.lock();
         if f.metadata().map(|m| m.len() > REFUSAL_LOG_MAX_BYTES).unwrap_or(false) {
             let _ = f.set_len(0);
         }

@@ -223,6 +223,22 @@ fn snapshot_key_of(name: &str) -> Option<&str> {
     }
 }
 
+/// Remove every snapshot generation of `key`, committed or orphaned
+/// (sweep 146). Cleanup paths that delete only the referenced
+/// generation leave crash orphans behind: prune's stale-pair delete
+/// raced its own directory iteration (an orphan visited after the
+/// sidecar went missing was kept as a fresh missing-sidecar snapshot),
+/// and `backup_status` never pruned orphans at all.
+fn remove_all_snapshots(dir: &Path, key: &str) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if snapshot_key_of(&entry.file_name().to_string_lossy()) == Some(key) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 fn meta_path(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.json"))
 }
@@ -347,14 +363,40 @@ fn prune_backups(dir: &Path, now: u64) {
             // left to keep for inspection — prune the orphan sidecar
             // instead of keeping it forever.
             // Seq 946: any generation of this key counts as the pair.
-            let has_snapshot = fs::read_dir(dir)
-                .map(|entries| {
-                    entries.flatten().any(|e| {
-                        snapshot_key_of(&e.file_name().to_string_lossy()) == Some(stem)
-                    })
-                })
-                .unwrap_or(false);
+            // Sweep 146: kept for inspection is not kept forever — a
+            // corrupt sidecar has no saved_at_ms to age by, so age the
+            // pair by its newest snapshot's mtime, like the
+            // missing-sidecar snapshot above. Past the 4-day retention
+            // the pair goes; a fresh (or un-ageable) pair stays.
+            let mut newest_snapshot_ms: Option<u64> = None;
+            let mut has_snapshot = false;
+            let mut unageable = false;
+            if let Ok(entries) = fs::read_dir(dir) {
+                for e in entries.flatten() {
+                    if snapshot_key_of(&e.file_name().to_string_lossy()) == Some(stem) {
+                        has_snapshot = true;
+                        match e
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as u64)
+                        {
+                            Some(ms) => {
+                                newest_snapshot_ms =
+                                    Some(newest_snapshot_ms.map_or(ms, |a| a.max(ms)));
+                            }
+                            None => unageable = true,
+                        }
+                    }
+                }
+            }
             if !has_snapshot {
+                let _ = fs::remove_file(meta_path(dir, stem));
+            } else if !unageable
+                && newest_snapshot_ms.map(|ms| is_stale(ms, now)).unwrap_or(false)
+            {
+                remove_all_snapshots(dir, stem);
                 let _ = fs::remove_file(meta_path(dir, stem));
             }
             continue;
@@ -365,7 +407,11 @@ fn prune_backups(dir: &Path, now: u64) {
         let referenced = snapshot_path_for(dir, stem, Some(&meta));
         let no_snapshot = !referenced.exists();
         if stale || no_snapshot {
-            let _ = fs::remove_file(&referenced);
+            // Sweep 146: every generation, not just the referenced
+            // one — an orphan visited later in this same iteration
+            // would otherwise be kept as a fresh missing-sidecar
+            // snapshot after its sidecar was deleted here.
+            remove_all_snapshots(dir, stem);
             let _ = fs::remove_file(meta_path(dir, stem));
         }
     }
@@ -438,7 +484,16 @@ pub fn write_backup(
         snapshot_file: Some(snapshot_name),
     };
     let meta_bytes = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
-    write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes())?;
+    if let Err(e) = write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes()) {
+        // Sweep 146: the commit failed, so the new generation is an
+        // orphan the previous pair never references. Drop it now —
+        // leaving it means every retry of a persistently failing
+        // sidecar write (disk full, locked sidecar) adds another
+        // full-size snapshot, pruned only by a later list or a
+        // successful write.
+        let _ = fs::remove_file(dir.join(meta.snapshot_file.as_deref().unwrap_or_default()));
+        return Err(e);
+    }
     if previous_path != dir.join(meta.snapshot_file.as_deref().unwrap_or_default()) {
         let _ = fs::remove_file(&previous_path);
     }
@@ -499,12 +554,17 @@ pub fn backup_status(data_dir: &Path, identity: &str) -> Result<Option<BackupEnt
         return Ok(None);
     };
     if is_stale(meta.saved_at_ms, now_ms()) {
-        let _ = fs::remove_file(snapshot_path_for(&dir, &key, Some(&meta)));
+        // Sweep 146: orphan generations go with the stale pair —
+        // status does not prune, so leaving them kept uncommitted
+        // snapshots on disk past the pair's deletion.
+        remove_all_snapshots(&dir, &key);
         let _ = fs::remove_file(meta_path(&dir, &key));
         return Ok(None);
     }
-    // A sidecar with no snapshot offers nothing to restore: drop it.
+    // A sidecar with no snapshot offers nothing to restore: drop it
+    // (and any uncommitted orphan generations with it, sweep 146).
     if !snapshot_path_for(&dir, &key, Some(&meta)).exists() {
+        remove_all_snapshots(&dir, &key);
         let _ = fs::remove_file(meta_path(&dir, &key));
         return Ok(None);
     }
@@ -979,6 +1039,65 @@ mod tests {
         fs::write(meta_path(&dir, &key), b"{not json").expect("corrupt orphan sidecar");
         assert!(list_backups(&data).expect("list").is_empty());
         assert!(!meta_path(&dir, &key).exists(), "orphan corrupt sidecar pruned");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn corrupt_sidecar_pair_pruned_after_retention_sweep146() {
+        // Kept for inspection inside the retention window (seq 764),
+        // but not forever: past 4 days by snapshot mtime the corrupt
+        // pair is pruned, like a missing-sidecar snapshot.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/CorruptOld.hlx");
+        fs::write(snapshot_path(&dir, &key), b"{\"cell\":42}").expect("snapshot");
+        fs::write(meta_path(&dir, &key), b"{not json").expect("corrupt sidecar");
+        prune_backups(&dir, now_ms());
+        assert!(snapshot_path(&dir, &key).exists(), "fresh corrupt pair kept for inspection");
+        prune_backups(&dir, now_ms() + 5 * 24 * 60 * 60 * 1000);
+        assert!(!snapshot_path(&dir, &key).exists(), "stale corrupt snapshot pruned");
+        assert!(!meta_path(&dir, &key).exists(), "stale corrupt sidecar pruned");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn stale_status_removes_orphan_generations_sweep146() {
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        let entry = write_backup(&data, "file:/Stale.hlx", "Stale.hlx", None, b"v1").expect("write");
+        let committed = snapshot_path_for(&dir, &entry.key, read_meta(&dir, &entry.key).as_ref());
+        let orphan = dir.join(format!("{}.{}-999.hlx", entry.key, now_ms()));
+        fs::write(&orphan, b"uncommitted").expect("orphan generation");
+        let mut meta = read_meta(&dir, &entry.key).expect("meta");
+        meta.saved_at_ms = now_ms().saturating_sub(5 * 24 * 60 * 60 * 1000);
+        fs::write(meta_path(&dir, &entry.key), serde_json::to_string(&meta).expect("meta json"))
+            .expect("stale sidecar");
+        assert!(backup_status(&data, "file:/Stale.hlx").expect("status").is_none());
+        assert!(!committed.exists(), "stale committed generation removed");
+        assert!(!orphan.exists(), "orphan generation removed with the stale pair");
+        assert!(!meta_path(&dir, &entry.key).exists(), "stale sidecar removed");
+        cleanup(&data);
+    }
+
+    #[test]
+    fn sidecar_commit_failure_removes_orphan_generation_sweep146() {
+        // A sidecar path that cannot be replaced (a directory sits
+        // there): the snapshot generation lands, the commit fails,
+        // and no full-size orphan is left behind for the next retry
+        // to pile onto.
+        let data = scratch_dir();
+        let dir = backups_dir(&data);
+        fs::create_dir_all(&dir).expect("backups dir");
+        let key = backup_key("file:/Blocked.hlx");
+        fs::create_dir_all(meta_path(&dir, &key)).expect("blocking directory");
+        assert!(write_backup(&data, "file:/Blocked.hlx", "Blocked.hlx", None, b"v1").is_err());
+        let snapshots: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".hlx"))
+            .collect();
+        assert!(snapshots.is_empty(), "no orphan generation left: {snapshots:?}");
         cleanup(&data);
     }
 }
