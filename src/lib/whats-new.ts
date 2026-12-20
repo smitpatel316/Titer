@@ -38,6 +38,13 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.1",
+    title: "Titer 2.15.1 \u2014 five more curves write to Prism",
+    items: [
+      "Prism export: agonist 3PL (X), damped sine wave, sinc, line through origin, and horizontal line fits now write to .prism instead of being dropped; beta growth-decay and lognormal exports also get distinct, sensible starting values.",
+    ],
+  },
+  {
     version: "2.15.0",
     title: "Titer 2.15.0 \u2014 more curves survive the trip to Prism",
     items: [
