@@ -125,9 +125,9 @@ const prismEquation = (
       param,
       overrides[param] ?? {
         value: 1.0,
-        rule: /^(Bottom|Plateau|Baseline|B0)$/.test(param)
+        rule: /^(Bottom|Plateau|Baseline|B0|Dip)$/.test(param)
           ? "*YMIN"
-          : /^(LogEC50|LogIC50|EC50|IC50|V50)$/.test(param)
+          : /^(LogEC50|LogIC50|EC50|IC50|V50)(_[12])?$/.test(param)
             ? "X_AT_YMID"
             : "*YMAX",
       },
@@ -294,6 +294,16 @@ const PRISM_EQUATION: Partial<
   "sinc": prismEquation("Sinc()", "Y=Amplitude*sin(2*pi*X/Wavelength)/(2*pi*X/Wavelength)", ["Amplitude", "Wavelength"]),
   "line-through-origin": prismEquation("Line through origin", "Y=Slope*X", ["Slope"]),
   "horizontal-line": prismEquation("Horizontal line", "Y=Mean", ["Mean"]),
+  // Ideation tranche 3 (post-2.15.1, seq 289 remainder): same import-name +
+  // modelSpec-formula rule. Definitions are the exact curves modelSpec
+  // fits (biphasic/bell/absolute-IC50 comments in nonlinear-models.ts).
+  "asymmetric-5pl-x": prismEquation("Asymmetric Sigmoidal, 5PL, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50*(2^(1/S)-1)^(1/HillSlope)/X)^HillSlope)^S", ["Bottom", "Top", "EC50", "HillSlope", "S"]),
+  "biphasic-logx": prismEquation("Biphasic, X is log(concentration)", "Y=Bottom+(Top-Bottom)*Frac/(1+10^((LogEC50_1-X)*nH1))+(Top-Bottom)*(1-Frac)/(1+10^((LogEC50_2-X)*nH2))", ["Bottom", "Top", "LogEC50_1", "LogEC50_2", "nH1", "nH2", "Frac"]),
+  "biphasic-x": prismEquation("Biphasic, X is concentration", "Y=Bottom+(Top-Bottom)*Frac/(1+(EC50_1/X)^nH1)+(Top-Bottom)*(1-Frac)/(1+(EC50_2/X)^nH2)", ["Bottom", "Top", "EC50_1", "EC50_2", "nH1", "nH2", "Frac"]),
+  "bell-shaped-logx": prismEquation("Bell-shaped, X is log(concentration)", "Y=Dip+(Plateau1-Dip)/(1+10^((LogEC50_1-X)*nH1))+(Plateau2-Dip)/(1+10^((X-LogEC50_2)*nH2))", ["Plateau1", "Plateau2", "Dip", "LogEC50_1", "LogEC50_2", "nH1", "nH2"]),
+  "bell-shaped-x": prismEquation("Bell-shaped, X is concentration", "Y=Dip+(Plateau1-Dip)/(1+(EC50_1/X)^nH1)+(Plateau2-Dip)/(1+(X/EC50_2)^nH2)", ["Plateau1", "Plateau2", "Dip", "EC50_1", "EC50_2", "nH1", "nH2"]),
+  "absolute-ic50-logx": prismEquation("Absolute IC50, X is log(concentration)", "Y=Bottom+(Top-Bottom)/(1+10^((LogEC50-X)*HillSlope))", ["Bottom", "Top", "LogEC50", "HillSlope"]),
+  "absolute-ic50-x": prismEquation("Absolute IC50, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50/X)^HillSlope)", ["Bottom", "Top", "EC50", "HillSlope"]),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer

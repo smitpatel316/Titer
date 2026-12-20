@@ -43,6 +43,13 @@ const MODELS: [string, string][] = [
   ["sinc", "Sinc()"],
   ["line-through-origin", "Line through origin"],
   ["horizontal-line", "Horizontal line"],
+  ["asymmetric-5pl-x", "Asymmetric Sigmoidal, 5PL, X is concentration"],
+  ["biphasic-logx", "Biphasic, X is log(concentration)"],
+  ["biphasic-x", "Biphasic, X is concentration"],
+  ["bell-shaped-logx", "Bell-shaped, X is log(concentration)"],
+  ["bell-shaped-x", "Bell-shaped, X is concentration"],
+  ["absolute-ic50-logx", "Absolute IC50, X is log(concentration)"],
+  ["absolute-ic50-x", "Absolute IC50, X is concentration"],
 ];
 
 const nodes: Record<string, unknown> = {
@@ -89,7 +96,7 @@ check("initialValueRules cover exactly the parameters", badRules.length === 0,
 // Whole-token match (CodeRabbit #449): substring includes() would let the
 // 5PL parameter S "match" inside HillSlope even if standalone S vanished.
 const badDefs = equations.filter((e) => {
-  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9]*/g) ?? []);
+  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []);
   return !(e.parameters ?? []).every((param) => tokens.has(param));
 });
 check("definition mentions every parameter", badDefs.length === 0,
