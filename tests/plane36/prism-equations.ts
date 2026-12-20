@@ -166,5 +166,17 @@ const asymmetricLogx = byName.get("Asymmetric Sigmoidal, 5PL, X is log(concentra
 check("asymmetric 5PL logx HillSlope sign follows the data",
   !!asymmetricLogx && asymmetricLogx.initialValueRules!.HillSlope.rule === "SIGN(YatXMax - YatXMin)",
   `HillSlope=${JSON.stringify(asymmetricLogx?.initialValueRules?.HillSlope)}`);
+const normalizedSlopes: [string, string][] = [
+  ["log(agonist) vs. normalized response -- Variable slope", "SIGN(YatXMax - YatXMin)"],
+  ["[Agonist] vs. normalized response -- Variable slope", "SIGN(YatXMax - YatXMin)"],
+  ["log(inhibitor) vs. normalized response -- Variable slope", "SIGN(YatXMin - YatXMax)"],
+  ["[Inhibitor] vs. normalized response -- Variable slope", "SIGN(YatXMin - YatXMax)"],
+];
+for (const [name, rule] of normalizedSlopes) {
+  const eq = byName.get(name);
+  check(`${name} HillSlope starts at unit magnitude, not YMAX`,
+    !!eq && eq.initialValueRules!.HillSlope.value === 1.0 && eq.initialValueRules!.HillSlope.rule === rule,
+    `HillSlope=${JSON.stringify(eq?.initialValueRules?.HillSlope)}`);
+}
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);

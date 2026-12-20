@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.3",
+    title: "Titer 2.15.3 \u2014 normalized curves write to Prism",
+    items: [
+      "Prism export: normalized agonist and inhibitor fits (3PL and variable-slope, concentration and log-concentration) now write to .prism instead of being dropped, with unit-slope starting values.",
+      "Flow cytometry tests hardened against late first-run sheets stalling gating (sweep 152).",
+    ],
+  },
+  {
     version: "2.15.2",
     title: "Titer 2.15.2 \u2014 seven more curves write to Prism",
     items: [

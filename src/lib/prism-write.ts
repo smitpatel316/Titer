@@ -313,13 +313,13 @@ const PRISM_EQUATION: Partial<
   // modelSpec-formula rule. Normalized forms are the Bottom=0/Top=100
   // curves modelSpec fits (X=0 guard is the limit of the written form).
   "agonist-3pl-normalized-logx": prismEquation("log(agonist) vs. normalized response", "Y=100/(1+10^(LogEC50-X))", ["LogEC50"]),
-  "agonist-4pl-normalized-logx": prismEquation("log(agonist) vs. normalized response -- Variable slope", "Y=100/(1+10^((LogEC50-X)*HillSlope))", ["LogEC50", "HillSlope"]),
+  "agonist-4pl-normalized-logx": prismEquation("log(agonist) vs. normalized response -- Variable slope", "Y=100/(1+10^((LogEC50-X)*HillSlope))", ["LogEC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
   "agonist-3pl-normalized-x": prismEquation("[Agonist] vs. normalized response", "Y=100/(1+EC50/X)", ["EC50"]),
-  "agonist-4pl-normalized-x": prismEquation("[Agonist] vs. normalized response -- Variable slope", "Y=100/(1+(EC50/X)^HillSlope)", ["EC50", "HillSlope"]),
+  "agonist-4pl-normalized-x": prismEquation("[Agonist] vs. normalized response -- Variable slope", "Y=100/(1+(EC50/X)^HillSlope)", ["EC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
   "inhibitor-3pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response", "Y=100/(1+10^(X-LogIC50))", ["LogIC50"]),
-  "inhibitor-4pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response -- Variable slope", "Y=100/(1+10^((X-LogIC50)*HillSlope))", ["LogIC50", "HillSlope"]),
+  "inhibitor-4pl-normalized-logx": prismEquation("log(inhibitor) vs. normalized response -- Variable slope", "Y=100/(1+10^((X-LogIC50)*HillSlope))", ["LogIC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMin - YatXMax)" } }),
   "inhibitor-3pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response", "Y=100/(1+X/IC50)", ["IC50"]),
-  "inhibitor-4pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response -- Variable slope", "Y=100/(1+(X/IC50)^HillSlope)", ["IC50", "HillSlope"]),
+  "inhibitor-4pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response -- Variable slope", "Y=100/(1+(X/IC50)^HillSlope)", ["IC50", "HillSlope"], { HillSlope: { value: 1.0, rule: "SIGN(YatXMin - YatXMax)" } }),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer
