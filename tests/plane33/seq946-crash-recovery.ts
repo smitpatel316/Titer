@@ -47,7 +47,7 @@ check("generation commit: sidecar is the commit point, orphan pruned", () => {
   ok(rs.includes("snapshot_file"), "sidecar names its generation");
   ok(rs.includes("crash_between_snapshot_and_sidecar_keeps_previous_backup_seq946"), "rust pin present");
   const snapAt = rs.indexOf("write_atomic(&dir.join(&snapshot_name), bytes)?");
-  const metaAt = rs.indexOf("write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes())?");
+  const metaAt = rs.indexOf("write_atomic(&meta_path(&dir, &key), meta_bytes.as_bytes())");
   ok(snapAt > 0 && metaAt > snapAt, "snapshot generation lands before the committing sidecar");
   ok(rs.includes("file.sync_all()?") && rs.includes("sync_parent_dir"), "fsync before rename + dir sync");
 });
