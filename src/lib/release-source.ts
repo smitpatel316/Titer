@@ -179,7 +179,11 @@ export async function tableMatchesDigest(type: TableType, data: TableData, expec
   const hasLegacyUncoveredFields = !!(
     hasNewSemanticFields ||
     data.calculated?.length ||
-    (data.variableTypes && Object.keys(data.variableTypes).length) ||
+    // Auto-detected variable types (manual: false) are minted by the
+    // store funnel on an untouched Multiple table, so they are not an
+    // edit; a manual type choice is.
+    (data.variableTypes &&
+      Object.values(data.variableTypes).some((info) => info?.manual)) ||
     data.labelVariable ||
     (data.levelOrder && Object.keys(data.levelOrder).length) ||
     data.errorFormat ||
