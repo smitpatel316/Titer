@@ -43,6 +43,13 @@ const MODELS: [string, string][] = [
   ["sinc", "Sinc()"],
   ["line-through-origin", "Line through origin"],
   ["horizontal-line", "Horizontal line"],
+  ["asymmetric-5pl-x", "Asymmetric Sigmoidal, 5PL, X is concentration"],
+  ["biphasic-logx", "Biphasic, X is log(concentration)"],
+  ["biphasic-x", "Biphasic, X is concentration"],
+  ["bell-shaped-logx", "Bell-shaped, X is log(concentration)"],
+  ["bell-shaped-x", "Bell-shaped, X is concentration"],
+  ["absolute-ic50-logx", "Absolute IC50, X is log(concentration)"],
+  ["absolute-ic50-x", "Absolute IC50, X is concentration"],
 ];
 
 const nodes: Record<string, unknown> = {

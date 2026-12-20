@@ -131,7 +131,13 @@ test("UI: import → parameters/compensation → tree gating → dot plot picker
 
   // Gating via the Gating tree Add population + gate editor.
   const tree = page.getByRole("region", { name: "Gating tree" });
-  await tree.getByRole("textbox", { name: "New population name" }).fill("FITC+");
+  // The panel can remount while events finish loading, clearing the
+  // controlled name input after fill() — refill until Add enables
+  // (2.15.1 gate: 90s click timeout on the disabled button).
+  await expect(async () => {
+    await tree.getByRole("textbox", { name: "New population name" }).fill("FITC+");
+    await expect(tree.getByRole("button", { name: "Add population" })).toBeEnabled({ timeout: 2000 });
+  }).toPass({ timeout: 60000 });
   await tree.getByRole("button", { name: "Add population" }).click();
   await tree.getByRole("button", { name: "FITC+", exact: true }).click();
   await page.getByRole("combobox", { name: "Gate parameter" }).selectOption("FITC-A");
