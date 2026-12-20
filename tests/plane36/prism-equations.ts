@@ -96,7 +96,7 @@ check("initialValueRules cover exactly the parameters", badRules.length === 0,
 // Whole-token match (CodeRabbit #449): substring includes() would let the
 // 5PL parameter S "match" inside HillSlope even if standalone S vanished.
 const badDefs = equations.filter((e) => {
-  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9]*/g) ?? []);
+  const tokens = new Set((e.definition ?? "").match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []);
   return !(e.parameters ?? []).every((param) => tokens.has(param));
 });
 check("definition mentions every parameter", badDefs.length === 0,
