@@ -68,6 +68,11 @@ const MODELS: [string, string][] = [
   ["lq-percent-dead", "Linear quadratic survival (Y is percentage cells dead)"],
   ["lq-count-alive", "Linear quadratic survival (Y is # alive cells)"],
   ["lq-count-dead", "Linear quadratic survival (Y is # dead cells)"],
+  ["semilog-line", "Semilog line -- X is log, Y is linear"],
+  ["semilog-y-log", "Semilog line -- X is linear,  Y is log"],
+  ["log-log-line", "Log-log line -- X and Y both log"],
+  ["exponential-growth-log", "Exponential growth with log(population)"],
+  ["two-site-competition-logx", "Two site competition"],
 ];
 
 const nodes: Record<string, unknown> = {
@@ -195,6 +200,39 @@ for (const [name, param] of midpointRules) {
   check(`${name} ${param} starts at X_AT_YMID, not YMAX`,
     !!eq && eq.initialValueRules![param].rule === "X_AT_YMID",
     `${param}=${JSON.stringify(eq?.initialValueRules?.[param])}`);
+}
+// Sweep 154: every EC50/IC50/LogEC50/LogIC50 midpoint parameter starts
+// at X_AT_YMID (the sigmoidal-4pl precedent), never a Y-scaled value.
+const doseMidpoints: [string, string[]][] = [
+  ["log(agonist) vs. response (three parameters)", ["LogEC50"]],
+  ["log(inhibitor) vs. response (three parameters)", ["LogIC50"]],
+  ["[Inhibitor] vs. response (three parameters)", ["IC50"]],
+  ["Asymmetric Sigmoidal, 5PL, X is log(concentration)", ["LogEC50"]],
+  ["[Agonist] vs. response (three parameters)", ["EC50"]],
+  ["Asymmetric Sigmoidal, 5PL, X is concentration", ["EC50"]],
+  ["Biphasic, X is log(concentration)", ["LogEC50_1", "LogEC50_2"]],
+  ["Biphasic, X is concentration", ["EC50_1", "EC50_2"]],
+  ["Bell-shaped, X is log(concentration)", ["LogEC50_1", "LogEC50_2"]],
+  ["Bell-shaped, X is concentration", ["EC50_1", "EC50_2"]],
+  ["Absolute IC50, X is log(concentration)", ["LogEC50"]],
+  ["Absolute IC50, X is concentration", ["EC50"]],
+  ["log(agonist) vs. normalized response", ["LogEC50"]],
+  ["log(agonist) vs. normalized response -- Variable slope", ["LogEC50"]],
+  ["[Agonist] vs. normalized response", ["EC50"]],
+  ["[Agonist] vs. normalized response -- Variable slope", ["EC50"]],
+  ["log(inhibitor) vs. normalized response", ["LogIC50"]],
+  ["log(inhibitor) vs. normalized response -- Variable slope", ["LogIC50"]],
+  ["[Inhibitor] vs. normalized response", ["IC50"]],
+  ["[Inhibitor] vs. normalized response -- Variable slope", ["IC50"]],
+  ["Two site competition", ["LogIC50Hi", "LogIC50Lo"]],
+];
+for (const [name, params] of doseMidpoints) {
+  const eq = byName.get(name);
+  for (const param of params) {
+    check(`${name} ${param} starts at X_AT_YMID, not YMAX`,
+      !!eq && eq.initialValueRules![param].rule === "X_AT_YMID",
+      `${param}=${JSON.stringify(eq?.initialValueRules?.[param])}`);
+  }
 }
 const allosteric = byName.get("Allosteric sigmoidal");
 check("allosteric HillSlope starts at unit magnitude, not YMAX",
