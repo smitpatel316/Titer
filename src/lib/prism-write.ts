@@ -321,28 +321,40 @@ const PRISM_EQUATION: Partial<
   "inhibitor-3pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response", "Y=100/(1+X/IC50)", ["IC50"], { IC50: { value: 1.0, rule: "X_AT_YMID" } }),
   "inhibitor-4pl-normalized-x": prismEquation("[Inhibitor] vs. normalized response -- Variable slope", "Y=100/(1+(X/IC50)^HillSlope)", ["IC50", "HillSlope"], { IC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMin - YatXMax)" } }),
   // Ideation tranche 5 (post-2.15.3, seq 289 remainder): linear-quadratic
-  // cell-death family, exact modelSpec forms. A/B are killing rates, so
-  // their starts are small YMAX multipliers (modelSpec starts 0.1/0.01;
-  // a full *YMAX start makes exp(-(A*X+B*X^2)) flat zero).
-  "lq-fraction-surviving": prismEquation("Linear quadratic cell death (Y is fraction of cells surviving)", "Y=exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
-  "lq-percent-surviving": prismEquation("Linear quadratic survival (Y is percentage)", "Y=100*exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
-  "lq-fraction-dead": prismEquation("Linear quadratic cell death (Y is fraction of dead cells)", "Y=1-exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
-  "lq-percent-dead": prismEquation("Linear quadratic survival (Y is percentage cells dead)", "Y=100*(1-exp(-(A*X+B*X^2)))", ["A", "B"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
-  "lq-count-alive": prismEquation("Linear quadratic survival (Y is # alive cells)", "Y=Total*exp(-(A*X+B*X^2))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
-  "lq-count-dead": prismEquation("Linear quadratic survival (Y is # dead cells)", "Y=Total*(1-exp(-(A*X+B*X^2)))", ["A", "B", "Total"], { A: { value: 0.01, rule: "*YMAX" }, B: { value: 0.001, rule: "*YMAX" } }),
+  // cell-death family, exact modelSpec forms. A/B are killing rates
+  // (modelSpec starts A=0.1, B=0.01 at every Y scale), so the *YMAX
+  // multipliers are per-variant (sweep 155): fraction YMAX~1, percent
+  // YMAX~100, count YMAX=Total (~10^3 nominal). One shared multiplier
+  // made percent starts 10x modelSpec and count starts flat zero
+  // (exp(-(A*X+B*X^2)) with A=0.01*Total). A constant-rule start still
+  // needs a real-Prism read-back (owed).
+  "lq-fraction-surviving": prismEquation("Linear quadratic cell death (Y is fraction of cells surviving)", "Y=exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.1, rule: "*YMAX" }, B: { value: 0.01, rule: "*YMAX" } }),
+  "lq-percent-surviving": prismEquation("Linear quadratic survival (Y is percentage)", "Y=100*exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.001, rule: "*YMAX" }, B: { value: 0.0001, rule: "*YMAX" } }),
+  "lq-fraction-dead": prismEquation("Linear quadratic cell death (Y is fraction of dead cells)", "Y=1-exp(-(A*X+B*X^2))", ["A", "B"], { A: { value: 0.1, rule: "*YMAX" }, B: { value: 0.01, rule: "*YMAX" } }),
+  "lq-percent-dead": prismEquation("Linear quadratic survival (Y is percentage cells dead)", "Y=100*(1-exp(-(A*X+B*X^2)))", ["A", "B"], { A: { value: 0.001, rule: "*YMAX" }, B: { value: 0.0001, rule: "*YMAX" } }),
+  "lq-count-alive": prismEquation("Linear quadratic survival (Y is # alive cells)", "Y=Total*exp(-(A*X+B*X^2))", ["A", "B", "Total"], { A: { value: 0.0001, rule: "*YMAX" }, B: { value: 0.00001, rule: "*YMAX" } }),
+  "lq-count-dead": prismEquation("Linear quadratic survival (Y is # dead cells)", "Y=Total*(1-exp(-(A*X+B*X^2)))", ["A", "B", "Total"], { A: { value: 0.0001, rule: "*YMAX" }, B: { value: 0.00001, rule: "*YMAX" } }),
   // Ideation tranche 6 (post-2.15.4, seq 289 remainder): semilog/log-log
   // lines (exact lm forms modelSpec fits; ln() because Prism log() is
   // base-10 — CodeRabbit #456) and
   // two-site competition. FractionHi keeps the biphasic Frac *YMAX start
   // precedent — a constant 0.5 rule needs a real-Prism read-back (owed).
+  // Log-Y Intercept/Slope are ln-scale/rate parameters inside exp(), so
+  // they start at unit SIGN like HillSlope (sweep 155): the default
+  // *YMAX start is exp(YMAX) — overflow for count/population Y — while
+  // semilog-line's Intercept/Slope are Y-scale and keep *YMAX. Two-site
+  // midpoints start distinct (1.1/0.9 x X_AT_YMID, Hi below Lo for the
+  // usual negative log-concentrations): identical midpoints make the
+  // phases identical and FractionHi unidentifiable (biphasic precedent).
   // Still unwritten: centered polynomials, segmental, plateau-decay/
-  // association, cumulative Gaussian, homologous — each needs Prism
-  // syntax/constant read-back before writing (seq 289 remainder).
+  // association, cumulative Gaussian, homologous, two-site-competition-x
+  // — each needs Prism syntax/constant read-back before writing
+  // (seq 289 remainder).
   "semilog-line": prismEquation("Semilog line -- X is log, Y is linear", "Y=Intercept+Slope*ln(X)", ["Intercept", "Slope"]),
-  "semilog-y-log": prismEquation("Semilog line -- X is linear,  Y is log", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
-  "log-log-line": prismEquation("Log-log line -- X and Y both log", "Y=exp(Intercept)*X^Slope", ["Intercept", "Slope"]),
-  "exponential-growth-log": prismEquation("Exponential growth with log(population)", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"]),
-  "two-site-competition-logx": prismEquation("Two site competition", "Y=Bottom+(Top-Bottom)*(FractionHi/(1+10^(X-LogIC50Hi))+(1-FractionHi)/(1+10^(X-LogIC50Lo)))", ["Bottom", "Top", "LogIC50Hi", "LogIC50Lo", "FractionHi"], { LogIC50Hi: { value: 1.0, rule: "X_AT_YMID" }, LogIC50Lo: { value: 1.0, rule: "X_AT_YMID" } }),
+  "semilog-y-log": prismEquation("Semilog line -- X is linear,  Y is log", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"], { Intercept: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" }, Slope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
+  "log-log-line": prismEquation("Log-log line -- X and Y both log", "Y=exp(Intercept)*X^Slope", ["Intercept", "Slope"], { Intercept: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" }, Slope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
+  "exponential-growth-log": prismEquation("Exponential growth with log(population)", "Y=exp(Intercept+Slope*X)", ["Intercept", "Slope"], { Intercept: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" }, Slope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
+  "two-site-competition-logx": prismEquation("Two site competition", "Y=Bottom+(Top-Bottom)*(FractionHi/(1+10^(X-LogIC50Hi))+(1-FractionHi)/(1+10^(X-LogIC50Lo)))", ["Bottom", "Top", "LogIC50Hi", "LogIC50Lo", "FractionHi"], { LogIC50Hi: { value: 1.1, rule: "X_AT_YMID" }, LogIC50Lo: { value: 0.9, rule: "X_AT_YMID" } }),
 };
 
 /** Summary subcolumn shapes, by the Titer column-name suffixes the importer
