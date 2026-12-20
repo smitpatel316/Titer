@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.6",
+    title: "Titer 2.15.6 \u2014 Prism initial values start distinct and at the right scale",
+    items: [
+      "Prism export: paired-phase models (two/three-phase decay and association, sum of two Gaussians/Lorentzians, biphasic, bell-shaped, two-site competition) now start their phases at distinct values instead of identical ones (sweep 155).",
+      "Linear-quadratic cell-death starts now match each variant's Y scale (fraction, percent, count), and log-Y semilog/log-log models start at unit sign instead of exp(YMAX) (sweep 155).",
+    ],
+  },
+  {
     version: "2.15.5",
     title: "Titer 2.15.5 \u2014 semilog and log-log curves write to Prism",
     items: [
