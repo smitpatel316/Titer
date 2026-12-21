@@ -305,10 +305,106 @@ fn arg_strings(matches: &Matches, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Identity of an existing file object, where the platform exposes
+/// one: device+inode on Unix, volume+file-index on Windows. Used to
+/// bind a direct write to the object that was checked, never to a
+/// pathname that may have been swapped since (CodeRabbit #464).
+#[cfg(unix)]
+type FileIdentity = (u64, u64);
+#[cfg(windows)]
+type FileIdentity = (u32, u32, u32);
+#[cfg(not(any(unix, windows)))]
+type FileIdentity = ();
+
+#[cfg(unix)]
+fn metadata_identity(meta: &fs::Metadata) -> Option<FileIdentity> {
+    use std::os::unix::fs::MetadataExt as _;
+    Some((meta.dev(), meta.ino()))
+}
+#[cfg(not(unix))]
+fn metadata_identity(_meta: &fs::Metadata) -> Option<FileIdentity> {
+    None
+}
+
+#[cfg(windows)]
+fn handle_identity(file: &fs::File) -> Option<FileIdentity> {
+    use std::os::windows::io::AsRawHandle as _;
+    #[repr(C)]
+    #[derive(Default)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: [u32; 2],
+        last_access_time: [u32; 2],
+        last_write_time: [u32; 2],
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+    extern "system" {
+        fn GetFileInformationByHandle(
+            file: *mut std::ffi::c_void,
+            information: *mut ByHandleFileInformation,
+        ) -> i32;
+    }
+    let mut info = ByHandleFileInformation::default();
+    let ok = unsafe {
+        GetFileInformationByHandle(file.as_raw_handle(), &mut info)
+    };
+    (ok != 0).then_some((
+        info.volume_serial_number,
+        info.file_index_high,
+        info.file_index_low,
+    ))
+}
+#[cfg(not(windows))]
+fn handle_identity(file: &fs::File) -> Option<FileIdentity> {
+    file.metadata().ok().and_then(|meta| metadata_identity(&meta))
+}
+
+/// Identity of the file a path names, following links (the project
+/// path may itself be a symlink to the project).
+fn path_identity(path: &Path) -> Option<FileIdentity> {
+    #[cfg(windows)]
+    {
+        fs::File::open(path).ok().and_then(|file| handle_identity(&file))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::metadata(path).ok().and_then(|meta| metadata_identity(&meta))
+    }
+}
+
+/// Identity of the directory entry itself, without following a final
+/// symlink — for revalidating that a pre-opened direct-write file is
+/// still the entry the output path names.
+fn entry_identity(path: &Path) -> Option<FileIdentity> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // FILE_FLAG_OPEN_REPARSE_POINT: open the link itself.
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x0020_0000)
+            .open(path)
+            .ok()
+            .and_then(|file| handle_identity(&file))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::symlink_metadata(path)
+            .ok()
+            .and_then(|meta| metadata_identity(&meta))
+    }
+}
+
 /// True when two paths name the same existing file (canonical compare,
-/// so `x.hlx`, `./x.hlx` and a symlink to it all match). A headless
-/// verb's `-o` must never overwrite the project it just read
-/// (sweep 156 for `results`, sweep 157 for `report`).
+/// so `x.hlx`, `./x.hlx` and a symlink to it all match, plus file
+/// identity so a hard link matches too). A headless verb's `-o` must
+/// never overwrite the project it just read (sweep 156 for `results`,
+/// sweep 157 for `report`/`export`).
 fn same_existing_file(a: &str, b: &str) -> bool {
     if fs::canonicalize(a)
         .ok()
@@ -317,24 +413,112 @@ fn same_existing_file(a: &str, b: &str) -> bool {
     {
         return true;
     }
-    // CodeRabbit #461: a hard link has a different canonical path but
-    // the same underlying file — compare device+inode where available.
+    match (path_identity(Path::new(a)), path_identity(Path::new(b))) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Open an existing destination for a direct (in-place) write without
+/// following a final symlink, and validate the opened object: right
+/// kind (regular vs non-regular), not the project file. The returned
+/// handle is the checked object — writing through it can never be
+/// redirected by a pathname swap (CodeRabbit #464).
+fn open_validated_direct(
+    out: &Path,
+    project: &str,
+    regular: bool,
+) -> Result<fs::File, String> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).truncate(false);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt as _;
-        if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) {
-            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // O_NOFOLLOW: a swapped-in symlink fails the open instead of
+        // redirecting the write to its target.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        const O_NOFOLLOW: i32 = 0x0100;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const O_NOFOLLOW: i32 = 0o400000;
+        #[cfg(not(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "linux",
+            target_os = "android"
+        )))]
+        const O_NOFOLLOW: i32 = 0;
+        options.custom_flags(O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // FILE_FLAG_OPEN_REPARSE_POINT: open a symlink itself, so the
+        // metadata check below can refuse it.
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options
+        .open(out)
+        .map_err(|err| format!("could not write \"{}\": {err}", out.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|err| format!("could not write \"{}\": {err}", out.display()))?;
+    let kind = meta.file_type();
+    if kind.is_symlink() || kind.is_file() != regular {
+        return Err(format!(
+            "could not write \"{}\": destination changed kind",
+            out.display()
+        ));
+    }
+    if let (Some(opened), Some(project_id)) =
+        (handle_identity(&file), path_identity(Path::new(project)))
+    {
+        if opened == project_id {
+            return Err(format!(
+                "output path \"{}\" is the project file itself — refusing to overwrite it",
+                out.display()
+            ));
         }
     }
-    false
+    Ok(file)
+}
+
+/// Write through a validated direct handle. Regular files are
+/// truncated through the handle (the checked object, whatever the
+/// pathname names now); non-regular destinations (/dev/null, FIFO)
+/// are written through without truncation.
+fn write_validated_direct(
+    file: &mut fs::File,
+    out_path: &str,
+    rendered: &str,
+    truncate: bool,
+) -> Result<(), String> {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let write = (|| -> std::io::Result<()> {
+        if truncate {
+            file.seek(SeekFrom::Start(0))?;
+            file.set_len(0)?;
+        }
+        file.write_all(rendered.as_bytes())?;
+        // fsync is meaningless (and EINVAL on Linux) for /dev/null
+        // and FIFOs; only regular files sync.
+        if truncate {
+            file.sync_all()?;
+        }
+        Ok(())
+    })();
+    write.map_err(|err| format!("could not write \"{out_path}\": {err}"))
 }
 
 /// Write a headless verb's `-o` output without ever truncating the
-/// project it read (CodeRabbit #461): refuse the project itself
+/// project it read (CodeRabbit #461/#464): refuse the project itself
 /// (canonical or hard-link identity), then write a fresh temp file in
-/// the output's directory and rename it over the output entry — the
-/// rename replaces a symlink/hard-link entry itself, never its target,
-/// so no check-to-write race can destroy the project.
+/// the output's directory — created owner-only (0600) before any
+/// bytes land, final permissions applied after — and rename it over
+/// the output entry. The rename replaces a symlink/hard-link entry
+/// itself, never its target. Where rename cannot work (read-only
+/// directory, writable existing file; non-regular destinations), the
+/// write goes through a pre-opened validated handle, never a
+/// pathname reopen.
 fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(), String> {
     if same_existing_file(out_path, project) {
         return Err(format!(
@@ -342,6 +526,32 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(),
         ));
     }
     let out = Path::new(out_path);
+    let existing = fs::symlink_metadata(out).ok();
+    if let Some(meta) = &existing {
+        let kind = meta.file_type();
+        if !kind.is_file() && !kind.is_symlink() {
+            // /dev/null, a FIFO, a device: cannot be rename-replaced,
+            // so write through the validated handle directly.
+            let mut file = open_validated_direct(out, project, false)?;
+            return write_validated_direct(&mut file, out_path, rendered, false);
+        }
+    }
+    // Preserve an existing regular file's permissions (a 0600 output
+    // must not come back umask-default after rename).
+    let existing_permissions = existing
+        .as_ref()
+        .filter(|meta| meta.file_type().is_file())
+        .map(|meta| meta.permissions());
+    // Pre-open the existing regular file as the direct-write fallback
+    // BEFORE staging the temp: the handle binds the checked object,
+    // so a later pathname swap cannot redirect the fallback into the
+    // project. A read-only existing file simply has no fallback —
+    // the rename path can still replace it in a writable directory.
+    let mut direct_fallback = if existing_permissions.is_some() {
+        open_validated_direct(out, project, true).ok()
+    } else {
+        None
+    };
     let dir = out
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -351,31 +561,137 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(),
             ".titer-cli-out-{}-{attempt}",
             std::process::id()
         ));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            // Owner-only from creation: protected contents are never
+            // readable through the temp under default permissions
+            // (CodeRabbit #464). Final permissions are applied below,
+            // after the bytes are synced.
+            options.mode(0o600);
+        }
+        match options.open(&tmp) {
             Ok(mut file) => {
                 use std::io::Write as _;
                 let written = file
                     .write_all(rendered.as_bytes())
-                    .and_then(|()| file.sync_all());
+                    .and_then(|()| file.sync_all())
+                    .and_then(|()| {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+                            // Carry the existing file's owner/group
+                            // where permitted, so group access does
+                            // not silently change hands; if the group
+                            // cannot be carried, drop group bits
+                            // rather than grant a different group.
+                            let mut mode = match &existing {
+                                Some(meta) if meta.file_type().is_file() => {
+                                    extern "C" {
+                                        fn fchown(fd: i32, uid: u32, gid: u32) -> i32;
+                                    }
+                                    use std::os::unix::io::AsRawFd as _;
+                                    let _ = unsafe {
+                                        fchown(file.as_raw_fd(), meta.uid(), meta.gid())
+                                    };
+                                    let mut mode = meta.permissions().mode() & 0o777;
+                                    if let Ok(tmp_meta) = file.metadata() {
+                                        if tmp_meta.gid() != meta.gid() {
+                                            mode &= !0o070;
+                                        }
+                                    }
+                                    mode
+                                }
+                                _ => 0o644,
+                            };
+                            if existing_permissions.is_none() {
+                                mode = 0o644;
+                            }
+                            file.set_permissions(fs::Permissions::from_mode(mode))
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            match &existing_permissions {
+                                Some(perms) => file.set_permissions(perms.clone()),
+                                None => Ok(()),
+                            }
+                        }
+                    });
                 drop(file);
                 if let Err(err) = written {
                     let _ = fs::remove_file(&tmp);
                     return Err(format!("could not write \"{out_path}\": {err}"));
                 }
-                return fs::rename(&tmp, out).map_err(|err| {
-                    let _ = fs::remove_file(&tmp);
-                    format!("could not write \"{out_path}\": {err}")
-                });
+                return match fs::rename(&tmp, out) {
+                    Ok(()) => Ok(()),
+                    Err(err) => {
+                        let _ = fs::remove_file(&tmp);
+                        // Read-only directory holding a writable
+                        // existing file: rename cannot work there.
+                        // Fall back to the pre-opened validated
+                        // handle — but only if the pathname still
+                        // names that same object.
+                        match direct_fallback.as_mut() {
+                            Some(file)
+                                if entry_identity(out) == handle_identity(file) =>
+                            {
+                                write_validated_direct(file, out_path, rendered, true)
+                            }
+                            _ => Err(format!(
+                                "could not write \"{out_path}\": {err}"
+                            )),
+                        }
+                    }
+                };
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(format!("could not write \"{out_path}\": {err}")),
+            Err(err) => {
+                // Temp creation fails in a read-only directory; the
+                // pre-opened validated handle can still write the
+                // existing file in place.
+                match direct_fallback.as_mut() {
+                    Some(file) if entry_identity(out) == handle_identity(file) => {
+                        return write_validated_direct(file, out_path, rendered, true);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "could not write \"{out_path}\": {err}"
+                        ));
+                    }
+                }
+            }
         }
     }
     Err(format!("could not write \"{out_path}\": temp file name collision"))
+}
+
+/// Exit code for a stdout write (sweep 157): a closed pipe
+/// (`titer report x.hlx | head`) is a quiet success, not a panic;
+/// any other write error is a failure.
+fn stdout_exit_code(result: &std::io::Result<()>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Write rendered output to stdout without `print!` (which panics on
+/// EPIPE). Returns the process exit code.
+fn print_stdout(rendered: &str) -> i32 {
+    use std::io::Write as _;
+    let stdout = std::io::stdout();
+    let mut lock = stdout.lock();
+    let result = lock
+        .write_all(rendered.as_bytes())
+        .and_then(|()| lock.flush());
+    let code = stdout_exit_code(&result);
+    if let (1, Err(err)) = (code, &result) {
+        eprintln!("titer: could not write to stdout: {err}");
+    }
+    code
 }
 
 /// Dispatches the command line, from `setup`, before anything GUI runs.
@@ -474,8 +790,10 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     Ok((name, text)) => {
                         match out {
                             Some(path) => {
-                                if let Err(err) = fs::write(&path, text.as_bytes()) {
-                                    eprintln!("titer: couldn't write {path}: {err}");
+                                // Sweep 157: same project-overwrite
+                                // guard as results/report.
+                                if let Err(err) = write_cli_output(&path, &project, &text) {
+                                    eprintln!("titer: {err}");
                                     exit_app(app, 1);
                                 } else {
                                     println!("Exported table \"{name}\" to {path}");
@@ -562,8 +880,8 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             }
                         }
                     } else {
-                        print!("{rendered}");
-                        exit_app(app, 0);
+                        let code = print_stdout(&rendered);
+                        exit_app(app, code);
                     }
                 }
                 Err(err) => {
@@ -586,17 +904,19 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
-                                exit_app(app, 2);
+                                // Sweep 157: 1 like every sibling verb
+                                // (2 is clap/open usage errors).
+                                exit_app(app, 1);
                             }
                         }
                     } else {
-                        print!("{rendered}");
-                        exit_app(app, 0);
+                        let code = print_stdout(&rendered);
+                        exit_app(app, code);
                     }
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    exit_app(app, 2);
+                    exit_app(app, 1);
                 }
             }
             CliDecision::Exit
@@ -1208,8 +1528,10 @@ pub fn export_all_project_tables(
         }
         let file_path = out_path.join(format!("{stem}.{format}"));
         let content = format_table_export(name, data, format)?;
-        fs::write(&file_path, content.as_bytes())
-            .map_err(|err| format!("Couldn't write \"{}\": {err}", file_path.display()))?;
+        // Sweep 157: route through write_cli_output with the project
+        // path — a pre-planted link at the target name must not let
+        // --all overwrite the project being exported.
+        write_cli_output(&file_path.to_string_lossy(), project, &content)?;
         written.push(file_path);
     }
     Ok(written)
@@ -2164,6 +2486,98 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn write_cli_output_preserves_permissions_and_writes_dev_null() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-perms-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // Sweep 157: a 0600 output stays 0600 after the rename.
+        let out = dir.join("out.md");
+        fs::write(&out, b"OLD").unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, "NEW").unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"NEW");
+        assert_eq!(
+            fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // Sweep 157: /dev/null is written through, not rename-replaced.
+        write_cli_output("/dev/null", &project_str, "NEW").unwrap();
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_cli_output_readonly_dir_fallback_and_validated_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-rodir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // A new output gets the conventional 0644, staged through an
+        // owner-only temp (CodeRabbit #464).
+        let fresh = dir.join("fresh.md");
+        write_cli_output(&fresh.to_string_lossy(), &project_str, "NEW").unwrap();
+        assert_eq!(
+            fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        // Read-only directory + writable existing file: the fallback
+        // writes through the pre-opened validated handle, in place,
+        // preserving the file (and its 0600 mode).
+        let out = dir.join("out.md");
+        fs::write(&out, b"OLD LONGER CONTENT").unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = write_cli_output(&out.to_string_lossy(), &project_str, "NEW");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"NEW");
+        assert_eq!(
+            fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        // The validated direct open refuses a symlink to the project
+        // and a hard link to it — the fallback can never be aimed at
+        // the project by a pathname swap.
+        let link = dir.join("link.md");
+        std::os::unix::fs::symlink(&project, &link).unwrap();
+        assert!(open_validated_direct(&link, &project_str, true).is_err());
+        let hard = dir.join("hard.md");
+        fs::hard_link(&project, &hard).unwrap();
+        assert!(open_validated_direct(&hard, &project_str, true).is_err());
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stdout_broken_pipe_is_quiet_success() {
+        // Sweep 157: `| head` closing the pipe exits 0, other stdout
+        // errors exit 1 — neither panics like print! on EPIPE.
+        assert_eq!(stdout_exit_code(&Ok(())), 0);
+        assert_eq!(
+            stdout_exit_code(&Err(std::io::Error::from(
+                std::io::ErrorKind::BrokenPipe
+            ))),
+            0
+        );
+        assert_eq!(
+            stdout_exit_code(&Err(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied
+            ))),
+            1
+        );
+    }
+
     #[test]
     fn windows_console_stream_repair_matrix() {
         // Inherited valid handle (redirected file/pipe/console) is
@@ -2481,6 +2895,21 @@ mod tests {
         let err = export_all_project_tables(&path.to_string_lossy(), "json", None, None)
             .expect_err("--all without --out must error");
         assert!(err.contains("--out"), "{err}");
+        // Sweep 157: --all must not overwrite the project through a
+        // pre-planted hard link at a table's target name.
+        let link_dir = dir.join("link-out");
+        fs::create_dir_all(&link_dir).unwrap();
+        let before = fs::read(&path).unwrap();
+        fs::hard_link(&path, link_dir.join("Summary.tsv")).unwrap();
+        let err = export_all_project_tables(
+            &path.to_string_lossy(),
+            "tsv",
+            None,
+            Some(&link_dir.to_string_lossy()),
+        )
+        .expect_err("--all onto the project itself must error");
+        assert!(err.contains("project file itself"), "{err}");
+        assert_eq!(fs::read(&path).unwrap(), before);
         let _ = fs::remove_dir_all(&dir);
     }
 

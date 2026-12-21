@@ -42,6 +42,7 @@ import { FlowPlotBar } from "./flow-plot-bar";
 import { useFlowGateEdit } from "./flow-gate-edit";
 import {
   appendGatePopulation,
+  gateBounds,
   gateDragMode,
   gatePredicateFromShape,
   predicateFromDrawnShape,
@@ -615,15 +616,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // a gate tool draws a NEW gate, a drawing tool annotates; neither
   // fights the gate drag. Commit writes the predicate back through
   // setPopulationPredicate (one Undo step), stats recompute live.
-  const editableGates = (flowContext?.populationRefs ?? [])
-    .filter((p) => p.predicate && (p.predicate.kind === "rect" || p.predicate.kind === "ellipse" || p.predicate.kind === "polygon"))
-    .map((p) => ({ id: p.id, predicate: p.predicate! }));
+  // Only gates actually drawn are drag targets (sweep 157 B2): the
+  // sample must be loaded and its stats evaluated (the drawn
+  // overlay is empty otherwise), and the gate must sit on the
+  // plotted pair. An invisible gate must not grab a press.
+  const drawnGateIds = new Set((flowStats ?? []).map((s) => s.id));
+  const editableGates =
+    flowContext?.loaded && flowStats && flowParams.x && flowParams.y
+      ? (flowContext.populationRefs ?? [])
+          .filter(
+            (p) =>
+              drawnGateIds.has(p.id) &&
+              p.predicate &&
+              (p.predicate.kind === "rect" || p.predicate.kind === "ellipse" || p.predicate.kind === "polygon") &&
+              gateBounds(p.predicate, flowParams.x!, flowParams.y!),
+          )
+          .map((p) => ({ id: p.id, predicate: p.predicate! }))
+      : [];
   const gateEdit = useFlowGateEdit({
     el: plotEl,
     gates: editableGates,
     xParam: flowParams.x,
     yParam: flowParams.y,
-    enabled: isFlowGraph && tool === "select" && !gateTool && type !== "flow-histogram",
+    enabled: isFlowGraph && !!flowContext?.loaded && tool === "select" && !gateTool && type !== "flow-histogram",
     commit: (id, predicate) => {
       if (!flowSampleNodeId) return;
       const sampleNode = nodes[flowSampleNodeId];
@@ -930,6 +945,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
         setTool("select");
         setGateTool(null);
         setChosen(null);
+        gateEdit.clearPicked();
         clearSelection();
         // Seq 953: Escape clears the shared selection too, so a table's
         // rows reflected here do not ring again on the next redraw.
@@ -2607,6 +2623,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                 populationId={options.flowPopulationId}
                 stats={flowStats}
                 gateTool={gateTool}
+                canDragGate={editableGates.length > 0 && tool === "select"}
                 onXParam={(flowXParam) => set({ flowSampleId: flowSampleNodeId, flowXParam })}
                 onYParam={(flowYParam) => set({ flowSampleId: flowSampleNodeId, flowYParam })}
                 onPopulation={(flowPopulationId) => set({ flowSampleId: flowSampleNodeId, flowPopulationId })}

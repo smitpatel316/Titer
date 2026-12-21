@@ -92,7 +92,7 @@
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:12069) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): every auto-show surface goes through the queue\" subset run: 1 of 2235 checks selected \u2014 this is not a full-suite pass.\nAll 1 checks pass.\n(node:12069) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "A4-manual-opens",
@@ -120,7 +120,7 @@
       },
       "outcome": "escaped-source-only",
       "escapeClass": "source-only (behavior-blind wiring pin)",
-      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected — this is not a full-suite pass.\nAll 1 checks pass.\n(node:12084) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "detail": "SKIP-LABEL (explicit TITER_ALLOW_CHECK_FILTER=1) CHECK=\"launch dialog queue (seq 693): manual Welcome/guide opens are not converted\" subset run: 1 of 2235 checks selected \u2014 this is not a full-suite pass.\nAll 1 checks pass.\n(node:12084) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     {
       "id": "B1-is-label-variable",
@@ -260,7 +260,7 @@
     {
       "id": "C3-backend-fail-closed",
       "suite": "sweep131/ui-dialogs.ts (whole file)",
-      "pin": "8: backend begin failure fails closed — fn never runs",
+      "pin": "8: backend begin failure fails closed \u2014 fn never runs",
       "kind": "behavioral",
       "mutant": {
         "file": "src/lib/dialog-gate.ts",
@@ -385,9 +385,8 @@
       "pass": true
     },
     "corpusRegisteredChecks": {
-      "total": 140,
-      "sourceOnly": 62,
-      "share": 0.44285714285714284,
+      "total": 143,
+      "sourceOnly": 63,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,
@@ -418,8 +417,8 @@
           "sourceOnly": 2
         },
         "tracks.ts": {
-          "total": 32,
-          "sourceOnly": 24
+          "total": 35,
+          "sourceOnly": 25
         },
         "types.ts": {
           "total": 0,

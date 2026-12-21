@@ -348,7 +348,7 @@ await test("7: drawing transfer dedup is per-direction, stamped on transfer", ()
   );
   const copy = src.slice(src.indexOf("const copySelectionToClipboard"), src.indexOf("const copyRef"));
   assert.ok(
-    copy.indexOf("if (!ids.length) return;") < copy.indexOf("copyAtRef.current = now"),
+    copy.indexOf("if (!ids.length) return;") < copy.indexOf("stamp.current = now"),
     "copy stamps only with a real selection",
   );
 });

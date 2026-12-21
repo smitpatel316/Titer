@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.9", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.10", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.9", "package.json must be bumped to 2.15.9");
+    strictEqual(ver, "2.15.10", "package.json must be bumped to 2.15.10");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -355,9 +355,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.9 release date");
+    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.10 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.9"), "WHAT_S_NEW must include 2.15.9 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.10"), "WHAT_S_NEW must include 2.15.10 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -391,6 +391,22 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     }
     for (const stale of site.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
       strictEqual(stale[1], ver, `site/index.html must not name stale asset Titer-${stale[1]}-…`);
+    }
+    // Sweep 157: README's latest Intel DMG line is a download surface
+    // too — presence + stale scan like site/index.html above. Written
+    // against `ver` (not a literal release) so a version bump unions
+    // cleanly and this pin follows package.json.
+    const readme = readFileSync("README.md", "utf8");
+    ok(
+      readme.includes(`releases/download/v${ver}/Titer-${ver}-x64.dmg`),
+      `README.md must link the v${ver} Intel DMG`,
+    );
+    ok(readme.includes(`is v${ver}.`), `README.md latest-Intel line must name v${ver}`);
+    for (const stale of readme.matchAll(/releases\/(?:download|tag)\/v(\d+\.\d+\.\d+)\b/g)) {
+      strictEqual(stale[1], ver, `README.md must not link stale release v${stale[1]}`);
+    }
+    for (const stale of readme.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
+      strictEqual(stale[1], ver, `README.md must not name stale asset Titer-${stale[1]}-…`);
     }
     // Sweep 118: Cargo.lock's titer package and the CITATION date are
     // version surfaces too (the date is pinned for shape only — a
@@ -1323,7 +1339,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("### Unpaired t test") && md.includes("#### Summary Statistics"), "analysis headings demoted under ## Analysis Results");
     ok(md.includes("_not computed (no cached result stored)_"), "uncomputed analysis noted");
     ok(md.includes("**error** — Singular gradient"), "errored unreferenced analysis included");
-    ok(md.includes("## Floating Notes") && md.includes("- **Dose Response:** Check outlier (https://example.org)"), "floating notes listed");
+    ok(md.includes("## Floating Notes") && md.includes("- **Dose Response:** Check outlier (<https://example.org>)"), "floating notes listed, URL link as autolink");
 
     const empty = formatProjectReportMarkdown({ nodes: {}, rootOrder: [], childOrder: {} });
     ok(empty.startsWith("# Untitled Project\n") && empty.includes("_Empty project._"), "empty project handled cleanly");
@@ -1530,5 +1546,219 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       filePath: "/tmp/a|b.hlx", nodes: {}, rootOrder: [], childOrder: {},
     });
     ok(report.startsWith("# a\\|b.hlx"), `report title escaped: ${report.split("\n")[0]}`);
+  });
+
+  check("sweep 157: markdown carries DF/Dependency columns, Data analyzed, descriptive extras", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown("Mixed", {
+      testType: "mixed-effects",
+      analyzed: {
+        sets: [
+          { name: "Control", n: 12 },
+          { name: "Treated", n: 11 },
+        ],
+        how: "vs",
+        detail: "8 pairs",
+        left: ["Empty"],
+      },
+      stats: [],
+      coefficients: [
+        { term: "Intercept", estimate: 10, stdError: 1, t: 10, df: 12, p: 0.001, low: 8, high: 12, dependency: 0.75 },
+      ],
+      showDependency: true,
+      groups: [
+        {
+          name: "Control", n: 12, mean: 10, sd: 1, sem: 0.5, median: 10,
+          ciLow: 8, ciHigh: 12, cv: 10, geoMean: 9.5, min: 7, q1: 8.5, q3: 11.5, max: 13,
+        },
+      ],
+      notes: "",
+    } as never);
+    ok(md.includes("## Data analyzed"), "Data analyzed section carried, not dropped");
+    ok(md.includes("Control (n = 12) vs. Treated (n = 11)"), "analyzed sets with counts carried");
+    ok(md.includes("Not included: Empty"), "analyzed left-out sets named");
+    ok(md.includes("| DF |"), "coefficient DF column carried (view showDf predicate)");
+    ok(md.includes("| Dependency |"), "coefficient Dependency column carried (view showDependency predicate)");
+    ok(md.includes("| Intercept | 10 | 1 | 10 | 12 |"), "DF value in view column order (after statistic)");
+    ok(md.includes("0.75 |"), "dependency value carried");
+    ok(md.includes("95% CI of mean"), "descriptive CI column carried");
+    ok(md.includes("| %CV |"), "descriptive %CV column carried");
+    ok(md.includes("Geometric mean"), "descriptive geometric mean column carried");
+    ok(md.includes("25th percentile") && md.includes("75th percentile"), "descriptive quartile columns carried");
+    ok(md.includes("8 to 12") && md.includes("9.5"), "descriptive extra values carried");
+    // Predicates mirror the view: dependency values alone (the run did
+    // not ask for the column) and no DF values show neither column,
+    // and groups without extras keep the six-column table.
+    const bare = formatAnalysisMarkdown("Bare", {
+      testType: "nonlinear-regression",
+      stats: [],
+      coefficients: [{ term: "Bmax", estimate: 10, stdError: 1, t: 10, p: 0.001, dependency: 0.75 }],
+      groups: [{ name: "A", n: 4, mean: 10, sd: 1, sem: 0.5, median: 10 }],
+      notes: "",
+    } as never);
+    ok(!bare.includes("| Dependency |"), "no Dependency column unless showDependency asked for it");
+    ok(!bare.includes("| DF |"), "no DF column when no coefficient carries df");
+    ok(!bare.includes("Geometric mean"), "no descriptive extra columns when groups carry none");
+    ok(!bare.includes("## Data analyzed"), "no Data analyzed section when the result has none");
+    // CodeQL: backslashes escape before pipes, so "A\|B" cannot
+    // become an escaped backslash plus a live table delimiter.
+    const escaped = formatAnalysisMarkdown("Escaped", {
+      testType: "anova",
+      analyzed: { sets: [{ name: "A\\|B", n: 1 }], how: "list", left: [] },
+      stats: [{ label: "A\\|B", value: 1 }],
+      groups: [],
+      notes: "",
+    } as never);
+    ok(escaped.includes("A\\\\\\|B (n = 1)"), "analyzed name backslash+pipe escaped");
+    ok(escaped.includes("| A\\\\\\|B | 1 |"), "stat label backslash+pipe escaped");
+  });
+
+  check("sweep 157: platform shortcuts, report sections/parents, note escaping, MCP deep-search docs", async () => {
+    const { filterShortcutGroups, formatShortcut } = await import("../../src/lib/shortcuts-catalog");
+    const flat = (mac: boolean) => filterShortcutGroups("", mac).flatMap((g) => g.items);
+    const win = flat(false);
+    const winLabels = win.map((i) => i.label);
+    // Windows: Shift+S is Save As; Duplicate/Close All are mac-only.
+    ok(winLabels.includes("Save As…"), "windows lists Save As");
+    ok(!winLabels.includes("Duplicate"), "windows has no Duplicate");
+    ok(!winLabels.includes("Close All"), "windows has no Close All");
+    strictEqual(win.filter((i) => i.label === "Save As…").length, 1, "one Save As on windows");
+    strictEqual(
+      formatShortcut(win.find((i) => i.label === "Save As…")!.accelerator, false),
+      "Ctrl+Shift+S",
+    );
+    const mac = flat(true);
+    const macLabels = mac.map((i) => i.label);
+    ok(macLabels.includes("Duplicate") && macLabels.includes("Close All"), "mac keeps Duplicate/Close All");
+    strictEqual(mac.filter((i) => i.label === "Save As…").length, 1, "one Save As on mac");
+    strictEqual(
+      formatShortcut(mac.find((i) => i.label === "Save As…")!.accelerator, true),
+      "⌘⌥⇧S",
+    );
+    for (const label of ["New Project", "Open…", "Previous Tab", "Fill Down", "Show/Hide Notes", "Inspector", "User Guide"]) {
+      ok(winLabels.includes(label) && macLabels.includes(label), `catalog lists ${label} on both platforms`);
+    }
+    // No duplicate rows: the dialog keys rows by category+label, and
+    // a duplicated entry is a React key collision (gate 2.15.10).
+    for (const macPlatform of [true, false]) {
+      const keys = filterShortcutGroups("", macPlatform).flatMap((g) =>
+        g.items.map((i) => `${g.category}:${i.label}`),
+      );
+      strictEqual(new Set(keys).size, keys.length, "shortcut catalog has no duplicate rows");
+    }
+    // Dedupe identical modifiers off macOS; ⌃/⌘ stay distinct on macOS.
+    strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", false), "Ctrl+=");
+    strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", true), "⌃⌘=");
+    strictEqual(formatShortcut("CmdOrCtrl+CmdOrCtrl+S", false), "Ctrl+S");
+
+    const { formatProjectReportMarkdown } = await import("../../src/lib/project-report");
+    const md = formatProjectReportMarkdown({
+      rootOrder: ["i1", "t1", "t2", "g1", "f1", "s1"],
+      childOrder: { t1: ["a1"], t2: ["a2"] },
+      nodes: {
+        i1: {
+          id: "i1", type: "info", name: "Info", parentId: null,
+          info: { constants: [], notes: "# Not a heading\n> not a quote\n- not a list" },
+        },
+        t1: {
+          id: "t1", type: "table", name: "Alpha", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [["R1", "1"]] },
+          floatingNotes: [
+            { id: "fn1", text: "# Floating", color: "yellow", x: 1, y: 2, link: "see \\fig (2) notes" },
+            { id: "fn2", text: "Linked", color: "yellow", x: 1, y: 3, link: "https://example.org" },
+          ],
+        },
+        t2: {
+          id: "t2", type: "table", name: "Beta", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [] },
+        },
+        a1: {
+          id: "a1", type: "analysis", name: "Fit", parentId: "t1",
+          analysisType: "compare-two-groups",
+          cachedResult: {
+            testType: "compare-two-groups", subtitle: "Fit", summary: "Done.",
+            stats: [{ label: "t", value: 4.5 }],
+            groups: [
+              { name: "Ctrl", n: 5, mean: 10, sd: 1, sem: 0.45, median: 10 },
+              { name: "Drug", n: 5, mean: 14, sd: 1.2, sem: 0.54, median: 14 },
+            ],
+            notes: "",
+          },
+        },
+        a2: { id: "a2", type: "analysis", name: "Fit", parentId: "t2", analysisType: "anova" },
+        g1: {
+          id: "g1", type: "graph", name: "Graph A", parentId: "t1",
+          graphType: "mean-error", notes: "Graph note.",
+        },
+        f1: { id: "f1", type: "figure", name: "Figure 1", parentId: null, panels: [], notes: "Figure note." },
+        s1: {
+          id: "s1", type: "sample", name: "Sample A", parentId: null, notes: "Sample note.",
+          flowSample: {
+            sampleId: "s1", sourcePath: "a.fcs", sourceKind: "fcs",
+            name: "Sample A", eventCount: 10000, parameters: [],
+          },
+        },
+      },
+    });
+    ok(md.includes("## Graphs") && md.includes("### Graph A (`g1`)"), "graphs section listed");
+    ok(md.includes("Type: `mean-error` · Parent: **Alpha** (`t1`)"), "graph type + parent");
+    ok(md.includes("**Sheet Notes:** Graph note."), "graph sheet notes");
+    ok(md.includes("## Figures") && md.includes("### Figure 1 (`f1`)"), "figures section listed");
+    ok(md.includes("**Sheet Notes:** Figure note."), "figure sheet notes");
+    ok(md.includes("## Samples") && md.includes("### Sample A (`s1`)"), "samples section listed");
+    ok(md.includes("Source: a.fcs (fcs)") && md.includes("Events: 10000"), "sample source/events");
+    ok(md.includes("**Sheet Notes:** Sample note."), "sample sheet notes");
+    ok(md.includes("_Table cell values are not included in this report._"), "cell values omission named");
+    // Same-named analyses distinguishable by parent table + id, computed or not.
+    ok(md.includes("Parent table: **Alpha** (`t1`) · Analysis ID: `a1`"), "computed analysis parent+id");
+    ok(md.includes("Parent table: **Beta** (`t2`) · Analysis ID: `a2`"), "uncomputed analysis parent+id");
+    // Raw note structure escaped, not injected.
+    ok(md.includes("\\# Not a heading") && !md.includes("\n# Not a heading"), "note heading escaped");
+    ok(md.includes("\\> not a quote") && md.includes("\\- not a list"), "note quote/list escaped");
+    ok(md.includes("\\# Floating"), "floating note text escaped");
+    ok(md.includes("(see \\\\fig \\(2\\) notes)") && !md.includes("<see fig"), "non-URL floating link plain, backslash+parens escaped");
+    ok(md.includes("(<https://example.org>)"), "URL floating link as autolink");
+
+    // MCP deep search: description + args document include_content and
+    // the matched_in vocabulary; table data notes are searched.
+    const toolsRead = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
+    ok(toolsRead.includes("include_content=true"), "titer_search description mentions include_content");
+    for (const vocab of ["matched_in", "table_notes", "info_constant", "info_notes", "floating_note"]) {
+      ok(toolsRead.includes(vocab), `titer_search description names ${vocab}`);
+    }
+    ok(
+      readFileSync("src-tauri/src/mcp/readers.rs", "utf8").includes('"table_notes"'),
+      "deep search tags table data notes",
+    );
+    ok(
+      readFileSync("src-tauri/src/mcp/args.rs", "utf8").includes("table data notes"),
+      "SearchArgs documents table data notes",
+    );
+  });
+
+  check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    // export (single + --all) routes through the project-overwrite guard.
+    ok(cli.includes("write_cli_output(&path, &project, &text)"), "export --out must use write_cli_output");
+    ok(
+      cli.includes("write_cli_output(&file_path.to_string_lossy(), project, &content)"),
+      "export --all must use write_cli_output with the project path",
+    );
+    ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
+    ok(!cli.includes("fs::write(&file_path, content.as_bytes())"), "export --all must not raw fs::write");
+    // report exits 1 like its sibling verbs, never 2.
+    const report = cli.slice(cli.indexOf('Some("report")'), cli.indexOf('Some(other)'));
+    ok(report.includes("exit_app(app, 1)"), "report failures must exit 1");
+    ok(!report.includes("exit_app(app, 2)"), "report failures must not exit 2");
+    // results/report stdout goes through the BrokenPipe-safe helper.
+    ok(cli.includes("fn print_stdout("), "cli.rs must define print_stdout");
+    ok(cli.includes("ErrorKind::BrokenPipe"), "print_stdout must treat BrokenPipe as quiet success");
+    ok(!cli.includes('print!("{rendered}")'), "results/report must not print! rendered output");
+    // CodeRabbit #464: direct writes go through a pre-opened
+    // validated handle (never a pathname reopen a swap could aim at
+    // the project), and the staging temp is owner-only from creation.
+    ok(cli.includes("open_validated_direct"), "direct writes use the validated handle");
+    ok(!cli.includes("fs::write(out,"), "no pathname-reopen direct write");
+    ok(cli.includes("options.mode(0o600)"), "staging temp created owner-only");
   });
 }

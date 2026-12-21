@@ -1432,9 +1432,12 @@ pub struct SearchArgs {
     /// them through their graphs.)
     #[serde(default)]
     pub kind: Option<String>,
-    /// When true, also search inside sheet notes, Info Sheet constants
-    /// (names, values and notes), Info Sheet notes, and floating notes. Defaults
-    /// to false (name and node type only, preserving existing results).
+    /// When true, also search inside sheet notes, table data notes,
+    /// Info Sheet constants (names, values and notes), Info Sheet
+    /// notes, and floating notes; each match then carries `matched_in`
+    /// — one of "name", "type", "notes", "table_notes",
+    /// "info_constant", "info_notes" or "floating_note". Defaults to
+    /// false (name and node type only, preserving existing results).
     #[serde(default)]
     pub include_content: bool,
 }

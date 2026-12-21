@@ -18,10 +18,10 @@ test("coverage-diff reports unpinned Rust surface", () => {
   assert.deepEqual(findUnpinned(["src-tauri/src/backup.rs"], ["readFileSync('src-tauri/src/backup.rs')"]), []);
 });
 
-test("CITATION.cff date matches the 2.15.9 release (2026-12-20)", () => {
+test("CITATION.cff date matches the 2.15.10 release (2026-12-21)", () => {
   const cff = read("CITATION.cff");
-  assert.ok(cff.includes("version: 2.15.9"));
-  assert.ok(cff.includes("date-released: 2026-12-20"));
+  assert.ok(cff.includes("version: 2.15.10"));
+  assert.ok(cff.includes("date-released: 2026-12-21"));
 });
 
 test("plane32 marker-values pin is not vacuous", () => {

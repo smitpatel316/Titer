@@ -252,9 +252,17 @@ export function gateHandlePoints(b: GateBounds): { handle: GateHandle; x: number
 /** Is (x, y) inside the gate? Rect/ellipse by their equations,
  *  polygon by even-odd ray cast (the membership rule stats uses). */
 export function gateContains(predicate: FlowPopulationPredicate, x: number, y: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   switch (predicate.kind) {
     case "rect":
-      return x >= predicate.xMin && x <= predicate.xMax && y >= predicate.yMin && y <= predicate.yMax;
+      // Same boundary rule as the stats engine (sweep 157 B7): a
+      // .wsp-imported rect's maxima are exclusive when flagged.
+      return (
+        x >= predicate.xMin &&
+        (predicate.upperExclusive ? x < predicate.xMax : x <= predicate.xMax) &&
+        y >= predicate.yMin &&
+        (predicate.upperExclusive ? y < predicate.yMax : y <= predicate.yMax)
+      );
     case "ellipse": {
       const t = -((predicate.rotation ?? 0) * Math.PI) / 180;
       const dx = x - predicate.cx;
@@ -264,8 +272,18 @@ export function gateContains(predicate: FlowPopulationPredicate, x: number, y: n
       return u * u + v * v <= 1;
     }
     case "polygon": {
-      let inside = false;
+      // Boundary-inclusive, replicating stats' pointInPolygon
+      // (sweep 157 B7): a point on an edge or vertex is inside, so a
+      // press on the right/top edge grabs the gate stats counts in.
       const vs = predicate.vertices;
+      for (let i = 0; i < vs.length; i++) {
+        const [x1, y1] = vs[i];
+        const [x2, y2] = vs[(i + 1) % vs.length];
+        if (x === x1 && y === y1) return true;
+        const cross = (x - x1) * (y2 - y1) - (y - y1) * (x2 - x1);
+        if (cross === 0 && (x - x1) * (x - x2) + (y - y1) * (y - y2) <= 0) return true;
+      }
+      let inside = false;
       for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
         const [xi, yi] = vs[i];
         const [xj, yj] = vs[j];
@@ -299,9 +317,14 @@ export function movedGatePredicate(
 }
 
 /** The gate with its bounds replaced (a resize drag): rect takes the
- *  bounds, ellipse scales its radii by the bounds' growth (rotation
- *  kept), polygon vertices map affinely from old bounds to new.
- *  None when the new bounds collapse or the old ones are degenerate. */
+ *  bounds, ellipse radii are solved from the target half-extents at
+ *  its rotation, polygon vertices map affinely from old bounds to
+ *  new. None when the new bounds collapse. A zero-extent start is
+ *  resizable when the target has extent (sweep 157 B8): rect takes
+ *  the bounds directly, ellipse solves from the target alone, and a
+ *  polygon's degenerate axis maps to the target's centre on that
+ *  axis (its vertices share one coordinate there — no spread to
+ *  scale, and inventing one would fabricate geometry). */
 export function gatePredicateWithBounds(
   predicate: FlowPopulationPredicate,
   from: GateBounds,
@@ -309,25 +332,54 @@ export function gatePredicateWithBounds(
 ): FlowPopulationPredicate | undefined {
   const w0 = from.xMax - from.xMin, h0 = from.yMax - from.yMin;
   const w1 = to.xMax - to.xMin, h1 = to.yMax - to.yMin;
-  if (!(w0 > 0) || !(h0 > 0) || !(w1 > 0) || !(h1 > 0)) return undefined;
-  if (![to.xMin, to.xMax, to.yMin, to.yMax].every(Number.isFinite)) return undefined;
+  if (!(w0 >= 0) || !(h0 >= 0) || !(w1 > 0) || !(h1 > 0)) return undefined;
+  if (![from.xMin, from.xMax, from.yMin, from.yMax, to.xMin, to.xMax, to.yMin, to.yMax].every(Number.isFinite))
+    return undefined;
   switch (predicate.kind) {
     case "rect":
       return { ...predicate, xMin: to.xMin, xMax: to.xMax, yMin: to.yMin, yMax: to.yMax };
-    case "ellipse":
+    case "ellipse": {
+      // Solve rx, ry from the target half-extents hx, hy at the kept
+      // rotation (sweep 157 B1): hx² = rx²cos²θ + ry²sin²θ and
+      // hy² = rx²sin²θ + ry²cos²θ. Scaling each radius by its bbox
+      // ratio instead grew a rotated ellipse vertically on an east
+      // drag and left its edge short of the pointer. When no
+      // positive radii give these extents at this rotation (an east
+      // drag at 45°, where hx must equal hy), refuse — the drag
+      // keeps the last valid shape.
+      const hx = w1 / 2, hy = h1 / 2;
+      const t = ((predicate.rotation ?? 0) * Math.PI) / 180;
+      const c2 = Math.cos(t) ** 2, s2 = Math.sin(t) ** 2;
+      const det = c2 * c2 - s2 * s2;
+      let rx: number, ry: number;
+      if (Math.abs(det) < 1e-12) {
+        if (Math.abs(hx - hy) > 1e-9 * Math.max(hx, hy)) return undefined;
+        const hx0 = w0 / 2;
+        if (!(hx0 > 0) || !(predicate.rx > 0) || !(predicate.ry > 0)) return undefined;
+        rx = predicate.rx * (hx / hx0);
+        ry = predicate.ry * (hx / hx0);
+      } else {
+        const a = (hx * hx * c2 - hy * hy * s2) / det;
+        const b = (hy * hy * c2 - hx * hx * s2) / det;
+        if (!(a > 0) || !(b > 0)) return undefined;
+        rx = Math.sqrt(a);
+        ry = Math.sqrt(b);
+      }
+      if (!Number.isFinite(rx) || !Number.isFinite(ry)) return undefined;
       return {
         ...predicate,
         cx: (to.xMin + to.xMax) / 2,
         cy: (to.yMin + to.yMax) / 2,
-        rx: predicate.rx * (w1 / w0),
-        ry: predicate.ry * (h1 / h0),
+        rx,
+        ry,
       };
+    }
     case "polygon":
       return {
         ...predicate,
         vertices: predicate.vertices.map(([x, y]): [number, number] => [
-          to.xMin + ((x - from.xMin) / w0) * w1,
-          to.yMin + ((y - from.yMin) / h0) * h1,
+          w0 > 0 ? to.xMin + ((x - from.xMin) / w0) * w1 : (to.xMin + to.xMax) / 2,
+          h0 > 0 ? to.yMin + ((y - from.yMin) / h0) * h1 : (to.yMin + to.yMax) / 2,
         ]),
       };
     default:
@@ -373,4 +425,107 @@ export function gatePredicateWithVertex(
   const [bx, by] = distinct[1];
   if (distinct.every(([vx, vy]) => (bx - ax) * (vy - ay) - (by - ay) * (vx - ax) === 0)) return undefined;
   return { ...predicate, vertices };
+}
+
+/** Where a gate's label sits, matching the viewer's gateLabelAt
+ *  (sweep 157 B1): top-centre of the geometry — for an ellipse
+ *  cx, cy + ry, not the rotated outline's bbox top, so the drag
+ *  preview label does not jump from where the plot drew it. */
+export function gateLabelPoint(
+  predicate: FlowPopulationPredicate,
+  xParam: string,
+  yParam: string,
+): { x: number; y: number } | undefined {
+  const bounds = gateBounds(predicate, xParam, yParam);
+  if (!bounds) return undefined;
+  if (predicate.kind === "ellipse") return { x: predicate.cx, y: predicate.cy + predicate.ry };
+  return { x: (bounds.xMin + bounds.xMax) / 2, y: bounds.yMax };
+}
+
+/** The handle points the picked-gate overlay draws (sweep 157 B3):
+ *  exactly the press targets — polygon vertices AND its bbox
+ *  resize handles, the 8 bbox handles for rect/ellipse. */
+export function gateOverlayPoints(
+  predicate: FlowPopulationPredicate,
+  bounds: GateBounds,
+): { x: number; y: number }[] {
+  const handles = gateHandlePoints(bounds).map(({ x, y }) => ({ x, y }));
+  return predicate.kind === "polygon"
+    ? [...predicate.vertices.map(([x, y]) => ({ x, y })), ...handles]
+    : handles;
+}
+
+/** An axis-break display map's forward half (see axis-breaks.ts). */
+export interface GateDisplayMap {
+  map: (v: number) => number | null;
+  clamp: (v: number) => number;
+}
+
+/** A data value in display coordinates for a broken axis (sweep
+ *  157 B4), as pixelOf maps it: through the break's forward map,
+ *  snapping a value in the omitted range to its nearest edge.
+ *  Identity when the axis drew no break. */
+export const gateDisplayValue = (v: number, display?: GateDisplayMap): number =>
+  display ? (display.map(v) ?? display.clamp(v)) : v;
+
+/** The gate moved by mapping its anchor points through `mapPoint`
+ *  (sweep 157 B5): the caller pixel-shifts each anchor
+ *  (pixelOf → +Δpx → valuesOf), so on a log axis the gate keeps
+ *  its ratio width instead of collapsing under a data-space delta.
+ *  Rect corners, ellipse axis anchors (centre/radii re-derived
+ *  from the mapped anchors), polygon vertices. None when the map
+ *  collapses or un-finite-izes the gate. */
+export function movedGatePredicateBy(
+  predicate: FlowPopulationPredicate,
+  mapPoint: (x: number, y: number) => { x: number; y: number },
+): FlowPopulationPredicate | undefined {
+  switch (predicate.kind) {
+    case "rect": {
+      const a = mapPoint(predicate.xMin, predicate.yMin);
+      const b = mapPoint(predicate.xMax, predicate.yMax);
+      const xMin = Math.min(a.x, b.x), xMax = Math.max(a.x, b.x);
+      const yMin = Math.min(a.y, b.y), yMax = Math.max(a.y, b.y);
+      if (![xMin, xMax, yMin, yMax].every(Number.isFinite) || !(xMax > xMin) || !(yMax > yMin))
+        return undefined;
+      return { ...predicate, xMin, xMax, yMin, yMax };
+    }
+    case "ellipse": {
+      const l = mapPoint(predicate.cx - predicate.rx, predicate.cy);
+      const r = mapPoint(predicate.cx + predicate.rx, predicate.cy);
+      const bot = mapPoint(predicate.cx, predicate.cy - predicate.ry);
+      const top = mapPoint(predicate.cx, predicate.cy + predicate.ry);
+      const rx = Math.abs(r.x - l.x) / 2;
+      const ry = Math.abs(top.y - bot.y) / 2;
+      const cx = (l.x + r.x) / 2;
+      const cy = (bot.y + top.y) / 2;
+      if (![cx, cy, rx, ry].every(Number.isFinite) || !(rx > 0) || !(ry > 0)) return undefined;
+      return { ...predicate, cx, cy, rx, ry };
+    }
+    case "polygon": {
+      const vertices = predicate.vertices.map(([x, y]): [number, number] => {
+        const m = mapPoint(x, y);
+        return [m.x, m.y];
+      });
+      if (!vertices.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) return undefined;
+      return { ...predicate, vertices };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The population picker's value and listed options (sweep 157
+ *  B6): the first root IS the synthetic "All events" option, so a
+ *  saved populationId naming it normalizes to "" (the picker no
+ *  longer shows blank) and it is not listed twice; any additional
+ *  roots stay listed and selectable by their own id. */
+export function populationPickerState<T extends { id: string; parentId?: string | null }>(
+  populations: readonly T[],
+  populationId: string | undefined,
+): { value: string; listed: T[] } {
+  const root = populations.find((p) => p.parentId === null);
+  return {
+    value: populationId && populationId !== root?.id ? populationId : "",
+    listed: populations.filter((p) => p !== root),
+  };
 }
