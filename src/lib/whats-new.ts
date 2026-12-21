@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.8",
+    title: "Titer 2.15.8 \u2014 drag flow gates to edit them on the plot",
+    items: [
+      "Flow cytometry: drag a rectangle, ellipse or polygon gate on the dot plot to move it, drag its edges/corners to resize, or drag polygon vertices to reshape; population stats recompute on release. The Population picker no longer lists All events twice.",
+      "Copy Results as Markdown and the titer results CLI now keep exact values, mask unstable parameters like the results view, and name any tables they omit; info-sheet constant notes are searchable and editable (sweep 156).",
+      "Keyboard Shortcuts dialog under Help, full project Markdown report (File menu and titer report CLI), and deep MCP search into info sheets and notes (tracks 25-28).",
+    ],
+  },
+  {
     version: "2.15.7",
     title: "Titer 2.15.7 \u2014 biphasic/bell log-x phases start in order",
     items: [
