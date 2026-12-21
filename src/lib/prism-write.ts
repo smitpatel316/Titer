@@ -304,9 +304,15 @@ const PRISM_EQUATION: Partial<
   // S/Frac/nH magnitude + midpoint separation still need a real-Prism
   // read-back before inventing constant rules (owed).
   "asymmetric-5pl-x": prismEquation("Asymmetric Sigmoidal, 5PL, X is concentration", "Y=Bottom+(Top-Bottom)/(1+(EC50*(2^(1/S)-1)^(1/HillSlope)/X)^HillSlope)^S", ["Bottom", "Top", "EC50", "HillSlope", "S"], { EC50: { value: 1.0, rule: "X_AT_YMID" }, HillSlope: { value: 1.0, rule: "SIGN(YatXMax - YatXMin)" } }),
-  // Sweep 156: log-x midpoints are negative, so a 2.0x multiplier put
-  // LogEC50_2 below LogEC50_1 (inverted phases); 1.1/0.9 keeps _1 < _2
-  // (two-site Hi/Lo precedent). Concentration-x EC50_2=2.0x is ordered.
+  // Sweep 156/157: at the usual negative (molar-scale) log-x midpoints
+  // a 2.0x multiplier put LogEC50_2 below LogEC50_1 (inverted phases);
+  // 1.1/0.9 keeps _1 < _2 there (two-site Hi/Lo precedent). The ordering
+  // holds only while X_AT_YMID < 0: at 0 both starts are 0 (identical),
+  // and at a positive midpoint (e.g. +2 -> 2.2 vs 1.8) they invert
+  // again. No multiplier pair orders both signs, and a sign-aware start
+  // rule needs a real-Prism read-back before inventing one (owed) — the
+  // molar-scale ordering is the accepted trade-off. Concentration-x
+  // EC50_2=2.0x is ordered (concentrations are positive).
   "biphasic-logx": prismEquation("Biphasic, X is log(concentration)", "Y=Bottom+(Top-Bottom)*Frac/(1+10^((LogEC50_1-X)*nH1))+(Top-Bottom)*(1-Frac)/(1+10^((LogEC50_2-X)*nH2))", ["Bottom", "Top", "LogEC50_1", "LogEC50_2", "nH1", "nH2", "Frac"], { LogEC50_1: { value: 1.1, rule: "X_AT_YMID" }, LogEC50_2: { value: 0.9, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
   "biphasic-x": prismEquation("Biphasic, X is concentration", "Y=Bottom+(Top-Bottom)*Frac/(1+(EC50_1/X)^nH1)+(Top-Bottom)*(1-Frac)/(1+(EC50_2/X)^nH2)", ["Bottom", "Top", "EC50_1", "EC50_2", "nH1", "nH2", "Frac"], { EC50_1: { value: 1.0, rule: "X_AT_YMID" }, EC50_2: { value: 2.0, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
   "bell-shaped-logx": prismEquation("Bell-shaped, X is log(concentration)", "Y=Dip+(Plateau1-Dip)/(1+10^((LogEC50_1-X)*nH1))+(Plateau2-Dip)/(1+10^((X-LogEC50_2)*nH2))", ["Plateau1", "Plateau2", "Dip", "LogEC50_1", "LogEC50_2", "nH1", "nH2"], { LogEC50_1: { value: 1.1, rule: "X_AT_YMID" }, LogEC50_2: { value: 0.9, rule: "X_AT_YMID" }, nH2: { value: 2.0, rule: "*YMAX" } }),
@@ -347,9 +353,11 @@ const PRISM_EQUATION: Partial<
   // they start at unit SIGN like HillSlope (sweep 155): the default
   // *YMAX start is exp(YMAX) — overflow for count/population Y — while
   // semilog-line's Intercept/Slope are Y-scale and keep *YMAX. Two-site
-  // midpoints start distinct (1.1/0.9 x X_AT_YMID, Hi below Lo for the
-  // usual negative log-concentrations): identical midpoints make the
-  // phases identical and FractionHi unidentifiable (biphasic precedent).
+  // midpoints start distinct (1.1/0.9 x X_AT_YMID, Hi below Lo only for
+  // the usual negative, molar-scale log-concentrations; identical at 0
+  // and inverted at positive midpoints — sweep 157, biphasic/bell
+  // comment above): identical midpoints make the phases identical and
+  // FractionHi unidentifiable (biphasic precedent).
   // Still unwritten: centered polynomials, segmental, plateau-decay/
   // association, cumulative Gaussian, homologous, two-site-competition-x
   // — each needs Prism syntax/constant read-back before writing

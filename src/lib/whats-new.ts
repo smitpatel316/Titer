@@ -48,9 +48,9 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
   },
   {
     version: "2.15.7",
-    title: "Titer 2.15.7 \u2014 biphasic/bell log-x phases start in order",
+    title: "Titer 2.15.7 \u2014 biphasic/bell log-x phases start in order at molar-scale midpoints",
     items: [
-      "Prism export: biphasic and bell-shaped log(concentration) models now start their two phases in the right order instead of inverted (sweep 156).",
+      "Prism export: biphasic and bell-shaped log(concentration) models now start their two phases in the right order at the usual negative (molar-scale) midpoints instead of inverted; at zero or positive midpoints the starts are still identical or inverted (sweep 156/157).",
       "Analysis results can be copied as Markdown in one click, and exported headlessly with the new titer results CLI (Markdown/JSON/CSV).",
       "Project search now indexes Info Sheet constants and notes, with a #i filter for info sheets.",
     ],

@@ -73443,6 +73443,21 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     pkgVersion,
     `newest What's New entry (${WHAT_S_NEW[0]?.version}) must match package.json (${pkgVersion})`,
   );
+  // Sweep 157: pin the real-data upgrade paths explicitly — seen the
+  // previous release shows only the newest entry; seen one release
+  // earlier (skipped one) shows both, newest first. These name the
+  // base 2.15.8 entries: when a newer entry lands on top (2.15.9),
+  // the successor rolls these versions forward with it.
+  deepStrictEqual(
+    visibleWhatsNewEntries("2.15.7").map((e) => e.version),
+    ["2.15.8"],
+    "seen 2.15.7: only the 2.15.8 entry shows",
+  );
+  deepStrictEqual(
+    visibleWhatsNewEntries("2.15.6").map((e) => e.version),
+    ["2.15.8", "2.15.7"],
+    "seen 2.15.6 (skipped 2.15.7): both missed entries show, newest first",
+  );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
   // 0 LACKS / 16 N/A (B9, G3, O1 still partial; no parity gap closed in
