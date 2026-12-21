@@ -1716,4 +1716,24 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       "SearchArgs documents table data notes",
     );
   });
+
+  check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    // export (single + --all) routes through the project-overwrite guard.
+    ok(cli.includes("write_cli_output(&path, &project, &text)"), "export --out must use write_cli_output");
+    ok(
+      cli.includes("write_cli_output(&file_path.to_string_lossy(), project, &content)"),
+      "export --all must use write_cli_output with the project path",
+    );
+    ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
+    ok(!cli.includes("fs::write(&file_path, content.as_bytes())"), "export --all must not raw fs::write");
+    // report exits 1 like its sibling verbs, never 2.
+    const report = cli.slice(cli.indexOf('Some("report")'), cli.indexOf('Some(other)'));
+    ok(report.includes("exit_app(app, 1)"), "report failures must exit 1");
+    ok(!report.includes("exit_app(app, 2)"), "report failures must not exit 2");
+    // results/report stdout goes through the BrokenPipe-safe helper.
+    ok(cli.includes("fn print_stdout("), "cli.rs must define print_stdout");
+    ok(cli.includes("ErrorKind::BrokenPipe"), "print_stdout must treat BrokenPipe as quiet success");
+    ok(!cli.includes('print!("{rendered}")'), "results/report must not print! rendered output");
+  });
 }

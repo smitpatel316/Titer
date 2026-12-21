@@ -46,6 +46,73 @@ pub(crate) fn format_json_value(v: &Value) -> String {
     }
 }
 
+/// The analysis type a cached result must match: plugin analyses are
+/// identified by `pluginAnalysisId` first (as the app resolves them),
+/// falling back to `analysisType`. Blank ids count as missing.
+pub(crate) fn analysis_type_of(node: &Value) -> Option<String> {
+    ["pluginAnalysisId", "analysisType"]
+        .into_iter()
+        .find_map(|key| {
+            node.get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .map(str::to_string)
+}
+
+/// Shared plausibility bar for a cached result (sweep 157): the app
+/// reader (readCachedResult, project-file.ts) only trusts a saved
+/// result whose testType is this analysis, with readable stats
+/// (every stat an object with a string label and a present
+/// null/string/finite-number value), a groups array and string
+/// notes. A node with no resolvable type id is implausible even if
+/// testType is "unknown" — there is nothing to match against.
+pub(crate) fn cached_result_plausible(node: &Value, obj: &Value) -> bool {
+    obj.is_object()
+        && analysis_type_of(node)
+            .is_some_and(|t| obj.get("testType").and_then(Value::as_str) == Some(t.as_str()))
+        && obj.get("stats").and_then(Value::as_array).is_some_and(|stats| {
+            stats.iter().all(|s| {
+                s.is_object()
+                    && s.get("label").and_then(Value::as_str).is_some()
+                    && match s.get("value") {
+                        Some(Value::Null) | Some(Value::String(_)) => true,
+                        Some(Value::Number(n)) => n.as_f64().is_some_and(f64::is_finite),
+                        _ => false,
+                    }
+            })
+        })
+        && obj.get("groups").and_then(Value::as_array).is_some()
+        && obj.get("notes").and_then(Value::as_str).is_some()
+}
+
+pub(crate) const MALFORMED_CACHED_RESULT: &str =
+    "cached result couldn't be read by this version (stale or malformed) — open the project in Titer and recompute";
+
+/// A stored error string, normalized once for every format: newlines
+/// flattened, trimmed, and blank becomes "unknown error" (sweep 157).
+pub(crate) fn normalized_cached_error(obj: &Value) -> Option<String> {
+    let err = obj.get("error").and_then(Value::as_str)?;
+    let cleaned = err.replace(['\r', '\n'], " ");
+    let trimmed = cleaned.trim();
+    Some(if trimmed.is_empty() {
+        "unknown error".to_string()
+    } else {
+        trimmed.to_string()
+    })
+}
+
+/// A string field trimmed, with blank dropped, so Markdown/JSON/CSV
+/// agree on subtitle/summary/equation/notes (sweep 157).
+pub(crate) fn trimmed_field(obj: &Value, key: &str) -> Option<String> {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -149,12 +216,7 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
         .and_then(Value::as_str)
         .unwrap_or(id)
         .to_string();
-    let analysis_type = node
-        .get("analysisType")
-        .or_else(|| node.get("pluginAnalysisId"))
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_string();
+    let analysis_type = analysis_type_of(node).unwrap_or_else(|| "unknown".to_string());
 
     let cached = node.get("cachedResult").filter(|v| !v.is_null());
     match cached {
@@ -171,30 +233,12 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             notes: None,
         },
         Some(obj) => {
-            // Sweep 156: a non-object cachedResult (corrupt/hand-edited
-            // file) used to fall through every field lookup and report
-            // status "ready" with no stats — say so instead.
-            // The app reader (readCachedResult, project-file.ts) only
-            // trusts a saved result whose testType is this analysis, with
-            // readable stats, a groups array and string notes; anything
-            // else is dropped with a warning. Mirror that bar here so
-            // stale/foreign numbers never export as current (sweep 156).
-            let plausible = obj.is_object()
-                && obj.get("testType").and_then(Value::as_str) == Some(analysis_type.as_str())
-                && obj.get("stats").and_then(Value::as_array).is_some_and(|stats| {
-                    stats.iter().all(|s| {
-                        s.is_object()
-                            && s.get("label").and_then(Value::as_str).is_some()
-                            && match s.get("value") {
-                                None | Some(Value::Null) | Some(Value::String(_)) => true,
-                                Some(Value::Number(n)) => n.as_f64().is_some_and(f64::is_finite),
-                                _ => false,
-                            }
-                    })
-                })
-                && obj.get("groups").and_then(Value::as_array).is_some()
-                && obj.get("notes").and_then(Value::as_str).is_some();
-            if !plausible && obj.get("error").and_then(Value::as_str).is_none() {
+            // Sweep 156/157: a non-object or otherwise implausible
+            // cachedResult (corrupt/hand-edited/stale file) must not
+            // report status "ready" — mirror the app reader's bar
+            // (cached_result_plausible) so stale/foreign numbers never
+            // export as current. A stored error string still wins.
+            if !cached_result_plausible(node, obj) && normalized_cached_error(obj).is_none() {
                 return AnalysisEntry {
                     id: id.to_string(),
                     name,
@@ -203,10 +247,7 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     status: "error",
                     summary: None,
                     equation: None,
-                    error: Some(
-                        "cached result couldn't be read by this version (stale or malformed) — open the project in Titer and recompute"
-                            .to_string(),
-                    ),
+                    error: Some(MALFORMED_CACHED_RESULT.to_string()),
                     stats: Vec::new(),
                     notes: None,
                 };
@@ -215,7 +256,7 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             // (cachedResult is the last successful result), so a failing
             // analysis reports its old success or not_computed; this
             // branch only serves hand-written files (sweep 156).
-            if let Some(err) = obj.get("error").and_then(Value::as_str) {
+            if let Some(err) = normalized_cached_error(obj) {
                 return AnalysisEntry {
                     id: id.to_string(),
                     name,
@@ -224,19 +265,15 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     status: "error",
                     summary: None,
                     equation: None,
-                    error: Some(err.to_string()),
+                    error: Some(err),
                     stats: Vec::new(),
                     notes: None,
                 };
             }
-            let subtitle = obj.get("subtitle").and_then(Value::as_str).map(str::to_string);
-            let summary = obj.get("summary").and_then(Value::as_str).map(str::to_string);
-            let equation = obj.get("equation").and_then(Value::as_str).map(str::to_string);
-            let notes = obj
-                .get("notes")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_string);
+            let subtitle = trimmed_field(obj, "subtitle");
+            let summary = trimmed_field(obj, "summary");
+            let equation = trimmed_field(obj, "equation");
+            let notes = trimmed_field(obj, "notes");
             let mut stats = Vec::new();
             if let Some(arr) = obj.get("stats").and_then(Value::as_array) {
                 for row in arr {
@@ -371,6 +408,7 @@ fn csv_cell(field: &str) -> String {
 fn format_csv(entries: &[AnalysisEntry]) -> String {
     let mut lines = vec!["analysis_id,analysis_name,analysis_type,status,label,value".to_string()];
     for e in entries {
+        let mut metadata_emitted = false;
         // CodeRabbit #461: metadata rows are results too — emit them
         // even when stats is empty (e.g. area-under-curve subtitle/notes).
         for (label, value) in [
@@ -380,6 +418,7 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
             ("notes", &e.notes),
         ] {
             if let Some(value) = value.as_deref().filter(|s| !s.trim().is_empty()) {
+                metadata_emitted = true;
                 lines.push(format!(
                     "{},{},{},{},{},{}",
                     csv_cell(&e.id),
@@ -394,19 +433,25 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
         if e.stats.is_empty() {
             // Sweep 156: the error text belongs in the value column,
             // labelled "error" — not stuffed into the label column.
-            let (label, value) = match &e.error {
-                Some(err) => ("error", err.as_str()),
-                None => ("", ""),
+            // Sweep 157: the blank placeholder row only stands in when
+            // nothing else was emitted — metadata rows already carry
+            // the analysis, a phantom blank row after them is noise.
+            let row = match &e.error {
+                Some(err) => Some(("error", err.as_str())),
+                None if !metadata_emitted => Some(("", "")),
+                None => None,
             };
-            lines.push(format!(
-                "{},{},{},{},{},{}",
-                csv_cell(&e.id),
-                csv_cell(&e.name),
-                csv_cell(&e.analysis_type),
-                csv_cell(e.status),
-                csv_cell(label),
-                csv_cell(value)
-            ));
+            if let Some((label, value)) = row {
+                lines.push(format!(
+                    "{},{},{},{},{},{}",
+                    csv_cell(&e.id),
+                    csv_cell(&e.name),
+                    csv_cell(&e.analysis_type),
+                    csv_cell(e.status),
+                    csv_cell(label),
+                    csv_cell(value)
+                ));
+            }
         } else {
             for (label, value, _) in &e.stats {
                 lines.push(format!(
@@ -673,6 +718,76 @@ mod tests {
         let obj = project.as_object().unwrap();
         let nodes = obj["nodes"].as_object().unwrap();
         assert_eq!(ordered_analysis_ids(obj, nodes), vec!["a9", "a2"]);
+    }
+
+    #[test]
+    fn plausibility_bar_rejects_missing_value_unknown_type_and_prefers_plugin_id() {
+        // Sweep 157: a stat with no `value` key is unreadable.
+        let node = serde_json::json!({"analysisType":"anova"});
+        let no_value = serde_json::json!({"testType":"anova","groups":[],"notes":"",
+            "stats":[{"label":"F"}]});
+        assert!(!cached_result_plausible(&node, &no_value));
+        // Neither id present: testType "unknown" matches nothing.
+        let anonymous = serde_json::json!({});
+        let unknown = serde_json::json!({"testType":"unknown","groups":[],"notes":"",
+            "stats":[{"label":"F","value":1}]});
+        assert!(!cached_result_plausible(&anonymous, &unknown));
+        // Plugin id wins over analysisType (app resolution order).
+        let plugin = serde_json::json!({"analysisType":"anova","pluginAnalysisId":"my-plugin"});
+        let by_plugin = serde_json::json!({"testType":"my-plugin","groups":[],"notes":"",
+            "stats":[{"label":"F","value":1}]});
+        let by_analysis = serde_json::json!({"testType":"anova","groups":[],"notes":"",
+            "stats":[{"label":"F","value":1}]});
+        assert!(cached_result_plausible(&plugin, &by_plugin));
+        assert!(!cached_result_plausible(&plugin, &by_analysis));
+        assert_eq!(analysis_type_of(&plugin).as_deref(), Some("my-plugin"));
+    }
+
+    #[test]
+    fn csv_no_phantom_blank_row_after_metadata_and_blank_fields_normalized() {
+        // Sweep 157: metadata + empty stats => exactly the metadata
+        // rows, no trailing blank placeholder. Whitespace subtitle is
+        // dropped at entry so Markdown falls back to the Type line and
+        // JSON agrees (subtitle null, summary/equation trimmed).
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"AUC","parentId":null,
+            "analysisType":"area-under-curve",
+            "cachedResult":{"testType":"area-under-curve","groups":[],"stats":[],
+            "subtitle":"  ","summary":"  Done. ","equation":" y = x ","notes":""}}}}}).to_string();
+        let path = write_fixture("phantom", &contents);
+        let p = path.to_str().unwrap();
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert_eq!(
+            csv,
+            "analysis_id,analysis_name,analysis_type,status,label,value\n\
+             a1,AUC,area-under-curve,ready,summary,Done.\n\
+             a1,AUC,area-under-curve,ready,equation,y = x\n"
+        );
+        let md = export_project_results(p, None, "markdown").expect("md");
+        assert!(md.contains("Type: `area-under-curve`"), "{md}");
+        assert!(!md.contains("_—_"), "{md}");
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json")).expect("parse");
+        assert_eq!(js["analyses"][0]["subtitle"], Value::Null);
+        assert_eq!(js["analyses"][0]["summary"], "Done.");
+        assert_eq!(js["analyses"][0]["equation"], "y = x");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn blank_error_normalizes_to_unknown_error() {
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"Bad","parentId":null,
+            "analysisType":"anova","cachedResult":{"error":""}}}}}).to_string();
+        let path = write_fixture("blank-error", &contents);
+        let p = path.to_str().unwrap();
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json")).expect("parse");
+        assert_eq!(js["analyses"][0]["status"], "error");
+        assert_eq!(js["analyses"][0]["error"], "unknown error");
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert!(csv.contains("error,error,unknown error"), "{csv}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
