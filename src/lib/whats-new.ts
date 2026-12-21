@@ -38,6 +38,13 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.7",
+    title: "Titer 2.15.7 \u2014 biphasic/bell log-x phases start in order",
+    items: [
+      "Prism export: biphasic and bell-shaped log(concentration) models now start their two phases in the right order instead of inverted (sweep 156).",
+    ],
+  },
+  {
     version: "2.15.6",
     title: "Titer 2.15.6 \u2014 Prism initial values start distinct and at the right scale",
     items: [
