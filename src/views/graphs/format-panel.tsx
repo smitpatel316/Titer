@@ -355,26 +355,34 @@ export function FormatPanel(props: Props) {
   };
 
   // A section folds or unfolds by its title; with ⌥, every section does the same.
-  const { openSections: open, setOpenSections, focusSection } = useLayout();
+  const { openSections: open, setOpenSections, focusSection, clearFocusSection } = useLayout();
   // Seq 956: a double-clicked graph element lands here — scroll its
   // section into view, ring it briefly, focus its first control.
   const [highlighted, setHighlighted] = React.useState<string | null>(null);
+  // The ring's own timer, decoupled from the focus request: clearing
+  // the request (below) must not cancel the ring early.
+  React.useEffect(() => {
+    if (!highlighted) return;
+    const timer = setTimeout(() => setHighlighted(null), 2400);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
   React.useEffect(() => {
     if (!focusSection) return;
     setHighlighted(focusSection.title);
-    const timer = setTimeout(() => setHighlighted(null), 2400);
     const raf = requestAnimationFrame(() => {
       const el = document.querySelector(`[data-format-section="${focusSection.title}"]`);
       el?.scrollIntoView({ block: "start", behavior: "smooth" });
       el?.querySelector<HTMLElement>("input, select, textarea, button:not([aria-expanded])")?.focus({
         preventScroll: true,
       });
+      // Sweep 158: handled — clear the request so a FormatPanel
+      // remount (panel/graph switch) does not re-scroll, re-ring and
+      // steal focus again. Clearing only after the frame runs keeps
+      // an unmount-before-handling request alive for the next mount.
+      clearFocusSection();
     });
-    return () => {
-      clearTimeout(timer);
-      cancelAnimationFrame(raf);
-    };
-  }, [focusSection]);
+    return () => cancelAnimationFrame(raf);
+  }, [focusSection, clearFocusSection]);
   const fold = (title: string) => ({
     collapsed: !open.has(title),
     onToggle: (all: boolean) => {
