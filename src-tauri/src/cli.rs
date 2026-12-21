@@ -77,7 +77,8 @@ fn exit_app(app: &AppHandle, code: i32) {
 /// `open` are GUI launches and never need a console of their own.
 pub fn argv_needs_console(args: &[String]) -> bool {
     args.iter().any(|arg| {
-        arg.starts_with('-') || matches!(arg.as_str(), "convert" | "export" | "inspect" | "validate" | "diff")
+        arg.starts_with('-')
+            || matches!(arg.as_str(), "convert" | "export" | "inspect" | "validate" | "diff" | "results")
     })
 }
 
@@ -466,6 +467,33 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             }
             CliDecision::Exit
         }
+        Some("results") => {
+            let sub = sub.expect("results has matches");
+            let project = arg_string(sub, "project").unwrap_or_default();
+            let analysis = arg_string(sub, "analysis");
+            let format = arg_string(sub, "format").unwrap_or_else(|| "markdown".to_string());
+            let output = arg_string(sub, "output");
+            match crate::cli_results::export_project_results(&project, analysis.as_deref(), &format) {
+                Ok(rendered) => {
+                    if let Some(out_path) = output {
+                        if let Err(err) = fs::write(&out_path, rendered) {
+                            eprintln!("titer: could not write \"{out_path}\": {err}");
+                            exit_app(app, 2);
+                        } else {
+                            exit_app(app, 0);
+                        }
+                    } else {
+                        print!("{rendered}");
+                        exit_app(app, 0);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("titer: {err}");
+                    exit_app(app, 2);
+                }
+            }
+            CliDecision::Exit
+        }
         Some(other) => {
             // Unreachable through the plugin's own config (it only knows
             // open/convert/export), but a stale config must fail loudly
@@ -531,7 +559,7 @@ pub fn validate_open_path(path: &str) -> Result<String, String> {
 /// plus the parsed JSON: the file must be UTF-8 JSON with
 /// `{"app": "titer", "project": {...}}` (a leading BOM is tolerated, as
 /// the shell's own reader does). Anything else is refused outright.
-fn read_project_file(path: &str) -> Result<(Vec<u8>, serde_json::Value), String> {
+pub(crate) fn read_project_file(path: &str) -> Result<(Vec<u8>, serde_json::Value), String> {
     let bytes = fs::read(path).map_err(|_| format!("No file at \"{path}\" — check the path and try again."))?;
     // Seq 702: a Prism-native `.pzt` shares Titer's template extension
     // with incompatible contents — detected by its container magic and
@@ -768,7 +796,7 @@ fn duplicate_node_id(bytes: &[u8]) -> Option<String> {
     keys.iter().find(|key| !seen.insert(key.as_str())).cloned()
 }
 
-fn check_duplicate_node_ids(path: &str, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn check_duplicate_node_ids(path: &str, bytes: &[u8]) -> Result<(), String> {
     match duplicate_node_id(bytes) {
         Some(id) => Err(format!(
             "\"{path}\" is invalid: duplicate node id \"{id}\" in project.nodes — \
@@ -840,7 +868,7 @@ fn validate_export_format(format: &str) -> Result<(), String> {
     }
 }
 
-fn check_project_extension(path: &str, verb: &str) -> Result<String, String> {
+pub(crate) fn check_project_extension(path: &str, verb: &str) -> Result<String, String> {
     let ext = extension_of(path);
     if ext == "prism" || ext == "pzfx" || ext == "pzf" {
         return Err(format!(
@@ -1277,7 +1305,7 @@ pub fn inspect_project_file(path: &str, as_json: bool) -> Result<String, String>
 /// files with a dangling parentId can still be diffed.
 type JsonObject<'a> = &'a serde_json::Map<String, serde_json::Value>;
 
-fn project_and_nodes<'a>(
+pub(crate) fn project_and_nodes<'a>(
     path: &str,
     value: &'a serde_json::Value,
 ) -> Result<(JsonObject<'a>, JsonObject<'a>), String> {

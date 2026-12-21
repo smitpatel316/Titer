@@ -31,10 +31,16 @@ import { summaryFormatDef, type SummaryFormat } from "../../lib/summary-format";
 import { tCrit95 } from "../../lib/student-t";
 import { parseCell } from "../../lib/numeric";
 import { defaultFontFamily, loadDefaultFont } from "../../lib/preferences";
+import type { RegressionCoefficient } from "../../stats/types";
 
 /** The axes of most graphs: categories along X, values up Y; of XY graphs, values on both. */
 export const CATEGORY_AXES = () => ({ x: "labels", y: "scale" }) as const;
 export const XY_AXES = () => ({ x: "scale", y: "scale" }) as const;
+
+/** A regression coefficient's estimate by term name, or `NaN` if absent. */
+export function coef(coefficients: RegressionCoefficient[], term: string): number {
+  return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
+}
 
 export const INK = "#111827"; // axes + titles only
 export const GUIDE = "#9CA3AF"; // what guides the eye: threshold lines, a name's leader line

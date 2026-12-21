@@ -2,6 +2,7 @@ import { createTableOperation } from "../services/tables";
 import { withoutImportOperationId } from "../lib/release-source";
 import { workflowContext, operationContext } from "../services/context";
 import { infoSheetsOf } from "../lib/info-sheets";
+import { uniqueName } from "../lib/clone-utils";
 // The project in a window: its tables, analyses, graphs and figures (`nodes`), their order in the
 // sidebar, the item shown, and project-wide Undo (the content before each change). A pure
 // reducer (`reducer`, driven directly by the tests) and three contexts, so a part redraws only
@@ -807,13 +808,6 @@ function nextName(prefix: string, taken: string[]): string {
   let i = 1;
   while (used.has(i)) i++;
   return `${prefix} ${i}`;
-}
-
-/** `base`, or `base 2`, `base 3`… when a sibling already has it. */
-function uniqueName(base: string, taken: string[]): string {
-  let name = base;
-  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
-  return name;
 }
 
 /** Preview the same table name the confirmed import will commit. */

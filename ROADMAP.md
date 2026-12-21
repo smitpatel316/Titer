@@ -188,3 +188,40 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`215` lines), `src/lib/vector-export-svg.ts` (`1,150` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
   - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,125` lines), `tools_and_jobs.rs` (`993` lines), `http_smoke.rs` (`1,752` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
   - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,591` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 21 — Shared Utilities & Plugin/Graph Helper Cleanup *(Completed)*
+
+- **Delivered:**
+  - Consolidated duplicate `deepCopy` and `uniqueName` helpers into zero-dependency `src/lib/clone-utils.ts` across `src/lib/batch-analysis.ts`, `src/lib/clone-graph.ts`, `src/lib/graph-unify.ts`, `src/lib/wand.ts`, and `src/store/use-project-store.tsx`.
+  - Consolidated duplicate `plainError` and `isRecord` helpers into `src/plugins/errors.ts` across `src/plugins/host-fetch.ts`, `src/plugins/host-import.ts`, `src/plugins/plugin-host.ts`, and `src/plugins/secure-storage.ts`.
+  - Consolidated duplicate `coef` lookup into `src/views/graphs/plot-helpers.ts` for `binding-curve.ts`, `fitted-curve.ts`, and `logistic-curve.ts`.
+  - Extracted `copyTextToClipboard` into `src/lib/clipboard-text.ts` and wired it into `CopyMethods` (`src/views/analyses/analysis-results-view.tsx`), with `track 21` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 22 — Info Sheet Search & `#i` Filter Across Project Search *(Completed)*
+
+- **Delivered:**
+  - Added `#i` (`Info sheets`) kind filter to `FILTERS` / `KINDS` in `src/lib/search.ts` and the funnel filter menu in `src/components/project-search.tsx`.
+  - Indexed Info Sheet constant names, constant values, and info notes across both `src/lib/search.ts` and `src/lib/project-search.ts` (`"info"` search field), keeping `#n` listing and `#c` cells-only exclusion intact.
+  - Added `track 22` pins in `tests/checks/tracks.ts` and extended `tests/ui/notes-info-search.spec.ts` to verify searching constant values and `#i` filtering live.
+
+---
+
+## Track 23 — One-Click "Copy Results as Markdown" in Analysis Results View *(Completed)*
+
+- **Delivered:**
+  - Added pure GFM formatter `formatAnalysisMarkdown` (`src/lib/results-markdown.ts`) supporting headings, summary, equation, methods, summary statistics, ANOVA table, coefficients, comparisons, group descriptives, assumption checks, and notes with pipe/newline escaping and null handling.
+  - Added `CopyMarkdownButton` (`data-testid="copy-results-markdown"`) in `src/views/analyses/analysis-results-view.tsx` backed by `copyTextToClipboard`.
+  - Added `track 23` unit pin in `tests/checks/tracks.ts` and Playwright UI suite `tests/ui/results-markdown.spec.ts`.
+
+---
+
+## Track 24 — Headless CLI Analysis Results Export (`titer results`) *(Completed)*
+
+- **Delivered:**
+  - Registered `results <project> [--analysis|-a <id|name>] [--format|-f markdown|json|csv] [--output|-o <path>]` in `src-tauri/tauri.conf.json`.
+  - Implemented `export_project_results` in `src-tauri/src/cli_results.rs` (wired via `mod cli_results;` in `src-tauri/src/main.rs` and `Some("results")` / `argv_needs_console` in `src-tauri/src/cli.rs`), exporting cached analysis results in sidebar order as Markdown, JSON, or CSV with clear handling for uncomputed, errored, and unmatched analyses.
+  - Added Rust unit tests in `src-tauri/src/cli_results.rs` and `track 24` pin in `tests/checks/tracks.ts`.

@@ -8,11 +8,7 @@ import { evaluateUserEquation } from "../../stats/xy/user-defined";
 import { xyPoints, type Column, type DataSet } from "../../lib/dataset";
 import type { GraphFigure } from ".";
 import { num } from "../../lib/format";
-import { addNote, curveXs, extent, type Paint } from "./plot-helpers";
-
-function coef(coefficients: RegressionCoefficient[], term: string): number {
-  return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
-}
+import { addNote, coef, curveXs, extent, type Paint } from "./plot-helpers";
 
 /** A dose ratio can overflow or underflow before applying a shallow slope. */
 function poweredDoseRatio(numerator: number, denominator: number, slope: number): number {

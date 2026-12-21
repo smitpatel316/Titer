@@ -26,6 +26,7 @@
 
 import { isImportOperationId, releaseReference, type ReleaseReference } from "../lib/release-source";
 import type { PluginHostHandler } from "./isolation";
+import { plainError } from "./errors";
 
 /** The command name, pending capabilities.ts registration. */
 export const IMPORT_DATA_COMMAND = "titer.importData";
@@ -56,10 +57,6 @@ export interface ImportDataArgs {
   path: string;
   name?: string;
   operationId?: string;
-}
-
-function plainError(message: string): Error {
-  return new Error(message);
 }
 
 /** Validate the plugin's import args. Throws a plain-language Error on

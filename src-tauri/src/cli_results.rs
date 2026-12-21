@@ -1,0 +1,482 @@
+//! Headless CLI analysis-results export (`titer results <project> ...`).
+//!
+//! Reads cached analysis results from a `.hlx` project or `.pzt` template
+//! in sidebar order and formats them as Markdown, JSON, or CSV without
+//! launching the GUI or booting webR.
+
+use crate::cli::{
+    check_duplicate_node_ids, check_project_extension, csv_escape, project_and_nodes,
+    read_project_file,
+};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone)]
+struct AnalysisEntry {
+    id: String,
+    name: String,
+    analysis_type: String,
+    subtitle: Option<String>,
+    status: &'static str,
+    summary: Option<String>,
+    equation: Option<String>,
+    error: Option<String>,
+    stats: Vec<(String, String)>,
+    notes: Option<String>,
+}
+
+fn md_cell(text: &str) -> String {
+    let cleaned = text.replace(['\r', '\n'], " ").replace('|', "\\|");
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "—".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn format_json_value(v: &Value) -> String {
+    match v {
+        Value::Null => "—".to_string(),
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if !f.is_finite() {
+                    return f.to_string();
+                }
+                if f == 0.0 {
+                    return "0".to_string();
+                }
+                if f.abs() >= 1e6 || (f.abs() < 1e-4 && f != 0.0) {
+                    format!("{f:.4e}")
+                } else {
+                    let s = format!("{f:.6}");
+                    s.trim_end_matches('0').trim_end_matches('.').to_string()
+                }
+            } else {
+                n.to_string()
+            }
+        }
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let child_order = project.get("childOrder").and_then(Value::as_object);
+
+    if let Some(root_order) = project.get("rootOrder").and_then(Value::as_array) {
+        for root_id in root_order.iter().filter_map(Value::as_str) {
+            if let Some(node) = nodes.get(root_id) {
+                if node.get("type").and_then(Value::as_str) == Some("analysis")
+                    && seen.insert(root_id.to_string())
+                {
+                    out.push(root_id.to_string());
+                }
+            }
+            if let Some(children) = child_order
+                .and_then(|co| co.get(root_id))
+                .and_then(Value::as_array)
+            {
+                for cid in children.iter().filter_map(Value::as_str) {
+                    if let Some(node) = nodes.get(cid) {
+                        if node.get("type").and_then(Value::as_str) == Some("analysis")
+                            && seen.insert(cid.to_string())
+                        {
+                            out.push(cid.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut rest: Vec<String> = nodes
+        .iter()
+        .filter(|(id, node)| {
+            !seen.contains(id.as_str())
+                && node.get("type").and_then(Value::as_str) == Some("analysis")
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    rest.sort();
+    out.extend(rest);
+    out
+}
+
+fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
+    let name = node
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(id)
+        .to_string();
+    let analysis_type = node
+        .get("analysisType")
+        .or_else(|| node.get("pluginAnalysisId"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+
+    let cached = node.get("cachedResult").filter(|v| !v.is_null());
+    match cached {
+        None => AnalysisEntry {
+            id: id.to_string(),
+            name,
+            analysis_type,
+            subtitle: None,
+            status: "not_computed",
+            summary: None,
+            equation: None,
+            error: None,
+            stats: Vec::new(),
+            notes: None,
+        },
+        Some(obj) => {
+            if let Some(err) = obj.get("error").and_then(Value::as_str) {
+                return AnalysisEntry {
+                    id: id.to_string(),
+                    name,
+                    analysis_type,
+                    subtitle: None,
+                    status: "error",
+                    summary: None,
+                    equation: None,
+                    error: Some(err.to_string()),
+                    stats: Vec::new(),
+                    notes: None,
+                };
+            }
+            let subtitle = obj.get("subtitle").and_then(Value::as_str).map(str::to_string);
+            let summary = obj.get("summary").and_then(Value::as_str).map(str::to_string);
+            let equation = obj.get("equation").and_then(Value::as_str).map(str::to_string);
+            let notes = obj
+                .get("notes")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string);
+            let mut stats = Vec::new();
+            if let Some(arr) = obj.get("stats").and_then(Value::as_array) {
+                for row in arr {
+                    let label = row
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    if label.is_empty() {
+                        continue;
+                    }
+                    let val = row.get("value").map(format_json_value).unwrap_or_else(|| "—".to_string());
+                    stats.push((label, val));
+                }
+            }
+            AnalysisEntry {
+                id: id.to_string(),
+                name,
+                analysis_type,
+                subtitle,
+                status: "ready",
+                summary,
+                equation,
+                error: None,
+                stats,
+                notes,
+            }
+        }
+    }
+}
+
+fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
+    let mut parts = vec![format!("# Analysis Results — {}", md_cell(path))];
+    if entries.is_empty() {
+        parts.push("_No analyses found in this project._".to_string());
+        return format!("{}\n", parts.join("\n\n"));
+    }
+    for e in entries {
+        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id)];
+        if let Some(sub) = &e.subtitle {
+            block.push(format!("_{}_", md_cell(sub)));
+        } else {
+            block.push(format!("Type: `{}`", e.analysis_type));
+        }
+        match e.status {
+            "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
+            "error" => block.push(format!(
+                "Status: **error** — {}",
+                e.error.as_deref().unwrap_or("unknown error")
+            )),
+            _ => {
+                if let Some(summary) = &e.summary {
+                    if !summary.trim().is_empty() {
+                        block.push(format!("**Summary:** {}", summary.trim()));
+                    }
+                }
+                if let Some(eq) = &e.equation {
+                    if !eq.trim().is_empty() {
+                        block.push(format!("**Equation:** `{}`", eq.trim()));
+                    }
+                }
+                if !e.stats.is_empty() {
+                    let mut table = vec![
+                        "| Metric | Value |".to_string(),
+                        "| --- | --- |".to_string(),
+                    ];
+                    for (label, value) in &e.stats {
+                        table.push(format!("| {} | {} |", md_cell(label), md_cell(value)));
+                    }
+                    block.push(table.join("\n"));
+                }
+                if let Some(notes) = &e.notes {
+                    block.push(format!("**Notes:** {}", notes.trim()));
+                }
+            }
+        }
+        parts.push(block.join("\n\n"));
+    }
+    format!("{}\n", parts.join("\n\n"))
+}
+
+fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> {
+    let analyses: Vec<Value> = entries
+        .iter()
+        .map(|e| {
+            let stats: Vec<Value> = e
+                .stats
+                .iter()
+                .map(|(label, value)| serde_json::json!({ "label": label, "value": value }))
+                .collect();
+            serde_json::json!({
+                "id": e.id,
+                "name": e.name,
+                "analysis_type": e.analysis_type,
+                "subtitle": e.subtitle,
+                "status": e.status,
+                "summary": e.summary,
+                "equation": e.equation,
+                "error": e.error,
+                "stats": stats,
+                "notes": e.notes,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "project": path,
+        "analysis_count": analyses.len(),
+        "analyses": analyses,
+    }))
+    .map(|s| format!("{s}\n"))
+    .map_err(|e| format!("Could not serialize results JSON: {e}"))
+}
+
+fn format_csv(entries: &[AnalysisEntry]) -> String {
+    let mut lines = vec!["analysis_id,analysis_name,analysis_type,status,label,value".to_string()];
+    for e in entries {
+        if e.stats.is_empty() {
+            let label = e.error.as_deref().unwrap_or("");
+            lines.push(format!(
+                "{},{},{},{},{},{}",
+                csv_escape(&e.id),
+                csv_escape(&e.name),
+                csv_escape(&e.analysis_type),
+                csv_escape(e.status),
+                csv_escape(label),
+                ""
+            ));
+        } else {
+            for (label, value) in &e.stats {
+                lines.push(format!(
+                    "{},{},{},{},{},{}",
+                    csv_escape(&e.id),
+                    csv_escape(&e.name),
+                    csv_escape(&e.analysis_type),
+                    csv_escape(e.status),
+                    csv_escape(label),
+                    csv_escape(value),
+                ));
+            }
+        }
+    }
+    format!("{}\n", lines.join("\n"))
+}
+
+/// Export cached analysis results from a `.hlx` project or `.pzt` template.
+pub fn export_project_results(
+    path: &str,
+    analysis_filter: Option<&str>,
+    format: &str,
+) -> Result<String, String> {
+    let fmt = format.trim().to_ascii_lowercase();
+    if !matches!(fmt.as_str(), "markdown" | "md" | "json" | "csv") {
+        return Err(format!(
+            "Unsupported format \"{format}\" — expected one of: markdown, json, csv."
+        ));
+    }
+    let _ = check_project_extension(path, "results")?;
+    let (bytes, val) = read_project_file(path)?;
+    check_duplicate_node_ids(path, &bytes)?;
+    let (project, nodes) = project_and_nodes(path, &val)?;
+
+    let all_entries: Vec<AnalysisEntry> = ordered_analysis_ids(project, nodes)
+        .into_iter()
+        .filter_map(|id| nodes.get(&id).map(|node| entry_from_node(&id, node)))
+        .collect();
+
+    let selected: Vec<AnalysisEntry> = match analysis_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        None => all_entries,
+        Some(needle) => {
+            if let Some(exact) = all_entries.iter().find(|e| e.id == needle) {
+                vec![exact.clone()]
+            } else {
+                let lower = needle.to_ascii_lowercase();
+                let by_name: Vec<AnalysisEntry> = all_entries
+                    .iter()
+                    .filter(|e| e.name.to_ascii_lowercase() == lower)
+                    .cloned()
+                    .collect();
+                if by_name.is_empty() {
+                    let available = if all_entries.is_empty() {
+                        "(none)".to_string()
+                    } else {
+                        all_entries
+                            .iter()
+                            .map(|e| format!("{} ({})", e.name, e.id))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    return Err(format!(
+                        "No analysis matching \"{needle}\" in \"{path}\". Available: {available}"
+                    ));
+                }
+                by_name
+            }
+        }
+    };
+
+    match fmt.as_str() {
+        "json" => format_json(path, &selected),
+        "csv" => Ok(format_csv(&selected)),
+        _ => Ok(format_markdown(path, &selected)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn write_fixture(name: &str, contents: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("titer-cli-results-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sample.hlx");
+        std::fs::write(&path, contents).expect("write fixture");
+        path
+    }
+
+    fn sample_json() -> String {
+        serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["t1"],
+                "childOrder": { "t1": ["a1", "a2", "a3"] },
+                "nodes": {
+                    "t1": { "id": "t1", "type": "table", "name": "Data", "parentId": null },
+                    "a1": {
+                        "id": "a1",
+                        "type": "analysis",
+                        "name": "T-test | Main",
+                        "parentId": "t1",
+                        "analysisType": "compare-two-groups",
+                        "cachedResult": {
+                            "subtitle": "Unpaired t test",
+                            "summary": "Groups differed.",
+                            "equation": "diff = 4.2",
+                            "stats": [
+                                { "label": "t", "value": 3.5 },
+                                { "label": "P value", "value": 0.0082 }
+                            ],
+                            "notes": "Two-tailed"
+                        }
+                    },
+                    "a2": {
+                        "id": "a2",
+                        "type": "analysis",
+                        "name": "Pending ANOVA",
+                        "parentId": "t1",
+                        "analysisType": "anova"
+                    },
+                    "a3": {
+                        "id": "a3",
+                        "type": "analysis",
+                        "name": "Failed Fit",
+                        "parentId": "t1",
+                        "analysisType": "nonlinear-regression",
+                        "cachedResult": { "error": "Singular gradient" }
+                    }
+                }
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn exports_markdown_json_and_csv_in_sidebar_order() {
+        let path = write_fixture("formats", &sample_json());
+        let p = path.to_str().unwrap();
+
+        let md = export_project_results(p, None, "markdown").expect("markdown");
+        assert!(md.contains("## T-test \\| Main (`a1`)"));
+        assert!(md.contains("| t | 3.5 |"));
+        assert!(md.contains("_not computed"));
+        assert!(md.contains("Singular gradient"));
+        let a1_pos = md.find("(`a1`)").unwrap();
+        let a2_pos = md.find("(`a2`)").unwrap();
+        let a3_pos = md.find("(`a3`)").unwrap();
+        assert!(a1_pos < a2_pos && a2_pos < a3_pos);
+
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json")).expect("parse");
+        assert_eq!(js["analysis_count"], 3);
+        assert_eq!(js["analyses"][0]["status"], "ready");
+        assert_eq!(js["analyses"][1]["status"], "not_computed");
+        assert_eq!(js["analyses"][2]["status"], "error");
+
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert!(csv.starts_with("analysis_id,analysis_name,analysis_type,status,label,value\n"));
+        assert!(csv.contains("a1,T-test | Main,compare-two-groups,ready,t,3.5"));
+        assert!(csv.contains("a2,Pending ANOVA,anova,not_computed,,"));
+        assert!(csv.contains("a3,Failed Fit,nonlinear-regression,error,Singular gradient,"));
+
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn filters_by_id_and_case_insensitive_name() {
+        let path = write_fixture("filter", &sample_json());
+        let p = path.to_str().unwrap();
+
+        let by_id = export_project_results(p, Some("a1"), "json").expect("by id");
+        let parsed: Value = serde_json::from_str(&by_id).unwrap();
+        assert_eq!(parsed["analysis_count"], 1);
+        assert_eq!(parsed["analyses"][0]["id"], "a1");
+
+        let by_name = export_project_results(p, Some("pending anova"), "json").expect("by name");
+        let parsed: Value = serde_json::from_str(&by_name).unwrap();
+        assert_eq!(parsed["analysis_count"], 1);
+        assert_eq!(parsed["analyses"][0]["id"], "a2");
+
+        let err = export_project_results(p, Some("missing"), "markdown").unwrap_err();
+        assert!(err.contains("No analysis matching") && err.contains("a1"));
+
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn rejects_invalid_format_and_prism_extension() {
+        let fmt_err = export_project_results("/tmp/x.hlx", None, "xml").unwrap_err();
+        assert!(fmt_err.contains("markdown, json, csv"));
+
+        let prism_err = export_project_results("/tmp/x.prism", None, "json").unwrap_err();
+        assert!(prism_err.contains(".prism") || prism_err.contains("Prism"));
+    }
+}

@@ -9,14 +9,10 @@
 // empty 0–1 plot.
 import type { GraphOptions } from "../../store/types";
 import type { AnalysisOutcome, AnalysisResult, RegressionCoefficient } from "../../stats/types";
-import { extent, type Paint, XY_AXES } from "./plot-helpers";
+import { coef, extent, type Paint, XY_AXES } from "./plot-helpers";
 import { pairUp, type Column } from "../../lib/dataset";
 import type { GraphFigure, GraphModule } from ".";
 import { withoutSeriesXyStyle, xyScatter } from "./xy-scatter";
-
-function coef(coefficients: RegressionCoefficient[], term: string): number {
-  return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
-}
 
 /** The intercept and slope, by position: upstream 1.0.9's logistic-regression
  *  names them "B0 (intercept)" / "B1 (slope)" (our F-02 build used "Intercept" /

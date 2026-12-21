@@ -7,6 +7,7 @@
 import { ANALYSES, analysisTitle, runAnalysis } from "../stats";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../stats/types";
 import { readTable } from "./dataset";
+import { deepCopy, uniqueName } from "./clone-utils";
 import { PARAM_CHOICES } from "./param-choices";
 import { PARAMS, PARAM_DEFAULTS, PARAM_KEYS_BY_ANALYSIS, validateAnalysisParams } from "./project-file-params";
 import { analysisOffered } from "./wand";
@@ -29,16 +30,6 @@ export interface BatchResult {
 interface BatchContent {
   nodes: Record<string, ProjectNode>;
   childOrder: Record<string, string[]>;
-}
-
-const deepCopy = <T>(value: T): T =>
-  value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
-
-/** `base`, or `base 2`, `base 3`… when a sibling already has it (wand.ts rule). */
-function uniqueName(base: string, taken: string[]): string {
-  let name = base;
-  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
-  return name;
 }
 
 /** The number of data columns holding numbers — a target with none has no data to analyze. */

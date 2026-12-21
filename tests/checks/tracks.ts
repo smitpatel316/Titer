@@ -1084,4 +1084,128 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(checksSrc.includes("registerTerminalChecks(check)"), "tests/checks.ts must call registerTerminalChecks(check)");
     ok(checksSrc.includes("registerLaunchDialogChecks(check)"), "tests/checks.ts must call registerLaunchDialogChecks(check)");
   });
+
+  check("track 21: shared clone/naming, plugin error, curve coef, and clipboard helpers are consolidated", async () => {
+    const { deepCopy, uniqueName } = await import("../../src/lib/clone-utils");
+    const { isRecord, plainError } = await import("../../src/plugins/errors");
+    const { coef } = await import("../../src/views/graphs/plot-helpers");
+    const { copyTextToClipboard } = await import("../../src/lib/clipboard-text");
+
+    const orig = { nested: [1, 2] };
+    const copy = deepCopy(orig);
+    copy.nested.push(3);
+    strictEqual(orig.nested.length, 2, "deepCopy must decouple nested arrays");
+    strictEqual(deepCopy(undefined), undefined, "deepCopy preserves undefined");
+    strictEqual(uniqueName("Fit", ["Other"]), "Fit");
+    strictEqual(uniqueName("Fit", ["Fit", "Fit 2"]), "Fit 3");
+    strictEqual(plainError("boom").message, "boom");
+    ok(isRecord({ a: 1 }) && !isRecord(null) && !isRecord([]), "isRecord matches plain objects only");
+    strictEqual(coef([{ term: "Slope", estimate: 2.5 } as never], "Slope"), 2.5);
+    ok(Number.isNaN(coef([], "Missing")), "coef returns NaN when absent");
+    strictEqual(typeof copyTextToClipboard, "function");
+  });
+
+  check("track 22: info sheet constants and notes are searchable with #i filter across both search engines", async () => {
+    const { parseQuery, searchProject } = await import("../../src/lib/search");
+    const { searchProject: searchSidebar } = await import("../../src/lib/project-search");
+    const parsed = parseQuery("#i dose");
+    deepStrictEqual(parsed.filters, ["i"]);
+    strictEqual(parsed.text, "dose");
+
+    const nodes = {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Assay Data",
+        parentId: null,
+        data: { columns: ["Title", "Value"], rows: [["r1", "42"]] },
+      },
+      i1: {
+        id: "i1",
+        type: "info",
+        name: "Plate Protocol",
+        parentId: null,
+        info: {
+          constants: [{ id: "c1", name: "Compound", value: "Erlotinib 10 nM" }],
+          notes: "Incubate overnight at 37 C",
+        },
+      },
+    } as never;
+
+    const byName = searchProject(nodes, ["t1", "i1"], "Compound");
+    ok(byName.some((h) => h.nodeId === "i1" && h.where === "Constant name"), "finds constant name");
+    const byVal = searchProject(nodes, ["t1", "i1"], "Erlotinib");
+    ok(byVal.some((h) => h.nodeId === "i1" && h.where === "Constant (Compound)"), "finds constant value");
+    const byNote = searchProject(nodes, ["t1", "i1"], "#n overnight");
+    ok(byNote.some((h) => h.nodeId === "i1" && h.where === "Info notes"), "finds info notes under #n");
+    const infoOnly = searchProject(nodes, ["t1", "i1"], "#i");
+    deepStrictEqual(infoOnly.map((h) => h.nodeId), ["i1"], "#i lists only info sheets");
+    const notesList = searchProject(nodes, ["t1", "i1"], "#n");
+    ok(notesList.some((h) => h.nodeId === "i1" && h.where === "Info notes"), "#n lists info-sheet-only notes");
+    strictEqual(searchProject(nodes, ["t1", "i1"], "#c Erlotinib").length, 0, "#c excludes info sheets");
+
+    const sidebarHits = searchSidebar(nodes, ["t1", "i1"], {}, "Erlotinib");
+    ok(sidebarHits.some((m) => m.nodeId === "i1" && m.fields.includes("info")), "project-search finds info constant");
+    const sidebarNote = searchSidebar(nodes, ["t1", "i1"], {}, "overnight");
+    ok(sidebarNote.some((m) => m.nodeId === "i1" && m.fields.includes("note")), "project-search finds info notes");
+  });
+
+  check("track 23: formatAnalysisMarkdown produces escaped GFM tables across result sections", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown(
+      "Group | Compare\nRun 1",
+      {
+        testType: "anova",
+        subtitle: "One-way ANOVA",
+        summary: "Groups differed.",
+        equation: "Y = a + b*X",
+        stats: [
+          { label: "F | ratio", value: 9.25 },
+          { label: "P value", value: 0.0042, p: true },
+          { label: "Missing", value: null },
+        ],
+        anovaTable: [{ source: "Treatment", df: 2, ss: 40, ms: 20, f: 9.25, p: 0.0042 }],
+        coefficients: [{ term: "Slope\n(X)", estimate: 1.5, stdError: 0.2, t: 7.5, p: 0.001 }],
+        comparisonsLabel: "Tukey's",
+        comparisons: [{ group1: "A|1", group2: "B", diff: 4.2, low: 1.1, high: 7.3, p: 0.01 }],
+        groups: [{ name: "A|1", n: 4, mean: 10, sd: 1, sem: 0.5, median: 10 }],
+        checks: [{ ok: false, text: "Check variance\nacross groups." }],
+        notes: "Computed for lab notebook.",
+      },
+      { methods: "One-way ANOVA was performed." },
+    );
+    ok(md.startsWith("# Group | Compare Run 1\n"), "title heading newlines collapsed");
+    ok(md.includes("## Methods\n\nOne-way ANOVA was performed."), "methods section included");
+    ok(md.includes("| F \\| ratio |"), "pipe escaped in stats label");
+    ok(md.includes("| Missing | — |"), "null value rendered as em-dash");
+    ok(md.includes("## ANOVA Table"), "ANOVA table included");
+    ok(md.includes("| Slope (X) |"), "coefficient newline collapsed");
+    ok(md.includes("## Tukey's"), "custom comparisons label included");
+    ok(md.includes("| A\\|1 vs. B |"), "pipe escaped in comparisons");
+    ok(md.includes("## Group Descriptives"), "groups table included");
+    ok(md.includes("- **Warning:** Check variance across groups."), "assumption check rendered");
+    ok(md.includes("## Notes\n\nComputed for lab notebook."), "notes section included");
+  });
+
+  check("track 24: headless CLI defines results subcommand wired to cli_results.rs", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+      plugins?: {
+        cli?: {
+          subcommands?: Record<string, { args?: { name: string; required?: boolean; short?: string }[] }>;
+        };
+      };
+    };
+    const res = conf.plugins?.cli?.subcommands?.results;
+    ok(res, "plugins.cli must define results subcommand");
+    ok(res.args?.some((a) => a.name === "project" && a.required), "results must require project arg");
+    ok(res.args?.some((a) => a.name === "analysis" && a.short === "a"), "results must accept --analysis / -a");
+    ok(res.args?.some((a) => a.name === "format" && a.short === "f"), "results must accept --format / -f");
+    ok(res.args?.some((a) => a.name === "output" && a.short === "o"), "results must accept --output / -o");
+
+    ok(existsSync("src-tauri/src/cli_results.rs"), "src-tauri/src/cli_results.rs must exist");
+    ok(readFileSync("src-tauri/src/cli_results.rs", "utf8").includes("pub fn export_project_results("), "cli_results.rs must export export_project_results");
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    ok(cli.includes('"results"'), "cli.rs argv_needs_console must include results");
+    ok(cli.includes('Some("results")'), "cli.rs handle_cli must dispatch results");
+  });
 }

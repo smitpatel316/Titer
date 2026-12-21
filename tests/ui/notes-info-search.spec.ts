@@ -69,5 +69,15 @@ test("ProjectSearch filters sheets, switches active node on click, and clears on
   await page.keyboard.press("Escape");
   await expect(searchInput).toHaveValue("");
   await expect(page.getByTestId("outline-idle")).toBeVisible();
+
+  // Track 22: search finds Info Sheet constant values and filters with #i.
+  await searchInput.fill("PBS");
+  await expect(page.getByRole("button", { name: /Constant \(Buffer\)/ })).toBeVisible();
+  await searchInput.fill("#i");
+  await expect(page.getByRole("button", { name: /Plate Protocol/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Dose Groups/ })).toHaveCount(0);
+  await searchInput.focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("outline-idle")).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

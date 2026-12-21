@@ -55,6 +55,7 @@ import { createHostFetchHandler, type HostFetchHopTransport } from "./host-fetch
 import { IMPORT_CSV_COMMAND } from "./host-import-csv";
 import { IMPORT_DATA_COMMAND, createImportDataHandler, type PluginDispatchFn } from "./host-import";
 import { containsBidiOrControl } from "../lib/release-source";
+import { isRecord, plainError } from "./errors";
 import {
   SECURE_DELETE_COMMAND,
   SECURE_GET_COMMAND,
@@ -130,14 +131,6 @@ export const PLUGIN_HOST_COMMANDS: readonly string[] = [
   SECURE_SET_COMMAND,
   SECURE_DELETE_COMMAND,
 ];
-
-function plainError(message: string): Error {
-  return new Error(message);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** `{ tableId? }` — a table id, when given, is a non-empty string. */
 function tableArgs(args: unknown, command: string): { tableId?: string } {

@@ -1,0 +1,9 @@
+/** Plain-language error helper shared by plugin host modules. */
+export function plainError(message: string): Error {
+  return new Error(message);
+}
+
+/** Narrow an unknown value to a plain (non-null, non-array) object record. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

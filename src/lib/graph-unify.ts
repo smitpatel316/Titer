@@ -26,6 +26,7 @@ import { asMatched, matched, PROPERTIES, type Matched } from "./graph-match";
 import { paletteOf } from "./palettes";
 import { axisKind, GRAPHS } from "../views/graphs";
 import type { GraphOptions, ProjectNode } from "../store/types";
+import { deepCopy } from "./clone-utils";
 
 /** The Match property groups unify applies (one-shot style copy). Left out
  *  on purpose: `titles` (it would copy the graph's own title — the title
@@ -122,12 +123,6 @@ export const UNIFY_SCALAR_KEYS: (keyof GraphOptions)[] = [
 ] as (keyof GraphOptions)[];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/** A plain JSON value, copied so a unified graph never shares a reference
- *  with its source (editing one must never move the other). */
-function deepCopy<T>(value: T): T {
-  return value === undefined ? value : JSON.parse(JSON.stringify(value));
-}
 
 /** Whether style key `key` maps from `example` onto `target`: null when it
  *  maps, else the reason it does not. The axis rules are Match's (an axis
