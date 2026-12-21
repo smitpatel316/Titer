@@ -685,7 +685,7 @@ fn print_stdout(rendered: &str) -> i32 {
     let stdout = std::io::stdout();
     let mut lock = stdout.lock();
     let result = lock
-        .write_all(rendered)
+        .write_all(rendered.as_bytes())
         .and_then(|()| lock.flush());
     let code = stdout_exit_code(&result);
     if let (1, Err(err)) = (code, &result) {
