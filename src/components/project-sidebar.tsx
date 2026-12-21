@@ -107,10 +107,6 @@ export function ProjectSidebar({ workspaceItems }: {
   // Seq 954: tables grouped into their folders for display; the
   // keyboard walk follows the same visible order.
   const grouped = groupTablesByFolder(tables, folders);
-  const visibleTables = [
-    ...grouped.flatMap(({ folder, tables: ft }) => (folder.collapsed ? [] : ft)),
-    ...grouped.ungrouped,
-  ];
   const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout, setGraphSources, createFolder, renameFolder, setFolderColor, setFolderCollapsed, deleteFolder, setTableFolder } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
@@ -396,6 +392,10 @@ export function ProjectSidebar({ workspaceItems }: {
   // The table, analysis or graph whose name is edited in place; the sidebar keeps the
   // keyboard after.
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  // Sweep 158 (a11y): the folder row holding the keyboard cursor, if
+  // any. Folders are not sheets, so the walk tracks them separately
+  // from activeNodeId; selecting a sheet clears it.
+  const [focusedFolderId, setFocusedFolderId] = React.useState<string | null>(null);
   // A double-click renames, once its clicks have given the keyboard back to the list (`select`).
   const renameAfterClick = (id: string) => setTimeout(() => setRenaming(id));
   // Every sheet's title, for the rename field's autocomplete (seq 225
@@ -468,12 +468,15 @@ export function ProjectSidebar({ workspaceItems }: {
     if (parent && curCollapsed.has(parent.id)) curSetOpen(parent.id, true);
   }, [activeNodeId]);
   // Seq 954: the active sheet is never hidden in a folded folder.
+  // Sweep 158: the unfold is transient — revealing the active sheet
+  // on open must not dirty the project or add an undo step (it
+  // repeated on every reopen). A manual fold stays persisted.
   React.useEffect(() => {
     const table = tables.find(
       (t) => t.id === activeNodeId || t.children.some((c) => c.id === activeNodeId),
     );
     const folder = table?.folderId ? folders.find((f) => f.id === table.folderId) : undefined;
-    if (folder?.collapsed) setFolderCollapsed(folder.id, false);
+    if (folder?.collapsed) setFolderCollapsed(folder.id, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNodeId]);
 
@@ -486,7 +489,11 @@ export function ProjectSidebar({ workspaceItems }: {
       : node.type === "table" || node.type === "sample"
         ? `sidebar-row:table::${node.id}`
         : `sidebar-row:${node.type}::${node.id}`;
-  const activeRowDomId = activeNodeId && nodes[activeNodeId] ? rowDomIdFor(nodes[activeNodeId]) : undefined;
+  const activeRowDomId = focusedFolderId
+    ? `sidebar-row:folder::${focusedFolderId}`
+    : activeNodeId && nodes[activeNodeId]
+      ? rowDomIdFor(nodes[activeNodeId])
+      : undefined;
 
   // The keyboard, as in the Finder: ↑↓ move, ←→ fold and unfold (← from an analysis
   // or graph goes to its table), Return renames. ⌘⌫ deletes, from the Table menu.
@@ -494,10 +501,61 @@ export function ProjectSidebar({ workspaceItems }: {
   // takes it when it shows, gets it back from a click in the table.
   const listRef = React.useRef<HTMLDivElement>(null);
   const select = (id: string) => {
+    setFocusedFolderId(null);
     setActiveNode(id);
     setTimeout(() => listRef.current?.focus()); // after the view shows
   };
+  const selectFolder = (id: string) => {
+    setFocusedFolderId(id);
+    setTimeout(() => listRef.current?.focus());
+  };
+  // A walk row is a sheet id or `folder:<id>` (sweep 158).
+  const selectRow = (row: string) =>
+    row.startsWith("folder:") ? selectFolder(row.slice("folder:".length)) : select(row);
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // The visible walk, folder rows included (sweep 158): each folder
+    // header, then its tables (unless folded), then the ungrouped
+    // tables, samples, infos, figures and orphans — render order.
+    const rows = [
+      ...grouped.flatMap(({ folder, tables: ft }) => [
+        `folder:${folder.id}`,
+        ...(folder.collapsed
+          ? []
+          : ft.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))])),
+      ]),
+      ...grouped.ungrouped.flatMap((t) => [
+        t.id,
+        ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id)),
+      ]),
+      ...samples.flatMap((sm) => [sm.id, ...(collapsed.has(sm.id) ? [] : sm.children.map((c) => c.id))]),
+      ...infos.map((f) => f.id),
+      ...figures.map((f) => f.id),
+      ...orphaned.map((o) => o.id),
+    ];
+    const focusedFolder = focusedFolderId
+      ? folders.find((f) => f.id === focusedFolderId)
+      : undefined;
+    if (focusedFolderId && !focusedFolder) setFocusedFolderId(null);
+    if (focusedFolder) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const i = rows.indexOf(`folder:${focusedFolder.id}`);
+      if (e.key === "ArrowDown") selectRow(rows[Math.min(rows.length - 1, i + 1)]!);
+      else if (e.key === "ArrowUp") selectRow(rows[Math.max(0, i - 1)]!);
+      else if (e.key === "ArrowLeft") {
+        if (!focusedFolder.collapsed) setFolderCollapsed(focusedFolder.id, true);
+      } else if (e.key === "ArrowRight") {
+        if (focusedFolder.collapsed) setFolderCollapsed(focusedFolder.id, false);
+      } else if (e.key === "Home") {
+        if (rows.length) selectRow(rows[0]!);
+      } else if (e.key === "End") {
+        if (rows.length) selectRow(rows[rows.length - 1]!);
+      } else if (e.key === "Enter") setRenaming(`folder:${focusedFolder.id}`);
+      // The Menu key / Shift+F10 arrives as the tree's contextmenu
+      // event below, which opens this folder's menu.
+      else return;
+      e.preventDefault();
+      return;
+    }
     const node = [
       ...tables.flatMap((t) => [t, ...t.children]),
       ...samples.flatMap((s) => [s, ...s.children]),
@@ -523,19 +581,23 @@ export function ProjectSidebar({ workspaceItems }: {
         reorderChildren(node.parentId, next);
         setAnnounce(`${node.name} moved ${dir > 0 ? "down" : "up"}, ${to + 1} of ${order.length} in its group`);
       } else {
-        // Root rows reorder only among their own section (tables among
-        // tables, as a drag does): swap places in rootOrder with the
-        // next sibling in the same section, or do nothing at the edge.
-        const section =
-          tables.some((t) => t.id === node.id)
-            ? tables
-            : samples.some((s) => s.id === node.id)
-              ? samples
-              : infos.some((f) => f.id === node.id)
-                ? infos
-                : figures.some((f) => f.id === node.id)
-                  ? figures
-                  : orphaned;
+        // Root rows reorder only among their own section, or do
+        // nothing at the edge. Sweep 158: a table's section is its
+        // own group — its folder's tables, or the ungrouped tables —
+        // never all tables, so Alt+Down on a folder's last table
+        // cannot swap invisibly with the next folder's first table.
+        const tableNode = tables.find((t) => t.id === node.id);
+        const section = tableNode
+          ? tableNode.folderId
+            ? (grouped.find((g) => g.folder.id === tableNode.folderId)?.tables ?? [tableNode])
+            : grouped.ungrouped
+          : samples.some((s) => s.id === node.id)
+            ? samples
+            : infos.some((f) => f.id === node.id)
+              ? infos
+              : figures.some((f) => f.id === node.id)
+                ? figures
+                : orphaned;
         const ids = section.map((n) => n.id);
         const at = ids.indexOf(node.id);
         const to = at + dir;
@@ -551,25 +613,18 @@ export function ProjectSidebar({ workspaceItems }: {
       return;
     }
     if (e.altKey) return;
-    const rows = [
-      ...visibleTables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
-      ...samples.flatMap((s) => [s.id, ...(collapsed.has(s.id) ? [] : s.children.map((c) => c.id))]),
-      ...infos.map((f) => f.id),
-      ...figures.map((f) => f.id),
-      ...orphaned.map((o) => o.id),
-    ];
     const i = rows.indexOf(node.id);
-    if (e.key === "ArrowDown") select(rows[Math.min(rows.length - 1, i + 1)]);
-    else if (e.key === "ArrowUp") select(rows[Math.max(0, i - 1)]);
+    if (e.key === "ArrowDown") selectRow(rows[Math.min(rows.length - 1, i + 1)]!);
+    else if (e.key === "ArrowUp") selectRow(rows[Math.max(0, i - 1)]!);
     else if (e.key === "ArrowLeft") {
       if (node.parentId) select(node.parentId);
       else setOpen(node.id, false);
     }
     else if (e.key === "ArrowRight") setOpen(node.id, true);
     else if (e.key === "Home") {
-      if (rows.length) select(rows[0]!);
+      if (rows.length) selectRow(rows[0]!);
     } else if (e.key === "End") {
-      if (rows.length) select(rows[rows.length - 1]!);
+      if (rows.length) selectRow(rows[rows.length - 1]!);
     }
     else if (e.key === "Enter") setRenaming(node.id);
     else return;
@@ -609,6 +664,7 @@ export function ProjectSidebar({ workspaceItems }: {
         text: "Delete Folder",
         action: () => {
           deleteFolder(folder.id);
+          if (focusedFolderId === folder.id) setFocusedFolderId(null);
           setAnnounce(`Folder ${folder.name} deleted; its tables are ungrouped`);
         },
       },
@@ -628,6 +684,7 @@ export function ProjectSidebar({ workspaceItems }: {
         text: "New Folder…",
         action: () => {
           const id = createFolder("Folder", "blue", table.id);
+          setFocusedFolderId(id);
           setTimeout(() => setRenaming(`folder:${id}`));
         },
       },
@@ -925,6 +982,7 @@ export function ProjectSidebar({ workspaceItems }: {
             className="text-secondary"
             onClick={() => {
               const id = createFolder("Folder", "blue");
+              setFocusedFolderId(id);
               setTimeout(() => setRenaming(`folder:${id}`));
             }}
           >
@@ -968,6 +1026,12 @@ export function ProjectSidebar({ workspaceItems }: {
           // on its row does. A press inside a row is that row's own menu.
           if ((e.target as HTMLElement).closest('[role="treeitem"]')) return;
           e.preventDefault();
+          // Sweep 158: the Menu key on a folder row opens the folder
+          // menu (rename/recolor/delete), as a right-click does.
+          const folder = focusedFolderId
+            ? folders.find((f) => f.id === focusedFolderId)
+            : undefined;
+          if (folder) return folderMenu(folder);
           const table = tables.find((t) => t.id === activeNodeId);
           if (table) return tableMenu(table);
           const sample = samples.find((s) => s.id === activeNodeId);
@@ -994,19 +1058,30 @@ export function ProjectSidebar({ workspaceItems }: {
             }
             title={folder.name}
             suffix={`(${folderTables.length})`}
-            selected={false}
+            selected={focusedFolderId === folder.id}
             open={!folder.collapsed}
-            onToggle={() => setFolderCollapsed(folder.id, !folder.collapsed)}
+            onToggle={() => {
+              setFocusedFolderId(folder.id);
+              setFolderCollapsed(folder.id, !folder.collapsed);
+            }}
             renaming={renaming === `folder:${folder.id}`}
             onRename={(name) => {
               const trimmed = name.trim();
               if (trimmed && trimmed !== folder.name) {
                 if (folders.some((f) => f.id !== folder.id && f.name === trimmed)) {
+                  // Sweep 158: mirror the sheet rename — the editor
+                  // stays open and regains focus (selected) once the
+                  // alert dismisses, instead of stranding the keyboard.
                   void alert(
                     "That name is already taken",
                     `Another folder is already called “${trimmed}”. Choose a different name — the rename was not applied.`,
                     "error",
-                  );
+                  ).then(() => {
+                    const input =
+                      listRef.current?.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+                    input?.focus();
+                    input?.select();
+                  });
                   return;
                 }
                 renameFolder(folder.id, trimmed);
@@ -1014,7 +1089,10 @@ export function ProjectSidebar({ workspaceItems }: {
               setRenaming(null);
               listRef.current?.focus();
             }}
-            onClick={() => setFolderCollapsed(folder.id, !folder.collapsed)}
+            onClick={() => {
+              setFocusedFolderId(folder.id);
+              setFolderCollapsed(folder.id, !folder.collapsed);
+            }}
             onDoubleClick={() => setTimeout(() => setRenaming(`folder:${folder.id}`))}
             onContextMenu={(e) => {
               e.preventDefault();
