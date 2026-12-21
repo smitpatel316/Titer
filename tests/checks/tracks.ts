@@ -1638,6 +1638,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     for (const label of ["New Project", "Open…", "Previous Tab", "Fill Down", "Show/Hide Notes", "Inspector", "User Guide"]) {
       ok(winLabels.includes(label) && macLabels.includes(label), `catalog lists ${label} on both platforms`);
     }
+    // No duplicate rows: the dialog keys rows by category+label, and
+    // a duplicated entry is a React key collision (gate 2.15.10).
+    for (const macPlatform of [true, false]) {
+      const keys = filterShortcutGroups("", macPlatform).flatMap((g) =>
+        g.items.map((i) => `${g.category}:${i.label}`),
+      );
+      strictEqual(new Set(keys).size, keys.length, "shortcut catalog has no duplicate rows");
+    }
     // Dedupe identical modifiers off macOS; ⌃/⌘ stay distinct on macOS.
     strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", false), "Ctrl+=");
     strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", true), "⌃⌘=");
