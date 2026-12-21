@@ -17,6 +17,7 @@
 // so the clone is a formatted, empty frame waiting for new numbers.
 
 import { hasXColumn, type GraphOptions, type GraphType, type NodeType, type ProjectNode, type TableData, type TableType } from "../store/types";
+import { deepCopy, uniqueName } from "./clone-utils";
 import type { ProjectFilePayload } from "./project-file";
 import { withoutImportOperationId } from "./release-source";
 
@@ -83,19 +84,6 @@ export interface ClonePlan {
 }
 
 export type ClonePlanResult = { plan: ClonePlan } | { error: string };
-
-/** A plain JSON value, copied so the clone never shares a reference with
- *  the original (editing one must never move the other). */
-function deepCopy<T>(value: T): T {
-  return value === undefined ? value : JSON.parse(JSON.stringify(value));
-}
-
-/** `base`, or `base 2`, `base 3`… when a sibling already has it. */
-function uniqueName(base: string, taken: string[]): string {
-  let name = base;
-  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
-  return name;
-}
 
 const defaultNextId = (type: NodeType | "note") => `${type}_${Math.random().toString(36).slice(2, 10)}`;
 

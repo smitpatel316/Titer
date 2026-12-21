@@ -24,7 +24,7 @@ import { evaluateDoseResponseSpecialModel } from "../../stats/xy/dose-response-s
 import { splitXY, xyPoints, type Column, type DataSet } from "../../lib/dataset";
 import type { GraphFigure } from ".";
 import { num } from "../../lib/format";
-import { addNote, extent, type Paint } from "./plot-helpers";
+import { addNote, coef, extent, type Paint } from "./plot-helpers";
 
 type BindingModel = BindingSaturationModel | BindingKineticsModel;
 type BindingParams = BindingSaturationParams | BindingKineticsParams;
@@ -39,10 +39,6 @@ function fitLine(options: GraphOptions, color: string, fallbackDash?: "dash") {
     width: options.fitWidth ?? 1.5,
     ...(options.fitDash ? { dash: options.fitDash } : fallbackDash ? { dash: fallbackDash } : {}),
   };
-}
-
-function coef(coefficients: RegressionCoefficient[], term: string): number {
-  return coefficients.find((c) => c.term === term)?.estimate ?? NaN;
 }
 
 function stat(stats: StatRow[], label: string): number | null | undefined {

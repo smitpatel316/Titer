@@ -52,6 +52,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { PluginHostHandler } from "./isolation";
 import { isCapabilityDeniedError } from "./capabilities";
+import { isRecord, plainError } from "./errors";
 
 /** The fetch args a plugin passes to `titer.fetch`. `body` is a string
  *  (sent as-is), any other JSON value (JSON-stringified), or
@@ -159,10 +160,6 @@ export function normalizeAllowedOrigin(value: unknown): string | null {
   return url.origin;
 }
 
-function plainError(message: string): Error {
-  return new Error(message);
-}
-
 /** Whether a caller-supplied header key names `expected`, across the
  *  spellings a transport would normalise to it. The broker's strips
  *  (cross-origin Authorization, 303 Content-Type/Content-Length, the
@@ -212,10 +209,6 @@ function randomBoundary(): string {
   }
   // Fallback for a context without WebCrypto — still unique per call.
   return `----TiterFormBoundary${Date.now().toString(16)}${Math.floor(Math.random() * 0xffffffff).toString(16)}${Math.floor(Math.random() * 0xffffffff).toString(16)}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

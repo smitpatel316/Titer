@@ -6,6 +6,7 @@
 import { ANALYSES } from "../stats";
 import type { AnalysisType } from "../stats/types";
 import { readTable } from "./dataset";
+import { deepCopy, uniqueName } from "./clone-utils";
 import type { GraphOptions, ProjectNode, TableType } from "../store/types";
 import { ANALYSIS_OPTIONS_BY_TABLE } from "../views/analyses";
 import { GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
@@ -72,17 +73,6 @@ export function wandExamples(
     });
     return hasChildren ? [table] : [];
   });
-}
-
-const deepCopy = <T>(value: T): T =>
-  value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
-
-/** `base`, or `base 2`, `base 3`… when a sibling already has it — the same
- *  rule as the reducer's `create` (see use-project-store.tsx). */
-function uniqueName(base: string, taken: string[]): string {
-  let name = base;
-  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
-  return name;
 }
 
 /** Whether an analysis of `type` is offered for `tableType`. The picker lists

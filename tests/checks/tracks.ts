@@ -1084,4 +1084,24 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(checksSrc.includes("registerTerminalChecks(check)"), "tests/checks.ts must call registerTerminalChecks(check)");
     ok(checksSrc.includes("registerLaunchDialogChecks(check)"), "tests/checks.ts must call registerLaunchDialogChecks(check)");
   });
+
+  check("track 21: shared clone/naming, plugin error, curve coef, and clipboard helpers are consolidated", async () => {
+    const { deepCopy, uniqueName } = await import("../../src/lib/clone-utils");
+    const { isRecord, plainError } = await import("../../src/plugins/errors");
+    const { coef } = await import("../../src/views/graphs/plot-helpers");
+    const { copyTextToClipboard } = await import("../../src/lib/clipboard-text");
+
+    const orig = { nested: [1, 2] };
+    const copy = deepCopy(orig);
+    copy.nested.push(3);
+    strictEqual(orig.nested.length, 2, "deepCopy must decouple nested arrays");
+    strictEqual(deepCopy(undefined), undefined, "deepCopy preserves undefined");
+    strictEqual(uniqueName("Fit", ["Other"]), "Fit");
+    strictEqual(uniqueName("Fit", ["Fit", "Fit 2"]), "Fit 3");
+    strictEqual(plainError("boom").message, "boom");
+    ok(isRecord({ a: 1 }) && !isRecord(null) && !isRecord([]), "isRecord matches plain objects only");
+    strictEqual(coef([{ term: "Slope", estimate: 2.5 } as never], "Slope"), 2.5);
+    ok(Number.isNaN(coef([], "Missing")), "coef returns NaN when absent");
+    strictEqual(typeof copyTextToClipboard, "function");
+  });
 }

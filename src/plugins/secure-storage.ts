@@ -36,6 +36,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { PluginHostHandler } from "./isolation";
+import { plainError } from "./errors";
 
 /** The command names, pending capabilities.ts registration. */
 export const SECURE_GET_COMMAND = "titer.secureGet";
@@ -67,10 +68,6 @@ export const SECURE_STORAGE_MAX_VALUE_CHARS = 65536;
 /** The invoke function (defaults to Tauri's). Tests inject a stub so
  *  no keychain is touched. */
 export type SecureStorageInvoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
-
-function plainError(message: string): Error {
-  return new Error(message);
-}
 
 function validateKey(args: unknown): string {
   if (typeof args !== "object" || args === null || Array.isArray(args)) {

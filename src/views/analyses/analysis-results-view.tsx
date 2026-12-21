@@ -8,6 +8,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useRef, useState
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { methodsSentence } from "../../lib/copy-methods";
+import { copyTextToClipboard } from "../../lib/clipboard-text";
 import { isCheckInRTestType } from "../../lib/checkin-r";
 import { CheckInRPanel } from "./checkin-r-panel";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -235,29 +236,8 @@ function CopyMethods({
   }, [text]);
   if (!text) return null;
   const copy = async () => {
-    let done = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      done = true;
-    } catch {
-      // No async clipboard (permission refused): the synchronous textarea
-      // path still runs inside the click, as older webviews require.
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        done = document.execCommand("copy");
-        ta.remove();
-      } catch {
-        // Nothing more to try: the preview text stays selectable by hand.
-      }
-    }
     // Only claim success when a path actually copied (sweep 138).
-    if (done) setCopied(true);
+    if (await copyTextToClipboard(text)) setCopied(true);
   };
   return (
     <section className="flex flex-col gap-2">
