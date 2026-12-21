@@ -68,7 +68,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Decomposed `src/stats/xy/nonlinear-fit.ts` (3,559 L → 690 L barrel + fit runner) into `src/stats/xy/nonlinear-models.ts` (2,137 L) and `src/stats/xy/nonlinear-options.ts` (998 L).
   - Extracted analysis parameter schemas and strict validation from `src/lib/project-file.ts` (3,116 L → 3,184 L) into `src/lib/project-file-params.ts` (811 L).
-  - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 4,009 L) into `src/store/project-tabs.ts` (207 L).
+  - Extracted pure multi-tab state & reducer helpers (`createTabsMachine`, `tabTitle`, `tabInfos`, `adjacentProjectTab`) from `src/store/use-project-store.tsx` (3,211 L → 4,003 L) into `src/store/project-tabs.ts` (207 L).
   - Created `tests/checks/` submodule architecture (`tests/checks/types.ts`, `tests/checks/tracks.ts`, `tests/checks/ai-chat.ts`) wired into `tests/checks.ts` with all Track 1–7 pins intact.
 
 ---
