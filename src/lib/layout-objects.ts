@@ -465,6 +465,7 @@ export function parseDrawingTransfer(text: string, freshId: () => string): Drawi
     };
     if (typeof e.text === "string") object.text = e.text.slice(0, 10_000);
     if (num(e.fontSize) !== undefined) object.fontSize = Math.max(6, Math.min(200, num(e.fontSize)!));
+    if (e.textAlign === "center" || e.textAlign === "right") object.textAlign = e.textAlign; // seq 960
     if (typeof e.color === "string" && e.color.length <= 64) object.color = e.color;
     if (typeof e.fill === "string" && e.fill.length <= 64) object.fill = e.fill;
     if (num(e.strokeWidth) !== undefined) object.strokeWidth = Math.max(0.5, Math.min(100, num(e.strokeWidth)!));

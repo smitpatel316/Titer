@@ -2152,8 +2152,25 @@ export function findNextCell(
 
 /** Sets column `c`'s width, or (undefined) lets it fit its content again. */
 export function setColumnWidth(data: TableData, c: number, width: number | undefined): TableData {
-  const { [data.columns[c]]: _, ...widths } = data.widths ?? {};
-  if (width !== undefined) widths[data.columns[c]] = Math.round(width);
+  return setColumnWidths(data, [c], width);
+}
+
+/** Seq 958: sets every listed column to the same width in one step
+ *  (a multi-column selection resized together — one Undo). Columns
+ *  outside the stored table are ignored. */
+export function setColumnWidths(
+  data: TableData,
+  cols: readonly number[],
+  width: number | ((c: number) => number | undefined) | undefined,
+): TableData {
+  const widths = { ...(data.widths ?? {}) };
+  for (const c of cols) {
+    const name = data.columns[c];
+    if (name === undefined) continue;
+    const w = typeof width === "function" ? width(c) : width;
+    if (w === undefined) delete widths[name];
+    else widths[name] = Math.round(w);
+  }
   return { ...data, widths: Object.keys(widths).length ? widths : undefined };
 }
 

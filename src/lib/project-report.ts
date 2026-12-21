@@ -60,6 +60,7 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 function demoteHeadings(markdown: string): string {
   return markdown
     .trimEnd()
+    .replace(/^### /gm, "##### ")
     .replace(/^## /gm, "#### ")
     .replace(/^# /gm, "### ");
 }
@@ -79,7 +80,7 @@ export function formatProjectReportMarkdown(
 ): string {
   const ordered = orderProjectNodes(project);
   const title = projectTitle(project, options).replace(/\r?\n/g, " ");
-  const sections: string[] = [`# ${title}`];
+  const sections: string[] = [`# ${mdCell(title)}`]; // sweep 157: escape like the CLI report
 
   const tables = ordered.filter((n) => n.type === "table");
   const analyses = ordered.filter((n) => n.type === "analysis");

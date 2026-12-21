@@ -117,7 +117,7 @@ import {
   renameSubgroup,
   rowLimit,
   savePasteSpecialOptions,
-  setColumnWidth,
+  setColumnWidths,
   TITER_CELLS_MIME,
   toHTMLTable,
   toTiterCells,
@@ -329,9 +329,11 @@ export function Grid({
   const nRows = Math.min(data.rows.length + EXTRA_ROWS, rowLimit(data, type));
   const nCols = headers.length;
   // A column being resized shows its new width live; the table stores it on release.
-  const [resizing, setResizing] = React.useState<{ c: number; width: number } | null>(null);
+  const [resizing, setResizing] = React.useState<{ cols: number[]; width: number } | null>(null);
   const baseWidths = React.useMemo(() => columnWidths(data, headers), [data, headers]);
-  const sizedWidths = resizing ? baseWidths.map((w, c) => (c === resizing.c ? resizing.width : w)) : baseWidths;
+  const sizedWidths = resizing
+    ? baseWidths.map((w, c) => (resizing.cols.includes(c) ? resizing.width : w))
+    : baseWidths;
   // Hidden row titles (seq 338): column 0 takes no width — display only.
   const widths = data.hideRowTitles ? sizedWidths.map((w, c) => (c === 0 ? 0 : w)) : sizedWidths;
   const xs = React.useMemo(() => {
@@ -1475,26 +1477,36 @@ export function Grid({
     };
   };
 
-  /** Drag a header's right edge to resize its column; double-click it to fit the content. */
+  /** Drag a header's right edge to resize its column; double-click it to
+   *  fit the content. Seq 958: with several columns selected and the
+   *  dragged column among them, the drag sets every selected column to
+   *  the same width (double-click fits each to its own content) — one
+   *  Undo step either way. */
   const resizeHandle = (c: number) =>
     c < data.columns.length && (
       <div
         className="absolute top-0 right-0 z-10 h-full w-1.5 cursor-col-resize hover:bg-accent/40"
         onPointerDown={(e) => {
           e.stopPropagation();
+          const cols =
+            range.c1 > range.c0 && c >= range.c0 && c <= range.c1
+              ? Array.from({ length: range.c1 - range.c0 + 1 }, (_, i) => range.c0 + i).filter(
+                  (col) => col < data.columns.length,
+                )
+              : [c];
           const startX = e.clientX;
           const startW = widths[c];
           let width = startW;
           const onMove = (ev: PointerEvent) => {
             width = Math.max(DRAG_MIN_W, startW + ev.clientX - startX);
-            setResizing({ c, width });
+            setResizing({ cols, width });
           };
           const onUp = () => {
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
             window.removeEventListener("pointercancel", onUp);
             setResizing(null);
-            if (width !== startW) update(setColumnWidth(data, c, width), "Column Width");
+            if (width !== startW) update(setColumnWidths(data, cols, width), "Column Width");
           };
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
@@ -1502,7 +1514,16 @@ export function Grid({
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          update(setColumnWidth(data, c, fitWidth(data.rows, c, headers[c])), "Column Width");
+          const cols =
+            range.c1 > range.c0 && c >= range.c0 && c <= range.c1
+              ? Array.from({ length: range.c1 - range.c0 + 1 }, (_, i) => range.c0 + i).filter(
+                  (col) => col < data.columns.length,
+                )
+              : [c];
+          update(
+            setColumnWidths(data, cols, (col) => fitWidth(data.rows, col, headers[col])),
+            "Column Width",
+          );
         }}
       />
     );

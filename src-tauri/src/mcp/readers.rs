@@ -784,6 +784,9 @@ fn content_match_source(node: &serde_json::Value, q: &str) -> Option<&'static st
                 arr.iter().any(|c| {
                     c.get("name").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q))
                         || c.get("value").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q))
+                        // Sweep 157: a constant's notes are searchable
+                        // project text too (sweep 156, in-app search).
+                        || c.get("notes").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q))
                 })
             })
         {

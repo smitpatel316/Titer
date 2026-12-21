@@ -20,6 +20,18 @@ const list = (names: string[]) => andList(names.map(q));
 const percent = (share: number | null | undefined) => (share == null ? "—" : `${num(share * 100)}%`);
 const ci = (lo: number | null | undefined, hi: number | null | undefined) => `95% CI ${num(lo)} to ${num(hi)}`;
 const higher = (d: number | null | undefined) => ((d ?? 0) > 0 ? "higher" : "lower");
+/** Seq 957: the observed direction of an ordered series — the sign of
+ *  its least-squares slope against position (nulls skipped, positions
+ *  kept), so a trend conclusion names rising/falling instead of
+ *  "rises or falls". Undefined with fewer than two points or no slope. */
+const trendSign = (values: (number | null | undefined)[]): 1 | -1 | undefined => {
+  const pts = values.flatMap((v, i) => (v != null && Number.isFinite(v) ? [[i, v] as const] : []));
+  if (pts.length < 2) return undefined;
+  const mx = pts.reduce((s, [x]) => s + x, 0) / pts.length;
+  const my = pts.reduce((s, [, y]) => s + y, 0) / pts.length;
+  const slope = pts.reduce((s, [x, y]) => s + (x - mx) * (y - my), 0);
+  return slope > 0 ? 1 : slope < 0 ? -1 : undefined;
+};
 /** What r means, said once after the correlations. */
 const SCALE = " (r runs from −1 to 1; 0 means no link.)";
 
@@ -146,14 +158,24 @@ export function conclusionOf(
           ? ` The differences between the groups account for ${percent(r2)} of all the variation in the values (R²).`
           : "";
       const center = p?.lognormal ? "geometric mean" : "mean";
-      return sig(pv)
+      // Seq 957: a linear-trend ANOVA names its direction (the slope's
+      // sign), with the trend's own P — not just the overall P.
+      const trendSlope = stat("Slope (test for linear trend)");
+      const trendP = stat("P value (linear trend)");
+      const trendText =
+        trendSlope == null || trendP === undefined
+          ? ""
+          : sig(trendP)
+            ? ` The group ${center}s ${trendSlope > 0 ? "rise" : trendSlope < 0 ? "fall" : "show no linear change"} steadily across the columns in their order (test for linear trend, ${P(trendP)}; slope ${num(trendSlope)} per column step).`
+            : ` The data don't show a linear trend in the group ${center}s across the columns in their order (test for linear trend, ${P(trendP)}).`;
+      return (sig(pv)
         ? (ranks
             ? `At least one ${matched ? "matched " : ""}group tends to have higher or lower values than the others (${P(pv)}).`
             : `At least one ${matched ? "matched " : ""}group's ${center} differs from the others (${P(pv)}).`) +
             share +
             pairsText()
         : `The data don't show a difference among the ${result.groups.length} ${matched ? "matched " : ""}groups (${P(pv)}). That doesn't prove they are alike.` +
-            (differing.length ? pairsText() : "");
+            (differing.length ? pairsText() : "")) + trendText;
     }
 
     case "two-way-anova": {
@@ -417,8 +439,17 @@ export function conclusionOf(
       if (trend) {
         // The trend's own P — not the overall Pearson P above.
         const tpv = stat("P value (test for trend)");
+        // Seq 957: name the observed direction — each row's share of
+        // the first column, in row order.
+        const firstCol = table.columns.find((c) => c.name === first) ?? table.columns[0];
+        const shares = table.titles.map((_, r) => {
+          const total = table.columns.reduce((s, c) => s + (c.byRow[r] ?? 0), 0);
+          const mine = firstCol?.byRow[r];
+          return total > 0 && mine != null ? mine / total : null;
+        });
+        const dir = trendSign(shares);
         return sig(tpv)
-          ? `The share of ${q(first)} rises or falls steadily down the rows, in their order (${P(tpv)}).`
+          ? `The share of ${q(first)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily down the rows, in their order (${P(tpv)}).`
           : `The data don't show that the share of ${q(first)} rises or falls down the rows (${P(tpv)}).`;
       }
       return sig(pv)
@@ -438,7 +469,7 @@ export function conclusionOf(
           (pv == null
             ? `The test for trend could not be computed — the comparison is undefined for these data, so there is no P value.`
             : sig(pv)
-              ? `Survival changes with the groups' order, as in the table (test for trend, ${P(pv)}).`
+              ? `Survival gets ${trendSign(groups.map((g) => g.median)) === 1 ? "longer" : trendSign(groups.map((g) => g.median)) === -1 ? "shorter" : "longer or shorter"} across the groups in their order, as in the table (test for trend, ${P(pv)}).`
               : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
           medians
         );
@@ -695,6 +726,98 @@ export function conclusionOf(
           : "") +
         (events != null ? ` Based on ${num(events)} events.` : "")
       );
+    }
+
+    // Seq 955: plain-words conclusions for the analyses that had none.
+    case "descriptive-statistics": {
+      if (!result.groups.length) return undefined;
+      return result.groups
+        .map(
+          (g) =>
+            `${q(g.name)}: mean ${num(g.mean)} (SD ${num(g.sd)}), median ${num(g.median)}, from ${g.n} values` +
+            (g.min != null && g.max != null ? `, ranging ${num(g.min)} to ${num(g.max)}.` : "."),
+        )
+        .join(" ");
+    }
+
+    case "multiple-logistic-regression":
+    case "poisson-regression": {
+      const terms = (result.coefficients ?? []).filter((c) => c.term !== "Intercept");
+      if (!terms.length) return undefined;
+      const yes = terms.filter((c) => sig(c.p)).map((c) => c.term);
+      const what = type === "poisson-regression" ? "the event rate" : "the odds of the outcome";
+      return yes.length
+        ? `Taking the other predictors into account, ${list(yes)} ${yes.length > 1 ? "have" : "has"} a significant effect on ${what} (each term's P below).`
+        : `The data don't show that any predictor affects ${what}, taking the others into account (each term's P below). That doesn't prove none does.`;
+    }
+
+    case "principal-component-analysis": {
+      const rows = result.pcaVariance ?? [];
+      if (!rows.length) return undefined;
+      const first = rows[0];
+      const two = rows[1]?.cumulative ?? first.cumulative;
+      return (
+        `The first principal component accounts for ${percent(first.proportion)} of the variation` +
+        (rows.length > 1 ? `; the first two together account for ${percent(two)}.` : ".")
+      );
+    }
+
+    case "k-means":
+    case "hierarchical-clustering": {
+      const rows = type === "k-means" ? result.kmeansClusters : result.hclustClusters;
+      if (!rows?.length) return undefined;
+      const total = rows.reduce((sum, r) => sum + r.n, 0);
+      return `The ${total} rows fall into ${rows.length} clusters, of sizes ${rows.map((r) => r.n).join(", ")} (the assignments and each cluster's centre are below).`;
+    }
+
+    case "frequency-distribution": {
+      const cols = result.frequencyBins ?? [];
+      if (!cols.length) return undefined;
+      return cols
+        .map((c) => {
+          const top = [...c.bins].sort((a, b) => b.count - a.count)[0];
+          return top
+            ? `${q(c.column)}'s values fall most often between ${num(top.lower)} and ${num(top.upper)} (${top.count} of them, ${percent(top.relativeFrequency)}).`
+            : `${q(c.column)} has no values to bin.`;
+        })
+        .join(" ");
+    }
+
+    case "monte-carlo": {
+      const mc = result.monteCarlo;
+      if (!mc) return undefined;
+      return (
+        `Across ${mc.repeats} simulated repeats, ${mc.statistic} averaged ${num(mc.mean)} ` +
+        `(95% of repeats between ${num(mc.ciLow)} and ${num(mc.ciHigh)})` +
+        (mc.proportionSignificant != null
+          ? `; ${percent(mc.proportionSignificant)} of repeats were significant — the estimated power.`
+          : ".")
+      );
+    }
+
+    case "p-value-stack": {
+      const rows = result.pValueRows ?? [];
+      if (!rows.length) return undefined;
+      const flagged = rows.filter((r) => r.flagged);
+      return flagged.length
+        ? `After adjusting for ${rows.length} tests, ${list(flagged.map((r) => r.label))} ${flagged.length > 1 ? "remain" : "remains"} significant.`
+        : `After adjusting for ${rows.length} tests, none of the P values remains significant. That doesn't prove every null is true.`;
+    }
+
+    case "mixed-effects": {
+      const pv = stat("P value");
+      if (pv === undefined) return undefined;
+      return sig(pv)
+        ? `The groups differ, allowing for the repeated measurements on each subject (mixed-effects model, ${P(pv)}).`
+        : `The data don't show a difference among the groups, allowing for the repeated measurements on each subject (mixed-effects model, ${P(pv)}). That doesn't prove they are alike.`;
+    }
+
+    case "competing-risks": {
+      const pv = stat("P value");
+      if (pv === undefined) return undefined;
+      return sig(pv)
+        ? `The cumulative incidence of the event differs between the groups, allowing for the competing event (${P(pv)}).`
+        : `The data don't show a difference in cumulative incidence between the groups, allowing for the competing event (${P(pv)}). That doesn't prove they are alike.`;
     }
   }
 }

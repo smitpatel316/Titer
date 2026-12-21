@@ -118,7 +118,7 @@ export function withDrawingObjects<T extends object>(
           y: py(o.y),
           xanchor: "left",
           yanchor: "top",
-          align: "left",
+          align: o.textAlign ?? "left", // seq 960
           // The box the DOM layer wraps in, at the draw size.
           width: o.width * scale,
           showarrow: false,
@@ -614,12 +614,19 @@ export async function drawDrawingObjects(
           const size = fontSize(o) * scale;
           ctx.font = `${size}px ${place.fontFamily}`;
           ctx.fillStyle = color;
-          ctx.textAlign = "left";
+          // Seq 960: honor the text's alignment inside its box.
+          ctx.textAlign = o.textAlign ?? "left";
           ctx.textBaseline = "alphabetic";
           const lines = wrapDrawingText(o.text, o.width * scale, (s) => ctx.measureText(s).width);
           const lineHeight = size * 1.2;
           const shown = lines.slice(0, Math.max(1, Math.floor((o.height * scale) / lineHeight)));
-          shown.forEach((line, i) => ctx.fillText(line, X(o.x), Y(o.y) + size + i * lineHeight));
+          const tx =
+            o.textAlign === "center"
+              ? X(o.x + o.width / 2)
+              : o.textAlign === "right"
+                ? X(o.x + o.width)
+                : X(o.x);
+          shown.forEach((line, i) => ctx.fillText(line, tx, Y(o.y) + size + i * lineHeight));
           break;
         }
         case "rect":

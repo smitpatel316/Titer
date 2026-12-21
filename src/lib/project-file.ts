@@ -1576,6 +1576,10 @@ function readDrawingObjects(raw: unknown, label: string, issues: ProjectIssue[])
         height: entry.height as number,
         text: typeof entry.text === "string" ? (entry.text as string) : undefined,
         fontSize: isFiniteNumber(entry.fontSize) ? Math.max(6, Math.min(200, entry.fontSize as number)) : undefined,
+        // Seq 960: only the three alignments read back; anything else
+        // (or absent) is left, as before.
+        textAlign:
+          entry.textAlign === "center" || entry.textAlign === "right" ? entry.textAlign : undefined,
         color: typeof entry.color === "string" ? (entry.color as string) : undefined,
         fill: typeof entry.fill === "string" ? (entry.fill as string) : undefined,
         strokeWidth: isFiniteNumber(entry.strokeWidth) ? Math.max(0.5, entry.strokeWidth as number) : undefined,
