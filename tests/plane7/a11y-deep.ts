@@ -59,7 +59,9 @@ check(
 const sidebar = read("src/components/project-sidebar.tsx");
 const treeKeyAt = sidebar.indexOf("const onKeyDown = (e: React.KeyboardEvent) => {");
 check("sidebar: tree onKeyDown located", treeKeyAt > 0);
-const treeKeySlice = treeKeyAt > 0 ? sidebar.slice(treeKeyAt, treeKeyAt + 3200) : "";
+// Sweep 158: the folder keyboard walk sits ahead of the Alt+Arrow
+// reorder in the handler, so the slice covers both.
+const treeKeySlice = treeKeyAt > 0 ? sidebar.slice(treeKeyAt, treeKeyAt + 7000) : "";
 check(
   "sidebar: Home jumps to the first row, End to the last",
   /e\.key === "Home"/.test(treeKeySlice) && /e\.key === "End"/.test(treeKeySlice),
