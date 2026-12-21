@@ -476,7 +476,16 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match crate::cli_results::export_project_results(&project, analysis.as_deref(), &format) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
-                        if let Err(err) = fs::write(&out_path, rendered) {
+                        // Sweep 156: never let -o overwrite the project
+                        // being read (results x.hlx -o x.hlx destroyed it).
+                        let same = fs::canonicalize(&out_path)
+                            .ok()
+                            .zip(fs::canonicalize(&project).ok())
+                            .is_some_and(|(a, b)| a == b);
+                        if same {
+                            eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
+                            exit_app(app, 2);
+                        } else if let Err(err) = fs::write(&out_path, rendered) {
                             eprintln!("titer: could not write \"{out_path}\": {err}");
                             exit_app(app, 2);
                         } else {
