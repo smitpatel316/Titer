@@ -30815,7 +30815,8 @@
     "high": 20,
     "dependency": 0.9258477253
    }
-  ]
+  ],
+  "summary": "The high-affinity site binds up to 60 (BmaxHi), half of it at a concentration of 1 (KdHi); the low-affinity site binds up to 40 (BmaxLo), half of it at a concentration of 20 (KdLo)."
  },
  "binding-saturation bindTotalNs {\"y\":\"Total\",\"y2\":\"Nonspecific\",\"model\":\"one-site-total-and-ns\"}": {
   "testType": "binding-saturation",
@@ -31052,7 +31053,8 @@
     "high": 2,
     "dependency": 0.5887585445
    }
-  ]
+  ],
+  "summary": "The high-affinity site binds up to 60 (BmaxHi), half of it at a concentration of 1 (KdHi); the low-affinity site binds up to 40 (BmaxLo), half of it at a concentration of 20 (KdLo)."
  },
  "binding-saturation bindTwoSiteFew {\"model\":\"two-site-specific\"}": {
   "error": "Two-site binding needs at least 10 points (6 complete points provided)."
@@ -31146,7 +31148,8 @@
     "high": 0.5000000017,
     "dependency": 0.7633057133
    }
-  ]
+  ],
+  "summary": "Binding approaches its plateau at Kobs = 0.5 (half-life 1.386)."
  },
  "binding-kinetics bindKinetics {\"y\":\"Dissoc\",\"model\":\"dissociation-one-phase\"}": {
   "testType": "binding-kinetics",
@@ -31351,7 +31354,8 @@
     "high": 0.1,
     "dependency": 0.9953329379
    }
-  ]
+  ],
+  "summary": "It runs in two phases, fast at KFast = 1 (half-life 0.6931) and slow at KSlow = 0.1 (half-life 6.931)."
  },
  "binding-kinetics bindKinetics {\"y\":\"Dissoc2\",\"model\":\"dissociation-two-phase\"}": {
   "testType": "binding-kinetics",
@@ -31463,7 +31467,8 @@
     "high": 0.1,
     "dependency": 0.9953553886
    }
-  ]
+  ],
+  "summary": "It runs in two phases, fast at KFast = 1 (half-life 0.6931) and slow at KSlow = 0.1 (half-life 6.931)."
  },
  "binding-kinetics bindKinetics {\"y\":\"Assoc\",\"model\":\"association-one-phase\",\"ligandConcentration\":10,\"koff\":0.3}": {
   "testType": "binding-kinetics",
@@ -31556,7 +31561,8 @@
     "high": 0.5000000017,
     "dependency": 0.7633057133
    }
-  ]
+  ],
+  "summary": "Binding approaches its plateau at Kobs = 0.5 (half-life 1.386)."
  },
  "binding-kinetics bindKinetics {\"y\":\"Assoc\",\"model\":\"association-one-phase\",\"ligandConcentration\":10}": {
   "testType": "binding-kinetics",
@@ -31641,7 +31647,8 @@
     "high": 0.5000000017,
     "dependency": 0.7633057133
    }
-  ]
+  ],
+  "summary": "Binding approaches its plateau at Kobs = 0.5 (half-life 1.386)."
  },
  "binding-kinetics bindAssocThenDissoc {\"model\":\"association-then-dissociation\",\"hotNM\":1,\"time0\":10}": {
   "testType": "binding-kinetics",
@@ -32261,7 +32268,8 @@
     "low": null,
     "high": null
    }
-  ]
+  ],
+  "summary": "The apparent inhibition constant is Kiapp = 2 (95% CI 2 to 2) — lower means tighter binding."
  },
  "enzyme-inhibition enzMorrison {\"model\":\"morrison\",\"enzymeConcentration\":5,\"substrateConcentration\":10,\"kmForMorrison\":10}": {
   "testType": "enzyme-inhibition",
@@ -32344,7 +32352,7 @@
     "high": null
    }
   ],
-  "summary": "The inhibitor binds with Ki = 1 (95% CI — to —) — lower means tighter binding."
+  "summary": "The inhibitor binds with Ki = 1 (95% CI — to —) — lower means tighter binding; the apparent inhibition constant is Kiapp = 2 (95% CI 2 to 2) — lower means tighter binding."
  },
  "enzyme-inhibition enzNoZero {\"model\":\"mixed\",\"inhibitorConcentrations\":{\"5 nM\":5,\"20 nM\":20}}": {
   "error": "Include an uninhibited series ([I] = 0) — Vmax and Km cannot be determined without it."
@@ -32602,7 +32610,7 @@
     "dependency": 0.6143669896
    }
   ],
-  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2 for “1e-8 M”, 11 for “1e-7 M”, giving Kb = 1e-8 M — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild\",\"antagonistConcentrations\":{\"0 M\":0,\"1e-8 M\":1e-8,\"1e-7 M\":1e-7}}": {
   "testType": "dose-response-special",
@@ -32755,7 +32763,7 @@
     "dependency": 0.7981790033
    }
   ],
-  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2 for “1e-8 M”, 11 for “1e-7 M”, giving Kb = 1e-8 M — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild-slope-1\",\"antagonistConcentrations\":{\"0 M\":0,\"1e-8 M\":10,\"1e-7 M\":100},\"bUnits\":\"nM\"}": {
   "testType": "dose-response-special",
@@ -32898,7 +32906,7 @@
     "dependency": 0.6143726404
    }
   ],
-  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 10 — lower means a more potent antagonist."
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2 for “1e-8 M”, 11 for “1e-7 M”, giving Kb = 10 nM — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild-slope-1\"}": {
   "testType": "dose-response-special",
@@ -33041,7 +33049,7 @@
     "dependency": 0.6143669896
    }
   ],
-  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2 for “1e-8 M”, 11 for “1e-7 M”, giving Kb = 1e-8 M — lower means a more potent antagonist."
  },
  "dose-response-special ec50shift {\"model\":\"ec50-shift\",\"antagonistConcentrations\":{\"0 nM\":0,\"10 nM\":10},\"bUnits\":\"nM\"}": {
   "testType": "dose-response-special",
@@ -33178,7 +33186,7 @@
     "high": null
    }
   ],
-  "summary": "The inhibitor shifts the curve by a dose ratio of 10."
+  "summary": "The inhibitor shifts the curve by a dose ratio of 10 for “10 nM”."
  },
  "dose-response-special operational {\"model\":\"operational-partial\"}": {
   "testType": "dose-response-special",
