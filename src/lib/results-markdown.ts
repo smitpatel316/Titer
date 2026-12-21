@@ -4,7 +4,7 @@
 import type { AnalysisResult } from "../stats/types";
 import { num, pValue } from "./format";
 
-function mdCell(value: unknown): string {
+export function mdCell(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") return Number.isFinite(value) ? num(value) : String(value);
   return String(value).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim() || "—";
@@ -15,7 +15,7 @@ function mdP(value: number | null | undefined): string {
   return pValue(value);
 }
 
-function mdTable(headers: string[], rows: string[][]): string[] {
+export function mdTable(headers: string[], rows: string[][]): string[] {
   if (!rows.length) return [];
   const head = `| ${headers.map(mdCell).join(" | ")} |`;
   const sep = `| ${headers.map(() => "---").join(" | ")} |`;

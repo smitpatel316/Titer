@@ -1234,4 +1234,97 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(readFileSync("src/app-menu.ts", "utf8").includes('"Keyboard Shortcuts…"'), "Help menu lists Keyboard Shortcuts…");
     ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("KeyboardShortcutsDialog"), "AppShell lazy-loads KeyboardShortcutsDialog");
   });
+
+  check("track 27: formatProjectReportMarkdown formats project sections in sidebar order and File menu copies it", async () => {
+    const { formatProjectReportMarkdown } = await import("../../src/lib/project-report");
+    const md = formatProjectReportMarkdown({
+      filePath: "/lab/assay.hlx",
+      rootOrder: ["i1", "t1", "g1"],
+      childOrder: { t1: ["a1", "a2"] },
+      nodes: {
+        i1: {
+          id: "i1",
+          type: "info",
+          name: "Experiment Info",
+          parentId: null,
+          info: {
+            constants: [{ id: "c1", name: "Operator", value: "Smit" }],
+            notes: "Run on plate A.",
+          },
+        },
+        t1: {
+          id: "t1",
+          type: "table",
+          name: "Dose Response",
+          parentId: null,
+          tableType: "column",
+          frozen: true,
+          data: {
+            columns: ["Title", "Ctrl", "Drug"],
+            rows: [["R1", "10", "20"]],
+            notes: "Normalized.",
+          },
+          floatingNotes: [{ id: "fn1", text: "Check outlier", color: "yellow", x: 10, y: 20, link: "https://example.org" }],
+        },
+        a1: {
+          id: "a1",
+          type: "analysis",
+          name: "Unpaired t test",
+          parentId: "t1",
+          analysisType: "compare-two-groups",
+          cachedResult: {
+            testType: "compare-two-groups",
+            subtitle: "Unpaired t test",
+            summary: "Drug differed from Ctrl.",
+            stats: [
+              { label: "t", value: 4.5 },
+              { label: "df", value: 8 },
+              { label: "P value", value: 0.002, p: true },
+            ],
+            groups: [
+              { name: "Ctrl", n: 5, mean: 10, sd: 1, sem: 0.45, median: 10 },
+              { name: "Drug", n: 5, mean: 14, sd: 1.2, sem: 0.54, median: 14 },
+            ],
+            notes: "",
+          },
+        },
+        a2: {
+          id: "a2",
+          type: "analysis",
+          name: "Pending ANOVA",
+          parentId: "t1",
+          analysisType: "anova",
+        },
+        g1: {
+          id: "g1",
+          type: "graph",
+          name: "Summary Graph",
+          parentId: "t1",
+          graphType: "mean-error",
+        },
+        orphan: {
+          id: "orphan",
+          type: "analysis",
+          name: "Failed Fit",
+          parentId: null,
+          orphaned: true,
+          cachedResult: { error: "Singular gradient" } as never,
+        },
+      },
+    });
+    ok(md.startsWith("# assay.hlx\n"), "heading uses file basename");
+    ok(md.includes("**Inventory:** 1 table, 3 analyses, 1 graph, 0 figures, 1 info sheet"), "inventory counts all nodes including unreferenced");
+    ok(md.includes("## Info Sheets") && md.includes("| Operator | Smit |"), "info sheet constants formatted");
+    ok(md.includes("## Data Tables") && md.includes("Type: `column` · Dimensions: 1 × 3 · Frozen"), "table metadata formatted");
+    ok(md.includes("### Unpaired t test") && md.includes("#### Summary Statistics"), "analysis headings demoted under ## Analysis Results");
+    ok(md.includes("_not computed (no cached result stored)_"), "uncomputed analysis noted");
+    ok(md.includes("**error** — Singular gradient"), "errored unreferenced analysis included");
+    ok(md.includes("## Floating Notes") && md.includes("- **Dose Response:** Check outlier (https://example.org)"), "floating notes listed");
+
+    const empty = formatProjectReportMarkdown({ nodes: {}, rootOrder: [], childOrder: {} });
+    ok(empty.startsWith("# Untitled Project\n") && empty.includes("_Empty project._"), "empty project handled cleanly");
+
+    const menu = readFileSync("src/app-menu.ts", "utf8");
+    ok(menu.includes("Copy Project Report (Markdown)") && menu.includes("formatProjectReportMarkdown"), "File menu wires Copy Project Report (Markdown)");
+  });
 }

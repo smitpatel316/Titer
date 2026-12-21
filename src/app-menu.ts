@@ -33,6 +33,8 @@ import {
   type GoToSheetEntry,
 } from "./lib/sheet-navigation";
 import { canRevertToSaved } from "./lib/revert";
+import { copyTextToClipboard } from "./lib/clipboard-text";
+import { formatProjectReportMarkdown } from "./lib/project-report";
 import { applyResimulation, simulateTableData } from "./stats/simulation/simulate";
 
 /** Text-editing commands go to a focused text field natively, everything else to the
@@ -619,6 +621,26 @@ export function useAppMenu(doc: DocumentActions) {
             text: "Export All Table Data…",
             enabled: Object.values(nodes).some((n) => n.type === "table"),
             action: () => latest.current.store.openSelector({ kind: "export-all-data" }),
+          },
+          {
+            text: "Copy Project Report (Markdown)",
+            enabled: Object.keys(nodes).length > 0,
+            action: () => {
+              const s = latest.current.store;
+              const md = formatProjectReportMarkdown({
+                filePath: s.filePath,
+                nodes: s.nodes,
+                rootOrder: s.rootOrder,
+                childOrder: s.childOrder,
+              });
+              void copyTextToClipboard(md).then((ok) => {
+                if (ok) {
+                  void alert("Project Report Copied", "Copied the project Markdown report to the clipboard.", "info");
+                } else {
+                  void alert("Couldn't Copy Report", "Clipboard access was denied.", "error");
+                }
+              });
+            },
           },
           sep,
           { item: "CloseWindow" },
