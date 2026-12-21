@@ -184,7 +184,11 @@ export function formatWriteReport(report: PrismWriteReport): string {
       `Table folders not written: ${report.foldersNotWritten.length} — ${report.foldersNotWritten.join(", ")} (the tables are written, ungrouped)`,
     );
   }
-  for (const issue of report.issues)
+  for (const issue of report.issues) {
+    // Sweep 158: folders are named by the structured line above;
+    // a legacy writer issue restating them names each folder twice.
+    if (report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")) continue;
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
+  }
   return lines.join("\n");
 }
