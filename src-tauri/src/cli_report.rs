@@ -131,11 +131,11 @@ fn escape_note_text(text: &str) -> String {
                 Some('>') => escape_at(0),
                 Some(c @ ('-' | '+' | '*')) => {
                     let rest = &trimmed[1..];
-                    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
-                        escape_at(0)
-                    } else if c == '-'
-                        && trimmed.chars().all(|c| c == '-' || c.is_whitespace())
-                        && trimmed.matches('-').count() >= 3
+                    if rest.is_empty()
+                        || rest.starts_with(char::is_whitespace)
+                        || (c == '-'
+                            && trimmed.chars().all(|c| c == '-' || c.is_whitespace())
+                            && trimmed.matches('-').count() >= 3)
                     {
                         escape_at(0)
                     } else {
