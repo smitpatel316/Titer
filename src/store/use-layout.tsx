@@ -89,6 +89,9 @@ type LayoutValue = Layout & {
    *  nonce so the panel scrolls to and highlights it. */
   focusSection: { title: string; nonce: number } | null;
   openFormatSection: (title: string) => void;
+  /** Sweep 158: the panel clears the request once handled, so a
+   *  remount (panel/graph switch) does not scroll/focus again. */
+  clearFocusSection: () => void;
   foldedTables: ReadonlySet<string>;
   setFoldedTables: (folded: ReadonlySet<string>) => void;
   setLayout: (patch: Partial<Layout>) => void;
@@ -180,6 +183,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+  const clearFocusSection = React.useCallback(() => setFocusSection(null), []);
   // Resizing the window changes the layout only when the panels have to give room back:
   // otherwise the value stays the same object, and nothing redraws.
   const { sidebarWidth, inspectorWidth } = fitWidths(layout, windowWidth, inspectorHere);
@@ -197,6 +201,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setOpenSections,
       focusSection,
       openFormatSection,
+      clearFocusSection,
       foldedTables,
       setFoldedTables,
     }),
@@ -211,6 +216,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setOpenSections,
       focusSection,
       openFormatSection,
+      clearFocusSection,
       foldedTables,
     ],
   );
