@@ -13,6 +13,10 @@ import { formatFileLossReport, writeLossReport } from "../../src/lib/import-loss
 import type { ProjectNode } from "../../src/store/types";
 import { conclusionOf } from "../../src/stats/report/conclusion";
 
+import { reducer, type ProjectState } from "../../src/store/use-project-store";
+import { SHORTCUT_GROUPS } from "../../src/lib/shortcuts-catalog";
+import { SMALL_INPUT_PARSERS } from "../../src/lib/cap-registry";
+
 const table = (id: string, name: string, folderId?: string): ProjectNode =>
   ({
     id,
@@ -495,5 +499,132 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       const src = readFileSync(writer, "utf8");
       ok(!src.includes("Table folders not written (${"), writer);
     }
+
+  // ── sweep-158 lane 5 (folders/notes/UI) pins ─────────────────────
+  check("sweep 158: note bold shortcut is not eaten by the sidebar menu", () => {
+    const menu = readFileSync("src/app-menu.ts", "utf8");
+    ok(
+      menu.includes('...(typing ? {} : { accelerator: "CmdOrCtrl+B" })'),
+      "sidebar accelerator dropped while typing",
+    );
+    const toolbar = readFileSync("src/components/note-format.tsx", "utf8");
+    ok(toolbar.includes("formatShortcut(`CmdOrCtrl+${label}`, isMac)"), "toolbar title is platform-formatted");
+    ok(!toolbar.includes("(⌘${label})"), "no hardcoded ⌘ in toolbar title");
+    const items = SHORTCUT_GROUPS.flatMap((g) => g.items);
+    for (const [label, accelerator] of [
+      ["Bold (in a note)", "CmdOrCtrl+B"],
+      ["Italic (in a note)", "CmdOrCtrl+I"],
+      ["Underline (in a note)", "CmdOrCtrl+U"],
+    ] as const)
+      ok(items.some((i) => i.label === label && i.accelerator === accelerator), `${label} in catalog`);
+  });
+
+  check("sweep 158: transient folder unfold leaves dirty/undo/revision untouched", () => {
+    const state = {
+      nodes: {},
+      rootOrder: [],
+      childOrder: {},
+      activeNodeId: null,
+      recentNodeIds: [],
+      selector: null,
+      filePath: null,
+      isDirty: false,
+      revision: 0,
+      openError: null,
+      past: [],
+      future: [],
+      tableFolders: [{ id: "f1", name: "Assays", color: "blue", collapsed: true }],
+    } as ProjectState;
+    const unfolded = reducer(state, {
+      type: "setFolderCollapsed",
+      folderId: "f1",
+      collapsed: false,
+      transient: true,
+    });
+    strictEqual(unfolded.tableFolders?.[0]?.collapsed, undefined);
+    strictEqual(unfolded.isDirty, false, "auto-unfold does not dirty");
+    strictEqual(unfolded.past.length, 0, "auto-unfold is not undoable");
+    strictEqual(unfolded.revision, 0, "auto-unfold does not bump revision");
+    const folded = reducer(unfolded, { type: "setFolderCollapsed", folderId: "f1", collapsed: true });
+    strictEqual(folded.isDirty, true, "manual fold stays persisted/dirtying");
+    strictEqual(folded.past.length, 1, "manual fold is one undo step");
+    const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+    ok(sidebar.includes("setFolderCollapsed(folder.id, false, true)"), "auto-unfold dispatches transient");
+  });
+
+  check("sweep 158: bold inside italic parses and round-trips", () => {
+    deepStrictEqual(parseNoteFormat("*italic **both***"), [
+      { text: "italic ", italic: true },
+      { text: "both", bold: true, italic: true },
+    ]);
+    strictEqual(stripNoteFormat("*italic **both***"), "italic both");
+    const toggled = toggleNoteFormat("*italic both*", 8, 12, "bold");
+    strictEqual(toggled.text, "*italic **both***");
+    deepStrictEqual(parseNoteFormat(toggled.text), [
+      { text: "italic ", italic: true },
+      { text: "both", bold: true, italic: true },
+    ]);
+    // The mirror nesting still parses as before.
+    deepStrictEqual(parseNoteFormat("**bold *both***"), [
+      { text: "bold ", bold: true },
+      { text: "both", bold: true, italic: true },
+    ]);
+  });
+
+  check("sweep 158: italic toggle on bold+italic strips one star", () => {
+    strictEqual(toggleNoteFormat("***x***", 0, 7, "italic").text, "**x**");
+    strictEqual(toggleNoteFormat("***x***", 3, 4, "italic").text, "**x**");
+    strictEqual(toggleNoteFormat("***x***", 0, 7, "bold").text, "*x*");
+    strictEqual(toggleNoteFormat("***x***", 3, 4, "bold").text, "*x*");
+    // Bold alone still wraps as italic, never strips.
+    strictEqual(toggleNoteFormat("**x**", 0, 5, "italic").text, "***x***");
+    strictEqual(toggleNoteFormat("**x**", 2, 3, "italic").text, "***x***");
+  });
+
+  check("sweep 158: format focus request is cleared once handled (source pin)", () => {
+    // Headless spec owed: no DOM harness here, so pin the wiring —
+    // the panel clears after the frame, the layout owns the clear.
+    const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
+    ok(panel.includes("clearFocusSection();"), "panel clears handled focus request");
+    const layout = readFileSync("src/store/use-layout.tsx", "utf8");
+    ok(layout.includes("clearFocusSection"), "layout exposes clearFocusSection");
+  });
+
+  check("sweep 158: Alt+Arrow reorder and folder keyboard walk (source pins)", () => {
+    // Headless spec owed for the walk/reorder interaction itself.
+    const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+    ok(
+      sidebar.includes("grouped.find((g) => g.folder.id === tableNode.folderId)"),
+      "Alt+Arrow section is the table's own folder",
+    );
+    ok(sidebar.includes("focusedFolderId"), "folder rows hold a keyboard cursor");
+    ok(sidebar.includes("`folder:${folder.id}`"), "folder rows are in the walk");
+    ok(sidebar.includes("setRenaming(`folder:${focusedFolder.id}`)"), "Enter renames the folder");
+    ok(sidebar.includes("if (folder) return folderMenu(folder);"), "Menu key opens the folder menu");
+    ok(
+      sidebar.split("input?.select();").length - 1 >= 2,
+      "duplicate folder rename refocuses+selects like a sheet rename",
+    );
+  });
+
+  check("sweep 158: column-resize pointercancel commits nothing (source pin)", () => {
+    const grid = readFileSync("src/views/tables/grid.tsx", "utf8");
+    const resize = grid.slice(grid.indexOf("const resizeHandle"), grid.indexOf("onDoubleClick", grid.indexOf("const resizeHandle")));
+    ok(resize.includes('window.addEventListener("pointercancel", onCancel)'), "cancel has its own handler");
+    ok(!resize.includes('window.addEventListener("pointercancel", onUp)'), "cancel never commits widths");
+  });
+
+  check("sweep 158: note-format cap declaration names file-loaded, depth-bounded parse", () => {
+    const declared = SMALL_INPUT_PARSERS["src/lib/note-format.ts:parseNoteFormat"];
+    ok(declared?.includes("loaded from a capped project file"), declared);
+    ok(declared?.includes("depth-bounded"), declared);
+    // One level per marker kind, all three nested:
+    deepStrictEqual(parseNoteFormat("**a *b __c__ d* e**"), [
+      { text: "a ", bold: true },
+      { text: "b ", bold: true, italic: true },
+      { text: "c", bold: true, italic: true, underline: true },
+      { text: " d", bold: true, italic: true },
+      { text: " e", bold: true },
+    ]);
   });
 }

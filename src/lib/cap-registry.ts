@@ -233,7 +233,8 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/formula-engine.ts:parseA1": "one cell reference",
   "src/lib/guidance.ts:parseGuidanceAnswers": "own stored answers object",
   "src/lib/journal-presets.ts:parseJournalSizeValue": "one setting value",
-  "src/lib/note-format.ts:parseNoteFormat": "one note text the user typed",
+  "src/lib/note-format.ts:parseNoteFormat":
+    "one note's text, typed or loaded from a capped project file; recursion depth-bounded (≤3, one level per marker kind — first-close truncation)",
   "src/lib/numeric.ts:parseCell": "one cell",
   "src/lib/office-export.ts:parseOfficeInsert": "one setting value",
   "src/lib/office-export.ts:parseOfficeDisplay": "one setting value",

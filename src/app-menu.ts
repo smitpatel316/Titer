@@ -1250,7 +1250,11 @@ export function useAppMenu(doc: DocumentActions) {
         items: [
           {
             text: sidebar ? "Hide Sidebar" : "Show Sidebar",
-            accelerator: "CmdOrCtrl+B",
+            // Sweep 158: while typing, CmdOrCtrl+B is note-bold
+            // (note-format.tsx) — drop the menu accelerator so the key
+            // falls through to the text field instead of toggling the
+            // sidebar. The menu rebuilds on typing changes.
+            ...(typing ? {} : { accelerator: "CmdOrCtrl+B" }),
             action: () => setLayout({ sidebar: !sidebar }),
           },
           // 2.0.22: the in-app terminal dock — the computer's CLI inside
