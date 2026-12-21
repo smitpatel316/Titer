@@ -106,7 +106,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Control”: mean 14.34 (SD 6.372), median 12.3, from 8 values, ranging 10.9 to 30. “Low”: mean 14.84 (SD 0.8443), median 14.9, from 7 values, ranging 13.8 to 16.2. “High”: mean 19.62 (SD 1.083), median 19.65, from 6 values, ranging 18.2 to 21.3. “Sparse”: mean 10.63 (SD 1.25), median 10.75, from 4 values, ranging 9 to 12."
  },
  "compare-two-groups column {\"paired\":false,\"gaussian\":true,\"equalVariance\":false,\"ratio\":false,\"tails\":\"two-sided\"}": {
   "testType": "compare-two-groups",
@@ -8002,7 +8003,7 @@
    "how": "list",
    "left": []
   },
-  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²).",
+  "summary": "At least one group's mean differs from the others (P = 0.01014). The differences between the groups account for 40.97% of all the variation in the values (R²). The data don't show a linear trend in the group means across the columns in their order (test for linear trend, P = 0.3896).",
   "checks": [
    {
     "ok": false,
@@ -34136,7 +34137,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 2 and 4 (3 of them, 30%)."
  },
  "frequency-distribution freqCol {\"binMode\":\"count\",\"binCount\":5,\"startAt\":2}": {
   "testType": "frequency-distribution",
@@ -34225,7 +34227,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 3.6 and 5.2 (3 of them, 30%)."
  },
  "frequency-distribution freqGap {\"binMode\":\"width\",\"binWidth\":2,\"startAt\":0}": {
   "testType": "frequency-distribution",
@@ -34314,7 +34317,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 0 and 2 (2 of them, 50%)."
  },
  "frequency-distribution freqCol {\"binMode\":\"auto\"}": {
   "testType": "frequency-distribution",
@@ -34394,7 +34398,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 2 and 4 (3 of them, 30%)."
  },
  "frequency-distribution freqCol {}": {
   "testType": "frequency-distribution",
@@ -34474,7 +34479,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 2 and 4 (3 of them, 30%)."
  },
  "frequency-distribution freqCol {\"binMode\":\"width\",\"binWidth\":100,\"startAt\":2}": {
   "testType": "frequency-distribution",
@@ -34527,7 +34533,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 2 and 102 (10 of them, 100%)."
  },
  "frequency-distribution freqEdge {\"binMode\":\"width\",\"binWidth\":2,\"startAt\":2}": {
   "testType": "frequency-distribution",
@@ -34598,7 +34605,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 2 and 4 (2 of them, 50%)."
  },
  "frequency-distribution freqConst {\"binMode\":\"auto\"}": {
   "testType": "frequency-distribution",
@@ -34651,7 +34659,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Values”'s values fall most often between 0 and 5 (3 of them, 100%)."
  },
  "frequency-distribution freqSingle {\"binMode\":\"auto\"}": {
   "error": "Frequency distribution needs at least 2 values."
@@ -34956,7 +34965,8 @@
      }
     ]
    }
-  ]
+  ],
+  "summary": "“Control”'s values fall most often between 10 and 15 (7 of them, 87.5%). “Low”'s values fall most often between 14 and 14.5 (2 of them, 28.57%). “High”'s values fall most often between 18 and 19 (2 of them, 33.33%). “Sparse”'s values fall most often between 10 and 11 (2 of them, 50%)."
  },
  "cox-proportional-hazards coxTable {\"time\":\"Time\",\"status\":\"Status\",\"covariates\":[\"Trt\",\"Age\"]}": {
   "testType": "cox-proportional-hazards",
@@ -56805,7 +56815,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Weight”: mean 76.3 (SD 12.01), median 73.5, from 10 values, ranging 58 to 95. “Height”: mean 175.3 (SD 8.86), median 175, from 9 values, ranging 160 to 188. “Age”: mean 39.9 (SD 9.837), median 39.5, from 10 values, ranging 25 to 55. “Dose”: mean 1.9 (SD 0.8756), median 2, from 10 values, ranging 1 to 3."
  },
  "outliers multiple {\"q\":1}": {
   "testType": "outliers",
@@ -57034,7 +57045,8 @@
     "p": 0.2134890266
    }
   ],
-  "statisticLabel": "z"
+  "statisticLabel": "z",
+  "summary": "The data don't show that any predictor affects the odds of the outcome, taking the others into account (each term's P below). That doesn't prove none does."
  },
  "multiple-logistic-regression multipleBinary {\"dependent\":\"Outcome\"}": {
   "testType": "multiple-logistic-regression",
@@ -57149,7 +57161,8 @@
     "p": 0.2134890266
    }
   ],
-  "statisticLabel": "z"
+  "statisticLabel": "z",
+  "summary": "The data don't show that any predictor affects the odds of the outcome, taking the others into account (each term's P below). That doesn't prove none does."
  },
  "multiple-logistic-regression multipleBinarySeparated {\"dependent\":\"Outcome\",\"predictors\":[\"Age\",\"Dose\"]}": {
   "error": "The outcome is (nearly) perfectly separated by the predictor(s) — the odds ratios are not estimable. Try different predictors, or collect more data where the outcomes overlap."
@@ -57270,7 +57283,8 @@
     "p": 0.3399579498
    }
   ],
-  "statisticLabel": "z"
+  "statisticLabel": "z",
+  "summary": "Taking the other predictors into account, “Dose” has a significant effect on the event rate (each term's P below)."
  },
  "poisson-regression poissonOverdispersed {\"dependent\":\"Count\",\"predictors\":[\"Dose\",\"Age\"]}": {
   "testType": "poisson-regression",
@@ -57388,7 +57402,8 @@
     "p": 0.1600804224
    }
   ],
-  "statisticLabel": "z"
+  "statisticLabel": "z",
+  "summary": "Taking the other predictors into account, “Dose” has a significant effect on the event rate (each term's P below)."
  },
  "poisson-regression poissonOverdispersed {\"dependent\":\"Count\",\"predictors\":[\"Dose\",\"Age\"],\"quasi\":true}": {
   "testType": "poisson-regression",
@@ -57506,7 +57521,8 @@
     "p": 0.653210048
    }
   ],
-  "statisticLabel": "z"
+  "statisticLabel": "z",
+  "summary": "The data don't show that any predictor affects the event rate, taking the others into account (each term's P below). That doesn't prove none does."
  },
  "principal-component-analysis pca {\"scale\":\"correlation\"}": {
   "testType": "principal-component-analysis",
@@ -57662,7 +57678,8 @@
      0.1530831362
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 97.44% of the variation; the first two together account for 99.58%."
  },
  "principal-component-analysis pca {}": {
   "testType": "principal-component-analysis",
@@ -57818,7 +57835,8 @@
      0.1530831362
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 97.44% of the variation; the first two together account for 99.58%."
  },
  "principal-component-analysis pca {\"scale\":\"covariance\"}": {
   "testType": "principal-component-analysis",
@@ -57974,7 +57992,8 @@
      0.07562325857
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 96.96% of the variation; the first two together account for 99.82%."
  },
  "principal-component-analysis pca {\"scale\":\"correlation\",\"components\":2}": {
   "testType": "principal-component-analysis",
@@ -58114,7 +58133,8 @@
      -0.161942118
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 97.44% of the variation; the first two together account for 99.58%."
  },
  "principal-component-analysis pca {\"scale\":\"correlation\",\"components\":9}": {
   "testType": "principal-component-analysis",
@@ -58270,7 +58290,8 @@
      0.1530831362
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 97.44% of the variation; the first two together account for 99.58%."
  },
  "principal-component-analysis pcaConstant {\"scale\":\"correlation\"}": {
   "error": "“Var3” is constant — PCA on the correlation matrix cannot standardise a variable with no variation. Remove it from the table, or run PCA on the covariance matrix instead."
@@ -58399,7 +58420,8 @@
      -0.0106098697
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 96.87% of the variation; the first two together account for 100%."
  },
  "principal-component-analysis pcaFewRows {\"scale\":\"correlation\"}": {
   "testType": "principal-component-analysis",
@@ -58499,7 +58521,8 @@
      -1.224744871
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 100% of the variation."
  },
  "principal-component-analysis pcaCollinear {\"scale\":\"correlation\"}": {
   "testType": "principal-component-analysis",
@@ -58639,7 +58662,8 @@
      -0.5832927242
     ]
    }
-  ]
+  ],
+  "summary": "The first principal component accounts for 88.45% of the variation; the first two together account for 100%."
  },
  "k-means kmeans {\"clusters\":2,\"standardise\":false}": {
   "testType": "k-means",
@@ -58734,7 +58758,8 @@
     "row": "Row 6",
     "cluster": 2
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeans {\"clusters\":2,\"standardise\":true}": {
   "testType": "k-means",
@@ -58829,7 +58854,8 @@
     "row": "Row 6",
     "cluster": 2
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeans {}": {
   "testType": "k-means",
@@ -58924,7 +58950,8 @@
     "row": "Row 6",
     "cluster": 2
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeans {\"clusters\":3,\"standardise\":false}": {
   "testType": "k-means",
@@ -59028,7 +59055,8 @@
     "row": "Row 6",
     "cluster": 3
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 3 clusters, of sizes 2, 1, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeans {\"clusters\":3,\"standardise\":true}": {
   "testType": "k-means",
@@ -59132,7 +59160,8 @@
     "row": "Row 6",
     "cluster": 3
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 3 clusters, of sizes 2, 1, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeansConstant {\"clusters\":2,\"standardise\":true}": {
   "error": "“Y” is constant — K-means clustering cannot standardise a variable with no variation. Remove it from the table, or run without standardisation instead."
@@ -59230,7 +59259,8 @@
     "row": "Row 6",
     "cluster": 2
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "k-means kmeans {\"clusters\":1,\"standardise\":false}": {
   "error": "K-means clustering needs at least 2 clusters."
@@ -59404,7 +59434,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":2,\"standardise\":true}": {
   "testType": "hierarchical-clustering",
@@ -59569,7 +59600,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {}": {
   "testType": "hierarchical-clustering",
@@ -59734,7 +59766,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":3,\"standardise\":false}": {
   "testType": "hierarchical-clustering",
@@ -59908,7 +59941,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 3 clusters, of sizes 3, 1, 2 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":2,\"linkage\":\"average\",\"standardise\":false}": {
   "testType": "hierarchical-clustering",
@@ -60073,7 +60107,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":2,\"linkage\":\"single\",\"standardise\":false}": {
   "testType": "hierarchical-clustering",
@@ -60238,7 +60273,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":2,\"linkage\":\"ward.D2\",\"standardise\":false}": {
   "testType": "hierarchical-clustering",
@@ -60403,7 +60439,8 @@
     "gap": -0.3531692243,
     "gapSe": 0.9459618499
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":2,\"distance\":\"manhattan\",\"standardise\":false}": {
   "testType": "hierarchical-clustering",
@@ -60568,7 +60605,8 @@
     "gap": 0.1919632767,
     "gapSe": 0.9029706476
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeansConstant {\"clusters\":2,\"standardise\":true}": {
   "error": "“Y” is constant — Hierarchical clustering cannot standardise a variable with no variation. Remove it from the table, or run without standardisation instead."
@@ -60736,7 +60774,8 @@
     "gap": null,
     "gapSe": 1.722733162
    }
-  ]
+  ],
+  "summary": "The 6 rows fall into 2 clusters, of sizes 3, 3 (the assignments and each cluster's centre are below)."
  },
  "hierarchical-clustering kmeans {\"clusters\":1,\"standardise\":false}": {
   "error": "Hierarchical clustering needs at least 2 clusters."
@@ -60874,7 +60913,8 @@
     "gap": null,
     "gapSe": null
    }
-  ]
+  ],
+  "summary": "The 4 rows fall into 2 clusters, of sizes 3, 1 (the assignments and each cluster's centre are below)."
  },
  "chi-square contingency2 {}": {
   "testType": "chi-square",
@@ -62773,7 +62813,7 @@
    "detail": "counted in 4 rows",
    "left": []
   },
-  "summary": "The share of “Success” rises or falls steadily down the rows, in their order (P < 0.0001).",
+  "summary": "The share of “Success” rises steadily down the rows, in their order (P < 0.0001).",
   "checks": [
    {
     "ok": true,
@@ -62947,7 +62987,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Dose 1” rises or falls steadily down the rows, in their order (P < 0.0001).",
+  "summary": "The share of “Dose 1” rises steadily down the rows, in their order (P < 0.0001).",
   "checks": [
    {
     "ok": true,
@@ -63368,7 +63408,8 @@
     "Control",
     "High"
    ]
-  }
+  },
+  "summary": "“Sparse”: mean 10.63 (SD 1.25), median 10.75, from 4 values, ranging 9 to 12. “Low”: mean 14.84 (SD 0.8443), median 14.9, from 7 values, ranging 13.8 to 16.2."
  },
  "compare-two-groups column {\"paired\":false,\"gaussian\":true,\"equalVariance\":false,\"ratio\":false,\"tails\":\"two-sided\",\"sets\":[\"High\",\"Control\"]}": {
   "testType": "compare-two-groups",
@@ -64264,7 +64305,8 @@
    ],
    "how": "list",
    "left": []
-  }
+  },
+  "summary": "“Simulated 1”: mean 102.9 (SD 19.69), median 102.3, from 20 values, ranging 60.15 to 134.3."
  },
  "monte-carlo mcPower {\"targetAnalysis\":\"compare-two-groups\",\"summaryStatistic\":\"P value\",\"repeats\":5000,\"seed\":42,\"groupMeans\":{\"A\":0,\"B\":0.5},\"groupSds\":{\"A\":1,\"B\":1},\"equalVariance\":true}": {
   "testType": "monte-carlo",
@@ -64358,7 +64400,8 @@
      9
     ]
    }
-  }
+  },
+  "summary": "Across 5000 simulated repeats, P value averaged 0.04543 (95% of repeats between 3.92e-6 and 0.3744); 79.54% of repeats were significant — the estimated power."
  },
  "monte-carlo mcPower {\"targetAnalysis\":\"one-sample-t\",\"summaryStatistic\":\"P value\",\"repeats\":200,\"seed\":42,\"groupMeans\":{\"A\":0},\"groupSds\":{\"A\":1},\"hypotheticalValue\":0}": {
   "testType": "monte-carlo",
@@ -64444,7 +64487,8 @@
      21
     ]
    }
-  }
+  },
+  "summary": "Across 200 simulated repeats, P value averaged 0.5065 (95% of repeats between 0.04361 and 0.9945); 3% of repeats were significant — the estimated power."
  },
  "monte-carlo xy {\"targetAnalysis\":\"linear-regression\",\"summaryStatistic\":\"Slope\",\"repeats\":200,\"seed\":42,\"groupMeans\":{\"Y1\":5},\"groupSds\":{\"Y1\":2},\"y\":\"Y1\"}": {
   "testType": "monte-carlo",
@@ -64527,7 +64571,8 @@
      1
     ]
    }
-  }
+  },
+  "summary": "Across 200 simulated repeats, Slope averaged 0.001034 (95% of repeats between -0.5176 and 0.601)."
  },
  "graph individual column": {
   "data": [
