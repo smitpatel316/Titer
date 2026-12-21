@@ -1345,7 +1345,10 @@ export function useAppMenu(doc: DocumentActions) {
     // Help ▸ Startup Guide… (seq 454): the first-run tour, re-openable on
     // demand. It opens through the document actions (like File ▸ Welcome…),
     // so the menu reads the live state when clicked.
-    [{ text: "Startup Guide…", action: () => latest.current.doc.openGuide() }],
+    [
+      { text: "Keyboard Shortcuts…", action: () => window.dispatchEvent(new CustomEvent("titer:open-shortcuts")) },
+      { text: "Startup Guide…", action: () => latest.current.doc.openGuide() },
+    ],
   );
   }, [
     focused,

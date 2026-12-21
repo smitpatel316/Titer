@@ -103,6 +103,9 @@ const ScriptDialog = React.lazy(() => import("./script-dialog").then((m) => ({ d
 const PreferencesDialog = React.lazy(() =>
   import("./preferences-dialog").then((m) => ({ default: m.PreferencesDialog })),
 );
+const KeyboardShortcutsDialog = React.lazy(() =>
+  import("./keyboard-shortcuts-dialog").then((m) => ({ default: m.KeyboardShortcutsDialog })),
+);
 import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from "../lib/print-settings";
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
 import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../views/graphs";
@@ -171,6 +174,12 @@ export function AppShell() {
   const { projectMerged, dismissProjectMerged } = documentActions;
   const { projectUpdated, dismissProjectUpdated } = documentActions;
   const { templateNotice, dismissTemplateNotice } = documentActions;
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  React.useEffect(() => {
+    const open = () => setShortcutsOpen(true);
+    window.addEventListener("titer:open-shortcuts", open);
+    return () => window.removeEventListener("titer:open-shortcuts", open);
+  }, []);
   const { linkedNotice, dismissLinkedNotice } = documentActions;
   const { sidebar, gallery, terminal, terminalHeight, setLayout } = useLayout();
   const [terminalMounted, setTerminalMounted] = React.useState(false);
@@ -771,6 +780,9 @@ export function AppShell() {
         )}
         {keepMounted(selector?.kind === "cloud-settings", "cloud-settings") && (
           <CloudSettingsDialog onClose={closeSelector} />
+        )}
+        {shortcutsOpen && (
+          <KeyboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         )}
       </React.Suspense>
 

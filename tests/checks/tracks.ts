@@ -1218,4 +1218,20 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const toolsRead = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
     ok(toolsRead.includes("args.include_content"), "titer_search must pass include_content");
   });
+
+  check("track 26: Keyboard Shortcuts dialog filters shortcuts and is wired under Help menu", async () => {
+    const { SHORTCUT_GROUPS, filterShortcutGroups, formatShortcut } = await import("../../src/lib/shortcuts-catalog");
+    ok(SHORTCUT_GROUPS.length >= 5, "catalog must group shortcuts into categories");
+    strictEqual(formatShortcut("CmdOrCtrl+F", true), "⌘F");
+    strictEqual(formatShortcut("CmdOrCtrl+F", false), "Ctrl+F");
+    strictEqual(formatShortcut("CmdOrCtrl+Shift+Z", true), "⌘⇧Z");
+    strictEqual(formatShortcut("CmdOrCtrl+Alt+T", false), "Ctrl+Alt+T");
+    strictEqual(formatShortcut("CmdOrCtrl+Backspace", true), "⌘⌫");
+
+    const findHits = filterShortcutGroups("Find", true);
+    ok(findHits.some((g) => g.items.some((i) => i.label === "Find…")), "filter matches label");
+    strictEqual(filterShortcutGroups("zzz-no-shortcut", true).length, 0, "empty match returns []");
+    ok(readFileSync("src/app-menu.ts", "utf8").includes('"Keyboard Shortcuts…"'), "Help menu lists Keyboard Shortcuts…");
+    ok(readFileSync("src/components/app-shell.tsx", "utf8").includes("KeyboardShortcutsDialog"), "AppShell lazy-loads KeyboardShortcutsDialog");
+  });
 }
