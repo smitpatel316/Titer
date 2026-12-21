@@ -15,12 +15,19 @@ export const FILTERS = {
   a: "Analyses",
   g: "Graphs",
   f: "Figures",
+  i: "Info sheets",
   n: "Notes",
   c: "Cells",
   ...(Object.fromEntries(Object.keys(TAG_COLORS).map((c) => [c, c])) as Record<TagColor, TagColor>),
 };
 export type Filter = keyof typeof FILTERS;
-const KINDS: Partial<Record<Filter, NodeType>> = { t: "table", a: "analysis", g: "graph", f: "figure" };
+const KINDS: Partial<Record<Filter, NodeType>> = {
+  t: "table",
+  a: "analysis",
+  g: "graph",
+  f: "figure",
+  i: "info",
+};
 
 /** A search's text and its filters: "#" and a filter's letters, as a word of their own. */
 export function parseQuery(query: string): { text: string; filters: Filter[] } {
@@ -74,9 +81,11 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
     if (cells && !notes && !node.data) continue; // cells alone: tables alone
     if (!q) {
       // A listing: each item kept, by its name, or by its note — a sheet
-      // whose only note is a floating one lists by that note.
+      // whose only note is a floating note or info sheet note lists by it.
       if (notes && !node.notes && node.floatingNotes?.length)
         add(id, "Floating note", node.floatingNotes[0].text);
+      else if (notes && !node.notes && node.info?.notes)
+        add(id, "Info notes", node.info.notes);
       else add(id, notes ? "Note" : "Name", notes ? node.notes : node.name);
       continue;
     }
@@ -133,6 +142,15 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
       o.drawings?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
     }
     if (any) node.drawingObjects?.forEach((d, i) => add(id, "Drawing", d.text, { drawing: i }));
+    if (node.info) {
+      if (any) {
+        for (const c of node.info.constants) {
+          add(id, "Constant name", c.name);
+          add(id, c.name.trim() ? `Constant (${c.name.trim()})` : "Constant value", c.value);
+        }
+      }
+      if (any || notes) add(id, "Info notes", node.info.notes);
+    }
     if (any || notes) node.floatingNotes?.forEach((f) => add(id, "Floating note", f.text));
   }
   return hits;

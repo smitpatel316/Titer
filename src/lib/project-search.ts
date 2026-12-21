@@ -9,7 +9,7 @@ import type { NodeType, ProjectNode, SheetHighlight } from "../store/types";
 import { SHEET_HIGHLIGHT_STYLE } from "../store/types";
 
 /** Where a hit was found, as the results list names it. */
-export type SearchField = "name" | "type" | "column" | "row title" | "cell" | "note" | "floating note";
+export type SearchField = "name" | "type" | "column" | "row title" | "cell" | "info" | "note" | "floating note";
 
 /** One sheet that matched, in sidebar order: its first hit as the snippet,
  *  every field that matched, and how many hits it holds in all. */
@@ -100,6 +100,13 @@ export function searchProject(
         for (const cell of row.slice(1)) note("cell", cellText(cell));
       }
       note("note", node.data.notes ?? null);
+    }
+    if (node.info) {
+      for (const constant of node.info.constants) {
+        note("info", constant.name);
+        note("info", constant.value);
+      }
+      note("note", node.info.notes);
     }
     for (const floating of node.floatingNotes ?? []) note("floating note", floating.text);
     if (!count) continue;

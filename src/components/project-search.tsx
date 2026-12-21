@@ -141,7 +141,7 @@ export function ProjectSearch({ done, children }: { done: () => void; children: 
       action: () => toggle(f),
     });
     void popupMenu([
-      ...(["t", "a", "g", "f"] as const).map(item),
+      ...(["t", "a", "g", "f", "i"] as const).map(item),
       separator,
       ...(["n", "c"] as const).map(item),
       separator,

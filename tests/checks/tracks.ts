@@ -1104,4 +1104,49 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(Number.isNaN(coef([], "Missing")), "coef returns NaN when absent");
     strictEqual(typeof copyTextToClipboard, "function");
   });
+
+  check("track 22: info sheet constants and notes are searchable with #i filter across both search engines", async () => {
+    const { parseQuery, searchProject } = await import("../../src/lib/search");
+    const { searchProject: searchSidebar } = await import("../../src/lib/project-search");
+    const parsed = parseQuery("#i dose");
+    deepStrictEqual(parsed.filters, ["i"]);
+    strictEqual(parsed.text, "dose");
+
+    const nodes = {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Assay Data",
+        parentId: null,
+        data: { columns: ["Title", "Value"], rows: [["r1", "42"]] },
+      },
+      i1: {
+        id: "i1",
+        type: "info",
+        name: "Plate Protocol",
+        parentId: null,
+        info: {
+          constants: [{ id: "c1", name: "Compound", value: "Erlotinib 10 nM" }],
+          notes: "Incubate overnight at 37 C",
+        },
+      },
+    } as never;
+
+    const byName = searchProject(nodes, ["t1", "i1"], "Compound");
+    ok(byName.some((h) => h.nodeId === "i1" && h.where === "Constant name"), "finds constant name");
+    const byVal = searchProject(nodes, ["t1", "i1"], "Erlotinib");
+    ok(byVal.some((h) => h.nodeId === "i1" && h.where === "Constant (Compound)"), "finds constant value");
+    const byNote = searchProject(nodes, ["t1", "i1"], "#n overnight");
+    ok(byNote.some((h) => h.nodeId === "i1" && h.where === "Info notes"), "finds info notes under #n");
+    const infoOnly = searchProject(nodes, ["t1", "i1"], "#i");
+    deepStrictEqual(infoOnly.map((h) => h.nodeId), ["i1"], "#i lists only info sheets");
+    const notesList = searchProject(nodes, ["t1", "i1"], "#n");
+    ok(notesList.some((h) => h.nodeId === "i1" && h.where === "Info notes"), "#n lists info-sheet-only notes");
+    strictEqual(searchProject(nodes, ["t1", "i1"], "#c Erlotinib").length, 0, "#c excludes info sheets");
+
+    const sidebarHits = searchSidebar(nodes, ["t1", "i1"], {}, "Erlotinib");
+    ok(sidebarHits.some((m) => m.nodeId === "i1" && m.fields.includes("info")), "project-search finds info constant");
+    const sidebarNote = searchSidebar(nodes, ["t1", "i1"], {}, "overnight");
+    ok(sidebarNote.some((m) => m.nodeId === "i1" && m.fields.includes("note")), "project-search finds info notes");
+  });
 }
