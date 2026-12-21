@@ -191,3 +191,186 @@ export function gatePredicateFromShape(
 export function nextGateName(populations: readonly { name: string }[]): string {
   return nextGateIdentity(populations as readonly FlowPopulationRef[]).name;
 }
+
+/** Drag-to-edit an existing gate on the plot (Smit hands-on QA Dec 20
+ *  2026: drew Gate 1, no way to adjust the rectangle but numeric edit
+ *  on the sample sheet). The pure geometry behind the drag: bounds,
+ *  move, resize by edge/corner handle, polygon vertex drag. A drag
+ *  that would collapse the gate (zero/negative extent, collinear
+ *  polygon) is refused — the predicate stays as it was, like a
+ *  degenerate draw makes no population. */
+export type GateHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+export interface GateBounds { xMin: number; xMax: number; yMin: number; yMax: number }
+
+/** The axis-aligned bounds of a 2-D gate on this pair; none for
+ *  range/boolean/quadrant predicates or a gate on other parameters. */
+export function gateBounds(
+  predicate: FlowPopulationPredicate,
+  xParam: string,
+  yParam: string,
+): GateBounds | undefined {
+  switch (predicate.kind) {
+    case "rect":
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return undefined;
+      return { xMin: predicate.xMin, xMax: predicate.xMax, yMin: predicate.yMin, yMax: predicate.yMax };
+    case "ellipse": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam) return undefined;
+      // Bounds of the rotated ellipse: half-extents of its outline.
+      const t = ((predicate.rotation ?? 0) * Math.PI) / 180;
+      const hx = Math.hypot(predicate.rx * Math.cos(t), predicate.ry * Math.sin(t));
+      const hy = Math.hypot(predicate.rx * Math.sin(t), predicate.ry * Math.cos(t));
+      return { xMin: predicate.cx - hx, xMax: predicate.cx + hx, yMin: predicate.cy - hy, yMax: predicate.cy + hy };
+    }
+    case "polygon": {
+      if (predicate.xParam !== xParam || predicate.yParam !== yParam || !predicate.vertices.length)
+        return undefined;
+      let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+      for (const [x, y] of predicate.vertices) {
+        xMin = Math.min(xMin, x); xMax = Math.max(xMax, x);
+        yMin = Math.min(yMin, y); yMax = Math.max(yMax, y);
+      }
+      return { xMin, xMax, yMin, yMax };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The handle points of a gate's bounds, in axis values: corners and
+ *  edge midpoints (n = top edge, yMax side). */
+export function gateHandlePoints(b: GateBounds): { handle: GateHandle; x: number; y: number }[] {
+  const cx = (b.xMin + b.xMax) / 2;
+  const cy = (b.yMin + b.yMax) / 2;
+  return [
+    { handle: "nw", x: b.xMin, y: b.yMax }, { handle: "n", x: cx, y: b.yMax },
+    { handle: "ne", x: b.xMax, y: b.yMax }, { handle: "e", x: b.xMax, y: cy },
+    { handle: "se", x: b.xMax, y: b.yMin }, { handle: "s", x: cx, y: b.yMin },
+    { handle: "sw", x: b.xMin, y: b.yMin }, { handle: "w", x: b.xMin, y: cy },
+  ];
+}
+
+/** Is (x, y) inside the gate? Rect/ellipse by their equations,
+ *  polygon by even-odd ray cast (the membership rule stats uses). */
+export function gateContains(predicate: FlowPopulationPredicate, x: number, y: number): boolean {
+  switch (predicate.kind) {
+    case "rect":
+      return x >= predicate.xMin && x <= predicate.xMax && y >= predicate.yMin && y <= predicate.yMax;
+    case "ellipse": {
+      const t = -((predicate.rotation ?? 0) * Math.PI) / 180;
+      const dx = x - predicate.cx;
+      const dy = y - predicate.cy;
+      const u = (dx * Math.cos(t) - dy * Math.sin(t)) / predicate.rx;
+      const v = (dx * Math.sin(t) + dy * Math.cos(t)) / predicate.ry;
+      return u * u + v * v <= 1;
+    }
+    case "polygon": {
+      let inside = false;
+      const vs = predicate.vertices;
+      for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+        const [xi, yi] = vs[i];
+        const [xj, yj] = vs[j];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    default:
+      return false;
+  }
+}
+
+/** The gate moved by (dx, dy) in axis values; none for a predicate
+ *  with no 2-D geometry to move. */
+export function movedGatePredicate(
+  predicate: FlowPopulationPredicate,
+  dx: number,
+  dy: number,
+): FlowPopulationPredicate | undefined {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return undefined;
+  switch (predicate.kind) {
+    case "rect":
+      return { ...predicate, xMin: predicate.xMin + dx, xMax: predicate.xMax + dx, yMin: predicate.yMin + dy, yMax: predicate.yMax + dy };
+    case "ellipse":
+      return { ...predicate, cx: predicate.cx + dx, cy: predicate.cy + dy };
+    case "polygon":
+      return { ...predicate, vertices: predicate.vertices.map(([x, y]): [number, number] => [x + dx, y + dy]) };
+    default:
+      return undefined;
+  }
+}
+
+/** The gate with its bounds replaced (a resize drag): rect takes the
+ *  bounds, ellipse scales its radii by the bounds' growth (rotation
+ *  kept), polygon vertices map affinely from old bounds to new.
+ *  None when the new bounds collapse or the old ones are degenerate. */
+export function gatePredicateWithBounds(
+  predicate: FlowPopulationPredicate,
+  from: GateBounds,
+  to: GateBounds,
+): FlowPopulationPredicate | undefined {
+  const w0 = from.xMax - from.xMin, h0 = from.yMax - from.yMin;
+  const w1 = to.xMax - to.xMin, h1 = to.yMax - to.yMin;
+  if (!(w0 > 0) || !(h0 > 0) || !(w1 > 0) || !(h1 > 0)) return undefined;
+  if (![to.xMin, to.xMax, to.yMin, to.yMax].every(Number.isFinite)) return undefined;
+  switch (predicate.kind) {
+    case "rect":
+      return { ...predicate, xMin: to.xMin, xMax: to.xMax, yMin: to.yMin, yMax: to.yMax };
+    case "ellipse":
+      return {
+        ...predicate,
+        cx: (to.xMin + to.xMax) / 2,
+        cy: (to.yMin + to.yMax) / 2,
+        rx: predicate.rx * (w1 / w0),
+        ry: predicate.ry * (h1 / h0),
+      };
+    case "polygon":
+      return {
+        ...predicate,
+        vertices: predicate.vertices.map(([x, y]): [number, number] => [
+          to.xMin + ((x - from.xMin) / w0) * w1,
+          to.yMin + ((y - from.yMin) / h0) * h1,
+        ]),
+      };
+    default:
+      return undefined;
+  }
+}
+
+/** The gate resized by dragging `handle` to (x, y): the opposite
+ *  edge/corner stays put. None when the drag crosses it (collapse). */
+export function resizedGatePredicate(
+  predicate: FlowPopulationPredicate,
+  xParam: string,
+  yParam: string,
+  handle: GateHandle,
+  x: number,
+  y: number,
+): FlowPopulationPredicate | undefined {
+  const from = gateBounds(predicate, xParam, yParam);
+  if (!from || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const to = { ...from };
+  if (handle.includes("e")) to.xMax = x;
+  if (handle.includes("w")) to.xMin = x;
+  if (handle.includes("n")) to.yMax = y;
+  if (handle.includes("s")) to.yMin = y;
+  return gatePredicateWithBounds(predicate, from, to);
+}
+
+/** A polygon gate with vertex `index` dragged to (x, y); none when
+ *  that collapses the ring (fewer than 3 distinct, or collinear) —
+ *  the same refusal a degenerate draw gets. */
+export function gatePredicateWithVertex(
+  predicate: FlowPopulationPredicate,
+  index: number,
+  x: number,
+  y: number,
+): FlowPopulationPredicate | undefined {
+  if (predicate.kind !== "polygon" || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  if (index < 0 || index >= predicate.vertices.length) return undefined;
+  const vertices = predicate.vertices.map((v, i): [number, number] => (i === index ? [x, y] : v));
+  const distinct = vertices.filter((v, i) => vertices.findIndex((w) => w[0] === v[0] && w[1] === v[1]) === i);
+  if (distinct.length < 3) return undefined;
+  const [ax, ay] = distinct[0];
+  const [bx, by] = distinct[1];
+  if (distinct.every(([vx, vy]) => (bx - ax) * (vy - ay) - (by - ay) * (vx - ax) === 0)) return undefined;
+  return { ...predicate, vertices };
+}

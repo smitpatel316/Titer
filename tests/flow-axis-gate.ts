@@ -6,6 +6,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   appendGatePopulation,
+  gateBounds,
+  gateContains,
+  gateHandlePoints,
+  gatePredicateWithVertex,
+  movedGatePredicate,
+  resizedGatePredicate,
   defaultFlowParams,
   gateDragMode,
   gateLabel,
@@ -269,5 +275,41 @@ await (async () => {
   eq(Array.from(getColumn(sampleId, "FSC-A")), [1, 2, 3], "mirrored column readable by the plot builders");
   setFlowEnabled(false);
 })();
+
+
+// ── Drag-to-edit existing gates (Dec 20 QA) ──
+{
+  const r = { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 10, xMax: 50, yMin: 20, yMax: 80 } as const;
+  eq(gateBounds(r, "FSC-A", "SSC-A"), { xMin: 10, xMax: 50, yMin: 20, yMax: 80 }, "rect bounds");
+  eq(gateBounds(r, "FITC-A", "SSC-A"), undefined, "gate on other pair has no bounds here");
+  eq(gateHandlePoints(gateBounds(r, "FSC-A", "SSC-A")!).length, 8, "8 handles");
+  eq(movedGatePredicate(r, 5, -10), { ...r, xMin: 15, xMax: 55, yMin: 10, yMax: 70 }, "rect move");
+  eq(resizedGatePredicate(r, "FSC-A", "SSC-A", "e", 70, 0), { ...r, xMax: 70 }, "east edge resize keeps west put");
+  eq(resizedGatePredicate(r, "FSC-A", "SSC-A", "nw", 0, 100), { ...r, xMin: 0, yMax: 100 }, "corner resize");
+  eq(resizedGatePredicate(r, "FSC-A", "SSC-A", "e", 10, 0), undefined, "resize to zero width refused");
+  eq(resizedGatePredicate(r, "FSC-A", "SSC-A", "n", 0, 5), undefined, "resize crossing opposite edge refused");
+  ok(gateContains(r, 30, 50) && !gateContains(r, 60, 50), "rect contains");
+  const e = { kind: "ellipse", xParam: "FSC-A", yParam: "SSC-A", cx: 50, cy: 50, rx: 20, ry: 10 } as const;
+  eq(gateBounds(e, "FSC-A", "SSC-A"), { xMin: 30, xMax: 70, yMin: 40, yMax: 60 }, "ellipse bounds");
+  eq(movedGatePredicate(e, -10, 5), { ...e, cx: 40, cy: 55 }, "ellipse move");
+  eq(resizedGatePredicate(e, "FSC-A", "SSC-A", "e", 90, 0),
+    { ...e, cx: 60, rx: 30 }, "ellipse east resize scales rx, centre follows");
+  ok(gateContains(e, 50, 50) && !gateContains(e, 69, 59), "ellipse contains by equation");
+  const poly = { kind: "polygon", xParam: "FSC-A", yParam: "SSC-A", vertices: [[0, 0], [10, 0], [10, 10], [0, 10]] as [number, number][] } as const;
+  eq(movedGatePredicate(poly, 1, 2), { ...poly, vertices: [[1, 2], [11, 2], [11, 12], [1, 12]] }, "polygon move");
+  eq(resizedGatePredicate(poly, "FSC-A", "SSC-A", "se", 20, -10),
+    { ...poly, vertices: [[0, -10], [20, -10], [20, 10], [0, 10]] }, "polygon resize scales vertices affinely");
+  eq(gatePredicateWithVertex(poly, 1, 14, -2),
+    { ...poly, vertices: [[0, 0], [14, -2], [10, 10], [0, 10]] }, "polygon vertex drag");
+  eq(gatePredicateWithVertex({ ...poly, vertices: [[0, 0], [10, 0], [5, 10]] as [number, number][] }, 1, 0, 0), undefined, "vertex collapse below 3 distinct refused");
+  eq(gatePredicateWithVertex({ ...poly, vertices: [[0, 0], [10, 0], [5, 10]] as [number, number][] }, 2, 5, 0), undefined, "vertex drag to collinear refused");
+  ok(gateContains(poly, 5, 5) && !gateContains(poly, 15, 5), "polygon contains");
+  eq(movedGatePredicate({ kind: "range", param: "FSC-A", min: 1 }, 1, 1), undefined, "range gate not drag-editable");
+  // Wiring: hook commits via setPopulationPredicate; bar dedupes All events.
+  const viewSrc = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(viewSrc.includes("useFlowGateEdit") && viewSrc.includes("setPopulationPredicate"), "gate drag commits via setPopulationPredicate");
+  ok(bar.includes("p.parentId !== null"), "population picker skips root (one All events)");
+  ok(bar.includes("Drag a gate to move it"), "drag hint on the bar");
+}
 
 console.log(`flow-axis-gate: ${n} pins passed`);
