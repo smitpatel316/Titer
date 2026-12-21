@@ -43699,7 +43699,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   const panel = readSource("../src/views/graphs/format-panel.tsx");
   ok(panel.includes('label="Size (px)"'));
   ok(panel.includes('label="Font size (px)"'));
-  ok(panel.includes('label={`${shown} title spacing (px)`}'));
+  ok(panel.includes('label="X title spacing (px)"') && panel.includes('label="Y title spacing (px)"'));
   const sections = readFormatSectionsSource();
   ok(sections.includes('label="Bracket ends"'));
   ok(sections.includes('label="Caps (px)"'));
@@ -73446,17 +73446,17 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // Sweep 157: pin the real-data upgrade paths explicitly — seen the
   // previous release shows only the newest entry; seen one release
   // earlier (skipped one) shows both, newest first. These name the
-  // base 2.15.10 entries: when a newer entry lands on top, the
+  // base 2.15.11 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.9").map((e) => e.version),
-    ["2.15.10"],
-    "seen 2.15.9: only the 2.15.10 entry shows",
+    visibleWhatsNewEntries("2.15.10").map((e) => e.version),
+    ["2.15.11"],
+    "seen 2.15.10: only the 2.15.11 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.8").map((e) => e.version),
-    ["2.15.10", "2.15.9"],
-    "seen 2.15.8 (skipped 2.15.9): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.15.9").map((e) => e.version),
+    ["2.15.11", "2.15.10"],
+    "seen 2.15.9 (skipped 2.15.10): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -73595,50 +73595,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.15.10", "2.15.9", "2.15.8"], "prev 2.15.1 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.15.11", "2.15.10", "2.15.9"], "prev 2.15.1 sees the three newer entries");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.15.0")),
-    ["2.15.10", "2.15.9", "2.15.8"],
+    ["2.15.11", "2.15.10", "2.15.9"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.10")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.15.10"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.11")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.15.11"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.15.10"],
+    ["2.15.11"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -80845,12 +80845,12 @@ check("an axis titled by default shows its title until it is deleted (1.1.3)", (
   });
 });
 
-check("sweep 85: typing an axis title in Format ▸ Text restores a title deleted on the plot", () => {
+check("sweep 85: typing an axis title in Format ▸ Axes restores a title deleted on the plot", () => {
   // The panel's Text rows used to store the label only, leaving `noTitles`
   // set — the graph stayed untitled. They now go through `withTitle`, the
   // same call the on-plot title typing makes — X, Y and Right Y alike.
   const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
-  ok(panel.includes("withTitle(options, keyOf(shown), label)"), "the X/Y title rows don't clear noTitles when a title is typed");
+  ok(panel.includes('withTitle(options, "x", label)') && panel.includes('withTitle(options, "y", label)'), "the X/Y title rows don't clear noTitles when a title is typed");
   ok(panel.includes('withTitle(options, "y2", y2Label)'), "the Right Y title row doesn't clear noTitles when a title is typed");
   // The behavior itself: a deleted title comes back when typed.
   const options = newGraphOptions("xy-scatter");

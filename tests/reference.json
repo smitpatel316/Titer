@@ -16398,7 +16398,8 @@
     "x": 1.5,
     "y": 101.218107
    }
-  ]
+  ],
+  "summary": "The smoother follows the trend of 10 points (lowess span f = 0.6667), leaving a residual sum of squares of 161.8 — it describes the shape, it does not test it."
  },
  "spline-lowess doseLog {\"y\":\"Response\",\"method\":\"spline\",\"f\":0.6666666666666666,\"spar\":0.5}": {
   "testType": "spline-lowess",
@@ -16893,7 +16894,8 @@
     "x": 1.5,
     "y": 104.169767
    }
-  ]
+  ],
+  "summary": "The smoother follows the trend of 10 points (smoothing spline), leaving a residual sum of squares of 257.4 — it describes the shape, it does not test it."
  },
  "spline-lowess doseLog {\"y\":\"Response\",\"method\":\"spline\",\"f\":0.6666666666666666}": {
   "testType": "spline-lowess",
@@ -17388,7 +17390,8 @@
     "x": 1.5,
     "y": 99.1
    }
-  ]
+  ],
+  "summary": "The smoother follows the trend of 10 points (smoothing spline), leaving a residual sum of squares of 1.471e-21 — it describes the shape, it does not test it."
  },
  "spline-lowess doseLog {\"y\":\"Response\",\"method\":\"lowess\",\"f\":0}": {
   "error": "The span must be between 0 and 1."
@@ -30723,7 +30726,8 @@
     "high": 2,
     "dependency": 0.8163100622
    }
-  ]
+  ],
+  "summary": "Binding rises toward a maximum of 100 (Bmax; 95% CI 100 to 100); half of it is reached at a concentration of 5 (Kd; 95% CI 5 to 5)."
  },
  "binding-saturation bindTwoSite {\"model\":\"two-site-specific\"}": {
   "testType": "binding-saturation",
@@ -30919,7 +30923,8 @@
     "high": 2,
     "dependency": 0.5696920467
    }
-  ]
+  ],
+  "summary": "Binding rises toward a maximum of 100 (Bmax; 95% CI 100 to 100); half of it is reached at a concentration of 5 (Kd; 95% CI 5 to 5)."
  },
  "binding-saturation bindTwoSiteNs {\"y\":\"Total\",\"y2\":\"Nonspecific\",\"model\":\"two-site-total-and-ns\"}": {
   "testType": "binding-saturation",
@@ -31233,7 +31238,8 @@
     "high": 0.3,
     "dependency": 0.7445284966
    }
-  ]
+  ],
+  "summary": "Dissociates at Koff = 0.3."
  },
  "binding-kinetics bindKinetics {\"y\":\"TwoPhase\",\"model\":\"association-two-phase\"}": {
   "testType": "binding-kinetics",
@@ -31747,7 +31753,8 @@
     "high": 0.5,
     "dependency": 0.8505972381
    }
-  ]
+  ],
+  "summary": "Binding rises toward a maximum of 100 (Bmax; 95% CI 100 to 100); it associates at Kon = 100000000; dissociates at Koff = 0.1."
  },
  "binding-kinetics bindAssocThenDissoc {\"model\":\"association-then-dissociation\",\"hotNM\":1,\"time0\":100}": {
   "error": "Time0 must lie strictly inside the observed time range, with data on both sides."
@@ -31862,7 +31869,8 @@
     "high": 0.5,
     "dependency": 0.6528187125
    }
-  ]
+  ],
+  "summary": "Binding rises toward a maximum of 100 (Bmax; 95% CI 100 to 100); it associates at Kon = 100000000; dissociates at Koff = 0.1."
  },
  "enzyme-inhibition enzMixed {\"model\":\"mixed\",\"inhibitorConcentrations\":{\"0 nM\":0,\"5 nM\":5,\"20 nM\":20}}": {
   "testType": "enzyme-inhibition",
@@ -31970,7 +31978,8 @@
     "high": 2,
     "dependency": 0.9364594875
    }
-  ]
+  ],
+  "summary": "The inhibitor binds with Ki = 5 (95% CI 5 to 5) — lower means tighter binding; the enzyme reaches half its maximum rate at Km = 10; its maximum rate is Vmax = 100."
  },
  "enzyme-inhibition enzCompetitive {\"model\":\"competitive\",\"inhibitorConcentrations\":{\"0 nM\":0,\"5 nM\":5,\"20 nM\":20}}": {
   "testType": "enzyme-inhibition",
@@ -32068,7 +32077,8 @@
     "high": 5,
     "dependency": 0.6230459639
    }
-  ]
+  ],
+  "summary": "The inhibitor binds with Ki = 5 (95% CI 5 to 5) — lower means tighter binding; the enzyme reaches half its maximum rate at Km = 10; its maximum rate is Vmax = 100."
  },
  "enzyme-inhibition enzCompetitive {\"model\":\"mixed\",\"inhibitorConcentrations\":{\"0 nM\":0,\"5 nM\":5,\"20 nM\":20}}": {
   "testType": "enzyme-inhibition",
@@ -32177,7 +32187,8 @@
     "unstable": true,
     "dependency": 0.7041981021
    }
-  ]
+  ],
+  "summary": "The inhibitor binds with Ki = 5 (95% CI 5 to 5) — lower means tighter binding; the enzyme reaches half its maximum rate at Km = 10; its maximum rate is Vmax = 100."
  },
  "enzyme-inhibition enzMorrison {\"model\":\"morrison\",\"enzymeConcentration\":5}": {
   "testType": "enzyme-inhibition",
@@ -32332,7 +32343,8 @@
     "low": null,
     "high": null
    }
-  ]
+  ],
+  "summary": "The inhibitor binds with Ki = 1 (95% CI — to —) — lower means tighter binding."
  },
  "enzyme-inhibition enzNoZero {\"model\":\"mixed\",\"inhibitorConcentrations\":{\"5 nM\":5,\"20 nM\":20}}": {
   "error": "Include an uninhibited series ([I] = 0) — Vmax and Km cannot be determined without it."
@@ -32446,7 +32458,8 @@
     "high": 2,
     "dependency": 0.9364594875
    }
-  ]
+  ],
+  "summary": "The inhibitor binds with Ki = 5 (95% CI 5 to 5) — lower means tighter binding; the enzyme reaches half its maximum rate at Km = 10; its maximum rate is Vmax = 100."
  },
  "dose-response-special schild {\"model\":\"schild-slope-1\",\"antagonistConcentrations\":{\"0 M\":0,\"1e-8 M\":1e-8,\"1e-7 M\":1e-7}}": {
   "testType": "dose-response-special",
@@ -32588,7 +32601,8 @@
     "high": 8.000000001,
     "dependency": 0.6143669896
    }
-  ]
+  ],
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild\",\"antagonistConcentrations\":{\"0 M\":0,\"1e-8 M\":1e-8,\"1e-7 M\":1e-7}}": {
   "testType": "dose-response-special",
@@ -32740,7 +32754,8 @@
     "high": 1.000000001,
     "dependency": 0.7981790033
    }
-  ]
+  ],
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild-slope-1\",\"antagonistConcentrations\":{\"0 M\":0,\"1e-8 M\":10,\"1e-7 M\":100},\"bUnits\":\"nM\"}": {
   "testType": "dose-response-special",
@@ -32882,7 +32897,8 @@
     "high": -0.9999999993,
     "dependency": 0.6143726404
    }
-  ]
+  ],
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 10 — lower means a more potent antagonist."
  },
  "dose-response-special schild {\"model\":\"schild-slope-1\"}": {
   "testType": "dose-response-special",
@@ -33024,7 +33040,8 @@
     "high": 8.000000001,
     "dependency": 0.6143669896
    }
-  ]
+  ],
+  "summary": "Without inhibitor, half the effect is reached at EC50 = 1e-6. The inhibitor shifts the curve by a dose ratio of 2, 11, giving Kb = 1e-8 — lower means a more potent antagonist."
  },
  "dose-response-special ec50shift {\"model\":\"ec50-shift\",\"antagonistConcentrations\":{\"0 nM\":0,\"10 nM\":10},\"bUnits\":\"nM\"}": {
   "testType": "dose-response-special",
@@ -33160,7 +33177,8 @@
     "low": null,
     "high": null
    }
-  ]
+  ],
+  "summary": "The inhibitor shifts the curve by a dose ratio of 10."
  },
  "dose-response-special operational {\"model\":\"operational-partial\"}": {
   "testType": "dose-response-special",

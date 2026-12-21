@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.11",
+    title: "Titer 2.15.11 \u2014 plain words everywhere, axis titles grouped",
+    items: [
+      "Plain-words conclusions now cover binding, enzyme inhibition, dose-response special, spline/lowess, smooth/differentiate/integrate, remove-baseline and the table transforms \u2014 every analysis says what it found.",
+      "Format panel: each axis title and its spacing now sit with that axis's scale, range and breaks instead of under Text.",
+      "Headless CLI: convert writes atomically through the same validated path as export, so a crash cannot corrupt an existing output.",
+    ],
+  },
+  {
     version: "2.15.10",
     title: "Titer 2.15.10 \u2014 sweep 157 fixes land",
     items: [

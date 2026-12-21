@@ -829,6 +829,76 @@ export function conclusionOf(
         : `The data don't show a significant effect of any term, allowing for the repeated measurements on each subject (mixed-effects model; each term's P below). That doesn't prove none has one.`;
     }
 
+    // Seq 955 remainder: binding/enzyme/dose-response-special fits,
+    // smoothers, baseline removal and the table-transform family.
+    case "binding-saturation":
+    case "binding-kinetics":
+    case "enzyme-inhibition": {
+      const coef = (term: string) => result.coefficients?.find((c) => c.term === term);
+      const parts: string[] = [];
+      const bmax = coef("Bmax"), kd = coef("Kd");
+      if (bmax) parts.push(`binding rises toward a maximum of ${num(bmax.estimate)} (Bmax; ${ci(bmax.low, bmax.high)})`);
+      if (kd) parts.push(`half of it is reached at a concentration of ${num(kd.estimate)} (Kd; ${ci(kd.low, kd.high)})`);
+      const kon = coef("Kon"), koff = coef("Koff");
+      if (kon) parts.push(`it associates at Kon = ${num(kon.estimate)}`);
+      if (koff) parts.push(`dissociates at Koff = ${num(koff.estimate)}`);
+      const ki = coef("Ki"), km = coef("Km"), vmax = coef("Vmax");
+      if (ki) parts.push(`the inhibitor binds with Ki = ${num(ki.estimate)} (${ci(ki.low, ki.high)}) — lower means tighter binding`);
+      if (km) parts.push(`the enzyme reaches half its maximum rate at Km = ${num(km.estimate)}`);
+      if (vmax) parts.push(`its maximum rate is Vmax = ${num(vmax.estimate)}`);
+      if (!parts.length) return undefined;
+      const text = parts.join("; ");
+      return text.charAt(0).toUpperCase() + text.slice(1) + ".";
+    }
+
+    case "dose-response-special": {
+      const ec50 = stat("EC50 (control)");
+      const kb = result.stats.find((x) => x.label.startsWith("Kb"));
+      const ratios = result.stats.filter((x) => x.label.startsWith("Dose ratio"));
+      if (ec50 == null && !kb && !ratios.length) return undefined;
+      return (
+        (ec50 != null ? `Without inhibitor, half the effect is reached at EC50 = ${num(ec50)}. ` : "") +
+        (ratios.length
+          ? `The inhibitor shifts the curve by a dose ratio of ${ratios.map((r) => num(r.value)).join(", ")}` +
+            (kb ? `, giving Kb = ${num(kb.value)} — lower means a more potent antagonist.` : ".")
+          : kb
+            ? `Kb = ${num(kb.value)} — lower means a more potent antagonist.`
+            : "")
+      ).trim();
+    }
+
+    case "spline-lowess": {
+      const n = stat("Complete pairs");
+      const rss = stat("Residual sum of squares");
+      if (n == null) return undefined;
+      const span = stat("Span (f)");
+      return `The smoother follows the trend of ${num(n)} points${span != null ? ` (lowess span f = ${num(span)})` : " (smoothing spline)"}, leaving a residual sum of squares of ${num(rss)} — it describes the shape, it does not test it.`;
+    }
+
+    case "smooth-differentiate-integrate": {
+      const rows = result.stats.filter((x) => x.label.endsWith("— N"));
+      if (!rows.length) return undefined;
+      return `The smoothed curve, its slope and its area were computed for ${rows.map((r) => r.label.replace(" — N", "")).join(", ")} (the new table holds the values).`;
+    }
+
+    case "remove-baseline": {
+      const rows = result.stats.filter((x) => x.label.startsWith("Baseline for"));
+      if (!rows.length) return undefined;
+      return `Each column's baseline (${rows.map((r) => `${r.label.replace("Baseline for ", "")} ${num(r.value)}`).join(", ")}) was subtracted, so the new table starts from zero.`;
+    }
+
+    case "transform-data":
+    case "transform-concentrations":
+    case "normalize":
+    case "transpose":
+    case "extract-rearrange":
+    case "select-transform":
+    case "prune-rows":
+    case "fraction-of-total":
+    case "row-means-totals":
+    case "plot-function":
+      return "The new table below holds the transformed values; the original table is unchanged.";
+
     case "competing-risks": {
       // The runner reports each cause's cumulative incidence at the
       // last event time, no P value.
