@@ -79,7 +79,7 @@ check("collapsed + link round-trip through .hlx; a bad link is dropped on read",
 check("component offers minimize/expand and opens the link externally", () => {
   const ui = read("src/components/floating-notes.tsx");
   ok(ui.includes("Minimize note") && ui.includes("Expand note"), "collapse toggle");
-  ok(ui.includes("noteSummary(note.text)"), "collapsed shows the summary line");
+  ok(ui.includes("noteSummary(stripNoteFormat(note.text))"), "collapsed shows the summary line");
   ok(ui.includes("openUrl(note.link!)"), "link opens in the system browser");
   ok(ui.includes("validNoteLink(draftLink)"), "link field validated on commit");
 });

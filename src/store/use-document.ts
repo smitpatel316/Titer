@@ -1586,6 +1586,7 @@ export function useDocument() {
       ...(copy.projectName ? { projectName: copy.projectName } : {}),
       ...(copy.scripts?.length ? { scripts: copy.scripts } : {}),
       ...(copy.savedLayouts?.length ? { savedLayouts: copy.savedLayouts } : {}),
+      ...(copy.tableFolders?.length ? { tableFolders: copy.tableFolders } : {}),
       ...(copy.fileUnknowns ? { fileUnknowns: copy.fileUnknowns } : {}),
       ...(copy.projectUnknowns ? { projectUnknowns: copy.projectUnknowns } : {}),
       filePath: target,

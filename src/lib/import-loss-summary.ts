@@ -106,6 +106,7 @@ export interface WriteReportLike {
   graphsNotWritten?: string[];
   layoutsNotWritten?: string[];
   savedLayoutsNotWritten?: string[];
+  foldersNotWritten?: string[];
   infoSheets: string[];
   issues: LossIssue[];
 }
@@ -260,6 +261,13 @@ export function writeLossReport(
   }
   for (const name of report.layoutsNotWritten ?? []) {
     dropped.push(`layout “${name}” not written — Prism does not carry Titer figures`);
+  }
+  for (const name of report.foldersNotWritten ?? []) {
+    dropped.push(
+      targetFormat === "pzfx"
+        ? `table folder “${name}” not written — a .pzfx file carries no Titer table folders; its tables are written, ungrouped`
+        : `table folder “${name}” not written — a .prism file carries no Titer table folders; its tables are written, ungrouped`,
+    );
   }
   for (const name of report.savedLayoutsNotWritten ?? []) {
     dropped.push(

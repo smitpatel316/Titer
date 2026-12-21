@@ -463,9 +463,12 @@ export function conclusionOf(
             });
         const dir = trendSign(shares);
         const where = acrossCols ? "across the columns" : "down the rows";
+        // Sweep 158: across the columns the share is the first ROW's, so
+        // name the first row title, not the first column/set.
+        const shareOf = acrossCols ? table.titles[0] || "Row 1" : first;
         return sig(tpv)
-          ? `The share of ${q(first)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily ${where}, in their order (${P(tpv)}).`
-          : `The data don't show that the share of ${q(first)} rises or falls ${where} (${P(tpv)}).`;
+          ? `The share of ${q(shareOf)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily ${where}, in their order (${P(tpv)}).`
+          : `The data don't show that the share of ${q(shareOf)} rises or falls ${where} (${P(tpv)}).`;
       }
       return sig(pv)
         ? `How the counts split across the columns differs from row to row (${P(pv)}; Cramér's V = ${num(stat("Cramér's V"))}, from 0, no link, to 1).`
@@ -747,10 +750,12 @@ export function conclusionOf(
     case "descriptive-statistics": {
       if (!result.groups.length) return undefined;
       return result.groups
-        .map(
-          (g) =>
-            `${q(g.name)}: mean ${num(g.mean)} (SD ${num(g.sd)}), median ${num(g.median)}, from ${g.n} values` +
-            (g.min != null && g.max != null ? `, ranging ${num(g.min)} to ${num(g.max)}.` : "."),
+        .map((g) =>
+          // Sweep 158: an empty group has no mean to report.
+          g.n === 0 || g.mean == null
+            ? `${q(g.name)}: no values.`
+            : `${q(g.name)}: mean ${num(g.mean)} (SD ${num(g.sd)}), median ${num(g.median)}, from ${g.n} ${g.n === 1 ? "value" : "values"}` +
+              (g.min != null && g.max != null ? `, ranging ${num(g.min)} to ${num(g.max)}.` : "."),
         )
         .join(" ");
     }
@@ -791,7 +796,9 @@ export function conclusionOf(
       return cols
         .map((c) => {
           const top = [...c.bins].sort((a, b) => b.count - a.count)[0];
-          return top
+          // Sweep 158: bins exist but hold nothing — say so, not "most
+          // often … (0 of them, 0%)".
+          return top && top.count > 0
             ? `${q(c.column)}'s values fall most often between ${num(top.lower)} and ${num(top.upper)} (${top.count} of them, ${percent(top.relativeFrequency)}).`
             : `${q(c.column)} has no values to bin.`;
         })

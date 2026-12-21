@@ -100,13 +100,65 @@ fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
 /// Escape a note line's leading Markdown structure (#, >, -, …): the
 /// user's text, not report structure (sweep 157).
 fn escape_note_text(text: &str) -> String {
+    // Parity with the TS report's escapeNoteText (sweep 158): headings,
+    // quotes, lists (bulleted and numbered), fences, setext/thematic
+    // lines, indented code and raw HTML are structure, not note text.
     text.lines()
         .map(|line| {
             let trimmed = line.trim_start();
             let lead = line.len() - trimmed.len();
+            let escape_at = |at: usize| {
+                format!("{}\\{}{}", &line[..lead + at], &trimmed[at..at + 1], &trimmed[at + 1..])
+            };
+            if line.starts_with("    ") || line.starts_with('\t') {
+                if let Some(at) = trimmed.find(|c: char| !c.is_whitespace()) {
+                    return escape_at(at);
+                }
+                return line.to_string();
+            }
             match trimmed.chars().next() {
-                Some(c @ ('#' | '>' | '-' | '+' | '*')) => {
-                    format!("{}\\{}{}", &line[..lead], c, &trimmed[c.len_utf8()..])
+                Some('<') => escape_at(0),
+                Some('#') => {
+                    let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+                    if hashes <= 6
+                        && trimmed[hashes..].chars().next().is_none_or(|c| c.is_whitespace())
+                    {
+                        escape_at(0)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                Some('>') => escape_at(0),
+                Some(c @ ('-' | '+' | '*')) => {
+                    let rest = &trimmed[1..];
+                    if rest.is_empty()
+                        || rest.starts_with(char::is_whitespace)
+                        || (c == '-'
+                            && trimmed.chars().all(|c| c == '-' || c.is_whitespace())
+                            && trimmed.matches('-').count() >= 3)
+                    {
+                        escape_at(0)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                Some(c) if c.is_ascii_digit() => {
+                    let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+                    let rest = &trimmed[digits..];
+                    if (rest.starts_with('.') || rest.starts_with(')'))
+                        && rest[1..].starts_with(char::is_whitespace)
+                    {
+                        escape_at(digits)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                _ if trimmed.starts_with("```")
+                    || trimmed.starts_with("~~~")
+                    || (trimmed.len() >= 3
+                        && trimmed.chars().all(|c| c == '=' || c.is_whitespace())) =>
+                {
+                    escape_at(0)
                 }
                 _ => line.to_string(),
             }
@@ -122,14 +174,24 @@ fn floating_link(link: Option<&str>) -> String {
     let Some(text) = link.map(str::trim).filter(|t| !t.is_empty()) else {
         return String::new();
     };
-    let url_like = (text.starts_with("https://")
-        || text.starts_with("http://")
-        || text.starts_with("mailto:"))
-        && !text.chars().any(|c| c.is_whitespace() || "()<>".contains(c));
+    // Sweep 158 parity: scheme match is case-insensitive, a backslash
+    // breaks an autolink, and the plain branch escapes backslashes first.
+    let lower = text.to_ascii_lowercase();
+    let url_like = (lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:"))
+        && !text
+            .chars()
+            .any(|c| c.is_whitespace() || "()<>\\".contains(c));
     if url_like {
         format!(" (<{text}>)")
     } else {
-        format!(" ({})", text.replace('(', "\\(").replace(')', "\\)"))
+        format!(
+            " ({})",
+            text.replace('\\', "\\\\")
+                .replace('(', "\\(")
+                .replace(')', "\\)")
+        )
     }
 }
 

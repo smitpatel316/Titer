@@ -30,7 +30,7 @@ import { foreignTemplateMessage, prismTemplateReadMessage } from "../lib/templat
 import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 import { recordExport, recordImport } from "../lib/telemetry-usage";
 import * as native from "../native";
-import type { ProjectNode, ProjectScript } from "./types";
+import type { ProjectNode, ProjectScript, SavedLayout, TableFolder } from "./types";
 
 /** The project as a document job sees it: the store state, nothing more. */
 export interface DocumentState {
@@ -42,6 +42,10 @@ export interface DocumentState {
   /** The project's saved Prism scripts (seq 228) — a save must carry them,
    *  or an MCP save would silently drop what the GUI saved. */
   scripts?: ProjectScript[];
+  /** Saved layouts + table folders (seq 459/954) — a save must carry
+   *  them, or an MCP save would silently drop what the GUI saved. */
+  savedLayouts?: SavedLayout[];
+  tableFolders?: TableFolder[];
   fileUnknowns?: Record<string, unknown>;
   projectUnknowns?: Record<string, unknown>;
   filePath: string | null;
@@ -95,6 +99,8 @@ export interface DocumentDeps {
     activeNodeId: string | null;
     projectName?: string;
     scripts?: ProjectScript[];
+    savedLayouts?: SavedLayout[];
+    tableFolders?: TableFolder[];
     fileUnknowns?: Record<string, unknown>;
     projectUnknowns?: Record<string, unknown>;
     filePath: string | null;
@@ -210,6 +216,9 @@ export interface SaveWriteReport {
   /** Saved layout style presets not written — present only when the
    *  project holds any (parity2 workflow-fidelity). */
   saved_layouts_not_written?: string[];
+  /** Table folders not written — present only when the project holds
+   *  any (seq 954/289); the tables are written, ungrouped. */
+  folders_not_written?: string[];
   info_sheets_written: string[];
   issues: PrismWriteIssue[];
   /** The UI's verbatim report text (`formatWriteReport` / `formatPzfxWriteReport`). */
@@ -229,6 +238,7 @@ export function toSaveWriteReport(report: PrismWriteReport, format: "prism" | "p
     ...(report.savedLayoutsNotWritten?.length
       ? { saved_layouts_not_written: report.savedLayoutsNotWritten }
       : {}),
+    ...(report.foldersNotWritten?.length ? { folders_not_written: report.foldersNotWritten } : {}),
     info_sheets_written: report.infoSheets,
     issues: report.issues,
     summary: format === "prism" ? formatWriteReport(report) : formatPzfxWriteReport(report),
@@ -262,6 +272,8 @@ export async function buildSaveBytes(
     activeNodeId: state.activeNodeId,
     projectName: state.projectName,
     scripts: state.scripts,
+    savedLayouts: state.savedLayouts,
+    tableFolders: state.tableFolders,
     fileUnknowns: state.fileUnknowns,
     projectUnknowns: state.projectUnknowns,
   };
@@ -494,6 +506,7 @@ export interface MergeDeps {
     rootOrder: string[];
     childOrder: Record<string, string[]>;
     activeNodeId: string | null;
+    tableFolders?: TableFolder[];
   }) => void;
   io: DocumentIo;
 }
@@ -593,7 +606,13 @@ export async function executeMergeProject(
     throw new Error(`“${fileName(args.path)}” has no sheets to merge.`);
   }
   const merged = mergeProjects(
-    { nodes: state.nodes, rootOrder: state.rootOrder, childOrder: state.childOrder, activeNodeId: state.activeNodeId },
+    {
+      nodes: state.nodes,
+      rootOrder: state.rootOrder,
+      childOrder: state.childOrder,
+      activeNodeId: state.activeNodeId,
+      tableFolders: state.tableFolders,
+    },
     incoming,
     sourceName,
     args.path,
@@ -603,6 +622,7 @@ export async function executeMergeProject(
     rootOrder: merged.rootOrder,
     childOrder: merged.childOrder,
     activeNodeId: merged.activeNodeId,
+    tableFolders: merged.tableFolders,
   });
   // Anonymous usage telemetry (Plane 10, Lane B): a successful MCP
   // merge (an import), by format enum only.

@@ -121,7 +121,8 @@ import { textSizes, useDrawingEdit } from "./drawings/drawing-edit";
 import { dragTitleGap } from "./title-drag";
 import { TitleField, type TitleTyping } from "./title-field";
 import { bracketAt, dragBracket } from "./bracket-drag";
-import { fitZoom } from "../../store/use-layout";
+import { fitZoom, useLayout } from "../../store/use-layout";
+import { graphElementSection } from "./graph-element-target";
 import {
   DEFAULT_FONT_CHANGED_EVENT,
   GRAPH_ALERTS_CHANGED_EVENT,
@@ -171,6 +172,7 @@ type Size = { width: number; height: number };
 type Margins = { l: number; r: number; t: number; b: number };
 
 export function GraphView({ node }: { node: ProjectNode }) {
+  const { openFormatSection } = useLayout();
   const { nodes, rootOrder, childOrder, updateGraph, updateTable, setGraphSources, setActiveNode, openSelector, activeTabId, updateFlowSampleGating } =
     useProjectStore();
   const type = node.graphType!;
@@ -2276,6 +2278,16 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     aria-describedby={graphDescId}
                     className="focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     style={{ width: size.width, height: size.height }}
+                    onDoubleClick={(e) => {
+                      // Seq 956: double-click an axis, legend, title or
+                      // series to open its Format-panel settings. Title
+                      // and legend entries keep their in-place typing
+                      // when that gesture already claimed the press;
+                      // drawings classify to null and keep text editing.
+                      if (titleTyping || legendTyping) return;
+                      const section = graphElementSection(e.target);
+                      if (section) openFormatSection(section);
+                    }}
                     onKeyDown={(e) => {
                       // Keyboard zoom (seq 319): the gesture's equivalent
                       // on the plot itself, ignored inside fields.

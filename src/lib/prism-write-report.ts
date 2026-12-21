@@ -23,6 +23,10 @@ export interface PrismWriteReport {
   /** Saved layout style presets present that weren't written, named —
    *  neither format carries Titer's presets (parity2 workflow-fidelity). */
   savedLayoutsNotWritten?: string[];
+  /** Table folders present that weren't written, named (seq 954/289):
+   *  neither format carries Titer's sidebar grouping; the tables
+   *  themselves are written, ungrouped. */
+  foldersNotWritten?: string[];
   /** Info sheets written, in project order. */
   infoSheets: string[];
   issues: PrismWriteIssue[];
@@ -43,7 +47,13 @@ export function collectGraphsLayoutsNotWritten(project: {
   rootOrder: string[];
   childOrder: Record<string, string[] | undefined>;
   savedLayouts?: { id: string; name: string }[];
-}): { graphsNotWritten: string[]; layoutsNotWritten: string[]; savedLayoutsNotWritten: string[] } {
+  tableFolders?: { id: string; name: string }[];
+}): {
+  graphsNotWritten: string[];
+  layoutsNotWritten: string[];
+  savedLayoutsNotWritten: string[];
+  foldersNotWritten: string[];
+} {
   const graphsNotWritten: string[] = [];
   const layoutsNotWritten: string[] = [];
   const seen = new Set<string>();
@@ -69,6 +79,7 @@ export function collectGraphsLayoutsNotWritten(project: {
     graphsNotWritten,
     layoutsNotWritten,
     savedLayoutsNotWritten: (project.savedLayouts ?? []).map((l) => l.name),
+    foldersNotWritten: (project.tableFolders ?? []).map((f) => f.name),
   };
 }
 
@@ -166,6 +177,11 @@ export function formatWriteReport(report: PrismWriteReport): string {
   if (report.savedLayoutsNotWritten?.length) {
     lines.push(
       `Saved layout style presets not written: ${report.savedLayoutsNotWritten.length} — ${report.savedLayoutsNotWritten.join(", ")}`,
+    );
+  }
+  if (report.foldersNotWritten?.length) {
+    lines.push(
+      `Table folders not written: ${report.foldersNotWritten.length} — ${report.foldersNotWritten.join(", ")} (the tables are written, ungrouped)`,
     );
   }
   for (const issue of report.issues)

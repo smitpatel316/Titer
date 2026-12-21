@@ -1934,11 +1934,26 @@ export interface ProjectScript {
   runOnClose: boolean;
 }
 
+/** A named, colored folder grouping tables in the sidebar (seq 954).
+ *  The folder itself holds no data: a table names its folder with
+ *  `folderId`, so deleting a folder keeps its tables (they return to
+ *  the ungrouped list) and a table's children travel with it. */
+export interface TableFolder {
+  id: string;
+  name: string;
+  color: SheetHighlight;
+  /** Folded in the sidebar. Omitted: expanded. */
+  collapsed?: boolean;
+}
+
 export interface ProjectNode {
   id: string;
   type: NodeType;
   name: string;
   parentId: string | null;
+  /** Tables only (seq 954): the sidebar folder this table sits in.
+   *  Omitted: ungrouped. A dangling id reads as ungrouped. */
+  folderId?: string;
   /** Floating notes pinned to this sheet (any type): shown on screen, never
    *  printed or exported. Omitted when the sheet has none. */
   floatingNotes?: FloatingNote[];

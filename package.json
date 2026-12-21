@@ -1,6 +1,6 @@
 {
   "name": "titer",
-  "version": "2.15.11",
+  "version": "2.15.12",
   "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -69,7 +69,7 @@
     "test:plane24": "node --import tsx tests/plane24/a.ts && node --import tsx tests/plane24/b.ts && node --import tsx tests/plane24/e.ts",
     "test:plane25": "node --import tsx tests/plane25/a.ts && node --import tsx tests/plane25/b.ts && node --import tsx tests/plane25/c.ts && node --import tsx tests/plane25/e.ts",
     "test:plane26": "node --import tsx tests/plane26/cr-burndown.ts && node --import tsx tests/plane26/seq942-copy-methods.ts && node --import tsx tests/plane26/seq938-bayes-tost.ts && node --import tsx tests/plane26/estimation940.ts && node --import tsx tests/plane26/seq944-formulas.ts && node --import tsx tests/plane26/seq939-venn-upset.ts",
-    "test:plane27": "node --import tsx tests/plane27/c.ts && node --import tsx tests/plane27/f.ts && node --import tsx tests/plane27/d.ts && node --import tsx tests/plane27/checkin-r.ts && node --import tsx tests/plane27/headless-harness.ts && node --import tsx tests/plane27/e2e-headless.ts",
+    "test:plane27": "node --import tsx tests/plane27/c.ts && node --import tsx tests/plane27/f.ts && node --import tsx tests/plane27/d.ts && node --import tsx tests/plane27/checkin-r.ts && node --import tsx tests/plane27/validation.ts && node --import tsx tests/plane27/headless-harness.ts && node --import tsx tests/plane27/e2e-headless.ts",
     "test:fcs-open": "node --import tsx tests/fcs-open-routing.ts",
     "test:plane28": "node --import tsx tests/plane28/checkin-r.ts && node --import tsx tests/plane28/cumming-log-ratio.ts && node --import tsx tests/plane28/seq938-followon.ts && node --import tsx tests/plane28/seq946-gap1.ts && node --import tsx tests/plane28/seq947-refband.ts && node --import tsx tests/plane28/373-fixes-1.ts && node --import tsx tests/plane28/373-fixes-2.ts",
     "test:plane29": "node --import tsx tests/plane29/seq949-grouped-outliers.ts && node --import tsx tests/plane29/e.ts && node --import tsx tests/plane29/seq951-axis-formats.ts && node --import tsx tests/plane29/groups-on-x.ts && node --import tsx tests/plane29/seq948-factor-naming.ts && node --import tsx tests/plane29/seq953-selection.ts",
@@ -98,7 +98,8 @@
     "test:plane35": "node --import tsx tests/plane35/seq336-355-356.ts",
     "test:sweep147": "node --import tsx tests/sweep147/fixes.ts",
     "test:plane36": "node --import tsx tests/plane36/prism-equations.ts",
-    "test:sweep152": "node --import tsx tests/sweep152/fcs-dismiss.ts"
+    "test:sweep152": "node --import tsx tests/sweep152/fcs-dismiss.ts",
+    "validation:report": "node scripts/validation-report.mjs"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

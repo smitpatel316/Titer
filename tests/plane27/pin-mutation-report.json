@@ -385,8 +385,8 @@
       "pass": true
     },
     "corpusRegisteredChecks": {
-      "total": 143,
-      "sourceOnly": 63,
+      "total": 153,
+      "sourceOnly": 65,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,
@@ -395,6 +395,10 @@
         "ai-mcp-descriptions.ts": {
           "total": 9,
           "sourceOnly": 9
+        },
+        "batch-21512.ts": {
+          "total": 10,
+          "sourceOnly": 2
         },
         "cli.ts": {
           "total": 7,

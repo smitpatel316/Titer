@@ -14,6 +14,8 @@ import { FLOATING_NOTE_COLORS, type FloatingNote, type FloatingNoteColor, type P
 import { useProjectActions } from "../store/use-project-store";
 import { useNoteFont } from "../lib/note-font";
 import { noteSummary, validNoteLink } from "../lib/floating-note";
+import { stripNoteFormat } from "../lib/note-format";
+import { FormattedNoteText, NoteFormatToolbar, noteFormatKeyDown } from "./note-format";
 import { openUrl } from "../native";
 import { Button, cn } from "../ui/controls";
 
@@ -74,6 +76,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
   const [draftLink, setDraftLink] = React.useState("");
+  const draftRef = React.useRef<HTMLTextAreaElement | null>(null);
   const [drag, setDrag] = React.useState<{ id: string; x: number; y: number } | null>(null);
   const dragStart = React.useRef<{ px: number; py: number; x: number; y: number; moved: boolean; onText: boolean } | null>(null);
 
@@ -109,7 +112,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
           <div
             key={note.id}
             role="note"
-            aria-label={note.text ? `Note: ${note.text}` : "Empty note"}
+            aria-label={note.text ? `Note: ${stripNoteFormat(note.text)}` : "Empty note"}
             className="floating-note pointer-events-auto absolute flex flex-col rounded-md shadow-md"
             style={{
               left: shown.x,
@@ -236,11 +239,18 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                 className={cn("truncate px-2.5 pt-0.5 pb-2 text-regular", !note.text && "italic opacity-50")}
                 title="Minimized note — expand to read or edit"
               >
-                {noteSummary(note.text) || "Write a note…"}
+                {noteSummary(stripNoteFormat(note.text)) || "Write a note…"}
               </p>
             ) : editing ? (
               <>
+              <NoteFormatToolbar
+                className="mx-1.5 mb-1 text-black/70"
+                textarea={() => draftRef.current}
+                value={draft}
+                onChange={setDraft}
+              />
               <textarea
+                ref={draftRef}
                 autoFocus
                 value={draft}
                 rows={3}
@@ -250,6 +260,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={() => commitDraft(note.id)}
                 onKeyDown={(e) => {
+                  if (noteFormatKeyDown(e, draft, setDraft)) return;
                   if (e.key === "Escape") setEditingId(null);
                   else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commitDraft(note.id);
                 }}
@@ -273,7 +284,7 @@ export function FloatingNotesLayer({ node }: { node: ProjectNode }) {
                 className={cn("px-2.5 pt-0.5 pb-2 text-regular break-words whitespace-pre-wrap", !note.text && "italic opacity-50")}
                 title="Click to edit"
               >
-                {note.text || "Write a note…"}
+                {note.text ? <FormattedNoteText text={note.text} /> : "Write a note…"}
               </p>
               {note.link && (
                 <button

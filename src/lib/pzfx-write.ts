@@ -957,6 +957,12 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .pzfx file carries no Titer style presets.`,
     });
   }
+  if (project.tableFolders?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Table folders not written (${project.tableFolders.length}): ${project.tableFolders.map((f) => f.name).join("; ")} — a .pzfx file carries no Titer table folders; the tables are written, ungrouped.`,
+    });
+  }
   // Everything else a .pzfx write cannot carry, named the same way the
   // .prism writer names it: flow samples, project scripts, the template
   // block, the project name and forward-compat unknown keys.
@@ -1143,6 +1149,11 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
   if (report.savedLayoutsNotWritten?.length) {
     lines.push(
       `Saved layout style presets not written: ${report.savedLayoutsNotWritten.length} — ${report.savedLayoutsNotWritten.join(", ")}`,
+    );
+  }
+  if (report.foldersNotWritten?.length) {
+    lines.push(
+      `Table folders not written: ${report.foldersNotWritten.length} — ${report.foldersNotWritten.join(", ")} (the tables are written, ungrouped)`,
     );
   }
   for (const issue of report.issues)

@@ -99,6 +99,7 @@ export function createTabsMachine(deps: {
       activeNodeId: source.activeNodeId,
       scripts: source.scripts,
       savedLayouts: source.savedLayouts,
+      tableFolders: source.tableFolders,
       fileUnknowns: source.fileUnknowns,
       projectUnknowns: source.projectUnknowns,
     });

@@ -73,6 +73,10 @@ function escapeNoteText(text: string): string {
   return text
     .split(/\r?\n/)
     .map((line) => {
+      // Sweep 158: indented code (4+ spaces / a tab) and raw HTML blocks
+      // are structure too; a note line is the user's text.
+      if (/^(?: {4}|\t)/.test(line)) return line.replace(/^(\s*)(\S)/, "$1\\$2");
+      if (/^\s*</.test(line)) return line.replace(/^(\s*)</, "$1\\<");
       if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
         return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
       }
@@ -93,7 +97,9 @@ function escapeNoteText(text: string): string {
 function floatingLink(link: string | undefined): string {
   const text = link?.trim();
   if (!text) return "";
-  if (/^(?:https?:\/\/|mailto:)[^\s()<>]+$/i.test(text)) return ` (<${text}>)`;
+  // Sweep 158: a backslash in the URL breaks the autolink (it escapes
+  // the closing >), so such links take the plain-text branch.
+  if (/^(?:https?:\/\/|mailto:)[^\s()<>\\]+$/i.test(text)) return ` (<${text}>)`;
   return ` (${text.replace(/([\\()])/g, "\\$1")})`;
 }
 

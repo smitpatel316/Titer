@@ -8,7 +8,8 @@
 import { MAX_INFO_SHEETS } from "./info-sheets";
 import { joinFilePath, parentDir } from "./paths";
 import { GRAPH_ANALYSIS_ID_KEYS } from "./template";
-import type { GraphOptions, NodeType, ProjectNode } from "../store/types";
+import type { GraphOptions, NodeType, ProjectNode, TableFolder } from "../store/types";
+import { newFolderId, uniqueFolderName } from "./table-folders";
 
 /** The project content a merge works on: the store's Content, without the
  *  undo history. Both the current project and the incoming file are read
@@ -18,6 +19,9 @@ export interface MergeInput {
   rootOrder: string[];
   childOrder: Record<string, string[]>;
   activeNodeId: string | null;
+  /** Table folders (seq 954): the incoming project's folders merge
+   *  with fresh ids and uniquified names; its tables keep grouping. */
+  tableFolders?: TableFolder[];
 }
 
 /** What the merge did, for the notice (and the MCP tool's output). */
@@ -150,6 +154,16 @@ export function mergeProjects(
   // Root sheets in the file's order, each table's children right after
   // it, so two sheets sharing a name resolve in file order.
   const takenIds = new Set<string>([...Object.keys(current.nodes), ...Object.keys(incoming.nodes)]);
+  // Seq 954: incoming folders merge under fresh ids (a folder id may
+  // collide with a current one) and uniquified names.
+  const folderIdMap = new Map<string, string>();
+  const mergedFolders: TableFolder[] = [...(current.tableFolders ?? [])];
+  for (const folder of incoming.tableFolders ?? []) {
+    let id = newFolderId();
+    while (mergedFolders.some((f) => f.id === id)) id = newFolderId();
+    folderIdMap.set(folder.id, id);
+    mergedFolders.push({ ...folder, id, name: uniqueFolderName(folder.name, mergedFolders) });
+  }
   const takenNames = new Set<string>(Object.values(current.nodes).map((n) => n.name));
   const idMap: Record<string, string> = Object.create(null);
   const newNames: Record<string, string> = Object.create(null);
@@ -216,6 +230,13 @@ export function mergeProjects(
     copy.id = idMap[node.id];
     copy.name = newNames[node.id];
     copy.parentId = node.parentId === null ? null : (idMap[node.parentId] ?? null);
+    // Seq 954: a merged table keeps its folder, under the folder's
+    // merged id; a folder that didn't merge leaves it ungrouped.
+    if (copy.folderId) {
+      const mapped = folderIdMap.get(copy.folderId);
+      if (mapped) copy.folderId = mapped;
+      else delete copy.folderId;
+    }
     if (node.transform) {
       if (idMap[node.transform.from]) copy.transform = { ...node.transform, from: idMap[node.transform.from] };
       else {
@@ -307,7 +328,14 @@ export function mergeProjects(
     ...rootOf("analysis"),
     ...mergedOrphans,
   ];
-  return { nodes, rootOrder, childOrder, activeNodeId: current.activeNodeId, report };
+  return {
+    nodes,
+    rootOrder,
+    childOrder,
+    activeNodeId: current.activeNodeId,
+    ...(mergedFolders.length ? { tableFolders: mergedFolders } : {}),
+    report,
+  };
 }
 
 /** The report the merge notice shows (same shape as the Prism-import

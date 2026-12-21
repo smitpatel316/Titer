@@ -23,7 +23,11 @@ export function extractFamily(
 ): ProjectFilePayload | null {
   const table = nodes[tableId];
   if (!table || table.type !== "table") return null;
-  const familyNodes: Record<string, ProjectNode> = { [tableId]: table };
+  // Seq 954: the family file carries no folders, so the table's
+  // folder link stays behind with the rest of the project.
+  const familyTable = { ...table };
+  delete familyTable.folderId;
+  const familyNodes: Record<string, ProjectNode> = { [tableId]: familyTable };
   const familyRoot = [tableId];
   const familyChildren: Record<string, string[]> = { [tableId]: [] };
   for (const childId of childOrder[tableId] ?? []) {

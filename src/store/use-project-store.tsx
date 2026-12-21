@@ -21,6 +21,7 @@ import {
   type ProjectNode,
   type ProjectScript,
   type SavedLayout,
+  type TableFolder,
   type SheetHighlight,
   type TableData,
   type Summary,
@@ -92,6 +93,7 @@ import { normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";
 import { clearRegenPlans } from "../lib/prism-graph-regen";
 import { clearLoadWarnings } from "../lib/load-warnings";
 import { applyBuiltInLayout, applyLayoutStyle, builtinLayoutById, captureLayoutStyle, newLayoutId, uniqueLayoutName } from "../lib/saved-layouts";
+import { newFolderId, uniqueFolderName } from "../lib/table-folders";
 import type { FigureGrid, FigureLabelStyle, FigurePanel, FigureSize, Resolution, SharedLegend, TextStyle } from "./types";
 
 export type { ProjectNode } from "./types";
@@ -176,6 +178,9 @@ interface Content {
    *  graph and applied to any graph in this project. Per-project, never
    *  global; they travel with the file. */
   savedLayouts?: SavedLayout[];
+  /** The project's table folders (seq 954): named, colored sidebar
+   *  groups; a table names its folder with `folderId`. */
+  tableFolders?: TableFolder[];
 }
 
 export interface ProjectState extends Content {
@@ -588,6 +593,7 @@ export type Action =
       rootOrder: string[];
       childOrder: Record<string, string[]>;
       activeNodeId: string | null;
+      tableFolders?: TableFolder[];
     }
   | { type: "setActive"; id: string | null }
   | { type: "rename"; id: string; name: string }
@@ -714,6 +720,15 @@ export type Action =
   | { type: "renameLayout"; layoutId: string; name: string }
   | { type: "updateLayout"; layoutId: string; graphId: string }
   | { type: "deleteLayout"; layoutId: string }
+  /** Table folders (seq 954): create/rename/recolor/fold/delete a
+   *  folder, or move a table into one (null: ungrouped). Deleting a
+   *  folder keeps its tables. Each one undo step. */
+  | { type: "createFolder"; id: string; name: string; color: SheetHighlight; tableId?: string }
+  | { type: "renameFolder"; folderId: string; name: string }
+  | { type: "setFolderColor"; folderId: string; color: SheetHighlight }
+  | { type: "setFolderCollapsed"; folderId: string; collapsed: boolean }
+  | { type: "deleteFolder"; folderId: string }
+  | { type: "setTableFolder"; tableId: string; folderId: string | null }
   /** Batch Magic: several graphs at once, in one undo step. */
   | { type: "updateGraphs"; updates: { id: string; options: GraphOptions }[]; at: number }
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
@@ -780,6 +795,7 @@ export type Action =
       projectName?: string;
       scripts?: ProjectScript[];
       savedLayouts?: SavedLayout[];
+      tableFolders?: TableFolder[];
       fileUnknowns?: Record<string, unknown>;
       projectUnknowns?: Record<string, unknown>;
       filePath: string | null;
@@ -1034,8 +1050,8 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         activeNodeId: action.plan.activeNodeId,
         isDirty: true,
       };
-    case "mergeProject":
-      return {
+    case "mergeProject": {
+      const next = {
         ...state,
         nodes: action.nodes,
         rootOrder: action.rootOrder,
@@ -1043,6 +1059,10 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
         activeNodeId: action.activeNodeId,
         isDirty: true,
       };
+      if (action.tableFolders?.length) next.tableFolders = action.tableFolders;
+      else delete next.tableFolders;
+      return next;
+    }
     case "rename": {
       const node = state.nodes[action.id];
       if (!node || node.name === action.name) return state;
@@ -2611,6 +2631,90 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       else delete next.savedLayouts;
       return next;
     }
+    case "createFolder": {
+      const folders = state.tableFolders ?? [];
+      if (folders.some((f) => f.id === action.id)) return state;
+      const folder: TableFolder = {
+        id: action.id,
+        name: uniqueFolderName(action.name, folders),
+        color: action.color,
+      };
+      const table = action.tableId ? state.nodes[action.tableId] : undefined;
+      const nodes =
+        table && table.type === "table"
+          ? { ...state.nodes, [table.id]: { ...table, folderId: folder.id } }
+          : state.nodes;
+      return { ...state, nodes, tableFolders: [...folders, folder], isDirty: true };
+    }
+    case "renameFolder": {
+      const name = action.name.trim();
+      if (!name) return state;
+      const folders = state.tableFolders ?? [];
+      const folder = folders.find((f) => f.id === action.folderId);
+      if (!folder || folder.name === name) return state;
+      // Folder names stay unique, as at creation.
+      if (folders.some((f) => f.id !== action.folderId && f.name === name)) return state;
+      return {
+        ...state,
+        tableFolders: folders.map((f) => (f.id === action.folderId ? { ...f, name } : f)),
+        isDirty: true,
+      };
+    }
+    case "setFolderColor": {
+      const folders = state.tableFolders ?? [];
+      const folder = folders.find((f) => f.id === action.folderId);
+      if (!folder || folder.color === action.color) return state;
+      return {
+        ...state,
+        tableFolders: folders.map((f) => (f.id === action.folderId ? { ...f, color: action.color } : f)),
+        isDirty: true,
+      };
+    }
+    case "setFolderCollapsed": {
+      const folders = state.tableFolders ?? [];
+      const folder = folders.find((f) => f.id === action.folderId);
+      if (!folder || (folder.collapsed === true) === action.collapsed) return state;
+      return {
+        ...state,
+        tableFolders: folders.map((f) =>
+          f.id === action.folderId
+            ? action.collapsed
+              ? { ...f, collapsed: true }
+              : { id: f.id, name: f.name, color: f.color }
+            : f,
+        ),
+        isDirty: true,
+      };
+    }
+    case "deleteFolder": {
+      const folders = state.tableFolders ?? [];
+      if (!folders.some((f) => f.id === action.folderId)) return state;
+      // Deleting a folder keeps its tables: they return to ungrouped.
+      const nodes = Object.fromEntries(
+        Object.entries(state.nodes).map(([id, node]) => {
+          if (node.folderId !== action.folderId) return [id, node];
+          const next = { ...node };
+          delete next.folderId;
+          return [id, next];
+        }),
+      );
+      const next = { ...state, nodes, isDirty: true };
+      const kept = folders.filter((f) => f.id !== action.folderId);
+      if (kept.length) next.tableFolders = kept;
+      else delete next.tableFolders;
+      return next;
+    }
+    case "setTableFolder": {
+      const table = state.nodes[action.tableId];
+      if (!table || table.type !== "table") return state;
+      if (action.folderId !== null && !(state.tableFolders ?? []).some((f) => f.id === action.folderId))
+        return state;
+      if ((table.folderId ?? null) === action.folderId) return state;
+      const next = { ...table };
+      if (action.folderId) next.folderId = action.folderId;
+      else delete next.folderId;
+      return { ...state, nodes: { ...state.nodes, [table.id]: next }, isDirty: true };
+    }
     case "openSelector":
       return { ...state, selector: action.selector };
     case "closeSelector":
@@ -2647,6 +2751,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           // the key would leave the scripts a change had added in place.
           scripts: state.scripts,
           savedLayouts: state.savedLayouts,
+          tableFolders: state.tableFolders,
         },
       };
       const rest = stack.slice(0, -1);
@@ -2670,6 +2775,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         ...(action.projectName ? { projectName: action.projectName } : {}),
         ...(action.scripts?.length ? { scripts: action.scripts } : {}),
         ...(action.savedLayouts?.length ? { savedLayouts: action.savedLayouts } : {}),
+        ...(action.tableFolders?.length ? { tableFolders: action.tableFolders } : {}),
         ...(action.fileUnknowns ? { fileUnknowns: action.fileUnknowns } : {}),
         ...(action.projectUnknowns ? { projectUnknowns: action.projectUnknowns } : {}),
         selector: null,
@@ -2772,6 +2878,12 @@ const UNDOABLE = new Set<Action["type"]>([
   "renameLayout",
   "updateLayout",
   "deleteLayout",
+  "createFolder",
+  "renameFolder",
+  "setFolderColor",
+  "setFolderCollapsed",
+  "deleteFolder",
+  "setTableFolder",
   "setHighlight",
   "setResultCellBackground",
   "updateFlowSampleCompensation",
@@ -2893,6 +3005,18 @@ function changeName(action: Action): string {
       return "Update Layout";
     case "deleteLayout":
       return "Delete Layout";
+    case "createFolder":
+      return "New Folder";
+    case "renameFolder":
+      return "Rename Folder";
+    case "setFolderColor":
+      return "Folder Color";
+    case "setFolderCollapsed":
+      return action.collapsed ? "Fold Folder" : "Unfold Folder";
+    case "deleteFolder":
+      return "Delete Folder";
+    case "setTableFolder":
+      return "Move to Folder";
     case "updateGraphs":
       return "Match Graphs";
     case "unifyGraphs":
@@ -2982,6 +3106,7 @@ export function reducer(state: ProjectState, action: Action): ProjectState {
       // whose content lacks the key can't undo a change that added scripts.
       scripts: state.scripts,
       savedLayouts: state.savedLayouts,
+      tableFolders: state.tableFolders,
     },
   };
   const sliced = merged ? state.past : [...state.past, before].slice(-MAX_UNDO);
@@ -3127,6 +3252,7 @@ interface ProjectActions {
     rootOrder: string[];
     childOrder: Record<string, string[]>;
     activeNodeId: string | null;
+    tableFolders?: TableFolder[];
   }) => void;
   /** A figure at the project root; `graphIds` (in order) start as its panels.
    *  Returns the new figure's id. */
@@ -3256,6 +3382,16 @@ interface ProjectActions {
   updateLayout: (layoutId: string, graphId: string) => void;
   /** Delete a saved layout (seq 459): the graphs that used it keep their style. Undoable. */
   deleteLayout: (layoutId: string) => void;
+  /** Create a table folder (seq 954), optionally with a table in it.
+   *  Returns the new folder's id. Undoable. */
+  createFolder: (name: string, color: SheetHighlight, tableId?: string) => string;
+  renameFolder: (folderId: string, name: string) => void;
+  setFolderColor: (folderId: string, color: SheetHighlight) => void;
+  setFolderCollapsed: (folderId: string, collapsed: boolean) => void;
+  /** Delete a folder (seq 954): its tables stay, ungrouped. Undoable. */
+  deleteFolder: (folderId: string) => void;
+  /** Move a table into a folder, or out of any folder (null). Undoable. */
+  setTableFolder: (tableId: string, folderId: string | null) => void;
   /** Batch Magic: several graphs' options at once, in one undo step. */
   updateGraphs: (updates: { id: string; options: GraphOptions }[]) => void;
   /** Unify (seq 458): `targetIds` take `sourceId`'s style and join its
@@ -3284,6 +3420,8 @@ interface ProjectActions {
     activeNodeId: string | null;
     projectName?: string;
     scripts?: ProjectScript[];
+    savedLayouts?: SavedLayout[];
+    tableFolders?: TableFolder[];
     fileUnknowns?: Record<string, unknown>;
     projectUnknowns?: Record<string, unknown>;
     /** null: a project not saved anywhere yet (the sample project). */
@@ -3335,6 +3473,8 @@ interface ProjectContextValue extends ProjectActions {
   scripts?: ProjectScript[];
   /** The project's saved graph layouts (seq 459, surfaced seq 634). */
   savedLayouts?: SavedLayout[];
+  /** The project's table folders (seq 954). */
+  tableFolders?: TableFolder[];
   selector: ProjectState["selector"];
   filePath: string | null;
   isDirty: boolean;
@@ -3354,7 +3494,7 @@ interface ProjectContextValue extends ProjectActions {
 }
 
 /** An item as the sidebar shows it. */
-export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "highlight" | "tags" | "frozen"> & {
+export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" | "folderId" | "highlight" | "tags" | "frozen"> & {
   /** A graph's: what it draws. */
   glyph?: GraphGlyph;
 };
@@ -3363,6 +3503,8 @@ export type OutlineNode = Pick<ProjectNode, "id" | "type" | "name" | "parentId" 
  *  then the figures (project-root items, since a figure may span tables), then the
  *  orphaned analyses (their tables deleted — they live at the project root too). */
 interface Outline {
+  /** The table folders (seq 954), in creation order. */
+  folders: TableFolder[];
   tables: (OutlineNode & { children: OutlineNode[] })[];
   samples: (OutlineNode & { children: OutlineNode[] })[];
   infos: OutlineNode[];
@@ -3371,11 +3513,12 @@ interface Outline {
   activeNodeId: string | null;
 }
 
-const outlineNode = ({ id, type, name, parentId, highlight, tags, frozen, graphType, graphOptions }: ProjectNode): OutlineNode => ({
+const outlineNode = ({ id, type, name, parentId, folderId, highlight, tags, frozen, graphType, graphOptions }: ProjectNode): OutlineNode => ({
   id,
   type,
   name,
   parentId,
+  folderId,
   highlight,
   tags,
   frozen,
@@ -3853,6 +3996,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       renameLayout: (layoutId, name) => dispatch({ type: "renameLayout", layoutId, name }),
       updateLayout: (layoutId, graphId) => dispatch({ type: "updateLayout", layoutId, graphId }),
       deleteLayout: (layoutId) => dispatch({ type: "deleteLayout", layoutId }),
+      createFolder: (name, color, tableId) => {
+        const id = newFolderId();
+        dispatch({ type: "createFolder", id, name, color, tableId });
+        return id;
+      },
+      renameFolder: (folderId, name) => dispatch({ type: "renameFolder", folderId, name }),
+      setFolderColor: (folderId, color) => dispatch({ type: "setFolderColor", folderId, color }),
+      setFolderCollapsed: (folderId, collapsed) =>
+        dispatch({ type: "setFolderCollapsed", folderId, collapsed }),
+      deleteFolder: (folderId) => dispatch({ type: "deleteFolder", folderId }),
+      setTableFolder: (tableId, folderId) => dispatch({ type: "setTableFolder", tableId, folderId }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),
       unifyGraphs: (sourceId, targetIds, groupId) =>
         dispatch({ type: "unifyGraphs", sourceId, targetIds, groupId, at: Date.now() }),
@@ -3938,6 +4092,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       projectName: state.projectName,
       scripts: state.scripts,
       savedLayouts: state.savedLayouts,
+      tableFolders: state.tableFolders,
       selector: state.selector,
       filePath: state.filePath,
       isDirty: state.isDirty,
@@ -3956,6 +4111,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // The outline as text: editing what a table or a graph holds leaves it the same, so
   // the outline stays the same object and the sidebar doesn't redraw.
   const outlineText = JSON.stringify({
+    folders: state.tableFolders ?? [],
     tables: state.rootOrder
       .filter((id) => state.nodes[id]?.type === "table")
       .map((id) => ({ ...outlineNode(state.nodes[id]), children: childrenOf(state, id).map(outlineNode) })),

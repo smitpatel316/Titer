@@ -18,6 +18,7 @@ import { clampWidth, INSPECTOR_WIDTH, useLayout } from "../store/use-layout";
 import { clamp, type ProjectNode } from "../store/types";
 import { useProjectActions } from "../store/use-project-store";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled, setAutosaveEnabled } from "../lib/autosave";
+import { FormattedNoteText, NoteFormatToolbar, noteFormatKeyDown } from "./note-format";
 import {
   BACKUP_MAX_INTERVAL_MINUTES,
   BACKUP_MIN_INTERVAL_MINUTES,
@@ -152,14 +153,38 @@ function PanelButtons({ shown, hasNote, hasSettings }: { shown: View | null; has
  *  burst of typing; ⌘Z in the field is the field's own). */
 function Notes({ node }: { node: ProjectNode }) {
   const { setNotes } = useProjectActions();
+  const fieldRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const value = node.notes ?? "";
   return (
-    <textarea
-      aria-label="Notes"
-      value={node.notes ?? ""}
-      onChange={(e) => setNotes(node.id, e.target.value)}
-      placeholder="Write a note…"
-      className="block h-full w-full resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-    />
+    <div className="flex h-full flex-col">
+      {/* Seq 961: B/I/U for the note; the preview under the field renders
+          the runs as they will read. */}
+      <div className="flex items-center justify-between border-b border-separator px-3 py-1">
+        <NoteFormatToolbar
+          textarea={() => fieldRef.current}
+          value={value}
+          onChange={(next) => setNotes(node.id, next)}
+        />
+        <span className="text-small text-secondary">**bold** *italic* __underline__</span>
+      </div>
+      <textarea
+        ref={fieldRef}
+        aria-label="Notes"
+        value={value}
+        onChange={(e) => setNotes(node.id, e.target.value)}
+        onKeyDown={(e) => noteFormatKeyDown(e, value, (next) => setNotes(node.id, next))}
+        placeholder="Write a note…"
+        className="block min-h-24 w-full flex-1 resize-none bg-transparent px-3 py-2 text-regular outline-none placeholder:text-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      />
+      {value.trim() && (
+        <div
+          aria-label="Note preview"
+          className="max-h-40 overflow-auto border-t border-separator px-3 py-2 text-regular break-words whitespace-pre-wrap"
+        >
+          <FormattedNoteText text={value} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -262,9 +287,12 @@ export function Section({
   action,
   collapsed,
   onToggle,
+  highlighted,
   children,
 }: {
   title: string;
+  /** Seq 956: briefly ringed after a double-click lands here. */
+  highlighted?: boolean;
   /** Shown before the title, as the sidebar's icons. */
   icon?: React.ReactNode;
   action?: React.ReactNode;
@@ -274,7 +302,13 @@ export function Section({
 }) {
   const contentId = React.useId();
   return (
-    <div className="flex flex-col gap-2 border-b border-separator px-3 py-3 last:border-b-0">
+    <div
+      data-format-section={title}
+      className={cn(
+        "flex flex-col gap-2 border-b border-separator px-3 py-3 last:border-b-0",
+        highlighted && "bg-accent/10 shadow-[inset_0_0_0_2px_var(--color-accent)]",
+      )}
+    >
       <div className="flex items-center justify-between">
         <button
           type="button"
