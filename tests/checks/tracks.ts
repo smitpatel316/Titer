@@ -1149,4 +1149,41 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const sidebarNote = searchSidebar(nodes, ["t1", "i1"], {}, "overnight");
     ok(sidebarNote.some((m) => m.nodeId === "i1" && m.fields.includes("note")), "project-search finds info notes");
   });
+
+  check("track 23: formatAnalysisMarkdown produces escaped GFM tables across result sections", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown(
+      "Group | Compare\nRun 1",
+      {
+        testType: "anova",
+        subtitle: "One-way ANOVA",
+        summary: "Groups differed.",
+        equation: "Y = a + b*X",
+        stats: [
+          { label: "F | ratio", value: 9.25 },
+          { label: "P value", value: 0.0042, p: true },
+          { label: "Missing", value: null },
+        ],
+        anovaTable: [{ source: "Treatment", df: 2, ss: 40, ms: 20, f: 9.25, p: 0.0042 }],
+        coefficients: [{ term: "Slope\n(X)", estimate: 1.5, stdError: 0.2, t: 7.5, p: 0.001 }],
+        comparisonsLabel: "Tukey's",
+        comparisons: [{ group1: "A|1", group2: "B", diff: 4.2, low: 1.1, high: 7.3, p: 0.01 }],
+        groups: [{ name: "A|1", n: 4, mean: 10, sd: 1, sem: 0.5, median: 10 }],
+        checks: [{ ok: false, text: "Check variance\nacross groups." }],
+        notes: "Computed for lab notebook.",
+      },
+      { methods: "One-way ANOVA was performed." },
+    );
+    ok(md.startsWith("# Group | Compare Run 1\n"), "title heading newlines collapsed");
+    ok(md.includes("## Methods\n\nOne-way ANOVA was performed."), "methods section included");
+    ok(md.includes("| F \\| ratio |"), "pipe escaped in stats label");
+    ok(md.includes("| Missing | — |"), "null value rendered as em-dash");
+    ok(md.includes("## ANOVA Table"), "ANOVA table included");
+    ok(md.includes("| Slope (X) |"), "coefficient newline collapsed");
+    ok(md.includes("## Tukey's"), "custom comparisons label included");
+    ok(md.includes("| A\\|1 vs. B |"), "pipe escaped in comparisons");
+    ok(md.includes("## Group Descriptives"), "groups table included");
+    ok(md.includes("- **Warning:** Check variance across groups."), "assumption check rendered");
+    ok(md.includes("## Notes\n\nComputed for lab notebook."), "notes section included");
+  });
 }

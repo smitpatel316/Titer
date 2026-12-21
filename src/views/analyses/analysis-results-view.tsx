@@ -9,6 +9,7 @@ import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { methodsSentence } from "../../lib/copy-methods";
 import { copyTextToClipboard } from "../../lib/clipboard-text";
+import { formatAnalysisMarkdown } from "../../lib/results-markdown";
 import { isCheckInRTestType } from "../../lib/checkin-r";
 import { CheckInRPanel } from "./checkin-r-panel";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -251,6 +252,30 @@ function CopyMethods({
         </Button>
       </div>
     </section>
+  );
+}
+
+function CopyMarkdownButton({
+  result,
+  params,
+}: {
+  result: AnyAnalysisResult;
+  params?: AnalysisParams;
+}) {
+  const title = result.subtitle || result.testType;
+  const methods = methodsSentence(result.testType as AnalysisType, params, result as AnalysisResult) ?? undefined;
+  const markdown = formatAnalysisMarkdown(title, result as AnalysisResult, { methods });
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    setCopied(false);
+  }, [markdown]);
+  const copy = async () => {
+    if (await copyTextToClipboard(markdown)) setCopied(true);
+  };
+  return (
+    <Button data-testid="copy-results-markdown" onClick={() => void copy()}>
+      {copied ? "Copied Markdown" : "Copy Markdown"}
+    </Button>
   );
 }
 
@@ -616,6 +641,10 @@ export function AnalysisResultsView({
           {result.summary && <p className="max-w-prose">{result.summary}</p>}
         </section>
       )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyMarkdownButton result={result} params={params} />
+      </div>
 
       <CopyMethods type={result.testType as AnalysisType} params={params} result={result as AnalysisResult} />
 
