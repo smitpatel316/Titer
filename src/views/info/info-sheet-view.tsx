@@ -73,6 +73,7 @@ export function InfoSheetView({ node }: { node: ProjectNode }) {
                 <tr className="text-left text-small text-secondary">
                   <th className="pb-1 font-medium">Name</th>
                   <th className="pb-1 font-medium">Value</th>
+                  <th className="pb-1 font-medium">Notes</th>
                   <th className="w-24 pb-1" aria-label="Row actions" />
                 </tr>
               </thead>
@@ -94,6 +95,18 @@ export function InfoSheetView({ node }: { node: ProjectNode }) {
                         aria-label={`Constant ${i + 1} value`}
                         onChange={(e) =>
                           setConstants(info.constants.map((x) => (x.id === c.id ? { ...x, value: e.target.value } : x)))
+                        }
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <Input
+                        value={c.notes ?? ""}
+                        aria-label={`Constant ${i + 1} notes`}
+                        placeholder="Notes"
+                        onChange={(e) =>
+                          setConstants(
+                            info.constants.map((x) => (x.id === c.id ? { ...x, notes: e.target.value } : x)),
+                          )
                         }
                       />
                     </td>

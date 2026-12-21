@@ -1408,5 +1408,28 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       searchSidebar(nodes, ["i1"], {}, "fresh weekly").some((m) => m.fields.includes("note")),
       "constant notes searchable in sidebar search",
     );
+    // CodeRabbit #460 follow-ups.
+    ok(
+      searchProject(nodes, ["i1"], "#n").some((h) => h.where === "Constant (Dose) notes"),
+      "#n listing includes a sheet whose only note is a constant note",
+    );
+    const cox = formatAnalysisMarkdown("Cox", {
+      testType: "cox-proportional-hazards",
+      stats: [],
+      coefficients: [
+        { term: "Drug", estimate: 0.69, stdError: 0.2, t: 3.45, p: 0.001, low: 1.35, high: 2.95, hazardRatio: 2 },
+      ],
+      normalized: [{ column: "A", rows: [] }],
+      groups: [],
+      notes: "",
+    } as never);
+    ok(cox.includes("Estimate (log hazard)"), "Cox estimate scale named");
+    ok(cox.includes("95% CI (hazard ratio)"), "Cox CI scale named");
+    ok(cox.includes("| Hazard ratio |") || cox.includes("Hazard ratio |"), "hazard ratio column carried");
+    ok(cox.includes("normalized values"), "normalized tables named in omission notice");
+    ok(
+      readFileSync("src/views/info/info-sheet-view.tsx", "utf8").includes("Constant ${i + 1} notes"),
+      "info sheet renders constant notes",
+    );
   });
 }

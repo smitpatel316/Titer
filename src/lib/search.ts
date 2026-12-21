@@ -83,10 +83,17 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
     if (!q) {
       // A listing: each item kept, by its name, or by its note — a sheet
       // whose only note is a floating note or info sheet note lists by it.
+      const constantNote = node.info?.constants.find((c) => c.notes);
       if (notes && !node.notes && node.floatingNotes?.length)
         add(id, "Floating note", node.floatingNotes[0].text);
       else if (notes && !node.notes && node.info?.notes)
         add(id, "Info notes", node.info.notes);
+      else if (notes && !node.notes && constantNote)
+        add(
+          id,
+          constantNote.name.trim() ? `Constant (${constantNote.name.trim()}) notes` : "Constant notes",
+          constantNote.notes,
+        );
       else add(id, notes ? "Note" : "Name", notes ? node.notes : node.name);
       continue;
     }

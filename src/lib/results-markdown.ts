@@ -69,6 +69,10 @@ export function formatAnalysisMarkdown(
     // parameter shows "Unstable"/"Very wide" with t/P as —, an ambiguous
     // one is ~-prefixed with a "Very wide" CI; never paste the raw
     // numeric estimate the app itself flags as undetermined.
+    // CodeRabbit #460: a Cox coefficient's estimate is the log hazard but
+    // its CI bounds are on the hazard-ratio scale — name the scale, and
+    // carry the hazard ratio itself like the results view does.
+    const showHr = result.coefficients.some((c) => c.hazardRatio != null);
     const rows = result.coefficients.map((c) => [
       c.term,
       c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.estimate)}` : mdCell(c.estimate),
@@ -80,10 +84,18 @@ export function formatAnalysisMarkdown(
         : c.low == null && c.high == null
           ? "—"
           : `${num(c.low)} to ${num(c.high)}`,
+      ...(showHr ? [c.unstable ? "—" : mdCell(c.hazardRatio)] : []),
     ]);
-    sections.push(
-      ["## Coefficients", "", ...mdTable(["Term", "Estimate", "Std. Error", statLabel, "P value", "95% CI"], rows)].join("\n"),
-    );
+    const headers = [
+      "Term",
+      showHr ? "Estimate (log hazard)" : "Estimate",
+      "Std. Error",
+      statLabel,
+      "P value",
+      showHr ? "95% CI (hazard ratio)" : "95% CI",
+      ...(showHr ? ["Hazard ratio"] : []),
+    ];
+    sections.push(["## Coefficients", "", ...mdTable(headers, rows)].join("\n"));
   }
   if (result.comparisons && result.comparisons.length > 0) {
     const effectHeader = result.comparisonsEffect ?? "Diff";
@@ -158,6 +170,24 @@ export function formatAnalysisMarkdown(
     [result.rowMeans, "row means"],
     [result.outlierGroups, "outlier groups"],
     [result.fitted, "fitted values"],
+    [result.normalized, "normalized values"],
+    [result.transformed, "transformed values"],
+    [result.transposed, "transposed table"],
+    [result.extracted, "extracted table"],
+    [result.cleanedData, "cleaned data"],
+    [result.convertedColumns, "converted columns"],
+    [result.prunedRows, "pruned rows"],
+    [result.baselineRemoved, "baseline-removed values"],
+    [result.columnMath, "column math"],
+    [result.pValueRows, "stack of P values"],
+    [result.kmeansConsensus, "K-means consensus"],
+    [result.kmeansConsensusRecommendations, "K-means consensus recommendations"],
+    [result.hclustDendrogram, "hierarchical dendrogram"],
+    [result.derivedCurves, "derived curves"],
+    [result.generatedCurves, "generated curves"],
+    [result.parameterValues, "parameter values"],
+    [result.monteCarlo, "Monte Carlo"],
+    [result.difference, "difference"],
   ];
   const missing = omitted
     .filter(([v]) => v != null && (!Array.isArray(v) || v.length > 0))
