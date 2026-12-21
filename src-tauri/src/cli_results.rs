@@ -31,6 +31,18 @@ pub(crate) fn md_cell(text: &str) -> String {
         .replace(['\r', '\n'], " ")
         .replace('\\', "\\\\")
         .replace('|', "\\|");
+    // Sweep 158: a name like "[x](url)", "**x**" or "<b>x</b>" is
+    // text, not a link/emphasis/HTML, in headings and table cells.
+    let cleaned: String = cleaned
+        .chars()
+        .flat_map(|c| {
+            if "*_`[]<>".contains(c) {
+                vec!['\\', c]
+            } else {
+                vec![c]
+            }
+        })
+        .collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
         "—".to_string()
