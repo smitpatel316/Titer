@@ -957,12 +957,9 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
       message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .pzfx file carries no Titer style presets.`,
     });
   }
-  if (project.tableFolders?.length) {
-    issues.push({
-      severity: "warning",
-      message: `Table folders not written (${project.tableFolders.length}): ${project.tableFolders.map((f) => f.name).join("; ")} — a .pzfx file carries no Titer table folders; the tables are written, ungrouped.`,
-    });
-  }
+  // Table folders are named once, by the structured
+  // `foldersNotWritten` field the formatters/loss report render
+  // (sweep 158) — a writer issue here named every folder twice.
   // Everything else a .pzfx write cannot carry, named the same way the
   // .prism writer names it: flow samples, project scripts, the template
   // block, the project name and forward-compat unknown keys.
@@ -1156,7 +1153,10 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
       `Table folders not written: ${report.foldersNotWritten.length} — ${report.foldersNotWritten.join(", ")} (the tables are written, ungrouped)`,
     );
   }
-  for (const issue of report.issues)
+  for (const issue of report.issues) {
+    // Sweep 158: folders are named by the structured line above.
+    if (report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")) continue;
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
+  }
   return lines.join("\n");
 }
