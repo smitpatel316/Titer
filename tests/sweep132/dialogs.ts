@@ -280,7 +280,7 @@ await test("7: drawing paste/copy guard the absent Clipboard API before flag/sta
   assert.ok(paste.includes("Promise.resolve()"), "synchronous readText throw routes into catch/finally");
   const copy = src.slice(src.indexOf("const copySelectionToClipboard"), src.indexOf("const copyRef"));
   assert.ok(
-    copy.indexOf("if (!clipboard?.writeText) return;") < copy.indexOf("copyAtRef.current = now;"),
+    copy.indexOf("if (!clipboard?.writeText) return;") < copy.indexOf("stamp.current = now;"),
     "absent clipboard returns before the dedup stamp",
   );
 });
