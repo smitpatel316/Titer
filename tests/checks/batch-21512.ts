@@ -9,6 +9,7 @@ import { parseProjectText, serializeProjectFile, type ProjectFilePayload } from 
 import { mergeProjects } from "../../src/lib/project-merge";
 import { collectGraphsLayoutsNotWritten, formatWriteReport } from "../../src/lib/prism-write-report";
 import { formatProjectReportMarkdown } from "../../src/lib/project-report";
+import { formatFileLossReport, writeLossReport } from "../../src/lib/import-loss-summary";
 import type { ProjectNode } from "../../src/store/types";
 
 const table = (id: string, name: string, folderId?: string): ProjectNode =>
@@ -157,14 +158,20 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
 
   check("sweep 158: report escaping covers HTML, indent, backslash links", () => {
     const node = table("t1", "Doses");
-    node.notes = "<script>alert(1)</script>\n    indented code\n1. numbered";
+    node.notes = "<script>alert(1)</script>\n    indented code\n1. numbered\n***\n___\n| a | b |";
     const md = formatProjectReportMarkdown({
       nodes: { t1: node },
       rootOrder: ["t1"],
       childOrder: {},
     });
     ok(md.includes("\\<script>"), md);
-    ok(md.includes("    \\indented code"), md);
+    // Sweep 158: dedented out of the indented code block (the old
+    // "    \\indented" pin asserted the defective rendering).
+    ok(md.includes("\n   indented code"), md);
+    ok(!md.includes("    \\indented"), md);
+    ok(md.includes("\\***"), md);
+    ok(md.includes("\\___"), md);
+    ok(md.includes("\\| a | b |"), md);
     ok(md.includes("1\\. numbered"), md);
   });
 
@@ -191,5 +198,74 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(floating.includes("<FormattedNoteText"), "floating notes render runs");
     const inspector = readFileSync("src/components/inspector.tsx", "utf8");
     ok(inspector.includes("Note preview"), "inspector note preview");
+  });
+
+  // ── sweep-158 (report escaping lane) ─────────────────────────────
+  check("sweep-158: mdCell names are text, not link/emphasis/HTML", () => {
+    const node = table("t1", "[x](https://example.org) **Bold** <b>Y</b> a_b `c`");
+    (node as { floatingNotes?: unknown }).floatingNotes = [{ id: "fn1", text: "see note", link: "see [fig] *2*" }];
+    const md = formatProjectReportMarkdown({ nodes: { t1: node }, rootOrder: ["t1"], childOrder: {} });
+    ok(md.includes("### \\[x\\](https://example.org) \\*\\*Bold\\*\\* \\<b\\>Y\\</b\\> a\\_b \\`c\\`"), md);
+    ok(md.includes("(see \\[fig\\] \\*2\\*)"), md);
+  });
+
+  check("sweep-158: demoteHeadings demotes every level, capped at h6", () => {
+    const node = {
+      id: "a1",
+      type: "analysis",
+      name: "Fit",
+      parentId: null,
+      cachedResult: {
+        testType: "compare-two-groups",
+        subtitle: "",
+        summary: "",
+        stats: [],
+        groups: [],
+        notes: "### Deep\n#### Deeper\n##### Deepest",
+        analyzed: { sets: [{ name: "[A] *ctrl*", n: 3 }], how: "vs", detail: "", left: [] },
+      },
+    } as unknown as ProjectNode;
+    const md = formatProjectReportMarkdown({ nodes: { a1: node }, rootOrder: ["a1"], childOrder: {} });
+    ok(md.includes("\n##### Deep\n"), md);
+    ok(md.includes("\n###### Deeper\n"), md);
+    ok(md.includes("\n###### Deepest"), md);
+    ok(!md.includes("\n#### Deeper"), md);
+    ok(md.includes("\\[A\\] \\*ctrl\\* (n = 3)"), md);
+  });
+
+  check("sweep-158: table folders named once per human report", () => {
+    const folderIssue = {
+      severity: "warning" as const,
+      message: "Table folders not written (1): Assays — a .prism file carries no Titer table folders; the tables are written, ungrouped.",
+    };
+    const writeText = formatWriteReport({
+      tables: ["Doses"],
+      analyses: [],
+      analysesNotWritten: [],
+      foldersNotWritten: ["Assays"],
+      infoSheets: [],
+      issues: [folderIssue],
+    });
+    strictEqual(writeText.split("Assays").length - 1, 1, writeText);
+    const loss = writeLossReport(
+      {
+        tables: ["Doses"],
+        analyses: [],
+        analysesNotWritten: [],
+        foldersNotWritten: ["Assays"],
+        infoSheets: [],
+        issues: [folderIssue],
+      },
+      "study.hlx",
+      "study.prism",
+    );
+    strictEqual(loss.warnings.length, 0);
+    const lossText = formatFileLossReport(loss);
+    strictEqual(lossText.split("Assays").length - 1, 1, lossText);
+    // Writers no longer emit the duplicate issue at all.
+    for (const writer of ["src/lib/prism-write.ts", "src/lib/pzfx-write.ts"]) {
+      const src = readFileSync(writer, "utf8");
+      ok(!src.includes("Table folders not written (${"), writer);
+    }
   });
 }
