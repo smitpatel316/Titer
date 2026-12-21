@@ -484,10 +484,10 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             .is_some_and(|(a, b)| a == b);
                         if same {
                             eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
-                            exit_app(app, 2);
+                            exit_app(app, 1);
                         } else if let Err(err) = fs::write(&out_path, rendered) {
                             eprintln!("titer: could not write \"{out_path}\": {err}");
-                            exit_app(app, 2);
+                            exit_app(app, 1);
                         } else {
                             exit_app(app, 0);
                         }
@@ -498,7 +498,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    exit_app(app, 2);
+                    exit_app(app, 1);
                 }
             }
             CliDecision::Exit

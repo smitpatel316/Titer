@@ -85,8 +85,32 @@ fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>
         })
         .map(|(id, _)| id.clone())
         .collect();
+    // Sweep 156: analyses missing from rootOrder/childOrder (hand-edited
+    // or older files) belong under their parent table, as the app reader
+    // appends them — not sorted by opaque id at the very end.
     rest.sort();
-    out.extend(rest);
+    for id in rest {
+        let parent = nodes
+            .get(&id)
+            .and_then(|n| n.get("parentId"))
+            .and_then(Value::as_str);
+        let insert_at = parent.and_then(|pid| {
+            out.iter()
+                .rposition(|existing| {
+                    existing == pid
+                        || nodes
+                            .get(existing)
+                            .and_then(|n| n.get("parentId"))
+                            .and_then(Value::as_str)
+                            == Some(pid)
+                })
+                .map(|pos| pos + 1)
+        });
+        match insert_at {
+            Some(pos) => out.insert(pos, id),
+            None => out.push(id),
+        }
+    }
     out
 }
 
@@ -121,7 +145,27 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             // Sweep 156: a non-object cachedResult (corrupt/hand-edited
             // file) used to fall through every field lookup and report
             // status "ready" with no stats — say so instead.
-            if !obj.is_object() {
+            // The app reader (readCachedResult, project-file.ts) only
+            // trusts a saved result whose testType is this analysis, with
+            // readable stats, a groups array and string notes; anything
+            // else is dropped with a warning. Mirror that bar here so
+            // stale/foreign numbers never export as current (sweep 156).
+            let plausible = obj.is_object()
+                && obj.get("testType").and_then(Value::as_str) == Some(analysis_type.as_str())
+                && obj.get("stats").and_then(Value::as_array).is_some_and(|stats| {
+                    stats.iter().all(|s| {
+                        s.is_object()
+                            && s.get("label").and_then(Value::as_str).is_some()
+                            && match s.get("value") {
+                                None | Some(Value::Null) | Some(Value::String(_)) => true,
+                                Some(Value::Number(n)) => n.as_f64().is_some_and(f64::is_finite),
+                                _ => false,
+                            }
+                    })
+                })
+                && obj.get("groups").and_then(Value::as_array).is_some()
+                && obj.get("notes").and_then(Value::as_str).is_some();
+            if !plausible && obj.get("error").and_then(Value::as_str).is_none() {
                 return AnalysisEntry {
                     id: id.to_string(),
                     name,
@@ -131,13 +175,17 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     summary: None,
                     equation: None,
                     error: Some(
-                        "cached result is malformed (not an object) — open the project in Titer and recompute"
+                        "cached result couldn't be read by this version (stale or malformed) — open the project in Titer and recompute"
                             .to_string(),
                     ),
                     stats: Vec::new(),
                     notes: None,
                 };
             }
+            // Note: app-written files never store an error here
+            // (cachedResult is the last successful result), so a failing
+            // analysis reports its old success or not_computed; this
+            // branch only serves hand-written files (sweep 156).
             if let Some(err) = obj.get("error").and_then(Value::as_str) {
                 return AnalysisEntry {
                     id: id.to_string(),
@@ -199,11 +247,11 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
         return format!("{}\n", parts.join("\n\n"));
     }
     for e in entries {
-        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id)];
+        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id.replace('`', "'"))];
         if let Some(sub) = &e.subtitle {
             block.push(format!("_{}_", md_cell(sub)));
         } else {
-            block.push(format!("Type: `{}`", e.analysis_type));
+            block.push(format!("Type: `{}`", e.analysis_type.replace('`', "'")));
         }
         match e.status {
             "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
@@ -274,6 +322,20 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
     .map_err(|e| format!("Could not serialize results JSON: {e}"))
 }
 
+/// One CSV cell: spreadsheet formula guard (a name/label starting with
+/// =, +, -, @ from a shared project file must not become a live formula;
+/// mirrors prism-script's csvField) plus the shared quoting.
+fn csv_cell(field: &str) -> String {
+    let first = field.chars().next();
+    let numeric = field.parse::<f64>().is_ok();
+    let guarded = match first {
+        Some('=') | Some('@') => format!("'{field}"),
+        Some('+') | Some('-') if !numeric => format!("'{field}"),
+        _ => field.to_string(),
+    };
+    csv_escape(&guarded)
+}
+
 fn format_csv(entries: &[AnalysisEntry]) -> String {
     let mut lines = vec!["analysis_id,analysis_name,analysis_type,status,label,value".to_string()];
     for e in entries {
@@ -286,23 +348,43 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
             };
             lines.push(format!(
                 "{},{},{},{},{},{}",
-                csv_escape(&e.id),
-                csv_escape(&e.name),
-                csv_escape(&e.analysis_type),
-                csv_escape(e.status),
-                csv_escape(label),
-                csv_escape(value)
+                csv_cell(&e.id),
+                csv_cell(&e.name),
+                csv_cell(&e.analysis_type),
+                csv_cell(e.status),
+                csv_cell(label),
+                csv_cell(value)
             ));
         } else {
+            // Sweep 156: summary/equation/notes/subtitle are results too —
+            // emit them as labelled rows instead of dropping them.
+            for (label, value) in [
+                ("subtitle", &e.subtitle),
+                ("summary", &e.summary),
+                ("equation", &e.equation),
+                ("notes", &e.notes),
+            ] {
+                if let Some(value) = value.as_deref().filter(|s| !s.trim().is_empty()) {
+                    lines.push(format!(
+                        "{},{},{},{},{},{}",
+                        csv_cell(&e.id),
+                        csv_cell(&e.name),
+                        csv_cell(&e.analysis_type),
+                        csv_cell(e.status),
+                        csv_cell(label),
+                        csv_cell(value),
+                    ));
+                }
+            }
             for (label, value, _) in &e.stats {
                 lines.push(format!(
                     "{},{},{},{},{},{}",
-                    csv_escape(&e.id),
-                    csv_escape(&e.name),
-                    csv_escape(&e.analysis_type),
-                    csv_escape(e.status),
-                    csv_escape(label),
-                    csv_escape(value),
+                    csv_cell(&e.id),
+                    csv_cell(&e.name),
+                    csv_cell(&e.analysis_type),
+                    csv_cell(e.status),
+                    csv_cell(label),
+                    csv_cell(value),
                 ));
             }
         }
@@ -344,6 +426,17 @@ pub fn export_project_results(
                     .filter(|e| e.name.to_lowercase() == lower)
                     .cloned()
                     .collect();
+                if by_name.len() > 1 {
+                    let ids = by_name
+                        .iter()
+                        .map(|e| e.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(format!(
+                        "\"{needle}\" matches {} analyses in \"{path}\" ({ids}) — filter by id with -a <id>.",
+                        by_name.len()
+                    ));
+                }
                 if by_name.is_empty() {
                     let available = if all_entries.is_empty() {
                         "(none)".to_string()
@@ -399,6 +492,8 @@ mod tests {
                         "parentId": "t1",
                         "analysisType": "compare-two-groups",
                         "cachedResult": {
+                            "testType": "compare-two-groups",
+                            "groups": [],
                             "subtitle": "Unpaired t test",
                             "summary": "Groups differed.",
                             "equation": "diff = 4.2",
