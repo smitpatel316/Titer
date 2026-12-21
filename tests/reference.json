@@ -35653,7 +35653,8 @@
     "variance": 0.1337052027,
     "sd": 0.3656572202
    }
-  ]
+  ],
+  "summary": "Allowing for the repeated measurements on each subject, “Treatment (Treated vs Control)” and “T” have a significant effect (mixed-effects model; each term's P below)."
  },
  "mixed-effects mixedMissing {\"subjectId\":\"row\",\"randomStructure\":\"intercept\",\"fixedFactors\":[\"Treatment\",\"T\"],\"subjectFactor\":{\"name\":\"Treatment\",\"levels\":[\"Control\",\"Control\",\"Control\",\"Treated\",\"Treated\",\"Treated\"]}}": {
   "testType": "mixed-effects",
@@ -35795,7 +35796,8 @@
     "variance": 0.1293269063,
     "sd": 0.3596205031
    }
-  ]
+  ],
+  "summary": "Allowing for the repeated measurements on each subject, “Treatment (Treated vs Control)” and “T” have a significant effect (mixed-effects model; each term's P below)."
  },
  "mixed-effects mixedSingleObs {\"subjectId\":\"row\",\"randomStructure\":\"intercept\",\"fixedFactors\":[\"Treatment\",\"T\"],\"subjectFactor\":{\"name\":\"Treatment\",\"levels\":[\"Control\",\"Control\",\"Control\",\"Treated\",\"Treated\",\"Treated\"]}}": {
   "testType": "mixed-effects",
@@ -35937,7 +35939,8 @@
     "variance": 0.1494750744,
     "sd": 0.3866200646
    }
-  ]
+  ],
+  "summary": "Allowing for the repeated measurements on each subject, “Treatment (Treated vs Control)” and “T” have a significant effect (mixed-effects model; each term's P below)."
  },
  "mixed-effects mixedTwoSubjects {\"subjectId\":\"row\",\"randomStructure\":\"intercept\",\"fixedFactors\":[\"Treatment\",\"T\"],\"subjectFactor\":{\"name\":\"Treatment\",\"levels\":[\"Control\",\"Treated\"]}}": {
   "error": "Mixed-effects model needs at least 3 subjects (random-effect groups) — this table has 2."
@@ -36098,7 +36101,8 @@
     "variance": 0.8555263788,
     "sd": 0.9249466897
    }
-  ]
+  ],
+  "summary": "Allowing for the repeated measurements on each subject, “Group (B vs A)”, “Row”, “Group × Row (B vs A)” and “Group × Row (C vs A)” have a significant effect (mixed-effects model; each term's P below)."
  },
  "two-way-anova grouped {\"design\":\"ordinary\",\"posthoc\":\"none\",\"posthocTarget\":\"groups\"}": {
   "testType": "two-way-anova",
@@ -62987,7 +62991,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Dose 1” rises steadily down the rows, in their order (P < 0.0001).",
+  "summary": "The share of “Dose 1” rises steadily across the columns, in their order (P < 0.0001).",
   "checks": [
    {
     "ok": true,
