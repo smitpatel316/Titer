@@ -559,41 +559,13 @@ export function FormatPanel(props: Props) {
         title="Text"
         icon={<TextTIcon />}
         {...fold("Text")}
-        action={reset(["fontSize", "fontFamily", "xTitleGap", "yTitleGap", "legend", "note", "sigShifts"])}
+        action={reset(["fontSize", "fontFamily", "legend", "note", "sigShifts"])}
       >
         <TextRow label="Title" value={options.title} onChange={(title) => set({ title })} />
         {constants.length > 0 && (
           <p className="text-small text-secondary">
             {"{{Constant name}}"} in a title or axis title pulls that info constant&rsquo;s value, live.
           </p>
-        )}
-        {hasAxes && (
-          <>
-            {(["X", "Y"] as const).map((shown) => (
-              <TextRow
-                key={shown}
-                label={`${shown} axis title`}
-                value={
-                  options.noTitles?.includes(keyOf(shown))
-                    ? ""
-                    : options[`${keyOf(shown)}Label`] || (props.drawnTitles?.[keyOf(shown)] ?? "")
-                }
-                // `withTitle`: typing a title restores one deleted on the
-                // plot — the label alone would stay hidden behind `noTitles`.
-                onChange={(label) => set(withTitle(options, keyOf(shown), label))}
-              />
-            ))}
-            {(["X", "Y"] as const).map((shown) => (
-              <Stepper
-                key={shown}
-                label={`${shown} title spacing (px)`}
-                value={options[`${keyOf(shown)}TitleGap`]}
-                {...GRAPH_LIMITS[`${keyOf(shown)}TitleGap`]}
-                step={2}
-                onChange={(gap) => set({ [`${keyOf(shown)}TitleGap`]: gap })}
-              />
-            ))}
-          </>
         )}
         <Stepper
           label="Font size (px)"
@@ -695,6 +667,10 @@ export function FormatPanel(props: Props) {
             "xTickAngle",
             "yTickAngle",
             "y2TickAngle",
+            "xLabel",
+            "yLabel",
+            "xTitleGap",
+            "yTitleGap",
           ])}
         >
           {/* BUG-REPORT #131 (seq 616): the Y rows follow yKind, as the X
@@ -703,6 +679,19 @@ export function FormatPanel(props: Props) {
               gate hid controls its builder honours. The volcano exclusion
               stays: its Y is already -log10(p), so a Log Y row would be
               meaningless there. */}
+          {/* Seq 959: each axis title sits with its axis controls. */}
+          <TextRow
+            label="Y axis title"
+            value={options.noTitles?.includes("y") ? "" : options.yLabel || (props.drawnTitles?.y ?? "")}
+            onChange={(label) => set(withTitle(options, "y", label))}
+          />
+          <Stepper
+            label="Y title spacing (px)"
+            value={options.yTitleGap}
+            {...GRAPH_LIMITS.yTitleGap}
+            step={2}
+            onChange={(gap) => set({ yTitleGap: gap })}
+          />
           {family !== "volcano" && yKind === "scale" && logScaleOffered(graphType).y && (
             <Scale
               axis="Y"
@@ -740,6 +729,18 @@ export function FormatPanel(props: Props) {
               onChange={(yBreak) => set({ yBreak })}
             />
           )}
+          <TextRow
+            label="X axis title"
+            value={options.noTitles?.includes("x") ? "" : options.xLabel || (props.drawnTitles?.x ?? "")}
+            onChange={(label) => set(withTitle(options, "x", label))}
+          />
+          <Stepper
+            label="X title spacing (px)"
+            value={options.xTitleGap}
+            {...GRAPH_LIMITS.xTitleGap}
+            step={2}
+            onChange={(gap) => set({ xTitleGap: gap })}
+          />
           {placesRows && props.atValues && (
             <Choice
               label="X axis"

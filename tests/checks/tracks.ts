@@ -1517,6 +1517,32 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ],
     }), undefined, emptyTable);
     ok(km?.includes("10 rows fall into 2 clusters, of sizes 4, 6"), `kmeans: ${km}`);
+    // Seq 955 remainder: binding/enzyme/dose-special/smoother/baseline/transform.
+    const coef = (term: string, estimate: number) => ({ term, estimate, stdError: null, t: null, p: null, low: estimate * 0.9, high: estimate * 1.1 });
+    const bind = conclusionOf("binding-saturation", {} as never, res({
+      testType: "binding-saturation", coefficients: [coef("Bmax", 100), coef("Kd", 5)],
+    }), undefined, emptyTable);
+    ok(bind?.includes("maximum of 100") && bind.includes("Kd"), `binding: ${bind}`);
+    const enz = conclusionOf("enzyme-inhibition", {} as never, res({
+      testType: "enzyme-inhibition", coefficients: [coef("Ki", 2), coef("Km", 10), coef("Vmax", 50)],
+    }), undefined, emptyTable);
+    ok(enz?.includes("Ki = 2") && enz.includes("Vmax = 50"), `enzyme: ${enz}`);
+    const dose = conclusionOf("dose-response-special", {} as never, res({
+      testType: "dose-response-special",
+      stats: [{ label: "EC50 (control)", value: 10 }, { label: "Kb (nM)", value: 3 }, { label: "Dose ratio (Inh)", value: 4 }],
+    }), undefined, emptyTable);
+    ok(dose?.includes("EC50 = 10") && dose.includes("Kb = 3"), `dose-special: ${dose}`);
+    const smooth = conclusionOf("spline-lowess", {} as never, res({
+      testType: "spline-lowess",
+      stats: [{ label: "Span (f)", value: 0.5 }, { label: "Residual sum of squares", value: 12 }, { label: "Complete pairs", value: 20 }],
+    }), undefined, emptyTable);
+    ok(smooth?.includes("20 points"), `spline: ${smooth}`);
+    const base = conclusionOf("remove-baseline", {} as never, res({
+      testType: "remove-baseline", stats: [{ label: "Baseline for “A”", value: 7 }],
+    }), undefined, emptyTable);
+    ok(base?.includes("starts from zero"), `baseline: ${base}`);
+    const tr = conclusionOf("normalize", {} as never, res({ testType: "normalize" }), undefined, emptyTable);
+    ok(tr?.includes("original table is unchanged"), `transform: ${tr}`);
     // Seq 958: multi-column width in one step.
     const data = { columns: ["Title", "A", "B", "C"], rows: [] } as never;
     const widened = setColumnWidths(data, [1, 2, 3], 120) as { widths?: Record<string, number> };

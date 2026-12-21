@@ -489,7 +489,7 @@ fn open_validated_direct(
 fn write_validated_direct(
     file: &mut fs::File,
     out_path: &str,
-    rendered: &str,
+    rendered: &[u8],
     truncate: bool,
 ) -> Result<(), String> {
     use std::io::{Seek as _, SeekFrom, Write as _};
@@ -498,7 +498,7 @@ fn write_validated_direct(
             file.seek(SeekFrom::Start(0))?;
             file.set_len(0)?;
         }
-        file.write_all(rendered.as_bytes())?;
+        file.write_all(rendered)?;
         // fsync is meaningless (and EINVAL on Linux) for /dev/null
         // and FIFOs; only regular files sync.
         if truncate {
@@ -519,7 +519,7 @@ fn write_validated_direct(
 /// directory, writable existing file; non-regular destinations), the
 /// write goes through a pre-opened validated handle, never a
 /// pathname reopen.
-fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(), String> {
+fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<(), String> {
     if same_existing_file(out_path, project) {
         return Err(format!(
             "output path \"{out_path}\" is the project file itself — refusing to overwrite it"
@@ -576,7 +576,7 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(),
             Ok(mut file) => {
                 use std::io::Write as _;
                 let written = file
-                    .write_all(rendered.as_bytes())
+                    .write_all(rendered)
                     .and_then(|()| file.sync_all())
                     .and_then(|()| {
                         #[cfg(unix)]
@@ -685,7 +685,7 @@ fn print_stdout(rendered: &str) -> i32 {
     let stdout = std::io::stdout();
     let mut lock = stdout.lock();
     let result = lock
-        .write_all(rendered.as_bytes())
+        .write_all(rendered)
         .and_then(|()| lock.flush());
     let code = stdout_exit_code(&result);
     if let (1, Err(err)) = (code, &result) {
@@ -792,7 +792,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             Some(path) => {
                                 // Sweep 157: same project-overwrite
                                 // guard as results/report.
-                                if let Err(err) = write_cli_output(&path, &project, &text) {
+                                if let Err(err) = write_cli_output(&path, &project, text.as_bytes()) {
                                     eprintln!("titer: {err}");
                                     exit_app(app, 1);
                                 } else {
@@ -872,7 +872,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     if let Some(out_path) = output {
                         // Sweep 156 + CodeRabbit #461: never let -o
                         // overwrite the project being read.
-                        match write_cli_output(&out_path, &project, &rendered) {
+                        match write_cli_output(&out_path, &project, rendered.as_bytes()) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
@@ -900,7 +900,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     if let Some(out_path) = output {
                         // Sweep 157: same guard as `results` — report
                         // x.hlx -o x.hlx must not destroy the project.
-                        match write_cli_output(&out_path, &project, &rendered) {
+                        match write_cli_output(&out_path, &project, rendered.as_bytes()) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
@@ -1263,8 +1263,14 @@ pub fn convert_project_file(input: &str, output: &str) -> Result<(), String> {
                 .map_err(|err| format!("Couldn't create the folder for \"{output}\": {err}"))?;
         }
     }
-    fs::write(output, bytes).map_err(|err| format!("Couldn't write \"{output}\": {err}"))?;
-    Ok(())
+    // Sweep 158: convert writes through the same validated atomic
+    // path as export — a crash mid-write cannot corrupt an existing
+    // output, and a symlink entry is replaced, never followed into
+    // another file. Converting a file onto itself is a no-op.
+    if same_existing_file(output, input) {
+        return Ok(());
+    }
+    write_cli_output(output, input, &bytes)
 }
 
 /// One CSV field: quoted (with doubled quotes) when it holds a comma, a
@@ -1531,7 +1537,7 @@ pub fn export_all_project_tables(
         // Sweep 157: route through write_cli_output with the project
         // path — a pre-planted link at the target name must not let
         // --all overwrite the project being exported.
-        write_cli_output(&file_path.to_string_lossy(), project, &content)?;
+        write_cli_output(&file_path.to_string_lossy(), project, content.as_bytes())?;
         written.push(file_path);
     }
     Ok(written)
@@ -2470,17 +2476,17 @@ mod tests {
         fs::write(&project, b"PROJECT").unwrap();
         let project_str = project.to_string_lossy().into_owned();
         // Direct same path refused, project untouched.
-        assert!(write_cli_output(&project_str, &project_str, "OUT").is_err());
+        assert!(write_cli_output(&project_str, &project_str, b"OUT").is_err());
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         // Hard link to the project refused (same inode, different path).
         let hard = dir.join("hard.md");
         fs::hard_link(&project, &hard).unwrap();
-        assert!(write_cli_output(&hard.to_string_lossy(), &project_str, "OUT").is_err());
+        assert!(write_cli_output(&hard.to_string_lossy(), &project_str, b"OUT").is_err());
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         // Normal output written; existing file replaced via rename.
         let out = dir.join("out.md");
         fs::write(&out, b"OLD").unwrap();
-        write_cli_output(&out.to_string_lossy(), &project_str, "NEW").unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, b"NEW").unwrap();
         assert_eq!(fs::read(&out).unwrap(), b"NEW");
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
@@ -2500,14 +2506,14 @@ mod tests {
         let out = dir.join("out.md");
         fs::write(&out, b"OLD").unwrap();
         fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
-        write_cli_output(&out.to_string_lossy(), &project_str, "NEW").unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, b"NEW").unwrap();
         assert_eq!(fs::read(&out).unwrap(), b"NEW");
         assert_eq!(
             fs::metadata(&out).unwrap().permissions().mode() & 0o777,
             0o600
         );
         // Sweep 157: /dev/null is written through, not rename-replaced.
-        write_cli_output("/dev/null", &project_str, "NEW").unwrap();
+        write_cli_output("/dev/null", &project_str, b"NEW").unwrap();
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2525,7 +2531,7 @@ mod tests {
         // A new output gets the conventional 0644, staged through an
         // owner-only temp (CodeRabbit #464).
         let fresh = dir.join("fresh.md");
-        write_cli_output(&fresh.to_string_lossy(), &project_str, "NEW").unwrap();
+        write_cli_output(&fresh.to_string_lossy(), &project_str, b"NEW").unwrap();
         assert_eq!(
             fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
             0o644
@@ -2537,7 +2543,7 @@ mod tests {
         fs::write(&out, b"OLD LONGER CONTENT").unwrap();
         fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-        let result = write_cli_output(&out.to_string_lossy(), &project_str, "NEW");
+        let result = write_cli_output(&out.to_string_lossy(), &project_str, b"NEW");
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         result.unwrap();
         assert_eq!(fs::read(&out).unwrap(), b"NEW");
