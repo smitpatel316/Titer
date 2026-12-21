@@ -15,9 +15,12 @@ import type { FlowPopulationPredicate } from "../../flow/sample";
 import {
   gateBounds,
   gateContains,
+  gateDisplayValue,
   gateHandlePoints,
+  gateLabelPoint,
+  gateOverlayPoints,
   gatePredicateWithVertex,
-  movedGatePredicate,
+  movedGatePredicateBy,
   resizedGatePredicate,
   type GateHandle,
 } from "../../flow/gate-draw";
@@ -56,20 +59,26 @@ export function gatePreviewUpdate(
   predicate: FlowPopulationPredicate,
   xParam: string,
   yParam: string,
+  breaks?: BreakMaps,
 ): Record<string, unknown> {
   const update: Record<string, unknown> = {};
   const bounds = gateBounds(predicate, xParam, yParam);
   if (!bounds) return update;
+  // Preview coordinates are display coordinates (sweep 157 B4):
+  // on a broken axis the drawn shape lives in the break's display
+  // space, so raw data bounds relayouted it off-plot mid-drag.
+  const dx = (v: number) => gateDisplayValue(v, breaks?.x);
+  const dy = (v: number) => gateDisplayValue(v, breaks?.y);
   const si = layout.shapes?.findIndex((s) => s.name === `flow-gate:${id}`) ?? -1;
   if (si >= 0) {
     if (predicate.kind === "rect") {
-      update[`shapes[${si}].x0`] = bounds.xMin;
-      update[`shapes[${si}].x1`] = bounds.xMax;
-      update[`shapes[${si}].y0`] = bounds.yMin;
-      update[`shapes[${si}].y1`] = bounds.yMax;
+      update[`shapes[${si}].x0`] = dx(bounds.xMin);
+      update[`shapes[${si}].x1`] = dx(bounds.xMax);
+      update[`shapes[${si}].y0`] = dy(bounds.yMin);
+      update[`shapes[${si}].y1`] = dy(bounds.yMax);
     } else if (predicate.kind === "polygon") {
       update[`shapes[${si}].path`] =
-        predicate.vertices.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ") + " Z";
+        predicate.vertices.map(([x, y], i) => `${i === 0 ? "M" : "L"}${dx(x)},${dy(y)}`).join(" ") + " Z";
     } else if (predicate.kind === "ellipse") {
       const t = ((predicate.rotation ?? 0) * Math.PI) / 180;
       const pts: string[] = [];
@@ -78,16 +87,17 @@ export function gatePreviewUpdate(
         const px = predicate.rx * Math.cos(a);
         const py = predicate.ry * Math.sin(a);
         pts.push(
-          `${k === 0 ? "M" : "L"}${predicate.cx + px * Math.cos(t) - py * Math.sin(t)},${predicate.cy + px * Math.sin(t) + py * Math.cos(t)}`,
+          `${k === 0 ? "M" : "L"}${dx(predicate.cx + px * Math.cos(t) - py * Math.sin(t))},${dy(predicate.cy + px * Math.sin(t) + py * Math.cos(t))}`,
         );
       }
       update[`shapes[${si}].path`] = pts.join(" ") + " Z";
     }
   }
   const ai = layout.annotations?.findIndex((a) => a.name === `flow-gate-label:${id}`) ?? -1;
-  if (ai >= 0) {
-    update[`annotations[${ai}].x`] = (bounds.xMin + bounds.xMax) / 2;
-    update[`annotations[${ai}].y`] = bounds.yMax;
+  const labelAt = gateLabelPoint(predicate, xParam, yParam);
+  if (ai >= 0 && labelAt) {
+    update[`annotations[${ai}].x`] = dx(labelAt.x);
+    update[`annotations[${ai}].y`] = dy(labelAt.y);
   }
   return update;
 }
@@ -128,7 +138,11 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
         if (gateBounds(gate.predicate, xParam, yParam) && gateContains(gate.predicate, at.x, at.y)) { hit = { gate, grab: { kind: "move" } }; break; }
       }
     }
-    if (!hit) return false;
+    if (!hit) {
+      // An empty press unpicks (sweep 157 B9): handles do not linger.
+      setPicked(null);
+      return false;
+    }
     const { gate, grab } = hit;
     const from = gate.predicate;
     let now = from;
@@ -142,7 +156,12 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
       const v = valuesOf(el, p, breaks?.current);
       const next =
         grab.kind === "move"
-          ? movedGatePredicate(from, v.x - at.x, v.y - at.y)
+          ? // Pixel-shift the anchors (sweep 157 B5): a data-space
+            // delta collapses a gate's width on a log axis.
+            movedGatePredicateBy(from, (x, y) => {
+              const px = pixelOf(el, x, y, breaks?.current);
+              return valuesOf(el, { x: px.x + (p.x - start.x), y: px.y + (p.y - start.y) }, breaks?.current);
+            })
           : grab.kind === "resize"
             ? resizedGatePredicate(from, xParam, yParam, grab.handle, v.x, v.y)
             : gatePredicateWithVertex(from, grab.index, v.x, v.y);
@@ -151,7 +170,7 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
       setDraft({ id: gate.id, predicate: now });
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(
-        () => void loadPlotly().then((P) => P.relayout(el, gatePreviewUpdate(el.layout, gate.id, now, xParam, yParam))),
+        () => void loadPlotly().then((P) => P.relayout(el, gatePreviewUpdate(el.layout, gate.id, now, xParam, yParam, breaks?.current))),
       );
     };
     trackPointer(onMove, (cancelled) => {
@@ -161,7 +180,7 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
       if (dragging && !cancelled && now !== from) commit(gate.id, now);
       else if (dragging) {
         // Cancelled (or refused): put the shape back where it was.
-        void loadPlotly().then((P) => P.relayout(el, gatePreviewUpdate(el.layout, gate.id, from, xParam, yParam)));
+        void loadPlotly().then((P) => P.relayout(el, gatePreviewUpdate(el.layout, gate.id, from, xParam, yParam, breaks?.current)));
       }
     });
     return true;
@@ -169,14 +188,14 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
 
   const shown = draft ?? (picked ? gates.find((g) => g.id === picked) : undefined);
   let overlay: React.ReactNode = null;
-  if (el && shown && xParam && yParam) {
+  // No handles while gate dragging is disabled (sweep 157 B9), and
+  // a polygon shows its bbox resize handles as well as its vertices
+  // (B3) — the overlay set is the press set.
+  if (enabled && el && shown && xParam && yParam) {
     const predicate = "predicate" in shown ? shown.predicate : undefined;
     const bounds = predicate && gateBounds(predicate, xParam, yParam);
     if (predicate && bounds) {
-      const points =
-        predicate.kind === "polygon"
-          ? predicate.vertices.map(([x, y]) => ({ x, y }))
-          : gateHandlePoints(bounds);
+      const points = gateOverlayPoints(predicate, bounds);
       overlay = (
         <g className="text-accent" aria-hidden="true">
           {points.map((pt, i) => {
@@ -187,5 +206,5 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
       );
     }
   }
-  return { press, overlay, picked };
+  return { press, overlay, picked, clearPicked: () => setPicked(null) };
 }

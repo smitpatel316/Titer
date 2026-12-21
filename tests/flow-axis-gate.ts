@@ -9,8 +9,13 @@ import {
   gateBounds,
   gateContains,
   gateHandlePoints,
+  gateDisplayValue,
+  gateLabelPoint,
+  gateOverlayPoints,
   gatePredicateWithVertex,
   movedGatePredicate,
+  movedGatePredicateBy,
+  populationPickerState,
   resizedGatePredicate,
   defaultFlowParams,
   gateDragMode,
@@ -308,8 +313,81 @@ await (async () => {
   // Wiring: hook commits via setPopulationPredicate; bar dedupes All events.
   const viewSrc = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
   ok(viewSrc.includes("useFlowGateEdit") && viewSrc.includes("setPopulationPredicate"), "gate drag commits via setPopulationPredicate");
-  ok(bar.includes("p.parentId !== null"), "population picker skips root (one All events)");
+  ok(bar.includes("populationPickerState"), "population picker skips root (one All events)");
   ok(bar.includes("Drag a gate to move it"), "drag hint on the bar");
+}
+
+// ── Sweep 157 lane B: flow-gate drag fixes ──
+{
+  const close = (a: number, b: number, msg: string) => ok(Math.abs(a - b) < 1e-9, msg);
+  // B1: rotated ellipse resize solves radii from target extents.
+  const rot45 = { kind: "ellipse", xParam: "FSC-A", yParam: "SSC-A", cx: 0, cy: 0, rx: 20, ry: 10, rotation: 45 } as const;
+  const b45 = gateBounds(rot45, "FSC-A", "SSC-A")!;
+  close(b45.xMax - b45.xMin, b45.yMax - b45.yMin, "B1 rot45 bbox is square");
+  eq(
+    resizedGatePredicate(rot45, "FSC-A", "SSC-A", "e", b45.xMin + (b45.xMax - b45.xMin) * 1.5, 0),
+    undefined,
+    "B1 rot45 east-only drag refused (no radii give hx != hy at 45deg); bounds/hy unchanged",
+  );
+  const rot30 = { ...rot45, rotation: 30 } as const;
+  const b30 = gateBounds(rot30, "FSC-A", "SSC-A")!;
+  const east = resizedGatePredicate(rot30, "FSC-A", "SSC-A", "e", b30.xMax + (b30.xMax - b30.xMin) * 0.05, 0)!;
+  const eb = gateBounds(east, "FSC-A", "SSC-A")!;
+  close(eb.xMax, b30.xMax + (b30.xMax - b30.xMin) * 0.05, "B1 rotated east edge reaches the pointer");
+  close(eb.xMin, b30.xMin, "B1 rotated east resize keeps west put");
+  close(eb.yMax - eb.yMin, b30.yMax - b30.yMin, "B1 rotated east resize leaves hy unchanged");
+  eq(gateLabelPoint(rot45, "FSC-A", "SSC-A"), { x: 0, y: 10 }, "B1 preview label at cy + ry, not bbox top");
+  // B8: zero-extent gates resize when the target has extent.
+  const flat = { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 10, xMax: 10, yMin: 0, yMax: 5 } as const;
+  eq(resizedGatePredicate(flat, "FSC-A", "SSC-A", "e", 30, 0), { ...flat, xMax: 30 }, "B8 zero-width rect east drag");
+  const flatPoly = { kind: "polygon", xParam: "FSC-A", yParam: "SSC-A", vertices: [[10, 0], [10, 5], [10, 2]] as [number, number][] } as const;
+  eq(
+    resizedGatePredicate(flatPoly, "FSC-A", "SSC-A", "e", 30, 0),
+    { ...flatPoly, vertices: [[20, 0], [20, 5], [20, 2]] },
+    "B8 zero-width polygon maps to target centre (affine fallback)",
+  );
+  // B7: boundary agrees with stats.
+  const sq = { kind: "polygon", xParam: "FSC-A", yParam: "SSC-A", vertices: [[0, 0], [10, 0], [10, 10], [0, 10]] as [number, number][] } as const;
+  ok(gateContains(sq, 10, 5) && gateContains(sq, 5, 10) && gateContains(sq, 10, 10), "B7 polygon right/top edges + vertex inside");
+  ok(!gateContains(sq, 11, 5) && gateContains(sq, 0, 5), "B7 polygon outside/left edge");
+  const excl = { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 0, xMax: 10, yMin: 0, yMax: 10, upperExclusive: true } as const;
+  ok(gateContains(excl, 0, 0) && !gateContains(excl, 10, 5) && !gateContains(excl, 5, 10), "B7 rect upperExclusive honoured");
+  ok(gateContains({ ...excl, upperExclusive: undefined }, 10, 10), "B7 plain rect maxima inclusive");
+  // B5: pixel-shift move preserves log ratio width.
+  const logRect = { kind: "rect", xParam: "FSC-A", yParam: "SSC-A", xMin: 100, xMax: 1000, yMin: 0, yMax: 10 } as const;
+  const factor = 1000 / 316;
+  const shifted = movedGatePredicateBy(logRect, (x, y) => ({ x: x * factor, y })) as typeof logRect;
+  close(shifted.xMax / shifted.xMin, 10, "B5 log move keeps ratio width (no collapse)");
+  close(shifted.xMin, 100 * factor, "B5 log move anchors shifted by the pixel factor");
+  // B4: preview coords go through the break display map.
+  const display = { map: (v: number) => (v <= 100 ? v / 200 : v >= 1000 ? 0.5 + (v - 1000) / 2000 : null), clamp: () => 0.5 };
+  eq(gateDisplayValue(50, display), 0.25, "B4 in-segment value maps to display");
+  eq(gateDisplayValue(500, display), 0.5, "B4 omitted-range value clamps to nearest edge");
+  eq(gateDisplayValue(500, undefined), 500, "B4 no break is identity");
+  // B3: overlay points are the press targets per kind.
+  eq(gateOverlayPoints(sq, gateBounds(sq, "FSC-A", "SSC-A")!).length, 12, "B3 polygon overlay = 4 vertices + 8 bbox handles");
+  eq(gateOverlayPoints(logRect, gateBounds(logRect, "FSC-A", "SSC-A")!).length, 8, "B3 rect overlay = 8 handles");
+  // B6: saved root id normalizes; extra roots stay listed.
+  const pops = [
+    { id: "all-events", name: "All events", parentId: null },
+    { id: "root-2", name: "Second root", parentId: null },
+    { id: "gate-1", name: "Gate 1", parentId: "all-events" },
+  ];
+  eq(populationPickerState(pops, "all-events").value, "", "B6 saved root id shows All events, not blank");
+  eq(populationPickerState(pops, "all-events").listed.map((p) => p.id), ["root-2", "gate-1"], "B6 extra root stays listed");
+  eq(populationPickerState(pops, "root-2").value, "root-2", "B6 extra root selectable by id");
+  // B2/B4/B5/B9 wiring (source pins).
+  const viewSrc = readFileSync("src/views/graphs/graph-view.tsx", "utf8");
+  ok(viewSrc.includes("flowContext?.loaded && flowStats"), "B2 editable gates need loaded + evaluated stats (drawn overlay)");
+  ok(viewSrc.includes("drawnGateIds.has(p.id)"), "B2 editable gates limited to drawn overlay ids");
+  ok(viewSrc.includes("gateEdit.clearPicked()"), "B9 Escape clears picked gate");
+  ok(viewSrc.includes("canDragGate={editableGates.length > 0"), "B9 hint based on draggable drawn gates");
+  const editSrc = readFileSync("src/views/graphs/flow-gate-edit.tsx", "utf8");
+  ok(editSrc.includes("gatePreviewUpdate(el.layout, gate.id, now, xParam, yParam, breaks?.current)"), "B4 preview relayout maps through breaks");
+  ok(editSrc.includes("movedGatePredicateBy(from,"), "B5 move drag pixel-shifts anchors");
+  ok(editSrc.includes("if (enabled && el && shown"), "B9 overlay suppressed when not enabled");
+  ok(editSrc.includes("setPicked(null);\n      return false;"), "B9 empty press clears picked");
+  ok(bar.includes("canDragGate && ("), "B9 hint gated on canDragGate, not any non-root population");
 }
 
 console.log(`flow-axis-gate: ${n} pins passed`);

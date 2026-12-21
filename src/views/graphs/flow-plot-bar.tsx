@@ -9,7 +9,7 @@
 // #423 population picker + stats): one bar, no duplicate controls.
 import * as React from "react";
 import { cn } from "../../ui/controls";
-import { FLOW_GATE_TOOLS, type FlowGateTool as GateToolKind } from "../../flow/gate-draw";
+import { FLOW_GATE_TOOLS, populationPickerState, type FlowGateTool as GateToolKind } from "../../flow/gate-draw";
 
 export type FlowGateTool = GateToolKind | null;
 
@@ -34,6 +34,10 @@ export interface FlowPlotBarProps {
    *  are loaded and the tree evaluated. */
   stats?: readonly FlowPopulationStat[];
   gateTool: FlowGateTool;
+  /** A 2-D gate on the plotted pair is actually drawn and draggable
+   *  (loaded sample, pointer in hand) — only then the drag hint
+   *  shows (sweep 157 B9). */
+  canDragGate?: boolean;
   onXParam: (param: string) => void;
   onYParam: (param: string) => void;
   onPopulation: (id: string | undefined) => void;
@@ -71,7 +75,8 @@ function Picker({
 }
 
 export function FlowPlotBar(props: FlowPlotBarProps): React.ReactElement {
-  const { params, xParam, yParam, isHistogram, populations, populationId, stats, gateTool } = props;
+  const { params, xParam, yParam, isHistogram, populations, populationId, stats, gateTool, canDragGate } = props;
+  const picker = populationPickerState(populations, populationId);
   return (
     <div
       role="toolbar"
@@ -97,15 +102,16 @@ export function FlowPlotBar(props: FlowPlotBarProps): React.ReactElement {
         )}
         <Picker
           label="Population"
-          value={populationId ?? ""}
+          value={picker.value}
           onChange={(id) => props.onPopulation(id || undefined)}
         >
           <option value="">All events</option>
-          {/* The root population IS "All events" (Dec 20 QA: it showed
-              twice) — the synthetic option above stands for it, so the
-              mapped list skips the root. populationId "" = all events,
-              unchanged semantics. */}
-          {populations.filter((p) => p.parentId !== null).map((p) => (
+          {/* The first root IS "All events" (Dec 20 QA: it showed
+              twice) — the synthetic option above stands for it, and a
+              saved populationId naming it normalizes to "" so the
+              picker is not blank (sweep 157 B6). Additional roots
+              stay listed. */}
+          {picker.listed.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -132,7 +138,7 @@ export function FlowPlotBar(props: FlowPlotBarProps): React.ReactElement {
           </>
         )}
       </div>
-      {!gateTool && !isHistogram && populations.some((p) => p.parentId !== null) && (
+      {!gateTool && !isHistogram && canDragGate && (
         <p className="text-small text-secondary" role="status">
           Drag a gate to move it; drag its edge or corner to resize.
         </p>
