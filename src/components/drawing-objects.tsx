@@ -468,27 +468,27 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
 
   // The copy half of the transfer, shared by the keyboard and the
   // Edit-menu paths (Low#326) so both write the identical payload.
-  const copySelectionToClipboard = (onCopied?: (ids: string[]) => void) => {
+  const copySelectionToClipboard = (onCopied?: (ids: string[]) => void, stamp = copyAtRef) => {
     if (getDrawingSelection().nodeId !== node.id) return;
     const current = objectsRef.current;
     const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
     if (!ids.length) return;
     const now = Date.now();
-    if (now - copyAtRef.current < 300) return;
+    if (now - stamp.current < 300) return;
     // Sweep 132, the copy half of the paste wedge: with no async
     // Clipboard API the stamp was kept for a write that never
     // happened, eating retries for 300 ms; a synchronous writeText
     // throw escaped with the stamp kept too.
     const clipboard = navigator.clipboard;
     if (!clipboard?.writeText) return;
-    copyAtRef.current = now;
+    stamp.current = now;
     void Promise.resolve()
       .then(() => clipboard.writeText(serializeDrawingTransfer(current, ids)))
       .then(() => onCopied?.(ids))
       .catch(() => {
         // The write never landed: un-stamp, so a retry is not eaten
         // by a transfer that didn't happen.
-        if (copyAtRef.current === now) copyAtRef.current = 0;
+        if (stamp.current === now) stamp.current = 0;
       });
   };
   const copyRef = React.useRef(copySelectionToClipboard);
@@ -497,11 +497,22 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // only once the clipboard write has landed, so a failed write
   // never loses the objects. One Undo step per object deleted,
   // as Delete already is.
+  const cutAtRef = React.useRef(0);
   const cutSelectionToClipboard = () =>
-    copySelectionToClipboard((ids) => {
-      for (const id of ids) deleteDrawingObject(node.id, id);
-      select([]);
-    });
+    copySelectionToClipboard(
+      (ids) => {
+        // CodeRabbit #463: the write resolves async — only delete if
+        // this layer still owns the same sheet (a tab/sheet switch
+        // must not delete drawings in another project), and only
+        // clear the selection if it is still the cut one.
+        if (!aliveRef.current || nodeIdRef.current !== node.id) return;
+        if (getDrawingSelection().nodeId !== node.id) return;
+        for (const id of ids) deleteDrawingObject(node.id, id);
+        const sel = getDrawingSelection().ids;
+        if (sel.length && sel.every((id) => ids.includes(id))) select([]);
+      },
+      cutAtRef,
+    );
   const cutRef = React.useRef(cutSelectionToClipboard);
   cutRef.current = cutSelectionToClipboard;
 

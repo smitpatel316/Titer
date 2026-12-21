@@ -441,16 +441,31 @@ export function conclusionOf(
         const tpv = stat("P value (test for trend)");
         // Seq 957: name the observed direction — each row's share of
         // the first column, in row order.
-        const firstCol = table.columns.find((c) => c.name === first) ?? table.columns[0];
-        const shares = table.titles.map((_, r) => {
-          const total = table.columns.reduce((s, c) => s + (c.byRow[r] ?? 0), 0);
-          const mine = firstCol?.byRow[r];
-          return total > 0 && mine != null ? mine / total : null;
-        });
+        // CodeRabbit #463: direction from the columns the test used
+        // (the analyzed sets), in the test's orientation — 2 columns
+        // trend down the rows on the first column's share; 2 rows
+        // trend across the columns on the first row's share.
+        const used = (analyzed?.sets ?? [])
+          .map((set) => table.columns.find((c) => c.name === set.name))
+          .filter((c) => c !== undefined);
+        const cols = used.length >= 2 ? used : table.columns;
+        const rowCount = Math.max(0, ...cols.map((c) => c.byRow.length));
+        const acrossCols = rowCount === 2 && cols.length >= 3;
+        const shares = acrossCols
+          ? cols.map((c) => {
+              const total = (c.byRow[0] ?? 0) + (c.byRow[1] ?? 0);
+              return total > 0 && c.byRow[0] != null ? c.byRow[0] / total : null;
+            })
+          : table.titles.map((_, r) => {
+              const total = cols.reduce((s, c) => s + (c.byRow[r] ?? 0), 0);
+              const mine = cols[0]?.byRow[r];
+              return total > 0 && mine != null ? mine / total : null;
+            });
         const dir = trendSign(shares);
+        const where = acrossCols ? "across the columns" : "down the rows";
         return sig(tpv)
-          ? `The share of ${q(first)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily down the rows, in their order (${P(tpv)}).`
-          : `The data don't show that the share of ${q(first)} rises or falls down the rows (${P(tpv)}).`;
+          ? `The share of ${q(first)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily ${where}, in their order (${P(tpv)}).`
+          : `The data don't show that the share of ${q(first)} rises or falls ${where} (${P(tpv)}).`;
       }
       return sig(pv)
         ? `How the counts split across the columns differs from row to row (${P(pv)}; Cramér's V = ${num(stat("Cramér's V"))}, from 0, no link, to 1).`
@@ -805,19 +820,25 @@ export function conclusionOf(
     }
 
     case "mixed-effects": {
-      const pv = stat("P value");
-      if (pv === undefined) return undefined;
-      return sig(pv)
-        ? `The groups differ, allowing for the repeated measurements on each subject (mixed-effects model, ${P(pv)}).`
-        : `The data don't show a difference among the groups, allowing for the repeated measurements on each subject (mixed-effects model, ${P(pv)}). That doesn't prove they are alike.`;
+      // The runner reports fixed-effect coefficients, no omnibus P.
+      const terms = (result.coefficients ?? []).filter((c) => c.term !== "Intercept");
+      if (!terms.length) return undefined;
+      const yes = terms.filter((c) => sig(c.p)).map((c) => c.term);
+      return yes.length
+        ? `Allowing for the repeated measurements on each subject, ${list(yes)} ${yes.length > 1 ? "have" : "has"} a significant effect (mixed-effects model; each term's P below).`
+        : `The data don't show a significant effect of any term, allowing for the repeated measurements on each subject (mixed-effects model; each term's P below). That doesn't prove none has one.`;
     }
 
     case "competing-risks": {
-      const pv = stat("P value");
-      if (pv === undefined) return undefined;
-      return sig(pv)
-        ? `The cumulative incidence of the event differs between the groups, allowing for the competing event (${P(pv)}).`
-        : `The data don't show a difference in cumulative incidence between the groups, allowing for the competing event (${P(pv)}). That doesn't prove they are alike.`;
+      // The runner reports each cause's cumulative incidence at the
+      // last event time, no P value.
+      const rows = result.stats.filter((s) => s.label.startsWith("Cumulative incidence"));
+      if (!rows.length) return undefined;
+      return (
+        `By the last event time, the cumulative incidence is ` +
+        rows.map((s) => `${percent(s.value)} for ${s.label.replace("Cumulative incidence, ", "")}`).join(", ") +
+        ` (Aalen–Johansen, allowing for the competing causes).`
+      );
     }
   }
 }

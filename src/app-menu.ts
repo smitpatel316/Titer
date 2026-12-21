@@ -254,7 +254,8 @@ export function useAppMenu(doc: DocumentActions) {
   // sheet owns a drawing selection (Low#326); otherwise the native
   // items stand (the grid handles their DOM events).
   const drawingTransfer = Boolean(
-    activeNode &&
+    !typing &&
+      activeNode &&
       drawingSelection.nodeId === activeNode.id &&
       (activeNode.type === "graph" || activeNode.type === "figure"),
   );
