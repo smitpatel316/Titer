@@ -1208,8 +1208,8 @@ export function setSpinner(at: [number, number] | null) {
 
 /** Titer's GitHub page, its releases, the full releases list, the user
  *  guide, the Prism guides, the support pages, the Titer web site,
- *  Buy Me a Coffee, or Ollama's local-setup guide, in the default
- *  browser. */
+ *  the validation results page, Buy Me a Coffee, or Ollama's
+ *  local-setup guide, in the default browser. */
 export const openLink = (
   link:
     | "github"
@@ -1223,6 +1223,7 @@ export const openLink = (
     | "support-policies"
     | "discussions"
     | "site"
+    | "validation"
     | "chatgpt-mcp-guide"
     | "ollama-setup"
     | "openai-api-key"

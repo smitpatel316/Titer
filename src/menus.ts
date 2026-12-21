@@ -24,6 +24,11 @@ export const separator = { item: "Separator" } as const;
 
 // The icon comes from the app bundle. GitHub and Buy Me a Coffee are in the Help menu.
 const COFFEE_URL = "https://www.buymeacoffee.com/smitpatel316";
+// Seq 943: the public validation page (generated from the known-answer pins
+// in this repo by scripts/validation-report.mjs), named in the About credits
+// and opened from Help ▸ Validation Results through the same fixed-address
+// openLink as every other destination.
+const VALIDATION_URL = "https://titer.smitpatel.net/validation.html";
 // The coffee address is in the credits because the About dialog has no
 // link field on macOS (AboutMetadata.website is Windows/Linux only).
 // Credits are macOS-only, so Linux/Windows never saw the tagline or the
@@ -35,7 +40,7 @@ const COFFEE_URL = "https://www.buymeacoffee.com/smitpatel316";
 // copyright, no credits) — so the credits that actually show on macOS
 // come from src-tauri/Credits.rtf, shipped as a bundle resource. Keep
 // the two in sync: this metadata for Linux/Windows, the RTF for macOS.
-const ABOUT_CREDITS = `Scientific data analysis, simplified.\nBuy Me a Coffee: ${COFFEE_URL}`;
+const ABOUT_CREDITS = `Scientific data analysis, simplified.\nValidation Results: ${VALIDATION_URL}\nBuy Me a Coffee: ${COFFEE_URL}`;
 const ABOUT = {
   name: "Titer", // spelled out: in development the process is named "titer"
   version,
@@ -218,6 +223,7 @@ export function setMenuBar(menus: MenuItems, extraHelpItems: MenuItems = [], has
       { text: "What's New", enabled: hasProjectWindow, action: () => openWhatsNew() },
       separator,
       { text: "Go to titer.smitpatel.net", action: () => openLink("site") },
+      { text: "Validation Results", action: () => openLink("validation") },
       { text: "Buy Me a Coffee", action: () => openLink("coffee") },
       separator,
       { text: "Sample Project", action: () => void openSample() },
