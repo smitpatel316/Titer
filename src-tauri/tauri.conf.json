@@ -268,6 +268,36 @@
               "takesValue": false
             }
           ]
+        },
+        "results": {
+          "description": "Export cached analysis results from a .hlx project or .pzt template (markdown, json, or csv)",
+          "args": [
+            {
+              "name": "project",
+              "description": "The .hlx project or .pzt template to read",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "analysis",
+              "short": "a",
+              "description": "Filter to one analysis by id or case-insensitive name",
+              "takesValue": true
+            },
+            {
+              "name": "format",
+              "short": "f",
+              "description": "Output format: markdown (default), json, or csv",
+              "takesValue": true
+            },
+            {
+              "name": "output",
+              "short": "o",
+              "description": "Write output to a file path instead of stdout",
+              "takesValue": true
+            }
+          ]
         }
       }
     }

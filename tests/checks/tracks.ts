@@ -1186,4 +1186,26 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("- **Warning:** Check variance across groups."), "assumption check rendered");
     ok(md.includes("## Notes\n\nComputed for lab notebook."), "notes section included");
   });
+
+  check("track 24: headless CLI defines results subcommand wired to cli_results.rs", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+      plugins?: {
+        cli?: {
+          subcommands?: Record<string, { args?: { name: string; required?: boolean; short?: string }[] }>;
+        };
+      };
+    };
+    const res = conf.plugins?.cli?.subcommands?.results;
+    ok(res, "plugins.cli must define results subcommand");
+    ok(res.args?.some((a) => a.name === "project" && a.required), "results must require project arg");
+    ok(res.args?.some((a) => a.name === "analysis" && a.short === "a"), "results must accept --analysis / -a");
+    ok(res.args?.some((a) => a.name === "format" && a.short === "f"), "results must accept --format / -f");
+    ok(res.args?.some((a) => a.name === "output" && a.short === "o"), "results must accept --output / -o");
+
+    ok(existsSync("src-tauri/src/cli_results.rs"), "src-tauri/src/cli_results.rs must exist");
+    ok(readFileSync("src-tauri/src/cli_results.rs", "utf8").includes("pub fn export_project_results("), "cli_results.rs must export export_project_results");
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    ok(cli.includes('"results"'), "cli.rs argv_needs_console must include results");
+    ok(cli.includes('Some("results")'), "cli.rs handle_cli must dispatch results");
+  });
 }
