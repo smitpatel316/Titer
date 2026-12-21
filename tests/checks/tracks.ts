@@ -1765,7 +1765,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     // export (single + --all) routes through the project-overwrite guard.
-    ok(cli.includes("write_cli_output(&path, &project, &text)"), "export --out must use write_cli_output");
+    ok(cli.includes("write_cli_output(&path, &project, text.as_bytes())"), "export --out must use write_cli_output");
     ok(
       cli.includes("write_cli_output(&file_path.to_string_lossy(), project, &content)"),
       "export --all must use write_cli_output with the project path",

@@ -43699,7 +43699,7 @@ check("Match copies significance brackets; export, dialog, updates and panel car
   const panel = readSource("../src/views/graphs/format-panel.tsx");
   ok(panel.includes('label="Size (px)"'));
   ok(panel.includes('label="Font size (px)"'));
-  ok(panel.includes('label={`${shown} title spacing (px)`}'));
+  ok(panel.includes('label="X title spacing (px)"') && panel.includes('label="Y title spacing (px)"'));
   const sections = readFormatSectionsSource();
   ok(sections.includes('label="Bracket ends"'));
   ok(sections.includes('label="Caps (px)"'));
@@ -73454,7 +73454,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     "seen 2.15.10: only the 2.15.11 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.8").map((e) => e.version),
+    visibleWhatsNewEntries("2.15.9").map((e) => e.version),
     ["2.15.11", "2.15.10"],
     "seen 2.15.9 (skipped 2.15.10): both missed entries show, newest first",
   );
@@ -80845,12 +80845,12 @@ check("an axis titled by default shows its title until it is deleted (1.1.3)", (
   });
 });
 
-check("sweep 85: typing an axis title in Format ▸ Text restores a title deleted on the plot", () => {
+check("sweep 85: typing an axis title in Format ▸ Axes restores a title deleted on the plot", () => {
   // The panel's Text rows used to store the label only, leaving `noTitles`
   // set — the graph stayed untitled. They now go through `withTitle`, the
   // same call the on-plot title typing makes — X, Y and Right Y alike.
   const panel = readFileSync("src/views/graphs/format-panel.tsx", "utf8");
-  ok(panel.includes("withTitle(options, keyOf(shown), label)"), "the X/Y title rows don't clear noTitles when a title is typed");
+  ok(panel.includes('withTitle(options, "x", label)') && panel.includes('withTitle(options, "y", label)'), "the X/Y title rows don't clear noTitles when a title is typed");
   ok(panel.includes('withTitle(options, "y2", y2Label)'), "the Right Y title row doesn't clear noTitles when a title is typed");
   // The behavior itself: a deleted title comes back when typed.
   const options = newGraphOptions("xy-scatter");
