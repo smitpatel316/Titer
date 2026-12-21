@@ -162,12 +162,17 @@ export function conclusionOf(
       // sign), with the trend's own P — not just the overall P.
       const trendSlope = stat("Slope (test for linear trend)");
       const trendP = stat("P value (linear trend)");
+      // Sweep 158: a null trend P is "could not compute", not "no trend
+      // (P = —)"; and under a lognormal ANOVA the slope is on the log
+      // scale, not in geometric-mean units — say so.
       const trendText =
-        trendSlope == null || trendP === undefined
-          ? ""
-          : sig(trendP)
-            ? ` The group ${center}s ${trendSlope > 0 ? "rise" : trendSlope < 0 ? "fall" : "show no linear change"} steadily across the columns in their order (test for linear trend, ${P(trendP)}; slope ${num(trendSlope)} per column step).`
-            : ` The data don't show a linear trend in the group ${center}s across the columns in their order (test for linear trend, ${P(trendP)}).`;
+        trendP === null
+          ? ` The test for linear trend could not be computed for these data, so there is no trend P value.`
+          : trendSlope == null || trendP === undefined
+            ? ""
+            : sig(trendP)
+              ? ` The group ${center}s ${trendSlope > 0 ? "rise" : trendSlope < 0 ? "fall" : "show no linear change"} steadily across the columns in their order (test for linear trend, ${P(trendP)}; slope ${num(trendSlope)} per column step${p?.lognormal ? " on the log scale (the logarithms of the values), not in geometric-mean units" : ""}).`
+              : ` The data don't show a linear trend in the group ${center}s across the columns in their order (test for linear trend, ${P(trendP)}).`;
       return (sig(pv)
         ? (ranks
             ? `At least one ${matched ? "matched " : ""}group tends to have higher or lower values than the others (${P(pv)}).`
@@ -449,23 +454,34 @@ export function conclusionOf(
           .map((set) => table.columns.find((c) => c.name === set.name))
           .filter((c) => c !== undefined);
         const cols = used.length >= 2 ? used : table.columns;
-        const rowCount = Math.max(0, ...cols.map((c) => c.byRow.length));
-        const acrossCols = rowCount === 2 && cols.length >= 3;
-        const shares = acrossCols
-          ? cols.map((c) => {
-              const total = (c.byRow[0] ?? 0) + (c.byRow[1] ?? 0);
-              return total > 0 && c.byRow[0] != null ? c.byRow[0] / total : null;
-            })
-          : table.titles.map((_, r) => {
-              const total = cols.reduce((s, c) => s + (c.byRow[r] ?? 0), 0);
-              const mine = cols[0]?.byRow[r];
-              return total > 0 && mine != null ? mine / total : null;
-            });
-        const dir = trendSign(shares);
+        // Sweep 158: the runner builds its matrix from complete rows
+        // only (every chosen column filled), so orientation, shares and
+        // direction must use those rows too — an incomplete row must
+        // not flip the orientation or dilute a share. Direction is the
+        // count-weighted Cochran–Armitage numerator sign,
+        // Σ nᵢ(xᵢ−x̄_w)(pᵢ−p̄), not an unweighted slope of the shares,
+        // which can point the other way when the totals differ.
+        const rowTotal = Math.max(0, ...cols.map((c) => c.byRow.length));
+        const complete = Array.from({ length: rowTotal }, (_, r) => r).filter((r) =>
+          cols.every((c) => c.byRow[r] != null),
+        );
+        const matrix = complete.map((r) => cols.map((c) => c.byRow[r]!));
+        const acrossCols = matrix.length === 2 && cols.length >= 3;
+        const points = acrossCols
+          ? cols.map((_, c) => ({ x: matrix[0][c], n: matrix[0][c] + matrix[1][c] }))
+          : matrix.map((row) => ({ x: row[0], n: row.reduce((sum, v) => sum + v, 0) }));
+        const totalN = points.reduce((sum, pt) => sum + pt.n, 0);
+        const xBarW = totalN > 0 ? points.reduce((sum, pt, i) => sum + pt.n * i, 0) / totalN : 0;
+        const pBar = totalN > 0 ? points.reduce((sum, pt) => sum + pt.x, 0) / totalN : 0;
+        const weighted = points.reduce(
+          (acc, pt, i) => (pt.n > 0 ? acc + pt.n * (i - xBarW) * (pt.x / pt.n - pBar) : acc),
+          0,
+        );
+        const dir = weighted > 0 ? 1 : weighted < 0 ? -1 : undefined;
         const where = acrossCols ? "across the columns" : "down the rows";
-        // Sweep 158: across the columns the share is the first ROW's, so
-        // name the first row title, not the first column/set.
-        const shareOf = acrossCols ? table.titles[0] || "Row 1" : first;
+        // Across the columns the share is the first complete ROW's, so
+        // name that row's title, not the first column/set.
+        const shareOf = acrossCols ? table.titles[complete[0] ?? 0] || "Row 1" : first;
         return sig(tpv)
           ? `The share of ${q(shareOf)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily ${where}, in their order (${P(tpv)}).`
           : `The data don't show that the share of ${q(shareOf)} rises or falls ${where} (${P(tpv)}).`;
@@ -482,12 +498,16 @@ export function conclusionOf(
         ? ` Median survival: ${groups.map((g) => `${q(g.group)} ${g.median == null ? "not reached" : num(g.median)}`).join(", ")}.`
         : "";
       const trend = result.subtitle?.includes("trend");
+      // Sweep 158: a median that was not reached has no place in a
+      // slope — [100, 90, not reached] must not read "gets shorter".
+      const medianDir =
+        groups.some((g) => g.median == null) ? undefined : trendSign(groups.map((g) => g.median));
       if (trend)
         return (
           (pv == null
             ? `The test for trend could not be computed — the comparison is undefined for these data, so there is no P value.`
             : sig(pv)
-              ? `Survival gets ${trendSign(groups.map((g) => g.median)) === 1 ? "longer" : trendSign(groups.map((g) => g.median)) === -1 ? "shorter" : "longer or shorter"} across the groups in their order, as in the table (test for trend, ${P(pv)}).`
+              ? `Survival gets ${medianDir === 1 ? "longer" : medianDir === -1 ? "shorter" : "longer or shorter"} across the groups in their order, as in the table (test for trend, ${P(pv)}).`
               : `The data don't show a trend in survival across the groups, in their order (test for trend, ${P(pv)}).`) +
           medians
         );
@@ -821,9 +841,20 @@ export function conclusionOf(
       const rows = result.pValueRows ?? [];
       if (!rows.length) return undefined;
       const flagged = rows.filter((r) => r.flagged);
+      // Sweep 158: an FDR run's flagged rows are discoveries (the
+      // runner's pValueFlagLabel), not "significant"; and the list is
+      // capped like the runner's, with the remainder counted.
+      const discovery = /discover/i.test(result.pValueFlagLabel ?? "");
+      const shown = flagged.slice(0, 10);
+      const more = flagged.length - shown.length;
+      const named = list(shown.map((r) => r.label)) + (more > 0 ? `, and ${more} more` : "");
       return flagged.length
-        ? `After adjusting for ${rows.length} tests, ${list(flagged.map((r) => r.label))} ${flagged.length > 1 ? "remain" : "remains"} significant.`
-        : `After adjusting for ${rows.length} tests, none of the P values remains significant. That doesn't prove every null is true.`;
+        ? discovery
+          ? `After adjusting for ${rows.length} tests, ${named} ${flagged.length > 1 ? "are discoveries" : "is a discovery"} (flagged at the false-discovery rate, not significant in the ordinary sense).`
+          : `After adjusting for ${rows.length} tests, ${named} ${flagged.length > 1 ? "remain" : "remains"} significant.`
+        : discovery
+          ? `After adjusting for ${rows.length} tests, none of the P values is a discovery. That doesn't prove every null is true.`
+          : `After adjusting for ${rows.length} tests, none of the P values remains significant. That doesn't prove every null is true.`;
     }
 
     case "mixed-effects": {
@@ -846,11 +877,43 @@ export function conclusionOf(
       const bmax = coef("Bmax"), kd = coef("Kd");
       if (bmax) parts.push(`binding rises toward a maximum of ${num(bmax.estimate)} (Bmax; ${ci(bmax.low, bmax.high)})`);
       if (kd) parts.push(`half of it is reached at a concentration of ${num(kd.estimate)} (Kd; ${ci(kd.low, kd.high)})`);
+      // Sweep 158: two-site fits report Hi/Lo pairs, not Bmax/Kd.
+      const bmaxHi = coef("BmaxHi"), kdHi = coef("KdHi"), bmaxLo = coef("BmaxLo"), kdLo = coef("KdLo");
+      if (bmaxHi || kdHi)
+        parts.push(
+          `the high-affinity site binds up to ${num(bmaxHi?.estimate)} (BmaxHi), half of it at a concentration of ${num(kdHi?.estimate)} (KdHi)`,
+        );
+      if (bmaxLo || kdLo)
+        parts.push(
+          `the low-affinity site binds up to ${num(bmaxLo?.estimate)} (BmaxLo), half of it at a concentration of ${num(kdLo?.estimate)} (KdLo)`,
+        );
       const kon = coef("Kon"), koff = coef("Koff");
       if (kon) parts.push(`it associates at Kon = ${num(kon.estimate)}`);
       if (koff) parts.push(`dissociates at Koff = ${num(koff.estimate)}`);
+      // Association kinetics: Kobs (one phase) or KFast/KSlow (two),
+      // with the half-life rows when the runner reported them.
+      const kobs = coef("Kobs");
+      if (kobs) {
+        const half = stat("Half-life");
+        parts.push(
+          `binding approaches its plateau at Kobs = ${num(kobs.estimate)}${half != null ? ` (half-life ${num(half)})` : ""}`,
+        );
+      }
+      const kFast = coef("KFast"), kSlow = coef("KSlow");
+      if (kFast || kSlow) {
+        const halfFast = stat("Half-life (fast)"), halfSlow = stat("Half-life (slow)");
+        parts.push(
+          `it runs in two phases, fast at KFast = ${num(kFast?.estimate)}${halfFast != null ? ` (half-life ${num(halfFast)})` : ""} and slow at KSlow = ${num(kSlow?.estimate)}${halfSlow != null ? ` (half-life ${num(halfSlow)})` : ""}`,
+        );
+      }
       const ki = coef("Ki"), km = coef("Km"), vmax = coef("Vmax");
       if (ki) parts.push(`the inhibitor binds with Ki = ${num(ki.estimate)} (${ci(ki.low, ki.high)}) — lower means tighter binding`);
+      // Morrison tight binding reports Kiapp (Ki only when converted).
+      const kiapp = coef("Kiapp");
+      if (kiapp)
+        parts.push(
+          `the apparent inhibition constant is Kiapp = ${num(kiapp.estimate)} (${ci(kiapp.low, kiapp.high)}) — lower means tighter binding`,
+        );
       if (km) parts.push(`the enzyme reaches half its maximum rate at Km = ${num(km.estimate)}`);
       if (vmax) parts.push(`its maximum rate is Vmax = ${num(vmax.estimate)}`);
       if (!parts.length) return undefined;
@@ -863,13 +926,30 @@ export function conclusionOf(
       const kb = result.stats.find((x) => x.label.startsWith("Kb"));
       const ratios = result.stats.filter((x) => x.label.startsWith("Dose ratio"));
       if (ec50 == null && !kb && !ratios.length) return undefined;
+      // Sweep 158: the stat labels carry the Kb units and each dose
+      // ratio's series — keep them, or the numbers are uninterpretable.
+      // And when the runner flagged a Schild slope ≠ 1, pA2 is not a
+      // pKb, so 10^(−pA2) must not be called Kb.
+      const units = kb?.label.match(/^Kb \((.*)\)$/)?.[1];
+      const slopeNotOne = (result.notes ?? "").includes("Schild slope ≠ 1");
+      const kbText = !kb
+        ? ""
+        : slopeNotOne
+          ? `10^(−pA2) = ${num(kb.value)}${units ? ` ${units}` : ""}, but the Schild slope is not 1, so the pA2 is not a pKb and this is not a Kb — the antagonism may not be simply competitive`
+          : `Kb = ${num(kb.value)}${units ? ` ${units}` : ""} — lower means a more potent antagonist`;
+      const ratioText = ratios
+        .map((r) => {
+          const series = r.label.match(/^Dose ratio \((.*)\)$/)?.[1];
+          return series ? `${num(r.value)} for ${q(series)}` : num(r.value);
+        })
+        .join(", ");
       return (
         (ec50 != null ? `Without inhibitor, half the effect is reached at EC50 = ${num(ec50)}. ` : "") +
         (ratios.length
-          ? `The inhibitor shifts the curve by a dose ratio of ${ratios.map((r) => num(r.value)).join(", ")}` +
-            (kb ? `, giving Kb = ${num(kb.value)} — lower means a more potent antagonist.` : ".")
-          : kb
-            ? `Kb = ${num(kb.value)} — lower means a more potent antagonist.`
+          ? `The inhibitor shifts the curve by a dose ratio of ${ratioText}` +
+            (kbText ? `, giving ${kbText}.` : ".")
+          : kbText
+            ? `${kbText.charAt(0).toUpperCase() + kbText.slice(1)}.`
             : "")
       ).trim();
     }
@@ -885,13 +965,37 @@ export function conclusionOf(
     case "smooth-differentiate-integrate": {
       const rows = result.stats.filter((x) => x.label.endsWith("— N"));
       if (!rows.length) return undefined;
-      return `The smoothed curve, its slope and its area were computed for ${rows.map((r) => r.label.replace(" — N", "")).join(", ")} (the new table holds the values).`;
+      // Sweep 158: the runner does exactly one operation, named by the
+      // label prefix in "Label(dataset) — N" — claim only that one.
+      const known: Record<string, string> = {
+        Smoothed: "The smoothed curve",
+        "First derivative": "The first derivative",
+        "Second derivative": "The second derivative",
+        "Cumulative integral": "The cumulative integral",
+      };
+      const parsed = rows.map((r) => {
+        const bare = r.label.replace(/ — N$/, "");
+        const open = bare.indexOf("(");
+        const label = open > 0 ? bare.slice(0, open) : "";
+        const dataset = open > 0 && bare.endsWith(")") ? bare.slice(open + 1, -1) : bare;
+        return { what: known[label] ?? "The derived curve", dataset };
+      });
+      const what = parsed[0].what;
+      return `${what} was computed for ${list(parsed.map((x) => x.dataset))} (the new table holds the values).`;
     }
 
     case "remove-baseline": {
       const rows = result.stats.filter((x) => x.label.startsWith("Baseline for"));
       if (!rows.length) return undefined;
-      return `Each column's baseline (${rows.map((r) => `${r.label.replace("Baseline for ", "")} ${num(r.value)}`).join(", ")}) was subtracted, so the new table starts from zero.`;
+      // Sweep 158: only the first-value baseline makes the new table
+      // start from zero; a mean-of-first-N, controls or constant
+      // baseline does not.
+      const method = p?.baselineMethod;
+      const tail =
+        method === undefined || method === "first-value"
+          ? ", so each column starts from zero"
+          : " — the new values are relative to that baseline";
+      return `Each column's baseline (${rows.map((r) => `${r.label.replace("Baseline for ", "")} ${num(r.value)}`).join(", ")}) was subtracted${tail}.`;
     }
 
     case "transform-data":

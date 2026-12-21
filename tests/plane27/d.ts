@@ -87,13 +87,16 @@ check(
     cSource += s;
   }
   const report = JSON.parse(read("tests/plane27/pin-mutation-report.json")) as {
-    summary: { corpusRegisteredChecks: { total: number; sourceOnly: number; perFile: Record<string, { total: number; sourceOnly: number }> } };
+    summary: { corpusRegisteredChecks: { total: number; sourceOnly: number; share: number; perFile: Record<string, { total: number; sourceOnly: number }> } };
   };
   const corpus = report.summary.corpusRegisteredChecks;
   check(
     "G1 audit corpus discovers all registered checks files and report matches",
     corpus.total === cTotal &&
       corpus.sourceOnly === cSource &&
+      // Sweep 158: share is always emitted by the audit
+      // (sourceOnly / total); a hand-edited report dropping it must fail.
+      corpus.share === (cTotal ? cSource / cTotal : 0) &&
       // Sweep 138: per-file counts too — totals alone let a report
       // with shuffled per-file numbers pass.
       JSON.stringify(corpus.perFile) === JSON.stringify(cPerFile) &&

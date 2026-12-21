@@ -466,9 +466,26 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const objectsRef = React.useRef(objects);
   objectsRef.current = objects;
 
+  // Clipboard writes land in the order they were started (sweep
+  // 158): each write chains behind the previous one, so a slow Cut
+  // write (a permission prompt) cannot resolve after a later Copy
+  // and overwrite the clipboard with its stale payload. A sequence
+  // token at resolve time could not undo that overwrite — the
+  // write itself has to be ordered.
+  const clipboardWriteChainRef = React.useRef<Promise<void>>(Promise.resolve());
   // The copy half of the transfer, shared by the keyboard and the
   // Edit-menu paths (Low#326) so both write the identical payload.
-  const copySelectionToClipboard = (onCopied?: (ids: string[]) => void, stamp = copyAtRef) => {
+  // onCopied also receives the cut snapshot (sweep 158): each id's
+  // object identity and a fingerprint of its content at copy time,
+  // so Cut can tell an untouched object from one edited or moved
+  // while the write was pending.
+  const copySelectionToClipboard = (
+    onCopied?: (
+      ids: string[],
+      snapshot: ReadonlyMap<string, { object: DrawingObject; fingerprint: string }>,
+    ) => void,
+    stamp = copyAtRef,
+  ) => {
     if (getDrawingSelection().nodeId !== node.id) return;
     const current = objectsRef.current;
     const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
@@ -482,9 +499,19 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     const clipboard = navigator.clipboard;
     if (!clipboard?.writeText) return;
     stamp.current = now;
-    void Promise.resolve()
-      .then(() => clipboard.writeText(serializeDrawingTransfer(current, ids)))
-      .then(() => onCopied?.(ids))
+    // Serialize and snapshot now, not when the queued write runs:
+    // the payload and the snapshot must describe the same objects,
+    // even if an edit lands while this write waits its turn.
+    const payload = serializeDrawingTransfer(current, ids);
+    const snapshot = new Map(
+      current
+        .filter((o) => ids.includes(o.id))
+        .map((o) => [o.id, { object: o, fingerprint: JSON.stringify(o) }] as const),
+    );
+    const write = clipboardWriteChainRef.current.then(() => clipboard.writeText(payload));
+    clipboardWriteChainRef.current = write.catch(() => undefined);
+    void write
+      .then(() => onCopied?.(ids, snapshot))
       .catch(() => {
         // The write never landed: un-stamp, so a retry is not eaten
         // by a transfer that didn't happen.
@@ -500,16 +527,31 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const cutAtRef = React.useRef(0);
   const cutSelectionToClipboard = () =>
     copySelectionToClipboard(
-      (ids) => {
+      (ids, snapshot) => {
         // CodeRabbit #463: the write resolves async — only delete if
         // this layer still owns the same sheet (a tab/sheet switch
         // must not delete drawings in another project), and only
         // clear the selection if it is still the cut one.
         if (!aliveRef.current || nodeIdRef.current !== node.id) return;
         if (getDrawingSelection().nodeId !== node.id) return;
-        for (const id of ids) deleteDrawingObject(node.id, id);
+        // Sweep 158: delete only ids whose current object is still
+        // the snapshot taken at cut time and still selected. An
+        // object edited or moved while the write was pending (a
+        // permission prompt) is a different object — or the same
+        // reference with different content — than the one on the
+        // clipboard, so deleting it would lose the edit; leave it.
         const sel = getDrawingSelection().ids;
-        if (sel.length && sel.every((id) => ids.includes(id))) select([]);
+        const deleted: string[] = [];
+        for (const id of ids) {
+          const snap = snapshot.get(id);
+          const currentObject = objectsRef.current.find((o) => o.id === id);
+          if (!snap || !currentObject || !sel.includes(id)) continue;
+          if (currentObject !== snap.object) continue;
+          if (JSON.stringify(currentObject) !== snap.fingerprint) continue;
+          deleteDrawingObject(node.id, id);
+          deleted.push(id);
+        }
+        if (deleted.length) select(sel.filter((id) => !deleted.includes(id)));
       },
       cutAtRef,
     );

@@ -46,6 +46,13 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: "Superscript", accelerator: "Ctrl+CmdOrCtrl+=" },
       { label: "Subscript", accelerator: "Ctrl+CmdOrCtrl+-" },
       { label: "Delete Sheet", accelerator: "CmdOrCtrl+Backspace" },
+      {
+        label: "Bold (in a note)",
+        accelerator: "CmdOrCtrl+B",
+        description: "Bold the selected note text while typing in a note; otherwise toggles the sidebar",
+      },
+      { label: "Italic (in a note)", accelerator: "CmdOrCtrl+I", description: "Italicise the selected note text" },
+      { label: "Underline (in a note)", accelerator: "CmdOrCtrl+U", description: "Underline the selected note text" },
     ],
   },
   {

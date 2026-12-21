@@ -353,11 +353,25 @@ export function gatePredicateWithBounds(
       const det = c2 * c2 - s2 * s2;
       let rx: number, ry: number;
       if (Math.abs(det) < 1e-12) {
-        if (Math.abs(hx - hy) > 1e-9 * Math.max(hx, hy)) return undefined;
         const hx0 = w0 / 2;
-        if (!(hx0 > 0) || !(predicate.rx > 0) || !(predicate.ry > 0)) return undefined;
-        rx = predicate.rx * (hx / hx0);
-        ry = predicate.ry * (hx / hx0);
+        if (hx0 > 0 && predicate.rx > 0 && predicate.ry > 0) {
+          if (Math.abs(hx - hy) > 1e-9 * Math.max(hx, hy)) return undefined;
+          rx = predicate.rx * (hx / hx0);
+          ry = predicate.ry * (hx / hx0);
+        } else {
+          // Sweep 158: a flat ellipse at ~45deg (rx or ry zero, or a
+          // zero-extent start) has no usable radius ratio to preserve,
+          // so B8's "solves from the target alone" applies — solve a
+          // circle. Requiring hx == hy here left it unresizable on
+          // every drag but an exact-diagonal corner one (an east drag
+          // never makes hx == hy), so take the radius from the extent
+          // the drag actually changed, the shared extent when both
+          // moved together, else their geometric mean.
+          const radius =
+            w1 !== w0 && h1 === h0 ? hx : h1 !== h0 && w1 === w0 ? hy : Math.sqrt(hx * hy);
+          rx = radius;
+          ry = radius;
+        }
       } else {
         const a = (hx * hx * c2 - hy * hy * s2) / det;
         const b = (hy * hy * c2 - hx * hx * s2) / det;
@@ -507,6 +521,22 @@ export function movedGatePredicateBy(
         return [m.x, m.y];
       });
       if (!vertices.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) return undefined;
+      // Sweep 158: the map can collapse the ring even when every
+      // vertex stays finite — a pixel-shift on a broken axis clamps
+      // omitted-range vertices onto the same edge pixel, and a
+      // log-axis shift can underflow vertices to 0. Refuse a mapped
+      // ring with fewer than 3 distinct vertices or all-collinear
+      // ones, the same refusal gatePredicateWithVertex and a
+      // degenerate draw get, instead of committing a line/point
+      // gate the preview never showed.
+      const distinct = vertices.filter(
+        (v, i) => vertices.findIndex((w) => w[0] === v[0] && w[1] === v[1]) === i,
+      );
+      if (distinct.length < 3) return undefined;
+      const [ax, ay] = distinct[0];
+      const [bx, by] = distinct[1];
+      if (distinct.every(([vx, vy]) => (bx - ax) * (vy - ay) - (by - ay) * (vx - ax) === 0))
+        return undefined;
       return { ...predicate, vertices };
     }
     default:

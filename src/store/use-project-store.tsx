@@ -726,7 +726,15 @@ export type Action =
   | { type: "createFolder"; id: string; name: string; color: SheetHighlight; tableId?: string }
   | { type: "renameFolder"; folderId: string; name: string }
   | { type: "setFolderColor"; folderId: string; color: SheetHighlight }
-  | { type: "setFolderCollapsed"; folderId: string; collapsed: boolean }
+  | {
+      type: "setFolderCollapsed";
+      folderId: string;
+      collapsed: boolean;
+      /** Sweep 158: the auto-unfold that reveals the active sheet is
+       *  transient — no dirty flag, no undo step, no revision bump.
+       *  A manual fold/unfold omits this and stays persisted. */
+      transient?: boolean;
+    }
   | { type: "deleteFolder"; folderId: string }
   | { type: "setTableFolder"; tableId: string; folderId: string | null }
   /** Batch Magic: several graphs at once, in one undo step. */
@@ -2683,7 +2691,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
               : { id: f.id, name: f.name, color: f.color }
             : f,
         ),
-        isDirty: true,
+        isDirty: action.transient ? state.isDirty : true,
       };
     }
     case "deleteFolder": {
@@ -3068,6 +3076,9 @@ function rebaseHistorySteps(
 export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;
+  // Sweep 158: a transient folder unfold is display state only — it
+  // must not bump the revision or enter undo history.
+  if (action.type === "setFolderCollapsed" && action.transient) return next;
   const revision = state.revision + 1;
   if (!UNDOABLE.has(action.type)) {
     const result = { ...next, revision };
@@ -3387,7 +3398,7 @@ interface ProjectActions {
   createFolder: (name: string, color: SheetHighlight, tableId?: string) => string;
   renameFolder: (folderId: string, name: string) => void;
   setFolderColor: (folderId: string, color: SheetHighlight) => void;
-  setFolderCollapsed: (folderId: string, collapsed: boolean) => void;
+  setFolderCollapsed: (folderId: string, collapsed: boolean, transient?: boolean) => void;
   /** Delete a folder (seq 954): its tables stay, ungrouped. Undoable. */
   deleteFolder: (folderId: string) => void;
   /** Move a table into a folder, or out of any folder (null). Undoable. */
@@ -4003,8 +4014,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       },
       renameFolder: (folderId, name) => dispatch({ type: "renameFolder", folderId, name }),
       setFolderColor: (folderId, color) => dispatch({ type: "setFolderColor", folderId, color }),
-      setFolderCollapsed: (folderId, collapsed) =>
-        dispatch({ type: "setFolderCollapsed", folderId, collapsed }),
+      setFolderCollapsed: (folderId, collapsed, transient) =>
+        dispatch({ type: "setFolderCollapsed", folderId, collapsed, transient }),
       deleteFolder: (folderId) => dispatch({ type: "deleteFolder", folderId }),
       setTableFolder: (tableId, folderId) => dispatch({ type: "setTableFolder", tableId, folderId }),
       updateGraphs: (updates) => dispatch({ type: "updateGraphs", updates, at: Date.now() }),

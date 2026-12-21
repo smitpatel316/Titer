@@ -2,6 +2,8 @@
 // the B/I/U toolbar that wraps a textarea selection in those markers.
 import * as React from "react";
 import { parseNoteFormat, toggleNoteFormat, type NoteFormatKind } from "../lib/note-format";
+import { formatShortcut } from "../lib/shortcuts-catalog";
+import { isMac } from "../native";
 import { cn } from "../ui/controls";
 
 /** A note's text with its formatting runs rendered (never HTML). */
@@ -59,7 +61,7 @@ export function NoteFormatToolbar({
           key={kind}
           type="button"
           aria-label={`${kind[0].toUpperCase()}${kind.slice(1)}`}
-          title={`${kind[0].toUpperCase()}${kind.slice(1)} (⌘${label})`}
+          title={`${kind[0].toUpperCase()}${kind.slice(1)} (${formatShortcut(`CmdOrCtrl+${label}`, isMac)})`}
           className={cn("rounded px-1.5 py-0.5 text-regular hover:bg-black/10", cls)}
           // Keep the textarea's selection: a mousedown would blur it.
           onMouseDown={(e) => e.preventDefault()}
@@ -72,7 +74,7 @@ export function NoteFormatToolbar({
   );
 }
 
-/** ⌘B / ⌘I / ⌘U inside a note textarea. Returns true when handled. */
+/** CmdOrCtrl+B / I / U inside a note textarea. Returns true when handled. */
 export function noteFormatKeyDown(
   e: React.KeyboardEvent<HTMLTextAreaElement>,
   value: string,

@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.13",
+    title: "Titer 2.15.13 \u2014 sweep-158 fixes: conclusions, reports, notes, folders",
+    items: [
+      "Conclusions: chi-square trend, survival, smooth/differentiate/integrate and baseline wording now match what the analysis actually computed.",
+      "Reports and exports: note text and sheet/table names are escaped so they can never become report structure or links, in the app and the headless CLI alike.",
+      "Notes and folders: \u2318B bolds note text while typing, bold-inside-italic parses correctly, and revealing a table no longer marks the project dirty.",
+      "Flow gates: a polygon gate move can no longer collapse the ring, and a flat rotated ellipse can be resized again.",
+      "Validation page: the published counts now label R-backed cases, refusals, graph figures and counts exactly.",
+    ],
+  },
+  {
     version: "2.15.12",
     title: "Titer 2.15.12 \u2014 table folders, double-click settings, formatted notes",
     items: [

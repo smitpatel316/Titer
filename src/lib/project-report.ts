@@ -58,11 +58,11 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 }
 
 function demoteHeadings(markdown: string): string {
+  // Demote every level by two, capped at h6 (sweep 158): #### used
+  // to stay #### — shallower than the demoted ### above it.
   return markdown
     .trimEnd()
-    .replace(/^### /gm, "##### ")
-    .replace(/^## /gm, "#### ")
-    .replace(/^# /gm, "### ");
+    .replace(/^(#{1,6})(?=\s|$)/gm, (hashes) => "#".repeat(Math.min(6, hashes.length + 2)));
 }
 
 /** Escape a note's leading Markdown structure (sweep 157): a note line
@@ -74,8 +74,17 @@ function escapeNoteText(text: string): string {
     .split(/\r?\n/)
     .map((line) => {
       // Sweep 158: indented code (4+ spaces / a tab) and raw HTML blocks
-      // are structure too; a note line is the user's text.
-      if (/^(?: {4}|\t)/.test(line)) return line.replace(/^(\s*)(\S)/, "$1\\$2");
+      // are structure too; a note line is the user's text. Dedent to
+      // three spaces — a backslash inside an indented code block stays
+      // literal — then escape the remainder's own structure.
+      if (/^(?: {4}|\t)/.test(line)) {
+        const rest = line.replace(/^\s+/, "");
+        return rest ? `   ${escapeNoteText(rest)}` : line;
+      }
+      // Thematic breaks (***) / (___) and GFM table lines too.
+      if (/^\s*(?:(?:\*\s*){3,}|(?:_\s*){3,}|\|)/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
       if (/^\s*</.test(line)) return line.replace(/^(\s*)</, "$1\\<");
       if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
         return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
@@ -100,7 +109,7 @@ function floatingLink(link: string | undefined): string {
   // Sweep 158: a backslash in the URL breaks the autolink (it escapes
   // the closing >), so such links take the plain-text branch.
   if (/^(?:https?:\/\/|mailto:)[^\s()<>\\]+$/i.test(text)) return ` (<${text}>)`;
-  return ` (${text.replace(/([\\()])/g, "\\$1")})`;
+  return ` (${text.replace(/([\\()*_`[\]<>])/g, "\\$1")})`; // sweep 158: plain text, not Markdown
 }
 
 /** "Parent: **Name** (`id`)" material — the node's parent sheet, or
@@ -303,7 +312,7 @@ export function formatProjectReportMarkdown(
         const meta = ["Type: `sample`"];
         const sample = node.flowSample;
         if (sample) {
-          meta.push(`Source: ${mdCell(sample.sourcePath)} (${sample.sourceKind})`);
+          meta.push(`Source: ${mdCell(sample.sourcePath)} (${mdCell(sample.sourceKind)})`);
           meta.push(`Events: ${sample.eventCount}`);
           if (sample.instrument?.trim()) meta.push(`Instrument: ${mdCell(sample.instrument)}`);
         }

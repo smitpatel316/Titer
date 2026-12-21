@@ -62,12 +62,40 @@ function styleFlags(style: Style): Partial<NoteSegment> {
   return flags;
 }
 
-/** The closing marker's index, skipping escaped markers; -1 if none. */
+/** The closing marker's index, skipping escaped markers; -1 if none.
+ *  Recursion is depth-bounded (≤3, one level per marker kind): a span
+ *  ends at its marker's first closing occurrence, so the same marker
+ *  cannot nest inside itself — only the other two kinds can. */
 function findClose(text: string, from: number, marker: string): number {
   let i = from;
   while (i < text.length) {
     if (text[i] === "\\") {
       i += 2;
+      continue;
+    }
+    if (marker === "*" && text.startsWith("**", i)) {
+      // Sweep 158: "*italic **both***" — a bold span inside the
+      // italic. Skip it whole: its closing "**" is the first two
+      // stars of a closing triple, leaving the last to close the
+      // italic; a plain "**" close is skipped and the scan goes on.
+      // A bold opener that never closes is not a span: its first
+      // star closes the italic instead.
+      let j = i + 2;
+      let boldClose = -1;
+      while (j < text.length) {
+        if (text[j] === "\\") {
+          j += 2;
+          continue;
+        }
+        if (text.startsWith("**", j)) {
+          boldClose = j;
+          break;
+        }
+        j += 1;
+      }
+      if (boldClose === -1) return i;
+      if (text[boldClose + 2] === "*" && text[boldClose + 3] !== "*") return boldClose + 2;
+      i = boldClose + 2;
       continue;
     }
     if (text.startsWith(marker, i)) {
@@ -131,8 +159,9 @@ export function toggleNoteFormat(
     selected.length >= marker.length * 2 &&
     selected.startsWith(marker) &&
     selected.endsWith(marker) &&
-    // `**x**` toggled as italic must not strip one star each side.
-    !(kind === "italic" && selected.startsWith("**"))
+    // `**x**` toggled as italic must not strip one star each side;
+    // `***x***` (bold+italic) strips exactly one, leaving `**x**`.
+    !(kind === "italic" && selected.startsWith("**") && !selected.startsWith("***"))
   ) {
     const inner = selected.slice(marker.length, -marker.length);
     return {
@@ -145,7 +174,13 @@ export function toggleNoteFormat(
     start >= marker.length &&
     text.slice(start - marker.length, start) === marker &&
     text.slice(end, end + marker.length) === marker &&
-    !(kind === "italic" && text.slice(start - 2, start) === "**")
+    // As above: `**x**` wraps to `***x***`, but a selection inside
+    // `***x***` unwraps one star each side to `**x**`.
+    !(
+      kind === "italic" &&
+      text.slice(start - 2, start) === "**" &&
+      text.slice(start - 3, start) !== "***"
+    )
   ) {
     return {
       text: text.slice(0, start - marker.length) + selected + text.slice(end + marker.length),

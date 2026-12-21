@@ -343,12 +343,16 @@ await test("7: drawing transfer dedup is per-direction, stamped on transfer", ()
   assert.ok(src.includes("copyAtRef") && src.includes("pasteAtRef"), "per-direction stamps");
   const paste = src.slice(src.indexOf("const pasteFromClipboard"), src.indexOf("const pasteRef"));
   assert.ok(
-    paste.indexOf("parseDrawingTransfer") < paste.indexOf("pasteAtRef.current = Date.now()"),
+    paste.indexOf("parseDrawingTransfer") >= 0 &&
+      paste.indexOf("pasteAtRef.current = Date.now()") >= 0 &&
+      paste.indexOf("parseDrawingTransfer") < paste.indexOf("pasteAtRef.current = Date.now()"),
     "paste stamps only after a real payload parses",
   );
   const copy = src.slice(src.indexOf("const copySelectionToClipboard"), src.indexOf("const copyRef"));
   assert.ok(
-    copy.indexOf("if (!ids.length) return;") < copy.indexOf("stamp.current = now"),
+    copy.indexOf("if (!ids.length) return;") >= 0 &&
+      copy.indexOf("stamp.current = now") >= 0 &&
+      copy.indexOf("if (!ids.length) return;") < copy.indexOf("stamp.current = now"),
     "copy stamps only with a real selection",
   );
 });

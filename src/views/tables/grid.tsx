@@ -1504,13 +1504,22 @@ export function Grid({
           const onUp = () => {
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
-            window.removeEventListener("pointercancel", onUp);
+            window.removeEventListener("pointercancel", onCancel);
             setResizing(null);
             if (width !== startW) update(setColumnWidths(data, cols, width), "Column Width");
           };
+          // Sweep 158: an OS-cancelled drag (pointercancel) commits
+          // nothing — it only clears the live preview, never writes
+          // widths or an undo step.
+          const onCancel = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onCancel);
+            setResizing(null);
+          };
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
-          window.addEventListener("pointercancel", onUp);
+          window.addEventListener("pointercancel", onCancel);
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();

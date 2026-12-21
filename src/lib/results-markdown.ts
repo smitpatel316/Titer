@@ -9,7 +9,17 @@ export function mdCell(value: unknown): string {
   if (typeof value === "number") return num(value); // num maps NaN to — and ±Infinity to ∞/−∞ (sweep 156)
   // Backslashes first (CodeQL): "\|" must not become an escaped
   // backslash followed by a live table delimiter.
-  return String(value).replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim() || "—";
+  // Sweep 158: "[x](url)", "**x**", "<b>x</b>" in a name are text,
+  // not a link/emphasis/HTML, wherever mdCell lands (headings,
+  // parents, columns, cells).
+  return (
+    String(value)
+      .replace(/\r?\n/g, " ")
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/([*_`[\]<>])/g, "\\$1")
+      .trim() || "—"
+  );
 }
 
 function mdP(value: number | null | undefined): string {
@@ -36,10 +46,10 @@ export function formatAnalysisMarkdown(
   options: AnalysisMarkdownOptions = {},
 ): string {
   const heading = title.trim() || result.subtitle || result.testType;
-  const sections: string[] = [`# ${heading.replace(/\r?\n/g, " ")}`];
+  const sections: string[] = [`# ${mdCell(heading)}`]; // sweep 158: title is text, not Markdown
 
   if (result.subtitle && result.subtitle !== heading) {
-    sections.push(`_${result.subtitle.replace(/\r?\n/g, " ")}_`);
+    sections.push(`_${mdCell(result.subtitle)}_`);
   }
   if (result.summary?.trim()) {
     sections.push(`**Summary:** ${result.summary.trim()}`);
@@ -55,7 +65,12 @@ export function formatAnalysisMarkdown(
   // was left out) instead of silently dropping it from the copy.
   if (result.analyzed) {
     const clean = (v: string) =>
-      v.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim();
+      v
+        .replace(/\r?\n/g, " ")
+        .replace(/\\/g, "\\\\")
+        .replace(/\|/g, "\\|")
+        .replace(/([*_`[\]<>])/g, "\\$1")
+        .trim();
     const { sets, how, detail, left } = result.analyzed;
     const tag = (s: (typeof sets)[number]) =>
       clean(s.name) + (s.n != null ? ` (n = ${s.n})` : "");

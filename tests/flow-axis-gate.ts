@@ -390,4 +390,43 @@ await (async () => {
   ok(bar.includes("canDragGate && ("), "B9 hint gated on canDragGate, not any non-root population");
 }
 
+// ── Sweep 158: polygon move collapse + flat 45deg ellipse resize ──
+{
+  const close = (a: number, b: number, msg: string) => ok(Math.abs(a - b) < 1e-9, msg);
+  const square = { kind: "polygon", xParam: "FSC-A", yParam: "SSC-A", vertices: [[0, 0], [10, 0], [10, 10], [0, 10]] as [number, number][] } as const;
+  // A broken-axis pixel-shift clamps omitted-range vertices onto the
+  // same edge pixel: the square collapses to a segment, refused.
+  eq(movedGatePredicateBy(square, (_x, y) => ({ x: 0, y })), undefined, "sweep158 polygon move clamped to a segment refused");
+  // Distinct but collinear after the map (log underflow onto a line).
+  eq(movedGatePredicateBy(square, (x, y) => ({ x: x + y, y: x + y })), undefined, "sweep158 polygon move to collinear ring refused");
+  eq(
+    movedGatePredicateBy(square, (x, y) => ({ x: x + 5, y: y - 2 })),
+    { ...square, vertices: [[5, -2], [15, -2], [15, 8], [5, 8]] },
+    "sweep158 polygon move that keeps its area still moves",
+  );
+  // B8 flat ellipse at 45deg: rx = 0 has no ratio to preserve, so it
+  // solves a circle from the target — east and corner drags resize.
+  const flat45 = { kind: "ellipse", xParam: "FSC-A", yParam: "SSC-A", cx: 0, cy: 0, rx: 0, ry: 10, rotation: 45 } as const;
+  const fb = gateBounds(flat45, "FSC-A", "SSC-A")!;
+  close(fb.xMax - fb.xMin, fb.yMax - fb.yMin, "sweep158 flat rot45 bbox is square");
+  const eastFlat = resizedGatePredicate(flat45, "FSC-A", "SSC-A", "e", fb.xMax + 10, 0) as unknown as { cx: number; cy: number; rx: number; ry: number };
+  ok(eastFlat !== undefined, "sweep158 B8 flat rot45 east drag resizes");
+  close(eastFlat.rx, (fb.xMax + 10 - fb.xMin) / 2, "sweep158 flat rot45 east solves circle radius from target width");
+  close(eastFlat.ry, eastFlat.rx, "sweep158 flat rot45 east solves a circle");
+  close(eastFlat.cx, 5, "sweep158 flat rot45 east centre follows the target");
+  const cornerFlat = resizedGatePredicate(flat45, "FSC-A", "SSC-A", "se", fb.xMax + 10, fb.yMin - 10) as unknown as { cx: number; cy: number; rx: number; ry: number };
+  ok(cornerFlat !== undefined, "sweep158 B8 flat rot45 corner drag resizes");
+  close(cornerFlat.rx, (fb.xMax + 10 - fb.xMin) / 2, "sweep158 flat rot45 corner solves circle radius from target");
+  close(cornerFlat.ry, cornerFlat.rx, "sweep158 flat rot45 corner solves a circle");
+  close(cornerFlat.cx, 5, "sweep158 flat rot45 corner centre x follows");
+  close(cornerFlat.cy, -5, "sweep158 flat rot45 corner centre y follows");
+  // The other flat orientation, and a zero-extent start.
+  const flat45y = { ...flat45, rx: 10, ry: 0 } as const;
+  const northFlat = resizedGatePredicate(flat45y, "FSC-A", "SSC-A", "n", 0, fb.yMax + 10) as unknown as { cx: number; cy: number; rx: number; ry: number };
+  ok(northFlat !== undefined && northFlat.rx === northFlat.ry && northFlat.rx > 0, "sweep158 B8 flat rot45 (ry=0) north drag resizes to a circle");
+  const point45 = { ...flat45, rx: 0, ry: 0 } as const;
+  const cornerPoint = resizedGatePredicate(point45, "FSC-A", "SSC-A", "se", 20, -10) as unknown as { cx: number; cy: number; rx: number; ry: number };
+  ok(cornerPoint !== undefined && cornerPoint.rx > 0 && cornerPoint.rx === cornerPoint.ry, "sweep158 B8 zero-extent rot45 corner drag resizes to a circle");
+}
+
 console.log(`flow-axis-gate: ${n} pins passed`);

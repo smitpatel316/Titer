@@ -107,14 +107,41 @@ fn escape_note_text(text: &str) -> String {
         .map(|line| {
             let trimmed = line.trim_start();
             let lead = line.len() - trimmed.len();
+            // Char-aware (sweep 158): `at` is a byte offset into
+            // `trimmed`; slicing one byte panicked on a multibyte
+            // first character (e.g. an indented "élan").
             let escape_at = |at: usize| {
-                format!("{}\\{}{}", &line[..lead + at], &trimmed[at..at + 1], &trimmed[at + 1..])
+                let ch_len = trimmed[at..].chars().next().map_or(0, char::len_utf8);
+                format!(
+                    "{}\\{}{}",
+                    &line[..lead + at],
+                    &trimmed[at..at + ch_len],
+                    &trimmed[at + ch_len..]
+                )
             };
             if line.starts_with("    ") || line.starts_with('\t') {
-                if let Some(at) = trimmed.find(|c: char| !c.is_whitespace()) {
-                    return escape_at(at);
+                // Dedent to three spaces (sweep 158, TS parity): four
+                // spaces / a tab is a CommonMark indented code block,
+                // and a backslash inside it stays literal. The dedented
+                // remainder still needs its own structure escaped.
+                if trimmed.is_empty() {
+                    return line.to_string();
                 }
-                return line.to_string();
+                return format!("   {}", escape_note_text(trimmed));
+            }
+            // Thematic breaks (***/___/---, optionally spaced) and
+            // GFM table lines are structure too (sweep 158).
+            let thematic = {
+                let mut chars = trimmed.chars().filter(|c| !c.is_whitespace());
+                match chars.next() {
+                    Some(c @ ('*' | '_' | '-')) => {
+                        trimmed.matches(c).count() >= 3 && chars.all(|x| x == c)
+                    }
+                    _ => false,
+                }
+            };
+            if thematic || trimmed.starts_with('|') {
+                return escape_at(0);
             }
             match trimmed.chars().next() {
                 Some('<') => escape_at(0),
@@ -186,12 +213,16 @@ fn floating_link(link: Option<&str>) -> String {
     if url_like {
         format!(" (<{text}>)")
     } else {
-        format!(
-            " ({})",
-            text.replace('\\', "\\\\")
-                .replace('(', "\\(")
-                .replace(')', "\\)")
-        )
+        // Plain text, not Markdown (sweep 158): escape emphasis,
+        // code, link and HTML punctuation as well as parens.
+        let mut escaped = String::new();
+        for c in text.chars() {
+            if "\\()*_`[]<>".contains(c) {
+                escaped.push('\\');
+            }
+            escaped.push(c);
+        }
+        format!(" ({escaped})")
     }
 }
 
@@ -330,11 +361,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             }
             let info_notes = info.and_then(|i| non_empty_trimmed(i.get("notes")));
             if let Some(text) = info_notes {
-                parts.push(text.to_string());
+                parts.push(escape_note_text(text));
             }
             let sheet_notes = non_empty_trimmed(node.get("notes"));
             if let Some(text) = sheet_notes.filter(|t| Some(*t) != info_notes) {
-                parts.push(format!("**Sheet Notes:** {text}"));
+                parts.push(format!("**Sheet Notes:** {}", escape_note_text(text)));
             }
             if parts.len() == 1 {
                 parts.push("_Empty info sheet._".to_string());
@@ -379,11 +410,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             }
             let data_notes = data.and_then(|d| non_empty_trimmed(d.get("notes")));
             if let Some(text) = data_notes {
-                parts.push(format!("**Notes:** {text}"));
+                parts.push(format!("**Notes:** {}", escape_note_text(text)));
             }
             let sheet_notes = non_empty_trimmed(node.get("notes"));
             if let Some(text) = sheet_notes.filter(|t| Some(*t) != data_notes) {
-                parts.push(format!("**Sheet Notes:** {text}"));
+                parts.push(format!("**Sheet Notes:** {}", escape_note_text(text)));
             }
             blocks.push(parts.join("\n\n"));
         }
@@ -450,13 +481,16 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                             }
                         }
                         if let Some(notes) = non_empty_trimmed(obj.get("notes")) {
-                            parts.push(format!("**Notes:** {notes}"));
+                            parts.push(format!("**Notes:** {}", escape_note_text(notes)));
                         }
                     }
                 }
             }
             if let Some(sheet_notes) = non_empty_trimmed(node.get("notes")) {
-                parts.push(format!("**Sheet Notes:** {sheet_notes}"));
+                parts.push(format!(
+                    "**Sheet Notes:** {}",
+                    escape_note_text(sheet_notes)
+                ));
             }
             blocks.push(parts.join("\n\n"));
         }
@@ -511,7 +545,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                         None => format!("`{}`", code_id(tid)),
                     })
                     .collect();
-                meta.push(format!("Also plots: {}", names.join(", ")));
+                // All-non-string ids yield no names (sweep 158):
+                // never emit a dangling "Also plots:".
+                if !names.is_empty() {
+                    meta.push(format!("Also plots: {}", names.join(", ")));
+                }
             }
             if node.get("frozen").and_then(Value::as_bool).unwrap_or(false) {
                 meta.push("Frozen".to_string());
@@ -548,7 +586,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                         .get("sourceKind")
                         .and_then(Value::as_str)
                         .unwrap_or("unknown");
-                    meta.push(format!("Source: {} ({kind})", md_cell(path)));
+                    meta.push(format!(
+                        "Source: {} ({})",
+                        md_cell(path),
+                        md_cell(&code_id(kind))
+                    ));
                 }
                 if let Some(events) = sample.get("eventCount").and_then(Value::as_u64) {
                     meta.push(format!("Events: {events}"));
@@ -810,6 +852,68 @@ mod tests {
         assert!(!md.contains("8.8"), "{md}");
         assert_eq!(md.matches("couldn't be read by this version").count(), 2, "{md}");
         assert!(md.contains("| — | 1.5 |"), "{md}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+
+    #[test]
+    fn escapes_all_note_sections_and_multibyte_indent() {
+        // Sweep 158: indented multibyte note lines panicked the CLI
+        // (byte slice of a char); info/table/analysis notes were
+        // unescaped; a dangling "Also plots:" and a raw sourceKind
+        // broke their lines; floating notes stay one list item.
+        assert_eq!(escape_note_text("    élan"), "   élan");
+        assert_eq!(escape_note_text("\t— note"), "   — note");
+        assert_eq!(escape_note_text("    # Head"), "   \\# Head");
+        assert_eq!(escape_note_text("***"), "\\***");
+        assert_eq!(escape_note_text("| a | b |"), "\\| a | b |");
+        let fixture = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["i1", "t1", "g1", "s1"],
+                "childOrder": { "t1": ["a1"] },
+                "nodes": {
+                    "i1": { "id": "i1", "type": "info", "name": "Info", "parentId": null,
+                            "info": { "constants": [], "notes": "# InfoHead\n- info item" },
+                            "notes": "intro\n# InfoSheet" },
+                    "t1": { "id": "t1", "type": "table", "name": "Data", "parentId": null,
+                            "tableType": "column",
+                            "data": { "columns": ["A"], "rows": [],
+                                      "notes": "intro\n# TableHead\n- table item" },
+                            "notes": "intro\n    élan\n\t— note",
+                            "floatingNotes": [
+                                { "id": "fn1", "text": "line one\nline two" }
+                            ] },
+                    "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1",
+                            "analysisType": "compare-two-groups",
+                            "cachedResult": { "testType": "compare-two-groups", "groups": [],
+                                              "stats": [{ "label": "t", "value": 1.5 }],
+                                              "notes": "intro\n# AnalysisHead" },
+                            "notes": "intro\n- analysis sheet" },
+                    "g1": { "id": "g1", "type": "graph", "name": "Graph", "parentId": "t1",
+                            "graphType": "mean-error", "sourceTableIds": [123] },
+                    "s1": { "id": "s1", "type": "sample", "name": "Sample", "parentId": null,
+                            "flowSample": { "sampleId": "s1", "sourcePath": "a.fcs",
+                                            "sourceKind": "fc\ns`x", "name": "Sample",
+                                            "eventCount": 1, "parameters": [] } }
+                }
+            }
+        });
+        let path = write_fixture("escaping158", &fixture.to_string());
+        let md = export_project_report(path.to_str().unwrap()).expect("report");
+        for escaped in [
+            "\\# InfoHead", "\\- info item", "\\# InfoSheet", "\\# TableHead",
+            "\\- table item", "\\# AnalysisHead", "\\- analysis sheet",
+            "   élan", "   — note",
+        ] {
+            assert!(md.contains(escaped), "missing {escaped:?} in {md}");
+        }
+        assert!(!md.contains("\n# InfoHead"), "{md}");
+        assert!(!md.contains("\n# TableHead"), "{md}");
+        assert!(md.contains("- **Data:** line one line two"), "{md}");
+        assert!(!md.contains("\nline two"), "{md}");
+        assert!(!md.contains("Also plots:"), "{md}");
+        assert!(md.contains("Source: a.fcs (fc's'x)"), "{md}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
