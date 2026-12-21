@@ -392,6 +392,22 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     for (const stale of site.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
       strictEqual(stale[1], ver, `site/index.html must not name stale asset Titer-${stale[1]}-…`);
     }
+    // Sweep 157: README's latest Intel DMG line is a download surface
+    // too — presence + stale scan like site/index.html above. Written
+    // against `ver` (not a literal release) so a version bump unions
+    // cleanly and this pin follows package.json.
+    const readme = readFileSync("README.md", "utf8");
+    ok(
+      readme.includes(`releases/download/v${ver}/Titer-${ver}-x64.dmg`),
+      `README.md must link the v${ver} Intel DMG`,
+    );
+    ok(readme.includes(`is v${ver}.`), `README.md latest-Intel line must name v${ver}`);
+    for (const stale of readme.matchAll(/releases\/(?:download|tag)\/v(\d+\.\d+\.\d+)\b/g)) {
+      strictEqual(stale[1], ver, `README.md must not link stale release v${stale[1]}`);
+    }
+    for (const stale of readme.matchAll(/Titer-(\d+\.\d+\.\d+)-/g)) {
+      strictEqual(stale[1], ver, `README.md must not name stale asset Titer-${stale[1]}-…`);
+    }
     // Sweep 118: Cargo.lock's titer package and the CITATION date are
     // version surfaces too (the date is pinned for shape only — a
     // today-equality pin would fail the day after the cut).
@@ -1530,5 +1546,59 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       filePath: "/tmp/a|b.hlx", nodes: {}, rootOrder: [], childOrder: {},
     });
     ok(report.startsWith("# a\\|b.hlx"), `report title escaped: ${report.split("\n")[0]}`);
+  });
+
+  check("sweep 157: markdown carries DF/Dependency columns, Data analyzed, descriptive extras", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown("Mixed", {
+      testType: "mixed-effects",
+      analyzed: {
+        sets: [
+          { name: "Control", n: 12 },
+          { name: "Treated", n: 11 },
+        ],
+        how: "vs",
+        detail: "8 pairs",
+        left: ["Empty"],
+      },
+      stats: [],
+      coefficients: [
+        { term: "Intercept", estimate: 10, stdError: 1, t: 10, df: 12, p: 0.001, low: 8, high: 12, dependency: 0.75 },
+      ],
+      showDependency: true,
+      groups: [
+        {
+          name: "Control", n: 12, mean: 10, sd: 1, sem: 0.5, median: 10,
+          ciLow: 8, ciHigh: 12, cv: 10, geoMean: 9.5, min: 7, q1: 8.5, q3: 11.5, max: 13,
+        },
+      ],
+      notes: "",
+    } as never);
+    ok(md.includes("## Data analyzed"), "Data analyzed section carried, not dropped");
+    ok(md.includes("Control (n = 12) vs. Treated (n = 11)"), "analyzed sets with counts carried");
+    ok(md.includes("Not included: Empty"), "analyzed left-out sets named");
+    ok(md.includes("| DF |"), "coefficient DF column carried (view showDf predicate)");
+    ok(md.includes("| Dependency |"), "coefficient Dependency column carried (view showDependency predicate)");
+    ok(md.includes("| Intercept | 10 | 1 | 10 | 12 |"), "DF value in view column order (after statistic)");
+    ok(md.includes("0.75 |"), "dependency value carried");
+    ok(md.includes("95% CI of mean"), "descriptive CI column carried");
+    ok(md.includes("| %CV |"), "descriptive %CV column carried");
+    ok(md.includes("Geometric mean"), "descriptive geometric mean column carried");
+    ok(md.includes("25th percentile") && md.includes("75th percentile"), "descriptive quartile columns carried");
+    ok(md.includes("8 to 12") && md.includes("9.5"), "descriptive extra values carried");
+    // Predicates mirror the view: dependency values alone (the run did
+    // not ask for the column) and no DF values show neither column,
+    // and groups without extras keep the six-column table.
+    const bare = formatAnalysisMarkdown("Bare", {
+      testType: "nonlinear-regression",
+      stats: [],
+      coefficients: [{ term: "Bmax", estimate: 10, stdError: 1, t: 10, p: 0.001, dependency: 0.75 }],
+      groups: [{ name: "A", n: 4, mean: 10, sd: 1, sem: 0.5, median: 10 }],
+      notes: "",
+    } as never);
+    ok(!bare.includes("| Dependency |"), "no Dependency column unless showDependency asked for it");
+    ok(!bare.includes("| DF |"), "no DF column when no coefficient carries df");
+    ok(!bare.includes("Geometric mean"), "no descriptive extra columns when groups carry none");
+    ok(!bare.includes("## Data analyzed"), "no Data analyzed section when the result has none");
   });
 }

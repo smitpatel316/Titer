@@ -299,5 +299,25 @@ for (const name of ["Biphasic, X is log(concentration)", "Bell-shaped, X is log(
     !!eq && eq.initialValueRules!.LogEC50_1.value === 1.1 && eq.initialValueRules!.LogEC50_2.value === 0.9,
     eq ? `LogEC50_1=${eq.initialValueRules!.LogEC50_1.value} LogEC50_2=${eq.initialValueRules!.LogEC50_2.value}` : "missing");
 }
+// Sweep 157: the 1.1/0.9 ordering above assumes a NEGATIVE midpoint
+// (the usual molar-scale log-concentration, e.g. X_AT_YMID = -8:
+// 1.1x = -8.8 starts below 0.9x = -7.2). At X_AT_YMID = 0 both starts
+// are 0 (identical phases); at a positive midpoint (+2: 2.2 vs 1.8)
+// they invert. No multiplier pair orders both signs — pin the sign
+// assumption explicitly so the multipliers are never read as a
+// sign-independent ordering guarantee (two-site Hi/Lo included).
+for (const [name, p1, p2] of [
+  ["Biphasic, X is log(concentration)", "LogEC50_1", "LogEC50_2"],
+  ["Bell-shaped, X is log(concentration)", "LogEC50_1", "LogEC50_2"],
+  ["Two site competition", "LogIC50Hi", "LogIC50Lo"],
+] as const) {
+  const eq = byName.get(name);
+  const m1 = eq?.initialValueRules![p1].value;
+  const m2 = eq?.initialValueRules![p2].value;
+  check(`sweep157 ${name} ${p1}/${p2} ordered only at negative midpoints (sign assumption)`,
+    !!eq && m1 !== undefined && m2 !== undefined &&
+      m1 * -8 < m2 * -8 && m1 * 0 === m2 * 0 && m1 * 2 > m2 * 2,
+    eq ? `${p1}=${m1} ${p2}=${m2} at X_AT_YMID -8/0/+2` : "missing");
+}
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);

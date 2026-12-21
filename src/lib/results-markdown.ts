@@ -48,6 +48,22 @@ export function formatAnalysisMarkdown(
   if (options.methods?.trim()) {
     sections.push(["## Methods", "", options.methods.trim()].join("\n"));
   }
+  // Sweep 157: carry the "Data analyzed" section the results view
+  // shows first (sets with counts, how they are read, detail, and what
+  // was left out) instead of silently dropping it from the copy.
+  if (result.analyzed) {
+    const clean = (v: string) => v.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+    const { sets, how, detail, left } = result.analyzed;
+    const tag = (s: (typeof sets)[number]) =>
+      clean(s.name) + (s.n != null ? ` (n = ${s.n})` : "");
+    const joined =
+      how === "control" && sets.length > 1
+        ? `${tag(sets[0])} vs. each of ${sets.slice(1).map(tag).join(", ")}`
+        : sets.map(tag).join(how === "vs" ? " vs. " : how === "paired" ? " \u2192 " : ", ");
+    const lines = ["## Data analyzed", "", joined + (detail ? ` \u2014 ${clean(detail)}` : "")];
+    if (left.length > 0) lines.push("", `Not included: ${left.map(clean).join(", ")}`);
+    sections.push(lines.join("\n"));
+  }
   if (result.stats.length > 0) {
     const rows = result.stats.map((s) => [s.label, s.p ? mdP(s.value) : mdCell(s.value)]);
     sections.push(["## Summary Statistics", "", ...mdTable(["Metric", "Value"], rows)].join("\n"));
@@ -73,11 +89,19 @@ export function formatAnalysisMarkdown(
     // its CI bounds are on the hazard-ratio scale — name the scale, and
     // carry the hazard ratio itself like the results view does.
     const showHr = result.coefficients.some((c) => c.hazardRatio != null);
+    // Sweep 157: mirror the results view's DF / Dependency columns and
+    // their predicates (analysis-results-view.tsx showDf /
+    // showDependency) and column order — DF after the statistic,
+    // Dependency last — instead of silently dropping them.
+    const showDf = result.coefficients.some((c) => c.df != null);
+    const showDependency =
+      result.showDependency === true && result.coefficients.some((c) => c.dependency != null);
     const rows = result.coefficients.map((c) => [
       c.term,
       c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.estimate)}` : mdCell(c.estimate),
       c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.stdError)}` : mdCell(c.stdError),
       c.unstable ? "—" : mdCell(c.t),
+      ...(showDf ? [mdCell(c.df)] : []),
       c.unstable ? "—" : mdP(c.p),
       c.unstable || c.ambiguous
         ? "Very wide"
@@ -85,15 +109,18 @@ export function formatAnalysisMarkdown(
           ? "—"
           : `${num(c.low)} to ${num(c.high)}`,
       ...(showHr ? [c.unstable ? "—" : mdCell(c.hazardRatio)] : []),
+      ...(showDependency ? [mdCell(c.dependency)] : []),
     ]);
     const headers = [
       "Term",
       showHr ? "Estimate (log hazard)" : "Estimate",
       "Std. Error",
       statLabel,
+      ...(showDf ? ["DF"] : []),
       "P value",
       showHr ? "95% CI (hazard ratio)" : "95% CI",
       ...(showHr ? ["Hazard ratio"] : []),
+      ...(showDependency ? ["Dependency"] : []),
     ];
     sections.push(["## Coefficients", "", ...mdTable(headers, rows)].join("\n"));
   }
@@ -114,6 +141,29 @@ export function formatAnalysisMarkdown(
     sections.push([`## ${label}`, "", ...mdTable(headers, rows)].join("\n"));
   }
   if (result.groups.length > 0) {
+    // Sweep 157: carry the descriptive extras the results view shows
+    // (95% CI of mean, %CV, geometric mean, min/max, quartiles, and the
+    // rest of DESCRIPTIVE_ROWS) as columns whenever any group carries
+    // them, instead of silently dropping them from the copy. Groups
+    // without extras keep the original six-column table.
+    const extras: [string, (g: (typeof result.groups)[number]) => string, (g: (typeof result.groups)[number]) => boolean][] = [
+      ["Sum", (g) => mdCell(g.sum), (g) => g.sum != null],
+      [
+        "95% CI of mean",
+        (g) => (g.ciLow == null && g.ciHigh == null ? "—" : `${num(g.ciLow)} to ${num(g.ciHigh)}`),
+        (g) => g.ciLow != null || g.ciHigh != null,
+      ],
+      ["%CV", (g) => mdCell(g.cv), (g) => g.cv != null],
+      ["Geometric mean", (g) => mdCell(g.geoMean), (g) => g.geoMean != null],
+      ["Skewness", (g) => mdCell(g.skewness), (g) => g.skewness != null],
+      ["Kurtosis", (g) => mdCell(g.kurtosis), (g) => g.kurtosis != null],
+      ["Minimum", (g) => mdCell(g.min), (g) => g.min != null],
+      ["25th percentile", (g) => mdCell(g.q1), (g) => g.q1 != null],
+      ["75th percentile", (g) => mdCell(g.q3), (g) => g.q3 != null],
+      ["Maximum", (g) => mdCell(g.max), (g) => g.max != null],
+      ["Range", (g) => mdCell(g.range), (g) => g.range != null],
+    ];
+    const shownExtras = extras.filter(([, , present]) => result.groups.some(present));
     const rows = result.groups.map((g) => [
       g.name,
       String(g.n),
@@ -121,9 +171,17 @@ export function formatAnalysisMarkdown(
       mdCell(g.sd),
       mdCell(g.sem),
       mdCell(g.median),
+      ...shownExtras.map(([, cell]) => cell(g)),
     ]);
     sections.push(
-      ["## Group Descriptives", "", ...mdTable(["Group", "N", "Mean", "SD", "SEM", "Median"], rows)].join("\n"),
+      [
+        "## Group Descriptives",
+        "",
+        ...mdTable(
+          ["Group", "N", "Mean", "SD", "SEM", "Median", ...shownExtras.map(([label]) => label)],
+          rows,
+        ),
+      ].join("\n"),
     );
   }
   if (result.checks && result.checks.length > 0) {
