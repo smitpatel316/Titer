@@ -499,7 +499,12 @@ fn write_validated_direct(
             file.set_len(0)?;
         }
         file.write_all(rendered.as_bytes())?;
-        file.sync_all()
+        // fsync is meaningless (and EINVAL on Linux) for /dev/null
+        // and FIFOs; only regular files sync.
+        if truncate {
+            file.sync_all()?;
+        }
+        Ok(())
     })();
     write.map_err(|err| format!("could not write \"{out_path}\": {err}"))
 }
