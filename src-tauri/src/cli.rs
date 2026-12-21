@@ -342,6 +342,25 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(),
         ));
     }
     let out = Path::new(out_path);
+    // Sweep 157: an existing non-regular, non-symlink destination
+    // (/dev/null, a FIFO, a device) cannot be rename-replaced — write
+    // through it directly (the same-file refusal above already ran).
+    // A symlink keeps the rename path so the link entry itself is
+    // replaced, never its target.
+    let existing = fs::symlink_metadata(out).ok();
+    if let Some(meta) = &existing {
+        let kind = meta.file_type();
+        if !kind.is_file() && !kind.is_symlink() {
+            return fs::write(out, rendered.as_bytes())
+                .map_err(|err| format!("could not write \"{out_path}\": {err}"));
+        }
+    }
+    // Sweep 157: preserve an existing regular file's permissions
+    // (a 0600 output must not come back umask-default after rename).
+    let existing_permissions = existing
+        .as_ref()
+        .filter(|meta| meta.file_type().is_file())
+        .map(|meta| meta.permissions());
     let dir = out
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -360,22 +379,74 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(),
                 use std::io::Write as _;
                 let written = file
                     .write_all(rendered.as_bytes())
-                    .and_then(|()| file.sync_all());
+                    .and_then(|()| file.sync_all())
+                    .and_then(|()| match &existing_permissions {
+                        Some(perms) => file.set_permissions(perms.clone()),
+                        None => Ok(()),
+                    });
                 drop(file);
                 if let Err(err) = written {
                     let _ = fs::remove_file(&tmp);
                     return Err(format!("could not write \"{out_path}\": {err}"));
                 }
-                return fs::rename(&tmp, out).map_err(|err| {
-                    let _ = fs::remove_file(&tmp);
-                    format!("could not write \"{out_path}\": {err}")
-                });
+                return match fs::rename(&tmp, out) {
+                    Ok(()) => Ok(()),
+                    Err(err) => {
+                        let _ = fs::remove_file(&tmp);
+                        // Sweep 157: read-only directory holding a
+                        // writable existing file — rename cannot work
+                        // there, a direct write can.
+                        if existing_permissions.is_some() {
+                            fs::write(out, rendered.as_bytes()).map_err(|_| {
+                                format!("could not write \"{out_path}\": {err}")
+                            })
+                        } else {
+                            Err(format!("could not write \"{out_path}\": {err}"))
+                        }
+                    }
+                };
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(format!("could not write \"{out_path}\": {err}")),
+            Err(err) => {
+                // Sweep 157: temp creation fails in a read-only
+                // directory; an existing writable regular file can
+                // still be written directly.
+                if existing_permissions.is_some() {
+                    return fs::write(out, rendered.as_bytes())
+                        .map_err(|_| format!("could not write \"{out_path}\": {err}"));
+                }
+                return Err(format!("could not write \"{out_path}\": {err}"));
+            }
         }
     }
     Err(format!("could not write \"{out_path}\": temp file name collision"))
+}
+
+/// Exit code for a stdout write (sweep 157): a closed pipe
+/// (`titer report x.hlx | head`) is a quiet success, not a panic;
+/// any other write error is a failure.
+fn stdout_exit_code(result: &std::io::Result<()>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Write rendered output to stdout without `print!` (which panics on
+/// EPIPE). Returns the process exit code.
+fn print_stdout(rendered: &str) -> i32 {
+    use std::io::Write as _;
+    let stdout = std::io::stdout();
+    let mut lock = stdout.lock();
+    let result = lock
+        .write_all(rendered.as_bytes())
+        .and_then(|()| lock.flush());
+    let code = stdout_exit_code(&result);
+    if let (1, Err(err)) = (code, &result) {
+        eprintln!("titer: could not write to stdout: {err}");
+    }
+    code
 }
 
 /// Dispatches the command line, from `setup`, before anything GUI runs.
@@ -474,8 +545,10 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     Ok((name, text)) => {
                         match out {
                             Some(path) => {
-                                if let Err(err) = fs::write(&path, text.as_bytes()) {
-                                    eprintln!("titer: couldn't write {path}: {err}");
+                                // Sweep 157: same project-overwrite
+                                // guard as results/report.
+                                if let Err(err) = write_cli_output(&path, &project, &text) {
+                                    eprintln!("titer: {err}");
                                     exit_app(app, 1);
                                 } else {
                                     println!("Exported table \"{name}\" to {path}");
@@ -562,8 +635,8 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             }
                         }
                     } else {
-                        print!("{rendered}");
-                        exit_app(app, 0);
+                        let code = print_stdout(&rendered);
+                        exit_app(app, code);
                     }
                 }
                 Err(err) => {
@@ -586,17 +659,19 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
-                                exit_app(app, 2);
+                                // Sweep 157: 1 like every sibling verb
+                                // (2 is clap/open usage errors).
+                                exit_app(app, 1);
                             }
                         }
                     } else {
-                        print!("{rendered}");
-                        exit_app(app, 0);
+                        let code = print_stdout(&rendered);
+                        exit_app(app, code);
                     }
                 }
                 Err(err) => {
                     eprintln!("titer: {err}");
-                    exit_app(app, 2);
+                    exit_app(app, 1);
                 }
             }
             CliDecision::Exit
@@ -1208,8 +1283,10 @@ pub fn export_all_project_tables(
         }
         let file_path = out_path.join(format!("{stem}.{format}"));
         let content = format_table_export(name, data, format)?;
-        fs::write(&file_path, content.as_bytes())
-            .map_err(|err| format!("Couldn't write \"{}\": {err}", file_path.display()))?;
+        // Sweep 157: route through write_cli_output with the project
+        // path — a pre-planted link at the target name must not let
+        // --all overwrite the project being exported.
+        write_cli_output(&file_path.to_string_lossy(), project, &content)?;
         written.push(file_path);
     }
     Ok(written)
@@ -2164,6 +2241,51 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn write_cli_output_preserves_permissions_and_writes_dev_null() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-perms-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // Sweep 157: a 0600 output stays 0600 after the rename.
+        let out = dir.join("out.md");
+        fs::write(&out, b"OLD").unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, "NEW").unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"NEW");
+        assert_eq!(
+            fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // Sweep 157: /dev/null is written through, not rename-replaced.
+        write_cli_output("/dev/null", &project_str, "NEW").unwrap();
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stdout_broken_pipe_is_quiet_success() {
+        // Sweep 157: `| head` closing the pipe exits 0, other stdout
+        // errors exit 1 — neither panics like print! on EPIPE.
+        assert_eq!(stdout_exit_code(&Ok(())), 0);
+        assert_eq!(
+            stdout_exit_code(&Err(std::io::Error::from(
+                std::io::ErrorKind::BrokenPipe
+            ))),
+            0
+        );
+        assert_eq!(
+            stdout_exit_code(&Err(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied
+            ))),
+            1
+        );
+    }
+
     #[test]
     fn windows_console_stream_repair_matrix() {
         // Inherited valid handle (redirected file/pipe/console) is
@@ -2481,6 +2603,21 @@ mod tests {
         let err = export_all_project_tables(&path.to_string_lossy(), "json", None, None)
             .expect_err("--all without --out must error");
         assert!(err.contains("--out"), "{err}");
+        // Sweep 157: --all must not overwrite the project through a
+        // pre-planted hard link at a table's target name.
+        let link_dir = dir.join("link-out");
+        fs::create_dir_all(&link_dir).unwrap();
+        let before = fs::read(&path).unwrap();
+        fs::hard_link(&path, link_dir.join("Summary.tsv")).unwrap();
+        let err = export_all_project_tables(
+            &path.to_string_lossy(),
+            "tsv",
+            None,
+            Some(&link_dir.to_string_lossy()),
+        )
+        .expect_err("--all onto the project itself must error");
+        assert!(err.contains("project file itself"), "{err}");
+        assert_eq!(fs::read(&path).unwrap(), before);
         let _ = fs::remove_dir_all(&dir);
     }
 

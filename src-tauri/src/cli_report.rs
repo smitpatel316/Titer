@@ -8,7 +8,10 @@
 use crate::cli::{
     check_duplicate_node_ids, check_project_extension, project_and_nodes, read_project_file,
 };
-use crate::cli_results::{format_json_value, md_cell};
+use crate::cli_results::{
+    cached_result_plausible, format_json_value, md_cell, normalized_cached_error,
+    MALFORMED_CACHED_RESULT,
+};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::path::Path;
@@ -266,13 +269,17 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             match cached {
                 None => parts.push("Status: _not computed (no cached result stored)_".to_string()),
                 Some(obj) => {
-                    if let Some(err) = obj.get("error").and_then(Value::as_str) {
-                        let cleaned = err.replace(['\r', '\n'], " ");
-                        let msg = cleaned.trim();
-                        parts.push(format!(
-                            "Status: **error** — {}",
-                            if msg.is_empty() { "unknown error" } else { msg }
-                        ));
+                    // Sweep 157: same plausibility bar as `results`
+                    // (shared helper) — a stale/foreign/malformed cached
+                    // result renders the malformed error status, never
+                    // its stats. A stored error string still wins.
+                    // (PR #463 adds a non-object branch here; this
+                    // covers non-objects too — union by keeping one
+                    // error-string branch + this plausibility branch.)
+                    if let Some(err) = normalized_cached_error(obj) {
+                        parts.push(format!("Status: **error** — {err}"));
+                    } else if !cached_result_plausible(node, obj) {
+                        parts.push(format!("Status: **error** — {MALFORMED_CACHED_RESULT}"));
                     } else {
                         if let Some(sub) = non_empty_trimmed(obj.get("subtitle")) {
                             parts.push(format!("_{}_", md_cell(sub)));
@@ -284,15 +291,21 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                             parts.push(format!("**Equation:** `{eq}`"));
                         }
                         if let Some(arr) = obj.get("stats").and_then(Value::as_array) {
+                            // Sweep 157: keep whitespace-label rows
+                            // (md_cell renders the label as —) instead
+                            // of silently dropping the stat.
                             let rows: Vec<Vec<String>> = arr
                                 .iter()
-                                .filter_map(|row| {
-                                    let label = non_empty_trimmed(row.get("label"))?;
+                                .map(|row| {
+                                    let label = row
+                                        .get("label")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("");
                                     let value = row
                                         .get("value")
                                         .map(format_json_value)
                                         .unwrap_or_else(|| "—".to_string());
-                                    Some(vec![label.to_string(), value])
+                                    vec![label.to_string(), value]
                                 })
                                 .collect();
                             if !rows.is_empty() {
@@ -403,6 +416,8 @@ mod tests {
                         "parentId": "t1",
                         "analysisType": "compare-two-groups",
                         "cachedResult": {
+                            "testType": "compare-two-groups",
+                            "groups": [],
                             "subtitle": "Unpaired t test",
                             "summary": "Drug differed from Ctrl.",
                             "equation": "diff = 4.5",
@@ -472,6 +487,41 @@ mod tests {
         assert!(md.contains("**Inventory:** 0 tables, 0 analyses, 0 graphs, 0 figures, 0 info sheets"));
         assert!(md.contains("_Empty project._"));
 
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn implausible_cached_result_renders_error_not_stats() {
+        // Sweep 157: mismatched testType and missing groups must not
+        // render stats (same bar as `results`); whitespace-label stat
+        // rows are kept and render as —.
+        let fixture = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["a1", "a2", "a3"],
+                "childOrder": {},
+                "nodes": {
+                    "a1": { "id": "a1", "type": "analysis", "name": "Stale", "parentId": null,
+                        "analysisType": "anova",
+                        "cachedResult": { "testType": "compare-two-groups", "groups": [],
+                            "stats": [{ "label": "F", "value": 9.9 }], "notes": "" } },
+                    "a2": { "id": "a2", "type": "analysis", "name": "NoGroups", "parentId": null,
+                        "analysisType": "anova",
+                        "cachedResult": { "testType": "anova",
+                            "stats": [{ "label": "F", "value": 8.8 }], "notes": "" } },
+                    "a3": { "id": "a3", "type": "analysis", "name": "BlankLabel", "parentId": null,
+                        "analysisType": "anova",
+                        "cachedResult": { "testType": "anova", "groups": [],
+                            "stats": [{ "label": "  ", "value": 1.5 }], "notes": "" } }
+                }
+            }
+        });
+        let path = write_fixture("implausible", &fixture.to_string());
+        let md = export_project_report(path.to_str().unwrap()).expect("report");
+        assert!(!md.contains("9.9"), "{md}");
+        assert!(!md.contains("8.8"), "{md}");
+        assert_eq!(md.matches("couldn't be read by this version").count(), 2, "{md}");
+        assert!(md.contains("| — | 1.5 |"), "{md}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
