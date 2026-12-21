@@ -432,17 +432,18 @@ fn same_existing_file(a: &str, b: &str) -> bool {
 /// by a pathname swap (CodeRabbit #464).
 fn open_validated_direct(
     out: &Path,
-    project: &str,
     regular: bool,
     follow_symlink: bool,
+    expected_target: Option<FileIdentity>,
+    project_identity: Option<FileIdentity>,
 ) -> Result<fs::File, String> {
-    // Identity of the checked symlink target, bound against the
-    // opened handle below (follow case only).
-    let expected = if follow_symlink {
-        path_identity(out)
-    } else {
-        None
-    };
+    // `expected_target` is the identity of the symlink target as
+    // classified by the caller, bound against the opened handle
+    // below (follow case only) — re-resolving the pathname here
+    // would let a swapped link redirect the write to a different
+    // target of the same kind (CodeRabbit #469). `project_identity`
+    // is retained from before the project was read, so renaming the
+    // project away afterwards cannot disable the overwrite guard.
     let mut options = fs::OpenOptions::new();
     options.write(true).truncate(false);
     #[cfg(unix)]
@@ -487,20 +488,34 @@ fn open_validated_direct(
             out.display()
         ));
     }
-    if let (Some(opened), Some(expected_id)) = (handle_identity(&file), expected) {
-        if opened != expected_id {
+    let opened_id = handle_identity(&file);
+    if follow_symlink {
+        // Fail closed where identities exist: an unbindable target
+        // is not written through.
+        #[cfg(any(unix, windows))]
+        if !matches!((opened_id, expected_target), (Some(a), Some(b)) if a == b) {
             return Err(format!(
                 "could not write \"{}\": destination changed kind",
                 out.display()
             ));
         }
+        #[cfg(not(any(unix, windows)))]
+        let _ = expected_target;
     }
-    if let (Some(opened), Some(project_id)) =
-        (handle_identity(&file), path_identity(Path::new(project)))
-    {
+    if let (Some(opened), Some(project_id)) = (opened_id, project_identity) {
         if opened == project_id {
             return Err(format!(
                 "output path \"{}\" is the project file itself — refusing to overwrite it",
+                out.display()
+            ));
+        }
+    } else if regular {
+        // A regular-file direct write without a retained project
+        // identity cannot prove it is not truncating the project.
+        #[cfg(any(unix, windows))]
+        if project_identity.is_none() {
+            return Err(format!(
+                "could not write \"{}\": project identity unavailable",
                 out.display()
             ));
         }
@@ -595,8 +610,41 @@ fn probe_fresh_output_mode(dir: &Path) -> u32 {
 /// non-regular destinations), the write goes through a pre-opened
 /// validated handle, never a pathname reopen. A brand-new output
 /// gets `0666 & ~umask`, never a forced 0644 (sweep 158).
+/// Whether a CLI output is a stream the user named explicitly
+/// (`-o /dev/stdout` may write through a link to a FIFO/device) or
+/// a file the verb promises to publish (`convert`, `export --all`:
+/// success must leave a regular file at the destination, atomically
+/// — never bytes sent to a link's non-regular target, never an
+/// in-place truncation fallback) (CodeRabbit #469).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CliOutputPolicy {
+    Stream,
+    PublishFile,
+}
+
 fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<(), String> {
-    if same_existing_file(out_path, project) {
+    write_cli_output_policy(
+        out_path,
+        project,
+        path_identity(Path::new(project)),
+        CliOutputPolicy::Stream,
+        rendered,
+    )
+}
+
+fn write_cli_output_policy(
+    out_path: &str,
+    project: &str,
+    project_identity: Option<FileIdentity>,
+    policy: CliOutputPolicy,
+    rendered: &[u8],
+) -> Result<(), String> {
+    if same_existing_file(out_path, project)
+        || matches!(
+            (path_identity(Path::new(out_path)), project_identity),
+            (Some(a), Some(b)) if a == b
+        )
+    {
         return Err(format!(
             "output path \"{out_path}\" is the project file itself — refusing to overwrite it"
         ));
@@ -612,14 +660,24 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
     if let Some(meta) = &existing {
         let kind = meta.file_type();
         if !kind.is_file() && !kind.is_symlink() {
+            if policy == CliOutputPolicy::PublishFile {
+                return Err(format!(
+                    "could not write \"{out_path}\": destination is not a regular file"
+                ));
+            }
             // /dev/null, a FIFO, a device: cannot be rename-replaced,
             // so write through the validated handle directly.
-            let mut file = open_validated_direct(out, project, false, false)?;
+            let mut file = open_validated_direct(out, false, false, None, project_identity)?;
             return write_validated_direct(&mut file, out_path, rendered, false);
         }
         if kind.is_symlink() {
             if let Some(target_meta) = &target {
                 if !target_meta.file_type().is_file() {
+                    if policy == CliOutputPolicy::PublishFile {
+                        return Err(format!(
+                            "could not write \"{out_path}\": destination is a link to a non-regular file"
+                        ));
+                    }
                     // Sweep 158: `-o /dev/stdout` (and /dev/fd/1, a
                     // symlink to a FIFO/device) — the link itself
                     // cannot be rename-replaced (temp creation in
@@ -628,7 +686,13 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                     // pre-window fs::write followed the link. The
                     // open binds the checked target identity and
                     // refuses the project file.
-                    let mut file = open_validated_direct(out, project, false, true)?;
+                    let mut file = open_validated_direct(
+                        out,
+                        false,
+                        true,
+                        metadata_identity(target_meta),
+                        project_identity,
+                    )?;
                     return write_validated_direct(&mut file, out_path, rendered, false);
                 }
             }
@@ -662,8 +726,14 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
     // so a later pathname swap cannot redirect the fallback into the
     // project. A read-only existing file simply has no fallback —
     // the rename path can still replace it in a writable directory.
-    let mut direct_fallback = if existing_permissions.is_some() {
-        open_validated_direct(out, project, true, fallback_follows_link).ok()
+    let mut direct_fallback = if policy == CliOutputPolicy::Stream && existing_permissions.is_some()
+    {
+        let expected = if fallback_follows_link {
+            target.as_ref().and_then(metadata_identity)
+        } else {
+            None
+        };
+        open_validated_direct(out, true, fallback_follows_link, expected, project_identity).ok()
     } else {
         None
     };
@@ -700,6 +770,14 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
         match options.open(&tmp) {
             Ok(mut file) => {
                 use std::io::Write as _;
+                // Final permissions are computed now but applied
+                // only AFTER the rename publishes the file: widening
+                // the staged temp first would let another local
+                // principal who can reach the directory rewrite the
+                // synced bytes before publication (CodeRabbit #469).
+                // The temp stays owner-only (0600) until it is the
+                // destination.
+                let mut final_permissions: Option<fs::Permissions> = None;
                 let written = file
                     .write_all(rendered)
                     .and_then(|()| file.sync_all())
@@ -736,23 +814,43 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                                 // under a restrictive umask.
                                 None => probe_fresh_output_mode(dir),
                             };
-                            file.set_permissions(fs::Permissions::from_mode(mode))
+                            final_permissions = Some(fs::Permissions::from_mode(mode));
+                            Ok(())
                         }
                         #[cfg(not(unix))]
                         {
-                            match &existing_permissions {
-                                Some(perms) => file.set_permissions(perms.clone()),
-                                None => Ok(()),
-                            }
+                            final_permissions = existing_permissions.clone();
+                            Ok(())
                         }
                     });
+                let tmp_identity = handle_identity(&file);
                 drop(file);
                 if let Err(err) = written {
                     let _ = fs::remove_file(&tmp);
                     return Err(format!("could not write \"{out_path}\": {err}"));
                 }
                 return match fs::rename(&tmp, out) {
-                    Ok(()) => Ok(()),
+                    Ok(()) => match final_permissions {
+                        // Published owner-only; now widen to the
+                        // final mode, but only on the very object
+                        // that was staged (identity re-checked).
+                        Some(perms) => {
+                            if matches!(
+                                (entry_identity(out), tmp_identity),
+                                (Some(a), Some(b)) if a != b
+                            ) {
+                                return Err(format!(
+                                    "could not write \"{out_path}\": destination changed kind"
+                                ));
+                            }
+                            fs::set_permissions(out, perms).map_err(|err| {
+                                format!(
+                                    "could not write \"{out_path}\": published, but final permissions could not be applied: {err}"
+                                )
+                            })
+                        }
+                        None => Ok(()),
+                    },
                     Err(err) => {
                         let _ = fs::remove_file(&tmp);
                         // Read-only directory holding a writable
@@ -913,13 +1011,20 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                 }
                 CliDecision::Exit
             } else {
+                let project_identity = path_identity(Path::new(&project));
                 match export_project_csv(&project, table.as_deref(), &format) {
                     Ok((name, text)) => {
                         match out {
                             Some(path) => {
                                 // Sweep 157: same project-overwrite
                                 // guard as results/report.
-                                if let Err(err) = write_cli_output(&path, &project, text.as_bytes()) {
+                                if let Err(err) = write_cli_output_policy(
+                                    &path,
+                                    &project,
+                                    project_identity,
+                                    CliOutputPolicy::Stream,
+                                    text.as_bytes(),
+                                ) {
                                     eprintln!("titer: {err}");
                                     exit_app(app, 1);
                                 } else {
@@ -994,12 +1099,19 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let analysis = arg_string(sub, "analysis");
             let format = arg_string(sub, "format").unwrap_or_else(|| "markdown".to_string());
             let output = arg_string(sub, "output");
+            let project_identity = path_identity(Path::new(&project));
             match crate::cli_results::export_project_results(&project, analysis.as_deref(), &format) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
                         // Sweep 156 + CodeRabbit #461: never let -o
                         // overwrite the project being read.
-                        match write_cli_output(&out_path, &project, rendered.as_bytes()) {
+                        match write_cli_output_policy(
+                            &out_path,
+                            &project,
+                            project_identity,
+                            CliOutputPolicy::Stream,
+                            rendered.as_bytes(),
+                        ) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
@@ -1022,12 +1134,19 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let sub = sub.expect("report has matches");
             let project = arg_string(sub, "project").unwrap_or_default();
             let output = arg_string(sub, "output");
+            let project_identity = path_identity(Path::new(&project));
             match crate::cli_report::export_project_report(&project) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
                         // Sweep 157: same guard as `results` — report
                         // x.hlx -o x.hlx must not destroy the project.
-                        match write_cli_output(&out_path, &project, rendered.as_bytes()) {
+                        match write_cli_output_policy(
+                            &out_path,
+                            &project,
+                            project_identity,
+                            CliOutputPolicy::Stream,
+                            rendered.as_bytes(),
+                        ) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
                                 eprintln!("titer: {err}");
@@ -1383,6 +1502,9 @@ pub fn convert_project_file(input: &str, output: &str) -> Result<(), String> {
             });
         }
     }
+    // Retained before the read: renaming the input away afterwards
+    // must not disable the overwrite guard (CodeRabbit #469).
+    let project_identity = path_identity(Path::new(input));
     let (bytes, _) = read_project_file(input)?;
     if let Some(parent) = Path::new(output).parent() {
         if !parent.as_os_str().is_empty() {
@@ -1397,7 +1519,13 @@ pub fn convert_project_file(input: &str, output: &str) -> Result<(), String> {
     if same_existing_file(output, input) {
         return Ok(());
     }
-    write_cli_output(output, input, &bytes)
+    write_cli_output_policy(
+        output,
+        input,
+        project_identity,
+        CliOutputPolicy::PublishFile,
+        &bytes,
+    )
 }
 
 /// One CSV field: quoted (with doubled quotes) when it holds a comma, a
@@ -1641,6 +1769,7 @@ pub fn export_all_project_tables(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Exporting all tables with --all requires --out <directory>.".to_string())?;
     validate_export_format(format)?;
+    let project_identity = path_identity(Path::new(project));
     let (value, _) = read_validated_project_tables(project)?;
     let tables = project_tables(&value);
     if tables.is_empty() {
@@ -1664,7 +1793,16 @@ pub fn export_all_project_tables(
         // Sweep 157: route through write_cli_output with the project
         // path — a pre-planted link at the target name must not let
         // --all overwrite the project being exported.
-        write_cli_output(&file_path.to_string_lossy(), project, content.as_bytes())?;
+        // PublishFile: a link planted at a generated table name
+        // must not select a stream recipient or be truncated in
+        // place — each counted path is a published table file.
+        write_cli_output_policy(
+            &file_path.to_string_lossy(),
+            project,
+            project_identity,
+            CliOutputPolicy::PublishFile,
+            content.as_bytes(),
+        )?;
         written.push(file_path);
     }
     Ok(written)
@@ -2690,10 +2828,10 @@ mod tests {
         // the project by a pathname swap.
         let link = dir.join("link.md");
         std::os::unix::fs::symlink(&project, &link).unwrap();
-        assert!(open_validated_direct(&link, &project_str, true, false).is_err());
+        assert!(open_validated_direct(&link, true, false, None, path_identity(&project)).is_err());
         let hard = dir.join("hard.md");
         fs::hard_link(&project, &hard).unwrap();
-        assert!(open_validated_direct(&hard, &project_str, true, false).is_err());
+        assert!(open_validated_direct(&hard, true, false, None, path_identity(&project)).is_err());
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2749,15 +2887,108 @@ mod tests {
         let ro_link = ro.join("out.md");
         std::os::unix::fs::symlink(&target, &ro_link).unwrap();
         fs::set_permissions(&ro, fs::Permissions::from_mode(0o555)).unwrap();
-        let result = write_cli_output(&ro_link.to_string_lossy(), &project_str, b"THROUGH");
+        // Establish that directory writes are actually denied
+        // before asserting fallback behavior: a privileged test
+        // runner bypasses mode 0555, rename then correctly replaces
+        // the link, and only this subcase is skipped
+        // (CodeRabbit #469).
+        let probe = ro.join("probe");
+        let denied = fs::write(&probe, b"x").is_err();
+        if !denied {
+            let _ = fs::remove_file(&probe);
+        }
+        let result = if denied {
+            Some(write_cli_output(
+                &ro_link.to_string_lossy(),
+                &project_str,
+                b"THROUGH",
+            ))
+        } else {
+            None
+        };
         fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
-        result.unwrap();
-        assert_eq!(fs::read(&target).unwrap(), b"THROUGH");
-        assert!(fs::symlink_metadata(&ro_link)
+        if let Some(result) = result {
+            result.unwrap();
+            assert_eq!(fs::read(&target).unwrap(), b"THROUGH");
+        }
+        if denied {
+            assert!(fs::symlink_metadata(&ro_link)
+                .unwrap()
+                .file_type()
+                .is_symlink());
+        }
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_file_policy_and_retained_project_identity() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-publish-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        let retained = path_identity(&project);
+        // CodeRabbit #469: PublishFile (convert / export --all)
+        // refuses a link to a non-regular target instead of sending
+        // the bytes there and reporting success without a file.
+        let dev_link = dir.join("out.hlx");
+        std::os::unix::fs::symlink("/dev/null", &dev_link).unwrap();
+        assert!(write_cli_output_policy(
+            &dev_link.to_string_lossy(),
+            &project_str,
+            retained,
+            CliOutputPolicy::PublishFile,
+            b"NEW",
+        )
+        .is_err());
+        assert!(fs::symlink_metadata(&dev_link)
             .unwrap()
             .file_type()
             .is_symlink());
-        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        // PublishFile never truncates in place: in a read-only
+        // directory (where writes are actually denied) the existing
+        // file is left byte-for-byte intact and the write fails.
+        let ro = dir.join("ro");
+        fs::create_dir_all(&ro).unwrap();
+        let existing = ro.join("out.csv");
+        fs::write(&existing, b"OLD").unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o555)).unwrap();
+        let denied = fs::write(ro.join("probe"), b"x").is_err();
+        if !denied {
+            let _ = fs::remove_file(ro.join("probe"));
+        }
+        let result = write_cli_output_policy(
+            &existing.to_string_lossy(),
+            &project_str,
+            retained,
+            CliOutputPolicy::PublishFile,
+            b"NEW",
+        );
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
+        if denied {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&existing).unwrap(), b"OLD");
+        }
+        // Retained identity: renaming the project away after the
+        // read does not disable the guard — a hard link to the
+        // original project object is still refused.
+        let hard = dir.join("hard.md");
+        fs::hard_link(&project, &hard).unwrap();
+        let moved = dir.join("moved.hlx");
+        fs::rename(&project, &moved).unwrap();
+        assert!(write_cli_output_policy(
+            &hard.to_string_lossy(),
+            &project_str,
+            retained,
+            CliOutputPolicy::Stream,
+            b"OUT",
+        )
+        .is_err());
+        assert_eq!(fs::read(&moved).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
 
