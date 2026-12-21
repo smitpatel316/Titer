@@ -71,6 +71,55 @@ fn node_type(node: &Value) -> &str {
     node.get("type").and_then(Value::as_str).unwrap_or("")
 }
 
+/// "**Name** (`id`)" for a node's parent sheet, _none_ when it has no
+/// parent, the dangling id when the parent node is gone (sweep 157:
+/// same-named sheets must stay distinguishable in the report).
+fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
+    match node.get("parentId").and_then(Value::as_str) {
+        Some(pid) => match nodes.get(pid) {
+            Some(parent) => format!("**{}** (`{pid}`)", md_cell(node_name(pid, parent))),
+            None => format!("`{pid}` (missing)"),
+        },
+        None => "_none_".to_string(),
+    }
+}
+
+/// Escape a note line's leading Markdown structure (#, >, -, …): the
+/// user's text, not report structure (sweep 157).
+fn escape_note_text(text: &str) -> String {
+    text.lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            let lead = line.len() - trimmed.len();
+            match trimmed.chars().next() {
+                Some(c @ ('#' | '>' | '-' | '+' | '*')) => {
+                    format!("{}\\{}{}", &line[..lead], c, &trimmed[c.len_utf8()..])
+                }
+                _ => line.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A floating note's link, emitted safely (sweep 157): an autolink only
+/// when URL-like with no spaces/parens; otherwise plain parenthesised
+/// text with its parens escaped.
+fn floating_link(link: Option<&str>) -> String {
+    let Some(text) = link.map(str::trim).filter(|t| !t.is_empty()) else {
+        return String::new();
+    };
+    let url_like = (text.starts_with("https://")
+        || text.starts_with("http://")
+        || text.starts_with("mailto:"))
+        && !text.chars().any(|c| c.is_whitespace() || "()<>".contains(c));
+    if url_like {
+        format!(" (<{text}>)")
+    } else {
+        format!(" ({})", text.replace('(', "\\(").replace(')', "\\)"))
+    }
+}
+
 fn md_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut lines = vec![
         format!(
@@ -123,30 +172,36 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
         .copied()
         .filter(|(_, n)| node_type(n) == "analysis")
         .collect();
-    let graphs_count = ordered.iter().filter(|(_, n)| node_type(n) == "graph").count();
-    let figures_count = ordered
+    let graphs: Vec<_> = ordered
         .iter()
+        .copied()
+        .filter(|(_, n)| node_type(n) == "graph")
+        .collect();
+    let figures: Vec<_> = ordered
+        .iter()
+        .copied()
         .filter(|(_, n)| node_type(n) == "figure")
-        .count();
+        .collect();
     let infos: Vec<_> = ordered
         .iter()
         .copied()
         .filter(|(_, n)| node_type(n) == "info")
         .collect();
-    let samples_count = ordered
+    let samples: Vec<_> = ordered
         .iter()
+        .copied()
         .filter(|(_, n)| node_type(n) == "sample")
-        .count();
+        .collect();
 
     let mut counts = vec![
         plural(tables.len(), "table", "tables"),
         plural(analyses.len(), "analysis", "analyses"),
-        plural(graphs_count, "graph", "graphs"),
-        plural(figures_count, "figure", "figures"),
+        plural(graphs.len(), "graph", "graphs"),
+        plural(figures.len(), "figure", "figures"),
         plural(infos.len(), "info sheet", "info sheets"),
     ];
-    if samples_count > 0 {
-        counts.push(plural(samples_count, "sample", "samples"));
+    if !samples.is_empty() {
+        counts.push(plural(samples.len(), "sample", "samples"));
     }
     sections.push(format!("**Inventory:** {}", counts.join(", ")));
 
@@ -215,7 +270,10 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
     }
 
     if !tables.is_empty() {
-        let mut blocks = vec!["## Data Tables".to_string()];
+        let mut blocks = vec![
+            "## Data Tables".to_string(),
+            "_Table cell values are not included in this report._".to_string(),
+        ];
         for (id, node) in &tables {
             let mut parts = vec![format!("### {}", md_cell(node_name(id, node)))];
             let table_type = node
@@ -261,7 +319,14 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
         let mut blocks = vec!["## Analysis Results".to_string()];
         for (id, node) in &analyses {
             let name = md_cell(node_name(id, node));
-            let mut parts = vec![format!("### {name} (`{id}`)")];
+            // Parent table + analysis id on every block (sweep 157).
+            let mut parts = vec![
+                format!("### {name} (`{id}`)"),
+                format!(
+                    "Parent table: {} · Analysis ID: `{id}`",
+                    parent_label(nodes, node)
+                ),
+            ];
             let cached = node.get("cachedResult").filter(|v| !v.is_null());
             match cached {
                 None => parts.push("Status: _not computed (no cached result stored)_".to_string()),
@@ -313,6 +378,98 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
         sections.push(blocks.join("\n\n"));
     }
 
+    // Graphs, figures and samples (sweep 157): counted in the inventory
+    // before, now listed with type, parent and sheet notes like the rest.
+    let sheet_section = |heading: &str,
+                         list: &[(&str, &Value)],
+                         meta_for: &dyn Fn(&Value) -> Vec<String>|
+     -> String {
+        let mut blocks = vec![heading.to_string()];
+        for (id, node) in list {
+            let mut meta = meta_for(node);
+            meta.push(format!("Parent: {}", parent_label(nodes, node)));
+            let mut parts = vec![
+                format!("### {} (`{id}`)", md_cell(node_name(id, node))),
+                meta.join(" · "),
+            ];
+            if let Some(sheet_notes) = non_empty_trimmed(node.get("notes")) {
+                parts.push(format!("**Sheet Notes:** {}", escape_note_text(sheet_notes)));
+            }
+            blocks.push(parts.join("\n\n"));
+        }
+        blocks.join("\n\n")
+    };
+    if !graphs.is_empty() {
+        sections.push(sheet_section("## Graphs", &graphs, &|node| {
+            let mut meta = vec![format!(
+                "Type: `{}`",
+                node.get("graphType")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+            )];
+            if let Some(extra) = node
+                .get("sourceTableIds")
+                .and_then(Value::as_array)
+                .filter(|a| !a.is_empty())
+            {
+                let names: Vec<String> = extra
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|tid| match nodes.get(tid) {
+                        Some(t) => format!("**{}** (`{tid}`)", md_cell(node_name(tid, t))),
+                        None => format!("`{tid}`"),
+                    })
+                    .collect();
+                meta.push(format!("Also plots: {}", names.join(", ")));
+            }
+            if node.get("frozen").and_then(Value::as_bool).unwrap_or(false) {
+                meta.push("Frozen".to_string());
+            }
+            meta
+        }));
+    }
+    if !figures.is_empty() {
+        sections.push(sheet_section("## Figures", &figures, &|node| {
+            let mut meta = vec![
+                "Type: `figure`".to_string(),
+                format!(
+                    "Panels: {}",
+                    node.get("panels")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len)
+                ),
+            ];
+            if let Some(title) = non_empty_trimmed(node.get("figureTitle")) {
+                meta.push(format!("Title: {}", md_cell(title)));
+            }
+            if node.get("frozen").and_then(Value::as_bool).unwrap_or(false) {
+                meta.push("Frozen".to_string());
+            }
+            meta
+        }));
+    }
+    if !samples.is_empty() {
+        sections.push(sheet_section("## Samples", &samples, &|node| {
+            let mut meta = vec!["Type: `sample`".to_string()];
+            if let Some(sample) = node.get("flowSample").and_then(Value::as_object) {
+                if let Some(path) = sample.get("sourcePath").and_then(Value::as_str) {
+                    let kind = sample
+                        .get("sourceKind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    meta.push(format!("Source: {} ({kind})", md_cell(path)));
+                }
+                if let Some(events) = sample.get("eventCount").and_then(Value::as_u64) {
+                    meta.push(format!("Events: {events}"));
+                }
+                if let Some(instrument) = non_empty_trimmed(sample.get("instrument")) {
+                    meta.push(format!("Instrument: {}", md_cell(instrument)));
+                }
+            }
+            meta
+        }));
+    }
+
     let mut floating = Vec::new();
     for (id, node) in &ordered {
         if let Some(notes) = node.get("floatingNotes").and_then(Value::as_array) {
@@ -326,12 +483,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let link = non_empty_trimmed(note.get("link"))
-                    .map(|l| format!(" ({l})"))
-                    .unwrap_or_default();
+                let link = floating_link(note.get("link").and_then(Value::as_str));
                 floating.push(format!(
-                    "- **{}:** {trimmed}{link}",
-                    md_cell(node_name(id, node))
+                    "- **{}:** {}{link}",
+                    md_cell(node_name(id, node)),
+                    escape_note_text(trimmed)
                 ));
             }
         }
@@ -450,7 +606,61 @@ mod tests {
         let a2 = md.find("(`a2`)").unwrap();
         let orphan = md.find("(`orphan`)").unwrap();
         assert!(a1 < a2 && a2 < orphan);
-        assert!(md.contains("## Floating Notes") && md.contains("- **Assay Data:** Check outlier (https://example.org)"));
+        assert!(md.contains("## Floating Notes") && md.contains("- **Assay Data:** Check outlier (<https://example.org>)"));
+        assert!(md.contains("## Graphs") && md.contains("### Summary Graph (`g1`)"));
+        assert!(md.contains("Type: `mean-error` · Parent: **Assay Data** (`t1`)"));
+        assert!(md.contains("Parent table: **Assay Data** (`t1`) · Analysis ID: `a1`"));
+        assert!(md.contains("_Table cell values are not included in this report._"));
+
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn lists_figures_samples_and_escapes_note_structure() {
+        // Sweep 157: figures/samples were inventory-only; same-named
+        // analyses need parent+id; note text must not become headings.
+        let fixture = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["t1", "t2", "f1", "s1"],
+                "childOrder": { "t1": ["a1"], "t2": ["a2"] },
+                "nodes": {
+                    "t1": { "id": "t1", "type": "table", "name": "Alpha", "parentId": null,
+                            "tableType": "column",
+                            "data": { "columns": ["Title", "A"], "rows": [["R1", "1"]] },
+                            "floatingNotes": [
+                                { "id": "fn1", "text": "# Not a heading", "link": "see fig (2) notes" }
+                            ] },
+                    "t2": { "id": "t2", "type": "table", "name": "Beta", "parentId": null,
+                            "tableType": "column",
+                            "data": { "columns": ["Title", "A"], "rows": [] } },
+                    "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1" },
+                    "a2": { "id": "a2", "type": "analysis", "name": "Fit", "parentId": "t2" },
+                    "f1": { "id": "f1", "type": "figure", "name": "Figure 1", "parentId": null,
+                            "panels": [], "notes": "Figure note." },
+                    "s1": { "id": "s1", "type": "sample", "name": "Sample A", "parentId": null,
+                            "notes": "Sample note.",
+                            "flowSample": { "sampleId": "s1", "sourcePath": "a.fcs",
+                                            "sourceKind": "fcs", "name": "Sample A",
+                                            "eventCount": 10000, "parameters": [] } }
+                }
+            }
+        });
+        let path = write_fixture("sections", &fixture.to_string());
+        let md = export_project_report(path.to_str().unwrap()).expect("report");
+
+        assert!(md.contains("## Figures") && md.contains("### Figure 1 (`f1`)"));
+        assert!(md.contains("Type: `figure` · Panels: 0 · Parent: _none_"));
+        assert!(md.contains("**Sheet Notes:** Figure note."));
+        assert!(md.contains("## Samples") && md.contains("### Sample A (`s1`)"));
+        assert!(md.contains("Source: a.fcs (fcs) · Events: 10000"));
+        assert!(md.contains("**Sheet Notes:** Sample note."));
+        assert!(md.contains("Parent table: **Alpha** (`t1`) · Analysis ID: `a1`"));
+        assert!(md.contains("Parent table: **Beta** (`t2`) · Analysis ID: `a2`"));
+        assert!(md.contains("\\# Not a heading"), "{md}");
+        assert!(!md.contains("\n# Not a heading"), "{md}");
+        assert!(md.contains("(see fig \\(2\\) notes)"), "{md}");
+        assert!(!md.contains("<see fig"), "{md}");
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }

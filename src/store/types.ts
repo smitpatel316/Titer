@@ -1900,8 +1900,9 @@ export type TagColor = keyof typeof TAG_COLORS;
 
 /** One row of an info sheet's structured table: a name and a string value,
  *  as Prism stores it ("2018-07-23", "0.5", ""). Numeric when a hook needs it.
- *  `notes` is a script-only appendage (a script's SetInfo position 2) — the
- *  sheet UI doesn't edit it, but the file keeps it. */
+ *  `notes` began as a script-only appendage (a script's SetInfo
+ *  position 2); the info sheet UI now edits it too (the Notes column in
+ *  info-sheet-view.tsx), and the file keeps it either way. */
 export interface InfoConstant {
   id: string;
   name: string;

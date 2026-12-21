@@ -64,6 +64,48 @@ function demoteHeadings(markdown: string): string {
     .replace(/^# /gm, "### ");
 }
 
+/** Escape a note's leading Markdown structure (sweep 157): a note line
+ *  starting "# …", "> …" or "- …" is the user's text, not a heading,
+ *  quote or list in the report. Applied per line; the backslash renders
+ *  as the literal character. */
+function escapeNoteText(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
+        return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
+      }
+      if (/^\s*\d+[.)]\s/.test(line)) {
+        return line.replace(/^(\s*\d+)([.)])/, "$1\\$2");
+      }
+      if (/^\s*(?:```|~~~|---+\s*$|===+\s*$)/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+/** A floating note's link, emitted safely (sweep 157): an autolink only
+ *  when it is URL-like with no spaces/parens; anything else is plain
+ *  parenthesised text with its parens escaped. */
+function floatingLink(link: string | undefined): string {
+  const text = link?.trim();
+  if (!text) return "";
+  if (/^(?:https?:\/\/|mailto:)[^\s()<>]+$/i.test(text)) return ` (<${text}>)`;
+  return ` (${text.replace(/([()])/g, "\\$1")})`;
+}
+
+/** "Parent: **Name** (`id`)" material — the node's parent sheet, or
+ *  _none_ / the dangling id when there is no parent node (sweep 157:
+ *  same-named sheets must stay distinguishable in the report). */
+function parentLabel(project: ProjectReportInput, node: ProjectNode): string {
+  const parent = node.parentId ? project.nodes[node.parentId] : undefined;
+  if (parent) return `**${mdCell(parent.name)}** (\`${parent.id}\`)`;
+  if (node.parentId) return `\`${node.parentId}\` (missing)`;
+  return "_none_";
+}
+
 function cachedErrorOf(cached: unknown): string | null {
   if (typeof cached === "object" && cached !== null && "error" in cached) {
     const err = (cached as { error?: unknown }).error;
@@ -115,9 +157,9 @@ export function formatProjectReportMarkdown(
         parts.push(mdTable(headers, rows).join("\n"));
       }
       const infoNotes = node.info?.notes?.trim();
-      if (infoNotes) parts.push(infoNotes);
+      if (infoNotes) parts.push(escapeNoteText(infoNotes));
       const sheetNotes = node.notes?.trim();
-      if (sheetNotes && sheetNotes !== infoNotes) parts.push(`**Sheet Notes:** ${sheetNotes}`);
+      if (sheetNotes && sheetNotes !== infoNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
       if (parts.length === 1) parts.push("_Empty info sheet._");
       blocks.push(parts.join("\n\n"));
     }
@@ -125,7 +167,10 @@ export function formatProjectReportMarkdown(
   }
 
   if (tables.length > 0) {
-    const blocks: string[] = ["## Data Tables"];
+    const blocks: string[] = [
+      "## Data Tables",
+      "_Table cell values are not included in this report._",
+    ];
     for (const node of tables) {
       const parts: string[] = [`### ${mdCell(node.name)}`];
       const cols = node.data?.columns ?? [];
@@ -140,9 +185,9 @@ export function formatProjectReportMarkdown(
         parts.push(`**Columns:** ${cols.map((c) => mdCell(c)).join(", ")}`);
       }
       const dataNotes = node.data?.notes?.trim();
-      if (dataNotes) parts.push(`**Notes:** ${dataNotes}`);
+      if (dataNotes) parts.push(`**Notes:** ${escapeNoteText(dataNotes)}`);
       const sheetNotes = node.notes?.trim();
-      if (sheetNotes && sheetNotes !== dataNotes) parts.push(`**Sheet Notes:** ${sheetNotes}`);
+      if (sheetNotes && sheetNotes !== dataNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
       blocks.push(parts.join("\n\n"));
     }
     sections.push(blocks.join("\n\n"));
@@ -153,12 +198,16 @@ export function formatProjectReportMarkdown(
     for (const node of analyses) {
       const cached = node.cachedResult;
       const sheetNotes = node.notes?.trim();
+      // Parent table + analysis id on every block (sweep 157), so two
+      // same-named analyses on different tables stay distinguishable.
+      const parentLine = `Parent table: ${parentLabel(project, node)} · Analysis ID: \`${node.id}\``;
       if (!cached) {
         const parts = [
           `### ${mdCell(node.name)} (\`${node.id}\`)`,
+          parentLine,
           "Status: _not computed (no cached result stored)_",
         ];
-        if (sheetNotes) parts.push(`**Sheet Notes:** ${sheetNotes}`);
+        if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
         blocks.push(parts.join("\n\n"));
         continue;
       }
@@ -166,9 +215,10 @@ export function formatProjectReportMarkdown(
       if (err !== null) {
         const parts = [
           `### ${mdCell(node.name)} (\`${node.id}\`)`,
+          parentLine,
           `Status: **error** — ${err.replace(/\r?\n/g, " ").trim() || "unknown error"}`,
         ];
-        if (sheetNotes) parts.push(`**Sheet Notes:** ${sheetNotes}`);
+        if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
         blocks.push(parts.join("\n\n"));
         continue;
       }
@@ -177,10 +227,76 @@ export function formatProjectReportMarkdown(
         ? methodsSentence(node.analysisType, node.analysisParams, result)
         : undefined;
       let md = demoteHeadings(formatAnalysisMarkdown(node.name, result, { methods }));
-      if (sheetNotes) md += `\n\n**Sheet Notes:** ${sheetNotes}`;
+      const mdLines = md.split("\n");
+      mdLines.splice(1, 0, "", parentLine);
+      md = mdLines.join("\n");
+      if (sheetNotes) md += `\n\n**Sheet Notes:** ${escapeNoteText(sheetNotes)}`;
       blocks.push(md);
     }
     sections.push(blocks.join("\n\n"));
+  }
+
+  // Graphs, figures and samples (sweep 157): counted in the inventory
+  // before, now listed with type, parent and sheet notes like the rest.
+  const sheetSection = (
+    heading: string,
+    list: ProjectNode[],
+    metaFor: (node: ProjectNode) => string[],
+  ): string => {
+    const blocks: string[] = [heading];
+    for (const node of list) {
+      const parts: string[] = [
+        `### ${mdCell(node.name)} (\`${node.id}\`)`,
+        [...metaFor(node), `Parent: ${parentLabel(project, node)}`].join(" · "),
+      ];
+      const sheetNotes = node.notes?.trim();
+      if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
+      blocks.push(parts.join("\n\n"));
+    }
+    return blocks.join("\n\n");
+  };
+  if (graphs.length > 0) {
+    sections.push(
+      sheetSection("## Graphs", graphs, (node) => {
+        const meta = [`Type: \`${node.graphType ?? "unknown"}\``];
+        if (node.sourceTableIds?.length) {
+          meta.push(
+            `Also plots: ${node.sourceTableIds
+              .map((id) => {
+                const extra = project.nodes[id];
+                return extra ? `**${mdCell(extra.name)}** (\`${id}\`)` : `\`${id}\``;
+              })
+              .join(", ")}`,
+          );
+        }
+        if (node.frozen) meta.push("Frozen");
+        return meta;
+      }),
+    );
+  }
+  if (figures.length > 0) {
+    sections.push(
+      sheetSection("## Figures", figures, (node) => {
+        const meta = ["Type: `figure`", `Panels: ${node.panels?.length ?? 0}`];
+        if (node.figureTitle?.trim()) meta.push(`Title: ${mdCell(node.figureTitle)}`);
+        if (node.frozen) meta.push("Frozen");
+        return meta;
+      }),
+    );
+  }
+  if (samples.length > 0) {
+    sections.push(
+      sheetSection("## Samples", samples, (node) => {
+        const meta = ["Type: `sample`"];
+        const sample = node.flowSample;
+        if (sample) {
+          meta.push(`Source: ${mdCell(sample.sourcePath)} (${sample.sourceKind})`);
+          meta.push(`Events: ${sample.eventCount}`);
+          if (sample.instrument?.trim()) meta.push(`Instrument: ${mdCell(sample.instrument)}`);
+        }
+        return meta;
+      }),
+    );
   }
 
   const floatingEntries: string[] = [];
@@ -188,8 +304,9 @@ export function formatProjectReportMarkdown(
     for (const note of node.floatingNotes ?? []) {
       const text = note.text.replace(/\r?\n/g, " ").trim();
       if (!text) continue;
-      const link = note.link?.trim() ? ` (${note.link.trim()})` : "";
-      floatingEntries.push(`- **${mdCell(node.name)}:** ${text}${link}`);
+      floatingEntries.push(
+        `- **${mdCell(node.name)}:** ${escapeNoteText(text)}${floatingLink(note.link)}`,
+      );
     }
   }
   if (floatingEntries.length > 0) {

@@ -2,6 +2,12 @@ export interface ShortcutItem {
   label: string;
   accelerator: string;
   description?: string;
+  /** Only listed on macOS (e.g. Duplicate, Close All — see app-menu.ts). */
+  macOnly?: boolean;
+  /** Only listed off macOS (Windows/Linux). Save As is the mirror case:
+   *  macOS keeps CmdOrCtrl+Shift+S for Duplicate, so Save As moves to
+   *  CmdOrCtrl+Alt+Shift+S there and keeps CmdOrCtrl+Shift+S elsewhere. */
+  windowsOnly?: boolean;
 }
 
 export interface ShortcutGroup {
@@ -14,11 +20,16 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     category: "File & Tabs",
     items: [
+      { label: "New Project", accelerator: "CmdOrCtrl+N", description: "Start a new project" },
+      { label: "Open…", accelerator: "CmdOrCtrl+O", description: "Open a project" },
       { label: "Save", accelerator: "CmdOrCtrl+S", description: "Save the active project" },
-      { label: "Duplicate", accelerator: "CmdOrCtrl+Shift+S", description: "Duplicate the project (macOS)" },
+      { label: "Save As…", accelerator: "CmdOrCtrl+Alt+Shift+S", macOnly: true, description: "Save the project under a new name" },
+      { label: "Save As…", accelerator: "CmdOrCtrl+Shift+S", windowsOnly: true, description: "Save the project under a new name" },
+      { label: "Duplicate", accelerator: "CmdOrCtrl+Shift+S", macOnly: true, description: "Duplicate the project" },
       { label: "Print…", accelerator: "CmdOrCtrl+P", description: "Print the active sheet" },
-      { label: "Close All", accelerator: "CmdOrCtrl+Alt+W", description: "Close all open project windows" },
+      { label: "Close All", accelerator: "CmdOrCtrl+Alt+W", macOnly: true, description: "Close all open project windows" },
       { label: "Next Tab", accelerator: "Ctrl+Tab", description: "Cycle to the next project tab" },
+      { label: "Previous Tab", accelerator: "Ctrl+Shift+Tab", description: "Cycle to the previous project tab" },
     ],
   },
   {
@@ -30,6 +41,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: "Select Row", accelerator: "Shift+Space" },
       { label: "Select Column", accelerator: "Ctrl+Space" },
       { label: "Paste Transposed", accelerator: "CmdOrCtrl+Shift+V" },
+      { label: "Fill Down", accelerator: "CmdOrCtrl+D", description: "Fill the selection down from the row above" },
       { label: "Exclude / Include", accelerator: "CmdOrCtrl+E", description: "Toggle cell exclusion" },
       { label: "Superscript", accelerator: "Ctrl+CmdOrCtrl+=" },
       { label: "Subscript", accelerator: "Ctrl+CmdOrCtrl+-" },
@@ -65,10 +77,20 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     category: "View & Zoom",
     items: [
       { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" },
+      { label: "Show/Hide Notes", accelerator: "CmdOrCtrl+Alt+N", description: "Toggle the Notes panel" },
+      { label: "Inspector", accelerator: "CmdOrCtrl+Alt+I", description: "Toggle the Inspector panel" },
+      { label: "Show/Hide Notes", accelerator: "CmdOrCtrl+Alt+N", description: "Toggle the Notes panel" },
+      { label: "Inspector", accelerator: "CmdOrCtrl+Alt+I", description: "Toggle the Inspector panel" },
       { label: "Preferences…", accelerator: "CmdOrCtrl+," },
       { label: "Zoom In", accelerator: "CmdOrCtrl+Plus" },
       { label: "Zoom Out", accelerator: "CmdOrCtrl+-" },
       { label: "Actual Size", accelerator: "CmdOrCtrl+0" },
+    ],
+  },
+  {
+    category: "Help",
+    items: [
+      { label: "User Guide", accelerator: "F1", description: "Open the Titer User Guide" },
     ],
   },
 ];
@@ -76,37 +98,57 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
 /** Format a Tauri menu accelerator string for display on macOS or Windows/Linux. */
 export function formatShortcut(accelerator: string, mac: boolean): string {
   const parts = accelerator.split("+");
-  const mapped = parts.map((token) => {
-    switch (token) {
-      case "CmdOrCtrl":
-        return mac ? "⌘" : "Ctrl";
-      case "Ctrl":
-        return mac ? "⌃" : "Ctrl";
-      case "Alt":
-        return mac ? "⌥" : "Alt";
-      case "Shift":
-        return mac ? "⇧" : "Shift";
-      case "Backspace":
-        return mac ? "⌫" : "Backspace";
-      case "Plus":
-        return "+";
-      default:
-        return token;
+  const seenModifiers = new Set<string>();
+  const mapped: string[] = [];
+  for (const token of parts) {
+    const display = (() => {
+      switch (token) {
+        case "CmdOrCtrl":
+          return mac ? "⌘" : "Ctrl";
+        case "Ctrl":
+          return mac ? "⌃" : "Ctrl";
+        case "Alt":
+          return mac ? "⌥" : "Alt";
+        case "Shift":
+          return mac ? "⇧" : "Shift";
+        case "Backspace":
+          return mac ? "⌫" : "Backspace";
+        case "Plus":
+          return "+";
+        default:
+          return token;
+      }
+    })();
+    // Dedupe identical modifiers: Ctrl+CmdOrCtrl+= is Ctrl+= off macOS
+    // (both tokens render "Ctrl"), never Ctrl+Ctrl+=. On macOS ⌃ and ⌘
+    // are distinct and both stay.
+    if (["CmdOrCtrl", "Ctrl", "Alt", "Shift"].includes(token)) {
+      if (seenModifiers.has(display)) continue;
+      seenModifiers.add(display);
     }
-  });
+    mapped.push(display);
+  }
   return mac ? mapped.join("") : mapped.join("+");
 }
 
 /** Case-insensitively filter shortcut groups by label, category, description, or formatted key. */
 export function filterShortcutGroups(query: string, mac: boolean): ShortcutGroup[] {
   const q = query.trim().toLowerCase();
-  if (!q) return SHORTCUT_GROUPS;
   const out: ShortcutGroup[] = [];
   for (const group of SHORTCUT_GROUPS) {
+    // Platform first: macOnly/windowsOnly entries never list on the
+    // other platform, filtered or not (sweep 157).
+    const platformItems = group.items.filter((item) =>
+      mac ? !item.windowsOnly : !item.macOnly,
+    );
+    if (!q) {
+      if (platformItems.length > 0) out.push({ category: group.category, items: platformItems });
+      continue;
+    }
     const groupMatches = group.category.toLowerCase().includes(q);
     const items = groupMatches
-      ? group.items
-      : group.items.filter((item) => {
+      ? platformItems
+      : platformItems.filter((item) => {
           const keys = formatShortcut(item.accelerator, mac).toLowerCase();
           return (
             item.label.toLowerCase().includes(q) ||

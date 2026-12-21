@@ -776,6 +776,16 @@ fn content_match_source(node: &serde_json::Value, q: &str) -> Option<&'static st
     {
         return Some("notes");
     }
+    // Sweep 157: a table's own data notes (data.notes) are content too —
+    // they were the one note field deep search skipped.
+    if node
+        .get("data")
+        .and_then(|d| d.get("notes"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| s.to_lowercase().contains(q))
+    {
+        return Some("table_notes");
+    }
     if let Some(info) = node.get("info") {
         if info
             .get("constants")

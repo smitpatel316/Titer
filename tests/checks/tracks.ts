@@ -1319,7 +1319,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("### Unpaired t test") && md.includes("#### Summary Statistics"), "analysis headings demoted under ## Analysis Results");
     ok(md.includes("_not computed (no cached result stored)_"), "uncomputed analysis noted");
     ok(md.includes("**error** — Singular gradient"), "errored unreferenced analysis included");
-    ok(md.includes("## Floating Notes") && md.includes("- **Dose Response:** Check outlier (https://example.org)"), "floating notes listed");
+    ok(md.includes("## Floating Notes") && md.includes("- **Dose Response:** Check outlier (<https://example.org>)"), "floating notes listed, URL link as autolink");
 
     const empty = formatProjectReportMarkdown({ nodes: {}, rootOrder: [], childOrder: {} });
     ok(empty.startsWith("# Untitled Project\n") && empty.includes("_Empty project._"), "empty project handled cleanly");
@@ -1430,6 +1430,121 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(
       readFileSync("src/views/info/info-sheet-view.tsx", "utf8").includes("Constant ${i + 1} notes"),
       "info sheet renders constant notes",
+    );
+  });
+
+  check("sweep 157: platform shortcuts, report sections/parents, note escaping, MCP deep-search docs", async () => {
+    const { filterShortcutGroups, formatShortcut } = await import("../../src/lib/shortcuts-catalog");
+    const flat = (mac: boolean) => filterShortcutGroups("", mac).flatMap((g) => g.items);
+    const win = flat(false);
+    const winLabels = win.map((i) => i.label);
+    // Windows: Shift+S is Save As; Duplicate/Close All are mac-only.
+    ok(winLabels.includes("Save As…"), "windows lists Save As");
+    ok(!winLabels.includes("Duplicate"), "windows has no Duplicate");
+    ok(!winLabels.includes("Close All"), "windows has no Close All");
+    strictEqual(win.filter((i) => i.label === "Save As…").length, 1, "one Save As on windows");
+    strictEqual(
+      formatShortcut(win.find((i) => i.label === "Save As…")!.accelerator, false),
+      "Ctrl+Shift+S",
+    );
+    const mac = flat(true);
+    const macLabels = mac.map((i) => i.label);
+    ok(macLabels.includes("Duplicate") && macLabels.includes("Close All"), "mac keeps Duplicate/Close All");
+    strictEqual(mac.filter((i) => i.label === "Save As…").length, 1, "one Save As on mac");
+    strictEqual(
+      formatShortcut(mac.find((i) => i.label === "Save As…")!.accelerator, true),
+      "⌘⌥⇧S",
+    );
+    for (const label of ["New Project", "Open…", "Previous Tab", "Fill Down", "Show/Hide Notes", "Inspector", "User Guide"]) {
+      ok(winLabels.includes(label) && macLabels.includes(label), `catalog lists ${label} on both platforms`);
+    }
+    // Dedupe identical modifiers off macOS; ⌃/⌘ stay distinct on macOS.
+    strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", false), "Ctrl+=");
+    strictEqual(formatShortcut("Ctrl+CmdOrCtrl+=", true), "⌃⌘=");
+    strictEqual(formatShortcut("CmdOrCtrl+CmdOrCtrl+S", false), "Ctrl+S");
+
+    const { formatProjectReportMarkdown } = await import("../../src/lib/project-report");
+    const md = formatProjectReportMarkdown({
+      rootOrder: ["i1", "t1", "t2", "g1", "f1", "s1"],
+      childOrder: { t1: ["a1"], t2: ["a2"] },
+      nodes: {
+        i1: {
+          id: "i1", type: "info", name: "Info", parentId: null,
+          info: { constants: [], notes: "# Not a heading\n> not a quote\n- not a list" },
+        },
+        t1: {
+          id: "t1", type: "table", name: "Alpha", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [["R1", "1"]] },
+          floatingNotes: [
+            { id: "fn1", text: "# Floating", color: "yellow", x: 1, y: 2, link: "see fig (2) notes" },
+            { id: "fn2", text: "Linked", color: "yellow", x: 1, y: 3, link: "https://example.org" },
+          ],
+        },
+        t2: {
+          id: "t2", type: "table", name: "Beta", parentId: null, tableType: "column",
+          data: { columns: ["Title", "A"], rows: [] },
+        },
+        a1: {
+          id: "a1", type: "analysis", name: "Fit", parentId: "t1",
+          analysisType: "compare-two-groups",
+          cachedResult: {
+            testType: "compare-two-groups", subtitle: "Fit", summary: "Done.",
+            stats: [{ label: "t", value: 4.5 }],
+            groups: [
+              { name: "Ctrl", n: 5, mean: 10, sd: 1, sem: 0.45, median: 10 },
+              { name: "Drug", n: 5, mean: 14, sd: 1.2, sem: 0.54, median: 14 },
+            ],
+            notes: "",
+          },
+        },
+        a2: { id: "a2", type: "analysis", name: "Fit", parentId: "t2", analysisType: "anova" },
+        g1: {
+          id: "g1", type: "graph", name: "Graph A", parentId: "t1",
+          graphType: "mean-error", notes: "Graph note.",
+        },
+        f1: { id: "f1", type: "figure", name: "Figure 1", parentId: null, panels: [], notes: "Figure note." },
+        s1: {
+          id: "s1", type: "sample", name: "Sample A", parentId: null, notes: "Sample note.",
+          flowSample: {
+            sampleId: "s1", sourcePath: "a.fcs", sourceKind: "fcs",
+            name: "Sample A", eventCount: 10000, parameters: [],
+          },
+        },
+      },
+    });
+    ok(md.includes("## Graphs") && md.includes("### Graph A (`g1`)"), "graphs section listed");
+    ok(md.includes("Type: `mean-error` · Parent: **Alpha** (`t1`)"), "graph type + parent");
+    ok(md.includes("**Sheet Notes:** Graph note."), "graph sheet notes");
+    ok(md.includes("## Figures") && md.includes("### Figure 1 (`f1`)"), "figures section listed");
+    ok(md.includes("**Sheet Notes:** Figure note."), "figure sheet notes");
+    ok(md.includes("## Samples") && md.includes("### Sample A (`s1`)"), "samples section listed");
+    ok(md.includes("Source: a.fcs (fcs)") && md.includes("Events: 10000"), "sample source/events");
+    ok(md.includes("**Sheet Notes:** Sample note."), "sample sheet notes");
+    ok(md.includes("_Table cell values are not included in this report._"), "cell values omission named");
+    // Same-named analyses distinguishable by parent table + id, computed or not.
+    ok(md.includes("Parent table: **Alpha** (`t1`) · Analysis ID: `a1`"), "computed analysis parent+id");
+    ok(md.includes("Parent table: **Beta** (`t2`) · Analysis ID: `a2`"), "uncomputed analysis parent+id");
+    // Raw note structure escaped, not injected.
+    ok(md.includes("\\# Not a heading") && !md.includes("\n# Not a heading"), "note heading escaped");
+    ok(md.includes("\\> not a quote") && md.includes("\\- not a list"), "note quote/list escaped");
+    ok(md.includes("\\# Floating"), "floating note text escaped");
+    ok(md.includes("(see fig \\(2\\) notes)") && !md.includes("<see fig"), "non-URL floating link plain, parens escaped");
+    ok(md.includes("(<https://example.org>)"), "URL floating link as autolink");
+
+    // MCP deep search: description + args document include_content and
+    // the matched_in vocabulary; table data notes are searched.
+    const toolsRead = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
+    ok(toolsRead.includes("include_content=true"), "titer_search description mentions include_content");
+    for (const vocab of ["matched_in", "table_notes", "info_constant", "info_notes", "floating_note"]) {
+      ok(toolsRead.includes(vocab), `titer_search description names ${vocab}`);
+    }
+    ok(
+      readFileSync("src-tauri/src/mcp/readers.rs", "utf8").includes('"table_notes"'),
+      "deep search tags table data notes",
+    );
+    ok(
+      readFileSync("src-tauri/src/mcp/args.rs", "utf8").includes("table data notes"),
+      "SearchArgs documents table data notes",
     );
   });
 }

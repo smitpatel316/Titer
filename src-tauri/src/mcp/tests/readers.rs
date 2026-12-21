@@ -555,6 +555,26 @@ fn list_tables_many_tables_follow_root_order_at_scale() {
 }
 
 #[test]
+fn search_include_content_finds_table_data_notes() {
+    // Sweep 157: data.notes was the one note field deep search skipped.
+    let snap = json!({
+        "nodes": {
+            "t1": {"id": "t1", "type": "table", "name": "Assay", "parentId": null,
+                   "tableType": "column",
+                   "data": {"columns": ["", "A"], "rows": [], "notes": "Zebra-normalized plate"}},
+        },
+        "rootOrder": ["t1"], "childOrder": {"t1": []}, "activeNodeId": "t1",
+    });
+    let (matches, total) = search_nodes_with_options(&snap, "zebra", None, true);
+    assert_eq!(total, 1);
+    assert_eq!(matches[0]["id"], "t1");
+    assert_eq!(matches[0]["matched_in"], "table_notes");
+    // Without include_content the note text stays unsearched.
+    let (_, total) = search_nodes_with_options(&snap, "zebra", None, false);
+    assert_eq!(total, 0);
+}
+
+#[test]
 fn search_nodes_counts_past_the_cap_at_scale() {
     // L6 stress: 250 matching analyses. search_nodes returns at most
     // SEARCH_MAX_RESULTS entries but the total counts every match, so

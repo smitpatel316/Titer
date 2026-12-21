@@ -46,7 +46,7 @@ impl TiterMcpServer {
     /// sheets, without pulling the whole project listing.
     #[tool(
         name = "titer_search",
-        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type and a table on its table type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info.",
+        description = "Search the open projects for nodes by name (case-insensitive substring; an analysis or graph also matches on its type and a table on its table type, so \"anova\" finds a One-way ANOVA node whatever it is named). Figures are not searched — find them through their graphs. Returns id, name, kind and parent per match, at most 100 (the answer says how many matched in total). Omit project_id to search every open project; kind narrows to table, analysis, graph or info. Set include_content=true to also search inside sheet notes, table data notes, Info Sheet constants (names and values) and Info Sheet notes, and floating notes; each match then also carries matched_in naming where it matched — one of \"name\", \"type\", \"notes\", \"table_notes\", \"info_constant\", \"info_notes\" or \"floating_note\".",
         annotations(
             title = "Search nodes",
             read_only_hint = true,
