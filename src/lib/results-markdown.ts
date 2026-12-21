@@ -7,7 +7,9 @@ import { num, pValue } from "./format";
 export function mdCell(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") return num(value); // num maps NaN to — and ±Infinity to ∞/−∞ (sweep 156)
-  return String(value).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim() || "—";
+  // Backslashes first (CodeQL): "\|" must not become an escaped
+  // backslash followed by a live table delimiter.
+  return String(value).replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim() || "—";
 }
 
 function mdP(value: number | null | undefined): string {
@@ -52,7 +54,8 @@ export function formatAnalysisMarkdown(
   // shows first (sets with counts, how they are read, detail, and what
   // was left out) instead of silently dropping it from the copy.
   if (result.analyzed) {
-    const clean = (v: string) => v.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+    const clean = (v: string) =>
+      v.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim();
     const { sets, how, detail, left } = result.analyzed;
     const tag = (s: (typeof sets)[number]) =>
       clean(s.name) + (s.n != null ? ` (n = ${s.n})` : "");

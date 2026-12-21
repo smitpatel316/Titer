@@ -94,16 +94,22 @@ function floatingLink(link: string | undefined): string {
   const text = link?.trim();
   if (!text) return "";
   if (/^(?:https?:\/\/|mailto:)[^\s()<>]+$/i.test(text)) return ` (<${text}>)`;
-  return ` (${text.replace(/([()])/g, "\\$1")})`;
+  return ` (${text.replace(/([\\()])/g, "\\$1")})`;
 }
 
 /** "Parent: **Name** (`id`)" material — the node's parent sheet, or
  *  _none_ / the dangling id when there is no parent node (sweep 157:
  *  same-named sheets must stay distinguishable in the report). */
+/** An id inside backticks: a backtick or newline in a hand-edited id
+ *  must not break out of the code span. */
+function codeId(id: string): string {
+  return id.replace(/[`\r\n]/g, "'");
+}
+
 function parentLabel(project: ProjectReportInput, node: ProjectNode): string {
   const parent = node.parentId ? project.nodes[node.parentId] : undefined;
-  if (parent) return `**${mdCell(parent.name)}** (\`${parent.id}\`)`;
-  if (node.parentId) return `\`${node.parentId}\` (missing)`;
+  if (parent) return `**${mdCell(parent.name)}** (\`${codeId(parent.id)}\`)`;
+  if (node.parentId) return `\`${codeId(node.parentId)}\` (missing)`;
   return "_none_";
 }
 
@@ -201,10 +207,10 @@ export function formatProjectReportMarkdown(
       const sheetNotes = node.notes?.trim();
       // Parent table + analysis id on every block (sweep 157), so two
       // same-named analyses on different tables stay distinguishable.
-      const parentLine = `Parent table: ${parentLabel(project, node)} · Analysis ID: \`${node.id}\``;
+      const parentLine = `Parent table: ${parentLabel(project, node)} · Analysis ID: \`${codeId(node.id)}\``;
       if (!cached) {
         const parts = [
-          `### ${mdCell(node.name)} (\`${node.id}\`)`,
+          `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
           parentLine,
           "Status: _not computed (no cached result stored)_",
         ];
@@ -215,7 +221,7 @@ export function formatProjectReportMarkdown(
       const err = cachedErrorOf(cached);
       if (err !== null) {
         const parts = [
-          `### ${mdCell(node.name)} (\`${node.id}\`)`,
+          `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
           parentLine,
           `Status: **error** — ${err.replace(/\r?\n/g, " ").trim() || "unknown error"}`,
         ];
@@ -247,7 +253,7 @@ export function formatProjectReportMarkdown(
     const blocks: string[] = [heading];
     for (const node of list) {
       const parts: string[] = [
-        `### ${mdCell(node.name)} (\`${node.id}\`)`,
+        `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
         [...metaFor(node), `Parent: ${parentLabel(project, node)}`].join(" · "),
       ];
       const sheetNotes = node.notes?.trim();
@@ -265,7 +271,7 @@ export function formatProjectReportMarkdown(
             `Also plots: ${node.sourceTableIds
               .map((id) => {
                 const extra = project.nodes[id];
-                return extra ? `**${mdCell(extra.name)}** (\`${id}\`)` : `\`${id}\``;
+                return extra ? `**${mdCell(extra.name)}** (\`${codeId(id)}\`)` : `\`${codeId(id)}\``;
               })
               .join(", ")}`,
           );

@@ -25,7 +25,12 @@ struct AnalysisEntry {
 }
 
 pub(crate) fn md_cell(text: &str) -> String {
-    let cleaned = text.replace(['\r', '\n'], " ").replace('|', "\\|");
+    // Backslashes first, like the TS mdCell (CodeQL): "\|" must not
+    // become an escaped backslash plus a live table delimiter.
+    let cleaned = text
+        .replace(['\r', '\n'], " ")
+        .replace('\\', "\\\\")
+        .replace('|', "\\|");
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
         "—".to_string()
@@ -46,19 +51,28 @@ pub(crate) fn format_json_value(v: &Value) -> String {
     }
 }
 
-/// The analysis type a cached result must match: plugin analyses are
-/// identified by `pluginAnalysisId` first (as the app resolves them),
-/// falling back to `analysisType`. Blank ids count as missing.
+/// The analysis type a cached result must match, mirroring the
+/// desktop loader (project-file.ts): a well-formed plugin id
+/// (`plugin:<plugin>:<analysis>`, exact case) wins; a malformed
+/// plugin id is dropped and the built-in `analysisType` is used,
+/// lowercased — so a hand-edited `"ANOVA"` node still matches its
+/// saved `"anova"` result (CodeRabbit #464). Blank ids are missing.
 pub(crate) fn analysis_type_of(node: &Value) -> Option<String> {
-    ["pluginAnalysisId", "analysisType"]
-        .into_iter()
-        .find_map(|key| {
-            node.get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        })
-        .map(str::to_string)
+    if let Some(plugin_id) = node.get("pluginAnalysisId").and_then(Value::as_str) {
+        let mut parts = plugin_id.split(':');
+        if let (Some("plugin"), Some(plugin), Some(analysis), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        {
+            if !plugin.is_empty() && !analysis.is_empty() {
+                return Some(plugin_id.to_string());
+            }
+        }
+    }
+    node.get("analysisType")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase)
 }
 
 /// Shared plausibility bar for a cached result (sweep 157): the app
@@ -697,7 +711,9 @@ mod tests {
         let path = write_fixture("auc", &contents);
         let csv = export_project_results(path.to_str().unwrap(), None, "csv").expect("csv");
         assert!(csv.contains("ready,subtitle,Area under curve"), "{csv}");
-        assert!(csv.contains("ready,notes,'\t=1+1"), "{csv}");
+        // Notes are trimmed at entry (sweep 157), so the tab is gone
+        // before the CSV formula guard quotes the leading "=".
+        assert!(csv.contains("ready,notes,'=1+1"), "{csv}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -732,15 +748,22 @@ mod tests {
         let unknown = serde_json::json!({"testType":"unknown","groups":[],"notes":"",
             "stats":[{"label":"F","value":1}]});
         assert!(!cached_result_plausible(&anonymous, &unknown));
-        // Plugin id wins over analysisType (app resolution order).
-        let plugin = serde_json::json!({"analysisType":"anova","pluginAnalysisId":"my-plugin"});
-        let by_plugin = serde_json::json!({"testType":"my-plugin","groups":[],"notes":"",
+        // A well-formed plugin id wins over analysisType (app
+        // resolution order), exact case.
+        let plugin = serde_json::json!({"analysisType":"anova","pluginAnalysisId":"plugin:my:thing"});
+        let by_plugin = serde_json::json!({"testType":"plugin:my:thing","groups":[],"notes":"",
             "stats":[{"label":"F","value":1}]});
         let by_analysis = serde_json::json!({"testType":"anova","groups":[],"notes":"",
             "stats":[{"label":"F","value":1}]});
         assert!(cached_result_plausible(&plugin, &by_plugin));
         assert!(!cached_result_plausible(&plugin, &by_analysis));
-        assert_eq!(analysis_type_of(&plugin).as_deref(), Some("my-plugin"));
+        assert_eq!(analysis_type_of(&plugin).as_deref(), Some("plugin:my:thing"));
+        // A malformed plugin id is dropped by the desktop loader; the
+        // built-in type is lowercased, so "ANOVA" matches its saved
+        // "anova" result (CodeRabbit #464).
+        let malformed = serde_json::json!({"analysisType":"ANOVA","pluginAnalysisId":"my-plugin"});
+        assert_eq!(analysis_type_of(&malformed).as_deref(), Some("anova"));
+        assert!(cached_result_plausible(&malformed, &by_analysis));
     }
 
     #[test]

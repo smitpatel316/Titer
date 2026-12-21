@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.9", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.10", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.9", "package.json must be bumped to 2.15.9");
+    strictEqual(ver, "2.15.10", "package.json must be bumped to 2.15.10");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -355,9 +355,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.9 release date");
+    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.10 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.9"), "WHAT_S_NEW must include 2.15.9 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.10"), "WHAT_S_NEW must include 2.15.10 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -1600,6 +1600,17 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(!bare.includes("| DF |"), "no DF column when no coefficient carries df");
     ok(!bare.includes("Geometric mean"), "no descriptive extra columns when groups carry none");
     ok(!bare.includes("## Data analyzed"), "no Data analyzed section when the result has none");
+    // CodeQL: backslashes escape before pipes, so "A\|B" cannot
+    // become an escaped backslash plus a live table delimiter.
+    const escaped = formatAnalysisMarkdown("Escaped", {
+      testType: "anova",
+      analyzed: { sets: [{ name: "A\\|B", n: 1 }], how: "list" },
+      stats: [{ label: "A\\|B", value: 1 }],
+      groups: [],
+      notes: "",
+    } as never);
+    ok(escaped.includes("A\\\\\\|B (n = 1)"), "analyzed name backslash+pipe escaped");
+    ok(escaped.includes("| A\\\\\\|B | 1 |"), "stat label backslash+pipe escaped");
   });
 
   check("sweep 157: platform shortcuts, report sections/parents, note escaping, MCP deep-search docs", async () => {
@@ -1645,7 +1656,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
           id: "t1", type: "table", name: "Alpha", parentId: null, tableType: "column",
           data: { columns: ["Title", "A"], rows: [["R1", "1"]] },
           floatingNotes: [
-            { id: "fn1", text: "# Floating", color: "yellow", x: 1, y: 2, link: "see fig (2) notes" },
+            { id: "fn1", text: "# Floating", color: "yellow", x: 1, y: 2, link: "see \\fig (2) notes" },
             { id: "fn2", text: "Linked", color: "yellow", x: 1, y: 3, link: "https://example.org" },
           ],
         },
@@ -1697,7 +1708,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("\\# Not a heading") && !md.includes("\n# Not a heading"), "note heading escaped");
     ok(md.includes("\\> not a quote") && md.includes("\\- not a list"), "note quote/list escaped");
     ok(md.includes("\\# Floating"), "floating note text escaped");
-    ok(md.includes("(see fig \\(2\\) notes)") && !md.includes("<see fig"), "non-URL floating link plain, parens escaped");
+    ok(md.includes("(see \\\\fig \\(2\\) notes)") && !md.includes("<see fig"), "non-URL floating link plain, backslash+parens escaped");
     ok(md.includes("(<https://example.org>)"), "URL floating link as autolink");
 
     // MCP deep search: description + args document include_content and
@@ -1735,5 +1746,11 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cli.includes("fn print_stdout("), "cli.rs must define print_stdout");
     ok(cli.includes("ErrorKind::BrokenPipe"), "print_stdout must treat BrokenPipe as quiet success");
     ok(!cli.includes('print!("{rendered}")'), "results/report must not print! rendered output");
+    // CodeRabbit #464: direct writes go through a pre-opened
+    // validated handle (never a pathname reopen a swap could aim at
+    // the project), and the staging temp is owner-only from creation.
+    ok(cli.includes("open_validated_direct"), "direct writes use the validated handle");
+    ok(!cli.includes("fs::write(out,"), "no pathname-reopen direct write");
+    ok(cli.includes("options.mode(0o600)"), "staging temp created owner-only");
   });
 }

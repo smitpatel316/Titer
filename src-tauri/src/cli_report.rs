@@ -77,11 +77,21 @@ fn node_type(node: &Value) -> &str {
 /// "**Name** (`id`)" for a node's parent sheet, _none_ when it has no
 /// parent, the dangling id when the parent node is gone (sweep 157:
 /// same-named sheets must stay distinguishable in the report).
+/// An id inside backticks: a backtick or newline in a hand-edited id
+/// must not break out of the code span.
+fn code_id(id: &str) -> String {
+    id.replace(['`', '\r', '\n'], "'")
+}
+
 fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
     match node.get("parentId").and_then(Value::as_str) {
         Some(pid) => match nodes.get(pid) {
-            Some(parent) => format!("**{}** (`{pid}`)", md_cell(node_name(pid, parent))),
-            None => format!("`{pid}` (missing)"),
+            Some(parent) => format!(
+                "**{}** (`{}`)",
+                md_cell(node_name(pid, parent)),
+                code_id(pid)
+            ),
+            None => format!("`{}` (missing)", code_id(pid)),
         },
         None => "_none_".to_string(),
     }
@@ -324,7 +334,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             let name = md_cell(node_name(id, node));
             // Parent table + analysis id on every block (sweep 157);
             // ids are backtick-sanitized like the heading.
-            let safe_id = id.replace('`', "'");
+            let safe_id = code_id(id);
             let mut parts = vec![
                 format!("### {name} (`{safe_id}`)"),
                 format!(
@@ -402,7 +412,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             let mut meta = meta_for(node);
             meta.push(format!("Parent: {}", parent_label(nodes, node)));
             let mut parts = vec![
-                format!("### {} (`{id}`)", md_cell(node_name(id, node))),
+                format!("### {} (`{}`)", md_cell(node_name(id, node)), code_id(id)),
                 meta.join(" · "),
             ];
             if let Some(sheet_notes) = non_empty_trimmed(node.get("notes")) {
@@ -416,9 +426,11 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
         sections.push(sheet_section("## Graphs", &graphs, &|node| {
             let mut meta = vec![format!(
                 "Type: `{}`",
-                node.get("graphType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown")
+                code_id(
+                    node.get("graphType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown"),
+                )
             )];
             if let Some(extra) = node
                 .get("sourceTableIds")
@@ -429,8 +441,12 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                     .iter()
                     .filter_map(Value::as_str)
                     .map(|tid| match nodes.get(tid) {
-                        Some(t) => format!("**{}** (`{tid}`)", md_cell(node_name(tid, t))),
-                        None => format!("`{tid}`"),
+                        Some(t) => format!(
+                            "**{}** (`{}`)",
+                            md_cell(node_name(tid, t)),
+                            code_id(tid)
+                        ),
+                        None => format!("`{}`", code_id(tid)),
                     })
                     .collect();
                 meta.push(format!("Also plots: {}", names.join(", ")));

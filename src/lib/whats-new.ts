@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.10",
+    title: "Titer 2.15.10 \u2014 sweep 157 fixes land",
+    items: [
+      "Flow gates: rotated-ellipse resize follows the drag, invisible or off-pair gates no longer catch drags, polygon handles and axis-break previews line up, log-axis moves keep their ratio width, and the population picker reads All events instead of blank.",
+      "Reports and search: project reports now list graphs, figures and samples with their parent sheets, note text cannot inject report structure, deep MCP search covers table notes, and Copy Markdown carries DF/Dependency columns, the Data analyzed section and descriptive extras.",
+      "Shortcuts: the catalog is platform-correct — Windows/Linux get Ctrl+Shift+S for Save As and no mac-only Duplicate/Close All — with New/Open, Fill Down, Notes, Inspector and User Guide added.",
+      "Headless CLI: export/report/results can never overwrite the project being read (even through links or a read-only folder), stale cached results are named instead of rendered, piping to a closed pipe exits quietly, and failures exit 1 like sibling verbs.",
+    ],
+  },
+  {
     version: "2.15.9",
     title: "Titer 2.15.9 \u2014 trend conclusions name their direction",
     items: [
