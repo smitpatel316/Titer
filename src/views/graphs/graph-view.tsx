@@ -39,6 +39,7 @@ import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { effectiveFlowParams, isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { FlowPlotBar } from "./flow-plot-bar";
+import { useFlowGateEdit } from "./flow-gate-edit";
 import {
   appendGatePopulation,
   gateDragMode,
@@ -46,7 +47,7 @@ import {
   predicateFromDrawnShape,
   type FlowGateTool,
 } from "../../flow/gate-draw";
-import { validateGatingTree } from "../../flow/gating";
+import { setPopulationPredicate, validateGatingTree } from "../../flow/gating";
 import { computePopulationStats, resolvePopulationIndices } from "../../flow/stats";
 import { flowStoreVersion, getColumn, listSamples, subscribeFlowStore } from "../../flow/store";
 import { readFlowSample, type FlowSampleRef } from "../../flow/sample";
@@ -531,7 +532,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
       samples: samples.map(({ id, name }) => ({ id, name })),
       sampleId: chosen?.id,
       params: chosen?.ref.parameters.map((p) => p.name) ?? [],
-      populations: chosen?.ref.gating?.populations.map((p) => ({ id: p.id, name: p.name })) ?? [],
+      populations: chosen?.ref.gating?.populations.map((p) => ({ id: p.id, name: p.name, parentId: p.parentId })) ?? [],
       populationRefs: chosen?.ref.gating?.populations ?? [],
       loaded: chosen ? listSamples().includes(chosen.id) : false,
     };
@@ -607,6 +608,35 @@ export function GraphView({ node }: { node: ProjectNode }) {
     log: logDrawn,
     fontSize: options.fontSize,
     sizes,
+    scale: 1 / zoom,
+    breaks: breaksRef,
+  });
+  // Drag-to-edit existing gates (Dec 20 QA): pointer in hand only —
+  // a gate tool draws a NEW gate, a drawing tool annotates; neither
+  // fights the gate drag. Commit writes the predicate back through
+  // setPopulationPredicate (one Undo step), stats recompute live.
+  const editableGates = (flowContext?.populationRefs ?? [])
+    .filter((p) => p.predicate && (p.predicate.kind === "rect" || p.predicate.kind === "ellipse" || p.predicate.kind === "polygon"))
+    .map((p) => ({ id: p.id, predicate: p.predicate! }));
+  const gateEdit = useFlowGateEdit({
+    el: plotEl,
+    gates: editableGates,
+    xParam: flowParams.x,
+    yParam: flowParams.y,
+    enabled: isFlowGraph && tool === "select" && !gateTool && type !== "flow-histogram",
+    commit: (id, predicate) => {
+      if (!flowSampleNodeId) return;
+      const sampleNode = nodes[flowSampleNodeId];
+      const ref = sampleNode?.type === "sample" ? readFlowSample(sampleNode.flowSample) : null;
+      if (!ref?.gating) return;
+      try {
+        const populations = setPopulationPredicate(ref.gating.populations, id, predicate);
+        validateGatingTree(populations);
+        updateFlowSampleGating(flowSampleNodeId, { populations });
+      } catch {
+        // A refused tree leaves the gate as it was.
+      }
+    },
     scale: 1 / zoom,
     breaks: breaksRef,
   });
@@ -2261,7 +2291,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         // (drawing-edit.tsx); a drag of a significance bracket moves it up or
                         // down; a click on a title types it in place, a drag of an axis title
                         // moves it from its axis or to it.
-                        if (edit.press(e)) {
+                        if (gateEdit.press(e) || edit.press(e)) {
                           taken.current = true;
                           // Kept from Plotly, the press would leave the focus in a field being
                           // typed in (a drawing's words): ⌫ would then type there, not delete
@@ -2475,9 +2505,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
                     />
                   )}
                   {/* The drawing picked: its outline and handles, over the plot area. */}
-                  {!drag && edit.overlay && (
+                  {!drag && (edit.overlay || gateEdit.overlay) && (
                     <svg className="pointer-events-none absolute overflow-visible" style={{ left: m.l, top: m.t }}>
                       {edit.overlay}
+                      {gateEdit.overlay}
                     </svg>
                   )}
                   {drag && (

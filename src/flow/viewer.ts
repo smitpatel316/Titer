@@ -57,7 +57,7 @@ export interface FlowPlotOptions {
    *  predicates have no 2-D geometry and contribute no shape. An entry
    *  may carry a label (the population's name + % — Dec 18 QA: a drawn
    *  gate must say what it caught, on the plot). */
-  gateOverlay?: (FlowPopulationPredicate | { predicate: FlowPopulationPredicate; label: string })[];
+  gateOverlay?: (FlowPopulationPredicate | { predicate: FlowPopulationPredicate; label: string; id?: string })[];
   /** Restrict the plot to one gated population (seq 450, F3): only that
    *  population's events are binned / drawn. The population's predicate
    *  comes from `gatingPopulations` (the sample's gating tree) and is
@@ -378,11 +378,19 @@ function gateOverlayParts(opts: FlowPlotOptions): {
   const annotations: Record<string, unknown>[] = [];
   for (const entry of opts.gateOverlay ?? []) {
     const predicate = "predicate" in entry ? entry.predicate : entry;
-    shapes.push(...gateShapeForPredicate(predicate, opts.xParam, opts.yParam));
+    // Named for the drag-edit preview (Dec 20 QA): the plot finds a
+    // gate's shape/label by population id to move it live.
+    const id = "predicate" in entry ? entry.id : undefined;
+    shapes.push(
+      ...gateShapeForPredicate(predicate, opts.xParam, opts.yParam).map((shape) =>
+        id ? { ...shape, name: `flow-gate:${id}` } : shape,
+      ),
+    );
     if ("label" in entry) {
       const at = gateLabelAt(predicate, opts.xParam, opts.yParam);
       if (at) {
         annotations.push({
+          ...(entry.id ? { name: `flow-gate-label:${entry.id}` } : {}),
           text: entry.label,
           x: at.x,
           y: at.y,
