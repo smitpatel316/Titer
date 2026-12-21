@@ -56,7 +56,12 @@ impl TiterMcpServer {
         )
     )]
     async fn search(&self, Parameters(args): Parameters<SearchArgs>) -> Result<Json<serde_json::Value>, String> {
-        let search_args = serde_json::json!({ "project_id": args.project_id, "query": args.query, "kind": args.kind });
+        let search_args = serde_json::json!({
+            "project_id": args.project_id,
+            "query": args.query,
+            "kind": args.kind,
+            "include_content": args.include_content,
+        });
         let result = (|| {
             const KINDS: &[&str] = &["table", "analysis", "graph", "info"];
             if let Some(kind) = &args.kind {
@@ -83,7 +88,12 @@ impl TiterMcpServer {
             let mut matches = Vec::new();
             let mut total = 0;
             for &id in &ids {
-                let (mut found, count) = search_nodes(&snapshots[id], &args.query, args.kind.as_deref());
+                let (mut found, count) = search_nodes_with_options(
+                    &snapshots[id],
+                    &args.query,
+                    args.kind.as_deref(),
+                    args.include_content,
+                );
                 total += count;
                 for m in found.drain(..) {
                     let mut m = m;

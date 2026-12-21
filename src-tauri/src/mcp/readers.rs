@@ -763,7 +763,58 @@ pub(super) fn draft_workflow_payload(mut out: serde_json::Value) -> serde_json::
 /// a figure is a container for graphs, found through its graphs.
 /// Returns the matches (at most `SEARCH_MAX_RESULTS`) and the total
 /// match count.
+#[cfg(test)]
 pub(super) fn search_nodes(snapshot: &serde_json::Value, query: &str, kind: Option<&str>) -> (Vec<serde_json::Value>, usize) {
+    search_nodes_with_options(snapshot, query, kind, false)
+}
+
+fn content_match_source(node: &serde_json::Value, q: &str) -> Option<&'static str> {
+    if node
+        .get("notes")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| s.to_lowercase().contains(q))
+    {
+        return Some("notes");
+    }
+    if let Some(info) = node.get("info") {
+        if info
+            .get("constants")
+            .and_then(|v| v.as_array())
+            .is_some_and(|arr| {
+                arr.iter().any(|c| {
+                    c.get("name").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q))
+                        || c.get("value").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q))
+                })
+            })
+        {
+            return Some("info_constant");
+        }
+        if info
+            .get("notes")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.to_lowercase().contains(q))
+        {
+            return Some("info_notes");
+        }
+    }
+    if node
+        .get("floatingNotes")
+        .and_then(|v| v.as_array())
+        .is_some_and(|arr| {
+            arr.iter().any(|n| n.get("text").and_then(|v| v.as_str()).is_some_and(|s| s.to_lowercase().contains(q)))
+        })
+    {
+        return Some("floating_note");
+    }
+    None
+}
+
+pub(super) fn search_nodes_with_options(
+    snapshot: &serde_json::Value,
+    query: &str,
+    kind: Option<&str>,
+    include_content: bool,
+) -> (Vec<serde_json::Value>, usize) {
     let nodes = nodes_of(snapshot);
     let (tables, analyses, graphs, _figures, info_sheets) = project_buckets(snapshot);
     let q = query.to_lowercase();
@@ -786,20 +837,33 @@ pub(super) fn search_nodes(snapshot: &serde_json::Value, query: &str, kind: Opti
                 .or_else(|| node.get("tableType"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if !name.to_lowercase().contains(&q) && !discriminator.to_lowercase().contains(&q) {
+            let matched_in = if name.to_lowercase().contains(&q) {
+                Some("name")
+            } else if discriminator.to_lowercase().contains(&q) {
+                Some("type")
+            } else if include_content {
+                content_match_source(node, &q)
+            } else {
+                None
+            };
+            let Some(matched_in) = matched_in else {
                 continue;
-            }
+            };
             total += 1;
             if matches.len() < SEARCH_MAX_RESULTS {
                 let parent_id = node.get("parentId").and_then(|v| v.as_str());
                 let parent_name = parent_id.and_then(|pid| nodes.get(pid)).map(node_name);
-                matches.push(serde_json::json!({
+                let mut item = serde_json::json!({
                     "id": id,
                     "name": name,
                     "kind": node_kind,
                     "parent_id": parent_id,
                     "parent_name": parent_name,
-                }));
+                });
+                if include_content {
+                    item["matched_in"] = serde_json::Value::String(matched_in.to_string());
+                }
+                matches.push(item);
             }
         }
     }

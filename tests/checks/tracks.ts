@@ -1208,4 +1208,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cli.includes('"results"'), "cli.rs argv_needs_console must include results");
     ok(cli.includes('Some("results")'), "cli.rs handle_cli must dispatch results");
   });
+
+  check("track 25: MCP titer_search supports include_content deep search", () => {
+    const args = readFileSync("src-tauri/src/mcp/args.rs", "utf8");
+    ok(args.includes("pub include_content: bool"), "SearchArgs must define include_content");
+    const readers = readFileSync("src-tauri/src/mcp/readers.rs", "utf8");
+    ok(readers.includes("pub(super) fn search_nodes_with_options("), "readers.rs must define search_nodes_with_options");
+    ok(readers.includes('"info_constant"') && readers.includes('"floating_note"'), "deep search must tag content matches");
+    const toolsRead = readFileSync("src-tauri/src/mcp/tools_read.rs", "utf8");
+    ok(toolsRead.includes("args.include_content"), "titer_search must pass include_content");
+  });
 }

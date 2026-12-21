@@ -116,6 +116,38 @@ fn search_nodes_finds_by_name_and_type() {
 }
 
 #[test]
+fn search_nodes_include_content_finds_info_constants_and_floating_notes() {
+    let mut snap = snapshot();
+    snap["nodes"]["t1"]["floatingNotes"] = json!([
+        { "id": "fn1", "text": "Verify zebra control batch", "color": "yellow", "x": 10, "y": 20 }
+    ]);
+    // Default (include_content = false) does not search notes or info constants.
+    let (default_dose, default_total) = search_nodes(&snap, "dose", None);
+    assert_eq!(default_total, 2, "{default_dose:?}");
+    assert!(default_dose[0].get("matched_in").is_none(), "default shape unchanged");
+    assert_eq!(search_nodes(&snap, "10 nm", None).1, 0);
+    assert_eq!(search_nodes(&snap, "zebra", None).1, 0);
+
+    // include_content = true matches Info Sheet constant, Info Sheet notes, and floating notes.
+    let (by_const, const_total) = search_nodes_with_options(&snap, "10 nm", None, true);
+    assert_eq!(const_total, 1);
+    assert_eq!(by_const[0]["id"], "i1");
+    assert_eq!(by_const[0]["matched_in"], "info_constant");
+
+    let (by_info_notes, info_notes_total) = search_nodes_with_options(&snap, "plate 3 notes", Some("info"), true);
+    assert_eq!(info_notes_total, 1);
+    assert_eq!(by_info_notes[0]["matched_in"], "info_notes");
+
+    let (by_float, float_total) = search_nodes_with_options(&snap, "zebra", Some("table"), true);
+    assert_eq!(float_total, 1);
+    assert_eq!(by_float[0]["id"], "t1");
+    assert_eq!(by_float[0]["matched_in"], "floating_note");
+
+    // Kind filter still excludes non-matching kinds.
+    assert_eq!(search_nodes_with_options(&snap, "zebra", Some("info"), true).1, 0);
+}
+
+#[test]
 fn project_summary_counts_match_listing() {
     let mut snapshots = HashMap::new();
     snapshots.insert("project-1".to_string(), snapshot());

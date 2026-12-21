@@ -1432,6 +1432,11 @@ pub struct SearchArgs {
     /// them through their graphs.)
     #[serde(default)]
     pub kind: Option<String>,
+    /// When true, also search inside sheet notes, Info Sheet constants
+    /// (names and values), Info Sheet notes, and floating notes. Defaults
+    /// to false (name and node type only, preserving existing results).
+    #[serde(default)]
+    pub include_content: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

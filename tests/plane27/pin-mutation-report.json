@@ -385,9 +385,9 @@
       "pass": true
     },
     "corpusRegisteredChecks": {
-      "total": 134,
-      "sourceOnly": 59,
-      "share": 0.44029850746268656,
+      "total": 135,
+      "sourceOnly": 60,
+      "share": 0.4444444444444444,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,
@@ -418,8 +418,8 @@
           "sourceOnly": 2
         },
         "tracks.ts": {
-          "total": 26,
-          "sourceOnly": 21
+          "total": 27,
+          "sourceOnly": 22
         },
         "types.ts": {
           "total": 0,
