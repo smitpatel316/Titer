@@ -70,7 +70,12 @@ function findClose(text: string, from: number, marker: string): number {
       i += 2;
       continue;
     }
-    if (text.startsWith(marker, i)) return i;
+    if (text.startsWith(marker, i)) {
+      // "**bold *both***": the closing bold marker is the last two
+      // stars of the triple, leaving the first to close the italic.
+      if (marker === "**" && text[i + 2] === "*" && text[i + 3] !== "*") return i + 1;
+      return i;
+    }
     i += 1;
   }
   return -1;
