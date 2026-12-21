@@ -1604,7 +1604,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // become an escaped backslash plus a live table delimiter.
     const escaped = formatAnalysisMarkdown("Escaped", {
       testType: "anova",
-      analyzed: { sets: [{ name: "A\\|B", n: 1 }], how: "list" },
+      analyzed: { sets: [{ name: "A\\|B", n: 1 }], how: "list", left: [] },
       stats: [{ label: "A\\|B", value: 1 }],
       groups: [],
       notes: "",

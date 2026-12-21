@@ -64,7 +64,7 @@ export function formatAnalysisMarkdown(
         ? `${tag(sets[0])} vs. each of ${sets.slice(1).map(tag).join(", ")}`
         : sets.map(tag).join(how === "vs" ? " vs. " : how === "paired" ? " \u2192 " : ", ");
     const lines = ["## Data analyzed", "", joined + (detail ? ` \u2014 ${clean(detail)}` : "")];
-    if (left.length > 0) lines.push("", `Not included: ${left.map(clean).join(", ")}`);
+    if (left?.length > 0) lines.push("", `Not included: ${left.map(clean).join(", ")}`);
     sections.push(lines.join("\n"));
   }
   if (result.stats.length > 0) {
