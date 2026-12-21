@@ -63009,7 +63009,7 @@
    "detail": "counted in 2 rows",
    "left": []
   },
-  "summary": "The share of “Dose 1” rises steadily across the columns, in their order (P < 0.0001).",
+  "summary": "The share of “Success” rises steadily across the columns, in their order (P < 0.0001).",
   "checks": [
    {
     "ok": true,
