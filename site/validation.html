@@ -44,17 +44,17 @@ code{font:inherit}
 <section aria-labelledby="summary-title">
 <h2 id="summary-title">Summary</h2>
 <dl class="cards">
-<div class="card"><dt>R-backed reference cases</dt><dd><strong>553</strong><span class="meta">tests/reference.json</span></dd></div>
+<div class="card"><dt>Reference cases</dt><dd><strong>553</strong><span class="meta">tests/reference.json</span></dd></div>
 <div class="card"><dt>NIST datasets vendored</dt><dd><strong>34</strong><span class="meta">tests/nist/</span></dd></div>
 <div class="card"><dt>NIST datasets exercised</dt><dd><strong>34</strong><span class="meta">tests/reference.ts (nistDisagreements)</span></dd></div>
 <div class="card"><dt>Exact-value precision cases</dt><dd><strong>21</strong><span class="meta">probe/expected-precision.json</span></dd></div>
 <div class="card"><dt>Exact values pinned</dt><dd><strong>819</strong><span class="meta">probe/expected-precision.json</span></dd></div>
 </dl>
-<p class="note">Each count is reproduced in a table below with the file it was counted from. Cases pinned as refusals (error results with no testType) are counted inside the reference total and called out in its table.</p>
+<p class="note">Each count is reproduced in a table below with the file it was counted from. The reference total splits by case shape in its table: R-backed analysis cases (including pinned refusals), graph figures and counts cases.</p>
 </section>
 <section aria-labelledby="reference-title">
-<h2 id="reference-title">R-backed reference cases</h2>
-<p class="note">tests/reference.ts runs every analysis (in R, through webR) and every graph on fixed tables, then compares the results with tests/reference.json. Each key of that file is one case; the family is the key&rsquo;s first word. A change in any pinned number shows up as a diff in that suite.</p>
+<h2 id="reference-title">Reference cases</h2>
+<p class="note">tests/reference.ts runs every analysis (in R, through webR) and every graph on fixed tables, then compares the results with tests/reference.json. Each key of that file is one case; the family is the key&rsquo;s first word. Analysis cases pin an R result (a testType result, or an error result where the analysis is pinned as refusing); graph cases pin a Plotly figure and counts cases pin column and group counts, neither of which is an R analysis result. A change in any pinned number shows up as a diff in that suite.</p>
 <table>
 <caption>Cases per family in tests/reference.json</caption>
 <thead><tr><th scope="col">Family</th><th scope="col">Cases</th><th scope="col">Source</th></tr></thead>
@@ -112,7 +112,10 @@ code{font:inherit}
 </tbody>
 <tfoot>
 <tr><th scope="row">All reference cases</th><td>553</td><td class="src">tests/reference.json</td></tr>
-<tr><th scope="row">Of which: pinned as refusals (no testType field)</th><td>147</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">Of which: R-backed analysis cases (testType or error result)</th><td>487</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">Of which: pinned as refusals (error result)</th><td>81</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">Of which: graph figures (data and layout)</th><td>60</td><td class="src">tests/reference.json</td></tr>
+<tr><th scope="row">Of which: counts cases (columns and groups)</th><td>6</td><td class="src">tests/reference.json</td></tr>
 </tfoot>
 </table>
 </section>
@@ -204,8 +207,8 @@ code{font:inherit}
 <tr><th scope="row">Input-table cases in tests/testdata/precision-1e13.json</th><td>9</td><td class="src">tests/testdata/precision-1e13.json</td></tr>
 </tfoot>
 </table>
-<p class="note">No file in tests/ or probe/ is named for SciPy: this generator listed both directories and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; the remaining SciPy cross-checks were recorded inline in the test files below, as their own comments describe.</p>
-<p class="note">Lines naming SciPy in the top-level test files and probe generators (counted by this generator):</p>
+<p class="note">No file in tests/ or probe/ is named for SciPy: this generator listed both directories recursively and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy elsewhere in tests/ and probe/ are counted in the table below.</p>
+<p class="note">Lines naming SciPy in the test sources and probe generators, counted recursively by this generator:</p>
 <table>
 <caption>Inline SciPy citations by file</caption>
 <thead><tr><th scope="col">File</th><th scope="col">Lines naming SciPy</th><th scope="col">Source</th></tr></thead>
@@ -213,11 +216,13 @@ code{font:inherit}
 <tr><th scope="row">probe/gen-data.py</th><td>8</td><td class="src">probe/gen-data.py</td></tr>
 <tr><th scope="row">probe/gen-fitlinear-ssres.py</th><td>1</td><td class="src">probe/gen-fitlinear-ssres.py</td></tr>
 <tr><th scope="row">tests/checks.ts</th><td>33</td><td class="src">tests/checks.ts</td></tr>
+<tr><th scope="row">tests/plane27/validation.ts</th><td>6</td><td class="src">tests/plane27/validation.ts</td></tr>
 <tr><th scope="row">tests/reference.ts</th><td>19</td><td class="src">tests/reference.ts</td></tr>
 <tr><th scope="row">tests/sample-size-power.ts</th><td>4</td><td class="src">tests/sample-size-power.ts</td></tr>
+<tr><th scope="row">tests/sweep133/stats-lib.ts</th><td>2</td><td class="src">tests/sweep133/stats-lib.ts</td></tr>
 </tbody>
 <tfoot>
-<tr><th scope="row">All inline SciPy citation lines</th><td>65</td><td class="src">tests/*.ts and probe/*.py (this generator's scan)</td></tr>
+<tr><th scope="row">All inline SciPy citation lines</th><td>73</td><td class="src">tests/**/*.ts and probe/**/*.py (this generator's recursive scan)</td></tr>
 </tfoot>
 </table>
 </section>
@@ -231,14 +236,14 @@ code{font:inherit}
 <tr><td class="src">Certified values are met to 9 significant digits by default (the near() default in nistDisagreements)</td><td class="src">tests/reference.ts:4060</td></tr>
 <tr><td class="src">NumAcc4 SD is met to 8 significant digits, not 9: its values agree in their first digits, so the stored doubles limit the certified value</td><td class="src">tests/reference.ts:4093</td></tr>
 <tr><td class="src">SmLs07, SmLs08 and SmLs09 F and R² are met to 4 significant digits, not 9: their group values agree in their first digits</td><td class="src">tests/reference.ts:4122</td></tr>
-<tr><td class="src">Wampler1 (polynomial degree 5, fit as a multiple regression on powers) is met to 9 significant digits</td><td class="src">tests/reference.ts:4186</td></tr>
-<tr><td class="src">Wampler2 (polynomial degree 5, fit as a multiple regression on powers) is met to 9 significant digits</td><td class="src">tests/reference.ts:4187</td></tr>
-<tr><td class="src">Wampler3 (polynomial degree 5, fit as a multiple regression on powers) is met to 8 significant digits</td><td class="src">tests/reference.ts:4188</td></tr>
-<tr><td class="src">Wampler4 (polynomial degree 5, fit as a multiple regression on powers) is met to 7 significant digits</td><td class="src">tests/reference.ts:4189</td></tr>
-<tr><td class="src">Wampler5 (polynomial degree 5, fit as a multiple regression on powers) is met to 5 significant digits</td><td class="src">tests/reference.ts:4190</td></tr>
-<tr><td class="src">Filip (polynomial degree 10, fit as a multiple regression on powers) is met to 7 significant digits</td><td class="src">tests/reference.ts:4191</td></tr>
-<tr><td class="src">4 comparison(s) in nistDisagreements pin an explicit 5-digit tolerance (near(…, 5))</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
-<tr><td class="src">16 comparison(s) in nistDisagreements pin an explicit 6-digit tolerance (near(…, 6))</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
+<tr><td class="src">Wampler1 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 9 significant digits, coefficient SDs to 6</td><td class="src">tests/reference.ts:4186</td></tr>
+<tr><td class="src">Wampler2 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 9 significant digits, coefficient SDs to 6</td><td class="src">tests/reference.ts:4187</td></tr>
+<tr><td class="src">Wampler3 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 8 significant digits, coefficient SDs to 5</td><td class="src">tests/reference.ts:4188</td></tr>
+<tr><td class="src">Wampler4 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 7 significant digits, coefficient SDs to 4</td><td class="src">tests/reference.ts:4189</td></tr>
+<tr><td class="src">Wampler5 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 5 significant digits, coefficient SDs to 2</td><td class="src">tests/reference.ts:4190</td></tr>
+<tr><td class="src">Filip (polynomial degree 10, fit as a multiple regression on powers): coefficient estimates and R² are met to 7 significant digits, coefficient SDs to 4</td><td class="src">tests/reference.ts:4191</td></tr>
+<tr><td class="src">4 near() call site(s) in nistDisagreements pin an explicit 5-digit tolerance (near(…, 5)); a call site inside a loop executes once per iteration, so this counts source sites, not executed comparisons, and variable-digit calls are covered by their own rows above</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
+<tr><td class="src">16 near() call site(s) in nistDisagreements pin an explicit 6-digit tolerance (near(…, 6)); a call site inside a loop executes once per iteration, so this counts source sites, not executed comparisons, and variable-digit calls are covered by their own rows above</td><td class="src">tests/reference.ts:4058 (nistDisagreements)</td></tr>
 <tr><td class="src">SmLs07 F is pinned to the stored values' own result 21.00081188781877 and R² to 0.4827682743479894 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4108</td></tr>
 <tr><td class="src">SmLs08 F is pinned to the stored values' own result 201.01300409594845 and R² to 0.4718471083353959 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4109</td></tr>
 <tr><td class="src">SmLs09 F is pinned to the stored values' own result 2001.1349262209505 and R² to 0.47072957244381347 (exact-fraction values), because the certified values cannot be held exactly by a double</td><td class="src">tests/reference.ts:4110</td></tr>

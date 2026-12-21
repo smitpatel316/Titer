@@ -274,13 +274,17 @@ await test("7: drawing paste/copy guard the absent Clipboard API before flag/sta
   const src = read("src/components/drawing-objects.tsx");
   const paste = src.slice(src.indexOf("const pasteFromClipboard"), src.indexOf("const pasteRef"));
   assert.ok(
-    paste.indexOf("if (!clipboard?.readText) return;") < paste.indexOf("pasteInFlightRef.current = true;"),
+    paste.indexOf("if (!clipboard?.readText) return;") >= 0 &&
+      paste.indexOf("pasteInFlightRef.current = true;") >= 0 &&
+      paste.indexOf("if (!clipboard?.readText) return;") < paste.indexOf("pasteInFlightRef.current = true;"),
     "absent clipboard returns before the in-flight flag is set",
   );
   assert.ok(paste.includes("Promise.resolve()"), "synchronous readText throw routes into catch/finally");
   const copy = src.slice(src.indexOf("const copySelectionToClipboard"), src.indexOf("const copyRef"));
   assert.ok(
-    copy.indexOf("if (!clipboard?.writeText) return;") < copy.indexOf("stamp.current = now;"),
+    copy.indexOf("if (!clipboard?.writeText) return;") >= 0 &&
+      copy.indexOf("stamp.current = now;") >= 0 &&
+      copy.indexOf("if (!clipboard?.writeText) return;") < copy.indexOf("stamp.current = now;"),
     "absent clipboard returns before the dedup stamp",
   );
 });

@@ -387,6 +387,7 @@
     "corpusRegisteredChecks": {
       "total": 153,
       "sourceOnly": 65,
+      "share": 0.4248366013071895,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,

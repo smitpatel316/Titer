@@ -50,12 +50,24 @@ const digitsOf = (s: string) => new Set(s.match(/\d+/g) ?? []);
 const reference = readJson("tests/reference.json");
 const refKeys = Object.keys(reference);
 const refByFamily = new Map<string, number>();
+let refAnalysis = 0;
 let refErrors = 0;
+let refGraphs = 0;
+let refCounts = 0;
 for (const key of refKeys) {
   const family = key.split(" ")[0];
   refByFamily.set(family, (refByFamily.get(family) ?? 0) + 1);
-  if (!("testType" in (reference[key] as object))) refErrors++;
+  // Classify by shape independently of the generator: a refusal is an
+  // error result, never merely a case without testType (graph figures
+  // and counts cases have no testType either and are not refusals).
+  const value = reference[key] as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if ("testType" in value) refAnalysis++;
+  else if ("error" in value) refErrors++;
+  else if (keys.length === 2 && "data" in value && "layout" in value) refGraphs++;
+  else if (keys.length === 2 && "columns" in value && "groups" in value) refCounts++;
 }
+const refRBacked = refAnalysis + refErrors;
 const nistVendored = sorted(
   readdirSync(join(ROOT, "tests", "nist"))
     .filter((f) => f.endsWith(".dat"))
@@ -68,13 +80,14 @@ const citationOf = (rel: string) =>
   read(rel)
     .split("\n")
     .filter((l) => /scipy/i.test(l)).length;
+const listFiles = (dir: string): string[] =>
+  readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const rel = `${dir}/${entry.name}`;
+    return entry.isDirectory() ? listFiles(rel) : entry.isFile() ? [rel] : [];
+  });
 const citationFiles = [
-  ...readdirSync(join(ROOT, "tests"))
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => `tests/${f}`),
-  ...readdirSync(join(ROOT, "probe"))
-    .filter((f) => f.endsWith(".py"))
-    .map((f) => `probe/${f}`),
+  ...listFiles("tests").filter((f) => f.endsWith(".ts")),
+  ...listFiles("probe").filter((f) => f.endsWith(".py")),
 ]
   .map((file) => ({ file, lines: citationOf(file) }))
   .filter((c) => c.lines > 0)
@@ -115,7 +128,16 @@ for (const family of sorted(refByFamily.keys())) {
   );
 }
 check("reference total row", page.includes(`All reference cases</th><td>${refKeys.length}</td>`));
-check("reference refusal row", page.includes(`pinned as refusals (no testType field)</th><td>${refErrors}</td>`));
+check(
+  "reference shapes partition the total",
+  refAnalysis + refErrors + refGraphs + refCounts === refKeys.length,
+  `${refAnalysis}+${refErrors}+${refGraphs}+${refCounts} vs ${refKeys.length}`,
+);
+check("reference R-backed row", page.includes(`R-backed analysis cases (testType or error result)</th><td>${refRBacked}</td>`));
+check("reference refusal row", page.includes(`pinned as refusals (error result)</th><td>${refErrors}</td>`));
+check("reference graph row", page.includes(`graph figures (data and layout)</th><td>${refGraphs}</td>`));
+check("reference counts row", page.includes(`counts cases (columns and groups)</th><td>${refCounts}</td>`));
+check("reference card does not label the whole total R-backed", page.includes("<dt>Reference cases</dt>") && !page.includes("<dt>R-backed reference cases</dt>"));
 for (const name of nistVendored) {
   check(`NIST dataset ${name} listed with source`, page.includes(`${name}</th>`) && page.includes(`tests/nist/${name}.dat`));
 }
@@ -156,6 +178,27 @@ for (const source of ["tests/reference.json", "tests/nist/", "probe/expected-pre
 check("no draft banner", !page.includes("Draft copy"));
 check("no robots noindex", !page.includes('name="robots"'));
 check("published title", page.includes("<title>Titer validation results</title>"));
+// Discrepancy-row content: polynomial SDs are checked three digits looser
+// than estimates/R² in the suite, and the explicit-digit rows count
+// near() call sites, not executed comparisons.
+check("Wampler5 row states SD digits", page.includes("Wampler5 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 5 significant digits, coefficient SDs to 2"));
+check("Filip row states SD digits", page.includes("Filip (polynomial degree 10, fit as a multiple regression on powers): coefficient estimates and R² are met to 7 significant digits, coefficient SDs to 4"));
+check("Wampler1 row states SD digits", page.includes("Wampler1 (polynomial degree 5, fit as a multiple regression on powers): coefficient estimates and R² are met to 9 significant digits, coefficient SDs to 6"));
+{
+  const refTs = read("tests/reference.ts");
+  const start = refTs.indexOf("async function nistDisagreements");
+  const slice = refTs.slice(start, refTs.indexOf("/** Where TypeScript computes", start));
+  const sites = new Map<string, number>();
+  for (const m of slice.matchAll(/near\(/g)) {
+    const tail = slice.slice(m.index, slice.indexOf(");", m.index) + 1);
+    const d = tail.match(/,\s*(\d+)\)$/);
+    if (d) sites.set(d[1], (sites.get(d[1]) ?? 0) + 1);
+  }
+  for (const [d, n] of sites) {
+    check(`explicit ${d}-digit row counts call sites`, page.includes(`${n} near() call site(s) in nistDisagreements pin an explicit ${d}-digit tolerance`));
+  }
+  check("explicit-digit rows do not claim executed comparisons", !page.includes("comparison(s) in nistDisagreements pin"));
+}
 
 // ── No hand-typed headline totals in the generator source ──────────────
 {
@@ -189,7 +232,11 @@ check("published title", page.includes("<title>Titer validation results</title>"
   const allowed = new Set<string>();
   const allow = (v: number | string) => allowed.add(String(v));
   allow(refKeys.length);
+  allow(refAnalysis);
   allow(refErrors);
+  allow(refGraphs);
+  allow(refCounts);
+  allow(refRBacked);
   // Exercised count, recomputed here by the same anchors the generator
   // documents (nistFile calls, the three name lists, the SmLs group, the
   // polynomial tuples) so the audit does not borrow the page's own total.
@@ -211,8 +258,9 @@ check("published title", page.includes("<title>Titer validation results</title>"
       allow(m[2]);
       allow(m[3]);
     }
-    allow(names.size);
-    allow(nistVendored.length - names.size);
+    const exercisedVendored = nistVendored.filter((n) => names.has(n)).length;
+    allow(exercisedVendored);
+    allow(nistVendored.length - exercisedVendored);
     const dflt = slice.match(/digits = (\d+)\)/);
     if (dflt) allow(dflt[1]);
   }
@@ -253,6 +301,7 @@ check("published title", page.includes("<title>Titer validation results</title>"
   try {
     mkdirSync(join(fx, "scripts"), { recursive: true });
     mkdirSync(join(fx, "tests", "nist"), { recursive: true });
+    mkdirSync(join(fx, "tests", "checks"), { recursive: true });
     mkdirSync(join(fx, "tests", "testdata"), { recursive: true });
     mkdirSync(join(fx, "probe"), { recursive: true });
     mkdirSync(join(fx, "site"), { recursive: true });
@@ -266,6 +315,8 @@ check("published title", page.includes("<title>Titer validation results</title>"
       JSON.stringify({
         "alpha-case {}": { testType: "alpha", stats: [] },
         "beta-case {}": { error: "refused" },
+        "graph fixture": { data: [], layout: {} },
+        "counts fixture": { columns: [], groups: [] },
       }),
     );
     writeFileSync(
@@ -277,14 +328,24 @@ check("published title", page.includes("<title>Titer validation results</title>"
       "from scipy import stats\nimport mpmath\nmp.mp.dps = 7\n# expected-precision.json\n",
     );
     writeFileSync(join(fx, "tests", "testdata", "precision-1e13.json"), JSON.stringify({ t: {} }));
+    writeFileSync(join(fx, "tests", "checks", "cite.ts"), "// SciPy cross-check fixture\n");
     const fxGen = join(fx, "scripts", "validation-report.mjs");
     const fxOut = join(fx, "site", "validation.html");
     const run = spawnSync(process.execPath, [fxGen, "--out", fxOut], { encoding: "utf8", cwd: fx });
     check("fixture generator runs", run.status === 0, run.stderr ?? "");
     const fxPage = existsSync(fxOut) ? readFileSync(fxOut, "utf8") : "";
-    check("fixture page follows fixture reference total", fxPage.includes("All reference cases</th><td>2</td>"));
-    check("fixture page follows fixture refusal count", fxPage.includes("pinned as refusals (no testType field)</th><td>1</td>"));
+    check("fixture page follows fixture reference total", fxPage.includes("All reference cases</th><td>4</td>"));
+    check("fixture page follows fixture R-backed count", fxPage.includes("R-backed analysis cases (testType or error result)</th><td>2</td>"));
+    check("fixture page follows fixture refusal count", fxPage.includes("pinned as refusals (error result)</th><td>1</td>"));
+    check("fixture page follows fixture graph count", fxPage.includes("graph figures (data and layout)</th><td>1</td>"));
+    check("fixture page follows fixture counts count", fxPage.includes("counts cases (columns and groups)</th><td>1</td>"));
     check("fixture page follows fixture NIST vendored total", fxPage.includes("Datasets vendored in tests/nist/</th><td>2</td>"));
+    // The fixture copies the real reference.ts (which names every real
+    // dataset) but vendors only SmLs01 + Extra1: exercised must be the
+    // intersection, 1 of 2, never the raw extracted name count.
+    check("fixture page exercised row is the vendored intersection", fxPage.includes("Of which nistDisagreements exercises</th><td>1</td>"));
+    check("fixture page not-exercised row sums with exercised", fxPage.includes("Vendored but not exercised</th><td>1</td>"));
+    check("fixture page counts a subdirectory SciPy citation", fxPage.includes("<th scope=\"row\">tests/checks/cite.ts</th><td>1</td>"));
     check("fixture page names the unexercised fixture dataset", fxPage.includes("Vendored but not exercised: Extra1"));
     check("fixture page follows fixture precision totals", fxPage.includes("All exact-value cases</th><td>1</td>") && fxPage.includes("All exact values pinned</th><td>3</td>"));
     check("fixture page follows fixture dps", fxPage.includes("mp.mp.dps)</th><td>7</td>"));

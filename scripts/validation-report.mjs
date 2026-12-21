@@ -40,19 +40,35 @@ const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 const pkg = readJson("package.json");
 must(typeof pkg.version === "string" && pkg.version.length > 0, "package.json version missing");
 
-// ── R-backed reference snapshot: tests/reference.json ──────────────────
+// ── Reference snapshot: tests/reference.json ───────────────────────────
 // tests/reference.ts runs every analysis (R) and graph on fixed tables and
 // compares against this snapshot; its keys are the cases. The family is the
-// key's first word (the analysis type the case names).
+// key's first word (the analysis type the case names). Cases are classified
+// by value shape, never by absence of a field: an R analysis result carries
+// testType, a pinned refusal is an error result, a graph case pins a Plotly
+// figure ({ data, layout }) and a counts case pins { columns, groups } —
+// the last two are not R analysis results, so only testType + error cases
+// are R-backed. An unrecognised shape fails loudly instead of being
+// silently bucketed.
 const reference = readJson("tests/reference.json");
 const refKeys = sorted(Object.keys(reference));
 const refByFamily = new Map();
+let refAnalysis = 0;
 let refErrors = 0;
+let refGraphs = 0;
+let refCounts = 0;
 for (const key of refKeys) {
   const family = key.split(" ")[0];
   refByFamily.set(family, (refByFamily.get(family) ?? 0) + 1);
-  if (!("testType" in reference[key])) refErrors++;
+  const value = reference[key];
+  const keys = value !== null && typeof value === "object" ? Object.keys(value) : [];
+  if ("testType" in value) refAnalysis++;
+  else if ("error" in value) refErrors++;
+  else if (keys.length === 2 && "data" in value && "layout" in value) refGraphs++;
+  else if (keys.length === 2 && "columns" in value && "groups" in value) refCounts++;
+  else must(false, `unrecognised reference.json case shape: ${key}`);
 }
+const refRBacked = refAnalysis + refErrors;
 const refFamilies = sorted(refByFamily.keys());
 
 // ── NIST Statistical Reference Datasets: tests/nist/*.dat ──────────────
@@ -92,7 +108,10 @@ const polyTuples = [...nistSlice.matchAll(/\["((?:Wampler\d|Filip))",\s*(\d+),\s
 }));
 must(polyTuples.length > 0, "polynomial tuples not found in nistDisagreements");
 for (const t of polyTuples) exercised.add(t.name);
-const nistExercised = sorted(exercised);
+// Exercised counts only vendored datasets nistDisagreements names: the
+// intersection, so the exercised and not-exercised rows always sum to the
+// vendored total even if the name extraction and the vendored set drift.
+const nistExercised = nistVendored.filter((n) => exercised.has(n));
 const nistNotExercised = nistVendored.filter((n) => !exercised.has(n));
 
 // ── NIST exceptions the suite itself encodes ───────────────────────────
@@ -122,13 +141,18 @@ discrepancies.push({
   claim: `SmLs07, SmLs08 and SmLs09 F and R² are met to ${smLsDigits[1]} significant digits, not ${smLsDigits[2]}: their group values agree in their first digits`,
   source: `tests/reference.ts:${nistLine("SmLs0[789]")}`,
 });
+const polySdOffset = nistSlice.match(/SD`, c\?\.stdError, sd, digits - (\d+)\)/);
+must(polySdOffset, "polynomial coefficient-SD digit offset not found in nistDisagreements");
 for (const t of polyTuples) {
   discrepancies.push({
-    claim: `${t.name} (polynomial degree ${t.degree}, fit as a multiple regression on powers) is met to ${t.digits} significant digits`,
+    claim: `${t.name} (polynomial degree ${t.degree}, fit as a multiple regression on powers): coefficient estimates and R² are met to ${t.digits} significant digits, coefficient SDs to ${t.digits - Number(polySdOffset[1])}`,
     source: `tests/reference.ts:${nistLine(`"${t.name}"`)}`,
   });
 }
-// How many comparisons use each explicit digit count (near(…, d) calls).
+// How many near() call sites pin each explicit digit count (near(…, d)).
+// Call sites, not executed comparisons: a site inside a loop runs once per
+// iteration, and variable-digit calls (NumAcc4, SmLs07-09, the polynomial
+// digits / digits-minus-offset pair) are covered by their own rows above.
 const nearDigits = new Map();
 for (const m of nistSlice.matchAll(/near\(/g)) {
   const tail = nistSlice.slice(m.index, nistSlice.indexOf(");", m.index) + 1);
@@ -137,7 +161,7 @@ for (const m of nistSlice.matchAll(/near\(/g)) {
 }
 for (const d of sorted(nearDigits.keys())) {
   discrepancies.push({
-    claim: `${nearDigits.get(d)} comparison(s) in nistDisagreements pin an explicit ${d}-digit tolerance (near(…, ${d}))`,
+    claim: `${nearDigits.get(d)} near() call site(s) in nistDisagreements pin an explicit ${d}-digit tolerance (near(…, ${d})); a call site inside a loop executes once per iteration, so this counts source sites, not executed comparisons, and variable-digit calls are covered by their own rows above`,
     source: `tests/reference.ts:${lineOf(referenceTs, nistStart)} (nistDisagreements)`,
   });
 }
@@ -211,32 +235,45 @@ const precisionTablesPath = join(ROOT, "tests", "testdata", "precision-1e13.json
 const precisionTables = existsSync(precisionTablesPath)
   ? Object.keys(readJson("tests/testdata/precision-1e13.json")).length
   : null;
+// The prose below states these as facts, so each must hold or generation
+// fails loudly rather than printing a claim the tree no longer supports.
+must(genDataSciPy, "probe/gen-data.py does not import SciPy");
+must(genDataMpmath, "probe/gen-data.py does not import mpmath");
+must(genDataNamesPrecision, "probe/gen-data.py does not name expected-precision.json");
+must(genDataDps !== null, "probe/gen-data.py sets no mp.mp.dps");
+must(precisionTables !== null, "tests/testdata/precision-1e13.json missing");
 
-// Inline SciPy citations: lines naming SciPy in the top-level test files
-// and the probe generators. Counted by line, grouped by file. This scan
-// is the honest extent of "SciPy comparisons" that live as prose pins in
-// the test sources (sample-size-power's expected values among them); the
-// standalone numeric file is probe/expected-precision.json above. There
-// is no file named for SciPy in tests/ or probe/ — this generator checks
-// and says so only because the check just ran.
+// Inline SciPy citations: lines naming SciPy in the test sources and the
+// probe generators, scanned recursively so a citation in a subdirectory
+// is counted, not missed. Counted by line, grouped by file. The standalone
+// numeric file is probe/expected-precision.json above. There is no file
+// named for SciPy anywhere under tests/ or probe/ — this generator checks
+// recursively and says so only because the check just ran.
+const listFiles = (dir) => {
+  const abs = join(ROOT, dir);
+  if (!existsSync(abs)) return [];
+  const out = [];
+  for (const entry of readdirSync(abs, { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...listFiles(rel));
+    else if (entry.isFile()) out.push(rel);
+  }
+  return sorted(out);
+};
 const citationFiles = [];
 const scanDir = (dir, ext) => {
-  const abs = join(ROOT, dir);
-  if (!existsSync(abs)) return;
-  for (const f of sorted(readdirSync(abs).filter((x) => x.endsWith(ext)))) {
-    const text = readFileSync(join(abs, f), "utf8");
-    const lines = text.split("\n").filter((l) => /scipy/i.test(l)).length;
-    if (lines > 0) citationFiles.push({ file: `${dir}/${f}`, lines });
+  for (const file of listFiles(dir).filter((f) => f.endsWith(ext))) {
+    const lines = read(file).split("\n").filter((l) => /scipy/i.test(l)).length;
+    if (lines > 0) citationFiles.push({ file, lines });
   }
 };
 scanDir("tests", ".ts");
 scanDir("probe", ".py");
 citationFiles.sort((a, b) => cmp(a.file, b.file));
 const citationTotal = citationFiles.reduce((n, c) => n + c.lines, 0);
-const namedSciPyFiles = [
-  ...readdirSync(join(ROOT, "tests")),
-  ...readdirSync(join(ROOT, "probe")),
-].filter((f) => /scipy/i.test(f));
+const namedSciPyFiles = [...listFiles("tests"), ...listFiles("probe")].filter((f) =>
+  /scipy/i.test(f.split("/").at(-1)),
+);
 
 // ── Page emission ───────────────────────────────────────────────────────
 // Presentation follows site/stats.html (same palette and table furniture).
@@ -269,7 +306,7 @@ const discrepancyRows = discrepancies.map((d) => tr(src(d.claim), src(d.source))
 const pick = (found) => (found ? "found" : "not found");
 const sciPyNaming =
   namedSciPyFiles.length === 0
-    ? "No file in tests/ or probe/ is named for SciPy: this generator listed both directories and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; the remaining SciPy cross-checks were recorded inline in the test files below, as their own comments describe."
+    ? "No file in tests/ or probe/ is named for SciPy: this generator listed both directories recursively and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy elsewhere in tests/ and probe/ are counted in the table below."
     : `Files named for SciPy in tests/ or probe/: ${namedSciPyFiles.join(", ")}.`;
 
 const html = [
@@ -319,17 +356,17 @@ const html = [
   '<section aria-labelledby="summary-title">',
   '<h2 id="summary-title">Summary</h2>',
   '<dl class="cards">',
-  `<div class="card"><dt>R-backed reference cases</dt><dd><strong>${refKeys.length}</strong><span class="meta">tests/reference.json</span></dd></div>`,
+  `<div class="card"><dt>Reference cases</dt><dd><strong>${refKeys.length}</strong><span class="meta">tests/reference.json</span></dd></div>`,
   `<div class="card"><dt>NIST datasets vendored</dt><dd><strong>${nistVendored.length}</strong><span class="meta">tests/nist/</span></dd></div>`,
   `<div class="card"><dt>NIST datasets exercised</dt><dd><strong>${nistExercised.length}</strong><span class="meta">tests/reference.ts (nistDisagreements)</span></dd></div>`,
   `<div class="card"><dt>Exact-value precision cases</dt><dd><strong>${precisionCases.length}</strong><span class="meta">probe/expected-precision.json</span></dd></div>`,
   `<div class="card"><dt>Exact values pinned</dt><dd><strong>${precisionTotal}</strong><span class="meta">probe/expected-precision.json</span></dd></div>`,
   "</dl>",
-  '<p class="note">Each count is reproduced in a table below with the file it was counted from. Cases pinned as refusals (error results with no testType) are counted inside the reference total and called out in its table.</p>',
+  '<p class="note">Each count is reproduced in a table below with the file it was counted from. The reference total splits by case shape in its table: R-backed analysis cases (including pinned refusals), graph figures and counts cases.</p>',
   "</section>",
   '<section aria-labelledby="reference-title">',
-  '<h2 id="reference-title">R-backed reference cases</h2>',
-  '<p class="note">tests/reference.ts runs every analysis (in R, through webR) and every graph on fixed tables, then compares the results with tests/reference.json. Each key of that file is one case; the family is the key&rsquo;s first word. A change in any pinned number shows up as a diff in that suite.</p>',
+  '<h2 id="reference-title">Reference cases</h2>',
+  '<p class="note">tests/reference.ts runs every analysis (in R, through webR) and every graph on fixed tables, then compares the results with tests/reference.json. Each key of that file is one case; the family is the key&rsquo;s first word. Analysis cases pin an R result (a testType result, or an error result where the analysis is pinned as refusing); graph cases pin a Plotly figure and counts cases pin column and group counts, neither of which is an R analysis result. A change in any pinned number shows up as a diff in that suite.</p>',
   "<table>",
   "<caption>Cases per family in tests/reference.json</caption>",
   "<thead><tr><th scope=\"col\">Family</th><th scope=\"col\">Cases</th><th scope=\"col\">Source</th></tr></thead>",
@@ -338,7 +375,10 @@ const html = [
   "</tbody>",
   "<tfoot>",
   rowN("All reference cases", refKeys.length, "tests/reference.json"),
-  rowN("Of which: pinned as refusals (no testType field)", refErrors, "tests/reference.json"),
+  rowN("Of which: R-backed analysis cases (testType or error result)", refRBacked, "tests/reference.json"),
+  rowN("Of which: pinned as refusals (error result)", refErrors, "tests/reference.json"),
+  rowN("Of which: graph figures (data and layout)", refGraphs, "tests/reference.json"),
+  rowN("Of which: counts cases (columns and groups)", refCounts, "tests/reference.json"),
   "</tfoot>",
   "</table>",
   "</section>",
@@ -384,7 +424,7 @@ const html = [
   "</tfoot>",
   "</table>",
   `<p class="note">${esc(sciPyNaming)}</p>`,
-  '<p class="note">Lines naming SciPy in the top-level test files and probe generators (counted by this generator):</p>',
+  '<p class="note">Lines naming SciPy in the test sources and probe generators, counted recursively by this generator:</p>',
   "<table>",
   "<caption>Inline SciPy citations by file</caption>",
   "<thead><tr><th scope=\"col\">File</th><th scope=\"col\">Lines naming SciPy</th><th scope=\"col\">Source</th></tr></thead>",
@@ -392,7 +432,7 @@ const html = [
   ...citationRows,
   "</tbody>",
   "<tfoot>",
-  rowN("All inline SciPy citation lines", citationTotal, "tests/*.ts and probe/*.py (this generator's scan)"),
+  rowN("All inline SciPy citation lines", citationTotal, "tests/**/*.ts and probe/**/*.py (this generator's recursive scan)"),
   "</tfoot>",
   "</table>",
   "</section>",
