@@ -49,8 +49,10 @@ await test("check-in-R save writes the CSV under the name the script reads", () 
 // ── Copy Methods: no false "Copied" ──────────────────────────────────
 await test("copy-methods only claims success when a copy path worked", () => {
   const src = read("src/views/analyses/analysis-results-view.tsx");
-  assert.ok(src.includes('done = document.execCommand("copy")'), "execCommand result is read");
-  assert.ok(src.includes("if (done) setCopied(true)"), "Copied is gated on actual success");
+  const clip = read("src/lib/clipboard-text.ts");
+  assert.ok(clip.includes('const done = document.execCommand("copy")'), "execCommand result is read");
+  assert.ok(clip.includes("return done"), "copy helper returns actual success");
+  assert.ok(src.includes("if (await copyTextToClipboard(text)) setCopied(true)"), "Copied is gated on actual success");
 });
 
 // ── Venn/UpSet: >31 sets must not wrap the membership mask ───────────
