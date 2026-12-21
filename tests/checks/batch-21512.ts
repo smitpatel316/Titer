@@ -183,7 +183,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
   check("sweep 158: source pins for identity and conclusion fixes", () => {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     ok(!cli.includes("entry_identity(out) == handle_identity(file)"), "None==None never matches");
-    strictEqual(cli.split("matches!((entry_identity(out), handle_identity(file))").length - 1, 2);
+    strictEqual(cli.split("matches!((fallback_path_identity(out), handle_identity(file))").length - 1, 2);
     const conclusion = readFileSync("src/stats/report/conclusion.ts", "utf8");
     ok(conclusion.includes("const shareOf = acrossCols ? table.titles[complete[0]"), "transposed trend names first complete row");
     ok(conclusion.includes("top && top.count > 0"), "empty frequency bins say no values");
@@ -499,6 +499,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       const src = readFileSync(writer, "utf8");
       ok(!src.includes("Table folders not written (${"), writer);
     }
+  });
 
   // ── sweep-158 lane 5 (folders/notes/UI) pins ─────────────────────
   check("sweep 158: note bold shortcut is not eaten by the sidebar menu", () => {
