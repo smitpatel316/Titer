@@ -2,7 +2,8 @@
 // search box above it and lets any sheet be highlighted in a color of the
 // user's choice, to mark it for review or draw a colleague's attention.
 // The search is pure and over the whole project: a sheet's name, a table's
-// column names, row titles, cell values and notes, and its floating notes.
+// column names, row titles, cell values and notes, its floating notes,
+// and an info sheet's constants (name, value, notes) and info notes.
 
 import { ANALYSES } from "../stats";
 import type { NodeType, ProjectNode, SheetHighlight } from "../store/types";
@@ -105,6 +106,7 @@ export function searchProject(
       for (const constant of node.info.constants) {
         note("info", constant.name);
         note("info", constant.value);
+        if (constant.notes) note("note", constant.notes); // sweep 156
       }
       note("note", node.info.notes);
     }

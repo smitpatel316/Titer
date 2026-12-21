@@ -610,11 +610,6 @@ const csvField = (v: string) => {
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
-/** A sheet name as a file stem: path separators, Windows-illegal and
- *  control characters become `-`, leading/trailing dots and spaces go,
- *  over-long stems are cut. Mirrors `sanitizeExportAllStem` in
- *  lib/export-all.ts — the engine stays pure (no DOM, no Tauri), so it
- *  carries its own copy; keep the two in step. */
 /** A table as CSV text: its column names, then its rows. */
 // Sweep 122: keep the internal row-title sentinel out of script
 // exports too, like exportColumnTitles does for dialog/MCP export.

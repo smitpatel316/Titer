@@ -1356,4 +1356,57 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       ok(roadmap.includes(heading), `ROADMAP.md must include ${heading}`);
     }
   });
+
+  check("sweep 156: markdown non-finite/unstable/omitted tables, info constant notes searchable", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown("Fit", {
+      testType: "nonlinear-regression",
+      stats: [
+        { label: "Open CI", value: Infinity },
+        { label: "Missing", value: NaN },
+      ],
+      coefficients: [
+        { term: "Bmax", estimate: 10, stdError: 1, t: 10, p: 0.001, low: 8, high: 12 },
+        { term: "Kd", estimate: 5, stdError: 99, t: 0.05, p: 0.9, unstable: true },
+        { term: "Hill", estimate: 1, stdError: 0.1, t: 10, p: 0.001, ambiguous: true },
+      ],
+      matrix: { labels: ["A"], cells: [[{ r: 1, p: null, low: null, high: null, n: 3 }]] },
+      groups: [],
+      notes: "",
+    } as never);
+    ok(md.includes("| Open CI | ∞ |"), "Infinity renders as ∞, not Infinity");
+    ok(md.includes("| Missing | — |"), "NaN renders as —, not NaN");
+    ok(md.includes("| Bmax | 10 | 1 | 10 |"), "stable coefficient keeps values");
+    ok(md.includes("8 to 12"), "coefficient CI included");
+    ok(md.includes("| Kd | Unstable | Unstable | — | — | Very wide |"), "unstable coefficient masked like the view");
+    ok(md.includes("| Hill | ~1 | ~0.1 |"), "ambiguous coefficient ~-prefixed");
+    ok(md.includes("not included in this copy: correlation matrix"), "omitted tables named, not silent");
+
+    const { searchProject } = await import("../../src/lib/search");
+    const { searchProject: searchSidebar } = await import("../../src/lib/project-search");
+    const nodes = {
+      i1: {
+        id: "i1",
+        type: "info",
+        name: "Protocol",
+        parentId: null,
+        info: {
+          constants: [{ id: "c1", name: "Dose", value: "10 nM", notes: "Prepare fresh weekly" }],
+          notes: "",
+        },
+      },
+    } as never;
+    ok(
+      searchProject(nodes, ["i1"], "fresh weekly").some((h) => h.where === "Constant (Dose) notes"),
+      "constant notes searchable in ⌘F search",
+    );
+    ok(
+      searchProject(nodes, ["i1"], "#n fresh").some((h) => h.where === "Constant (Dose) notes"),
+      "constant notes searchable under #n",
+    );
+    ok(
+      searchSidebar(nodes, ["i1"], {}, "fresh weekly").some((m) => m.fields.includes("note")),
+      "constant notes searchable in sidebar search",
+    );
+  });
 }
