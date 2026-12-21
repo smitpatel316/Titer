@@ -12,7 +12,7 @@
 // and a render failure is reported per item while the batch goes on.
 import { EXPORT_FORMATS, RESOLUTIONS, type ExportFormat, type Resolution } from "../views/graphs/graph-export";
 import type { ProjectNode } from "../store/types";
-import { fileTitle, joinFilePath, parentDir } from "./paths";
+import { fileTitle, joinFilePath, parentDir, sanitizeFileStem } from "./paths";
 
 /** A graph or figure node, as the batch sees it. */
 export type ExportAllKind = "graph" | "figure";
@@ -90,15 +90,7 @@ export const EXPORT_ALL_EXTENSION: Record<ExportFormat, string> = {
  *  when nothing survives. (Mirrors `sanitizeFileStem` in
  *  `src/store/mcp-export.ts` and `sanitize_export_stem` in Rust — keep
  *  the three in step.) */
-export function sanitizeExportAllStem(name: string, fallback: string): string {
-  const stem = name
-    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  return stem ? stem.slice(0, 200) : fallback;
-}
+export const sanitizeExportAllStem = sanitizeFileStem;
 
 /** The folder a batch writes into when the user picks none (seq 179):
  *  a `<project-stem> Exports` folder beside the project file, or null

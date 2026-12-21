@@ -336,15 +336,6 @@ export function gateShapeForPredicate(
   }
 }
 
-/** The gate shapes for a list of predicates on this plot. */
-export function gateShapesForPredicates(
-  predicates: readonly FlowPopulationPredicate[],
-  xParam: string,
-  yParam: string,
-): Record<string, unknown>[] {
-  return predicates.flatMap((p) => gateShapeForPredicate(p, xParam, yParam));
-}
-
 /** Where a gate's label sits: the top-centre of its geometry, in axis
  *  values; none when the predicate has no 2-D geometry on this pair. */
 function gateLabelAt(

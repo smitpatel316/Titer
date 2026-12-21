@@ -838,22 +838,6 @@ export function ciRows(tails: string, lo: number | null, hi: number | null, pref
 /** Whether the values are all the same: no scatter to test. */
 export const identical = (values: number[]) => values.every((v) => v === values[0]);
 
-/** Average (fractional) ranks of a sample: tied values share their mean rank,
- *  as R's `rank` does. The TypeScript mirror of the rank sums the nonparametric
- *  effect sizes below are defined from. */
-export function averageRanks(values: number[]): number[] {
-  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
-  const ranks = new Array<number>(values.length);
-  for (let i = 0; i < order.length; ) {
-    let j = i;
-    while (j + 1 < order.length && order[j + 1].v === order[i].v) j++;
-    const mean = (i + 1 + (j + 1)) / 2;
-    for (let k = i; k <= j; k++) ranks[order[k].i] = mean;
-    i = j + 1;
-  }
-  return ranks;
-}
-
 /** Whether any value repeats across the pooled groups: the ties that force
  *  R's rank tests off their exact distribution onto the tie-corrected normal
  *  (or chi-square) approximation. */

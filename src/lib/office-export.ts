@@ -18,6 +18,7 @@
 // execution); `buildKeynoteScript` below remains as the suite-pinned
 // shape reference for the exact script the shell builds.
 import JSZip from "jszip";
+import { sanitizeFileStem } from "./paths";
 import type { ColorMode } from "./vector-export";
 
 export type OfficeTarget = "word" | "powerpoint" | "keynote";
@@ -176,22 +177,12 @@ export interface OfficeImage {
  *  and controls become `-`, whitespace collapses, leading/trailing dots
  *  and spaces go, over-long stems are cut. Same rules as
  *  `sanitizeExportAllStem` (export-all.ts) — keep the two in step. */
-function sanitizeStem(name: string, fallback: string): string {
-  const stem = name
-    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  return stem ? stem.slice(0, 200) : fallback;
-}
-
 /** The file a linked picture lives in: the caller's `linkName`, or the
  *  image title as `<title>.png`. `taken` holds the names already used
  *  in this document — a second image with the same title gets `-2`,
  *  `-3`, … so two linked pictures never collide on one file. */
 export function officeLinkName(image: OfficeImage, taken: Set<string> = new Set()): string {
-  const base = image.linkName ? sanitizeStem(image.linkName.replace(/\.png$/i, ""), "Graph") : sanitizeStem(image.title, "Graph");
+  const base = image.linkName ? sanitizeFileStem(image.linkName.replace(/\.png$/i, ""), "Graph") : sanitizeFileStem(image.title, "Graph");
   let name = `${base}.png`;
   let n = 2;
   while (taken.has(name)) name = `${base}-${n++}.png`;

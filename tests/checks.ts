@@ -88537,6 +88537,25 @@ check("clipboard-fuzz FINDING: malformed paste is forgiving, never an error", ()
   strictEqual(wide.columns.length, 31);
 });
 
+check("cleanup: shared sanitizeFileStem and MCP job helpers stay canonical", async () => {
+  const { sanitizeFileStem } = await import("../src/lib/paths");
+  const { sanitizeFileStem: exportStem } = await import("../src/store/mcp-export");
+  const { argsOf, jobErr, need } = await import("../src/store/mcp-job-helpers");
+  strictEqual(sanitizeFileStem, sanitizeExportAllStem, "export-all re-exports canonical sanitizeFileStem");
+  strictEqual(sanitizeFileStem, exportStem, "mcp-export re-exports canonical sanitizeFileStem");
+  strictEqual(sanitizeFileStem("  ..A/B:C\x00\x1f\x7f   D..  ", "Fallback"), "A-B-C--- D");
+  strictEqual(sanitizeFileStem("   ...  ", "Fallback"), "Fallback");
+  strictEqual(sanitizeFileStem("x".repeat(250), "Fallback").length, 200);
+
+  const job = { job_id: "j-1", action: "test-op", project_id: "p1", args: { ok: true }, status: "queued" } as never;
+  strictEqual(jobErr(job, "failed.").message, "Job j-1 (test-op) failed.");
+  deepStrictEqual(argsOf(job), { ok: true });
+  throws(() => argsOf({ ...(job as object), args: [] } as never), /has no arguments object/);
+  throws(() => argsOf({ ...(job as object), args: null } as never), /has no arguments object/);
+  strictEqual(need(job, 42, "run"), 42);
+  throws(() => need(job, undefined, "run"), /can't run \(no store action wired for it\)/);
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;

@@ -87,6 +87,8 @@ import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
 import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
 import { parentDir } from "../lib/paths";
+import { argsOf, jobErr } from "./mcp-job-helpers";
+export { sanitizeFileStem } from "../lib/paths";
 import { missingNodeJobMessage, missingNodeMessage } from "../lib/missing-node";
 import {
   DEFAULT_GRAPH_OPTIONS,
@@ -280,17 +282,6 @@ export interface ExportJobOutcome {
   result: Record<string, unknown>;
 }
 
-/** `Job <id> (<action>) …` — the plain-language error prefix, as the
- *  other dispatch branches use it. */
-const jobErr = (job: McpJob, message: string) => new Error(`Job ${job.job_id} (${job.action}) ${message}`);
-
-function argsOf(job: McpJob): Record<string, unknown> {
-  const args = job.args as Record<string, unknown> | null | undefined;
-  if (!args || typeof args !== "object" || Array.isArray(args))
-    throw jobErr(job, "has no arguments object.");
-  return args;
-}
-
 function reqStr(job: McpJob, args: Record<string, unknown>, name: string): string {
   const value = args[name];
   if (typeof value !== "string" || !value) throw jobErr(job, `needs ${name} to be a non-empty string.`);
@@ -345,16 +336,6 @@ export const EXPORT_EXTENSION: Record<ExportFormat, string> = {
  *  and spaces go, over-long stems are cut. Falls back to `fallback`
  *  when nothing survives. (Rust's default-path builder mirrors this —
  *  keep the two in step.) */
-export function sanitizeFileStem(name: string, fallback: string): string {
-  const stem = name
-    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  return stem ? stem.slice(0, 200) : fallback;
-}
-
 /** A graph node, by id — a missing node, or a node of another kind, is a
  *  plain error. */
 function graphNode(job: McpJob, state: ExportJobState, graphId: string): ProjectNode {

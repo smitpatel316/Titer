@@ -192,11 +192,13 @@ fn discovery_candidates(explicit: Option<&Path>) -> Vec<PathBuf> {
 /// that candidate. A candidate that cannot supply a non-empty URL
 /// and token (for whichever fields the env did not already supply)
 /// is a failure the caller may fall through from.
-fn read_discovery(
-    path: &Path,
-    need_url: bool,
-    need_token: bool,
-) -> Result<(Option<String>, Option<String>, Option<String>), String> {
+struct DiscoveryFields {
+    url: Option<String>,
+    token: Option<String>,
+    protocol_version: Option<String>,
+}
+
+fn read_discovery(path: &Path, need_url: bool, need_token: bool) -> Result<DiscoveryFields, String> {
     let text = fs::read_to_string(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => {
             format!("Titer's AI connection file was not found ({}). {SERVER_OFF_MESSAGE}", path.display())
@@ -220,7 +222,7 @@ fn read_discovery(
         ));
     }
     let protocol_version = disc.protocol_versions.and_then(|vs| vs.into_iter().next()).or(disc.protocol_version);
-    Ok((url, token, protocol_version))
+    Ok(DiscoveryFields { url, token, protocol_version })
 }
 
 /// Load the config from explicit candidate paths and env overrides
@@ -252,7 +254,7 @@ fn load_config_from(
         let mut loaded = false;
         for path in candidates {
             match read_discovery(path, url.is_none(), token.is_none()) {
-                Ok((disc_url, disc_token, disc_protocol)) => {
+                Ok(DiscoveryFields { url: disc_url, token: disc_token, protocol_version: disc_protocol }) => {
                     if url.is_none() {
                         url = disc_url;
                     }
@@ -1539,7 +1541,7 @@ mod tests {
             assert_eq!(cfg.token, "live-token");
         }
         // Every candidate failing reports the first candidate's error.
-        let err = load_config_from(&[stale.clone()], None, None, None).expect_err("no live candidate");
+        let err = load_config_from(std::slice::from_ref(&stale), None, None, None).expect_err("no live candidate");
         assert!(err.contains("stale.json"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -139,28 +139,6 @@ export function rememberRunOnOpenTrust(key: string): void {
   }
 }
 
-/** Open a browser file picker and read the selected file as text or bytes. */
-export function pickWebFile(
-  accept: string,
-  asBinary: (fileName: string) => boolean,
-): Promise<{ name: string; data: ArrayBuffer | string } | null> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = accept;
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name, data: reader.result as ArrayBuffer | string });
-      reader.onerror = () => resolve(null);
-      if (asBinary(file.name)) reader.readAsArrayBuffer(file);
-      else reader.readAsText(file);
-    };
-    input.click();
-  });
-}
-
 /** (Mansi P0 #3) The .prism write report as notice lines: the verbatim
  *  report from `formatWriteReport` — tables / analyses written, analyses
  *  dropped with their reasons, the graphs warning — plus the file it was

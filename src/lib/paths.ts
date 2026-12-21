@@ -75,3 +75,19 @@ export const sameFilePath = (a: string, b: string) =>
  *  always right. */
 export const sameFilePathCaseSensitive = (a: string, b: string) =>
   a.replace(/\\/g, "/") === b.replace(/\\/g, "/");
+
+/** Safe file stem from a user-visible sheet/graph/figure name: path
+ *  separators, forbidden filename punctuation, and ASCII control
+ *  characters become "-", whitespace collapses, leading/trailing dots
+ *  and spaces are trimmed, and over-long stems are capped at 200 chars.
+ *  Falls back to `fallback` when nothing survives. (Mirrors
+ *  `sanitize_export_stem` in Rust — keep the two in step.) */
+export function sanitizeFileStem(name: string, fallback: string): string {
+  const stem = name
+    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  return stem ? stem.slice(0, 200) : fallback;
+}

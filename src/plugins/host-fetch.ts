@@ -74,13 +74,6 @@ export interface MultipartFilePart {
   dataBase64: string;
 }
 
-/** A multipart body: text fields plus file parts. At least one field
- *  or one file is required. */
-export interface MultipartBody {
-  fields?: Record<string, string>;
-  files?: MultipartFilePart[];
-}
-
 /** The fetch result the plugin's `normalizeResponse` expects. */
 export interface HostFetchResult {
   status: number;
@@ -164,15 +157,6 @@ export function normalizeAllowedOrigin(value: unknown): string | null {
   if (url.pathname !== "/" && url.pathname !== "") return null;
   if (!isFetchableOrigin(url)) return null;
   return url.origin;
-}
-
-/** The origin of a fetch URL, or `null` when the URL does not parse. */
-export function fetchUrlOrigin(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
 }
 
 function plainError(message: string): Error {

@@ -22,6 +22,7 @@
 import { DEFAULT_FIGURE_DPI, DEFAULT_FIGURE_SIZE, DEFAULT_LABEL_STYLE, figureLabel } from "./figure";
 import { largestAt } from "./image-stamp";
 import { PALETTES, savedPalette } from "./palettes";
+import { sanitizeFileStem } from "./paths";
 import { parseCsv } from "./prism-csv";
 import { recomputeCalculated } from "./calcvars";
 import { transformTable } from "./transform";
@@ -614,16 +615,6 @@ const csvField = (v: string) => {
  *  over-long stems are cut. Mirrors `sanitizeExportAllStem` in
  *  lib/export-all.ts — the engine stays pure (no DOM, no Tauri), so it
  *  carries its own copy; keep the two in step. */
-function sanitizeSheetStem(name: string, fallback: string): string {
-  const stem = name
-    // eslint-disable-next-line no-control-regex -- intentional ASCII control-character sanitizer
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  return stem ? stem.slice(0, 200) : fallback;
-}
-
 /** A table as CSV text: its column names, then its rows. */
 // Sweep 122: keep the internal row-title sentinel out of script
 // exports too, like exportColumnTitles does for dialog/MCP export.
@@ -1365,7 +1356,7 @@ function execCommand(st: Extract<Statement, { kind: "command" }>, ctx: Ctx) {
       const used = new Set<string>();
       for (const sheet of sheets) {
         const sheetNode = ctx.doc.nodes[sheet.id]!;
-        const stem = sanitizeSheetStem(sheetNode.name, sheet.kind === "graph" ? "graph" : "figure");
+        const stem = sanitizeFileStem(sheetNode.name, sheet.kind === "graph" ? "graph" : "figure");
         let fileName = `${stem}.pdf`;
         let n = 2;
         while (used.has(keyForName(fileName))) {

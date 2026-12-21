@@ -17,6 +17,7 @@
 // edits. Closing the last tab leaves a fresh blank tab — a window never
 // has zero tabs — and the result says so.
 import type { McpJob } from "../native";
+import { argsOf, jobErr, need } from "./mcp-job-helpers";
 import {
   executeSaveProject,
   type DocumentDeps,
@@ -53,17 +54,6 @@ export interface TabsJobDeps {
   document?: DocumentDeps;
 }
 
-/** `Job <id> (<action>) …` — the plain-language error prefix, as the
- *  other dispatch branches use it. */
-const jobErr = (job: McpJob, message: string) => new Error(`Job ${job.job_id} (${job.action}) ${message}`);
-
-function argsOf(job: McpJob): Record<string, unknown> {
-  const args = job.args as Record<string, unknown> | null | undefined;
-  if (!args || typeof args !== "object" || Array.isArray(args))
-    throw jobErr(job, "has no arguments object.");
-  return args;
-}
-
 function reqStr(job: McpJob, args: Record<string, unknown>, name: string): string {
   const value = args[name];
   if (value === undefined || value === null) throw jobErr(job, `needs “${name}”.`);
@@ -76,12 +66,6 @@ function optStr(job: McpJob, args: Record<string, unknown>, name: string): strin
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw jobErr(job, `“${name}” must be a string.`);
   return value;
-}
-
-/** The store action a job needs, or a plain error saying the window can't do it. */
-function need<T>(job: McpJob, action: T | undefined, verb: string): T {
-  if (!action) throw jobErr(job, `this window can't ${verb} (no store action wired for it).`);
-  return action;
 }
 
 /** The tab a tab job names, or a plain error pointing at the list. */

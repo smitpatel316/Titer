@@ -27,6 +27,8 @@ import {
 import { type FlowJobDeps } from "./mcp-flow";
 import { type TabsJobDeps } from "./mcp-tabs";
 import { readDataBytes, readDataText, type McpJob } from "../native";
+import { jobErr } from "./mcp-job-helpers";
+export { jobErr } from "./mcp-job-helpers";
 import type { ProjectTabInfo } from "./use-project-store";
 import type { ProjectNode, RowGroup, TableData, TableType } from "./types";
 import type { TableMove } from "./references";
@@ -376,9 +378,6 @@ export function reqString(value: unknown, name: string): string {
 
 /** The eight table types, as the tools spell them. */
 const TABLE_TYPES: TableType[] = ["column", "xy", "grouped", "nested", "multiple", "contingency", "survival", "parts-of-whole"];
-
-/** `job (action)` prefix for the table branches' plain-language errors. */
-export const jobErr = (job: McpJob, message: string) => new Error(`Job ${job.job_id} (${job.action}) ${message}`);
 
 /** The table branches' store actions — a job without them cannot run. */
 export function tableActions(job: McpJob, deps: JobDeps): NonNullable<JobDeps["actions"]> {
