@@ -186,7 +186,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Motivation:** `src/lib/vector-export.ts` (`2,052` lines), `src-tauri/src/mcp/tests.rs` (`4,875` lines), and `tests/checks.ts` (over 77,000 lines) remained large monolithic files that benefit from focused domain decomposition.
 - **Delivered:**
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`215` lines), `src/lib/vector-export-svg.ts` (`1,150` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
-  - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,125` lines), `tools_and_jobs.rs` (`993` lines), `http_smoke.rs` (`1,752` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
+  - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,125` lines), `tools_and_jobs.rs` (`1,025` lines), `http_smoke.rs` (`1,752` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
   - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,591` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
 
 ---
@@ -225,3 +225,37 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
   - Registered `results <project> [--analysis|-a <id|name>] [--format|-f markdown|json|csv] [--output|-o <path>]` in `src-tauri/tauri.conf.json`.
   - Implemented `export_project_results` in `src-tauri/src/cli_results.rs` (wired via `mod cli_results;` in `src-tauri/src/main.rs` and `Some("results")` / `argv_needs_console` in `src-tauri/src/cli.rs`), exporting cached analysis results in sidebar order as Markdown, JSON, or CSV with clear handling for uncomputed, errored, and unmatched analyses.
   - Added Rust unit tests in `src-tauri/src/cli_results.rs` and `track 24` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 25 — MCP `titer_search` Deep Content Search *(Completed)*
+
+- **Delivered:**
+  - Added `include_content` flag to `SearchArgs` (`src-tauri/src/mcp/args.rs`) and `search_nodes_with_options` (`src-tauri/src/mcp/readers.rs`), extending `titer_search` to match sheet `notes`, `info.constants` (name/value), `info.notes`, and `floatingNotes` with `"matched_in"` attribution when enabled.
+  - Wired `include_content` through `src-tauri/src/mcp/tools_read.rs`, added `search_nodes_include_content_finds_info_constants_and_floating_notes` in `src-tauri/src/mcp/tests/tools_and_jobs.rs`, and added `track 25` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 26 — Searchable Keyboard Shortcuts Dialog *(Completed)*
+
+- **Delivered:**
+  - Added shortcut catalog and filter helpers in `src/lib/shortcuts-catalog.ts` (`SHORTCUT_GROUPS`, `formatShortcut`, `filterShortcutGroups`) and lazy-loaded `KeyboardShortcutsDialog` (`src/components/keyboard-shortcuts-dialog.tsx`) with live filtering and Escape-to-close handling.
+  - Wired `Help ▸ Keyboard Shortcuts…` in `src/app-menu.ts` and `React.Suspense` mounting in `src/components/app-shell.tsx`.
+  - Added Playwright UI spec `tests/ui/keyboard-shortcuts.spec.ts` and `track 26` pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 27 — Full Project Markdown Report & File Menu Copy *(Completed)*
+
+- **Delivered:**
+  - Added `formatProjectReportMarkdown` in `src/lib/project-report.ts` (reusing `formatAnalysisMarkdown` / `mdCell` / `mdTable` from `src/lib/results-markdown.ts` and `methodsSentence` from `src/lib/copy-methods.ts`) to format inventory, info sheets, data tables, cached analysis results (demoted headings plus uncomputed/error statuses), and floating notes in sidebar order plus unreferenced nodes.
+  - Wired `File ▸ Copy Project Report (Markdown)` in `src/app-menu.ts` backed by `copyTextToClipboard` and added `track 27` behavioral pin in `tests/checks/tracks.ts`.
+
+---
+
+## Track 28 — Headless CLI `titer report` Subcommand & Roadmap Sync *(Completed)*
+
+- **Delivered:**
+  - Registered `report <project> [--output|-o <path>]` in `src-tauri/tauri.conf.json`.
+  - Implemented `export_project_report` in `src-tauri/src/cli_report.rs` (reusing `cli.rs` loaders and `cli_results.rs` format helpers, wired via `mod cli_report;` in `src-tauri/src/main.rs` and `Some("report")` / `argv_needs_console` in `src-tauri/src/cli.rs`), emitting full-project Markdown reports without booting the GUI or webR.
+  - Added Rust unit tests in `src-tauri/src/cli_report.rs` and `track 28` pin in `tests/checks/tracks.ts`.

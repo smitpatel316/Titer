@@ -78,7 +78,10 @@ fn exit_app(app: &AppHandle, code: i32) {
 pub fn argv_needs_console(args: &[String]) -> bool {
     args.iter().any(|arg| {
         arg.starts_with('-')
-            || matches!(arg.as_str(), "convert" | "export" | "inspect" | "validate" | "diff" | "results")
+            || matches!(
+                arg.as_str(),
+                "convert" | "export" | "inspect" | "validate" | "diff" | "results" | "report"
+            )
     })
 }
 
@@ -474,6 +477,31 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let format = arg_string(sub, "format").unwrap_or_else(|| "markdown".to_string());
             let output = arg_string(sub, "output");
             match crate::cli_results::export_project_results(&project, analysis.as_deref(), &format) {
+                Ok(rendered) => {
+                    if let Some(out_path) = output {
+                        if let Err(err) = fs::write(&out_path, rendered) {
+                            eprintln!("titer: could not write \"{out_path}\": {err}");
+                            exit_app(app, 2);
+                        } else {
+                            exit_app(app, 0);
+                        }
+                    } else {
+                        print!("{rendered}");
+                        exit_app(app, 0);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("titer: {err}");
+                    exit_app(app, 2);
+                }
+            }
+            CliDecision::Exit
+        }
+        Some("report") => {
+            let sub = sub.expect("report has matches");
+            let project = arg_string(sub, "project").unwrap_or_default();
+            let output = arg_string(sub, "output");
+            match crate::cli_report::export_project_report(&project) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
                         if let Err(err) = fs::write(&out_path, rendered) {

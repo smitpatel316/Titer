@@ -24,7 +24,7 @@ struct AnalysisEntry {
     notes: Option<String>,
 }
 
-fn md_cell(text: &str) -> String {
+pub(crate) fn md_cell(text: &str) -> String {
     let cleaned = text.replace(['\r', '\n'], " ").replace('|', "\\|");
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
@@ -34,7 +34,7 @@ fn md_cell(text: &str) -> String {
     }
 }
 
-fn format_json_value(v: &Value) -> String {
+pub(crate) fn format_json_value(v: &Value) -> String {
     match v {
         Value::Null => "—".to_string(),
         Value::Number(n) => {

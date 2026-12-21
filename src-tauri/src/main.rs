@@ -74,6 +74,7 @@ mod plugin_fetch;
 // `--help`. Human-driven only, like the terminal: no MCP tool, no AI-chat
 // path. See src-tauri/src/cli.rs.
 mod cli;
+mod cli_report;
 mod cli_results;
 
 // Plane #677 (2.0.32): fail loudly when a GUI launch has no GUI session

@@ -298,6 +298,24 @@
               "takesValue": true
             }
           ]
+        },
+        "report": {
+          "description": "Generate a full Markdown report for a .hlx project or .pzt template",
+          "args": [
+            {
+              "name": "project",
+              "description": "The .hlx project or .pzt template to read",
+              "index": 1,
+              "takesValue": true,
+              "required": true
+            },
+            {
+              "name": "output",
+              "short": "o",
+              "description": "Write output to a file path instead of stdout",
+              "takesValue": true
+            }
+          ]
         }
       }
     }

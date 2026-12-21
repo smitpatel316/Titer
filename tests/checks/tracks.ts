@@ -1327,4 +1327,33 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const menu = readFileSync("src/app-menu.ts", "utf8");
     ok(menu.includes("Copy Project Report (Markdown)") && menu.includes("formatProjectReportMarkdown"), "File menu wires Copy Project Report (Markdown)");
   });
+
+  check("track 28: headless CLI defines report subcommand wired to cli_report.rs and ROADMAP documents Tracks 25-28", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")) as {
+      plugins?: {
+        cli?: {
+          subcommands?: Record<string, { args?: { name: string; required?: boolean; short?: string }[] }>;
+        };
+      };
+    };
+    const rep = conf.plugins?.cli?.subcommands?.report;
+    ok(rep, "plugins.cli must define report subcommand");
+    ok(rep.args?.some((a) => a.name === "project" && a.required), "report must require project arg");
+    ok(rep.args?.some((a) => a.name === "output" && a.short === "o"), "report must accept --output / -o");
+
+    ok(existsSync("src-tauri/src/cli_report.rs"), "src-tauri/src/cli_report.rs must exist");
+    ok(
+      readFileSync("src-tauri/src/cli_report.rs", "utf8").includes("pub fn export_project_report("),
+      "cli_report.rs must export export_project_report",
+    );
+    const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
+    ok(cli.includes('"report"'), "cli.rs argv_needs_console must include report");
+    ok(cli.includes('Some("report")'), "cli.rs handle_cli must dispatch report");
+    ok(readFileSync("src-tauri/src/main.rs", "utf8").includes("mod cli_report;"), "main.rs must declare mod cli_report");
+
+    const roadmap = readFileSync("ROADMAP.md", "utf8");
+    for (const heading of ["## Track 25", "## Track 26", "## Track 27", "## Track 28"]) {
+      ok(roadmap.includes(heading), `ROADMAP.md must include ${heading}`);
+    }
+  });
 }
