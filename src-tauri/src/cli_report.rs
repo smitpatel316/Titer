@@ -887,6 +887,7 @@ mod tests {
                     "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1",
                             "analysisType": "compare-two-groups",
                             "cachedResult": { "testType": "compare-two-groups", "groups": [],
+                                              "stats": [{ "label": "t", "value": 1.5 }],
                                               "notes": "intro\n# AnalysisHead" },
                             "notes": "intro\n- analysis sheet" },
                     "g1": { "id": "g1", "type": "graph", "name": "Graph", "parentId": "t1",

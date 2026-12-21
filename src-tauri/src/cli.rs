@@ -622,6 +622,7 @@ enum CliOutputPolicy {
     PublishFile,
 }
 
+#[cfg(test)]
 fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<(), String> {
     write_cli_output_policy(
         out_path,
@@ -778,10 +779,9 @@ fn write_cli_output_policy(
                 // The temp stays owner-only (0600) until it is the
                 // destination.
                 let mut final_permissions: Option<fs::Permissions> = None;
-                let written = file
-                    .write_all(rendered)
-                    .and_then(|()| file.sync_all())
-                    .and_then(|()| {
+                let written = file.write_all(rendered).and_then(|()| file.sync_all());
+                if written.is_ok() {
+                    {
                         #[cfg(unix)]
                         {
                             use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -815,14 +815,13 @@ fn write_cli_output_policy(
                                 None => probe_fresh_output_mode(dir),
                             };
                             final_permissions = Some(fs::Permissions::from_mode(mode));
-                            Ok(())
                         }
                         #[cfg(not(unix))]
                         {
                             final_permissions = existing_permissions.clone();
-                            Ok(())
                         }
-                    });
+                    }
+                }
                 let tmp_identity = handle_identity(&file);
                 drop(file);
                 if let Err(err) = written {
