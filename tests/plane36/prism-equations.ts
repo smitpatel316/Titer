@@ -291,5 +291,13 @@ for (const [name, p1, p2] of [
     !!eq && eq.initialValueRules![p1].value !== eq.initialValueRules![p2].value,
     eq ? `${p1}=${eq.initialValueRules![p1].value} ${p2}=${eq.initialValueRules![p2].value}` : "missing");
 }
+// Sweep 156: log-x phase ordering — LogEC50_1 starts below LogEC50_2 at
+// negative midpoints (1.1x more negative than 0.9x), never inverted 2.0x.
+for (const name of ["Biphasic, X is log(concentration)", "Bell-shaped, X is log(concentration)"]) {
+  const eq = byName.get(name);
+  check(`sweep156 ${name} LogEC50_1/LogEC50_2 ordered 1.1/0.9`,
+    !!eq && eq.initialValueRules!.LogEC50_1.value === 1.1 && eq.initialValueRules!.LogEC50_2.value === 0.9,
+    eq ? `LogEC50_1=${eq.initialValueRules!.LogEC50_1.value} LogEC50_2=${eq.initialValueRules!.LogEC50_2.value}` : "missing");
+}
 if (failures) process.exit(1);
 console.log(`plane36 prism-equations: ${MODELS.length} models OK`);
