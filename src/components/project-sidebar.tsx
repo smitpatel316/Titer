@@ -6,6 +6,8 @@ import { SidePanel, SidebarItem } from "../ui/layout";
 import { alert, popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
 import { familyEntries, familySheetIds } from "../lib/sheet-navigation";
+import { groupTablesByFolder } from "../lib/table-folders";
+import type { TableFolder } from "../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
 import { removeWithConfirm } from "../store/use-document";
@@ -41,8 +43,8 @@ import { GRAPHS } from "../views/graphs";
  *  only among siblings of the same table (never across tables, never into a table).
  *  A graph child can also leave the sidebar: dropped on a figure panel, it
  *  joins the figure (seq 307) — `dragGraph` carries it while the drag runs. */
-type DragInfo = { kind: "table" | "child"; id: string; parentId: string | null };
-type DropTarget = { id: string; position: "before" | "after" };
+type DragInfo = { kind: "table" | "child" | "folder" | "ungrouped"; id: string; parentId: string | null };
+type DropTarget = { id: string; position: "before" | "after"; kind?: DragInfo["kind"] };
 type RowDnd = { id: string; onPointerDown: (e: React.PointerEvent) => void };
 
 /** Move `sourceId` to just before/after `targetId` within an ordered id list. */
@@ -68,7 +70,7 @@ const rowDomId = (kind: DragInfo["kind"], id: string, parentId: string | null) =
   `sidebar-row:${kind}:${parentId ?? ""}:${id}`;
 
 function parseRowDomId(domId: string): DragInfo | null {
-  const m = domId.match(/^sidebar-row:(table|child):([^:]*):(.+)$/);
+  const m = domId.match(/^sidebar-row:(table|child|folder|ungrouped):([^:]*):(.*)$/);
   return m ? { kind: m[1] as DragInfo["kind"], parentId: m[2] || null, id: m[3] } : null;
 }
 
@@ -92,7 +94,7 @@ export function ProjectSidebar({ workspaceItems }: {
   workspaceItems?: (nodeId: string) => { text: string; action: () => void }[];
 } = {}) {
   // The outline, not the whole project: editing a table or a graph doesn't redraw the sidebar.
-  const { tables, samples, infos, figures, orphaned, activeNodeId } = useOutline();
+  const { folders, tables, samples, infos, figures, orphaned, activeNodeId } = useOutline();
   // The Family panel (seq 240 remainder G5) reads the whole project: the
   // family of the active sheet, with its analysis chains indented.
   const { nodes, childOrder, activeNode, savedLayouts } = useProjectStore();
@@ -102,7 +104,14 @@ export function ProjectSidebar({ workspaceItems }: {
   // which also covers a figure and the graphs it shows.
   const emphasized = new Set(activeNode ? familySheetIds(activeNode, nodes, childOrder) : []);
   const familyClass = (id: string) => (emphasized.has(id) ? "font-semibold" : "");
-  const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout, setGraphSources } =
+  // Seq 954: tables grouped into their folders for display; the
+  // keyboard walk follows the same visible order.
+  const grouped = groupTablesByFolder(tables, folders);
+  const visibleTables = [
+    ...grouped.flatMap(({ folder, tables: ft }) => (folder.collapsed ? [] : ft)),
+    ...grouped.ungrouped,
+  ];
+  const { get, setActiveNode, renameNode, removeNode, duplicateNode, duplicateFamily, openSelector, reorderTables, reorderChildren, createFigure, setSheetHighlight, createInfoSheet, setTags, createGraph, applyLayout, setGraphSources, createFolder, renameFolder, setFolderColor, setFolderCollapsed, deleteFolder, setTableFolder } =
     useProjectActions();
   const { sidebar, sidebarWidth, setLayout } = useLayout();
 
@@ -252,7 +261,13 @@ export function ProjectSidebar({ workspaceItems }: {
   React.useEffect(() => () => cleanupRef.current?.(), []);
 
   const allowed = (src: DragInfo, kind: DragInfo["kind"], parentId: string | null) =>
-    kind === "table" ? src.kind === "table" : src.kind === "child" && src.parentId === parentId;
+    // Seq 954: a table drags onto a folder header (into the folder) or
+    // the Tables heading (out of any folder), as well as reordering.
+    kind === "folder" || kind === "ungrouped"
+      ? src.kind === "table"
+      : kind === "table"
+        ? src.kind === "table"
+        : src.kind === "child" && src.parentId === parentId;
 
   const setTarget = (next: DropTarget | null) => {
     dropTargetRef.current = next;
@@ -296,13 +311,22 @@ export function ProjectSidebar({ workspaceItems }: {
     setGraphSourceTarget(null);
     const rect = row.getBoundingClientRect();
     const position: DropTarget["position"] = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
-    setTarget({ id: target.id, position });
+    setTarget({ id: target.id, position, kind: target.kind });
   };
 
   const onPointerUp = () => {
     const src = dragInfo.current;
     const target = dropTargetRef.current;
-    if (src && target) {
+    if (src && target && (target as DropTarget & { kind?: string }).kind === "folder") {
+      setTableFolder(src.id, target.id);
+      const folder = folders.find((f) => f.id === target.id);
+      const table = get().nodes[src.id];
+      if (folder && table) setAnnounce(`${table.name} moved to folder ${folder.name}`);
+    } else if (src && target && (target as DropTarget & { kind?: string }).kind === "ungrouped") {
+      setTableFolder(src.id, null);
+      const table = get().nodes[src.id];
+      if (table) setAnnounce(`${table.name} moved out of its folder`);
+    } else if (src && target) {
       // The drag's window listeners outlive renders: they read the project as it is now.
       const { rootOrder, childOrder } = get();
       if (src.kind === "table") reorderTables(move(rootOrder, src.id, target.id, target.position));
@@ -443,6 +467,15 @@ export function ProjectSidebar({ workspaceItems }: {
     const parent = [...curTables, ...curSamples].find((t) => t.children.some((c) => c.id === activeNodeId));
     if (parent && curCollapsed.has(parent.id)) curSetOpen(parent.id, true);
   }, [activeNodeId]);
+  // Seq 954: the active sheet is never hidden in a folded folder.
+  React.useEffect(() => {
+    const table = tables.find(
+      (t) => t.id === activeNodeId || t.children.some((c) => c.id === activeNodeId),
+    );
+    const folder = table?.folderId ? folders.find((f) => f.id === table.folderId) : undefined;
+    if (folder?.collapsed) setFolderCollapsed(folder.id, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNodeId]);
 
   // The DOM id of a row, for the tree's aria-activedescendant: tables, samples
   // and their children carry it from rowDnd; info sheets, figures and orphans
@@ -519,7 +552,7 @@ export function ProjectSidebar({ workspaceItems }: {
     }
     if (e.altKey) return;
     const rows = [
-      ...tables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
+      ...visibleTables.flatMap((t) => [t.id, ...(collapsed.has(t.id) ? [] : t.children.map((c) => c.id))]),
       ...samples.flatMap((s) => [s.id, ...(collapsed.has(s.id) ? [] : s.children.map((c) => c.id))]),
       ...infos.map((f) => f.id),
       ...figures.map((f) => f.id),
@@ -560,6 +593,50 @@ export function ProjectSidebar({ workspaceItems }: {
     }),
   });
 
+  // Seq 954: a folder's menu — rename, recolor, delete (its tables stay).
+  const folderMenu = (folder: TableFolder) =>
+    void popupMenu([
+      { text: "Rename", action: () => setRenaming(`folder:${folder.id}`) },
+      {
+        text: "Folder Color",
+        items: SHEET_HIGHLIGHTS.map((color) => ({
+          text: `${folder.color === color ? "✓ " : ""}${SHEET_HIGHLIGHT_STYLE[color].label}`,
+          action: () => setFolderColor(folder.id, color),
+        })),
+      },
+      { item: "Separator" },
+      {
+        text: "Delete Folder",
+        action: () => {
+          deleteFolder(folder.id);
+          setAnnounce(`Folder ${folder.name} deleted; its tables are ungrouped`);
+        },
+      },
+    ]);
+
+  // Seq 954: move a table into a folder (or out), from its menu — the
+  // keyboard equivalent of dragging it onto the folder header.
+  const moveToFolderMenu = (table: OutlineNode) => ({
+    text: "Move to Folder",
+    items: [
+      ...folders.map((folder) => ({
+        text: `${table.folderId === folder.id ? "✓ " : ""}${folder.name}`,
+        action: () => setTableFolder(table.id, folder.id),
+      })),
+      ...(folders.length ? [{ item: "Separator" as const }] : []),
+      {
+        text: "New Folder…",
+        action: () => {
+          const id = createFolder("Folder", "blue", table.id);
+          setTimeout(() => setRenaming(`folder:${id}`));
+        },
+      },
+      ...(table.folderId
+        ? [{ text: "Ungrouped", action: () => setTableFolder(table.id, null) }]
+        : []),
+    ],
+  });
+
   const tableMenu = (table: OutlineNode & { children: OutlineNode[] }) =>
     void popupMenu([
       { text: "New Analysis…", action: () => openSelector({ kind: "new-analysis", tableId: table.id }) },
@@ -589,6 +666,7 @@ export function ProjectSidebar({ workspaceItems }: {
       { text: "New Figure…", action: () => createFigure() },
       { item: "Separator" },
       { text: "Duplicate Family", action: () => duplicateFamily(table.id) },
+      moveToFolderMenu(table),
       { text: "Rename", action: () => setRenaming(table.id) },
       tagsMenu(table),
       highlightMenu(table),
@@ -743,6 +821,64 @@ export function ProjectSidebar({ workspaceItems }: {
     ]);
   };
 
+  // One table row with its children (seq 954: rendered inside its
+  // folder, or ungrouped — the row itself is the same either way).
+  const tableRow = (table: (typeof tables)[number]) => (
+  <SidebarItem
+    key={table.id}
+    icon={<NodeIcon type="table" />}
+    tags={table.tags?.map((c) => TAG_COLORS[c])}
+    title={table.name}
+    selected={activeNodeId === table.id}
+    highlight={highlightStyle(table.highlight) ?? undefined}
+    renaming={renaming === table.id}
+    suggestions={sheetTitles}
+    onRename={(name) => rename(table, name)}
+    open={!collapsed.has(table.id)}
+    onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
+    onClick={() => select(table.id)}
+    onDoubleClick={() => renameAfterClick(table.id)}
+    onContextMenu={(e) => {
+      e.preventDefault();
+      tableMenu(table);
+    }}
+    className={[rowClass(table.id), familyClass(table.id)].filter(Boolean).join(" ")}
+    {...rowDnd("table", table.id, null)}
+    {...hoverPreview(table.id)}
+  >
+    {table.children.map((child) => (
+      <SidebarItem
+        key={child.id}
+        icon={<NodeIcon type={child.type} glyph={child.glyph} />}
+        tags={child.tags?.map((c) => TAG_COLORS[c])}
+        title={child.name}
+        titleText={`${child.name} — from ${table.name}`}
+        selected={activeNodeId === child.id}
+        highlight={highlightStyle(child.highlight) ?? undefined}
+        renaming={renaming === child.id}
+        suggestions={sheetTitles}
+        onRename={(name) => rename(child, name)}
+        onClick={() => select(child.id)}
+        onDoubleClick={() => renameAfterClick(child.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          childMenu(child);
+        }}
+        className={[rowClass(child.id), frozenClass(child), familyClass(child.id)]
+          .filter(Boolean)
+          .join(" ")}
+        {...rowDnd(
+          "child",
+          child.id,
+          table.id,
+          child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
+        )}
+        {...hoverPreview(child.id)}
+      />
+    ))}
+  </SidebarItem>
+  );
+
   return (
     <SidePanel
       side="left"
@@ -784,6 +920,17 @@ export function ProjectSidebar({ workspaceItems }: {
               </div>
             )}
           </div>
+          <Button
+            variant="ghost"
+            className="text-secondary"
+            onClick={() => {
+              const id = createFolder("Folder", "blue");
+              setTimeout(() => setRenaming(`folder:${id}`));
+            }}
+          >
+            <PlusCircleIcon className="size-4" />
+            New Folder…
+          </Button>
           <Button variant="ghost" className="text-secondary" onClick={() => openSelector({ kind: "new-table" })}>
             <PlusCircleIcon className="size-4" />
             New Table…
@@ -831,62 +978,56 @@ export function ProjectSidebar({ workspaceItems }: {
           if (node) childMenu(node);
         }}
       >
-        <SectionTitle>Tables</SectionTitle>
-        {tables.map((table) => (
+        <div id="sidebar-row:ungrouped::" title="Drop a table here to take it out of its folder">
+          <SectionTitle>Tables</SectionTitle>
+        </div>
+        {grouped.map(({ folder, tables: folderTables }) => (
           <SidebarItem
-            key={table.id}
-            icon={<NodeIcon type="table" />}
-            tags={table.tags?.map((c) => TAG_COLORS[c])}
-            title={table.name}
-            selected={activeNodeId === table.id}
-            highlight={highlightStyle(table.highlight) ?? undefined}
-            renaming={renaming === table.id}
-            suggestions={sheetTitles}
-            onRename={(name) => rename(table, name)}
-            open={!collapsed.has(table.id)}
-            onToggle={(all) => setOpen(table.id, collapsed.has(table.id), all)}
-            onClick={() => select(table.id)}
-            onDoubleClick={() => renameAfterClick(table.id)}
+            key={folder.id}
+            id={`sidebar-row:folder::${folder.id}`}
+            icon={
+              <span
+                aria-hidden="true"
+                className="block size-3 rounded-sm"
+                style={{ backgroundColor: SHEET_HIGHLIGHT_STYLE[folder.color].swatch }}
+              />
+            }
+            title={folder.name}
+            suffix={`(${folderTables.length})`}
+            selected={false}
+            open={!folder.collapsed}
+            onToggle={() => setFolderCollapsed(folder.id, !folder.collapsed)}
+            renaming={renaming === `folder:${folder.id}`}
+            onRename={(name) => {
+              const trimmed = name.trim();
+              if (trimmed && trimmed !== folder.name) {
+                if (folders.some((f) => f.id !== folder.id && f.name === trimmed)) {
+                  void alert(
+                    "That name is already taken",
+                    `Another folder is already called “${trimmed}”. Choose a different name — the rename was not applied.`,
+                    "error",
+                  );
+                  return;
+                }
+                renameFolder(folder.id, trimmed);
+              }
+              setRenaming(null);
+              listRef.current?.focus();
+            }}
+            onClick={() => setFolderCollapsed(folder.id, !folder.collapsed)}
+            onDoubleClick={() => setTimeout(() => setRenaming(`folder:${folder.id}`))}
             onContextMenu={(e) => {
               e.preventDefault();
-              tableMenu(table);
+              folderMenu(folder);
             }}
-            className={[rowClass(table.id), familyClass(table.id)].filter(Boolean).join(" ")}
-            {...rowDnd("table", table.id, null)}
-            {...hoverPreview(table.id)}
+            className={
+              dropTarget?.kind === "folder" && dropTarget.id === folder.id ? "bg-accent/20" : ""
+            }
           >
-            {table.children.map((child) => (
-              <SidebarItem
-                key={child.id}
-                icon={<NodeIcon type={child.type} glyph={child.glyph} />}
-                tags={child.tags?.map((c) => TAG_COLORS[c])}
-                title={child.name}
-                titleText={`${child.name} — from ${table.name}`}
-                selected={activeNodeId === child.id}
-                highlight={highlightStyle(child.highlight) ?? undefined}
-                renaming={renaming === child.id}
-                suggestions={sheetTitles}
-                onRename={(name) => rename(child, name)}
-                onClick={() => select(child.id)}
-                onDoubleClick={() => renameAfterClick(child.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  childMenu(child);
-                }}
-                className={[rowClass(child.id), frozenClass(child), familyClass(child.id)]
-                  .filter(Boolean)
-                  .join(" ")}
-                {...rowDnd(
-                  "child",
-                  child.id,
-                  table.id,
-                  child.type === "graph" ? { graphId: child.id, graphName: child.name } : undefined,
-                )}
-                {...hoverPreview(child.id)}
-              />
-            ))}
+            {folderTables.map((table) => tableRow(table))}
           </SidebarItem>
         ))}
+        {grouped.ungrouped.map((table) => tableRow(table))}
         {samples.map((sample) => (
           <SidebarItem
             key={sample.id}

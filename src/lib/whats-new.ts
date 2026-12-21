@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.12",
+    title: "Titer 2.15.12 \u2014 table folders, double-click settings, formatted notes",
+    items: [
+      "Sidebar: group tables into named, colored folders \u2014 create, rename, recolor, collapse, drag tables in and out, or use Move to Folder. Deleting a folder keeps its tables, and folders save with the project.",
+      "Graphs: double-click an axis, the legend, the title or a series to open its Format-panel settings, scrolled into view and highlighted.",
+      "Notes: bold, italic and underline runs in floating notes and sheet notes, with B/I/U buttons and \u2318B/\u2318I/\u2318U while editing.",
+      "Prism export: table folders are named in the write report when a .prism/.pzfx file cannot carry them (the tables are written, ungrouped).",
+    ],
+  },
+  {
     version: "2.15.11",
     title: "Titer 2.15.11 \u2014 plain words everywhere, axis titles grouped",
     items: [

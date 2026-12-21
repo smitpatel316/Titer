@@ -50,6 +50,7 @@ import {
   type RefLine,
   type RowGroup,
   type SavedLayout,
+  type TableFolder,
   SAME_AS_FILL,
   type SeriesStyle,
   SHEET_HIGHLIGHTS,
@@ -68,6 +69,7 @@ import {
 import { isCellBackgroundColor, parseResultCellBackgroundKey, type CellBackgroundColor } from "./cell-colors";
 import { readGraphFontFamily, readTextStyle } from "../views/graphs/selected-text";
 import { parseSavedLayouts } from "./saved-layouts";
+import { parseTableFolders } from "./table-folders";
 import { readFlowSample } from "../flow/sample";
 import {
   ANOVA_POSTHOCS,
@@ -129,6 +131,9 @@ export interface ProjectFilePayload {
   /** The project's saved layouts (seq 459): named style presets. A plain
    *  `.hlx` without any omits the field, like the scripts. */
   savedLayouts?: SavedLayout[];
+  /** The project's table folders (seq 954): named, colored sidebar
+   *  groups. A plain `.hlx` without any omits the field. */
+  tableFolders?: TableFolder[];
   /** Unknown keys from a newer or hand-edited file (FF-F12): the file envelope's
    *  and the project's, kept verbatim and written back on save, so opening a
    *  newer file in this Titer doesn't silently lose its forward-compat data.
@@ -139,7 +144,7 @@ export interface ProjectFilePayload {
 
 // ── Writing ──────────────────────────────────────────────────────────────
 
-export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId, template, projectName, scripts, savedLayouts, fileUnknowns, projectUnknowns }: ProjectFilePayload): string {
+export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeId, template, projectName, scripts, savedLayouts, tableFolders, fileUnknowns, projectUnknowns }: ProjectFilePayload): string {
   // A sheet only carries the flags that belong to its kind (seq 165): the
   // flags are written exactly as the reader would read them back — a flag
   // the reader drops, or one the reader derives, would mark every save/load
@@ -174,6 +179,8 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
       } else {
         delete next.frozen;
       }
+      // Seq 954: only a table sits in a folder.
+      if (next.type !== "table") delete next.folderId;
       return [id, next];
     }),
   );
@@ -188,6 +195,7 @@ export function serializeProjectFile({ nodes, rootOrder, childOrder, activeNodeI
     ...(projectName ? { projectName } : {}),
     ...(scripts?.length ? { scripts } : {}),
     ...(savedLayouts?.length ? { savedLayouts } : {}),
+    ...(tableFolders?.length ? { tableFolders } : {}),
   };
   // The `template` block lives at the file level, beside `project` (plan 38):
   // a plain `.hlx` never carries one — only the template saver passes it.
@@ -251,10 +259,10 @@ const unknownsOf = (obj: Obj, known: readonly string[]): Obj => {
 // Every field Titer knows, per level. The `satisfies` checks make TypeScript
 // flag any field added to a type but not listed here.
 const FILE_KEYS = ["app", "schemaVersion", "savedAt", "template", "project"];
-const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId", "projectName", "scripts", "savedLayouts"] satisfies (keyof ProjectFilePayload)[];
+const PROJECT_KEYS = ["nodes", "rootOrder", "childOrder", "activeNodeId", "projectName", "scripts", "savedLayouts", "tableFolders"] satisfies (keyof ProjectFilePayload)[];
 // prettier-ignore
 const NODE_KEYS = Object.keys({
-  id: 1, type: 1, name: 1, parentId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
+  id: 1, type: 1, name: 1, parentId: 1, folderId: 1, floatingNotes: 1, highlight: 1, tableType: 1, data: 1, transform: 1, notes: 1, tags: 1,
   analysisType: 1, analysisParams: 1, pluginAnalysisId: 1, pluginAnalysisParams: 1, cachedResult: 1, resultCellBackgrounds: 1, frozen: 1, orphaned: 1, sourceTableName: 1, orphanedDataSet: 1, graphType: 1, graphOptions: 1, unifyGroup: 1,
   sourceTableIds: 1, releaseSource: 1,
   frozenData: 1, frozenDataByGraph: 1, frozenDataByTable: 1, frozenResultsByAnalysis: 1, drawingObjects: 1, drawingGuides: 1, drawingSnap: 1,
@@ -2801,6 +2809,21 @@ export function parseProjectFile(
       severity: "warning",
       message: `${droppedLayouts === 1 ? "1 saved layout" : `${droppedLayouts} saved layouts`} couldn't be read and ${droppedLayouts === 1 ? "was" : "were"} dropped.`,
     });
+  // The table folders (seq 954): a broken entry is dropped with a
+  // warning; a table naming a folder that is gone (or that was
+  // dropped) reads as ungrouped, never hidden.
+  const { folders: tableFolders, dropped: droppedFolders } = parseTableFolders(project.tableFolders);
+  if (droppedFolders > 0)
+    issues.push({
+      severity: "warning",
+      message: `${droppedFolders === 1 ? "1 table folder" : `${droppedFolders} table folders`} couldn't be read and ${droppedFolders === 1 ? "was" : "were"} dropped; its tables are ungrouped.`,
+    });
+  const folderIds = new Set(tableFolders.map((f) => f.id));
+  for (const node of Object.values(nodes)) {
+    if (node.folderId === undefined) continue;
+    if (node.type !== "table" || typeof node.folderId !== "string" || !folderIds.has(node.folderId))
+      delete node.folderId;
+  }
 
   for (const node of Object.values(nodes)) {
     if (node.type === "figure") {
@@ -2942,6 +2965,7 @@ export function parseProjectFile(
     ...(projectName ? { projectName } : {}),
     ...(scripts.length ? { scripts } : {}),
     ...(savedLayouts.length ? { savedLayouts } : {}),
+    ...(tableFolders.length ? { tableFolders } : {}),
     ...(Object.keys(fileUnknowns).length ? { fileUnknowns } : {}),
     ...(Object.keys(projectUnknowns).length ? { projectUnknowns } : {}),
   };
@@ -2970,6 +2994,7 @@ export function parseProjectFile(
     projectName,
     ...(scripts.length ? { scripts } : {}),
     ...(savedLayouts.length ? { savedLayouts } : {}),
+    ...(tableFolders.length ? { tableFolders } : {}),
   };
   const filed = Object.fromEntries(PROJECT_KEYS.map((k) => [k, project[k]]));
   filed.childOrder = stripEmptyChildLists(filed.childOrder);

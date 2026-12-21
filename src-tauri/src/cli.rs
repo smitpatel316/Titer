@@ -635,7 +635,7 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                         // names that same object.
                         match direct_fallback.as_mut() {
                             Some(file)
-                                if entry_identity(out) == handle_identity(file) =>
+                                if matches!((entry_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) =>
                             {
                                 write_validated_direct(file, out_path, rendered, true)
                             }
@@ -652,7 +652,7 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                 // pre-opened validated handle can still write the
                 // existing file in place.
                 match direct_fallback.as_mut() {
-                    Some(file) if entry_identity(out) == handle_identity(file) => {
+                    Some(file) if matches!((entry_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) => {
                         return write_validated_direct(file, out_path, rendered, true);
                     }
                     _ => {

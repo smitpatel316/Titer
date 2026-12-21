@@ -326,6 +326,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       rootOrder: string[];
       childOrder: Record<string, string[]>;
       activeNodeId: string | null;
+      tableFolders?: import("../store/types").TableFolder[];
     },
     sourceName: string,
     warnings: string[] = [],
@@ -342,7 +343,13 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     }
     const s = latest.current.get();
     const merged = mergeProjects(
-      { nodes: s.nodes, rootOrder: s.rootOrder, childOrder: s.childOrder, activeNodeId: s.activeNodeId },
+      {
+        nodes: s.nodes,
+        rootOrder: s.rootOrder,
+        childOrder: s.childOrder,
+        activeNodeId: s.activeNodeId,
+        tableFolders: s.tableFolders,
+      },
       incoming,
       sourceName,
       sourceProjectPath,
@@ -352,6 +359,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       rootOrder: merged.rootOrder,
       childOrder: merged.childOrder,
       activeNodeId: merged.activeNodeId,
+      tableFolders: merged.tableFolders,
     });
     const lines = formatMergeReport(merged.report).split("\n");
     if (warnings.length > 0) {

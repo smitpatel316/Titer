@@ -84,6 +84,11 @@ type LayoutValue = Layout & {
    *  window's): each one by its triangle, all at once by ⌥ or the View menu. */
   openSections: ReadonlySet<string>;
   setOpenSections: (open: ReadonlySet<string>) => void;
+  /** Seq 956: open the Format panel at a section (double-clicked graph
+   *  element) — unfolds it, shows the inspector on Settings, and bumps a
+   *  nonce so the panel scrolls to and highlights it. */
+  focusSection: { title: string; nonce: number } | null;
+  openFormatSection: (title: string) => void;
   foldedTables: ReadonlySet<string>;
   setFoldedTables: (folded: ReadonlySet<string>) => void;
   setLayout: (patch: Partial<Layout>) => void;
@@ -134,6 +139,7 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const [inspectorHere, setInspectorHere] = React.useState(false);
   const [settingsHere, setSettingsHere] = React.useState(false);
   const [openSections, setOpen] = React.useState(readOpen);
+  const [focusSection, setFocusSection] = React.useState<{ title: string; nonce: number } | null>(null);
   const [foldedTables, setFoldedTables] = React.useState<ReadonlySet<string>>(new Set());
   const setOpenSections = React.useCallback((open: ReadonlySet<string>) => {
     setOpen(open);
@@ -156,6 +162,24 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
     }
   }, [layout]);
   const setLayout = React.useCallback((patch: Partial<Layout>) => setState((l) => ({ ...l, ...patch })), []);
+  const openFormatSection = React.useCallback(
+    (title: string) => {
+      setState((l) => ({ ...l, inspector: true, panel: "settings" }));
+      setOpen((prev) => {
+        if (prev.has(title)) return prev;
+        const next = new Set(prev);
+        next.add(title);
+        try {
+          localStorage.setItem(OPEN_KEY, JSON.stringify([...next]));
+        } catch {
+          // Not saved: the section still opens for this session.
+        }
+        return next;
+      });
+      setFocusSection((prev) => ({ title, nonce: (prev?.nonce ?? 0) + 1 }));
+    },
+    [],
+  );
   // Resizing the window changes the layout only when the panels have to give room back:
   // otherwise the value stays the same object, and nothing redraws.
   const { sidebarWidth, inspectorWidth } = fitWidths(layout, windowWidth, inspectorHere);
@@ -171,6 +195,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       setSettingsHere,
       openSections,
       setOpenSections,
+      focusSection,
+      openFormatSection,
       foldedTables,
       setFoldedTables,
     }),
@@ -183,6 +209,8 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
       settingsHere,
       openSections,
       setOpenSections,
+      focusSection,
+      openFormatSection,
       foldedTables,
     ],
   );

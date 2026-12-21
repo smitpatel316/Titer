@@ -1705,6 +1705,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .prism file carries no Titer style presets.`,
     });
   }
+  if (project.tableFolders?.length) {
+    issues.push({
+      severity: "warning",
+      message: `Table folders not written (${project.tableFolders.length}): ${project.tableFolders.map((f) => f.name).join("; ")} — a .prism file carries no Titer table folders; the tables are written, ungrouped.`,
+    });
+  }
   if (project.scripts?.length) {
     issues.push({
       severity: "warning",
