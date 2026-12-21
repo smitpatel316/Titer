@@ -305,6 +305,17 @@ fn arg_strings(matches: &Matches, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// True when two paths name the same existing file (canonical compare,
+/// so `x.hlx`, `./x.hlx` and a symlink to it all match). A headless
+/// verb's `-o` must never overwrite the project it just read
+/// (sweep 156 for `results`, sweep 157 for `report`).
+fn same_existing_file(a: &str, b: &str) -> bool {
+    fs::canonicalize(a)
+        .ok()
+        .zip(fs::canonicalize(b).ok())
+        .is_some_and(|(x, y)| x == y)
+}
+
 /// Dispatches the command line, from `setup`, before anything GUI runs.
 /// Prints to stdout/stderr as the command dictates and exits the process
 /// for every headless outcome; a GUI launch returns `Launch(files)`.
@@ -481,11 +492,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     if let Some(out_path) = output {
                         // Sweep 156: never let -o overwrite the project
                         // being read (results x.hlx -o x.hlx destroyed it).
-                        let same = fs::canonicalize(&out_path)
-                            .ok()
-                            .zip(fs::canonicalize(&project).ok())
-                            .is_some_and(|(a, b)| a == b);
-                        if same {
+                        if same_existing_file(&out_path, &project) {
                             eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
                             exit_app(app, 1);
                         } else if let Err(err) = fs::write(&out_path, rendered) {
@@ -513,7 +520,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match crate::cli_report::export_project_report(&project) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
-                        if let Err(err) = fs::write(&out_path, rendered) {
+                        // Sweep 157: same guard as `results` — report
+                        // x.hlx -o x.hlx must not destroy the project.
+                        if same_existing_file(&out_path, &project) {
+                            eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
+                            exit_app(app, 2);
+                        } else if let Err(err) = fs::write(&out_path, rendered) {
                             eprintln!("titer: could not write \"{out_path}\": {err}");
                             exit_app(app, 2);
                         } else {
@@ -2045,6 +2057,28 @@ mod tests {
         assert!(!needs(&["C:\\projects\\a.hlx"]));
         assert!(!needs(&["open", "a.hlx"]));
         assert!(!needs(&[""]));
+    }
+
+    #[test]
+    fn same_existing_file_matches_aliases_not_other_files() {
+        let dir = std::env::temp_dir().join(format!("titer-same-file-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let a = dir.join("x.hlx");
+        let b = dir.join("y.hlx");
+        fs::write(&a, b"{}").unwrap();
+        fs::write(&b, b"{}").unwrap();
+        let a_str = a.to_string_lossy().into_owned();
+        assert!(same_existing_file(&a_str, &a_str));
+        assert!(same_existing_file(
+            &dir.join("./x.hlx").to_string_lossy(),
+            &a_str
+        ));
+        assert!(!same_existing_file(&b.to_string_lossy(), &a_str));
+        assert!(!same_existing_file(
+            &dir.join("missing.md").to_string_lossy(),
+            &a_str
+        ));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
