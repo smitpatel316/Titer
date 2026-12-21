@@ -534,6 +534,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       openError: null,
       past: [],
       future: [],
+      lastChange: null,
       tableFolders: [{ id: "f1", name: "Assays", color: "blue", collapsed: true }],
     } as ProjectState;
     const unfolded = reducer(state, {

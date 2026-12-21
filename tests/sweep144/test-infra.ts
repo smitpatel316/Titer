@@ -18,9 +18,9 @@ test("coverage-diff reports unpinned Rust surface", () => {
   assert.deepEqual(findUnpinned(["src-tauri/src/backup.rs"], ["readFileSync('src-tauri/src/backup.rs')"]), []);
 });
 
-test("CITATION.cff date matches the 2.15.12 release (2026-12-21)", () => {
+test("CITATION.cff date matches the 2.15.13 release (2026-12-21)", () => {
   const cff = read("CITATION.cff");
-  assert.ok(cff.includes("version: 2.15.12"));
+  assert.ok(cff.includes("version: 2.15.13"));
   assert.ok(cff.includes("date-released: 2026-12-21"));
 });
 

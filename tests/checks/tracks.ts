@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.12", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.13", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.12", "package.json must be bumped to 2.15.12");
+    strictEqual(ver, "2.15.13", "package.json must be bumped to 2.15.13");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -355,9 +355,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.12 release date");
+    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.13 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.12"), "WHAT_S_NEW must include 2.15.12 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.13"), "WHAT_S_NEW must include 2.15.13 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -1194,7 +1194,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       },
       { methods: "One-way ANOVA was performed." },
     );
-    ok(md.startsWith("# Group | Compare Run 1\n"), "title heading newlines collapsed");
+    ok(md.startsWith("# Group \\| Compare Run 1\n"), "title heading newlines collapsed, pipe escaped (sweep 158)");
     ok(md.includes("## Methods\n\nOne-way ANOVA was performed."), "methods section included");
     ok(md.includes("| F \\| ratio |"), "pipe escaped in stats label");
     ok(md.includes("| Missing | — |"), "null value rendered as em-dash");
@@ -1765,10 +1765,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     // export (single + --all) routes through the project-overwrite guard.
-    ok(cli.includes("write_cli_output(&path, &project, text.as_bytes())"), "export --out must use write_cli_output");
+    ok(cli.includes("write_cli_output_policy(") && cli.includes("CliOutputPolicy::Stream"), "export --out must use the guarded CLI output writer");
     ok(
-      cli.includes("write_cli_output(&file_path.to_string_lossy(), project, content.as_bytes())"),
-      "export --all must use write_cli_output with the project path",
+      cli.includes("CliOutputPolicy::PublishFile"),
+      "export --all must publish through the guarded CLI output writer",
     );
     ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
     ok(!cli.includes("fs::write(&file_path, content.as_bytes())"), "export --all must not raw fs::write");
