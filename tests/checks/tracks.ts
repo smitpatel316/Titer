@@ -331,10 +331,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.7", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.8", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.7", "package.json must be bumped to 2.15.7");
+    strictEqual(ver, "2.15.8", "package.json must be bumped to 2.15.8");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -351,9 +351,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.7 release date");
+    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.8 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.7"), "WHAT_S_NEW must include 2.15.7 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.8"), "WHAT_S_NEW must include 2.15.8 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -1355,5 +1355,81 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     for (const heading of ["## Track 25", "## Track 26", "## Track 27", "## Track 28"]) {
       ok(roadmap.includes(heading), `ROADMAP.md must include ${heading}`);
     }
+  });
+
+  check("sweep 156: markdown non-finite/unstable/omitted tables, info constant notes searchable", async () => {
+    const { formatAnalysisMarkdown } = await import("../../src/lib/results-markdown");
+    const md = formatAnalysisMarkdown("Fit", {
+      testType: "nonlinear-regression",
+      stats: [
+        { label: "Open CI", value: Infinity },
+        { label: "Missing", value: NaN },
+      ],
+      coefficients: [
+        { term: "Bmax", estimate: 10, stdError: 1, t: 10, p: 0.001, low: 8, high: 12 },
+        { term: "Kd", estimate: 5, stdError: 99, t: 0.05, p: 0.9, unstable: true },
+        { term: "Hill", estimate: 1, stdError: 0.1, t: 10, p: 0.001, ambiguous: true },
+      ],
+      matrix: { labels: ["A"], cells: [[{ r: 1, p: null, low: null, high: null, n: 3 }]] },
+      groups: [],
+      notes: "",
+    } as never);
+    ok(md.includes("| Open CI | ∞ |"), "Infinity renders as ∞, not Infinity");
+    ok(md.includes("| Missing | — |"), "NaN renders as —, not NaN");
+    ok(md.includes("| Bmax | 10 | 1 | 10 |"), "stable coefficient keeps values");
+    ok(md.includes("8 to 12"), "coefficient CI included");
+    ok(md.includes("| Kd | Unstable | Unstable | — | — | Very wide |"), "unstable coefficient masked like the view");
+    ok(md.includes("| Hill | ~1 | ~0.1 |"), "ambiguous coefficient ~-prefixed");
+    ok(md.includes("not included in this copy: correlation matrix"), "omitted tables named, not silent");
+
+    const { searchProject } = await import("../../src/lib/search");
+    const { searchProject: searchSidebar } = await import("../../src/lib/project-search");
+    const nodes = {
+      i1: {
+        id: "i1",
+        type: "info",
+        name: "Protocol",
+        parentId: null,
+        info: {
+          constants: [{ id: "c1", name: "Dose", value: "10 nM", notes: "Prepare fresh weekly" }],
+          notes: "",
+        },
+      },
+    } as never;
+    ok(
+      searchProject(nodes, ["i1"], "fresh weekly").some((h) => h.where === "Constant (Dose) notes"),
+      "constant notes searchable in ⌘F search",
+    );
+    ok(
+      searchProject(nodes, ["i1"], "#n fresh").some((h) => h.where === "Constant (Dose) notes"),
+      "constant notes searchable under #n",
+    );
+    ok(
+      searchSidebar(nodes, ["i1"], {}, "fresh weekly").some((m) => m.fields.includes("note")),
+      "constant notes searchable in sidebar search",
+    );
+    // CodeRabbit #460 follow-ups.
+    ok(
+      searchProject(nodes, ["i1"], "#n").some((h) => h.where === "Constant (Dose) notes"),
+      "#n listing includes a sheet whose only note is a constant note",
+    );
+    const cox = formatAnalysisMarkdown("Cox", {
+      testType: "cox-proportional-hazards",
+      stats: [],
+      coefficients: [
+        { term: "Drug", estimate: 0.69, stdError: 0.2, t: 3.45, p: 0.001, low: 1.35, high: 2.95, hazardRatio: 2 },
+      ],
+      normalized: [{ column: "A", rows: [] }],
+      groups: [],
+      notes: "",
+    } as never);
+    ok(cox.includes("Estimate (log hazard)"), "Cox estimate scale named");
+    ok(cox.includes("95% CI (hazard ratio)"), "Cox CI scale named");
+    ok(cox.includes("| Hazard ratio |") || cox.includes("Hazard ratio |"), "hazard ratio column carried");
+    ok(cox.includes("normalized values"), "normalized tables named in omission notice");
+    ok(
+      readFileSync("src/views/info/info-sheet-view.tsx", "utf8").includes("Constant ${i + 1} notes"),
+      "info sheet renders constant notes",
+    );
   });
 }

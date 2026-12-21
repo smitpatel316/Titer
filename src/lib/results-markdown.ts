@@ -6,13 +6,12 @@ import { num, pValue } from "./format";
 
 export function mdCell(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "number") return Number.isFinite(value) ? num(value) : String(value);
+  if (typeof value === "number") return num(value); // num maps NaN to — and ±Infinity to ∞/−∞ (sweep 156)
   return String(value).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim() || "—";
 }
 
 function mdP(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return pValue(value);
+  return pValue(value); // pValue maps null/NaN to — and ±Infinity to ∞/−∞
 }
 
 export function mdTable(headers: string[], rows: string[][]): string[] {
@@ -66,16 +65,37 @@ export function formatAnalysisMarkdown(
   }
   if (result.coefficients && result.coefficients.length > 0) {
     const statLabel = result.statisticLabel ?? "t";
+    // Sweep 156: mirror the results view (seq 323/387) — an unstable
+    // parameter shows "Unstable"/"Very wide" with t/P as —, an ambiguous
+    // one is ~-prefixed with a "Very wide" CI; never paste the raw
+    // numeric estimate the app itself flags as undetermined.
+    // CodeRabbit #460: a Cox coefficient's estimate is the log hazard but
+    // its CI bounds are on the hazard-ratio scale — name the scale, and
+    // carry the hazard ratio itself like the results view does.
+    const showHr = result.coefficients.some((c) => c.hazardRatio != null);
     const rows = result.coefficients.map((c) => [
       c.term,
-      mdCell(c.estimate),
-      mdCell(c.stdError),
-      mdCell(c.t),
-      mdP(c.p),
+      c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.estimate)}` : mdCell(c.estimate),
+      c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.stdError)}` : mdCell(c.stdError),
+      c.unstable ? "—" : mdCell(c.t),
+      c.unstable ? "—" : mdP(c.p),
+      c.unstable || c.ambiguous
+        ? "Very wide"
+        : c.low == null && c.high == null
+          ? "—"
+          : `${num(c.low)} to ${num(c.high)}`,
+      ...(showHr ? [c.unstable ? "—" : mdCell(c.hazardRatio)] : []),
     ]);
-    sections.push(
-      ["## Coefficients", "", ...mdTable(["Term", "Estimate", "Std. Error", statLabel, "P value"], rows)].join("\n"),
-    );
+    const headers = [
+      "Term",
+      showHr ? "Estimate (log hazard)" : "Estimate",
+      "Std. Error",
+      statLabel,
+      "P value",
+      showHr ? "95% CI (hazard ratio)" : "95% CI",
+      ...(showHr ? ["Hazard ratio"] : []),
+    ];
+    sections.push(["## Coefficients", "", ...mdTable(headers, rows)].join("\n"));
   }
   if (result.comparisons && result.comparisons.length > 0) {
     const effectHeader = result.comparisonsEffect ?? "Diff";
@@ -115,6 +135,65 @@ export function formatAnalysisMarkdown(
   }
   if (result.notes?.trim()) {
     sections.push(["## Notes", "", result.notes.trim()].join("\n"));
+  }
+  // Sweep 156: never silently omit the result's other tables — name the
+  // ones this copy does not include so a pasted report can't pass as the
+  // whole result (correlation matrix, PCA, best-fit values, …).
+  const omitted: [unknown, string][] = [
+    [result.normality, "normality"],
+    [result.matrix, "correlation matrix"],
+    [result.effectSizes, "effect sizes"],
+    [result.vif, "multicollinearity (VIF)"],
+    [result.covariance, "covariance matrix"],
+    [result.residuals, "residuals"],
+    [result.residualDiagnostics, "residual diagnostics"],
+    [result.fit, "best-fit values"],
+    [result.interpolated, "interpolated unknowns"],
+    [result.varianceComponents, "variance components"],
+    [result.correlations, "correlations"],
+    [result.areas, "areas under curve"],
+    [result.gofCategories, "goodness-of-fit categories"],
+    [result.survivalGroups, "survival groups"],
+    [result.hazardRatios, "hazard ratios"],
+    [result.rocCurve, "ROC curve"],
+    [result.pcaVariance, "PCA variance"],
+    [result.pcaLoadings, "PCA loadings"],
+    [result.pcaScores, "PCA scores"],
+    [result.kmeansClusters, "K-means clusters"],
+    [result.kmeansAssignments, "K-means assignments"],
+    [result.hclustClusters, "hierarchical clusters"],
+    [result.hclustAssignments, "hierarchical assignments"],
+    [result.choosingK, "choosing K"],
+    [result.frequencyBins, "frequency distribution"],
+    [result.curveOutliers, "curve outliers"],
+    [result.fractionsOfTotal, "fractions of total"],
+    [result.rowMeans, "row means"],
+    [result.outlierGroups, "outlier groups"],
+    [result.fitted, "fitted values"],
+    [result.normalized, "normalized values"],
+    [result.transformed, "transformed values"],
+    [result.transposed, "transposed table"],
+    [result.extracted, "extracted table"],
+    [result.cleanedData, "cleaned data"],
+    [result.convertedColumns, "converted columns"],
+    [result.prunedRows, "pruned rows"],
+    [result.baselineRemoved, "baseline-removed values"],
+    [result.columnMath, "column math"],
+    [result.pValueRows, "stack of P values"],
+    [result.kmeansConsensus, "K-means consensus"],
+    [result.kmeansConsensusRecommendations, "K-means consensus recommendations"],
+    [result.hclustDendrogram, "hierarchical dendrogram"],
+    [result.derivedCurves, "derived curves"],
+    [result.generatedCurves, "generated curves"],
+    [result.parameterValues, "parameter values"],
+    [result.monteCarlo, "Monte Carlo"],
+    [result.difference, "difference"],
+  ];
+  const missing = omitted
+    .filter(([v]) => v != null && (!Array.isArray(v) || v.length > 0))
+    .map(([, label]) => label);
+  if (missing.length > 0) {
+    sections.push(`_Additional result tables in Titer are not included in this copy: ${missing.join(", ")}._`);
   }
   return sections.join("\n\n") + "\n";
 }

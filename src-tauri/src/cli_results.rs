@@ -20,7 +20,7 @@ struct AnalysisEntry {
     summary: Option<String>,
     equation: Option<String>,
     error: Option<String>,
-    stats: Vec<(String, String)>,
+    stats: Vec<(String, String, Value)>, // label, formatted, raw (JSON keeps the exact value)
     notes: Option<String>,
 }
 
@@ -37,24 +37,9 @@ pub(crate) fn md_cell(text: &str) -> String {
 pub(crate) fn format_json_value(v: &Value) -> String {
     match v {
         Value::Null => "—".to_string(),
-        Value::Number(n) => {
-            if let Some(f) = n.as_f64() {
-                if !f.is_finite() {
-                    return f.to_string();
-                }
-                if f == 0.0 {
-                    return "0".to_string();
-                }
-                if f.abs() >= 1e6 || (f.abs() < 1e-4 && f != 0.0) {
-                    format!("{f:.4e}")
-                } else {
-                    let s = format!("{f:.6}");
-                    s.trim_end_matches('0').trim_end_matches('.').to_string()
-                }
-            } else {
-                n.to_string()
-            }
-        }
+        // Sweep 156: the exact literal from the file — the old %.6/%.4e
+        // formatting silently rounded exported values (1234567 -> 1.2346e6).
+        Value::Number(n) => n.to_string(),
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
         other => other.to_string(),
@@ -100,8 +85,61 @@ fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>
         })
         .map(|(id, _)| id.clone())
         .collect();
+    // Sweep 156: analyses missing from rootOrder/childOrder (hand-edited
+    // or older files) belong under their parent table, as the app reader
+    // appends them — not sorted by opaque id at the very end.
     rest.sort();
-    out.extend(rest);
+    for id in rest {
+        let parent = nodes
+            .get(&id)
+            .and_then(|n| n.get("parentId"))
+            .and_then(Value::as_str);
+        // CodeRabbit #461: a parent table with no listed analyses never
+        // enters `out`, so anchor on its rootOrder slot instead — insert
+        // after the last listed analysis at or before that slot.
+        let root_slot = |id: &str| -> Option<usize> {
+            project
+                .get("rootOrder")
+                .and_then(Value::as_array)
+                .and_then(|roots| roots.iter().position(|r| r.as_str() == Some(id)))
+        };
+        let insert_at = parent.and_then(|pid| {
+            let direct = out
+                .iter()
+                .rposition(|existing| {
+                    existing == pid
+                        || nodes
+                            .get(existing)
+                            .and_then(|n| n.get("parentId"))
+                            .and_then(Value::as_str)
+                            == Some(pid)
+                })
+                .map(|pos| pos + 1);
+            direct.or_else(|| {
+                let parent_slot = root_slot(pid)?;
+                let slot_of = |existing: &str| -> Option<usize> {
+                    root_slot(existing).or_else(|| {
+                        nodes
+                            .get(existing)
+                            .and_then(|n| n.get("parentId"))
+                            .and_then(Value::as_str)
+                            .and_then(root_slot)
+                    })
+                };
+                Some(
+                    out.iter()
+                        .rposition(|existing| {
+                            slot_of(existing).is_some_and(|slot| slot <= parent_slot)
+                        })
+                        .map_or(0, |pos| pos + 1),
+                )
+            })
+        });
+        match insert_at {
+            Some(pos) => out.insert(pos, id),
+            None => out.push(id),
+        }
+    }
     out
 }
 
@@ -133,6 +171,50 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             notes: None,
         },
         Some(obj) => {
+            // Sweep 156: a non-object cachedResult (corrupt/hand-edited
+            // file) used to fall through every field lookup and report
+            // status "ready" with no stats — say so instead.
+            // The app reader (readCachedResult, project-file.ts) only
+            // trusts a saved result whose testType is this analysis, with
+            // readable stats, a groups array and string notes; anything
+            // else is dropped with a warning. Mirror that bar here so
+            // stale/foreign numbers never export as current (sweep 156).
+            let plausible = obj.is_object()
+                && obj.get("testType").and_then(Value::as_str) == Some(analysis_type.as_str())
+                && obj.get("stats").and_then(Value::as_array).is_some_and(|stats| {
+                    stats.iter().all(|s| {
+                        s.is_object()
+                            && s.get("label").and_then(Value::as_str).is_some()
+                            && match s.get("value") {
+                                None | Some(Value::Null) | Some(Value::String(_)) => true,
+                                Some(Value::Number(n)) => n.as_f64().is_some_and(f64::is_finite),
+                                _ => false,
+                            }
+                    })
+                })
+                && obj.get("groups").and_then(Value::as_array).is_some()
+                && obj.get("notes").and_then(Value::as_str).is_some();
+            if !plausible && obj.get("error").and_then(Value::as_str).is_none() {
+                return AnalysisEntry {
+                    id: id.to_string(),
+                    name,
+                    analysis_type,
+                    subtitle: None,
+                    status: "error",
+                    summary: None,
+                    equation: None,
+                    error: Some(
+                        "cached result couldn't be read by this version (stale or malformed) — open the project in Titer and recompute"
+                            .to_string(),
+                    ),
+                    stats: Vec::new(),
+                    notes: None,
+                };
+            }
+            // Note: app-written files never store an error here
+            // (cachedResult is the last successful result), so a failing
+            // analysis reports its old success or not_computed; this
+            // branch only serves hand-written files (sweep 156).
             if let Some(err) = obj.get("error").and_then(Value::as_str) {
                 return AnalysisEntry {
                     id: id.to_string(),
@@ -166,8 +248,9 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     if label.is_empty() {
                         continue;
                     }
-                    let val = row.get("value").map(format_json_value).unwrap_or_else(|| "—".to_string());
-                    stats.push((label, val));
+                    let raw = row.get("value").cloned().unwrap_or(Value::Null);
+                    let val = format_json_value(&raw);
+                    stats.push((label, val, raw));
                 }
             }
             AnalysisEntry {
@@ -193,17 +276,17 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
         return format!("{}\n", parts.join("\n\n"));
     }
     for e in entries {
-        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id)];
+        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id.replace('`', "'"))];
         if let Some(sub) = &e.subtitle {
             block.push(format!("_{}_", md_cell(sub)));
         } else {
-            block.push(format!("Type: `{}`", e.analysis_type));
+            block.push(format!("Type: `{}`", e.analysis_type.replace('`', "'")));
         }
         match e.status {
             "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
             "error" => block.push(format!(
                 "Status: **error** — {}",
-                e.error.as_deref().unwrap_or("unknown error")
+                md_cell(e.error.as_deref().unwrap_or("unknown error"))
             )),
             _ => {
                 if let Some(summary) = &e.summary {
@@ -213,7 +296,7 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                 }
                 if let Some(eq) = &e.equation {
                     if !eq.trim().is_empty() {
-                        block.push(format!("**Equation:** `{}`", eq.trim()));
+                        block.push(format!("**Equation:** `{}`", eq.trim().replace('`', "'")));
                     }
                 }
                 if !e.stats.is_empty() {
@@ -221,7 +304,7 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                         "| Metric | Value |".to_string(),
                         "| --- | --- |".to_string(),
                     ];
-                    for (label, value) in &e.stats {
+                    for (label, value, _) in &e.stats {
                         table.push(format!("| {} | {} |", md_cell(label), md_cell(value)));
                     }
                     block.push(table.join("\n"));
@@ -243,7 +326,7 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
             let stats: Vec<Value> = e
                 .stats
                 .iter()
-                .map(|(label, value)| serde_json::json!({ "label": label, "value": value }))
+                .map(|(label, _, raw)| serde_json::json!({ "label": label, "value": raw }))
                 .collect();
             serde_json::json!({
                 "id": e.id,
@@ -268,30 +351,72 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
     .map_err(|e| format!("Could not serialize results JSON: {e}"))
 }
 
+/// One CSV cell: spreadsheet formula guard (a name/label starting with
+/// =, +, -, @ from a shared project file must not become a live formula;
+/// mirrors prism-script's csvField) plus the shared quoting.
+fn csv_cell(field: &str) -> String {
+    // CodeRabbit #461: spreadsheets also evaluate "\t=1+1" / " =1+1" —
+    // test the first character after leading spaces/tabs.
+    let trimmed = field.trim_start_matches([' ', '\t']);
+    let first = trimmed.chars().next();
+    let numeric = trimmed.parse::<f64>().is_ok();
+    let guarded = match first {
+        Some('=') | Some('@') => format!("'{field}"),
+        Some('+') | Some('-') if !numeric => format!("'{field}"),
+        _ => field.to_string(),
+    };
+    csv_escape(&guarded)
+}
+
 fn format_csv(entries: &[AnalysisEntry]) -> String {
     let mut lines = vec!["analysis_id,analysis_name,analysis_type,status,label,value".to_string()];
     for e in entries {
-        if e.stats.is_empty() {
-            let label = e.error.as_deref().unwrap_or("");
-            lines.push(format!(
-                "{},{},{},{},{},{}",
-                csv_escape(&e.id),
-                csv_escape(&e.name),
-                csv_escape(&e.analysis_type),
-                csv_escape(e.status),
-                csv_escape(label),
-                ""
-            ));
-        } else {
-            for (label, value) in &e.stats {
+        // CodeRabbit #461: metadata rows are results too — emit them
+        // even when stats is empty (e.g. area-under-curve subtitle/notes).
+        for (label, value) in [
+            ("subtitle", &e.subtitle),
+            ("summary", &e.summary),
+            ("equation", &e.equation),
+            ("notes", &e.notes),
+        ] {
+            if let Some(value) = value.as_deref().filter(|s| !s.trim().is_empty()) {
                 lines.push(format!(
                     "{},{},{},{},{},{}",
-                    csv_escape(&e.id),
-                    csv_escape(&e.name),
-                    csv_escape(&e.analysis_type),
-                    csv_escape(e.status),
-                    csv_escape(label),
-                    csv_escape(value),
+                    csv_cell(&e.id),
+                    csv_cell(&e.name),
+                    csv_cell(&e.analysis_type),
+                    csv_cell(e.status),
+                    csv_cell(label),
+                    csv_cell(value),
+                ));
+            }
+        }
+        if e.stats.is_empty() {
+            // Sweep 156: the error text belongs in the value column,
+            // labelled "error" — not stuffed into the label column.
+            let (label, value) = match &e.error {
+                Some(err) => ("error", err.as_str()),
+                None => ("", ""),
+            };
+            lines.push(format!(
+                "{},{},{},{},{},{}",
+                csv_cell(&e.id),
+                csv_cell(&e.name),
+                csv_cell(&e.analysis_type),
+                csv_cell(e.status),
+                csv_cell(label),
+                csv_cell(value)
+            ));
+        } else {
+            for (label, value, _) in &e.stats {
+                lines.push(format!(
+                    "{},{},{},{},{},{}",
+                    csv_cell(&e.id),
+                    csv_cell(&e.name),
+                    csv_cell(&e.analysis_type),
+                    csv_cell(e.status),
+                    csv_cell(label),
+                    csv_cell(value),
                 ));
             }
         }
@@ -327,12 +452,23 @@ pub fn export_project_results(
             if let Some(exact) = all_entries.iter().find(|e| e.id == needle) {
                 vec![exact.clone()]
             } else {
-                let lower = needle.to_ascii_lowercase();
+                let lower = needle.to_lowercase(); // sweep 156: Unicode names
                 let by_name: Vec<AnalysisEntry> = all_entries
                     .iter()
-                    .filter(|e| e.name.to_ascii_lowercase() == lower)
+                    .filter(|e| e.name.to_lowercase() == lower)
                     .cloned()
                     .collect();
+                if by_name.len() > 1 {
+                    let ids = by_name
+                        .iter()
+                        .map(|e| e.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(format!(
+                        "\"{needle}\" matches {} analyses in \"{path}\" ({ids}) — filter by id with -a <id>.",
+                        by_name.len()
+                    ));
+                }
                 if by_name.is_empty() {
                     let available = if all_entries.is_empty() {
                         "(none)".to_string()
@@ -388,6 +524,8 @@ mod tests {
                         "parentId": "t1",
                         "analysisType": "compare-two-groups",
                         "cachedResult": {
+                            "testType": "compare-two-groups",
+                            "groups": [],
                             "subtitle": "Unpaired t test",
                             "summary": "Groups differed.",
                             "equation": "diff = 4.2",
@@ -438,6 +576,7 @@ mod tests {
             serde_json::from_str(&export_project_results(p, None, "json").expect("json")).expect("parse");
         assert_eq!(js["analysis_count"], 3);
         assert_eq!(js["analyses"][0]["status"], "ready");
+        assert_eq!(js["analyses"][0]["stats"][0]["value"], 3.5); // raw number, not a formatted string
         assert_eq!(js["analyses"][1]["status"], "not_computed");
         assert_eq!(js["analyses"][2]["status"], "error");
 
@@ -445,7 +584,7 @@ mod tests {
         assert!(csv.starts_with("analysis_id,analysis_name,analysis_type,status,label,value\n"));
         assert!(csv.contains("a1,T-test | Main,compare-two-groups,ready,t,3.5"));
         assert!(csv.contains("a2,Pending ANOVA,anova,not_computed,,"));
-        assert!(csv.contains("a3,Failed Fit,nonlinear-regression,error,Singular gradient,"));
+        assert!(csv.contains("a3,Failed Fit,nonlinear-regression,error,error,Singular gradient"));
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -469,6 +608,71 @@ mod tests {
         assert!(err.contains("No analysis matching") && err.contains("a1"));
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn malformed_cached_result_is_error_not_ready() {
+        let bad = sample_json().replace(
+            "\"cachedResult\":{\"subtitle\"",
+            "\"cachedResult\":\"oops\",\"subtitle\"",
+        );
+        // sample_json is compact serde output; fall back to a direct build
+        let contents = if bad.contains("oops") {
+            bad
+        } else {
+            serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+                "nodes":{"a1":{"id":"a1","type":"analysis","name":"Bad","parentId":null,
+                "analysisType":"anova","cachedResult":"oops"}}}}).to_string()
+        };
+        let path = write_fixture("malformed", &contents);
+        let js: Value =
+            serde_json::from_str(&export_project_results(path.to_str().unwrap(), None, "json").expect("json"))
+                .expect("parse");
+        assert_eq!(js["analyses"][0]["status"], "error");
+        assert!(js["analyses"][0]["error"].as_str().unwrap().contains("malformed"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn csv_guards_tab_prefixed_formula_and_keeps_numbers() {
+        assert_eq!(csv_cell("\t=1+1"), "'\t=1+1");
+        assert_eq!(csv_cell(" =1+1"), "' =1+1");
+        assert_eq!(csv_cell("\t@SUM(A1)"), "'\t@SUM(A1)");
+        assert_eq!(csv_cell("-1.5"), "-1.5");
+        assert_eq!(csv_cell(" -1.5"), " -1.5");
+    }
+
+    #[test]
+    fn csv_metadata_rows_even_when_stats_empty() {
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"AUC","parentId":null,
+            "analysisType":"area-under-curve",
+            "cachedResult":{"testType":"area-under-curve","groups":[],"stats":[],
+            "subtitle":"Area under curve","notes":"\t=1+1"}}}}}).to_string();
+        let path = write_fixture("auc", &contents);
+        let csv = export_project_results(path.to_str().unwrap(), None, "csv").expect("csv");
+        assert!(csv.contains("ready,subtitle,Area under curve"), "{csv}");
+        assert!(csv.contains("ready,notes,'\t=1+1"), "{csv}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn orphan_analysis_lands_under_parent_table_with_no_listed_children() {
+        // t1 has no childOrder entry; orphan a9 (parent t1) must come
+        // before t2's listed analysis a2, not at the very end.
+        let project = serde_json::json!({
+            "rootOrder": ["t1", "t2"],
+            "childOrder": { "t2": ["a2"] },
+            "nodes": {
+                "t1": {"id":"t1","type":"table","name":"One","parentId":null},
+                "t2": {"id":"t2","type":"table","name":"Two","parentId":null},
+                "a2": {"id":"a2","type":"analysis","name":"Listed","parentId":"t2"},
+                "a9": {"id":"a9","type":"analysis","name":"Orphan","parentId":"t1"}
+            }
+        });
+        let obj = project.as_object().unwrap();
+        let nodes = obj["nodes"].as_object().unwrap();
+        assert_eq!(ordered_analysis_ids(obj, nodes), vec!["a9", "a2"]);
     }
 
     #[test]

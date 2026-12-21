@@ -28,7 +28,7 @@ export interface FlowPlotBarProps {
   yParam: string | undefined;
   /** A histogram plots one parameter; it gets no Y picker or gate tools. */
   isHistogram: boolean;
-  populations: readonly { id: string; name: string }[];
+  populations: readonly { id: string; name: string; parentId?: string | null }[];
   populationId: string | undefined;
   /** Per-population count / % of parent / % of total, when the events
    *  are loaded and the tree evaluated. */
@@ -101,7 +101,11 @@ export function FlowPlotBar(props: FlowPlotBarProps): React.ReactElement {
           onChange={(id) => props.onPopulation(id || undefined)}
         >
           <option value="">All events</option>
-          {populations.map((p) => (
+          {/* The root population IS "All events" (Dec 20 QA: it showed
+              twice) — the synthetic option above stands for it, so the
+              mapped list skips the root. populationId "" = all events,
+              unchanged semantics. */}
+          {populations.filter((p) => p.parentId !== null).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -128,6 +132,11 @@ export function FlowPlotBar(props: FlowPlotBarProps): React.ReactElement {
           </>
         )}
       </div>
+      {!gateTool && !isHistogram && populations.some((p) => p.parentId !== null) && (
+        <p className="text-small text-secondary" role="status">
+          Drag a gate to move it; drag its edge or corner to resize.
+        </p>
+      )}
       {gateTool && (
         <p className="text-small text-secondary" role="status">
           Drag on the plot to draw a {gateTool === "rect" ? "rectangle" : gateTool === "ellipse" ? "ellipse" : "polygon"} gate — it becomes a

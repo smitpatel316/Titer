@@ -130,7 +130,7 @@ export function effectiveFlowParams(options: GraphOptions): { x?: string; y?: st
  *  or no gate sits on this pair — the viewer filters by pair too. */
 function gateOverlayFor(
   options: GraphOptions,
-): { predicate: FlowPopulationPredicate; label: string }[] {
+): { predicate: FlowPopulationPredicate; label: string; id: string }[] {
   const populations = options.flowPopulations ?? [];
   const gated = populations.filter((p) => p.predicate);
   if (!options.flowSampleId || !gated.length) return [];
@@ -144,7 +144,7 @@ function gateOverlayFor(
       const parentCount =
         p.parentId === null ? total : (indices.get(p.parentId)?.length ?? total);
       const pct = parentCount > 0 ? (count / parentCount) * 100 : 0;
-      return { predicate: p.predicate!, label: gateLabel(p.name, pct) };
+      return { predicate: p.predicate!, label: gateLabel(p.name, pct), id: p.id };
     });
   } catch {
     return [];
