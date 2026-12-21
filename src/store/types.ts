@@ -1581,6 +1581,9 @@ export interface DrawingObject {
   text?: string;
   /** Text objects only: font size in px (default 14). */
   fontSize?: number;
+  /** Text objects only (seq 960): alignment of the text inside its box.
+   *  Omitted reads as left, as every text drew before. */
+  textAlign?: "left" | "center" | "right";
   /** The ink: a text object's color, or a shape/line's stroke. */
   color?: string;
   /** Shapes only: fill color, or "none" for unfilled. */

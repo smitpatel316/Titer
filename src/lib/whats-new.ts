@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.9",
+    title: "Titer 2.15.9 \u2014 trend conclusions name their direction",
+    items: [
+      "Plain words: trend tests now say which way — a chi-square trend share rises or falls, survival gets longer or shorter, an ANOVA linear trend rises or falls with its slope. Descriptive statistics, PCA, k-means, hierarchical clustering, frequency distribution, Monte Carlo, multiple logistic and Poisson regression, mixed effects, competing risks and P-value stacks get plain-words conclusions too.",
+      "Tables: select several columns and drag one header edge to set them all to the same width; double-click fits each selected column to its content — one Undo step.",
+      "Drawings: text objects can be left, center or right aligned in their box (on screen and in exports), and Cut (Cmd/Ctrl+X, Edit menu) moves selected drawings through the clipboard like Copy/Paste.",
+      "Sweep 157 fixes: a flow gate on other parameters no longer catches drags on this plot, the titer report CLI names a malformed cached result instead of leaving it blank, and deep MCP search finds info constant notes.",
+    ],
+  },
+  {
     version: "2.15.8",
     title: "Titer 2.15.8 \u2014 drag flow gates to edit them on the plot",
     items: [

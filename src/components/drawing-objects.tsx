@@ -468,30 +468,53 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
 
   // The copy half of the transfer, shared by the keyboard and the
   // Edit-menu paths (Low#326) so both write the identical payload.
-  const copySelectionToClipboard = () => {
+  const copySelectionToClipboard = (onCopied?: (ids: string[]) => void, stamp = copyAtRef) => {
     if (getDrawingSelection().nodeId !== node.id) return;
     const current = objectsRef.current;
     const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
     if (!ids.length) return;
     const now = Date.now();
-    if (now - copyAtRef.current < 300) return;
+    if (now - stamp.current < 300) return;
     // Sweep 132, the copy half of the paste wedge: with no async
     // Clipboard API the stamp was kept for a write that never
     // happened, eating retries for 300 ms; a synchronous writeText
     // throw escaped with the stamp kept too.
     const clipboard = navigator.clipboard;
     if (!clipboard?.writeText) return;
-    copyAtRef.current = now;
+    stamp.current = now;
     void Promise.resolve()
       .then(() => clipboard.writeText(serializeDrawingTransfer(current, ids)))
+      .then(() => onCopied?.(ids))
       .catch(() => {
         // The write never landed: un-stamp, so a retry is not eaten
         // by a transfer that didn't happen.
-        if (copyAtRef.current === now) copyAtRef.current = 0;
+        if (stamp.current === now) stamp.current = 0;
       });
   };
   const copyRef = React.useRef(copySelectionToClipboard);
   copyRef.current = copySelectionToClipboard;
+  // Seq 961: Cut is Copy through the same transfer, then delete —
+  // only once the clipboard write has landed, so a failed write
+  // never loses the objects. One Undo step per object deleted,
+  // as Delete already is.
+  const cutAtRef = React.useRef(0);
+  const cutSelectionToClipboard = () =>
+    copySelectionToClipboard(
+      (ids) => {
+        // CodeRabbit #463: the write resolves async — only delete if
+        // this layer still owns the same sheet (a tab/sheet switch
+        // must not delete drawings in another project), and only
+        // clear the selection if it is still the cut one.
+        if (!aliveRef.current || nodeIdRef.current !== node.id) return;
+        if (getDrawingSelection().nodeId !== node.id) return;
+        for (const id of ids) deleteDrawingObject(node.id, id);
+        const sel = getDrawingSelection().ids;
+        if (sel.length && sel.every((id) => ids.includes(id))) select([]);
+      },
+      cutAtRef,
+    );
+  const cutRef = React.useRef(cutSelectionToClipboard);
+  cutRef.current = cutSelectionToClipboard;
 
   // Window-level copy/paste (seq 415): works with no object focused —
   // including onto an empty sheet — but only while this sheet owns the
@@ -501,17 +524,18 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
-      if (key !== "c" && key !== "v") return;
+      if (key !== "c" && key !== "v" && key !== "x") return;
       const target = e.target as HTMLElement | null;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable) return;
       if (target?.closest?.("[data-drawing-object]")) return;
       if (getDrawingSelection().nodeId !== node.id) return;
-      if (key === "c") {
+      if (key === "c" || key === "x") {
         const current = objectsRef.current;
         const ids = getDrawingSelection().ids.filter((id) => current.some((o) => o.id === id));
         if (!ids.length) return;
         e.preventDefault();
-        copyRef.current();
+        if (key === "x") cutRef.current();
+        else copyRef.current();
       } else {
         e.preventDefault();
         pasteRef.current();
@@ -530,11 +554,14 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       return !nodeId || nodeId === node.id;
     };
     const onCopy = (e: Event) => targeted(e) && copyRef.current();
+    const onCut = (e: Event) => targeted(e) && cutRef.current();
     const onPaste = (e: Event) => targeted(e) && pasteRef.current();
     window.addEventListener("titer:drawing-copy", onCopy);
+    window.addEventListener("titer:drawing-cut", onCut);
     window.addEventListener("titer:drawing-paste", onPaste);
     return () => {
       window.removeEventListener("titer:drawing-copy", onCopy);
+      window.removeEventListener("titer:drawing-cut", onCut);
       window.removeEventListener("titer:drawing-paste", onPaste);
     };
   }, [node.id]);
@@ -550,6 +577,11 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       // to write directly, bypassing the one-gesture dedup, so a
       // menu echo of the same Cmd/Ctrl+C wrote twice.
       copySelectionToClipboard();
+      return;
+    }
+    if (mod && (e.key === "x" || e.key === "X") && selection.size) {
+      e.preventDefault();
+      cutSelectionToClipboard();
       return;
     }
     if (mod && (e.key === "v" || e.key === "V")) {
@@ -683,7 +715,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
                   value={editText}
                   aria-label="Object text"
                   className="h-full w-full resize-none overflow-hidden bg-white/90 p-1 outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  style={{ fontSize: object.fontSize ?? 14, color: object.color ?? "#000000" }}
+                  style={{ fontSize: object.fontSize ?? 14, color: object.color ?? "#000000", textAlign: object.textAlign ?? "left" }}
                   onChange={(e) => setEditText(e.target.value)}
                   onBlur={() => commitText(object)}
                   onKeyDown={(e) => {
@@ -698,7 +730,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
               ) : (
                 <div
                   className="h-full w-full overflow-hidden whitespace-pre-wrap break-words"
-                  style={{ fontSize: object.fontSize ?? 14, color: object.color ?? "#000000" }}
+                  style={{ fontSize: object.fontSize ?? 14, color: object.color ?? "#000000", textAlign: object.textAlign ?? "left" }}
                 >
                   {object.text ?? ""}
                 </div>
@@ -927,6 +959,25 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
             disabled={single.locked}
             onCommit={(v) => updateDrawingObject(node.id, single.id, { rotation: v })}
           />
+          {single.kind === "text" && (
+            <label className="flex items-center justify-between gap-2">
+              <span>Text align</span>
+              <select
+                aria-label="Text alignment"
+                className="rounded border border-neutral-300 px-1 py-0.5"
+                value={single.textAlign ?? "left"}
+                onChange={(e) =>
+                  updateDrawingObject(node.id, single.id, {
+                    textAlign: e.target.value === "left" ? undefined : (e.target.value as "center" | "right"),
+                  })
+                }
+              >
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </label>
+          )}
           {single.kind === "picture" && (
             <>
               <PlacementField

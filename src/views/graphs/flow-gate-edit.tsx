@@ -123,7 +123,9 @@ export function useFlowGateEdit({ el, gates, xParam, yParam, enabled, commit, sc
     }
     if (!hit) {
       for (const gate of [...gates].reverse()) {
-        if (gateContains(gate.predicate, at.x, at.y)) { hit = { gate, grab: { kind: "move" } }; break; }
+        // Sweep 157: a gate on other parameters has no shape here —
+        // its coordinates must not catch a press on this pair.
+        if (gateBounds(gate.predicate, xParam, yParam) && gateContains(gate.predicate, at.x, at.y)) { hit = { gate, grab: { kind: "move" } }; break; }
       }
     }
     if (!hit) return false;

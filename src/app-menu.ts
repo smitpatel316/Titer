@@ -254,7 +254,8 @@ export function useAppMenu(doc: DocumentActions) {
   // sheet owns a drawing selection (Low#326); otherwise the native
   // items stand (the grid handles their DOM events).
   const drawingTransfer = Boolean(
-    activeNode &&
+    !typing &&
+      activeNode &&
       drawingSelection.nodeId === activeNode.id &&
       (activeNode.type === "graph" || activeNode.type === "figure"),
   );
@@ -676,9 +677,15 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => (focusKind() === "text" ? document.execCommand("redo") : latest.current.store.redo()),
           },
           sep,
-          { item: "Cut" },
           ...(drawingTransfer
             ? [
+                {
+                  // Seq 961: Cut transfers the selected drawings, then
+                  // deletes them (drawing-objects.tsx).
+                  text: "Cut",
+                  action: () =>
+                    window.dispatchEvent(new CustomEvent("titer:drawing-cut", { detail: { nodeId: activeNode?.id } })),
+                },
                 {
                   text: "Copy",
                   action: () =>
@@ -690,7 +697,7 @@ export function useAppMenu(doc: DocumentActions) {
                     window.dispatchEvent(new CustomEvent("titer:drawing-paste", { detail: { nodeId: activeNode?.id } })),
                 },
               ]
-            : [{ item: "Copy" as const }, { item: "Paste" as const }]),
+            : [{ item: "Cut" as const }, { item: "Copy" as const }, { item: "Paste" as const }]),
           {
             // No accelerator: Cmd+T is Change Parameters (below), and the two
             // overlapped whenever a table with a change target was active —

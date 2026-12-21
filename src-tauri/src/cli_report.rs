@@ -230,7 +230,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             let row_count = rows.map_or(0, Vec::len);
             let col_count = cols.map_or(0, Vec::len);
             let mut meta = vec![
-                format!("Type: `{table_type}`"),
+                format!("Type: `{}`", table_type.replace('`', "'")),
                 format!("Dimensions: {row_count} × {col_count}"),
             ];
             if node.get("frozen").and_then(Value::as_bool).unwrap_or(false) {
@@ -261,12 +261,17 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
         let mut blocks = vec!["## Analysis Results".to_string()];
         for (id, node) in &analyses {
             let name = md_cell(node_name(id, node));
-            let mut parts = vec![format!("### {name} (`{id}`)")];
+            let mut parts = vec![format!("### {name} (`{}`)", id.replace('`', "'"))];
             let cached = node.get("cachedResult").filter(|v| !v.is_null());
             match cached {
                 None => parts.push("Status: _not computed (no cached result stored)_".to_string()),
                 Some(obj) => {
-                    if let Some(err) = obj.get("error").and_then(Value::as_str) {
+                    if !obj.is_object() {
+                        // Sweep 157: a corrupt/hand-edited cachedResult
+                        // reported a blank analysis — say so, as
+                        // `titer results` does (sweep 156).
+                        parts.push("Status: **error** — cached result couldn't be read by this version (stale or malformed) — open the project in Titer and recompute".to_string());
+                    } else if let Some(err) = obj.get("error").and_then(Value::as_str) {
                         let cleaned = err.replace(['\r', '\n'], " ");
                         let msg = cleaned.trim();
                         parts.push(format!(
@@ -281,7 +286,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                             parts.push(format!("**Summary:** {summary}"));
                         }
                         if let Some(eq) = non_empty_trimmed(obj.get("equation")) {
-                            parts.push(format!("**Equation:** `{eq}`"));
+                            parts.push(format!("**Equation:** `{}`", eq.replace('`', "'")));
                         }
                         if let Some(arr) = obj.get("stats").and_then(Value::as_array) {
                             let rows: Vec<Vec<String>> = arr

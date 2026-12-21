@@ -12,6 +12,10 @@ import {
   type GuidanceAnswers,
 } from "../../src/lib/guidance";
 import { WHAT_S_NEW } from "../../src/lib/whats-new";
+import { conclusionOf } from "../../src/stats/report/conclusion";
+import { setColumnWidths } from "../../src/views/tables/table-data";
+import { formatProjectReportMarkdown } from "../../src/lib/project-report";
+import { parseDrawingTransfer, serializeDrawingTransfer } from "../../src/lib/layout-objects";
 import { executeRecommendTests } from "../../src/store/mcp-dispatch-project";
 import type { JobDeps } from "../../src/store/mcp-dispatch-types";
 import {
@@ -331,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.8", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.9", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.8", "package.json must be bumped to 2.15.8");
+    strictEqual(ver, "2.15.9", "package.json must be bumped to 2.15.9");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -351,9 +355,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.8 release date");
+    ok(cff.includes("date-released: 2026-12-20"), "CITATION.cff date must match the 2.15.9 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.8"), "WHAT_S_NEW must include 2.15.8 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.9"), "WHAT_S_NEW must include 2.15.9 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -1431,5 +1435,100 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       readFileSync("src/views/info/info-sheet-view.tsx", "utf8").includes("Constant ${i + 1} notes"),
       "info sheet renders constant notes",
     );
+  });
+
+  check("2.15.9: sweep157 fixes + seq 955/957/958/960/961 (trend direction, plain words, multi-column resize, text alignment, cut drawings)", () => {
+    const emptyTable = { titles: [], columns: [], numeric: [], sets: [], nested: [] } as never;
+    const res = (o: object) => ({ stats: [], groups: [], notes: "", ...o }) as never;
+    // Seq 957: chi-square trend names the direction from row shares.
+    const chiTable = {
+      titles: ["low", "mid", "high"],
+      columns: [
+        { name: "Outcome", cells: [], byRow: [10, 30, 60], values: [10, 30, 60], rows: [0, 1, 2] },
+        { name: "Other", cells: [], byRow: [90, 70, 40], values: [90, 70, 40], rows: [0, 1, 2] },
+      ],
+      numeric: [], sets: [], nested: [],
+    } as never;
+    const chi = conclusionOf("chi-square", {} as never, res({
+      testType: "chi-square",
+      stats: [
+        { label: "P value", value: 0.4, p: true },
+        { label: "Chi-square for trend", value: 9 },
+        { label: "P value (test for trend)", value: 0.01, p: true },
+      ],
+    }), { sets: [{ name: "Outcome" }], how: "list" } as never, chiTable);
+    ok(chi?.includes("rises steadily"), `chi trend direction: ${chi}`);
+    // Seq 957: survival trend direction from medians; ANOVA slope sign.
+    const surv = conclusionOf("survival", {} as never, res({
+      testType: "survival", subtitle: "Log-rank test for trend",
+      stats: [{ label: "P value", value: 0.01, p: true }],
+      survivalGroups: [
+        { group: "A", subjects: 10, events: 9, median: 30, low: null, high: null },
+        { group: "B", subjects: 10, events: 9, median: 20, low: null, high: null },
+        { group: "C", subjects: 10, events: 9, median: 10, low: null, high: null },
+      ],
+    }), undefined, emptyTable);
+    ok(surv?.includes("gets shorter"), `survival trend direction: ${surv}`);
+    const anova = conclusionOf("anova", {} as never, res({
+      testType: "anova",
+      groups: [{ name: "A", mean: 1, sd: 1, sem: 0.3, median: 1, n: 10 }],
+      stats: [
+        { label: "P value", value: 0.01, p: true },
+        { label: "Slope (test for linear trend)", value: -2 },
+        { label: "P value (linear trend)", value: 0.02, p: true },
+      ],
+    }), undefined, emptyTable);
+    ok(anova?.includes("means fall steadily"), `anova trend direction: ${anova}`);
+    // Seq 955: conclusions where there were none.
+    const desc = conclusionOf("descriptive-statistics", {} as never, res({
+      testType: "descriptive-statistics",
+      groups: [{ name: "A", mean: 5, sd: 1, sem: 0.3, median: 5, n: 10, min: 3, max: 7 }],
+    }), undefined, emptyTable);
+    ok(desc?.includes("mean 5") && desc.includes("ranging 3 to 7"), `descriptive: ${desc}`);
+    const pca = conclusionOf("principal-component-analysis", {} as never, res({
+      testType: "principal-component-analysis",
+      pcaVariance: [
+        { component: "PC1", eigenvalue: 2, sd: 1.4, proportion: 0.6, cumulative: 0.6 },
+        { component: "PC2", eigenvalue: 1, sd: 1, proportion: 0.25, cumulative: 0.85 },
+      ],
+    }), undefined, emptyTable);
+    ok(pca?.includes("60%") && pca.includes("85%"), `pca: ${pca}`);
+    const km = conclusionOf("k-means", {} as never, res({
+      testType: "k-means",
+      kmeansClusters: [
+        { cluster: "1", centre: [1], n: 4, withinSs: 1 },
+        { cluster: "2", centre: [9], n: 6, withinSs: 1 },
+      ],
+    }), undefined, emptyTable);
+    ok(km?.includes("10 rows fall into 2 clusters, of sizes 4, 6"), `kmeans: ${km}`);
+    // Seq 958: multi-column width in one step.
+    const data = { columns: ["Title", "A", "B", "C"], rows: [] } as never;
+    const widened = setColumnWidths(data, [1, 2, 3], 120) as { widths?: Record<string, number> };
+    deepStrictEqual(widened.widths, { A: 120, B: 120, C: 120 }, "all selected columns same width");
+    const fitted = setColumnWidths(data, [1, 2], (c: number) => c * 50) as { widths?: Record<string, number> };
+    deepStrictEqual(fitted.widths, { A: 50, B: 100 }, "double-click fit per column");
+    // Seq 960: alignment survives the drawing transfer; export honors it.
+    const payload = serializeDrawingTransfer(
+      [{ id: "d1", kind: "text", x: 0, y: 0, width: 100, height: 40, text: "hi", textAlign: "center" } as never],
+      ["d1"],
+    );
+    strictEqual(parseDrawingTransfer(payload, () => "d2")?.[0]?.textAlign, "center", "alignment in transfer");
+    ok(readFileSync("src/lib/drawing-object-export.ts", "utf8").includes('align: o.textAlign ?? "left"'), "export alignment");
+    ok(readFileSync("src/components/drawing-objects.tsx", "utf8").includes('aria-label="Text alignment"'), "alignment control");
+    // Seq 961: cut through the same transfer, delete after write lands.
+    const layer = readFileSync("src/components/drawing-objects.tsx", "utf8");
+    ok(layer.includes("cutSelectionToClipboard") && layer.includes("titer:drawing-cut"), "cut wired");
+    ok(readFileSync("src/app-menu.ts", "utf8").includes("titer:drawing-cut"), "Edit > Cut transfers drawings");
+    // Sweep 157: gate move guarded by param pair; report title escaped.
+    ok(
+      readFileSync("src/views/graphs/flow-gate-edit.tsx", "utf8").includes(
+        "gateBounds(gate.predicate, xParam, yParam) && gateContains",
+      ),
+      "gate move only on its own parameter pair",
+    );
+    const report = formatProjectReportMarkdown({
+      filePath: "/tmp/a|b.hlx", nodes: {}, rootOrder: [], childOrder: {},
+    });
+    ok(report.startsWith("# a\\|b.hlx"), `report title escaped: ${report.split("\n")[0]}`);
   });
 }

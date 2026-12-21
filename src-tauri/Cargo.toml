@@ -1,6 +1,6 @@
 [package]
 name = "titer"
-version = "2.15.8"
+version = "2.15.9"
 license = "GPL-3.0-or-later"
 edition = "2021"
 
