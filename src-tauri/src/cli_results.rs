@@ -94,8 +94,18 @@ fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>
             .get(&id)
             .and_then(|n| n.get("parentId"))
             .and_then(Value::as_str);
+        // CodeRabbit #461: a parent table with no listed analyses never
+        // enters `out`, so anchor on its rootOrder slot instead — insert
+        // after the last listed analysis at or before that slot.
+        let root_slot = |id: &str| -> Option<usize> {
+            project
+                .get("rootOrder")
+                .and_then(Value::as_array)
+                .and_then(|roots| roots.iter().position(|r| r.as_str() == Some(id)))
+        };
         let insert_at = parent.and_then(|pid| {
-            out.iter()
+            let direct = out
+                .iter()
                 .rposition(|existing| {
                     existing == pid
                         || nodes
@@ -104,7 +114,26 @@ fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>
                             .and_then(Value::as_str)
                             == Some(pid)
                 })
-                .map(|pos| pos + 1)
+                .map(|pos| pos + 1);
+            direct.or_else(|| {
+                let parent_slot = root_slot(pid)?;
+                let slot_of = |existing: &str| -> Option<usize> {
+                    root_slot(existing).or_else(|| {
+                        nodes
+                            .get(existing)
+                            .and_then(|n| n.get("parentId"))
+                            .and_then(Value::as_str)
+                            .and_then(root_slot)
+                    })
+                };
+                Some(
+                    out.iter()
+                        .rposition(|existing| {
+                            slot_of(existing).is_some_and(|slot| slot <= parent_slot)
+                        })
+                        .map_or(0, |pos| pos + 1),
+                )
+            })
         });
         match insert_at {
             Some(pos) => out.insert(pos, id),
@@ -326,8 +355,11 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
 /// =, +, -, @ from a shared project file must not become a live formula;
 /// mirrors prism-script's csvField) plus the shared quoting.
 fn csv_cell(field: &str) -> String {
-    let first = field.chars().next();
-    let numeric = field.parse::<f64>().is_ok();
+    // CodeRabbit #461: spreadsheets also evaluate "\t=1+1" / " =1+1" —
+    // test the first character after leading spaces/tabs.
+    let trimmed = field.trim_start_matches([' ', '\t']);
+    let first = trimmed.chars().next();
+    let numeric = trimmed.parse::<f64>().is_ok();
     let guarded = match first {
         Some('=') | Some('@') => format!("'{field}"),
         Some('+') | Some('-') if !numeric => format!("'{field}"),
@@ -339,6 +371,26 @@ fn csv_cell(field: &str) -> String {
 fn format_csv(entries: &[AnalysisEntry]) -> String {
     let mut lines = vec!["analysis_id,analysis_name,analysis_type,status,label,value".to_string()];
     for e in entries {
+        // CodeRabbit #461: metadata rows are results too — emit them
+        // even when stats is empty (e.g. area-under-curve subtitle/notes).
+        for (label, value) in [
+            ("subtitle", &e.subtitle),
+            ("summary", &e.summary),
+            ("equation", &e.equation),
+            ("notes", &e.notes),
+        ] {
+            if let Some(value) = value.as_deref().filter(|s| !s.trim().is_empty()) {
+                lines.push(format!(
+                    "{},{},{},{},{},{}",
+                    csv_cell(&e.id),
+                    csv_cell(&e.name),
+                    csv_cell(&e.analysis_type),
+                    csv_cell(e.status),
+                    csv_cell(label),
+                    csv_cell(value),
+                ));
+            }
+        }
         if e.stats.is_empty() {
             // Sweep 156: the error text belongs in the value column,
             // labelled "error" — not stuffed into the label column.
@@ -356,26 +408,6 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
                 csv_cell(value)
             ));
         } else {
-            // Sweep 156: summary/equation/notes/subtitle are results too —
-            // emit them as labelled rows instead of dropping them.
-            for (label, value) in [
-                ("subtitle", &e.subtitle),
-                ("summary", &e.summary),
-                ("equation", &e.equation),
-                ("notes", &e.notes),
-            ] {
-                if let Some(value) = value.as_deref().filter(|s| !s.trim().is_empty()) {
-                    lines.push(format!(
-                        "{},{},{},{},{},{}",
-                        csv_cell(&e.id),
-                        csv_cell(&e.name),
-                        csv_cell(&e.analysis_type),
-                        csv_cell(e.status),
-                        csv_cell(label),
-                        csv_cell(value),
-                    ));
-                }
-            }
             for (label, value, _) in &e.stats {
                 lines.push(format!(
                     "{},{},{},{},{},{}",
@@ -599,6 +631,48 @@ mod tests {
         assert_eq!(js["analyses"][0]["status"], "error");
         assert!(js["analyses"][0]["error"].as_str().unwrap().contains("malformed"));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn csv_guards_tab_prefixed_formula_and_keeps_numbers() {
+        assert_eq!(csv_cell("\t=1+1"), "'\t=1+1");
+        assert_eq!(csv_cell(" =1+1"), "' =1+1");
+        assert_eq!(csv_cell("\t@SUM(A1)"), "'\t@SUM(A1)");
+        assert_eq!(csv_cell("-1.5"), "-1.5");
+        assert_eq!(csv_cell(" -1.5"), " -1.5");
+    }
+
+    #[test]
+    fn csv_metadata_rows_even_when_stats_empty() {
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"AUC","parentId":null,
+            "analysisType":"area-under-curve",
+            "cachedResult":{"testType":"area-under-curve","groups":[],"stats":[],
+            "subtitle":"Area under curve","notes":"\t=1+1"}}}}}).to_string();
+        let path = write_fixture("auc", &contents);
+        let csv = export_project_results(path.to_str().unwrap(), None, "csv").expect("csv");
+        assert!(csv.contains("ready,subtitle,Area under curve"), "{csv}");
+        assert!(csv.contains("ready,notes,'\t=1+1"), "{csv}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn orphan_analysis_lands_under_parent_table_with_no_listed_children() {
+        // t1 has no childOrder entry; orphan a9 (parent t1) must come
+        // before t2's listed analysis a2, not at the very end.
+        let project = serde_json::json!({
+            "rootOrder": ["t1", "t2"],
+            "childOrder": { "t2": ["a2"] },
+            "nodes": {
+                "t1": {"id":"t1","type":"table","name":"One","parentId":null},
+                "t2": {"id":"t2","type":"table","name":"Two","parentId":null},
+                "a2": {"id":"a2","type":"analysis","name":"Listed","parentId":"t2"},
+                "a9": {"id":"a9","type":"analysis","name":"Orphan","parentId":"t1"}
+            }
+        });
+        let obj = project.as_object().unwrap();
+        let nodes = obj["nodes"].as_object().unwrap();
+        assert_eq!(ordered_analysis_ids(obj, nodes), vec!["a9", "a2"]);
     }
 
     #[test]

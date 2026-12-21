@@ -310,10 +310,72 @@ fn arg_strings(matches: &Matches, name: &str) -> Vec<String> {
 /// verb's `-o` must never overwrite the project it just read
 /// (sweep 156 for `results`, sweep 157 for `report`).
 fn same_existing_file(a: &str, b: &str) -> bool {
-    fs::canonicalize(a)
+    if fs::canonicalize(a)
         .ok()
         .zip(fs::canonicalize(b).ok())
         .is_some_and(|(x, y)| x == y)
+    {
+        return true;
+    }
+    // CodeRabbit #461: a hard link has a different canonical path but
+    // the same underlying file — compare device+inode where available.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+    }
+    false
+}
+
+/// Write a headless verb's `-o` output without ever truncating the
+/// project it read (CodeRabbit #461): refuse the project itself
+/// (canonical or hard-link identity), then write a fresh temp file in
+/// the output's directory and rename it over the output entry — the
+/// rename replaces a symlink/hard-link entry itself, never its target,
+/// so no check-to-write race can destroy the project.
+fn write_cli_output(out_path: &str, project: &str, rendered: &str) -> Result<(), String> {
+    if same_existing_file(out_path, project) {
+        return Err(format!(
+            "output path \"{out_path}\" is the project file itself — refusing to overwrite it"
+        ));
+    }
+    let out = Path::new(out_path);
+    let dir = out
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    for attempt in 0..16 {
+        let tmp = dir.join(format!(
+            ".titer-cli-out-{}-{attempt}",
+            std::process::id()
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(mut file) => {
+                use std::io::Write as _;
+                let written = file
+                    .write_all(rendered.as_bytes())
+                    .and_then(|()| file.sync_all());
+                drop(file);
+                if let Err(err) = written {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("could not write \"{out_path}\": {err}"));
+                }
+                return fs::rename(&tmp, out).map_err(|err| {
+                    let _ = fs::remove_file(&tmp);
+                    format!("could not write \"{out_path}\": {err}")
+                });
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(format!("could not write \"{out_path}\": {err}")),
+        }
+    }
+    Err(format!("could not write \"{out_path}\": temp file name collision"))
 }
 
 /// Dispatches the command line, from `setup`, before anything GUI runs.
@@ -490,16 +552,14 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             match crate::cli_results::export_project_results(&project, analysis.as_deref(), &format) {
                 Ok(rendered) => {
                     if let Some(out_path) = output {
-                        // Sweep 156: never let -o overwrite the project
-                        // being read (results x.hlx -o x.hlx destroyed it).
-                        if same_existing_file(&out_path, &project) {
-                            eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
-                            exit_app(app, 1);
-                        } else if let Err(err) = fs::write(&out_path, rendered) {
-                            eprintln!("titer: could not write \"{out_path}\": {err}");
-                            exit_app(app, 1);
-                        } else {
-                            exit_app(app, 0);
+                        // Sweep 156 + CodeRabbit #461: never let -o
+                        // overwrite the project being read.
+                        match write_cli_output(&out_path, &project, &rendered) {
+                            Ok(()) => exit_app(app, 0),
+                            Err(err) => {
+                                eprintln!("titer: {err}");
+                                exit_app(app, 1);
+                            }
                         }
                     } else {
                         print!("{rendered}");
@@ -522,14 +582,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     if let Some(out_path) = output {
                         // Sweep 157: same guard as `results` — report
                         // x.hlx -o x.hlx must not destroy the project.
-                        if same_existing_file(&out_path, &project) {
-                            eprintln!("titer: output path \"{out_path}\" is the project file itself — refusing to overwrite it");
-                            exit_app(app, 2);
-                        } else if let Err(err) = fs::write(&out_path, rendered) {
-                            eprintln!("titer: could not write \"{out_path}\": {err}");
-                            exit_app(app, 2);
-                        } else {
-                            exit_app(app, 0);
+                        match write_cli_output(&out_path, &project, &rendered) {
+                            Ok(()) => exit_app(app, 0),
+                            Err(err) => {
+                                eprintln!("titer: {err}");
+                                exit_app(app, 2);
+                            }
                         }
                     } else {
                         print!("{rendered}");
@@ -2078,6 +2136,31 @@ mod tests {
             &dir.join("missing.md").to_string_lossy(),
             &a_str
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_cli_output_refuses_project_and_replaces_links_safely() {
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // Direct same path refused, project untouched.
+        assert!(write_cli_output(&project_str, &project_str, "OUT").is_err());
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        // Hard link to the project refused (same inode, different path).
+        let hard = dir.join("hard.md");
+        fs::hard_link(&project, &hard).unwrap();
+        assert!(write_cli_output(&hard.to_string_lossy(), &project_str, "OUT").is_err());
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        // Normal output written; existing file replaced via rename.
+        let out = dir.join("out.md");
+        fs::write(&out, b"OLD").unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, "NEW").unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"NEW");
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
 
