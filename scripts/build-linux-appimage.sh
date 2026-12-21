@@ -97,6 +97,37 @@ fi
 [ "$BUILT" -nt "$STAMP" ] || { echo "ERROR: AppImage $BUILT is stale (older than this build's start; tauri exit $TAURI_EXIT) — refusing to stage it" >&2; rm -f "$STAMP"; exit 1; }
 rm -f "$STAMP"
 
+# Integrity guard (2.15.11 shipped a 40 MB AppImage whose squashfs
+# superblock declared 227.7 MB used — a truncated artifact that
+# cannot even extract; the healthy size is ~228 MB with the vendored
+# webr-repo and the bundled WebKit/GTK libraries). Refuse to stage
+# an AppImage whose squashfs image does not fit inside the file, or
+# that is implausibly small for the content it must carry.
+python3 - "$BUILT" <<'PYEOF'
+import struct, subprocess, sys
+path = sys.argv[1]
+data = open(path, "rb").read()
+try:
+    offset = int(subprocess.check_output([path, "--appimage-offset"]))
+except Exception:
+    # Fall back to scanning for the squashfs magic.
+    offset = data.find(b"hsqs")
+if offset < 0 or data[offset:offset + 4] != b"hsqs":
+    sys.exit(f"ERROR: {path} has no squashfs image — refusing to stage it")
+used = struct.unpack("<Q", data[offset + 40:offset + 48])[0]
+if offset + used > len(data):
+    sys.exit(
+        f"ERROR: {path} is truncated: squashfs declares {used} bytes "
+        f"at offset {offset} but the file is {len(data)} bytes — refusing to stage it"
+    )
+if len(data) < 100_000_000:
+    sys.exit(
+        f"ERROR: {path} is only {len(data)} bytes — the vendored webr-repo "
+        "and bundled libraries make a healthy AppImage ~228 MB; refusing to stage it"
+    )
+print(f"AppImage integrity OK: {len(data)} bytes, squashfs {used} bytes at {offset}")
+PYEOF
+
 echo "=== AppImage: $BUILT ==="
 ls -lh "$BUILT"
 SHA="$(sha256sum "$BUILT" | cut -d' ' -f1)"
