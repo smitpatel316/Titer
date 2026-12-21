@@ -419,16 +419,30 @@ fn same_existing_file(a: &str, b: &str) -> bool {
     }
 }
 
-/// Open an existing destination for a direct (in-place) write without
-/// following a final symlink, and validate the opened object: right
-/// kind (regular vs non-regular), not the project file. The returned
-/// handle is the checked object — writing through it can never be
-/// redirected by a pathname swap (CodeRabbit #464).
+/// Open an existing destination for a direct (in-place) write and
+/// validate the opened object: right kind (regular vs non-regular),
+/// not the project file. By default a final symlink is not followed
+/// (a swapped-in link fails the open); `follow_symlink` is only for
+/// a destination the user named as a symlink on purpose (sweep 158:
+/// `-o /dev/stdout`, a link to a FIFO/device, or a link to a regular
+/// file in a read-only directory) — then the opened object must
+/// still be the very target that was checked before the open, so a
+/// pathname swap cannot redirect the write. The returned handle is
+/// the checked object — writing through it can never be redirected
+/// by a pathname swap (CodeRabbit #464).
 fn open_validated_direct(
     out: &Path,
     project: &str,
     regular: bool,
+    follow_symlink: bool,
 ) -> Result<fs::File, String> {
+    // Identity of the checked symlink target, bound against the
+    // opened handle below (follow case only).
+    let expected = if follow_symlink {
+        path_identity(out)
+    } else {
+        None
+    };
     let mut options = fs::OpenOptions::new();
     options.write(true).truncate(false);
     #[cfg(unix)]
@@ -447,14 +461,18 @@ fn open_validated_direct(
             target_os = "android"
         )))]
         const O_NOFOLLOW: i32 = 0;
-        options.custom_flags(O_NOFOLLOW);
+        if !follow_symlink {
+            options.custom_flags(O_NOFOLLOW);
+        }
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt as _;
         // FILE_FLAG_OPEN_REPARSE_POINT: open a symlink itself, so the
         // metadata check below can refuse it.
-        options.custom_flags(0x0020_0000);
+        if !follow_symlink {
+            options.custom_flags(0x0020_0000);
+        }
     }
     let file = options
         .open(out)
@@ -463,11 +481,19 @@ fn open_validated_direct(
         .metadata()
         .map_err(|err| format!("could not write \"{}\": {err}", out.display()))?;
     let kind = meta.file_type();
-    if kind.is_symlink() || kind.is_file() != regular {
+    if (!follow_symlink && kind.is_symlink()) || kind.is_file() != regular {
         return Err(format!(
             "could not write \"{}\": destination changed kind",
             out.display()
         ));
+    }
+    if let (Some(opened), Some(expected_id)) = (handle_identity(&file), expected) {
+        if opened != expected_id {
+            return Err(format!(
+                "could not write \"{}\": destination changed kind",
+                out.display()
+            ));
+        }
     }
     if let (Some(opened), Some(project_id)) =
         (handle_identity(&file), path_identity(Path::new(project)))
@@ -509,16 +535,66 @@ fn write_validated_direct(
     write.map_err(|err| format!("could not write \"{out_path}\": {err}"))
 }
 
+/// Final mode for a brand-new CLI output, from the mode the kernel
+/// actually gave a probe file created 0666 in the same directory:
+/// creation already applied the process umask, so this is exactly
+/// `0666 & ~umask` (what a plain `fs::write` would produce) with any
+/// type/execute bits stripped. Probing avoids reading the umask
+/// directly — no libc dependency (none is declared) and no
+/// process-wide umask read-and-restore race against other threads
+/// creating files (sweep 158).
+#[cfg(unix)]
+fn fresh_output_mode(created_mode: u32) -> u32 {
+    created_mode & 0o666
+}
+
+/// Probe `dir` for the umask-masked fresh-file mode (see
+/// `fresh_output_mode`): create an empty 0666 probe, stat it, remove
+/// it. The probe never holds contents, so its brief existence at
+/// final permissions leaks nothing; the real temp stays 0600 until
+/// its bytes are synced. Any probe failure keeps the output
+/// owner-only rather than guessing wider.
+#[cfg(unix)]
+fn probe_fresh_output_mode(dir: &Path) -> u32 {
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    for attempt in 0..16 {
+        let probe = dir.join(format!(".titer-cli-out-probe-{}-{attempt}", std::process::id()));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o666)
+            .open(&probe)
+        {
+            Ok(file) => {
+                let mode = file
+                    .metadata()
+                    .map(|meta| fresh_output_mode(meta.permissions().mode()))
+                    .unwrap_or(0o600);
+                drop(file);
+                let _ = fs::remove_file(&probe);
+                return mode;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return 0o600,
+        }
+    }
+    0o600
+}
+
 /// Write a headless verb's `-o` output without ever truncating the
 /// project it read (CodeRabbit #461/#464): refuse the project itself
 /// (canonical or hard-link identity), then write a fresh temp file in
 /// the output's directory — created owner-only (0600) before any
 /// bytes land, final permissions applied after — and rename it over
 /// the output entry. The rename replaces a symlink/hard-link entry
-/// itself, never its target. Where rename cannot work (read-only
-/// directory, writable existing file; non-regular destinations), the
-/// write goes through a pre-opened validated handle, never a
-/// pathname reopen.
+/// itself, never its target — except a symlink to a non-regular
+/// target (`-o /dev/stdout`, `/dev/fd/1`, a FIFO/device), which
+/// cannot be rename-replaced and is written through its validated
+/// target handle instead (sweep 158). Where rename cannot work
+/// (read-only directory, writable existing file or symlink target;
+/// non-regular destinations), the write goes through a pre-opened
+/// validated handle, never a pathname reopen. A brand-new output
+/// gets `0666 & ~umask`, never a forced 0644 (sweep 158).
 fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<(), String> {
     if same_existing_file(out_path, project) {
         return Err(format!(
@@ -527,30 +603,79 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
     }
     let out = Path::new(out_path);
     let existing = fs::symlink_metadata(out).ok();
+    // Metadata of a symlink's target, following the link (None for a
+    // non-symlink or a dangling link).
+    let target = existing
+        .as_ref()
+        .filter(|meta| meta.file_type().is_symlink())
+        .and_then(|_| fs::metadata(out).ok());
     if let Some(meta) = &existing {
         let kind = meta.file_type();
         if !kind.is_file() && !kind.is_symlink() {
             // /dev/null, a FIFO, a device: cannot be rename-replaced,
             // so write through the validated handle directly.
-            let mut file = open_validated_direct(out, project, false)?;
+            let mut file = open_validated_direct(out, project, false, false)?;
             return write_validated_direct(&mut file, out_path, rendered, false);
+        }
+        if kind.is_symlink() {
+            if let Some(target_meta) = &target {
+                if !target_meta.file_type().is_file() {
+                    // Sweep 158: `-o /dev/stdout` (and /dev/fd/1, a
+                    // symlink to a FIFO/device) — the link itself
+                    // cannot be rename-replaced (temp creation in
+                    // /dev fails), so write through the validated
+                    // target handle, link intact, exactly as the
+                    // pre-window fs::write followed the link. The
+                    // open binds the checked target identity and
+                    // refuses the project file.
+                    let mut file = open_validated_direct(out, project, false, true)?;
+                    return write_validated_direct(&mut file, out_path, rendered, false);
+                }
+            }
         }
     }
     // Preserve an existing regular file's permissions (a 0600 output
-    // must not come back umask-default after rename).
-    let existing_permissions = existing
-        .as_ref()
-        .filter(|meta| meta.file_type().is_file())
-        .map(|meta| meta.permissions());
+    // must not come back umask-default after rename). A symlink to a
+    // regular file is still rename-replaced as an entry, but carries
+    // its target's permissions/ownership, not a forced 0644
+    // (sweep 158).
+    let carry_meta = match (&existing, &target) {
+        (Some(meta), _) if meta.file_type().is_file() => Some(meta.clone()),
+        (Some(meta), Some(target_meta))
+            if meta.file_type().is_symlink() && target_meta.file_type().is_file() =>
+        {
+            Some(target_meta.clone())
+        }
+        _ => None,
+    };
+    let existing_permissions = carry_meta.as_ref().map(|meta| meta.permissions());
+    // The direct fallback follows the link only when the named entry
+    // is a symlink to a regular file (read-only directory case); a
+    // plain regular entry keeps the no-follow open.
+    let fallback_follows_link = matches!(
+        (&existing, &target),
+        (Some(meta), Some(target_meta))
+            if meta.file_type().is_symlink() && target_meta.file_type().is_file()
+    );
     // Pre-open the existing regular file as the direct-write fallback
     // BEFORE staging the temp: the handle binds the checked object,
     // so a later pathname swap cannot redirect the fallback into the
     // project. A read-only existing file simply has no fallback —
     // the rename path can still replace it in a writable directory.
     let mut direct_fallback = if existing_permissions.is_some() {
-        open_validated_direct(out, project, true).ok()
+        open_validated_direct(out, project, true, fallback_follows_link).ok()
     } else {
         None
+    };
+    // Identity the pathname must still name for the fallback to be
+    // used: the entry itself, or — when the fallback followed a
+    // symlink to its target — that target.
+    let fallback_path_identity = |out: &Path| {
+        if fallback_follows_link {
+            path_identity(out)
+        } else {
+            entry_identity(out)
+        }
     };
     let dir = out
         .parent()
@@ -587,8 +712,8 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                             // not silently change hands; if the group
                             // cannot be carried, drop group bits
                             // rather than grant a different group.
-                            let mut mode = match &existing {
-                                Some(meta) if meta.file_type().is_file() => {
+                            let mode = match &carry_meta {
+                                Some(meta) => {
                                     extern "C" {
                                         fn fchown(fd: i32, uid: u32, gid: u32) -> i32;
                                     }
@@ -604,11 +729,13 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                                     }
                                     mode
                                 }
-                                _ => 0o644,
+                                // Sweep 158: a fresh output (or a
+                                // dangling symlink being replaced)
+                                // gets 0666 & ~umask via the probe,
+                                // never a forced world-readable 0644
+                                // under a restrictive umask.
+                                None => probe_fresh_output_mode(dir),
                             };
-                            if existing_permissions.is_none() {
-                                mode = 0o644;
-                            }
                             file.set_permissions(fs::Permissions::from_mode(mode))
                         }
                         #[cfg(not(unix))]
@@ -635,7 +762,7 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                         // names that same object.
                         match direct_fallback.as_mut() {
                             Some(file)
-                                if matches!((entry_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) =>
+                                if matches!((fallback_path_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) =>
                             {
                                 write_validated_direct(file, out_path, rendered, true)
                             }
@@ -652,7 +779,7 @@ fn write_cli_output(out_path: &str, project: &str, rendered: &[u8]) -> Result<()
                 // pre-opened validated handle can still write the
                 // existing file in place.
                 match direct_fallback.as_mut() {
-                    Some(file) if matches!((entry_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) => {
+                    Some(file) if matches!((fallback_path_identity(out), handle_identity(file)), (Some(a), Some(b)) if a == b) => {
                         return write_validated_direct(file, out_path, rendered, true);
                     }
                     _ => {
@@ -2528,13 +2655,19 @@ mod tests {
         let project = dir.join("x.hlx");
         fs::write(&project, b"PROJECT").unwrap();
         let project_str = project.to_string_lossy().into_owned();
-        // A new output gets the conventional 0644, staged through an
-        // owner-only temp (CodeRabbit #464).
+        // Sweep 158: a new output gets 0666 & ~umask — the same mode
+        // a plain fs::write produces under this process's umask —
+        // staged through an owner-only temp (CodeRabbit #464), never
+        // a forced 0644 under a restrictive umask. Comparing against
+        // a reference file avoids mutating the process-wide umask,
+        // which would race parallel tests.
         let fresh = dir.join("fresh.md");
         write_cli_output(&fresh.to_string_lossy(), &project_str, b"NEW").unwrap();
+        let reference = dir.join("reference.md");
+        fs::write(&reference, b"REF").unwrap();
         assert_eq!(
             fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
-            0o644
+            fs::metadata(&reference).unwrap().permissions().mode() & 0o777
         );
         // Read-only directory + writable existing file: the fallback
         // writes through the pre-opened validated handle, in place,
@@ -2557,10 +2690,73 @@ mod tests {
         // the project by a pathname swap.
         let link = dir.join("link.md");
         std::os::unix::fs::symlink(&project, &link).unwrap();
-        assert!(open_validated_direct(&link, &project_str, true).is_err());
+        assert!(open_validated_direct(&link, &project_str, true, false).is_err());
         let hard = dir.join("hard.md");
         fs::hard_link(&project, &hard).unwrap();
-        assert!(open_validated_direct(&hard, &project_str, true).is_err());
+        assert!(open_validated_direct(&hard, &project_str, true, false).is_err());
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_cli_output_symlink_targets_and_fresh_mode_helper() {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Sweep 158: the fresh-mode helper keeps exactly the
+        // umask-masked creation bits (0600 under umask 077, 0644
+        // under 022) and strips type/execute bits.
+        assert_eq!(fresh_output_mode(0o100600), 0o600);
+        assert_eq!(fresh_output_mode(0o100644), 0o644);
+        assert_eq!(fresh_output_mode(0o100777), 0o666);
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // Sweep 158: a symlink to a non-regular target (/dev/null,
+        // like /dev/stdout or /dev/fd/1) is written through, link
+        // intact, instead of failing on temp creation in /dev.
+        let dev_link = dir.join("devnull.md");
+        std::os::unix::fs::symlink("/dev/null", &dev_link).unwrap();
+        write_cli_output(&dev_link.to_string_lossy(), &project_str, b"NEW").unwrap();
+        assert!(fs::symlink_metadata(&dev_link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_link(&dev_link).unwrap(), Path::new("/dev/null"));
+        // Sweep 158: replacing a symlink to a 0600 regular file
+        // carries the target's mode, replaces the link entry (target
+        // untouched), and never widens to a forced 0644.
+        let target = dir.join("target.md");
+        fs::write(&target, b"OLD").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let link = dir.join("link.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        write_cli_output(&link.to_string_lossy(), &project_str, b"NEW").unwrap();
+        assert!(!fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(&link).unwrap(), b"NEW");
+        assert_eq!(
+            fs::metadata(&link).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"OLD");
+        // Sweep 158: a symlink to a writable regular file inside a
+        // read-only directory writes through to the target via the
+        // pre-opened validated fallback, link intact.
+        let ro = dir.join("ro");
+        fs::create_dir_all(&ro).unwrap();
+        let ro_link = ro.join("out.md");
+        std::os::unix::fs::symlink(&target, &ro_link).unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = write_cli_output(&ro_link.to_string_lossy(), &project_str, b"THROUGH");
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"THROUGH");
+        assert!(fs::symlink_metadata(&ro_link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
