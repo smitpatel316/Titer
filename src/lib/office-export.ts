@@ -173,10 +173,6 @@ export interface OfficeImage {
   embeddedData?: OfficeEmbeddedFile[];
 }
 
-/** A name as a file stem: path separators, Windows-illegal characters
- *  and controls become `-`, whitespace collapses, leading/trailing dots
- *  and spaces go, over-long stems are cut. Same rules as
- *  `sanitizeExportAllStem` (export-all.ts) — keep the two in step. */
 /** The file a linked picture lives in: the caller's `linkName`, or the
  *  image title as `<title>.png`. `taken` holds the names already used
  *  in this document — a second image with the same title gets `-2`,

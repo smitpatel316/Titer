@@ -87,9 +87,9 @@ export const EXPORT_ALL_EXTENSION: Record<ExportFormat, string> = {
 /** A node name as a file stem: path separators, Windows-illegal
  *  characters and control characters become `-`, leading/trailing dots
  *  and spaces go, over-long stems are cut. Falls back to `fallback`
- *  when nothing survives. (Mirrors `sanitizeFileStem` in
- *  `src/store/mcp-export.ts` and `sanitize_export_stem` in Rust — keep
- *  the three in step.) */
+ *  when nothing survives. (The canonical `sanitizeFileStem` in
+ *  `./paths`; mirrors `sanitize_export_stem` in Rust — keep the two
+ *  in step.) */
 export const sanitizeExportAllStem = sanitizeFileStem;
 
 /** The folder a batch writes into when the user picks none (seq 179):

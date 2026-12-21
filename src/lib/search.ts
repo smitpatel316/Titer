@@ -1,5 +1,6 @@
 // The project's search (Edit ▸ Find, ⌘F): every text it holds, in the sidebar's order.
-// Items' names and notes, floating notes; tables' column and group names, row titles and
+// Items' names and notes, floating notes; info sheets' constants (name, value, notes)
+// and info notes; tables' column and group names, row titles and
 // cells as typed; graphs' titles, reference lines' and drawings' texts. Analyses' results are R's, computed
 // again each time: not searched. Any case, anywhere in the text. Filters typed anywhere in
 // it, any case (`FILTERS`: "#t Ki", "ki #T"), keep some items or texts; alone, they list them.
@@ -147,6 +148,15 @@ export function searchProject(nodes: Record<string, ProjectNode>, order: string[
         for (const c of node.info.constants) {
           add(id, "Constant name", c.name);
           add(id, c.name.trim() ? `Constant (${c.name.trim()})` : "Constant value", c.value);
+        }
+        // Sweep 156: a constant's own notes are project text too.
+        for (const c of node.info.constants) {
+          if (c.notes) add(id, c.name.trim() ? `Constant (${c.name.trim()}) notes` : "Constant notes", c.notes);
+        }
+      }
+      if (notes && !any) {
+        for (const c of node.info.constants) {
+          if (c.notes) add(id, c.name.trim() ? `Constant (${c.name.trim()}) notes` : "Constant notes", c.notes);
         }
       }
       if (any || notes) add(id, "Info notes", node.info.notes);
