@@ -1767,7 +1767,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // export (single + --all) routes through the project-overwrite guard.
     ok(cli.includes("write_cli_output(&path, &project, text.as_bytes())"), "export --out must use write_cli_output");
     ok(
-      cli.includes("write_cli_output(&file_path.to_string_lossy(), project, &content)"),
+      cli.includes("write_cli_output(&file_path.to_string_lossy(), project, content.as_bytes())"),
       "export --all must use write_cli_output with the project path",
     );
     ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
