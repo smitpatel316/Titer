@@ -10,6 +10,7 @@ import { mergeProjects } from "../../src/lib/project-merge";
 import { collectGraphsLayoutsNotWritten, formatWriteReport } from "../../src/lib/prism-write-report";
 import { formatProjectReportMarkdown } from "../../src/lib/project-report";
 import type { ProjectNode } from "../../src/store/types";
+import { conclusionOf } from "../../src/stats/report/conclusion";
 
 const table = (id: string, name: string, folderId?: string): ProjectNode =>
   ({
@@ -173,7 +174,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(!cli.includes("entry_identity(out) == handle_identity(file)"), "None==None never matches");
     strictEqual(cli.split("matches!((entry_identity(out), handle_identity(file))").length - 1, 2);
     const conclusion = readFileSync("src/stats/report/conclusion.ts", "utf8");
-    ok(conclusion.includes("const shareOf = acrossCols ? table.titles[0]"), "transposed trend names first row");
+    ok(conclusion.includes("const shareOf = acrossCols ? table.titles[complete[0]"), "transposed trend names first complete row");
     ok(conclusion.includes("top && top.count > 0"), "empty frequency bins say no values");
     const rustReport = readFileSync("src-tauri/src/cli_report.rs", "utf8");
     ok(rustReport.includes("to_ascii_lowercase()"), "rust link scheme case-insensitive");
@@ -191,5 +192,217 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(floating.includes("<FormattedNoteText"), "floating notes render runs");
     const inspector = readFileSync("src/components/inspector.tsx", "utf8");
     ok(inspector.includes("Note preview"), "inspector note preview");
+  });
+
+  // sweep-158 conclusions lane: behavioral pins for conclusionOf
+  // (chi trend, survival, smooth, ANOVA trend, p-value stack,
+  // binding/enzyme, dose-response-special, remove-baseline).
+  check("sweep 158 conclusions: chi trend uses complete rows, weighted direction", () => {
+    const concl = (type: string, params: unknown, result: unknown, analyzed: unknown, table: unknown) =>
+      conclusionOf(type as never, params as never, result as never, analyzed as never, table as never);
+    const col = (name: string, byRow: (number | null)[]) => ({
+      name,
+      byRow,
+      values: byRow.filter((v) => v != null),
+    });
+    // Incomplete first row; complete shares .9/.1/.2/.8 with totals
+    // 10/1000/1000/10 — unweighted slope falls, Cochran–Armitage rises.
+    const text = concl(
+      "chi-square",
+      {},
+      {
+        stats: [
+          { label: "P value", value: 0.01 },
+          { label: "Chi-square for trend", value: 9 },
+          { label: "P value (test for trend)", value: 0.003 },
+        ],
+        groups: [],
+        notes: "",
+      },
+      { sets: [{ name: "Yes", n: 317 }, { name: "No", n: 1703 }] },
+      {
+        titles: ["Incomplete", "R1", "R2", "R3", "R4"],
+        columns: [col("Yes", [null, 9, 100, 200, 8]), col("No", [5, 1, 900, 800, 2])],
+        sets: [],
+      },
+    );
+    ok(text?.includes("rises steadily down the rows"), text);
+    // Transposed: 2 complete rows x 3 columns plus an incomplete row —
+    // orientation and the named row come from the complete matrix.
+    const across = concl(
+      "chi-square",
+      {},
+      {
+        stats: [
+          { label: "P value", value: 0.01 },
+          { label: "Chi-square for trend", value: 9 },
+          { label: "P value (test for trend)", value: 0.003 },
+        ],
+        groups: [],
+        notes: "",
+      },
+      { sets: [{ name: "A", n: 30 }, { name: "B", n: 30 }, { name: "C", n: 30 }] },
+      {
+        titles: ["Incomplete", "Event", "None"],
+        columns: [col("A", [null, 1, 9]), col("B", [3, 5, 5]), col("C", [4, 9, 1])],
+        sets: [],
+      },
+    );
+    ok(across?.includes("“Event”") && across.includes("across the columns"), across);
+  });
+
+  check("sweep 158 conclusions: survival trend with unreached median is neutral", () => {
+    const text = conclusionOf(
+      "survival" as never,
+      {} as never,
+      {
+        stats: [{ label: "P value", value: 0.01 }],
+        groups: [],
+        notes: "",
+        subtitle: "Log-rank test for trend",
+        survivalGroups: [
+          { group: "A", median: 100 },
+          { group: "B", median: 90 },
+          { group: "C", median: null },
+        ],
+      } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(text?.includes("longer or shorter"), text);
+    ok(!text?.includes("gets shorter"), text);
+  });
+
+  check("sweep 158 conclusions: smooth/differentiate claims only its operation", () => {
+    const text = conclusionOf(
+      "smooth-differentiate-integrate" as never,
+      {} as never,
+      { stats: [{ label: "First derivative(Y) — N", value: 9 }], groups: [], notes: "" } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(text?.includes("The first derivative was computed for “Y”"), text);
+    ok(!text?.includes("smoothed curve, its slope and its area"), text);
+  });
+
+  check("sweep 158 conclusions: ANOVA trend log scale and null P", () => {
+    const base = (trendP: number | null) =>
+      conclusionOf(
+        "anova" as never,
+        { lognormal: true } as never,
+        {
+          stats: [
+            { label: "P value", value: 0.01 },
+            { label: "Slope (test for linear trend)", value: 0.2 },
+            { label: "P value (linear trend)", value: trendP },
+          ],
+          groups: [{ name: "A" }, { name: "B" }, { name: "C" }],
+          notes: "",
+        } as never,
+        undefined as never,
+        { titles: [], columns: [], sets: [] } as never,
+      );
+    const logText = base(0.01);
+    ok(logText?.includes("on the log scale"), logText);
+    const nullText = base(null);
+    ok(nullText?.includes("could not be computed"), nullText);
+    ok(!nullText?.includes("don't show a linear trend"), nullText);
+  });
+
+  check("sweep 158 conclusions: p-value stack discoveries, capped list", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      label: `Row ${i + 1}`,
+      rank: i + 1,
+      p: 0.001,
+      adjusted: 0.01,
+      flagged: true,
+    }));
+    const text = conclusionOf(
+      "p-value-stack" as never,
+      {} as never,
+      { stats: [], groups: [], notes: "", pValueRows: rows, pValueFlagLabel: "Discovery" } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(text?.includes("are discoveries"), text);
+    ok(text?.includes("and 2 more"), text);
+    ok(!text?.includes("remain significant"), text);
+  });
+
+  check("sweep 158 conclusions: binding two-site/kinetics and Morrison Kiapp", () => {
+    const coef = (term: string, estimate: number) => ({
+      term,
+      estimate,
+      stdError: null,
+      t: null,
+      p: null,
+      low: estimate / 2,
+      high: estimate * 2,
+    });
+    const twoSite = conclusionOf(
+      "binding-saturation" as never,
+      {} as never,
+      {
+        stats: [],
+        groups: [],
+        notes: "",
+        coefficients: [coef("BmaxHi", 60), coef("KdHi", 1), coef("BmaxLo", 40), coef("KdLo", 50)],
+      } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(twoSite?.includes("BmaxHi") && twoSite.includes("KdLo"), twoSite);
+    const kinetics = conclusionOf(
+      "binding-kinetics" as never,
+      {} as never,
+      {
+        stats: [{ label: "Half-life", value: 7 }],
+        groups: [],
+        notes: "",
+        coefficients: [coef("Kobs", 0.1)],
+      } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(kinetics?.includes("Kobs") && kinetics.includes("half-life"), kinetics);
+    const morrison = conclusionOf(
+      "enzyme-inhibition" as never,
+      {} as never,
+      { stats: [], groups: [], notes: "", coefficients: [coef("Kiapp", 3)] } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(morrison?.includes("Kiapp"), morrison);
+  });
+
+  check("sweep 158 conclusions: dose Kb units/series, slope note, baseline wording", () => {
+    const dose = (notes: string) =>
+      conclusionOf(
+        "dose-response-special" as never,
+        {} as never,
+        {
+          stats: [
+            { label: "EC50 (control)", value: 10 },
+            { label: "Kb (nM)", value: 5 },
+            { label: "Dose ratio (B = 10 nM)", value: 3 },
+          ],
+          groups: [],
+          notes,
+        } as never,
+        undefined as never,
+        { titles: [], columns: [], sets: [] } as never,
+      );
+    const plain = dose("");
+    ok(plain?.includes("Kb = 5 nM") && plain.includes("for “B = 10 nM”"), plain);
+    const flagged = dose("Schild slope ≠ 1 — antagonism may not be simply competitive; the pA2 is not a pKb.");
+    ok(flagged?.includes("not a Kb") && !flagged.includes("giving Kb"), flagged);
+    const baseline = conclusionOf(
+      "remove-baseline" as never,
+      { baselineMethod: "mean-first-n" } as never,
+      { stats: [{ label: "Baseline for “Y”", value: 2 }], groups: [], notes: "" } as never,
+      undefined as never,
+      { titles: [], columns: [], sets: [] } as never,
+    );
+    ok(baseline && !baseline.includes("starts from zero"), baseline);
   });
 }
