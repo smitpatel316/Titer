@@ -4,6 +4,19 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Duration};
 use tauri::AppHandle;
 
+/// Deserialize an `Option<Option<T>>` field so JSON null is `Some(None)`
+/// (clear) and a missing key is `None` (leave) — plain serde maps both
+/// to the outer `None`, so "null clears" would never reach the frontend
+/// (sweep 160). Pair with `#[serde(default, deserialize_with = ...)]`:
+/// `default` covers the missing key, this covers a present one.
+fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 // ── Project tools (L2, v1.6.0) ───────────────────────────────────────────
 // The window-making half lives in the shell (crate root); the file-writing
 // half lives in the frontend dispatcher — Rust never serialises a project
@@ -690,7 +703,7 @@ pub struct UpdateSheetMetadataArgs {
     /// shown by titer_list_tables.
     pub node_id: String,
     /// The sheet's note (the sidebar note); null clears it. Omit to leave.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "double_option")]
     pub note: Option<Option<String>>,
     /// Finder-style tag colours: red, orange, yellow, green, blue, purple
     /// or gray. An empty array clears the tags. Omit to leave.
@@ -698,7 +711,7 @@ pub struct UpdateSheetMetadataArgs {
     pub tags: Option<Vec<String>>,
     /// Navigator highlight colour: red, orange, yellow, green, blue or
     /// purple; null clears it. Omit to leave.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "double_option")]
     pub highlight: Option<Option<String>>,
 }
 
@@ -1211,8 +1224,8 @@ pub struct EditTableArgs {
     /// blue, green, purple, orange, tan or gray — or null to clear the
     /// cell. The field must be present for the op: absent is an error,
     /// null clears. (An `Option<Option<String>>`: JSON null is Some(None),
-    /// a missing key is None.)
-    #[serde(default)]
+    /// a missing key is None — via `double_option`, sweep 160.)
+    #[serde(default, deserialize_with = "double_option")]
     pub color: Option<Option<String>>,
     /// freeze-title: whether the row-title column stays visible scrolling.
     #[serde(default)]
@@ -1295,8 +1308,8 @@ pub struct EditTableArgs {
     /// to clear back to Default (full precision). The field must be
     /// present for the op: absent is an error, null clears. (An
     /// `Option<Option<i64>>`: JSON null is Some(None), a missing key is
-    /// None.)
-    #[serde(default)]
+    /// None — via `double_option`, sweep 160.)
+    #[serde(default, deserialize_with = "double_option")]
     pub places: Option<Option<i64>>,
     /// sort-rows: the sort direction — "asc" (default) or "desc".
     #[serde(default)]
@@ -2581,3 +2594,48 @@ pub struct DeleteFloatingNoteArgs {
     pub note_id: String,
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Sweep 160: "null clears" must survive deserialization as
+    // Some(None), distinct from an omitted field's None — plain serde
+    // collapsed both to the outer None.
+    #[test]
+    fn double_option_distinguishes_null_from_absent() {
+        let cleared: UpdateSheetMetadataArgs = serde_json::from_value(
+            serde_json::json!({ "node_id": "t1", "note": null, "highlight": null }),
+        )
+        .expect("null note/highlight deserialize");
+        assert_eq!(cleared.note, Some(None));
+        assert_eq!(cleared.highlight, Some(None));
+
+        let omitted: UpdateSheetMetadataArgs =
+            serde_json::from_value(serde_json::json!({ "node_id": "t1" }))
+                .expect("omitted note/highlight deserialize");
+        assert_eq!(omitted.note, None);
+        assert_eq!(omitted.highlight, None);
+
+        let set: UpdateSheetMetadataArgs = serde_json::from_value(
+            serde_json::json!({ "node_id": "t1", "note": "assay 3", "highlight": "green" }),
+        )
+        .expect("set note/highlight deserialize");
+        assert_eq!(set.note, Some(Some("assay 3".to_string())));
+        assert_eq!(set.highlight, Some(Some("green".to_string())));
+
+        let edit_cleared: EditTableArgs = serde_json::from_value(serde_json::json!({
+            "table_id": "t1", "op": "set-cell-background", "color": null, "places": null
+        }))
+        .expect("null color/places deserialize");
+        assert_eq!(edit_cleared.color, Some(None));
+        assert_eq!(edit_cleared.places, Some(None));
+
+        let edit_omitted: EditTableArgs = serde_json::from_value(
+            serde_json::json!({ "table_id": "t1", "op": "set-cell-background" }),
+        )
+        .expect("omitted color/places deserialize");
+        assert_eq!(edit_omitted.color, None);
+        assert_eq!(edit_omitted.places, None);
+    }
+}
