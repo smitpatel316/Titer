@@ -9,8 +9,8 @@ use crate::cli::{
     check_duplicate_node_ids, check_project_extension, project_and_nodes, read_project_file,
 };
 use crate::cli_results::{
-    cached_result_plausible, format_json_value, md_cell, normalized_cached_error,
-    MALFORMED_CACHED_RESULT,
+    cached_result_plausible, code_id, escape_note_text, format_json_value, md_cell,
+    normalized_cached_error, MALFORMED_CACHED_RESULT,
 };
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -77,12 +77,6 @@ fn node_type(node: &Value) -> &str {
 /// "**Name** (`id`)" for a node's parent sheet, _none_ when it has no
 /// parent, the dangling id when the parent node is gone (sweep 157:
 /// same-named sheets must stay distinguishable in the report).
-/// An id inside backticks: a backtick or newline in a hand-edited id
-/// must not break out of the code span.
-fn code_id(id: &str) -> String {
-    id.replace(['`', '\r', '\n'], "'")
-}
-
 fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
     match node.get("parentId").and_then(Value::as_str) {
         Some(pid) => match nodes.get(pid) {
@@ -95,103 +89,6 @@ fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
         },
         None => "_none_".to_string(),
     }
-}
-
-/// Escape a note line's leading Markdown structure (#, >, -, …): the
-/// user's text, not report structure (sweep 157).
-fn escape_note_text(text: &str) -> String {
-    // Parity with the TS report's escapeNoteText (sweep 158): headings,
-    // quotes, lists (bulleted and numbered), fences, setext/thematic
-    // lines, indented code and raw HTML are structure, not note text.
-    text.lines()
-        .map(|line| {
-            let trimmed = line.trim_start();
-            let lead = line.len() - trimmed.len();
-            // Char-aware (sweep 158): `at` is a byte offset into
-            // `trimmed`; slicing one byte panicked on a multibyte
-            // first character (e.g. an indented "élan").
-            let escape_at = |at: usize| {
-                let ch_len = trimmed[at..].chars().next().map_or(0, char::len_utf8);
-                format!(
-                    "{}\\{}{}",
-                    &line[..lead + at],
-                    &trimmed[at..at + ch_len],
-                    &trimmed[at + ch_len..]
-                )
-            };
-            if line.starts_with("    ") || line.starts_with('\t') {
-                // Dedent to three spaces (sweep 158, TS parity): four
-                // spaces / a tab is a CommonMark indented code block,
-                // and a backslash inside it stays literal. The dedented
-                // remainder still needs its own structure escaped.
-                if trimmed.is_empty() {
-                    return line.to_string();
-                }
-                return format!("   {}", escape_note_text(trimmed));
-            }
-            // Thematic breaks (***/___/---, optionally spaced) and
-            // GFM table lines are structure too (sweep 158).
-            let thematic = {
-                let mut chars = trimmed.chars().filter(|c| !c.is_whitespace());
-                match chars.next() {
-                    Some(c @ ('*' | '_' | '-')) => {
-                        trimmed.matches(c).count() >= 3 && chars.all(|x| x == c)
-                    }
-                    _ => false,
-                }
-            };
-            if thematic || trimmed.starts_with('|') {
-                return escape_at(0);
-            }
-            match trimmed.chars().next() {
-                Some('<') => escape_at(0),
-                Some('#') => {
-                    let hashes = trimmed.chars().take_while(|c| *c == '#').count();
-                    if hashes <= 6
-                        && trimmed[hashes..].chars().next().is_none_or(|c| c.is_whitespace())
-                    {
-                        escape_at(0)
-                    } else {
-                        line.to_string()
-                    }
-                }
-                Some('>') => escape_at(0),
-                Some(c @ ('-' | '+' | '*')) => {
-                    let rest = &trimmed[1..];
-                    if rest.is_empty()
-                        || rest.starts_with(char::is_whitespace)
-                        || (c == '-'
-                            && trimmed.chars().all(|c| c == '-' || c.is_whitespace())
-                            && trimmed.matches('-').count() >= 3)
-                    {
-                        escape_at(0)
-                    } else {
-                        line.to_string()
-                    }
-                }
-                Some(c) if c.is_ascii_digit() => {
-                    let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
-                    let rest = &trimmed[digits..];
-                    if (rest.starts_with('.') || rest.starts_with(')'))
-                        && rest[1..].starts_with(char::is_whitespace)
-                    {
-                        escape_at(digits)
-                    } else {
-                        line.to_string()
-                    }
-                }
-                _ if trimmed.starts_with("```")
-                    || trimmed.starts_with("~~~")
-                    || (trimmed.len() >= 3
-                        && trimmed.chars().all(|c| c == '=' || c.is_whitespace())) =>
-                {
-                    escape_at(0)
-                }
-                _ => line.to_string(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// A floating note's link, emitted safely (sweep 157): an autolink only
@@ -217,7 +114,7 @@ fn floating_link(link: Option<&str>) -> String {
         // code, link and HTML punctuation as well as parens.
         let mut escaped = String::new();
         for c in text.chars() {
-            if "\\()*_`[]<>".contains(c) {
+            if "\\()*_`[]<>~&".contains(c) { // sweep 159: ~ and & are live too
                 escaped.push('\\');
             }
             escaped.push(c);
@@ -394,7 +291,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
             let row_count = rows.map_or(0, Vec::len);
             let col_count = cols.map_or(0, Vec::len);
             let mut meta = vec![
-                format!("Type: `{}`", table_type.replace('`', "'")),
+                format!("Type: `{}`", code_id(table_type)), // sweep 159: code-span text
                 format!("Dimensions: {row_count} × {col_count}"),
             ];
             if node.get("frozen").and_then(Value::as_bool).unwrap_or(false) {
@@ -445,7 +342,7 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                     // error status, never its stats. A stored error
                     // string still wins.
                     if let Some(err) = normalized_cached_error(obj) {
-                        parts.push(format!("Status: **error** — {err}"));
+                        parts.push(format!("Status: **error** — {}", md_cell(&err))); // sweep 159
                     } else if !cached_result_plausible(node, obj) {
                         parts.push(format!("Status: **error** — {MALFORMED_CACHED_RESULT}"));
                     } else {
@@ -453,10 +350,10 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                             parts.push(format!("_{}_", md_cell(sub)));
                         }
                         if let Some(summary) = non_empty_trimmed(obj.get("summary")) {
-                            parts.push(format!("**Summary:** {summary}"));
+                            parts.push(format!("**Summary:** {}", escape_note_text(summary)));
                         }
                         if let Some(eq) = non_empty_trimmed(obj.get("equation")) {
-                            parts.push(format!("**Equation:** `{}`", eq.replace('`', "'")));
+                            parts.push(format!("**Equation:** `{}`", code_id(eq)));
                         }
                         if let Some(arr) = obj.get("stats").and_then(Value::as_array) {
                             // Sweep 157: keep whitespace-label rows
@@ -921,5 +818,53 @@ mod tests {
     fn rejects_prism_extension() {
         let err = export_project_report("/tmp/sample.prism").unwrap_err();
         assert!(err.contains(".prism") || err.contains("Prism"));
+    }
+
+    #[test]
+    fn escapes_sibling_fields_and_note_structure_159() {
+        // Sweep 159 parity with the TS escaper: short setext
+        // underlines, pipe-less table delimiters, link/footnote
+        // reference definitions, lone-\r endings; raw tableType /
+        // graphType / error / summary / equation are text.
+        assert_eq!(escape_note_text("="), "\\=");
+        assert_eq!(escape_note_text("--"), "\\--");
+        assert_eq!(escape_note_text("a|b\n---|---"), "a|b\n\\---|---");
+        assert_eq!(escape_note_text("[x]: https://example.org"), "\\[x]: https://example.org");
+        assert_eq!(escape_note_text("[^1]: note"), "\\[^1]: note");
+        assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
+        assert_eq!(floating_link(Some("a & b ~c")), " (a \\& b \\~c)");
+
+        let fixture = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["t1", "g1"],
+                "childOrder": { "t1": ["a1", "a2"] },
+                "nodes": {
+                    "t1": { "id": "t1", "type": "table", "name": "Data", "parentId": null,
+                            "tableType": "col`umn\n# TableType",
+                            "data": { "columns": ["A"], "rows": [] } },
+                    "a1": { "id": "a1", "type": "analysis", "name": "Fit", "parentId": "t1",
+                            "analysisType": "compare-two-groups",
+                            "cachedResult": { "testType": "compare-two-groups", "groups": [],
+                                "stats": [], "notes": "",
+                                "summary": "intro\n# SummaryHead",
+                                "equation": "y=`x`\r# EquationHead" } },
+                    "a2": { "id": "a2", "type": "analysis", "name": "Bad", "parentId": "t1",
+                            "cachedResult": { "error": "Bad <b> & ~x" } },
+                    "g1": { "id": "g1", "type": "graph", "name": "Graph", "parentId": "t1",
+                            "graphType": "mean`error\n# GraphType" }
+                }
+            }
+        });
+        let path = write_fixture("escaping159", &fixture.to_string());
+        let md = export_project_report(path.to_str().unwrap()).expect("report");
+        assert!(md.contains("Type: `col'umn'# TableType`"), "{md}");
+        assert!(md.contains("Type: `mean'error'# GraphType`"), "{md}");
+        assert!(md.contains("**error** — Bad \\<b\\> \\& \\~x"), "{md}");
+        assert!(md.contains("\\# SummaryHead"), "{md}");
+        assert!(md.contains("**Equation:** `y='x''# EquationHead`"), "{md}");
+        assert!(!md.contains("\n# SummaryHead"), "{md}");
+        assert!(!md.contains("\n# EquationHead"), "{md}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

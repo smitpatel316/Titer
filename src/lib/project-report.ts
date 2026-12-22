@@ -5,7 +5,13 @@
 import type { AnalysisResult } from "../stats/types";
 import type { ProjectNode } from "../store/types";
 import { methodsSentence } from "./copy-methods";
-import { formatAnalysisMarkdown, mdCell, mdTable } from "./results-markdown";
+import {
+  codeSpanText as codeId,
+  escapeNoteText,
+  formatAnalysisMarkdown,
+  mdCell,
+  mdTable,
+} from "./results-markdown";
 
 export interface ProjectReportInput {
   filePath?: string | null;
@@ -65,41 +71,6 @@ function demoteHeadings(markdown: string): string {
     .replace(/^(#{1,6})(?=\s|$)/gm, (hashes) => "#".repeat(Math.min(6, hashes.length + 2)));
 }
 
-/** Escape a note's leading Markdown structure (sweep 157): a note line
- *  starting "# …", "> …" or "- …" is the user's text, not a heading,
- *  quote or list in the report. Applied per line; the backslash renders
- *  as the literal character. */
-function escapeNoteText(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .map((line) => {
-      // Sweep 158: indented code (4+ spaces / a tab) and raw HTML blocks
-      // are structure too; a note line is the user's text. Dedent to
-      // three spaces — a backslash inside an indented code block stays
-      // literal — then escape the remainder's own structure.
-      if (/^(?: {4}|\t)/.test(line)) {
-        const rest = line.replace(/^\s+/, "");
-        return rest ? `   ${escapeNoteText(rest)}` : line;
-      }
-      // Thematic breaks (***) / (___) and GFM table lines too.
-      if (/^\s*(?:(?:\*\s*){3,}|(?:_\s*){3,}|\|)/.test(line)) {
-        return line.replace(/^(\s*)(.)/, "$1\\$2");
-      }
-      if (/^\s*</.test(line)) return line.replace(/^(\s*)</, "$1\\<");
-      if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
-        return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
-      }
-      if (/^\s*\d+[.)]\s/.test(line)) {
-        return line.replace(/^(\s*\d+)([.)])/, "$1\\$2");
-      }
-      if (/^\s*(?:```|~~~|---+\s*$|===+\s*$)/.test(line)) {
-        return line.replace(/^(\s*)(.)/, "$1\\$2");
-      }
-      return line;
-    })
-    .join("\n");
-}
-
 /** A floating note's link, emitted safely (sweep 157): an autolink only
  *  when it is URL-like with no spaces/parens; anything else is plain
  *  parenthesised text with its parens escaped. */
@@ -109,18 +80,12 @@ function floatingLink(link: string | undefined): string {
   // Sweep 158: a backslash in the URL breaks the autolink (it escapes
   // the closing >), so such links take the plain-text branch.
   if (/^(?:https?:\/\/|mailto:)[^\s()<>\\]+$/i.test(text)) return ` (<${text}>)`;
-  return ` (${text.replace(/([\\()*_`[\]<>])/g, "\\$1")})`; // sweep 158: plain text, not Markdown
+  return ` (${text.replace(/([\\()*_`[\]<>~&])/g, "\\$1")})`; // sweep 158/159: plain text, not Markdown
 }
 
 /** "Parent: **Name** (`id`)" material — the node's parent sheet, or
  *  _none_ / the dangling id when there is no parent node (sweep 157:
  *  same-named sheets must stay distinguishable in the report). */
-/** An id inside backticks: a backtick or newline in a hand-edited id
- *  must not break out of the code span. */
-function codeId(id: string): string {
-  return id.replace(/[`\r\n]/g, "'");
-}
-
 function parentLabel(project: ProjectReportInput, node: ProjectNode): string {
   const parent = node.parentId ? project.nodes[node.parentId] : undefined;
   if (parent) return `**${mdCell(parent.name)}** (\`${codeId(parent.id)}\`)`;
@@ -142,7 +107,7 @@ export function formatProjectReportMarkdown(
   options: ProjectReportOptions = {},
 ): string {
   const ordered = orderProjectNodes(project);
-  const title = projectTitle(project, options).replace(/\r?\n/g, " ");
+  const title = projectTitle(project, options).replace(/\r\n|[\r\n]/g, " ");
   const sections: string[] = [`# ${mdCell(title)}`]; // sweep 157: escape like the CLI report
 
   const tables = ordered.filter((n) => n.type === "table");
@@ -198,7 +163,7 @@ export function formatProjectReportMarkdown(
       const cols = node.data?.columns ?? [];
       const rows = node.data?.rows ?? [];
       const meta = [
-        `Type: \`${node.tableType ?? "unknown"}\``,
+        `Type: \`${codeId(node.tableType ?? "unknown")}\``, // sweep 159: code-span text
         `Dimensions: ${rows.length} × ${cols.length}`,
       ];
       if (node.frozen) meta.push("Frozen");
@@ -238,7 +203,7 @@ export function formatProjectReportMarkdown(
         const parts = [
           `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
           parentLine,
-          `Status: **error** — ${err.replace(/\r?\n/g, " ").trim() || "unknown error"}`,
+          `Status: **error** — ${mdCell(err.trim() || "unknown error")}`, // sweep 159: error is text
         ];
         if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
         blocks.push(parts.join("\n\n"));
@@ -280,7 +245,7 @@ export function formatProjectReportMarkdown(
   if (graphs.length > 0) {
     sections.push(
       sheetSection("## Graphs", graphs, (node) => {
-        const meta = [`Type: \`${node.graphType ?? "unknown"}\``];
+        const meta = [`Type: \`${codeId(node.graphType ?? "unknown")}\``]; // sweep 159
         if (node.sourceTableIds?.length) {
           meta.push(
             `Also plots: ${node.sourceTableIds
@@ -324,7 +289,7 @@ export function formatProjectReportMarkdown(
   const floatingEntries: string[] = [];
   for (const node of ordered) {
     for (const note of node.floatingNotes ?? []) {
-      const text = note.text.replace(/\r?\n/g, " ").trim();
+      const text = note.text.replace(/\r\n|[\r\n]/g, " ").trim(); // sweep 159: lone \r too
       if (!text) continue;
       floatingEntries.push(
         `- **${mdCell(node.name)}:** ${escapeNoteText(text)}${floatingLink(note.link)}`,

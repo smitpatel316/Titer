@@ -14,12 +14,71 @@ export function mdCell(value: unknown): string {
   // parents, columns, cells).
   return (
     String(value)
-      .replace(/\r?\n/g, " ")
+      .replace(/\r\n|[\r\n]/g, " ") // sweep 159: a lone \r is a line ending too
       .replace(/\\/g, "\\\\")
       .replace(/\|/g, "\\|")
-      .replace(/([*_`[\]<>])/g, "\\$1")
+      // Sweep 159: ~ (strikethrough) and & (entities) are live too.
+      .replace(/([*_`[\]<>~&])/g, "\\$1")
       .trim() || "—"
   );
+}
+
+/** Text inside a code span (equation, id, type): a backtick or a
+ *  CR/LF in a hand-edited value must not break out of the span
+ *  (sweep 159; the codeId pattern). */
+export function codeSpanText(value: string): string {
+  return value.replace(/[`\r\n]/g, "'");
+}
+
+/** Escape a note's leading Markdown structure (sweep 157): a note line
+ *  starting "# …", "> …" or "- …" is the user's text, not a heading,
+ *  quote or list in the report. Applied per line; the backslash renders
+ *  as the literal character. Shared by the project report (sweep 159)
+ *  so summary/notes escape identically everywhere. */
+export function escapeNoteText(text: string): string {
+  return text
+    .split(/\r\n|\r|\n/) // sweep 159: a lone \r is a line ending too
+    .map((line) => {
+      // Sweep 158: indented code (4+ spaces / a tab) and raw HTML blocks
+      // are structure too; a note line is the user's text. Dedent to
+      // three spaces — a backslash inside an indented code block stays
+      // literal — then escape the remainder's own structure.
+      if (/^(?: {4}|\t)/.test(line)) {
+        const rest = line.replace(/^\s+/, "");
+        return rest ? `   ${escapeNoteText(rest)}` : line;
+      }
+      // Thematic breaks (***) / (___) and GFM table lines too.
+      if (/^\s*(?:(?:\*\s*){3,}|(?:_\s*){3,}|\|)/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
+      // Sweep 159: a pipe-less GFM table delimiter row ("---|---",
+      // ":-- | --:") turns the line above it into a table header;
+      // a link/footnote reference definition ("[x]: url", "[^1]: …")
+      // vanishes and can hijack a reference elsewhere; and a setext
+      // underline of any length ("=", "==", "--" — the old patterns
+      // needed 3+) turns the line above into a heading.
+      if (/^\s*:?-+:?(?:\s*\|\s*:?-+:?)+\s*\|?\s*$/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
+      if (/^\s*\[(?:\\.|[^\]\\])+\]:/.test(line)) {
+        return line.replace(/^(\s*)\[/, "$1\\[");
+      }
+      if (/^\s*(?:=+|-+)\s*$/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
+      if (/^\s*</.test(line)) return line.replace(/^(\s*)</, "$1\\<");
+      if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
+        return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
+      }
+      if (/^\s*\d+[.)]\s/.test(line)) {
+        return line.replace(/^(\s*\d+)([.)])/, "$1\\$2");
+      }
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      }
+      return line;
+    })
+    .join("\n");
 }
 
 function mdP(value: number | null | undefined): string {
@@ -52,10 +111,11 @@ export function formatAnalysisMarkdown(
     sections.push(`_${mdCell(result.subtitle)}_`);
   }
   if (result.summary?.trim()) {
-    sections.push(`**Summary:** ${result.summary.trim()}`);
+    // Sweep 159: summary/notes are text, not report structure.
+    sections.push(`**Summary:** ${escapeNoteText(result.summary.trim())}`);
   }
   if (result.equation?.trim()) {
-    sections.push(`**Equation:** \`${result.equation.trim()}\``);
+    sections.push(`**Equation:** \`${codeSpanText(result.equation.trim())}\``);
   }
   if (options.methods?.trim()) {
     sections.push(["## Methods", "", options.methods.trim()].join("\n"));
@@ -66,10 +126,10 @@ export function formatAnalysisMarkdown(
   if (result.analyzed) {
     const clean = (v: string) =>
       v
-        .replace(/\r?\n/g, " ")
+        .replace(/\r\n|[\r\n]/g, " ")
         .replace(/\\/g, "\\\\")
         .replace(/\|/g, "\\|")
-        .replace(/([*_`[\]<>])/g, "\\$1")
+        .replace(/([*_`[\]<>~&])/g, "\\$1") // sweep 159: same set as mdCell
         .trim();
     const { sets, how, detail, left } = result.analyzed;
     const tag = (s: (typeof sets)[number]) =>
@@ -156,7 +216,7 @@ export function formatAnalysisMarkdown(
       return [pair, mdCell(c.diff), mdP(c.p)];
     });
     const label = result.comparisonsLabel?.trim() || "Multiple Comparisons";
-    sections.push([`## ${label}`, "", ...mdTable(headers, rows)].join("\n"));
+    sections.push([`## ${mdCell(label)}`, "", ...mdTable(headers, rows)].join("\n")); // sweep 159: label is text
   }
   if (result.groups.length > 0) {
     // Sweep 157: carry the descriptive extras the results view shows
@@ -205,12 +265,12 @@ export function formatAnalysisMarkdown(
   if (result.checks && result.checks.length > 0) {
     const items = result.checks.map((c) => {
       const status = c.ok ? "Pass" : "Warning";
-      return `- **${status}:** ${c.text.replace(/\r?\n/g, " ").trim()}`;
+      return `- **${status}:** ${c.text.replace(/\r\n|[\r\n]/g, " ").trim()}`;
     });
     sections.push(["## Assumption Checks", "", ...items].join("\n"));
   }
   if (result.notes?.trim()) {
-    sections.push(["## Notes", "", result.notes.trim()].join("\n"));
+    sections.push(["## Notes", "", escapeNoteText(result.notes.trim())].join("\n"));
   }
   // Sweep 156: never silently omit the result's other tables — name the
   // ones this copy does not include so a pasted report can't pass as the
