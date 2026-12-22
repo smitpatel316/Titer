@@ -2438,7 +2438,7 @@ export async function convertPrism(
               return {
                 posthoc,
                 ...extra,
-                compared: setNames.filter((n) => n !== control).map((n) => `${control}\u0000${n}`),
+                compared: setNames.filter((n) => n !== control).map((n) => `${control}^@${n}`),
               };
             warn(
               `the ${posthoc} comparisons against a control are not transferred — the ANOVA imports without comparisons.`,
@@ -2463,7 +2463,7 @@ export async function convertPrism(
               const a = setNameOf(pair.first?.col?.uid);
               const b = setNameOf(pair.second?.col?.uid);
               return a && b && a !== b && setNames.includes(a) && setNames.includes(b)
-                ? [`${a}\u0000${b}`]
+                ? [`${a}^@${b}`]
                 : [];
             });
             if (compared.length && compared.length === pairs.length) return { posthoc, ...extra, compared };
@@ -2555,7 +2555,10 @@ export async function convertPrism(
               hypotheticalValue,
               tails: "two-sided",
               gaussian: design === "ONE_SAMPLE_T_TEST",
-              effectSizes,
+              // ONE_SAMPLE parameters carry no report block, so the
+              // generic read above is always false; the runner default
+              // is true unless a report block explicitly says false.
+              effectSizes: content.report?.effectSizes !== false,
               sets: setNames,
             },
           ];
@@ -2581,7 +2584,10 @@ export async function convertPrism(
             );
           else if (post.posthoc !== "none" && post.posthoc !== "dunn")
             warn(`the ${post.posthoc} post-hoc test is not transferred — Kruskal–Wallis imports with Dunn's test or none.`);
-          [nodeType, nodeParams] = ["kruskal-wallis", { posthoc: rankPosthoc, sets: setNames }];
+          [nodeType, nodeParams] = [
+            "kruskal-wallis",
+            { posthoc: rankPosthoc, effectSizes: content.report?.effectSizes !== false, sets: setNames },
+          ];
         }
       } else {
         // TWO_WAY_ANOVA on a grouped table.

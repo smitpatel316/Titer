@@ -1913,13 +1913,19 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // one-sample) registers, never guesses.
         const kind = node.analysisType;
         const reasons: string[] = [];
+        // Sweep 160: a malformed sets list registers — silently using
+        // every dataset could compare the wrong groups (compare branch).
+        const setsMalformed =
+          params.sets !== undefined &&
+          !(Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string"));
+        if (setsMalformed) reasons.push("its dataset list (sets) is malformed");
         const setsParam =
           Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
             ? (params.sets as string[])
             : undefined;
-        const inputTitles = setsParam ?? info.datasetTitles;
+        const inputTitles = setsMalformed ? [] : (setsParam ?? info.datasetTitles);
         const minSets = kind === "one-sample-t" ? 1 : 2;
-        if (inputTitles.length < minSets)
+        if (!setsMalformed && inputTitles.length < minSets)
           reasons.push(`needs at least ${minSets} input dataset${minSets === 1 ? "" : "s"}, found ${inputTitles.length}`);
         const inputs: { uid: string; title: string; idx: string; pos: number }[] = [];
         for (const title of inputTitles) {
@@ -1942,12 +1948,21 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         let postTests: Record<string, unknown> | undefined;
         if (kind === "one-sample-t") {
           const hypothetical = typeof params.hypotheticalValue === "number" ? params.hypotheticalValue : 0;
-          if (!Number.isFinite(hypothetical)) reasons.push("its hypothetical value is not a finite number");
+          if (params.hypotheticalValue !== undefined && typeof params.hypotheticalValue !== "number")
+            reasons.push("its hypothetical value is not a number");
+          else if (!Number.isFinite(hypothetical))
+            reasons.push("its hypothetical value is not a finite number");
           if (typeof params.tails === "string" && params.tails !== "two-sided")
             reasons.push(`its one-tailed P value (${params.tails}) — no one-tailed value was observed in the corpus`);
-          if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) test");
-          if (params.bayesFactor === true) reasons.push("its Bayes factor reporting");
-          if (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined)
+          // Sweep 160: the runner gates lognormal/Bayes/TOST on the
+          // Gaussian test, so they are inert on a Wilcoxon sheet.
+          const gaussian = params.gaussian !== false;
+          if (params.lognormal === true && gaussian) reasons.push("its lognormal (geometric-mean) test");
+          if (params.bayesFactor === true && gaussian) reasons.push("its Bayes factor reporting");
+          if (
+            (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined) &&
+            gaussian
+          )
             reasons.push("its TOST equivalence bounds");
           if (typeof params.response === "string" || typeof params.groupBy === "string")
             reasons.push("its Multiple Variables response/grouping variables");
@@ -1998,6 +2013,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           continue;
         }
         // anova / kruskal-wallis share the ONE_WAY_ANOVA sheet.
+        if (params.posthoc !== undefined && typeof params.posthoc !== "string")
+          reasons.push("its post-hoc test is malformed");
         const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
         if (kind === "anova") {
           if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) ANOVA");
@@ -2008,6 +2025,21 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (posthoc === "dunn-sidak" || posthoc === "dunn-holm-sidak")
             reasons.push(`its Dunn correction variant (${posthoc}) — only plain Dunn was observed in the corpus`);
         }
+        // Sweep 160: a post-hoc from the other kind's list (ANOVA_POSTHOCS
+        // vs RANK_POSTHOCS) registers instead of writing the wrong test,
+        // and Games-Howell / Dunnett's T3 assume unequal SDs — the runner
+        // refuses them on the ordinary ANOVA, so register that too.
+        if (kind === "anova" && ["dunn", "dunn-sidak", "dunn-holm-sidak"].includes(posthoc))
+          reasons.push(`post-hoc test “${posthoc}” is a Kruskal–Wallis post-hoc, not an ANOVA one`);
+        if (
+          kind === "kruskal-wallis" &&
+          ["tukey", "bonferroni", "sidak", "holm-sidak", "lsd", "dunnett", "games-howell", "t3", "fdr"].includes(posthoc)
+        )
+          reasons.push(`post-hoc test “${posthoc}” is an ANOVA post-hoc, not a Kruskal–Wallis one`);
+        if (kind === "anova" && (posthoc === "t3" || posthoc === "games-howell") && params.equalSd !== false)
+          reasons.push(
+            `its ${posthoc === "t3" ? "Dunnett's T3" : "Games-Howell"} comparisons assume unequal SDs (equalSd is not false)`,
+          );
         const statisticalTest: Record<string, string> = {
           tukey: "TUKEY",
           bonferroni: "BONFERRONI",
@@ -2031,13 +2063,21 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           },
           noCorrection: { options: { significanceLevel: 0.05 } },
         });
+        if (
+          params.compared !== undefined &&
+          !(Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string"))
+        )
+          reasons.push("its chosen comparison pairs (compared) are malformed");
         const compared =
           Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string")
             ? (params.compared as string[])
             : undefined;
+        // PAIR_CORRECTIONS (src/stats/types.ts): the only post-hocs whose
+        // runner honours chosen pairs; the rest compare every pair (or,
+        // for Dunnett, against the control) and ignore `compared`.
+        const pairCorrections = ["bonferroni", "sidak", "holm-sidak", "lsd", "fdr"];
         const controlTitle = typeof params.control === "string" ? params.control : undefined;
         if (posthoc === "none") {
-          if (compared?.length) reasons.push("its chosen comparison pairs with no post-hoc test");
           postTests = {
             type: "NO_TESTS",
             pairwiseTests: {
@@ -2051,7 +2091,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               options: { swapDirection: false },
             },
           };
-        } else if (posthoc === "lsd" || posthoc === "fdr" || statisticalTest[posthoc]) {
+        } else if (posthoc === "lsd" || posthoc === "fdr" || Object.hasOwn(statisticalTest, posthoc)) {
           let pairwiseDesign: Record<string, unknown> = {
             type: "ALL_VS_ALL",
             ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
@@ -2061,11 +2101,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             const control = inputs.find((i) => i.title === controlTitle || i.title.startsWith((controlTitle ?? "") + ":"));
             if (!controlTitle || !control) reasons.push("its Dunnett control group is not among its data sets");
             else pairwiseDesign = { type: "ALL_VS_CONTROL", controlID: colOf(control), selectedPairIDList: [] };
-            if (compared?.length) reasons.push("its chosen comparison pairs alongside Dunnett's control comparisons");
-          } else if (compared?.length) {
+          } else if (compared?.length && pairCorrections.includes(posthoc)) {
             const pairs: { first: unknown; second: unknown }[] = [];
             for (const key of compared) {
-              const [a, b] = key.split("\u0000");
+              const [a, b] = key.split("^@");
               const ia = inputs.find((i) => i.title === a || i.title.startsWith((a ?? "") + ":"));
               const ib = inputs.find((i) => i.title === b || i.title.startsWith((b ?? "") + ":"));
               if (!ia || !ib || ia.uid === ib.uid) {
@@ -2150,7 +2189,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             report: {
               descriptiveStatistics: false,
               goodnessOfFit: false,
-              effectSizes: params.effectSizes === true,
+              // Runner default is true and the wizard never emits it —
+              // write it explicitly (sweep 160, mirrors compare).
+              effectSizes: params.effectSizes !== false,
             },
             graph: { ranks: false },
             output: {
