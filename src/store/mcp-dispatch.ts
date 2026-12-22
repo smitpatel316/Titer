@@ -67,6 +67,7 @@ import {
 } from "./mcp-flow";
 import { executeActivateTab, executeCloseTab, executeListTabs, executeMoveTab, executeOpenTab } from "./mcp-tabs";
 import { executeActivateNode, executeUpdateSheetMetadata } from "./mcp-sheet-meta";
+import { executeGetPreferences, executeSetPreference, executeUpdateStatus } from "./mcp-preferences";
 import {
   executeCreateTableFolder,
   executeDeleteTableFolder,
@@ -468,6 +469,12 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeUpdateSheetMetadata(job, toSheetMetaDeps(deps));
     case "activate-node":
       return executeActivateNode(job, toSheetMetaDeps(deps));
+    case "get-preferences":
+      return executeGetPreferences(job);
+    case "set-preference":
+      return executeSetPreference(job);
+    case "update-status":
+      return executeUpdateStatus(job);
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":

@@ -2581,3 +2581,24 @@ pub struct DeleteFloatingNoteArgs {
     pub note_id: String,
 }
 
+
+/// No arguments beyond the project: `titer_get_preferences` and
+/// `titer_update_status` read app-level state, not project data.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct GetPreferencesArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetPreferenceArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The preference key, as listed by titer_get_preferences.
+    pub key: String,
+    /// The new value: a boolean, an enum string, or the P-value digit
+    /// count, per the key (validated by the dispatcher).
+    pub value: serde_json::Value,
+}

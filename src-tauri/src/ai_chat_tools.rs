@@ -1641,7 +1641,7 @@ mod tests {
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 120, "the router still carries 120 tools");
+        assert_eq!(all.len(), 123, "the router still carries 123 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }

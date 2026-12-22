@@ -54,7 +54,8 @@
 // titer_create_table_folder + titer_update_table_folder +
 // titer_delete_table_folder + titer_set_table_folder; 120 since seq 964
 // (2.15.15), which adds titer_update_sheet_metadata + titer_activate_node
-// + titer_move_tab),
+// + titer_move_tab; 123 since seq 964 audit remainder, which adds
+// titer_get_preferences + titer_set_preference + titer_update_status),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -273,7 +274,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 120;
+const EXPECTED_TOOL_COUNT = 123;
 const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -316,7 +317,7 @@ const invariants = new Map<string, { ok: boolean; detail: string }>();
   const groupedSet = new Set(grouped);
   invariants.set("allowlist", {
     ok:
-      allowlist.size === 13 &&
+      allowlist.size === 14 &&
       grouped.length === toolNames.size &&
       groupedSet.size === grouped.length &&
       [...toolNames].every((t) => groupedSet.has(t)) &&
@@ -792,7 +793,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "13 groups covering all 120 tools exactly once; default = read group only.",
+    note: "14 groups covering all 123 tools exactly once; default = read group only.",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {

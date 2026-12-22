@@ -1279,6 +1279,12 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
         description: "Import FCS files as flow samples, compensate spillover, transform and gate populations, compute statistics, and export FlowJo workspaces and FCS files.",
         tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"],
     },
+    AllowlistGroup {
+        id: "settings",
+        label: "Preferences and update status",
+        description: "Read and set the scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
+        tools: &["titer_get_preferences", "titer_set_preference", "titer_update_status"],
+    },
 ];
 
 /// The group a tool belongs to, if it is a real tool at all.
