@@ -103,8 +103,12 @@ rm -f "$STAMP"
 # webr-repo and the bundled WebKit/GTK libraries). Refuse to stage
 # an AppImage whose squashfs image does not fit inside the file, or
 # that is implausibly small for the content it must carry.
-python3 - "$BUILT" <<'PYEOF'
-import struct, subprocess, sys
+# Sweep 160: capture the guard's output so the sha256 it computes
+# over the very bytes it validated (one read) is the $SHA staged
+# and checksummed below — hashing the pathname again afterwards
+# would bless whatever a swap put there between the two reads.
+GUARD_OUT="$(python3 - "$BUILT" <<'PYEOF'
+import hashlib, struct, subprocess, sys
 path = sys.argv[1]
 data = open(path, "rb").read()
 
@@ -182,28 +186,54 @@ if len(data) < 100_000_000:
         "and bundled libraries make a healthy AppImage ~228 MB; refusing to stage it"
     )
 print(f"AppImage integrity OK: {len(data)} bytes, squashfs {used} bytes at {offset}")
+print(f"sha256:{hashlib.sha256(data).hexdigest()}")
 PYEOF
+)"
+echo "$GUARD_OUT" | grep -v '^sha256:'
+SHA="$(printf '%s\n' "$GUARD_OUT" | sed -n 's/^sha256://p' | tail -1)"
+[ -n "$SHA" ] || { echo "ERROR: integrity guard produced no sha256 for $BUILT — refusing to stage it" >&2; exit 1; }
 
 echo "=== AppImage: $BUILT ==="
 ls -lh "$BUILT"
-SHA="$(sha256sum < "$BUILT" | cut -d' ' -f1)"
 echo "sha256: $SHA"
 file "$BUILT" || true
 
 if [ -n "$OUT_DIR" ]; then
   mkdir -p "$OUT_DIR"
   ARTIFACT="$OUT_DIR/Titer-${VERSION}-linux.AppImage"
-  cp "$BUILT" "$ARTIFACT"
-  chmod +x "$ARTIFACT"
+  # Sweep 160: stage through fresh temp files in OUT_DIR and rename
+  # them over the destinations. Copying straight onto $ARTIFACT
+  # (and redirecting onto its .sha256) followed a pre-existing
+  # symlink/hardlink there — cp/chmod/hash all went through the
+  # link, so the staged bytes landed in the link's target and the
+  # checksum blessed them. A rename replaces the entry itself,
+  # never its target, and the previous artifact stays intact until
+  # the verified copy is ready to publish.
+  STAGED_TMP="$(mktemp "$OUT_DIR/.Titer-${VERSION}-linux.AppImage.XXXXXX")"
+  SHA_TMP="$(mktemp "$OUT_DIR/.Titer-${VERSION}-linux.AppImage.sha256.XXXXXX")"
+  trap 'rm -f "$STAGED_TMP" "$SHA_TMP"' EXIT
+  cp "$BUILT" "$STAGED_TMP"
+  # mktemp creates 0600; the published artifact/checksum keep the
+  # world-readable modes the direct copy used to produce.
+  chmod 755 "$STAGED_TMP"
+  chmod 644 "$SHA_TMP"
   # The .sha256 written below only proves the staged copy matches
   # itself; compare it against the built AppImage's hash first so a
   # truncated or corrupted copy cannot pass its own checksum.
-  STAGED_SHA="$(sha256sum < "$ARTIFACT" | cut -d' ' -f1)"
+  STAGED_SHA="$(sha256sum < "$STAGED_TMP" | cut -d' ' -f1)"
   if [ "$STAGED_SHA" != "$SHA" ]; then
+    rm -f "$STAGED_TMP" "$SHA_TMP"
     echo "ERROR: staged AppImage $ARTIFACT sha256 $STAGED_SHA does not match built AppImage $BUILT sha256 $SHA — refusing to stage a corrupted copy" >&2
     exit 1
   fi
-  ( cd "$OUT_DIR" && sha256sum "Titer-${VERSION}-linux.AppImage" > "Titer-${VERSION}-linux.AppImage.sha256" )
+  # Sweep 160: the checksum file carries the verified $SHA itself,
+  # not a third hash of the pathname — a swap between the staged
+  # check above and a re-hash would otherwise be blessed by the
+  # very file meant to detect it. sha256sum -c then re-verifies
+  # the published artifact against that verified hash.
+  printf '%s  %s\n' "$SHA" "Titer-${VERSION}-linux.AppImage" > "$SHA_TMP"
+  mv -f "$STAGED_TMP" "$ARTIFACT"
+  mv -f "$SHA_TMP" "$ARTIFACT.sha256"
   ( cd "$OUT_DIR" && sha256sum -c "Titer-${VERSION}-linux.AppImage.sha256" )
   echo "staged: $ARTIFACT"
 fi

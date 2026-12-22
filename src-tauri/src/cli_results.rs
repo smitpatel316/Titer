@@ -22,6 +22,14 @@ struct AnalysisEntry {
     error: Option<String>,
     stats: Vec<(String, String, Value)>, // label, formatted, raw (JSON keeps the exact value)
     notes: Option<String>,
+    // Sweep 160: every other cachedResult field, verbatim, for the
+    // JSON export (groups/comparisons/coefficients/anovaTable/
+    // checks/analyzed and the rest) — script consumers must not get
+    // a silently partial result.
+    extra_sections: Map<String, Value>,
+    // Fixed labels of the sections Markdown/CSV do not render, for
+    // the explicit not-included notice (never user text).
+    omitted_labels: Vec<&'static str>,
 }
 
 pub(crate) fn md_cell(text: &str) -> String {
@@ -291,6 +299,156 @@ pub(crate) fn trimmed_field(obj: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Cached-result sections the CLI Markdown/CSV exports do not render
+/// (sweep 160), key -> fixed notice label. Mirrors the tables the TS
+/// results Markdown renders (analyzed/groups/comparisons/
+/// coefficients/anovaTable/checks) plus its omitted-tables list
+/// (results-markdown.ts), so a CLI export never silently passes as
+/// the whole result. Labels are constants — no user text reaches
+/// the notice, so no escaping is needed there.
+const RESULT_SECTIONS: &[(&str, &str)] = &[
+    ("analyzed", "data analyzed"),
+    ("groups", "group descriptives"),
+    ("comparisons", "multiple comparisons"),
+    ("coefficients", "coefficients"),
+    ("anovaTable", "ANOVA table"),
+    ("checks", "assumption checks"),
+    ("normality", "normality"),
+    ("matrix", "correlation matrix"),
+    ("effectSizes", "effect sizes"),
+    ("vif", "multicollinearity (VIF)"),
+    ("covariance", "covariance matrix"),
+    ("residuals", "residuals"),
+    ("residualDiagnostics", "residual diagnostics"),
+    ("fit", "best-fit values"),
+    ("curve", "fitted curve"),
+    ("interpolated", "interpolated unknowns"),
+    ("varianceComponents", "variance components"),
+    ("correlations", "correlations"),
+    ("areas", "areas under curve"),
+    ("gofCategories", "goodness-of-fit categories"),
+    ("survivalGroups", "survival groups"),
+    ("hazardRatios", "hazard ratios"),
+    ("rocCurve", "ROC curve"),
+    ("pcaVariance", "PCA variance"),
+    ("pcaLoadings", "PCA loadings"),
+    ("pcaScores", "PCA scores"),
+    ("kmeansClusters", "K-means clusters"),
+    ("kmeansAssignments", "K-means assignments"),
+    ("hclustClusters", "hierarchical clusters"),
+    ("hclustAssignments", "hierarchical assignments"),
+    ("choosingK", "choosing K"),
+    ("frequencyBins", "frequency distribution"),
+    ("curveOutliers", "curve outliers"),
+    ("fractionsOfTotal", "fractions of total"),
+    ("rowMeans", "row means"),
+    ("outlierGroups", "outlier groups"),
+    ("fitted", "fitted values"),
+    ("normalized", "normalized values"),
+    ("transformed", "transformed values"),
+    ("transposed", "transposed table"),
+    ("extracted", "extracted table"),
+    ("cleanedData", "cleaned data"),
+    ("convertedColumns", "converted columns"),
+    ("prunedRows", "pruned rows"),
+    ("baselineRemoved", "baseline-removed values"),
+    ("columnMath", "column math"),
+    ("pValueRows", "stack of P values"),
+    ("kmeansConsensus", "K-means consensus"),
+    ("kmeansConsensusRecommendations", "K-means consensus recommendations"),
+    ("hclustDendrogram", "hierarchical dendrogram"),
+    ("derivedCurves", "derived curves"),
+    ("generatedCurves", "generated curves"),
+    ("parameterValues", "parameter values"),
+    ("monteCarlo", "Monte Carlo"),
+    ("difference", "difference"),
+];
+
+/// Companion fields that only qualify a section above (its label,
+/// effect/statistic naming, fit parameters): present alongside their
+/// section they add no separate omitted table; present alone they
+/// are still data the export drops, so they count as other data.
+const RESULT_COMPANIONS: &[(&str, &str)] = &[
+    ("comparisonsLabel", "comparisons"),
+    ("comparisonsEffect", "comparisons"),
+    ("comparisonsQValues", "comparisons"),
+    ("statisticLabel", "coefficients"),
+    ("showDependency", "coefficients"),
+    ("ligandConcentration", "fit"),
+    ("customEquation", "fit"),
+    ("centeredX", "fit"),
+    ("centeredXs", "fit"),
+    ("pValueAdjustedLabel", "pValueRows"),
+    ("pValueFlagLabel", "pValueRows"),
+];
+
+/// Fields the CLI exports already carry in their own right.
+const RESULT_REPRESENTED: &[&str] = &[
+    "testType", "subtitle", "summary", "equation", "stats", "notes", "error",
+];
+
+fn section_present(obj: &Value, key: &str) -> bool {
+    // TS predicate: present and, for arrays, non-empty.
+    match obj.get(key) {
+        Some(Value::Null) | None => false,
+        Some(Value::Array(rows)) => !rows.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// Fixed labels of every cached-result section present in `obj`
+/// that the Markdown/CSV exports do not render (sweep 160), plus
+/// "other result data" for any field outside the known sections —
+/// a hand-edited or newer field must not vanish silently either.
+pub(crate) fn omitted_result_labels(obj: &Value) -> Vec<&'static str> {
+    let mut labels: Vec<&'static str> = RESULT_SECTIONS
+        .iter()
+        .filter(|(key, _)| section_present(obj, key))
+        .map(|(_, label)| *label)
+        .collect();
+    let has_other = obj.as_object().is_some_and(|map| {
+        map.keys().any(|key| {
+            !RESULT_REPRESENTED.contains(&key.as_str())
+                && !RESULT_SECTIONS.iter().any(|(section, _)| section == key)
+                && !RESULT_COMPANIONS
+                    .iter()
+                    .any(|(companion, parent)| companion == key && section_present(obj, parent))
+        })
+    });
+    if has_other {
+        labels.push("other result data");
+    }
+    labels
+}
+
+/// Every cached-result field the JSON export does not already carry
+/// under its own name, verbatim (sweep 160): groups, comparisons,
+/// coefficients, anovaTable, checks, analyzed, their companions and
+/// any further section, so JSON consumers get the full result.
+pub(crate) fn extra_result_sections(obj: &Value) -> Map<String, Value> {
+    let mut extra = Map::new();
+    if let Some(map) = obj.as_object() {
+        for (key, value) in map {
+            if !RESULT_REPRESENTED.contains(&key.as_str()) {
+                extra.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    extra
+}
+
+/// The not-included notice, mirroring the TS copy wording
+/// ("Additional result tables in Titer are not included in this
+/// copy: …") with "export" for the CLI formats (sweep 160).
+pub(crate) fn omitted_notice(labels: &[&str]) -> Option<String> {
+    (!labels.is_empty()).then(|| {
+        format!(
+            "_Additional result tables in Titer are not included in this export: {}._",
+            labels.join(", ")
+        )
+    })
+}
+
 fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -409,6 +567,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             error: None,
             stats: Vec::new(),
             notes: None,
+            extra_sections: Map::new(),
+            omitted_labels: Vec::new(),
         },
         Some(obj) => {
             // Sweep 156/157: a non-object or otherwise implausible
@@ -428,6 +588,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     error: Some(MALFORMED_CACHED_RESULT.to_string()),
                     stats: Vec::new(),
                     notes: None,
+                    extra_sections: Map::new(),
+                    omitted_labels: Vec::new(),
                 };
             }
             // Note: app-written files never store an error here
@@ -446,6 +608,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     error: Some(err),
                     stats: Vec::new(),
                     notes: None,
+                    extra_sections: Map::new(),
+                    omitted_labels: Vec::new(),
                 };
             }
             let subtitle = trimmed_field(obj, "subtitle");
@@ -460,9 +624,9 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
-                    if label.is_empty() {
-                        continue;
-                    }
+                    // Sweep 160: keep empty-label rows, as the
+                    // report does — Markdown renders the label as
+                    // — (md_cell), JSON/CSV keep the exact "".
                     let raw = row.get("value").cloned().unwrap_or(Value::Null);
                     let val = format_json_value(&raw);
                     stats.push((label, val, raw));
@@ -479,6 +643,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                 error: None,
                 stats,
                 notes,
+                extra_sections: extra_result_sections(obj),
+                omitted_labels: omitted_result_labels(obj),
             }
         }
     }
@@ -494,9 +660,10 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
         let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), code_id(&e.id))];
         if let Some(sub) = &e.subtitle {
             block.push(format!("_{}_", md_cell(sub)));
-        } else {
-            block.push(format!("Type: `{}`", code_id(&e.analysis_type)));
         }
+        // Sweep 160: the analysis type always shows — a subtitle
+        // is additional, it does not replace the type.
+        block.push(format!("Type: `{}`", code_id(&e.analysis_type)));
         match e.status {
             "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
             "error" => block.push(format!(
@@ -527,6 +694,9 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                 if let Some(notes) = &e.notes {
                     block.push(format!("**Notes:** {}", escape_note_text(notes.trim())));
                 }
+                if let Some(notice) = omitted_notice(&e.omitted_labels) {
+                    block.push(notice);
+                }
             }
         }
         parts.push(block.join("\n\n"));
@@ -543,7 +713,7 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
                 .iter()
                 .map(|(label, _, raw)| serde_json::json!({ "label": label, "value": raw }))
                 .collect();
-            serde_json::json!({
+            let mut analysis = serde_json::json!({
                 "id": e.id,
                 "name": e.name,
                 "analysis_type": e.analysis_type,
@@ -554,7 +724,19 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
                 "error": e.error,
                 "stats": stats,
                 "notes": e.notes,
-            })
+            });
+            // Sweep 160: pass the full remaining cached result
+            // through under its own field names (groups,
+            // comparisons, coefficients, anovaTable, checks,
+            // analyzed, …) — never overriding the fields above,
+            // so a hand-edited "status"/"stats" key inside
+            // cachedResult cannot rewrite the export's own.
+            if let Some(map) = analysis.as_object_mut() {
+                for (key, value) in &e.extra_sections {
+                    map.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            analysis
         })
         .collect();
     serde_json::to_string_pretty(&serde_json::json!({
@@ -607,6 +789,20 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
                     csv_cell(value),
                 ));
             }
+        }
+        // Sweep 160: name the sections CSV does not carry, as a
+        // metadata row, instead of silently omitting them.
+        if !e.omitted_labels.is_empty() {
+            metadata_emitted = true;
+            lines.push(format!(
+                "{},{},{},{},{},{}",
+                csv_cell(&e.id),
+                csv_cell(&e.name),
+                csv_cell(&e.analysis_type),
+                csv_cell(e.status),
+                csv_cell("additional_result_tables_not_included"),
+                csv_cell(&e.omitted_labels.join(", ")),
+            ));
         }
         if e.stats.is_empty() {
             // Sweep 156: the error text belongs in the value column,
@@ -978,6 +1174,71 @@ mod tests {
     }
 
     #[test]
+    fn full_sections_in_json_notice_in_markdown_csv_and_empty_label_kept() {
+        // Sweep 160: groups/comparisons/coefficients/anovaTable/
+        // checks/analyzed (and any further section) pass through
+        // JSON verbatim; Markdown/CSV name what they do not carry
+        // instead of silently omitting it; the type shows alongside
+        // the subtitle; an empty-label stat row is kept (Markdown
+        // —, JSON/CSV exact "").
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"ANOVA","parentId":null,
+            "analysisType":"anova",
+            "cachedResult":{"testType":"anova","subtitle":"One-way ANOVA",
+            "analyzed":{"sets":[{"name":"Ctrl","n":3}],"how":"vs"},
+            "groups":[{"name":"Ctrl","n":3,"mean":1.5}],
+            "comparisons":[{"group1":"Ctrl","group2":"Drug","diff":2.0,"p":0.01}],
+            "comparisonsLabel":"Tukey",
+            "coefficients":[{"term":"Drug","estimate":2.0}],
+            "anovaTable":[{"source":"Treatment","df":1,"f":9.0}],
+            "checks":[{"ok":true,"text":"Normality ok"}],
+            "normality":[{"name":"Ctrl","p":0.5}],
+            "futureSection":{"x":1},
+            "stats":[{"label":"","value":1.5},{"label":"F","value":9.0}],
+            "notes":""}}}}}).to_string();
+        let path = write_fixture("sections160", &contents);
+        let p = path.to_str().unwrap();
+
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json"))
+                .expect("parse");
+        let a = &js["analyses"][0];
+        assert_eq!(a["groups"][0]["mean"], 1.5, "{a}");
+        assert_eq!(a["comparisons"][0]["diff"], 2.0, "{a}");
+        assert_eq!(a["comparisonsLabel"], "Tukey", "{a}");
+        assert_eq!(a["coefficients"][0]["term"], "Drug", "{a}");
+        assert_eq!(a["anovaTable"][0]["f"], 9.0, "{a}");
+        assert_eq!(a["checks"][0]["text"], "Normality ok", "{a}");
+        assert_eq!(a["analyzed"]["sets"][0]["name"], "Ctrl", "{a}");
+        assert_eq!(a["normality"][0]["p"], 0.5, "{a}");
+        assert_eq!(a["futureSection"]["x"], 1, "{a}");
+        assert_eq!(a["stats"][0]["label"], "", "{a}");
+
+        let md = export_project_results(p, None, "markdown").expect("md");
+        assert!(md.contains("_One-way ANOVA_"), "{md}");
+        assert!(md.contains("Type: `anova`"), "{md}");
+        assert!(md.contains("| — | 1.5 |"), "{md}");
+        assert!(
+            md.contains(
+                "_Additional result tables in Titer are not included in this export: \
+                 data analyzed, group descriptives, multiple comparisons, coefficients, \
+                 ANOVA table, assumption checks, normality, other result data._"
+            ),
+            "{md}"
+        );
+
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert!(
+            csv.contains(
+                "a1,ANOVA,anova,ready,additional_result_tables_not_included,\"data analyzed, group descriptives, multiple comparisons, coefficients, ANOVA table, assumption checks, normality, other result data\""
+            ),
+            "{csv}"
+        );
+        assert!(csv.contains("a1,ANOVA,anova,ready,,1.5"), "{csv}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn rejects_invalid_format_and_prism_extension() {
         let fmt_err = export_project_results("/tmp/x.hlx", None, "xml").unwrap_err();
         assert!(fmt_err.contains("markdown, json, csv"));
@@ -1021,6 +1282,8 @@ mod tests {
             error: None,
             stats: Vec::new(),
             notes: Some("[x]: https://example.org\n---".to_string()),
+            extra_sections: Map::new(),
+            omitted_labels: Vec::new(),
         };
         let md = format_markdown("study.hlx", &[entry]);
         assert!(md.contains("## Fit (`a'1'# id`)"), "{md}");
