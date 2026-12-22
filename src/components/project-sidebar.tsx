@@ -489,8 +489,21 @@ export function ProjectSidebar({ workspaceItems }: {
       : node.type === "table" || node.type === "sample"
         ? `sidebar-row:table::${node.id}`
         : `sidebar-row:${node.type}::${node.id}`;
-  const activeRowDomId = focusedFolderId
-    ? `sidebar-row:folder::${focusedFolderId}`
+  // Sweep 159: the folder cursor is only live while its folder
+  // exists — undo/MCP can delete it under the cursor, and a dangling
+  // id would point aria-activedescendant at a row that is gone.
+  // Derive the live id for every render use, and clear the stale
+  // state so it cannot resurrect if the id is ever reused.
+  const liveFocusedFolderId =
+    focusedFolderId && folders.some((f) => f.id === focusedFolderId) ? focusedFolderId : null;
+  React.useEffect(() => {
+    if (focusedFolderId && !liveFocusedFolderId) setFocusedFolderId(null);
+  }, [focusedFolderId, liveFocusedFolderId]);
+  // Sweep 159: one aria-selected in the tree — while the folder
+  // cursor is live, the active sheet's row is not also selected.
+  const sheetSelected = (id: string) => !liveFocusedFolderId && activeNodeId === id;
+  const activeRowDomId = liveFocusedFolderId
+    ? `sidebar-row:folder::${liveFocusedFolderId}`
     : activeNodeId && nodes[activeNodeId]
       ? rowDomIdFor(nodes[activeNodeId])
       : undefined;
@@ -512,6 +525,23 @@ export function ProjectSidebar({ workspaceItems }: {
   // A walk row is a sheet id or `folder:<id>` (sweep 158).
   const selectRow = (row: string) =>
     row.startsWith("folder:") ? selectFolder(row.slice("folder:".length)) : select(row);
+  // Sweep 159: the native Delete Sheet accelerator (Cmd/Ctrl+
+  // Backspace) fires in app-menu, which cannot see this cursor; it
+  // routes the key back here when the tree holds focus with a folder
+  // cursor (data-focused-folder-id above), and the folder — not the
+  // active sheet — is deleted.
+  React.useEffect(() => {
+    const onDeleteFocusedFolder = (e: Event) => {
+      const folderId = (e as CustomEvent<{ folderId?: string }>).detail?.folderId;
+      const folder = folderId ? folders.find((f) => f.id === folderId) : undefined;
+      if (!folder) return;
+      deleteFolder(folder.id);
+      setFocusedFolderId(null);
+      setAnnounce(`Folder ${folder.name} deleted; its tables are ungrouped`);
+    };
+    window.addEventListener("titer:delete-focused-folder", onDeleteFocusedFolder);
+    return () => window.removeEventListener("titer:delete-focused-folder", onDeleteFocusedFolder);
+  }, [folders, deleteFolder]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     // The visible walk, folder rows included (sweep 158): each folder
     // header, then its tables (unless folded), then the ungrouped
@@ -532,11 +562,22 @@ export function ProjectSidebar({ workspaceItems }: {
       ...figures.map((f) => f.id),
       ...orphaned.map((o) => o.id),
     ];
-    const focusedFolder = focusedFolderId
-      ? folders.find((f) => f.id === focusedFolderId)
+    const focusedFolder = liveFocusedFolderId
+      ? folders.find((f) => f.id === liveFocusedFolderId)
       : undefined;
-    if (focusedFolderId && !focusedFolder) setFocusedFolderId(null);
     if (focusedFolder) {
+      // Sweep 159: Cmd/Ctrl+Backspace on the folder cursor deletes
+      // the folder, never the active sheet. The native menu
+      // accelerator usually intercepts the key before this handler
+      // (app-menu routes it back via titer:delete-focused-folder);
+      // this covers the no-menu path.
+      if ((e.metaKey || e.ctrlKey) && e.key === "Backspace") {
+        e.preventDefault();
+        deleteFolder(focusedFolder.id);
+        setFocusedFolderId(null);
+        setAnnounce(`Folder ${focusedFolder.name} deleted; its tables are ungrouped`);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const i = rows.indexOf(`folder:${focusedFolder.id}`);
       if (e.key === "ArrowDown") selectRow(rows[Math.min(rows.length - 1, i + 1)]!);
@@ -886,7 +927,7 @@ export function ProjectSidebar({ workspaceItems }: {
     icon={<NodeIcon type="table" />}
     tags={table.tags?.map((c) => TAG_COLORS[c])}
     title={table.name}
-    selected={activeNodeId === table.id}
+    selected={sheetSelected(table.id)}
     highlight={highlightStyle(table.highlight) ?? undefined}
     renaming={renaming === table.id}
     suggestions={sheetTitles}
@@ -910,7 +951,7 @@ export function ProjectSidebar({ workspaceItems }: {
         tags={child.tags?.map((c) => TAG_COLORS[c])}
         title={child.name}
         titleText={`${child.name} — from ${table.name}`}
-        selected={activeNodeId === child.id}
+        selected={sheetSelected(child.id)}
         highlight={highlightStyle(child.highlight) ?? undefined}
         renaming={renaming === child.id}
         suggestions={sheetTitles}
@@ -1010,6 +1051,7 @@ export function ProjectSidebar({ workspaceItems }: {
         role="tree"
         aria-label="Project"
         aria-activedescendant={activeRowDomId}
+        data-focused-folder-id={liveFocusedFolderId ?? undefined}
         tabIndex={0}
         className="group px-2 pb-2 outline-none"
         onKeyDown={onKeyDown}
@@ -1028,8 +1070,8 @@ export function ProjectSidebar({ workspaceItems }: {
           e.preventDefault();
           // Sweep 158: the Menu key on a folder row opens the folder
           // menu (rename/recolor/delete), as a right-click does.
-          const folder = focusedFolderId
-            ? folders.find((f) => f.id === focusedFolderId)
+          const folder = liveFocusedFolderId
+            ? folders.find((f) => f.id === liveFocusedFolderId)
             : undefined;
           if (folder) return folderMenu(folder);
           const table = tables.find((t) => t.id === activeNodeId);
@@ -1058,7 +1100,7 @@ export function ProjectSidebar({ workspaceItems }: {
             }
             title={folder.name}
             suffix={`(${folderTables.length})`}
-            selected={focusedFolderId === folder.id}
+            selected={liveFocusedFolderId === folder.id}
             open={!folder.collapsed}
             onToggle={() => {
               setFocusedFolderId(folder.id);
@@ -1112,7 +1154,7 @@ export function ProjectSidebar({ workspaceItems }: {
             icon={<NodeIcon type="sample" />}
             tags={sample.tags?.map((c) => TAG_COLORS[c])}
             title={sample.name}
-            selected={activeNodeId === sample.id}
+            selected={sheetSelected(sample.id)}
             highlight={highlightStyle(sample.highlight) ?? undefined}
             renaming={renaming === sample.id}
             onRename={(name) => rename(sample, name)}
@@ -1135,7 +1177,7 @@ export function ProjectSidebar({ workspaceItems }: {
                 tags={child.tags?.map((c) => TAG_COLORS[c])}
                 title={child.name}
                 titleText={`${child.name} — from ${sample.name}`}
-                selected={activeNodeId === child.id}
+                selected={sheetSelected(child.id)}
                 highlight={highlightStyle(child.highlight) ?? undefined}
                 renaming={renaming === child.id}
                 onRename={(name) => rename(child, name)}
@@ -1166,7 +1208,7 @@ export function ProjectSidebar({ workspaceItems }: {
             icon={<NodeIcon type="info" />}
             tags={info.tags?.map((c) => TAG_COLORS[c])}
             title={info.name}
-            selected={activeNodeId === info.id}
+            selected={sheetSelected(info.id)}
             className={familyClass(info.id)}
             renaming={renaming === info.id}
             suggestions={sheetTitles}
@@ -1188,7 +1230,7 @@ export function ProjectSidebar({ workspaceItems }: {
             icon={<NodeIcon type="figure" />}
             tags={figure.tags?.map((c) => TAG_COLORS[c])}
             title={figure.name}
-            selected={activeNodeId === figure.id}
+            selected={sheetSelected(figure.id)}
             highlight={highlightStyle(figure.highlight) ?? undefined}
             renaming={renaming === figure.id}
             suggestions={sheetTitles}
@@ -1211,7 +1253,7 @@ export function ProjectSidebar({ workspaceItems }: {
             tags={orphan.tags?.map((c) => TAG_COLORS[c])}
             title={orphan.name}
             suffix="(orphaned)"
-            selected={activeNodeId === orphan.id}
+            selected={sheetSelected(orphan.id)}
             className={familyClass(orphan.id)}
             renaming={renaming === orphan.id}
             suggestions={sheetTitles}

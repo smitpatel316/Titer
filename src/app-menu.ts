@@ -183,8 +183,23 @@ export function useAppMenu(doc: DocumentActions) {
 
   // A text field being typed in has its own Undo, so the menu follows the focus.
   const [typing, setTyping] = React.useState(false);
+  // Sweep 159: Cmd/Ctrl+B is note-bold only in a note field (the
+  // textareas noteFormatKeyDown serves: the Inspector's "Notes" and
+  // a floating note's "Note text"), not in every text field — track
+  // that focus specifically, so the sidebar accelerator survives
+  // typing anywhere else, as the shortcuts catalog describes.
+  const [noteTyping, setNoteTyping] = React.useState(false);
   React.useEffect(() => {
-    const update = () => setTimeout(() => setTyping(focusKind() === "text"));
+    const update = () =>
+      setTimeout(() => {
+        setTyping(focusKind() === "text");
+        const el = document.activeElement;
+        setNoteTyping(
+          el instanceof HTMLTextAreaElement &&
+            (el.getAttribute("aria-label") === "Notes" ||
+              el.getAttribute("aria-label") === "Note text"),
+        );
+      });
     document.addEventListener("focusin", update);
     document.addEventListener("focusout", update);
     return () => {
@@ -446,6 +461,22 @@ export function useAppMenu(doc: DocumentActions) {
           const focus = focusKind();
           if (focus === "grid") edit("delete");
           if (focus) return;
+          // Sweep 159: Cmd/Ctrl+Backspace with the sidebar tree
+          // focused on a folder row deletes that folder, not the
+          // active sheet. The sidebar publishes its folder cursor
+          // as data-focused-folder-id on the tree element and
+          // handles the routed event; only route while the tree
+          // itself holds focus, so a stale cursor elsewhere in the
+          // window cannot hijack Delete Sheet.
+          const active = document.activeElement;
+          const folderId =
+            active instanceof HTMLElement ? active.dataset.focusedFolderId : undefined;
+          if (folderId) {
+            window.dispatchEvent(
+              new CustomEvent("titer:delete-focused-folder", { detail: { folderId } }),
+            );
+            return;
+          }
           const { activeNode, removeNode, nodes } = latest.current.store;
           if (activeNode?.type === type)
             void removeWithConfirm(
@@ -1250,11 +1281,12 @@ export function useAppMenu(doc: DocumentActions) {
         items: [
           {
             text: sidebar ? "Hide Sidebar" : "Show Sidebar",
-            // Sweep 158: while typing, CmdOrCtrl+B is note-bold
-            // (note-format.tsx) — drop the menu accelerator so the key
-            // falls through to the text field instead of toggling the
-            // sidebar. The menu rebuilds on typing changes.
-            ...(typing ? {} : { accelerator: "CmdOrCtrl+B" }),
+            // Sweep 158/159: while typing in a note, CmdOrCtrl+B is
+            // note-bold (note-format.tsx) — drop the menu accelerator
+            // so the key falls through to the note instead of
+            // toggling the sidebar. Other text fields keep it. The
+            // menu rebuilds on note-typing changes.
+            ...(noteTyping ? {} : { accelerator: "CmdOrCtrl+B" }),
             action: () => setLayout({ sidebar: !sidebar }),
           },
           // 2.0.22: the in-app terminal dock — the computer's CLI inside
@@ -1447,6 +1479,7 @@ export function useAppMenu(doc: DocumentActions) {
     gallery,
     inspector,
     typing,
+    noteTyping,
     undoName,
     redoName,
   ]);

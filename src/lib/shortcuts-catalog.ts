@@ -83,7 +83,11 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     category: "View & Zoom",
     items: [
-      { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" },
+      {
+        label: "Toggle Sidebar",
+        accelerator: "CmdOrCtrl+B",
+        description: "Show or hide the sidebar (in a note, Cmd/Ctrl+B bolds instead)",
+      },
       { label: "Show/Hide Notes", accelerator: "CmdOrCtrl+Alt+N", description: "Toggle the Notes panel" },
       { label: "Inspector", accelerator: "CmdOrCtrl+Alt+I", description: "Toggle the Inspector panel" },
       { label: "Preferences…", accelerator: "CmdOrCtrl+," },

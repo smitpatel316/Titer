@@ -358,7 +358,12 @@ export function FormatPanel(props: Props) {
   const { openSections: open, setOpenSections, focusSection, clearFocusSection } = useLayout();
   // Seq 956: a double-clicked graph element lands here — scroll its
   // section into view, ring it briefly, focus its first control.
-  const [highlighted, setHighlighted] = React.useState<string | null>(null);
+  // Sweep 159: keyed by the request nonce, not just the title — a
+  // repeat request for the same section must restart the ring's
+  // timer, which a same-string state set never did.
+  const [highlighted, setHighlighted] = React.useState<{ title: string; nonce: number } | null>(
+    null,
+  );
   // The ring's own timer, decoupled from the focus request: clearing
   // the request (below) must not cancel the ring early.
   React.useEffect(() => {
@@ -368,7 +373,7 @@ export function FormatPanel(props: Props) {
   }, [highlighted]);
   React.useEffect(() => {
     if (!focusSection) return;
-    setHighlighted(focusSection.title);
+    setHighlighted({ title: focusSection.title, nonce: focusSection.nonce });
     const raf = requestAnimationFrame(() => {
       const el = document.querySelector(`[data-format-section="${focusSection.title}"]`);
       el?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -475,7 +480,7 @@ export function FormatPanel(props: Props) {
       )}
 
       {(seriesNames.length > 0 || family === "heatmap") && (
-        <Section title="Series" icon={<PaletteIcon />} {...fold("Series")} action={reset(["series"])} highlighted={highlighted === "Series"}>
+        <Section title="Series" icon={<PaletteIcon />} {...fold("Series")} action={reset(["series"])} highlighted={highlighted?.title === "Series"}>
           {/* A new palette drops the colors picked by hand, not the rest of their style. */}
           <PaletteRow
             value={palette}
@@ -584,7 +589,7 @@ export function FormatPanel(props: Props) {
 
       <Section
         title="Text"
-        highlighted={highlighted === "Text"}
+        highlighted={highlighted?.title === "Text"}
         icon={<TextTIcon />}
         {...fold("Text")}
         action={reset(["fontSize", "fontFamily", "legend", "note", "sigShifts"])}
@@ -617,7 +622,7 @@ export function FormatPanel(props: Props) {
       {hasAxes && (
         <Section
           title="Axes"
-          highlighted={highlighted === "Axes"}
+          highlighted={highlighted?.title === "Axes"}
           icon={<RulerIcon />}
           {...fold("Axes")}
           action={reset([
