@@ -643,8 +643,9 @@ export function AiConnectionsDialog() {
             <div>
               <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
                 <p className="text-small text-secondary">
-                  The default group has 7 tools that read project data. There are 33 read-only and 90 that can
-                  change data or run actions. Enable additional groups only for apps you trust.
+                  Most groups are on by default (88 tools). Destructive, export, cloud, project, feedback and
+                  flow stay off until you enable them. There are 33 read-only and 90 that can change data or
+                  run actions.
                 </p>
                 {allowlist === null ? (
                   <p className="text-small text-secondary">Loading permissions…</p>

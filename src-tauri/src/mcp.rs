@@ -134,8 +134,8 @@ const OPT_IN_FILE: &str = "mcp-opt-in.json";
 /// `notifications/tools/list_changed` tells live clients to re-list.
 /// Same shape as the opt-in and feedback-consent records beside it, same
 /// 0700 directory, same owner-only (0600) file. Missing, unreadable, or
-/// malformed reads as the default — only the `read` group — so a fresh
-/// install advertises just the seven read-group tools.
+/// malformed reads as the default-on set (every group except
+/// destructive/export/cloud/project/feedback/flow).
 const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
 /// The feedback server: `POST {this}` with one saved entry's JSON, and it
@@ -1431,8 +1431,8 @@ impl TiterMcpServer {
         // `list_tools` read it live on every request, so a toggle change
         // in Settings takes effect for already-connected sessions too
         // (seq 540) — a fresh state with no `mcp/` directory yet reads as
-        // the default, only the seven read-group tools (the five Phase 1
-        // tools plus `titer_list_backups` plus `titer_list_plugin_analyses`).
+        // the default-on set (all groups except the opt-in
+        // destructive/export/cloud/project/feedback/flow groups).
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
