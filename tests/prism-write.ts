@@ -2256,5 +2256,86 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
 }
 
 
+// Sweep 160 (PRISM write): ANOVA/KW effectSizes default, compared only
+// narrows pair corrections, malformed/kind-mismatched params register,
+// one-sample inert extras, prototype posthoc.
+{
+  const col = {
+    id: "t_col160", type: "table", name: "Cols160", parentId: null, tableType: "column",
+    data: { columns: ["Title", "A", "B", "C"], rows: [["r1", "1", "4", "9"], ["r2", "2", "5", "8"], ["r3", "3", "6", "7"]] },
+  };
+  const ana = (id: string, analysisType: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId: "t_col160", analysisType, analysisParams,
+  });
+  const nodes: Record<string, unknown> = {
+    t_col160: col,
+    anova_default: ana("anova_default", "anova", { posthoc: "tukey", sets: ["A", "B", "C"] }),
+    anova_no_effect: ana("anova_no_effect", "anova", { posthoc: "none", effectSizes: false, sets: ["A", "B"] }),
+    kw_default: ana("kw_default", "kruskal-wallis", { posthoc: "dunn", sets: ["A", "B", "C"] }),
+    kw_no_effect: ana("kw_no_effect", "kruskal-wallis", { posthoc: "none", effectSizes: false, sets: ["A", "B", "C"] }),
+    tukey_compared: ana("tukey_compared", "anova", { posthoc: "tukey", compared: ["A^@B"], sets: ["A", "B", "C"] }),
+    bonf_compared: ana("bonf_compared", "anova", { posthoc: "bonferroni", compared: ["A^@B"], sets: ["A", "B", "C"] }),
+    dun_compared: ana("dun_compared", "anova", { posthoc: "dunnett", control: "A", compared: ["A^@B"], sets: ["A", "B", "C"] }),
+    none_compared: ana("none_compared", "anova", { posthoc: "none", compared: ["A^@B"], sets: ["A", "B"] }),
+    wil_inert: ana("wil_inert", "one-sample-t", { hypotheticalValue: 0, gaussian: false, lognormal: true, bayesFactor: true, equivalenceLower: -1, equivalenceUpper: 1, sets: ["A"] }),
+    bad_sets: ana("bad_sets", "anova", { posthoc: "none", sets: ["A", 2] }),
+    bad_compared: ana("bad_compared", "anova", { posthoc: "bonferroni", compared: "A^@B", sets: ["A", "B", "C"] }),
+    bad_posthoc: ana("bad_posthoc", "anova", { posthoc: 3, sets: ["A", "B", "C"] }),
+    kw_tukey: ana("kw_tukey", "kruskal-wallis", { posthoc: "tukey", sets: ["A", "B", "C"] }),
+    anova_dunn: ana("anova_dunn", "anova", { posthoc: "dunn", sets: ["A", "B", "C"] }),
+    t3_equal: ana("t3_equal", "anova", { posthoc: "t3", sets: ["A", "B", "C"] }),
+    gh_equal: ana("gh_equal", "anova", { posthoc: "games-howell", equalSd: true, sets: ["A", "B", "C"] }),
+    bad_hypo: ana("bad_hypo", "one-sample-t", { hypotheticalValue: "5", sets: ["A"] }),
+    ctor_posthoc: ana("ctor_posthoc", "anova", { posthoc: "constructor", sets: ["A", "B", "C"] }),
+  };
+  const proj160 = {
+    nodes,
+    rootOrder: ["t_col160"],
+    childOrder: { t_col160: Object.keys(nodes).filter((k) => k !== "t_col160") },
+    activeNodeId: "t_col160",
+  };
+  const written = await writePrism(proj160 as never, "2.15.16");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const notWritten = written.report.analysesNotWritten.join("\n");
+  const designOf = (name: string) =>
+    byTitle.get(name)?.params.content.postTests?.pairwiseTests?.pairwiseDesign;
+  check("S160a ANOVA/KW effectSizes defaults true, explicit false kept",
+    byTitle.get("anova_default")?.params.content.report.effectSizes === true &&
+    byTitle.get("anova_no_effect")?.params.content.report.effectSizes === false &&
+    byTitle.get("kw_default")?.params.content.report.effectSizes === true &&
+    byTitle.get("kw_no_effect")?.params.content.report.effectSizes === false,
+    JSON.stringify(["anova_default", "anova_no_effect", "kw_default", "kw_no_effect"].map((n) => byTitle.get(n)?.params.content.report)));
+  check("S160b compared narrows only pair corrections (tukey all-pairs, bonferroni selected)",
+    designOf("tukey_compared")?.type === "ALL_VS_ALL" &&
+    designOf("bonf_compared")?.type === "SELECTED_PAIRS" &&
+    designOf("bonf_compared")?.selectedPairIDList.length === 1,
+    JSON.stringify([designOf("tukey_compared"), designOf("bonf_compared")]));
+  check("S160c inert compared (none/Dunnett) and Wilcoxon extras write",
+    byTitle.get("none_compared")?.params.content.postTests.type === "NO_TESTS" &&
+    designOf("dun_compared")?.type === "ALL_VS_CONTROL" &&
+    byTitle.get("wil_inert")?.params.content.experimentalDesign === "WILCOXON_SIGNED_RANK_TEST",
+    notWritten.replace(/\n/g, " | "));
+  check("S160d malformed/kind-mismatched/equal-SD/hypothetical/constructor register",
+    ["bad_sets", "bad_compared", "bad_posthoc", "kw_tukey", "anova_dunn", "t3_equal", "gh_equal", "bad_hypo", "ctor_posthoc"]
+      .every((n) => !byTitle.has(n) && notWritten.includes(n)),
+    notWritten.replace(/\n/g, " | "));
+  const back = await convertPrism(written.bytes, "s160.prism");
+  const backParams = (name: string) =>
+    (Object.values(back.project.nodes).find((n) => n.name === name) as any)?.analysisParams;
+  check("S160e KW/one-sample effectSizes round-trip (false kept, absent defaults true)",
+    backParams("kw_default")?.effectSizes === true &&
+    backParams("kw_no_effect")?.effectSizes === false &&
+    backParams("wil_inert")?.effectSizes === true,
+    JSON.stringify([backParams("kw_default"), backParams("kw_no_effect"), backParams("wil_inert")]));
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
