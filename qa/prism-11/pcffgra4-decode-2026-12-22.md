@@ -59,3 +59,30 @@ written, and graph regeneration on import
    auto-created graph family, with real-Prism open/compute proof per
    table type. Layouts (`layouts/<uid>/`) get the same treatment
    after graphs.
+
+## Twins diff from existing seq701 captures (2026-12-22, offline)
+
+Same-size auto-created graph blobs already in `seq701/` diff as
+near-templates, no new capture needed for this step:
+
+- `seq701-profile-4pl-truncated` vs `seq701-profile-exp-decay`
+  (both 18,776 B, 3 input datasets, title `Data 1`): differ in
+  exactly 29 bytes, all inside offsets 150–185 — the internal UUID
+  string. That UUID is neither the graph sheet `uid` nor any
+  `inputDataSets` uid; the title follows it at ~193, length-prefixed.
+- Two-dataset auto graphs (18,720 B: anova-twoway, contingency
+  Data 1/Data 2, ttest-paired, ttest-unpaired): pairwise diffs are
+  35–158 bytes — the UUID/title region plus a handful of single
+  bytes at offsets ~520–1056 and ~3050–3923 (axis-range/series
+  fields; values not yet decoded, not guessed).
+- Layout `data.bin` carries the same `PCFFGRA4` magic + header.
+
+So the auto-graph blob is template + internal identity + small
+data-dependent fields, not a data-derived serialization. Whether
+Prism accepts a patched/transplanted blob (or sheet.json without
+data.bin) is still undecided — that needs real Prism 11.2.
+`make-962-specimens.py` (this directory) generates the four
+acceptance inputs (A sheet-json-only, B patched title, C patched
+internal UUID, D transplanted donor blob) from the synthetic
+seq701 captures; open each in Prism 11.2 and record
+open/graph-render/compute outcome before scoping any writer.

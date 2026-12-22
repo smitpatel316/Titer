@@ -1081,12 +1081,24 @@ pub(crate) struct AllowlistGroup {
     pub(crate) tools: &'static [&'static str],
 }
 
-/// The seven read-group tools, on by default — the five Phase 1 tools plus
-/// `titer_list_backups` (seq 226) plus `titer_list_plugin_analyses`
-/// (marketplace M4). Note: the Antigravity entry below derives its
-/// `enabledTools` from this allowlist (seq 540) — there is no separate
-/// hardcoded list to go stale; the server-side default is seven.
-pub(super) const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &["read"];
+/// Default-on policy (Smit, Dec 2026): every tool group is on by
+/// default except the external-effect groups — `destructive`,
+/// `export`, `cloud`, `project` and `feedback` stay opt-in, and
+/// `flow` stays opt-in with the FlowJo module toggle. A persisted
+/// allowlist record is honoured exactly as written, so this only
+/// sets the fresh-install / missing-record default. Note: the
+/// Antigravity entry below derives its `enabledTools` from this
+/// allowlist (seq 540) — there is no separate hardcoded list.
+pub(super) const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &[
+    "read",
+    "read_more",
+    "discovery",
+    "tabs",
+    "tables",
+    "analyses",
+    "graphs",
+    "settings",
+];
 
 pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
@@ -1303,8 +1315,8 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 
 /// The enabled groups from the persisted record: the `groups` array, with
 /// unknown ids dropped. Missing, unreadable, or malformed reads as the
-/// default (only `read`) — a fresh install advertises just the seven
-/// read-group tools. An explicit empty array is honoured (nothing
+/// default-on set (`ALLOWLIST_DEFAULT_GROUPS`). An explicit empty
+/// array is honoured (nothing
 /// advertised); only a missing `groups` key falls back to the default.
 pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
     let default: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
@@ -1341,7 +1353,7 @@ pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<Strin
 
 /// The tools this server may advertise and run, from the persisted
 /// record. No `mcp/` directory yet (tests, or a server started before
-/// any Settings visit) reads as the default — only the seven read tools.
+/// any Settings visit) reads as the default-on set.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),
@@ -1356,7 +1368,7 @@ pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
 pub(super) fn allowlist_rejection(tool: &str) -> String {
     let group = allowlist_group_of(tool).map(|g| g.label).unwrap_or("unknown");
     format!(
-        "“{tool}” is not enabled: it belongs to the “{group}” tool group, which is off. Only the read tools are on by default. To let your AI use it, turn “{group}” on in Titer → Settings → AI Connections, then reconnect your AI app."
+        "“{tool}” is not enabled: it belongs to the “{group}” tool group, which is off. The destructive, export, cloud, project, feedback and flow groups are opt-in. To let your AI use it, turn “{group}” on in Titer → Settings → AI Connections, then reconnect your AI app."
     )
 }
 

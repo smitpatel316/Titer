@@ -146,6 +146,7 @@ pub const CHAT_DEFAULT_GROUPS: &[&str] = &[
     "graphs",
     "tabs",
     "flow",
+    "settings",
 ];
 
 /// Whether `id` is a group the chat record may hold: a shared

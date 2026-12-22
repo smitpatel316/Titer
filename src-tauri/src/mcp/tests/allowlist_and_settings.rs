@@ -155,10 +155,10 @@ async fn mcp_606_params_table_aware_and_import_table_type() {
 
 #[tokio::test]
 async fn mcp_smoke_allowlist_default_over_http() {
-    // No `mcp/` directory at all: the default allowlist — exactly the
-    // seven read-group tools, nothing else. This is the audit's §5
-    // finding made into a test: the server must not advertise the
-    // destructive tools (or `titer_run_script`) to a fresh client.
+    // No `mcp/` directory at all: the default-on allowlist — every
+    // group except destructive/export/cloud/project/feedback/flow
+    // (88 of 123 tools). The opt-in tools must not be advertised to
+    // a fresh client.
     let state = job_state();
     state.lock().last_published = Some("project-1".to_string());
     state.lock().token = Some(SMOKE_TOKEN.to_string());
@@ -166,19 +166,13 @@ async fn mcp_smoke_allowlist_default_over_http() {
     let session = mcp_initialize(&client, &url).await;
 
     let names = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(
-        names,
-        vec![
-            "titer_list_backups",
-            "titer_list_plugin_analyses",
-            "titer_list_projects",
-            "titer_list_tables",
-            "titer_read_graph",
-            "titer_read_results",
-            "titer_read_table_summary",
-        ],
-        "default tools/list is exactly the seven read-group tools: {names:?}"
-    );
+    assert_eq!(names.len(), 88, "default tools/list is the 88 default-on tools: {names:?}");
+    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs"] {
+        assert!(names.contains(&on.to_string()), "{on} on by default: {names:?}");
+    }
+    for off in ["titer_delete_node", "titer_run_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_import_fcs"] {
+        assert!(!names.contains(&off.to_string()), "{off} opt-in, not advertised: {names:?}");
+    }
 
     // A disallowed call is rejected server-side with a message naming
     // the tool and the toggle — not run, not "tool not found".
@@ -369,23 +363,18 @@ async fn chat_spike_can_call_the_read_only_tool_router_in_process() {
 }
 
 #[test]
-fn allowlist_default_is_the_seven_read_tools() {
+fn allowlist_default_is_default_on_except_opt_in_groups() {
     let groups: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+    for off in ["destructive", "export", "cloud", "project", "feedback", "flow"] {
+        assert!(!groups.contains(off), "{off} stays opt-in");
+    }
     let tools = allowed_tools(&groups);
-    let mut names: Vec<&str> = tools.iter().map(String::as_str).collect();
-    names.sort_unstable();
-    assert_eq!(
-        names,
-        vec![
-            "titer_list_backups",
-            "titer_list_plugin_analyses",
-            "titer_list_projects",
-            "titer_list_tables",
-            "titer_read_graph",
-            "titer_read_results",
-            "titer_read_table_summary",
-        ]
-    );
+    assert_eq!(tools.len(), 88, "88 default-on tools: {tools:?}");
+    assert!(tools.contains("titer_create_table"));
+    assert!(!tools.contains("titer_delete_node"));
+    // Every group is either default-on or named opt-in — no group
+    // can drift into neither bucket silently.
+    assert_eq!(groups.len() + 6, ALLOWLIST_GROUPS.len());
 }
 
 #[test]
@@ -393,10 +382,10 @@ fn allowlist_file_read_defaults_and_ignores_unknown_groups() {
     let dir = allowlist_scratch_dir("read", &["read"]);
     // Missing file: the default.
     std::fs::remove_file(dir.join(ALLOWLIST_FILE)).expect("remove record");
-    assert_eq!(read_allowlist_groups(&dir), ["read".to_string()].into_iter().collect::<HashSet<_>>());
+    assert_eq!(read_allowlist_groups(&dir), ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>());
     // Malformed JSON: the default, not an error.
     std::fs::write(dir.join(ALLOWLIST_FILE), "not json").expect("garbage record");
-    assert_eq!(read_allowlist_groups(&dir), ["read".to_string()].into_iter().collect::<HashSet<_>>());
+    assert_eq!(read_allowlist_groups(&dir), ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>());
     // Unknown group ids are dropped; known ones kept.
     let record = serde_json::json!({ "groups": ["read", "no-such-group", "export"], "ts": 0 });
     std::fs::write(dir.join(ALLOWLIST_FILE), serde_json::to_string(&record).expect("record json"))
