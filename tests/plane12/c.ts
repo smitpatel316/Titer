@@ -724,7 +724,12 @@ has("components/drawing-objects.tsx", /key=\{`\$\{value\}:\$\{epoch\}`\}/, "Low3
 has("components/drawing-objects.tsx", /normalizeRotationDeg\(o\.rotation\)/, "Low321: resize rotates into the object's axes");
 has("components/drawing-objects.tsx", /constrainedAxis === "x"\) adjustY = 0/, "Low322: snap keeps a Shift-locked axis locked");
 has("components/drawing-objects.tsx", /objects\.filter\(\(x\) => x\.groupId === o\.groupId\)/, "Low323: marquee selects whole groups");
-has("components/drawing-objects.tsx", /!aliveRef\.current \|\| nodeIdRef\.current !== node\.id/, "Low325: late paste cannot steal selection ownership");
+has("components/drawing-objects.tsx", /!aliveRef\.current \|\| nodeIdRef\.current !== node\.id/, "Low325: late paste aborts after unmount/sheet switch");
+// Sweep 161: paste/cut capture the active tab at start and abort
+// at resolve if it changed (duplicated tab shares node ids); the
+// alive effect setup resets true for StrictMode remounts.
+has("components/drawing-objects.tsx", /const tabIdAtStart = activeTabIdRef\.current;[\s\S]*?if \(activeTabIdRef\.current !== tabIdAtStart\) return;/, "sweep161: paste captures tab at start, aborts on tab change");
+has("components/drawing-objects.tsx", /aliveRef\.current = true;[\s\S]*?aliveRef\.current = false;/, "sweep161: aliveRef setup resets true");
 has("components/drawing-objects.tsx", /\.currentTarget\.focus\(\)/, "Low327: click focuses the dragged object");
 
 console.log(`\n${pass} passed, ${fail} failed`);

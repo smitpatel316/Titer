@@ -87,6 +87,7 @@ check(
     cSource += s;
   }
   const report = JSON.parse(read("tests/plane27/pin-mutation-report.json")) as {
+    corpusRecomputed?: { note?: string };
     summary: { corpusRegisteredChecks: { total: number; sourceOnly: number; share: number; perFile: Record<string, { total: number; sourceOnly: number }> } };
   };
   const corpus = report.summary.corpusRegisteredChecks;
@@ -102,6 +103,15 @@ check(
       JSON.stringify(corpus.perFile) === JSON.stringify(cPerFile) &&
       JSON.stringify(Object.keys(corpus.perFile).sort()) === JSON.stringify(discovered),
     `report ${corpus.sourceOnly}/${corpus.total} vs discovered ${cSource}/${cTotal} files=${discovered.join(",")}`,
+  );
+  // Sweep 161: the hand annotation must quote the same corpus
+  // counts as the summary it annotates (it lagged a recompute).
+  check(
+    "G1b audit report hand annotation matches corpus counts",
+    (report.corpusRecomputed?.note ?? "").includes(
+      `(${corpus.total} total / ${corpus.sourceOnly} source-only)`,
+    ),
+    report.corpusRecomputed?.note,
   );
 
   // G2: abnormal mutant-child exits are harness errors, never kills.

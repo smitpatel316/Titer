@@ -171,7 +171,12 @@ check("Low320/321/322/323/325/327 CONTROL: component contracts on main", () => {
   ok(s.includes("normalizeRotationDeg(o.rotation)"), "Low321: resize rotates the delta into local axes");
   ok(s.includes('if (constrainedAxis === "x") adjustY = 0') && s.includes('if (constrainedAxis === "y") adjustX = 0'), "Low322: snap suppressed on the constrained axis");
   ok(s.includes("objects.filter((x) => x.groupId === o.groupId)"), "Low323: marquee expands hits to whole groups");
-  ok(s.includes("!aliveRef.current || nodeIdRef.current !== node.id"), "Low325: late clipboard read cannot steal selection ownership");
+  ok(s.includes("!aliveRef.current || nodeIdRef.current !== node.id"), "Low325: late paste aborts after unmount/sheet switch");
+  // Sweep 161: paste and cut both capture the tab at start and
+  // abort at resolve on a tab change; alive setup resets true.
+  ok(s.split("const tabIdAtStart = activeTabIdRef.current;").length - 1 === 2, "sweep161: paste+cut capture tab at start");
+  ok(s.split("if (activeTabIdRef.current !== tabIdAtStart) return;").length - 1 === 2, "sweep161: paste+cut abort on tab change");
+  ok(s.includes("aliveRef.current = true;"), "sweep161: aliveRef setup resets true");
   ok(s.includes("e.currentTarget.focus();"), "Low327: pointer-down focuses the object before the drag");
 });
 

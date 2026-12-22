@@ -18,7 +18,7 @@ import {
   type DrawingObjectKind,
   type ProjectNode,
 } from "../store/types";
-import { useProjectActions } from "../store/use-project-store";
+import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import {
   clearDrawingSelection,
   getDrawingSelection,
@@ -159,6 +159,12 @@ function PlacementField({
 export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: number }) {
   const { updateDrawingObject, deleteDrawingObject, addDrawingObjects, setDrawingGuides, setDrawingSnap } =
     useProjectActions();
+  // Sweep 161: the active tab, for the async clipboard guards below —
+  // a duplicated tab shares node ids with its source, so node id +
+  // alive alone cannot tell this project from the copy.
+  const { activeTabId } = useProjectStore();
+  const activeTabIdRef = React.useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
   const objects = node.drawingObjects ?? [];
   const guides = node.drawingGuides;
   const snapOn = node.drawingSnap !== false;
@@ -441,6 +447,9 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     // throw into the catch/finally instead of wedging the flag.
     const clipboard = navigator.clipboard;
     if (!clipboard?.readText) return;
+    // Sweep 161: capture the tab at paste start; the resolve guard
+    // compares against it (a duplicated tab shares node ids).
+    const tabIdAtStart = activeTabIdRef.current;
     pasteInFlightRef.current = true;
     // Sweep 159: read behind the shared chain, so a paste issued
     // while a copy/cut write is still pending reads that write's
@@ -457,8 +466,10 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         // this layer unmounted (or the sheet changed) aborts. Node ids
         // alone do not address the paste: a duplicated tab shares
         // them, so landing by id could paste into the wrong
-        // tab/project.
+        // tab/project. Sweep 161: the tab captured at paste start
+        // must still be active at resolve.
         if (!aliveRef.current || nodeIdRef.current !== node.id) return;
+        if (activeTabIdRef.current !== tabIdAtStart) return;
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
         pasteAtRef.current = Date.now();
@@ -475,12 +486,15 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const aliveRef = React.useRef(true);
   const nodeIdRef = React.useRef(node.id);
   nodeIdRef.current = node.id;
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    // Sweep 161: setup resets alive — a StrictMode remount (setup →
+    // cleanup → setup on the same instance) must not leave the layer
+    // permanently "dead" for the clipboard guards.
+    aliveRef.current = true;
+    return () => {
       aliveRef.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const objectsRef = React.useRef(objects);
   objectsRef.current = objects;
 
@@ -551,7 +565,11 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // never loses the objects. One Undo step per object deleted,
   // as Delete already is.
   const cutAtRef = React.useRef(0);
-  const cutSelectionToClipboard = () =>
+  const cutSelectionToClipboard = () => {
+    // Sweep 161: capture the tab at cut start, as paste does — a
+    // duplicated tab shares node ids, so the resolve guard needs
+    // the tab identity too.
+    const tabIdAtStart = activeTabIdRef.current;
     copySelectionToClipboard(
       (ids, snapshot) => {
         // CodeRabbit #463: the write resolves async — only delete if
@@ -559,6 +577,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         // must not delete drawings in another project), and only
         // clear the selection if it is still the cut one.
         if (!aliveRef.current || nodeIdRef.current !== node.id) return;
+        if (activeTabIdRef.current !== tabIdAtStart) return;
         if (getDrawingSelection().nodeId !== node.id) return;
         // Sweep 158: delete only ids whose current object is still
         // the snapshot taken at cut time and still selected. An
@@ -585,6 +604,7 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       },
       cutAtRef,
     );
+  };
   const cutRef = React.useRef(cutSelectionToClipboard);
   cutRef.current = cutSelectionToClipboard;
 
