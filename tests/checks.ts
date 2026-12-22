@@ -73638,7 +73638,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.15.17"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.15.16"],
+    ["2.15.17"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
