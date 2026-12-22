@@ -70,8 +70,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        112,
-        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + thirteen table tools + eighteen analysis tools (incl. three job tools) + twenty-eight graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
+        117,
+        "seven read tools + five read-more tools + three discovery tools + seven project tools + four tab tools + eighteen table tools + eighteen analysis tools (incl. three job tools) + twenty-eight graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + seven export tools + nine cloud tools + two destructive tools + nine flow tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");
