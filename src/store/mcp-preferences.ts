@@ -99,8 +99,8 @@ export const MCP_PREFERENCES: Record<string, PreferenceSpec> = {
   pValueDigits: {
     load: loadPValueDigits,
     save: savePValueDigits as (value: never) => void,
-    values: "an integer from 1 to 10",
-    valid: (v) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 10,
+    values: "an integer from 0 to 6",
+    valid: (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 6,
   },
   autoCreateInfo: boolSpec(loadAutoCreateInfo, saveAutoCreateInfo),
   extendedLog: boolSpec(loadExtendedLog, saveExtendedLog),

@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.17",
+    title: "Titer 2.15.17 \u2014 Prism write: two-way ANOVA, contingency, correlation, multiple regression",
+    items: [
+      "Prism export: ordinary two-way ANOVA (with post-tests by columns within rows or rows within columns), contingency-table Fisher/chi-square, Pearson correlation, and multiple linear regression are now written to .prism and recompute in Prism \u2014 and Prism files carrying them import back as the same analyses.",
+      "AI tools: preferences are readable and settable over MCP, and update status is readable without installing anything (123 tools). Telemetry consent and installing updates stay yours.",
+    ],
+  },
+  {
     version: "2.15.16",
     title: "Titer 2.15.16 \u2014 sweep-159 fixes: folders, clipboard, reports, Prism export",
     items: [

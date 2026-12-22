@@ -2486,7 +2486,7 @@ impl TiterMcpServer {
     /// Set one scalar preference by key (see titer_get_preferences for the keys and values). Takes effect immediately, like the Preferences dialog.
     #[tool(
         name = "titer_set_preference",
-        description = "Set one scalar preference by key: zoomResetOnSwitch, autocompleteTitles, graphAlerts, autoUpdateCheck, autoCreateInfo, extendedLog (booleans); noteFont (system/arial/times/courier), defaultFont (arial/helvetica/times/courier), measurementUnit (in/cm), pValueFormat (p<0.0001/p<0.001/exact); pValueDigits (integer 1-10). Takes effect immediately. Telemetry consent cannot be changed by an agent.",
+        description = "Set one scalar preference by key: zoomResetOnSwitch, autocompleteTitles, graphAlerts, autoUpdateCheck, autoCreateInfo, extendedLog (booleans); noteFont (system/arial/times/courier), defaultFont (arial/helvetica/times/courier), measurementUnit (in/cm), pValueFormat (p<0.0001/p<0.001/exact); pValueDigits (integer 0-6). Takes effect immediately. Telemetry consent cannot be changed by an agent.",
         annotations(
             title = "Set preference",
             read_only_hint = false,

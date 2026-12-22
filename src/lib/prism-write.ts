@@ -2453,6 +2453,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (params.oddsRatio !== "baptista-pike" && rowCount963 === 2 && info.datasetTitles.length === 2)
             contBits.push("its Fisher-conditional odds-ratio interval");
           if (params.effectSizes === true) contBits.push("its effect-size confidence intervals");
+          if (params.trendOrdered === true) contBits.push("its ordered-rows trend confirmation");
           if (contBits.length) {
             issues.push({
               severity: "warning",
@@ -2463,7 +2464,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           const method = typeof params.method === "string" ? params.method : "pearson";
           if (method !== "pearson")
             reasons.push(`its ${method} method — only parametric (Pearson) correlation was observed in the corpus`);
-          if (typeof params.mode === "string")
+          if (typeof params.mode === "string" || table.tableType === "xy" || table.tableType === "survival")
             reasons.push("its XY-table correlation mode — the corpus correlation sheet is over table datasets, not an X/Y pair");
           if (info.datasetTitles.length < 2)
             reasons.push(`needs at least 2 input datasets, found ${info.datasetTitles.length}`);
@@ -2540,7 +2541,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             // datasetColumns indexes allColumns (Title excluded, X
             // first); table rows carry Title at 0, and xy/survival
             // tables carry X at 1 — the writer's yColToAll space.
-            const rowCol = table.tableType === "xy" || table.tableType === "survival" ? colIdx + 1 : colIdx + 1;
+            const rowCol = colIdx + 1;
             return (table.data?.rows ?? []).some((r) => {
               const v = r[rowCol];
               return v !== null && v !== undefined && String(v).trim() !== "" && !Number.isFinite(Number(v));
