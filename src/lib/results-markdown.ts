@@ -33,7 +33,7 @@ export function mdCell(value: unknown): string {
  *  escaped. A character already backslash-escaped (odd run of
  *  backslashes) is left alone, so pre-escaped text never doubles. */
 function noteInlineEscape(line: string): string {
-  return line.replace(/([<>\[\]`~&])/g, (ch, _group, offset: number, whole: string) => {
+  return line.replace(/([<>[\]`~&])/g, (ch, _group, offset: number, whole: string) => {
     let slashes = 0;
     for (let i = offset - 1; i >= 0 && whole[i] === "\\"; i--) slashes++;
     return slashes % 2 === 1 ? ch : `\\${ch}`;
