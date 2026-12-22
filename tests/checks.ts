@@ -88611,6 +88611,34 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   ok(copy >= 0 && verify > copy && publish > verify, "staging must copy, verify, then rename, in that order");
 });
 
+// Sweep 161: a non-symlink directory at either staging destination
+// is refused before anything publishes (`mv -f temp dir` moves the
+// temp INTO the directory and succeeds — a partial publish), and
+// the cleanup trap is armed before the first mktemp so a failed
+// second mktemp cannot leak the first temp. Source pin only, like
+// the sweep-160 staging check above.
+check("the Linux AppImage staging refuses directory destinations and arms its trap before mktemp (sweep161-appimage-destination)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const script = readFileSync(join(root, "scripts/build-linux-appimage.sh"), "utf8");
+  ok(
+    script.includes('for DEST in "$ARTIFACT" "$ARTIFACT.sha256"; do'),
+    "both destinations must be preflighted",
+  );
+  ok(
+    script.includes('if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then'),
+    "a non-symlink directory destination must be refused",
+  );
+  const preflight = script.indexOf('for DEST in "$ARTIFACT"');
+  const trap = script.indexOf("trap '[ -n \"$STAGED_TMP\" ]");
+  const firstMktemp = script.indexOf('STAGED_TMP="$(mktemp "$OUT_DIR/');
+  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
+  ok(preflight >= 0 && publish > preflight, "the directory preflight must run before the publish rename");
+  ok(
+    trap >= 0 && firstMktemp > trap,
+    "the cleanup trap must be armed before the first staging mktemp",
+  );
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;

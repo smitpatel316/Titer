@@ -209,9 +209,27 @@ if [ -n "$OUT_DIR" ]; then
   # checksum blessed them. A rename replaces the entry itself,
   # never its target, and the previous artifact stays intact until
   # the verified copy is ready to publish.
+  # Sweep 161: refuse a non-symlink directory at either
+  # destination before publishing anything — `mv -f temp dir`
+  # moves the temp INTO the directory and succeeds, so one
+  # destination could publish while the other lands inside a
+  # directory and the checksum check then fails: a partial
+  # publish. (A symlink destination is replaced by the rename,
+  # never followed, per sweep 160.)
+  for DEST in "$ARTIFACT" "$ARTIFACT.sha256"; do
+    if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then
+      echo "ERROR: destination $DEST is a directory — refusing to stage into it" >&2
+      exit 1
+    fi
+  done
+  # Sweep 161: arm the cleanup trap before the first mktemp —
+  # if the second mktemp (or anything after) failed, the first
+  # temp leaked because the trap was only set after both.
+  STAGED_TMP=""
+  SHA_TMP=""
+  trap '[ -n "$STAGED_TMP" ] && rm -f "$STAGED_TMP"; [ -n "$SHA_TMP" ] && rm -f "$SHA_TMP"; true' EXIT
   STAGED_TMP="$(mktemp "$OUT_DIR/.Titer-${VERSION}-linux.AppImage.XXXXXX")"
   SHA_TMP="$(mktemp "$OUT_DIR/.Titer-${VERSION}-linux.AppImage.sha256.XXXXXX")"
-  trap 'rm -f "$STAGED_TMP" "$SHA_TMP"' EXIT
   cp "$BUILT" "$STAGED_TMP"
   # mktemp creates 0600; the published artifact/checksum keep the
   # world-readable modes the direct copy used to produce.

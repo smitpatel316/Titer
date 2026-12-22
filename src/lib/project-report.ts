@@ -82,7 +82,7 @@ function floatingLink(link: string | undefined): string {
   // Sweep 158: a backslash in the URL breaks the autolink (it escapes
   // the closing >), so such links take the plain-text branch.
   if (/^(?:https?:\/\/|mailto:)[^\s()<>\\]+$/i.test(text)) return ` (<${text}>)`;
-  return ` (${text.replace(/([\\()*_`[\]<>~&])/g, "\\$1")})`; // sweep 158/159: plain text, not Markdown
+  return ` (${text.replace(/([\\()*_`[\]<>~&$])/g, "\\$1")})`; // sweep 158/159/161: plain text, not Markdown/math
 }
 
 /** "Parent: **Name** (`id`)" material — the node's parent sheet, or
@@ -190,10 +190,22 @@ export function formatProjectReportMarkdown(
       // Parent table + analysis id on every block (sweep 157), so two
       // same-named analyses on different tables stay distinguishable.
       const parentLine = `Parent table: ${parentLabel(project, node)} · Analysis ID: \`${codeId(node.id)}\``;
+      // Sweep 161: the analysis type on every block too (CLI report
+      // parity, sweep 160) — the node's type, else the cached
+      // result's testType, else unknown; a subtitle does not
+      // replace it.
+      const cachedTestType =
+        typeof cached === "object" &&
+        cached !== null &&
+        typeof (cached as { testType?: unknown }).testType === "string"
+          ? (cached as { testType: string }).testType
+          : undefined;
+      const typeLine = `Type: \`${codeId(node.analysisType ?? cachedTestType ?? "unknown")}\``;
       if (!cached) {
         const parts = [
           `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
           parentLine,
+          typeLine,
           "Status: _not computed (no cached result stored)_",
         ];
         if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
@@ -205,6 +217,7 @@ export function formatProjectReportMarkdown(
         const parts = [
           `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,
           parentLine,
+          typeLine,
           `Status: **error** — ${mdCell(err.trim() || "unknown error")}`, // sweep 159: error is text
         ];
         if (sheetNotes) parts.push(`**Sheet Notes:** ${escapeNoteText(sheetNotes)}`);
@@ -217,7 +230,7 @@ export function formatProjectReportMarkdown(
         : undefined;
       let md = demoteHeadings(formatAnalysisMarkdown(node.name, result, { methods }));
       const mdLines = md.split("\n");
-      mdLines.splice(1, 0, "", parentLine);
+      mdLines.splice(1, 0, "", parentLine, "", typeLine);
       md = mdLines.join("\n");
       if (sheetNotes) md += `\n\n**Sheet Notes:** ${escapeNoteText(sheetNotes)}`;
       blocks.push(md);

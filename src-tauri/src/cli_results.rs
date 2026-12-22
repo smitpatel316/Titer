@@ -20,7 +20,11 @@ struct AnalysisEntry {
     summary: Option<String>,
     equation: Option<String>,
     error: Option<String>,
-    stats: Vec<(String, String, Value)>, // label, formatted, raw (JSON keeps the exact value)
+    // label, formatted, raw (JSON keeps the exact value), and every
+    // other stat-row field verbatim (sweep 161: the `p: true`
+    // P-value flag — and any further row field — must reach JSON,
+    // not vanish between label/value).
+    stats: Vec<(String, String, Value, Map<String, Value>)>,
     notes: Option<String>,
     // Sweep 160: every other cachedResult field, verbatim, for the
     // JSON export (groups/comparisons/coefficients/anovaTable/
@@ -39,12 +43,13 @@ pub(crate) fn md_cell(text: &str) -> String {
         .replace(['\r', '\n'], " ")
         .replace('\\', "\\\\")
         .replace('|', "\\|");
-    // Sweep 158: a name like "[x](url)", "**x**" or "<b>x</b>" is
-    // text, not a link/emphasis/HTML, in headings and table cells.
+    // Sweep 158/161: a name like "[x](url)", "**x**", "<b>x</b>"
+    // or "$x$" is text, not a link/emphasis/HTML/math, in
+    // headings and table cells.
     let cleaned: String = cleaned
         .chars()
         .flat_map(|c| {
-            if "*_`[]<>~&".contains(c) { // sweep 159: ~ and & are live too
+            if "*_`[]<>~&$".contains(c) { // sweep 159/161: ~, & and $ are live too
                 vec!['\\', c]
             } else {
                 vec![c]
@@ -80,9 +85,9 @@ fn is_table_delimiter(trimmed: &str) -> bool {
         })
 }
 
-/// Inline-escape a note/summary line (sweep 160, TS parity):
-/// "[x](url)", "<img>", "`code`", "~~gone~~" and "&" are the
-/// user's text, not live markup — but the note markers **bold**,
+/// Inline-escape a note/summary line (sweep 160/161, TS parity):
+/// "[x](url)", "<img>", "`code`", "~~gone~~", "&" and "$math$"
+/// are the user's text, not live markup — but the note markers **bold**,
 /// *italic* and __underline__ stay live, so * and _ are not
 /// escaped. A character already backslash-escaped (odd run of
 /// backslashes) is left alone, so pre-escaped text never doubles.
@@ -90,7 +95,7 @@ fn note_inline_escape(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut slashes = 0usize;
     for c in line.chars() {
-        if "<>[]`~&".contains(c) && slashes.is_multiple_of(2) {
+        if "<>[]`~&$".contains(c) && slashes.is_multiple_of(2) {
             out.push('\\');
         }
         out.push(c);
@@ -192,9 +197,9 @@ pub(crate) fn escape_note_text(text: &str) -> String {
             if setext || is_table_delimiter(trimmed) {
                 return escape_at(0);
             }
-            // Sweep 160: a leading "$$" opens a GitHub math block;
-            // escape both dollars so the second cannot open inline
-            // math either.
+            // Sweep 160/161: a leading "$$" opens a GitHub math
+            // block; note_inline_escape above already escaped every
+            // "$", so this only guards a pre-escaped variant.
             if let Some(rest) = trimmed.strip_prefix("$$") {
                 return format!("{}\\$\\${rest}", &line[..lead]);
             }
@@ -429,6 +434,49 @@ fn section_present(obj: &Value, key: &str) -> bool {
     }
 }
 
+/// A cached field carries data worth naming/preserving (sweep 161):
+/// null, an empty array/object and a blank string are the absence
+/// of data, not "other result data" — but `false` and `0` are
+/// values. Guards the omitted notice's other-data check and the
+/// cached_result_extra nesting below.
+fn value_present(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Array(rows) => !rows.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Bool(_) | Value::Number(_) => true,
+    }
+}
+
+/// Cached-result keys that collide with the JSON export's own
+/// top-level fields (sweep 161): a hand-edited cachedResult
+/// carrying its own "id"/"name"/"analysis_type"/"status" must not
+/// rewrite the export's — nor vanish silently (the old or_insert
+/// discarded it). They nest under cached_result_extra instead.
+const RESULT_COLLIDING: &[&str] = &["id", "name", "analysis_type", "status"];
+
+/// Represented fields whose non-string value the exports drop
+/// (sweep 161): trimmed_field/normalized_cached_error only read
+/// strings, so a numeric/object subtitle, summary, equation or
+/// error vanished from every format — excluded from the JSON
+/// passthrough as "represented" yet never actually carried.
+/// String values are represented (trimmed) and stay top-level.
+const RESULT_STRING_FIELDS: &[&str] = &["subtitle", "summary", "equation", "error"];
+
+/// True when `obj` carries a colliding or unrepresented field
+/// with a present value — data Markdown/CSV do not render, so
+/// the omitted notice must name it (sweep 161).
+fn has_unrepresented_fields(obj: &Value) -> bool {
+    obj.as_object().is_some_and(|map| {
+        map.iter().any(|(key, value)| {
+            value_present(value)
+                && (RESULT_COLLIDING.contains(&key.as_str())
+                    || (RESULT_STRING_FIELDS.contains(&key.as_str()) && !value.is_string()))
+        })
+    })
+}
+
 /// Fixed labels of every cached-result section present in `obj`
 /// that the Markdown/CSV exports do not render (sweep 160), plus
 /// "other result data" for any field outside the known sections —
@@ -439,15 +487,22 @@ pub(crate) fn omitted_result_labels(obj: &Value) -> Vec<&'static str> {
         .filter(|(key, _)| section_present(obj, key))
         .map(|(_, label)| *label)
         .collect();
-    let has_other = obj.as_object().is_some_and(|map| {
-        map.keys().any(|key| {
-            !RESULT_REPRESENTED.contains(&key.as_str())
-                && !RESULT_SECTIONS.iter().any(|(section, _)| section == key)
-                && !RESULT_COMPANIONS
-                    .iter()
-                    .any(|(companion, parent)| companion == key && section_present(obj, parent))
-        })
-    });
+    // Sweep 161: an unknown/companion field only counts when it
+    // carries a present value — a null/empty hand-edited field is
+    // not "other result data" the export is hiding. Colliding and
+    // non-string represented fields count too: Markdown/CSV render
+    // neither, so the notice names them.
+    let has_other = has_unrepresented_fields(obj)
+        || obj.as_object().is_some_and(|map| {
+            map.iter().any(|(key, value)| {
+                value_present(value)
+                    && !RESULT_REPRESENTED.contains(&key.as_str())
+                    && !RESULT_SECTIONS.iter().any(|(section, _)| section == key)
+                    && !RESULT_COMPANIONS
+                        .iter()
+                        .any(|(companion, parent)| companion == key && section_present(obj, parent))
+            })
+        });
     if has_other {
         labels.push("other result data");
     }
@@ -458,14 +513,47 @@ pub(crate) fn omitted_result_labels(obj: &Value) -> Vec<&'static str> {
 /// under its own name, verbatim (sweep 160): groups, comparisons,
 /// coefficients, anovaTable, checks, analyzed, their companions and
 /// any further section, so JSON consumers get the full result.
+/// Sweep 161: fields that collide with the export's own top-level
+/// names (id/name/analysis_type/status) and non-string represented
+/// fields (subtitle/summary/equation/error, which the string
+/// readers drop) nest under cached_result_extra instead of being
+/// discarded by format_json's or_insert or excluded as
+/// "represented" — present values only, mirroring the notice.
 pub(crate) fn extra_result_sections(obj: &Value) -> Map<String, Value> {
     let mut extra = Map::new();
+    let mut nested = Map::new();
     if let Some(map) = obj.as_object() {
         for (key, value) in map {
-            if !RESULT_REPRESENTED.contains(&key.as_str()) {
+            if RESULT_COLLIDING.contains(&key.as_str())
+                || (RESULT_STRING_FIELDS.contains(&key.as_str()) && !value.is_string())
+            {
+                if value_present(value) {
+                    nested.insert(key.clone(), value.clone());
+                }
+            } else if key != "cached_result_extra"
+                && !RESULT_REPRESENTED.contains(&key.as_str())
+            {
                 extra.insert(key.clone(), value.clone());
             }
         }
+        // A cachedResult that itself carries cached_result_extra:
+        // pass it through untouched when nothing nests; when fields
+        // do nest, keep the original inside the nest (its key
+        // cannot collide with a nested field name) so neither
+        // overwrites the other.
+        if let Some(original) = map.get("cached_result_extra") {
+            if nested.is_empty() {
+                extra.insert("cached_result_extra".to_string(), original.clone());
+            } else if value_present(original) {
+                nested.insert("cached_result_extra".to_string(), original.clone());
+            }
+        }
+    }
+    if !nested.is_empty() {
+        extra.insert(
+            "cached_result_extra".to_string(),
+            Value::Object(nested),
+        );
     }
     extra
 }
@@ -662,7 +750,17 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     // — (md_cell), JSON/CSV keep the exact "".
                     let raw = row.get("value").cloned().unwrap_or(Value::Null);
                     let val = format_json_value(&raw);
-                    stats.push((label, val, raw));
+                    // Sweep 161: carry the row's remaining fields
+                    // (the `p` P-value flag above all) for JSON.
+                    let mut row_extra = Map::new();
+                    if let Some(row_obj) = row.as_object() {
+                        for (key, value) in row_obj {
+                            if key != "label" && key != "value" {
+                                row_extra.insert(key.clone(), value.clone());
+                            }
+                        }
+                    }
+                    stats.push((label, val, raw, row_extra));
                 }
             }
             AnalysisEntry {
@@ -719,7 +817,7 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                         "| Metric | Value |".to_string(),
                         "| --- | --- |".to_string(),
                     ];
-                    for (label, value, _) in &e.stats {
+                    for (label, value, _, _) in &e.stats {
                         table.push(format!("| {} | {} |", md_cell(label), md_cell(value)));
                     }
                     block.push(table.join("\n"));
@@ -744,7 +842,19 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
             let stats: Vec<Value> = e
                 .stats
                 .iter()
-                .map(|(label, _, raw)| serde_json::json!({ "label": label, "value": raw }))
+                .map(|(label, _, raw, row_extra)| {
+                    let mut row = serde_json::json!({ "label": label, "value": raw });
+                    // Sweep 161: the row's other fields (`p: true`
+                    // P-value flag, …) ride along verbatim; they
+                    // were collected excluding label/value, so they
+                    // cannot rewrite either.
+                    if let Some(map) = row.as_object_mut() {
+                        for (key, value) in row_extra {
+                            map.entry(key.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                    row
+                })
                 .collect();
             let mut analysis = serde_json::json!({
                 "id": e.id,
@@ -758,12 +868,15 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
                 "stats": stats,
                 "notes": e.notes,
             });
-            // Sweep 160: pass the full remaining cached result
+            // Sweep 160/161: pass the full remaining cached result
             // through under its own field names (groups,
             // comparisons, coefficients, anovaTable, checks,
             // analyzed, …) — never overriding the fields above,
             // so a hand-edited "status"/"stats" key inside
             // cachedResult cannot rewrite the export's own.
+            // Colliding/unrepresented fields already nest under
+            // cached_result_extra (extra_result_sections), so this
+            // or_insert no longer discards them.
             if let Some(map) = analysis.as_object_mut() {
                 for (key, value) in &e.extra_sections {
                     map.entry(key.clone()).or_insert_with(|| value.clone());
@@ -860,7 +973,7 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
                 ));
             }
         } else {
-            for (label, value, _) in &e.stats {
+            for (label, value, _, _) in &e.stats {
                 lines.push(format!(
                     "{},{},{},{},{},{}",
                     csv_cell(&e.id),
@@ -1272,6 +1385,92 @@ mod tests {
     }
 
     #[test]
+    fn stat_row_extra_fields_and_unrepresented_cached_fields_reach_json_161() {
+        // Sweep 161: a stat row's `p: true` flag (and any further
+        // row field) reaches JSON; non-string subtitle/summary/
+        // equation/error and colliding id/name/analysis_type/
+        // status nest under cached_result_extra instead of
+        // vanishing, the export's own fields win, and Markdown/CSV
+        // name the unrendered data in the omitted notice.
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"ANOVA","parentId":null,
+            "analysisType":"anova",
+            "cachedResult":{"testType":"anova","groups":[],"notes":"",
+            "subtitle":123,"summary":{"text":"Done"},"equation":["y = x"],"error":456,
+            "id":"cached-id","name":"Cached Name","analysis_type":"cached-type","status":"cached-status",
+            "cached_result_extra":{"kept":true},
+            "stats":[{"label":"P value","value":0.01,"p":true,"stars":"**"}]}}}}}).to_string();
+        let path = write_fixture("extra161", &contents);
+        let p = path.to_str().unwrap();
+
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json"))
+                .expect("parse");
+        let a = &js["analyses"][0];
+        assert_eq!(a["stats"][0]["p"], true, "{a}");
+        assert_eq!(a["stats"][0]["stars"], "**", "{a}");
+        assert_eq!(a["id"], "a1", "{a}");
+        assert_eq!(a["name"], "ANOVA", "{a}");
+        assert_eq!(a["analysis_type"], "anova", "{a}");
+        assert_eq!(a["status"], "ready", "{a}");
+        assert_eq!(a["subtitle"], Value::Null, "{a}");
+        let extra = &a["cached_result_extra"];
+        assert_eq!(extra["subtitle"], 123, "{a}");
+        assert_eq!(extra["summary"]["text"], "Done", "{a}");
+        assert_eq!(extra["equation"][0], "y = x", "{a}");
+        assert_eq!(extra["error"], 456, "{a}");
+        assert_eq!(extra["id"], "cached-id", "{a}");
+        assert_eq!(extra["name"], "Cached Name", "{a}");
+        assert_eq!(extra["analysis_type"], "cached-type", "{a}");
+        assert_eq!(extra["status"], "cached-status", "{a}");
+        assert_eq!(extra["cached_result_extra"]["kept"], true, "{a}");
+
+        let md = export_project_results(p, None, "markdown").expect("md");
+        assert!(
+            md.contains(
+                "_Additional result tables in Titer are not included in this export: \
+                 other result data._"
+            ),
+            "{md}"
+        );
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert!(
+            csv.contains("a1,ANOVA,anova,ready,additional_result_tables_not_included,other result data"),
+            "{csv}"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+
+        // Sweep 161: null/empty unknown or companion fields are not
+        // "other result data"; a present value (false/0 included)
+        // still counts, and a companion beside its section does not.
+        for obj in [
+            serde_json::json!({"future": null}),
+            serde_json::json!({"future": []}),
+            serde_json::json!({"future": {}}),
+            serde_json::json!({"future": "  "}),
+            serde_json::json!({"comparisonsLabel": null}),
+            serde_json::json!({"subtitle": null, "status": ""}),
+            serde_json::json!({"comparisons": [{"diff": 1}], "comparisonsLabel": "Tukey"}),
+        ] {
+            let labels = omitted_result_labels(&obj);
+            assert!(
+                !labels.contains(&"other result data"),
+                "{obj} -> {labels:?}"
+            );
+        }
+        for obj in [
+            serde_json::json!({"future": 0}),
+            serde_json::json!({"future": false}),
+            serde_json::json!({"comparisonsLabel": "Tukey"}),
+            serde_json::json!({"subtitle": 123}),
+            serde_json::json!({"status": "cached"}),
+        ] {
+            let labels = omitted_result_labels(&obj);
+            assert!(labels.contains(&"other result data"), "{obj} -> {labels:?}");
+        }
+    }
+
+    #[test]
     fn rejects_invalid_format_and_prism_extension() {
         let fmt_err = export_project_results("/tmp/x.hlx", None, "xml").unwrap_err();
         assert!(fmt_err.contains("markdown, json, csv"));
@@ -1308,7 +1507,11 @@ mod tests {
         assert_eq!(escape_note_text("1."), "1\\.");
         assert_eq!(escape_note_text("1)"), "1\\)");
         assert_eq!(escape_note_text("$$"), "\\$\\$");
-        assert_eq!(escape_note_text("$$x$$"), "\\$\\$x$$");
+        // Sweep 161: every "$" escapes (inline $..$ math is text
+        // too), not just a leading "$$" block opener.
+        assert_eq!(escape_note_text("$$x$$"), "\\$\\$x\\$\\$");
+        assert_eq!(escape_note_text("cost $5 and $10"), "cost \\$5 and \\$10");
+        assert_eq!(md_cell("$x$"), "\\$x\\$");
         assert_eq!(escape_note_text(" \t# Head"), "   \\# Head");
         assert_eq!(
             escape_note_text("**bold** *italic* __underline__ [x](url) <img> `code` ~~gone~~ R&D"),
