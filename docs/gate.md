@@ -71,3 +71,30 @@ changed. `--pin-base <sha>` classifies the diff: docs-only and
 test/pin-only diffs skip the base run; anything under `src/`,
 `src-tauri/`, `converter/src/`, `scripts/`, or build config still
 needs it.
+
+## Measured (XPS warm tree, Dec 22)
+
+Baseline 2.15.17 XPS gate: ~43 min wall (cargo test 2.5m, clippy
+0.5m, bridge 0.3m, npm ci 0.3m, coverage UI 39.6m; 377/410 passed,
+ratchet failed on variance). Mac additionally ran the plain
+Playwright leg + headless subset + serial npm test.
+
+Warm gate run 1 (this PR, XPS): setup 17.1s (first stamp), lint
+53.3s, vite-build 71.8s, types 105.9s, suites 401.1s (334 leaves,
+pool 4), ui 1894.9s (375 passed, 6 workers) — wall 38.6 min with
+phase 1 fully overlapped. Same-tree receipt re-run of
+setup/types/lint/vite-build: 70.8s -> 0.0s.
+
+The ui leg is the wall and <10 min is NOT reachable on this box by
+scheduling alone: 6 workers oversubscribed (load ~19 on 8 cores),
+and WSL's 11 GB RAM OOM-killed subset runs at 3-4 workers (11.2 GB
+peak) — per-test cost is a full app mount through the Vite dev
+server. Serving a prebuilt bundle instead (vite preview, 69 fixture
+inputs) OOM-killed the build itself on XPS, with and without inline
+sourcemaps. Next fixes, in order: (1) shard the ui leg across Mac +
+XPS (`--shard`, merge coverage raw) — both machines already gate;
+(2) preview-bundle serving built on the Mac (more RAM) with
+coverage-report taught to map asset URLs through sourcemaps;
+(3) raise WSL memory. Until then the win is: one UI run instead of
+three, phase-1 legs overlapped (~7 min instead of serial sum),
+receipts for re-runs, and no cold npm ci / clone per gate.
