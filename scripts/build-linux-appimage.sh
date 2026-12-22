@@ -186,7 +186,7 @@ PYEOF
 
 echo "=== AppImage: $BUILT ==="
 ls -lh "$BUILT"
-SHA="$(sha256sum "$BUILT" | cut -d' ' -f1)"
+SHA="$(sha256sum < "$BUILT" | cut -d' ' -f1)"
 echo "sha256: $SHA"
 file "$BUILT" || true
 
@@ -198,7 +198,7 @@ if [ -n "$OUT_DIR" ]; then
   # The .sha256 written below only proves the staged copy matches
   # itself; compare it against the built AppImage's hash first so a
   # truncated or corrupted copy cannot pass its own checksum.
-  STAGED_SHA="$(sha256sum "$ARTIFACT" | cut -d' ' -f1)"
+  STAGED_SHA="$(sha256sum < "$ARTIFACT" | cut -d' ' -f1)"
   if [ "$STAGED_SHA" != "$SHA" ]; then
     echo "ERROR: staged AppImage $ARTIFACT sha256 $STAGED_SHA does not match built AppImage $BUILT sha256 $SHA — refusing to stage a corrupted copy" >&2
     exit 1

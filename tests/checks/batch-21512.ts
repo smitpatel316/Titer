@@ -428,7 +428,8 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(src.includes("!sel.includes(id)"), "deselected object left alone");
     ok(!src.includes("for (const id of ids) deleteDrawingObject"), "no unconditional delete of cut ids");
     // Writes land in start order: a slow Cut cannot overwrite a later Copy.
-    ok(src.includes("clipboardWriteChainRef.current.then(() => clipboard.writeText(payload))"), "clipboard writes chained in order");
+    ok(src.includes("clipboardChain.then(() => clipboard.writeText(payload))"), "clipboard writes chained in order (module chain, sweep 159)");
+    ok(src.includes("clipboardChain.then(() => clipboard.readText())"), "paste read queues behind pending writes (sweep 159)");
   });
 
 
@@ -441,7 +442,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(md.includes("(see \\[fig\\] \\*2\\*)"), md);
   });
 
-  check("sweep-158: demoteHeadings demotes every level, capped at h6", () => {
+  check("sweep-159: result notes are escaped text, never headings (supersedes demoteHeadings pin)", () => {
     const node = {
       id: "a1",
       type: "analysis",
@@ -458,10 +459,10 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       },
     } as unknown as ProjectNode;
     const md = formatProjectReportMarkdown({ nodes: { a1: node }, rootOrder: ["a1"], childOrder: {} });
-    ok(md.includes("\n##### Deep\n"), md);
-    ok(md.includes("\n###### Deeper\n"), md);
-    ok(md.includes("\n###### Deepest"), md);
-    ok(!md.includes("\n#### Deeper"), md);
+    ok(md.includes("\\### Deep"), md);
+    ok(md.includes("\\#### Deeper"), md);
+    ok(md.includes("\\##### Deepest"), md);
+    ok(!md.includes("\n### Deep"), md);
     ok(md.includes("\\[A\\] \\*ctrl\\* (n = 3)"), md);
   });
 
@@ -628,5 +629,22 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       { text: " d", bold: true, italic: true },
       { text: " e", bold: true },
     ]);
+  });
+
+  check("sweep 159: AppImage squashfs validation + staged hash (CodeRabbit #477)", () => {
+    const sh = readFileSync("scripts/build-linux-appimage.sh", "utf8");
+    ok(sh.includes("hsqs"), "squashfs magic scanned");
+    ok(sh.includes("bytes_used"), "superblock bytes_used validated");
+    ok(sh.includes('sha256sum < "$BUILT"'), "built digest is filename-independent");
+    ok(sh.includes('sha256sum < "$ARTIFACT"'), "staged digest is filename-independent");
+    ok(sh.includes("does not match built AppImage"), "staged copy compared to built hash");
+  });
+
+  check("sweep 159: transient folder unfold never persists (source pin)", () => {
+    const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+    ok(store.includes("transientUnfoldedFolderIds"), "transient unfold state exists");
+    const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+    ok(sidebar.includes("liveFocusedFolderId"), "stale folder cursor derived from live folders");
+    ok(sidebar.includes("data-focused-folder-id"), "focused folder published for Delete routing");
   });
 }

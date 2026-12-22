@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.16",
+    title: "Titer 2.15.16 \u2014 sweep-159 fixes: folders, clipboard, reports, Prism export",
+    items: [
+      "Folders: revealing a table in a collapsed folder no longer saves the folder as open, the folder keyboard cursor can no longer delete the wrong sheet, and folder updates over MCP report only changes that actually happened.",
+      "Prism export: linear-regression inputs mirror the analysis exactly (selected Y datasets, pinned columns), fixed points win over force-origin, and compare-two-groups effect-size defaults round-trip.",
+      "Reports: note text, summaries and names are escaped so they can never become report structure, links or tables, in the app and the headless CLI alike.",
+      "Clipboard and conclusions: drawing copy/paste stays in order across panels, and conclusion wording for trend rows, smoothed derivatives and long p-value lists is corrected.",
+    ],
+  },
+  {
     version: "2.15.15",
     title: "Titer 2.15.15 \u2014 Prism write: ANOVA, Kruskal\u2013Wallis, one-sample; more AI tools",
     items: [
