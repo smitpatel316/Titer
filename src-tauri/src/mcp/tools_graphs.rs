@@ -2224,14 +2224,18 @@ impl TiterMcpServer {
     }
 
     /// Delete a table folder. Its tables are kept and return to the ungrouped list; no data is deleted. Undoable.
+    /// Destructive like its delete peers (`titer_delete_layout`,
+    /// `titer_delete_drawing_object`, `titer_delete_floating_note`):
+    /// the folder itself is deleted, so the hint keeps it in the
+    /// chat's destructive tier.
     #[tool(
         name = "titer_delete_table_folder",
         description = "Delete a table folder. Its tables are kept and return to the ungrouped list; no data is deleted. Undoable.",
         annotations(
             title = "Delete table folder",
             read_only_hint = false,
-            destructive_hint = false,
-            idempotent_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
             open_world_hint = false
         )
     )]
