@@ -98,7 +98,7 @@ async function main(): Promise<void> {
       prismWritten.report.issues.some(
         (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && !i.message.includes("Journal"),
       ) &&
-      prismWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 1,
+      prismWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 0, // sweep 159: named via field only
     JSON.stringify(prismNames),
   );
   check(
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
       pzfxWritten.report.issues.some(
         (i) => i.message.includes("Scatter plot") && i.message.includes("Data 1") && !i.message.includes("Journal"),
       ) &&
-      pzfxWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 1,
+      pzfxWritten.report.issues.filter((i) => i.message.includes("Journal")).length === 0, // sweep 159: named via field only
     JSON.stringify(pzfxNames),
   );
   check(
