@@ -13,13 +13,13 @@
 //
 // Transport note: the channel manifest fetch goes through the shell's
 // curl because the webview enforces CORS and the channel host sends no
-// Access-Control-Allow-Origin (see channel.ts). The same constraint will
-// apply here: production wiring should either route this POST through
-// the shell like the manifest fetch, or have the worker answer CORS for
-// this one path. The `post` seam below is where that choice lands; the
-// default uses fetch, which fails silent in the webview until then —
-// which is the correct privacy-safe failure mode (nothing sends, nothing
-// breaks), never a reason to loosen the allowlist client-side.
+// Access-Control-Allow-Origin for it (see channel.ts). This path is the
+// exception: the worker answers CORS for /channel/telemetry alone
+// (deployed 2026-12-16, preflight verified live 2026-12-22), so the
+// default fetch POST below works from the webview. Failures still
+// resolve silent — the correct privacy-safe failure mode (nothing
+// sends, nothing breaks), never a reason to loosen the allowlist
+// client-side.
 
 import { CHANNEL_MANIFEST_URL } from "./channel";
 import { validateTelemetryPayload, type TelemetryPayload } from "./telemetry-ingest";

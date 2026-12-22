@@ -20,13 +20,18 @@ release tooling in `scripts/publish-v1.2.py` (`CHANNEL_BASE =
 
 Therefore:
 
-- The ingest route must be added to that **existing channel worker**
-  (same deploy pipeline, same owner) as `POST /channel/telemetry`,
-  sibling to `/channel/version.json`. This lane does not touch it.
-- Whoever owns the channel worker deploys it. Until then, clients that
-  send get a silent failure (the client sender is fail-silent by
-  design) — no data is collected against a missing endpoint, and
-  nothing breaks.
+- The ingest route lives in that **existing channel worker** as
+  `POST /channel/telemetry`, sibling to `/channel/version.json`
+  (deployed 2026-12-16; verified live again 2026-12-22 — CORS
+  preflight answers 204, invalid payloads answer 400). The worker
+  source and deploy scripts live outside this repo with the release
+  tooling (`worker.js`, `deploy-telemetry.py`).
+- Aggregate views (`GET /_telemetry`) are maintainer-internal and
+  gated on the worker's `UPLOAD_TOKEN` secret, which is rotated per
+  publish run and not stored — so between publishes the aggregates
+  cannot be read until the next publish sets a known token. That is
+  a known operability gap, not a collection failure: opt-in payloads
+  are accepted and aggregated regardless.
 - Never generate or configure production keys for this; the route needs
   no secrets (no auth, no signing — identity is deliberately absent).
 
