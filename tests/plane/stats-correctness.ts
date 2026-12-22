@@ -87,7 +87,7 @@ const run = (type: AnalysisType, data: TableData, params?: AnalysisParams) =>
 
 // ── 778 descriptive statistics ──────────────────────────────────────────
 // FIX: [1,2,3]×10^160 — hand: mean 2e160, SD 1e160 (SD of 1,2,3), SEM
-// 1e160/√3, CV 50, skew 0, excess kurtosis −1.5, type-6 quartiles are the
+// 1e160/√3, CV 50, skew 0, kurtosis none at n=3 (G2 needs n>=4, seq963), quartiles are the
 // extremes at n=3, geoMean 6^(1/3)×10^160, 95% CI mean ± qt(.975,2)·SEM.
 // Base returned SD/SEM/CI/CV/skew/kurtosis null: R squares the deviations
 // on the raw scale ((10^160)² overflows to Inf).
@@ -99,7 +99,7 @@ const run = (type: AnalysisType, data: TableData, params?: AnalysisParams) =>
   near("778 desc 1e160 sem", g?.sem, 1e160 / Math.sqrt(3));
   near("778 desc 1e160 cv", g?.cv, 50);
   near("778 desc 1e160 skewness", g?.skewness, 0, 1e-9);
-  near("778 desc 1e160 kurtosis", g?.kurtosis, -1.5);
+  check("778 desc 1e160 kurtosis null at n=3", g?.kurtosis == null, `(got ${g?.kurtosis})`);
   near("778 desc 1e160 q1", g?.q1, 1e160);
   near("778 desc 1e160 q3", g?.q3, 3e160);
   near("778 desc 1e160 geoMean", g?.geoMean, Math.cbrt(6) * 1e160, 1e-12);
@@ -141,16 +141,16 @@ const run = (type: AnalysisType, data: TableData, params?: AnalysisParams) =>
 // tests/checks.ts, which asserted R's overflow blanks as-is and deferred
 // scaling as "a method decision"): [1e308,-1e308] — hand SD is
 // sqrt(2)·1e308, finite and representable; the range 2e308 is not
-// representable and stays blank. [1e308,-1e308,1e308] — hand skewness
-// -1/sqrt(2), excess kurtosis -3/2 (deviations 2/3,-4/3,2/3 in units).
+// representable and stays blank. [1e308,-1e308,1e308] — adjusted skewness
+// G1 = -sqrt(3), kurtosis none at n=3 (deviations 2/3,-4/3,2/3 in units).
 {
   const cross = grp(await run("descriptive-statistics", col("Y", [1e308, -1e308])));
   near("778 desc cross-sign sd", cross?.sd, Math.SQRT2 * 1e308, 1e-12);
   near("778 desc cross-sign sem", cross?.sem, 1e308, 1e-12);
   check("778 desc cross-sign range blank (2e308 unrepresentable)", cross?.range == null, `(got ${cross?.range})`);
   const cross3 = grp(await run("descriptive-statistics", col("Y", [1e308, -1e308, 1e308])));
-  near("778 desc cross3 skewness", cross3?.skewness, -1 / Math.SQRT2, 1e-12);
-  near("778 desc cross3 kurtosis", cross3?.kurtosis, -1.5, 1e-12);
+  near("778 desc cross3 skewness", cross3?.skewness, -Math.sqrt(3), 1e-12);
+  check("778 desc cross3 kurtosis null at n=3", cross3?.kurtosis == null, `(got ${cross3?.kurtosis})`);
 }
 // ORACLE (unchanged well-behaved): [1,2,3,4] — mean 2.5, SD sqrt(5/3),
 // skew 0 by symmetry. Must stay bit-identical to the base result.

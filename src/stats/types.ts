@@ -2322,7 +2322,7 @@ export interface GroupDescriptives {
   geoMean?: number | null;
   /** Sum of the column's values (always defined). */
   sum?: number | null;
-  /** Moment skewness g1 = m3/m2^1.5 (none under 3 values or on a constant column). */
+  /** Adjusted Fisher-Pearson skewness G1, as Prism reports (none under 3 values or on a constant column). */
   skewness?: number | null;
   /** Excess kurtosis b2 − 3 = m4/m2^2 − 3, so a normal distribution is ~0
    *  (none under 3 values or on a constant column). */

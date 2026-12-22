@@ -58105,10 +58105,11 @@ check("prune-rows wizard asks for the condition and finishes with its params", (
   });
 });
 
-check("descriptive statistics reports sum, moment skewness and excess kurtosis, pinned by hand", async () => {
-  // Skewness is the moment coefficient g1 = m3/m2^1.5 and kurtosis is the excess
-  // b2 − 3 = m4/m2^2 − 3 (a normal distribution is ~0); both are NA under 3 values
-  // or on a constant column. Values below are hand-computed (exact rational arithmetic).
+check("descriptive statistics reports sum, adjusted skewness and excess kurtosis, pinned by hand", async () => {
+  // Skewness/kurtosis are the adjusted Fisher-Pearson G1/G2 Prism reports
+  // (seq963 proof: Prism Alpha 0.2958 = G1, not moment g1 0.2371); skewness is
+  // NA under 3 values, kurtosis under 4, both on a constant column. Values
+  // below are hand-computed from the moment values (exact rational arithmetic).
   const table: TableData = {
     columns: ["Title", "Skewed", "Symmetric", "Pair", "Constant"],
     rows: [
@@ -58131,11 +58132,11 @@ check("descriptive statistics reports sum, moment skewness and excess kurtosis, 
     if (got == null || Math.abs(got - want) > 1e-9) throw new Error(`${label}: got ${got}, by hand ${want}`);
   };
   close(skewed.sum, 37, "Skewed sum");
-  close(skewed.skewness, 1.6689330728161373, "Skewed skewness");
-  close(skewed.kurtosis, 2.238725728502388, "Skewed kurtosis");
+  close(skewed.skewness, 1.9791111646809894, "Skewed skewness");
+  close(skewed.kurtosis, 4.922032984316721, "Skewed kurtosis");
   close(symmetric.sum, 15, "Symmetric sum");
   close(symmetric.skewness, 0, "Symmetric skewness");
-  close(symmetric.kurtosis, -1.3, "Symmetric kurtosis");
+  close(symmetric.kurtosis, -1.2, "Symmetric kurtosis");
   // Two values still sum, but have no skewness or kurtosis; a constant column has none either.
   close(pair.sum, 10, "Pair sum");
   if (pair.skewness != null || pair.kurtosis != null)
@@ -85793,11 +85794,10 @@ check("L8 descriptive/transform edges: Descriptive statistics scaled at cross-si
   strictEqual(cross?.range, null);
   strictEqual(cross?.q1, -1e308);
   strictEqual(cross?.q3, 1e308);
-  // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
-  // the ratio is NaN, blanked — asserted as-is (see above).
+  // Adjusted skewness at n=3 (G1 = -sqrt(3) here); kurtosis G2 needs n>=4.
   const cross3 = await desc(["1e308", "-1e308", "1e308"]);
-  l8Close(cross3?.skewness, -1 / Math.SQRT2, 1e-12, "cross3 skewness scaled (seq 778)");
-  l8Close(cross3?.kurtosis, -1.5, 1e-12, "cross3 kurtosis scaled (seq 778)");
+  l8Close(cross3?.skewness, -Math.sqrt(3), 1e-12, "cross3 skewness scaled (seq 778)");
+  strictEqual(cross3?.kurtosis, null);
   // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
   // descriptives are complete except the sum (3e308 unrepresentable -> blank,
   // matching R's Inf). The geometric mean carries the usual exp(mean(log))

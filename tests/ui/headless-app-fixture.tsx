@@ -22,6 +22,8 @@ import { AppShell } from "../../src/components/app-shell";
 import * as native from "../../src/native";
 import { DialogGate, SharedProcessGate, dialogGate } from "../../src/lib/dialog-gate";
 import { serializeProjectFile, parseProjectText } from "../../src/lib/project-file";
+import { convertPrism } from "../../src/lib/prism";
+import { writePrism } from "../../src/lib/prism-write";
 import {
   loadTelemetryConsent,
   setTelemetryConsent,
@@ -121,6 +123,7 @@ window.__TITER_E2E_APP__ = {
   DialogGate,
   SharedProcessGate,
   projectFile: { serializeProjectFile, parseProjectText },
+  prism: { convertPrism, writePrism },
   telemetry: {
     loadTelemetryConsent,
     setTelemetryConsent,

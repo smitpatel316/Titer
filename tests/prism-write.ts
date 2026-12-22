@@ -2112,8 +2112,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
 // multiple-regression write to .prism (TWO_WAY_ANOVA / CONTINGENCY_TABLE
 // / CORRELATION / MULTIPLE_LINEAR_REGRESSION, seq701 specimen shapes)
 // and read back; unobserved variants register instead of guessing.
-// Descriptive statistics and ROC have no specimen yet and stay
-// registered not-supported.
+// (Descriptive/ROC/Spearman/Yates/trend/RM shapes landed with the
+// seq963 specimens — W19 below; Yates therefore writes here, and
+// descriptive/ROC on this MV table still register: column only.)
 {
   const proj = {
     nodes: {
@@ -2224,12 +2225,12 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   check("W18f unobserved variants register, not guessed (seq 963)",
     written.report.analysesNotWritten.some((x) => x.startsWith("2way nonparametric") && x.includes("nonparametric")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("2way cells") && x.includes("cells")) &&
-    written.report.analysesNotWritten.some((x) => x.startsWith("Yates") && x.includes("yates")) &&
-    written.report.analysesNotWritten.some((x) => x.startsWith("Spearman corr") && x.includes("spearman")) &&
+    byTitle.get("Yates")?.params.content.calc.method === "YATES_CONTINUITY_CORRECTED_CHI_SQUARE_TEST" &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Spearman corr") && x.includes("not an XY table")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("MLR categorical") && x.includes("categorical")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("Descriptives")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("ROC")) &&
-    !byTitle.has("2way nonparametric") && !byTitle.has("Yates") && !byTitle.has("MLR categorical"),
+    !byTitle.has("2way nonparametric") && !byTitle.has("MLR categorical"),
     written.report.analysesNotWritten.join(" | "));
   const fenIDs = [...byTitle.values()].map((x) => x.sheet.fenID);
   check("W18g distinct fenIDs (seq 289)", new Set(fenIDs).size === fenIDs.length, fenIDs.join(","));
@@ -2238,7 +2239,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const backTypes = backNodes.map((n) => `${n.name}:${n.analysisType}`).sort();
   check("W18h written analyses read back (round-trip, seq 963)",
     backTypes.filter((x) => x.includes(":two-way-anova")).length === 3 &&
-    backTypes.filter((x) => x.includes(":chi-square")).length === 2 &&
+    backTypes.filter((x) => x.includes(":chi-square")).length === 3 &&
     backTypes.some((x) => x.includes(":correlation-matrix")) &&
     backTypes.some((x) => x.includes(":multiple-regression")),
     backTypes.join("; "));
@@ -2579,6 +2580,166 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     back161.report.issues.map((i) => i.message).join(" | "));
 }
 
+
+// W19 (seq963 specimens): descriptive statistics + ROC write and read
+// back (DESCRIPTIVE_STATISTICS / ROC_CURVE, qa/prism-11/seq963 shapes),
+// Spearman writes NONPARAMETRIC, Kendall registers (no such analysis
+// in Prism 11.2), trend + RM two-way write, and every seq963 specimen
+// imports, writes back, and re-imports with its analysis intact.
+{
+  const proj = {
+    nodes: {
+      t_col: { id: "t_col", type: "table", name: "Data 1", parentId: null, tableType: "column",
+        data: { columns: ["Title", "Alpha", "Beta"],
+          rows: [[null, "5.1", "12.4"], [null, "4.8", "11.9"], [null, "5.4", null], [null, "5.0", "12.8"], [null, "4.9", "12.1"], [null, "5.6", "13.0"], [null, "5.2", "11.7"], [null, "5.3", "12.5"]] } },
+      a_desc: { id: "a_desc", type: "analysis", name: "Descriptives", parentId: "t_col", analysisType: "descriptive-statistics",
+        analysisParams: { sets: ["Alpha", "Beta"] } },
+      t_roc: { id: "t_roc", type: "table", name: "ROC data", parentId: null, tableType: "column",
+        data: { columns: ["Title", "Truth", "Score"],
+          rows: [[null, "0", "0.12"], [null, "0", "0.25"], [null, "0", "0.31"], [null, "0", "0.42"], [null, "0", "0.55"], [null, "0", "0.61"],
+                 [null, "1", "0.48"], [null, "1", "0.61"], [null, "1", "0.73"], [null, "1", "0.81"], [null, "1", "0.88"], [null, "1", "0.94"]] } },
+      a_roc: { id: "a_roc", type: "analysis", name: "ROC", parentId: "t_roc", analysisType: "roc-curve",
+        analysisParams: { truth: "Truth", score: "Score", positive: 1 } },
+      a_roc_desc: { id: "a_roc_desc", type: "analysis", name: "ROC table descriptives", parentId: "t_roc", analysisType: "descriptive-statistics",
+        analysisParams: {} },
+      t_corr: { id: "t_corr", type: "table", name: "Corr", parentId: null, tableType: "column",
+        data: { columns: ["Title", "X", "Y", "Z"],
+          rows: [[null, "1", "2.1", "9"], [null, "2", "3.9", "7"], [null, "3", "6.2", "8"], [null, "4", "7.8", "5"]] } },
+      a_spear: { id: "a_spear", type: "analysis", name: "Spearman matrix", parentId: "t_corr", analysisType: "correlation-matrix",
+        analysisParams: { method: "spearman" } },
+      a_kendall: { id: "a_kendall", type: "analysis", name: "Kendall matrix", parentId: "t_corr", analysisType: "correlation-matrix",
+        analysisParams: { method: "kendall" } },
+      t_cont: { id: "t_cont", type: "table", name: "Cont", parentId: null, tableType: "contingency",
+        data: { columns: ["Title", "Event", "NoEvent"], rows: [["Low", "5", "45"], ["Mid", "12", "38"], ["High", "22", "28"]] } },
+      a_trend: { id: "a_trend", type: "analysis", name: "Trend", parentId: "t_cont", analysisType: "chi-square",
+        analysisParams: { test: "trend", trendOrdered: true } },
+      a_trend_bad: { id: "a_trend_bad", type: "analysis", name: "Trend unconfirmed", parentId: "t_cont", analysisType: "chi-square",
+        analysisParams: { test: "trend" } },
+      t_grp: { id: "t_grp", type: "table", name: "Grouped", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+          rows: [["Low", "10", "11", "9", "13", "14", "12"], ["Mid", "15", "16", "14", "20", "21", "19"], ["High", "18", "17", "19", "27", "28", "26"]] } },
+      a_rm: { id: "a_rm", type: "analysis", name: "RM two-way", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "none", posthocTarget: "groups", sphericity: false, effectSizes: false } },
+      a_rm_post: { id: "a_rm_post", type: "analysis", name: "RM posthoc", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "tukey", posthocTarget: "groups", sphericity: false } },
+    },
+    rootOrder: ["t_col", "t_roc", "t_corr", "t_cont", "t_grp"],
+    childOrder: {
+      t_col: ["a_desc"], t_roc: ["a_roc", "a_roc_desc"], t_corr: ["a_spear", "a_kendall"],
+      t_cont: ["a_trend", "a_trend_bad"], t_grp: ["a_rm", "a_rm_post"],
+    },
+    activeNodeId: "t_col",
+  };
+  const written = await writePrism(proj as never, "2.16.0");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const desc = byTitle.get("Descriptives");
+  check("W19a descriptive writes DESCRIPTIVE_STATISTICS specimen shape (seq963)",
+    desc?.sheet.analysisClass === "DESCRIPTIVE_STATISTICS" &&
+    desc?.params.$id === "analyses/descriptive_statistics/parameters.schema.json" &&
+    desc?.params.content.data.handleReplicatesAs === "AVERAGE" &&
+    desc?.params.content.calc.mean === true && desc?.params.content.calc.minMaxRange === true &&
+    desc?.params.content.calc.median === true && desc?.params.content.calc.harmonicMean === false &&
+    desc?.params.content.calc.percentiles === false &&
+    desc?.params.content.options.confidenceLevel === 95 && desc?.params.content.options.percentileLevel === 90 &&
+    JSON.stringify(desc?.sheet.inputDataSets.map((i: any) => [i.title, i.idx])) === JSON.stringify([["Alpha", "A"], ["Beta", "B"]]),
+    JSON.stringify(desc?.params.content ?? null));
+  const roc = byTitle.get("ROC");
+  check("W19b ROC writes ROC_CURVE over derived Control/Patient split columns (seq963)",
+    roc?.sheet.analysisClass === "ROC_CURVE" &&
+    roc?.params.$id === "analyses/roc_curve/parameters.schema.json" &&
+    roc?.params.content.data.controlID.col.title === "Control" &&
+    roc?.params.content.data.patientID.col.title === "Patient" &&
+    roc?.params.content.options.reportResultsAs === "PERCENTAGE" &&
+    roc?.params.content.options.confidenceMethod === "WILSON_BROWN" &&
+    roc?.params.content.options.confidenceLevel === 95 &&
+    JSON.stringify(roc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Control", "Patient"]) &&
+    written.report.issues.some((i) => i.message.includes("derived score columns") && i.message.includes("DeLong")),
+    JSON.stringify(roc?.params.content ?? null));
+  // The descriptive on the ROC table must not pick up the derived
+  // split columns as default inputs.
+  const rocDesc = byTitle.get("ROC table descriptives");
+  check("W19c default descriptive inputs exclude derived ROC columns (seq963)",
+    JSON.stringify(rocDesc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Truth", "Score"]),
+    JSON.stringify(rocDesc?.sheet.inputDataSets ?? null));
+  const spear = byTitle.get("Spearman matrix");
+  check("W19d Spearman writes CORRELATION NONPARAMETRIC; Kendall registers Titer-only (seq963)",
+    spear?.sheet.analysisClass === "CORRELATION" &&
+    spear?.params.content.experimentalDesign === "NONPARAMETRIC" &&
+    spear?.params.content.pairwiseDesign.type === "ALL_VS_ALL" &&
+    !byTitle.has("Kendall matrix") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Kendall matrix") && x.includes("does not exist in Prism")),
+    JSON.stringify([spear?.params.content.experimentalDesign, written.report.analysesNotWritten]));
+  const trend = byTitle.get("Trend");
+  const rm = byTitle.get("RM two-way");
+  check("W19e trend + RM two-way write specimen methods/design (seq963)",
+    trend?.params.content.calc.method === "CHI_SQUARE_TEST_FOR_TREND" &&
+    !byTitle.has("Trend unconfirmed") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Trend unconfirmed") && x.includes("ordered-categories")) &&
+    rm?.params.content.experimentalDesign === "REPEATED_MEASURES_BY_ROWS" &&
+    rm?.params.content.repeatedMeasures.assumeSphericity === false &&
+    rm?.params.content.repeatedMeasures.method === "OPTIONAL" &&
+    rm?.sheet.minRequiredVersion.major === 11 && rm?.sheet.minRequiredVersion.minor === 2 &&
+    !byTitle.has("RM posthoc") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc") && x.includes("no-post-tests")),
+    JSON.stringify([trend?.params.content.calc.method, rm?.params.content.experimentalDesign, written.report.analysesNotWritten]));
+  const back = await convertPrism(written.bytes, "w19.prism");
+  const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
+  const backByName = new Map(backNodes.map((n) => [n.name, n]));
+  check("W19f written descriptive/ROC/Spearman/trend/RM read back with params (seq963)",
+    back.report.analysesUnsupported.length === 0 &&
+    backByName.get("Descriptives")?.analysisType === "descriptive-statistics" &&
+    JSON.stringify(backByName.get("Descriptives")?.analysisParams?.sets) === JSON.stringify(["Alpha", "Beta"]) &&
+    backByName.get("ROC")?.analysisType === "roc-curve" &&
+    backByName.get("ROC")?.analysisParams?.positive === "Patient" &&
+    backByName.get("Spearman matrix")?.analysisParams?.method === "spearman" &&
+    backByName.get("Trend")?.analysisParams?.test === "trend" &&
+    backByName.get("Trend")?.analysisParams?.trendOrdered === true &&
+    backByName.get("RM two-way")?.analysisParams?.design === "repeated-measures" &&
+    backByName.get("RM two-way")?.analysisParams?.sphericity === false,
+    `${backNodes.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ")} unsupported=${back.report.analysesUnsupported.join(";")}`);
+  // Every seq963 specimen: import → write → re-import keeps the
+  // analysis (type + key params), nothing unsupported either way.
+  const specimenTypes: Record<string, string> = {
+    "seq963-descriptive-default.prism": "descriptive-statistics",
+    "seq963-descriptive-all-options.prism": "descriptive-statistics",
+    "seq963-roc-default.prism": "roc-curve",
+    "seq963-roc-swapped-fraction.prism": "roc-curve",
+    "seq963-correlation-spearman.prism": "correlation-matrix",
+    "seq963-contingency-yates.prism": "chi-square",
+    "seq963-contingency-trend.prism": "chi-square",
+    "seq963-twoway-rm-rows-matched.prism": "two-way-anova",
+    "seq963-mixed-project.prism": "descriptive-statistics",
+  };
+  const specimenResults: string[] = [];
+  let specimensOk = true;
+  for (const [file, type] of Object.entries(specimenTypes)) {
+    const bytes = await readFile(join(HERE, "..", "qa", "prism-11", "seq963", file));
+    const imported = await convertPrism(new Uint8Array(bytes), file);
+    const rewritten = await writePrism(imported.project as never, "2.16.0");
+    const reimported = await convertPrism(rewritten.bytes, file);
+    const types = (Object.values(reimported.project.nodes).filter((n) => n.type === "analysis") as any[])
+      .map((n) => n.analysisType);
+    const ok =
+      imported.report.analysesUnsupported.length === 0 &&
+      rewritten.report.analysesNotWritten.length === 0 &&
+      reimported.report.analysesUnsupported.length === 0 &&
+      types.includes(type);
+    specimensOk = specimensOk && ok;
+    specimenResults.push(
+      `${file}:${types.join(",")}${ok ? "" : ` UNSUPPORTED=${[...imported.report.analysesUnsupported, ...rewritten.report.analysesNotWritten, ...reimported.report.analysesUnsupported].join(";")}`}`,
+    );
+  }
+  check("W19g every seq963 specimen imports, writes back, re-imports (seq963)",
+    specimensOk, specimenResults.join(" | "));
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

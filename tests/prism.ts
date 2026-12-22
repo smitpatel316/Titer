@@ -1080,6 +1080,146 @@ if (corpusDir) {
 
 }
 
+// Seq963 specimens (qa/prism-11/seq963, real Prism 11.2 synthetic):
+// descriptive / ROC / Spearman / Yates / trend / RM two-way import to
+// the Titer analyses that recompute Prism's displayed values, with
+// every non-transferred option named. On the base importer all six
+// landed in analysesUnsupported ("mapping unavailable").
+{
+  const fixture963 = async (name: string) =>
+    convertPrism(new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq963", name))), name);
+  const analyses963 = (r: ConvertResult) => Object.values(r.project.nodes).filter((n) => n.type === "analysis");
+  const run963 = async (r: ConvertResult) => {
+    const a = analyses963(r)[0];
+    const t = a ? r.project.nodes[a.parentId ?? ""] : undefined;
+    return a && t?.data ? runAnalysis(a.analysisType as never, t.data, a.analysisParams as never) : undefined;
+  };
+  const stat963 = (r: Awaited<ReturnType<typeof run963>>, label: string) =>
+    r && !("error" in r) ? r.stats.find((s) => s.label === label)?.value : undefined;
+
+  const desc = await fixture963("seq963-descriptive-default.prism");
+  const descRun = await run963(desc);
+  const alpha = descRun && !("error" in descRun) ? descRun.groups.find((g) => g.name === "Alpha") : undefined;
+  const beta = descRun && !("error" in descRun) ? descRun.groups.find((g) => g.name === "Beta") : undefined;
+  check(
+    "seq963 descriptive imports + recomputes Prism means/SD/SEM/min/max",
+    analyses963(desc).length === 1 &&
+      analyses963(desc)[0].analysisType === "descriptive-statistics" &&
+      JSON.stringify((analyses963(desc)[0].analysisParams as any)?.sets) === JSON.stringify(["Alpha", "Beta"]) &&
+      desc.report.analysesUnsupported.length === 0 &&
+      Math.abs((alpha?.mean ?? NaN) - 5.1625) < 1e-9 &&
+      Math.abs((alpha?.sd ?? NaN) - 0.2669) < 5e-5 &&
+      Math.abs((alpha?.sem ?? NaN) - 0.09437) < 5e-6 &&
+      alpha?.min === 4.8 && alpha?.max === 5.6 &&
+      Math.abs((beta?.mean ?? NaN) - 12.342857142857) < 1e-9 && beta?.n === 7 &&
+      Math.abs(((alpha as any)?.skewness ?? NaN) - 0.2957639404994861) < 1e-12 &&
+      Math.abs(((alpha as any)?.kurtosis ?? NaN) - -0.6515235457063726) < 1e-12 &&
+      desc.report.issues.some((i) => i.message.includes("full descriptive set")),
+    `alpha=${JSON.stringify(alpha)} beta=${JSON.stringify(beta)} issues=${desc.report.issues.map((i) => i.message).join(" | ")}`,
+  );
+
+  const descAll = await fixture963("seq963-descriptive-all-options.prism");
+  check(
+    "seq963 descriptive all-options names harmonic/quadratic/percentile/CI losses",
+    analyses963(descAll)[0]?.analysisType === "descriptive-statistics" &&
+      descAll.report.analysesUnsupported.length === 0 &&
+      descAll.report.issues.some(
+        (i) =>
+          i.message.includes("harmonic mean") && i.message.includes("quadratic mean") &&
+          i.message.includes("90th percentile") && i.message.includes("CI of the median"),
+      ),
+    descAll.report.issues.map((i) => i.message).join(" | "),
+  );
+
+  const roc = await fixture963("seq963-roc-default.prism");
+  const rocRun = await run963(roc);
+  const rocTable = Object.values(roc.project.nodes).find((n) => n.type === "table");
+  check(
+    "seq963 ROC re-joins Control/Patient to Truth/Score, AUC 0.9306",
+    analyses963(roc)[0]?.analysisType === "roc-curve" &&
+      (analyses963(roc)[0].analysisParams as any)?.positive === "Patient" &&
+      JSON.stringify(rocTable?.data?.columns) === JSON.stringify(["Title", "Truth", "Score"]) &&
+      rocTable?.data?.rows.length === 12 &&
+      Math.abs((stat963(rocRun, "AUC") ?? NaN) - 0.9306) < 5e-5 &&
+      roc.report.analysesUnsupported.length === 0 &&
+      roc.report.issues.some((i) => i.message.includes("DeLong")),
+    `params=${JSON.stringify(analyses963(roc)[0]?.analysisParams)} AUC=${stat963(rocRun, "AUC")} SE=${stat963(rocRun, "AUC standard error")}`,
+  );
+
+  const rocSwapped = await fixture963("seq963-roc-swapped-fraction.prism");
+  const rocSwappedRun = await run963(rocSwapped);
+  check(
+    "seq963 ROC swapped roles orients like Prism (AUC still 0.9306, fraction named)",
+    (analyses963(rocSwapped)[0]?.analysisParams as any)?.positive === "Patient" &&
+      Math.abs((stat963(rocSwappedRun, "AUC") ?? NaN) - 0.9306) < 5e-5 &&
+      rocSwapped.report.issues.some((i) => i.message.includes("orients the ROC curve")) &&
+      rocSwapped.report.issues.some((i) => i.message.includes("fractions")),
+    `params=${JSON.stringify(analyses963(rocSwapped)[0]?.analysisParams)} AUC=${stat963(rocSwappedRun, "AUC")}`,
+  );
+
+  const spear = await fixture963("seq963-correlation-spearman.prism");
+  const spearRun = await run963(spear);
+  const matrix = spearRun && !("error" in spearRun) ? (spearRun as any).matrix : undefined;
+  check(
+    "seq963 Spearman CONTROL_VS_ALL imports as matrix, r/P match Prism, extra pair named",
+    analyses963(spear)[0]?.analysisType === "correlation-matrix" &&
+      (analyses963(spear)[0].analysisParams as any)?.method === "spearman" &&
+      Math.abs((matrix?.r?.[0]?.[1] ?? NaN) - 1) < 1e-12 &&
+      Math.abs((matrix?.r?.[0]?.[2] ?? NaN) - -0.9286) < 5e-5 &&
+      Math.abs((matrix?.p?.[0]?.[2] ?? NaN) - 0.0022) < 5e-5 &&
+      spear.report.issues.some((i) => i.message.includes("also reports the 1 pair")),
+    `params=${JSON.stringify(analyses963(spear)[0]?.analysisParams)} r=${JSON.stringify(matrix?.r)}`,
+  );
+
+  const yates = await fixture963("seq963-contingency-yates.prism");
+  const yatesRun = await run963(yates);
+  check(
+    "seq963 Yates imports + recomputes chi2 3.610 P 0.0574",
+    (analyses963(yates)[0]?.analysisParams as any)?.test === "yates" &&
+      Math.abs((stat963(yatesRun, "Chi-square (Yates' correction)") ?? NaN) - 3.61) < 5e-4 &&
+      Math.abs((stat963(yatesRun, "P value") ?? NaN) - 0.0574) < 5e-5,
+    `params=${JSON.stringify(analyses963(yates)[0]?.analysisParams)} chi2=${stat963(yatesRun, "Chi-square (Yates' correction)")} p=${stat963(yatesRun, "P value")}`,
+  );
+
+  const trend = await fixture963("seq963-contingency-trend.prism");
+  const trendRun = await run963(trend);
+  check(
+    "seq963 trend imports with ordering confirmation, chi2 15.02 P 0.0001",
+    (analyses963(trend)[0]?.analysisParams as any)?.test === "trend" &&
+      (analyses963(trend)[0]?.analysisParams as any)?.trendOrdered === true &&
+      trend.report.analysesUnsupported.length === 0 &&
+      Math.abs((stat963(trendRun, "Chi-square for trend") ?? NaN) - 15.02) < 5e-3 &&
+      Math.abs((stat963(trendRun, "P value (test for trend)") ?? NaN) - 0.0001) < 5e-5,
+    `${JSON.stringify(analyses963(trend)[0]?.analysisParams)} chi2=${stat963(trendRun, "Chi-square for trend")} p=${stat963(trendRun, "P value (test for trend)")}`,
+  );
+
+  const rm = await fixture963("seq963-twoway-rm-rows-matched.prism");
+  const rmRun = await run963(rm);
+  check(
+    "seq963 RM two-way rows-matched imports repeated-measures GG, P values match Prism",
+    analyses963(rm)[0]?.analysisType === "two-way-anova" &&
+      (analyses963(rm)[0]?.analysisParams as any)?.design === "repeated-measures" &&
+      (analyses963(rm)[0]?.analysisParams as any)?.sphericity === false &&
+      (analyses963(rm)[0]?.analysisParams as any)?.posthoc === "none" &&
+      rm.report.analysesUnsupported.length === 0 &&
+      Math.abs((stat963(rmRun, "Group P value") ?? NaN) - 0.0007) < 5e-5 &&
+      (stat963(rmRun, "Row P value") ?? NaN) < 0.0001 &&
+      Math.abs((stat963(rmRun, "Interaction P value") ?? NaN) - 0.0102) < 5e-5 &&
+      Math.abs((stat963(rmRun, "Geisser-Greenhouse epsilon") ?? NaN) - 0.5) < 1e-9,
+    `${JSON.stringify(analyses963(rm)[0]?.analysisParams)} groupP=${stat963(rmRun, "Group P value")} rowP=${stat963(rmRun, "Row P value")} intP=${stat963(rmRun, "Interaction P value")}`,
+  );
+
+  const mixed = await fixture963("seq963-mixed-project.prism");
+  check(
+    "seq963 mixed project: 8 tables + descriptive, nothing unsupported",
+    mixed.report.tables.length === 8 &&
+      analyses963(mixed).length === 1 &&
+      analyses963(mixed)[0].analysisType === "descriptive-statistics" &&
+      mixed.report.analysesUnsupported.length === 0,
+    `tables=${mixed.report.tables.join(",")} unsupported=${mixed.report.analysesUnsupported.join(";")}`,
+  );
+}
+
 console.log(
   `\n${checks - failures}/${checks} checks passed${skips ? `, ${skips} skipped (did not run)` : ""}.`,
 );

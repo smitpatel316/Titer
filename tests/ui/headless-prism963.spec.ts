@@ -1,0 +1,84 @@
+// Seq963 headless E2E: the real Prism 11.2 descriptive + ROC specimens
+// import in the mocked app (analysis nodes land, ROC re-joins to
+// Truth/Score), write back to .prism through the bridge FS, and
+// re-import with the analyses intact — the entry path a user takes,
+// not just the converter functions in node.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "./fixtures";
+import { e2e, openHeadlessApp } from "./headless-helpers";
+
+test.beforeEach(async ({ page }) => {
+  await openHeadlessApp(page);
+});
+
+const specimen = (name: string) =>
+  readFileSync(join(process.cwd(), "qa", "prism-11", "seq963", name)).toString("base64");
+
+test("seq963 descriptive specimen imports, writes back, re-imports in the app", async ({ page }) => {
+  const result = await e2e(page, async (app, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const imported = await app.prism.convertPrism(bytes, "seq963-descriptive-default.prism");
+    const analyses = (Object.values(imported.project.nodes) as Array<{
+      type: string;
+      analysisType: string;
+      analysisParams: { sets?: string[] };
+    }>).filter((n) => n.type === "analysis");
+    const written = await app.prism.writePrism(imported.project, "2.16.0");
+    await app.native.writeFile("/mock/home/desc.prism", written.bytes);
+    const back = await app.prism.convertPrism(written.bytes, "desc.prism");
+    return {
+      types: analyses.map((a) => a.analysisType),
+      sets: analyses[0]?.analysisParams.sets,
+      unsupported: imported.report.analysesUnsupported,
+      notWritten: written.report.analysesNotWritten,
+      backTypes: (Object.values(back.project.nodes) as Array<{ type: string; analysisType: string }>)
+        .filter((n) => n.type === "analysis")
+        .map((n) => n.analysisType),
+      files: app.mock.listFiles(),
+    };
+  }, specimen("seq963-descriptive-default.prism"));
+  expect(result.types).toEqual(["descriptive-statistics"]);
+  expect(result.sets).toEqual(["Alpha", "Beta"]);
+  expect(result.unsupported).toEqual([]);
+  expect(result.notWritten).toEqual([]);
+  expect(result.backTypes).toEqual(["descriptive-statistics"]);
+  expect(result.files).toContain("/mock/home/desc.prism");
+});
+
+test("seq963 ROC specimen re-joins to Truth/Score and round-trips in the app", async ({ page }) => {
+  const result = await e2e(page, async (app, b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const imported = await app.prism.convertPrism(bytes, "seq963-roc-default.prism");
+    const nodes = Object.values(imported.project.nodes) as Array<{
+      type: string;
+      analysisType?: string;
+      analysisParams?: { positive?: string };
+      data?: { columns: string[]; rows: unknown[] };
+    }>;
+    const analysis = nodes.find((n) => n.type === "analysis");
+    const table = nodes.find((n) => n.type === "table");
+    const written = await app.prism.writePrism(imported.project, "2.16.0");
+    const back = await app.prism.convertPrism(written.bytes, "roc.prism");
+    return {
+      type: analysis?.analysisType,
+      positive: analysis?.analysisParams?.positive,
+      columns: table?.data?.columns,
+      rows: table?.data?.rows.length,
+      unsupported: imported.report.analysesUnsupported,
+      notWritten: written.report.analysesNotWritten,
+      writeIssues: written.report.issues.map((i: { message: string }) => i.message),
+      backTypes: (Object.values(back.project.nodes) as Array<{ type: string; analysisType: string }>)
+        .filter((n) => n.type === "analysis")
+        .map((n) => n.analysisType),
+    };
+  }, specimen("seq963-roc-default.prism"));
+  expect(result.type).toBe("roc-curve");
+  expect(result.positive).toBe("Patient");
+  expect(result.columns).toEqual(["Title", "Truth", "Score"]);
+  expect(result.rows).toBe(12);
+  expect(result.unsupported).toEqual([]);
+  expect(result.notWritten).toEqual([]);
+  expect(result.writeIssues.some((m: string) => m.includes("derived score columns"))).toBe(true);
+  expect(result.backTypes).toEqual(["roc-curve"]);
+});

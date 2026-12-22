@@ -86,3 +86,17 @@ RM analyses are silently dropped (no unsupported-issue raised) —
 the importer half of seq963 must also name these until mapped.
 Mixed project: 8/8 tables import (nested as Column with the
 convert-back warning, survival with its coding warning).
+
+Addendum (writer lane, stacked on this capture): descriptive + ROC
+import and write, Spearman/Yates/trend/RM import mapping and write,
+landed from these specimens — see the stacked PR. Computed-result
+proof in real Prism 11.2 DONE 2026-12-22: six Titer-written files
+(descriptive, ROC split, Spearman ALL_VS_ALL, Yates, trend, RM)
+opened in Prism 11.2, calculated VALID, values matching the
+specimens above (descriptive exact incl. adjusted G1/G2
+skewness/kurtosis, ROC AUC 0.9306 SE 0.07338, Spearman r/P,
+Yates chi2 3.610 P 0.0574, trend chi2 15.02 P 0.0001, RM
+variation/P/epsilon). Specimen import + recompute in Titer also
+matches. Unproven: descriptive/ROC off column tables, RM
+post-tests, nonparametric two-way, Kendall (Titer-only), nested
+analysis, ROC confidence methods beyond Wilson/Brown.

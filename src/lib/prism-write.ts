@@ -632,6 +632,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       // flattened "column", …) — MLR/correlation-matrix sheets only
       // write onto the multivariable shape (sweep 161).
       format: string;
+      // Seq963 ROC split: derived Control/Patient dataset titles
+      // appended to this table's written form, and the per-analysis
+      // split plan (or its register reasons) computed while the
+      // table was emitted — the analysis loop cannot add columns.
+      rocDerivedTitles: string[];
+      rocPlans: Map<string, { reasons: string[]; controlTitle?: string; patientTitle?: string; positiveLabel?: string; negativeLabel?: string; auc?: number }>;
     }
   >();
 
@@ -775,6 +781,109 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
     const isXY = tableType === "xy" || tableType === "survival";
     const xColumn = isXY ? allColumns[0] : null;
     const yColumns = isXY ? allColumns.slice(1) : allColumns;
+    // Seq963 ROC split-on-write: Prism's ROC_CURVE reads Control-vs-
+    // Patient score columns, Titer's roc-curve a truth/score pair.
+    // A writable ROC on a column table therefore appends two derived
+    // score columns (Control = negative-class scores, Patient =
+    // positive-class scores, specimen titles) to the written table;
+    // the truth/score columns stay, so nothing is lost, and the
+    // analysis loop names the derived columns in the report. The
+    // plan (or its register reasons) is computed here because the
+    // analysis loop runs after every table is emitted.
+    const rocDerivedTitles: string[] = [];
+    const rocPlans = new Map<string, { reasons: string[]; controlTitle?: string; patientTitle?: string; positiveLabel?: string; negativeLabel?: string; auc?: number }>();
+    for (const childId of project.childOrder[table.id] ?? []) {
+      const child = project.nodes[childId];
+      if (child?.type !== "analysis" || child.analysisType !== "roc-curve") continue;
+      const reasons: string[] = [];
+      const params = (child.analysisParams ?? {}) as Record<string, unknown>;
+      if (tableType !== "column")
+        reasons.push(`its table “${name}” is not a column table — only the column-table ROC shape was captured`);
+      const dataNames = data.columns.slice(1);
+      const truthName = typeof params.truth === "string" ? params.truth : dataNames[0];
+      const scoreName = typeof params.score === "string" ? params.score : dataNames[1];
+      if (params.truth !== undefined && typeof params.truth !== "string") reasons.push("its truth column is malformed");
+      if (params.score !== undefined && typeof params.score !== "string") reasons.push("its score column is malformed");
+      const truthIdx = truthName ? data.columns.indexOf(truthName) : -1;
+      const scoreIdx = scoreName ? data.columns.indexOf(scoreName) : -1;
+      if (truthIdx < 1) reasons.push(`its truth column “${String(truthName)}” is not in table “${name}”`);
+      if (scoreIdx < 1) reasons.push(`its score column “${String(scoreName)}” is not in table “${name}”`);
+      if (truthIdx >= 1 && truthIdx === scoreIdx) reasons.push("its truth and score columns are the same column");
+      if (params.sets !== undefined) {
+        if (!Array.isArray(params.sets) || !params.sets.every((x) => typeof x === "string"))
+          reasons.push("its dataset list (sets) is malformed");
+        else if (truthName && scoreName && (!(params.sets as string[]).includes(truthName) || !(params.sets as string[]).includes(scoreName)))
+          reasons.push("its truth/score columns lie outside its dataset list (sets)");
+      }
+      const labelOf = (cell: string | null): string | null => {
+        if (cell === null || String(cell).trim() === "") return null;
+        const text = String(cell).trim();
+        const n = Number(text);
+        return Number.isFinite(n) ? String(n) : text;
+      };
+      const pairs: { label: string; score: number; text: string }[] = [];
+      if (truthIdx >= 1 && scoreIdx >= 1 && truthIdx !== scoreIdx) {
+        const excludedCells = new Set(data.excluded ?? []);
+        data.rows.forEach((row, r) => {
+          if (excludedCells.has(`${r},${truthIdx}`) || excludedCells.has(`${r},${scoreIdx}`)) return;
+          const label = labelOf(row[truthIdx] ?? null);
+          const raw = row[scoreIdx];
+          const score = raw === null || raw === undefined || String(raw).trim() === "" ? NaN : Number(raw);
+          if (label !== null && Number.isFinite(score)) pairs.push({ label, score, text: String(raw) });
+        });
+      }
+      const labels = [...new Set(pairs.map((x) => x.label))];
+      if (reasons.length === 0 && labels.length !== 2)
+        reasons.push(`its truth column holds ${labels.length} value${labels.length === 1 ? "" : "s"} with scores — ROC needs exactly two classes`);
+      let positiveLabel: string | undefined;
+      if (labels.length === 2) {
+        if (params.positive !== undefined && typeof params.positive !== "string" && typeof params.positive !== "number")
+          reasons.push("its positive value is malformed");
+        else if (params.positive !== undefined) {
+          positiveLabel = labelOf(String(params.positive)) ?? undefined;
+          if (!positiveLabel || !labels.includes(positiveLabel))
+            reasons.push(`its positive value “${String(params.positive)}” is not in the truth column`);
+        } else {
+          const nums = labels.map(Number);
+          positiveLabel = nums.every(Number.isFinite)
+            ? String(Math.max(...nums))
+            : [...labels].sort().at(-1);
+        }
+      }
+      if (reasons.length > 0 || !positiveLabel) {
+        rocPlans.set(child.id, { reasons: reasons.length ? reasons : ["its ROC split could not be planned"] });
+        continue;
+      }
+      const negativeLabel = labels.find((l) => l !== positiveLabel)!;
+      const taken = new Set([...data.columns, ...rocDerivedTitles]);
+      const derivedTitle = (base: string): string => {
+        // Also avoid a title that dataset grouping would claim as a
+        // replicate/summary base ("Control_1"/"Control:Y1" already in
+        // the table would make two datasets titled "Control").
+        const claimed = (title: string) =>
+          taken.has(title) ||
+          data.columns.some((c) => c.startsWith(`${title}_`) || c.startsWith(`${title}:`));
+        let title = base;
+        while (claimed(title)) title = `${title} (ROC)`;
+        taken.add(title);
+        return title;
+      };
+      const controlTitle = derivedTitle("Control");
+      const patientTitle = derivedTitle("Patient");
+      const controlScores = pairs.filter((x) => x.label === negativeLabel);
+      const patientScores = pairs.filter((x) => x.label === positiveLabel);
+      const pad = (scores: typeof pairs): (string | null)[] =>
+        Array.from({ length: data.rows.length }, (_, i) => scores[i]?.text ?? null);
+      yColumns.push({ name: controlTitle, values: pad(controlScores) });
+      yColumns.push({ name: patientTitle, values: pad(patientScores) });
+      rocDerivedTitles.push(controlTitle, patientTitle);
+      const auc =
+        patientScores.reduce(
+          (sum, x) => sum + controlScores.reduce((s2, q) => s2 + (x.score > q.score ? 1 : x.score === q.score ? 0.5 : 0), 0),
+          0,
+        ) / (patientScores.length * controlScores.length);
+      rocPlans.set(child.id, { reasons: [], controlTitle, patientTitle, positiveLabel, negativeLabel, auc });
+    }
     // A yColumn's index in allColumns (the X column sits first for xy /
     // survival) — used to look up that column's excluded rows below.
     const yColToAll = (i: number) => (isXY ? i + 1 : i);
@@ -1205,6 +1314,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       datasetUids: setUids,
       datasetColumns: sets.map((s) => s.columns.map((c) => yColToAll(c))),
       format,
+      rocDerivedTitles,
+      rocPlans,
     });
     report.tables.push(name);
   }
@@ -2273,22 +2384,25 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         node.analysisType === "chi-square" ||
         node.analysisType === "correlation" ||
         node.analysisType === "correlation-matrix" ||
-        node.analysisType === "multiple-regression"
+        node.analysisType === "multiple-regression" ||
+        node.analysisType === "descriptive-statistics" ||
+        node.analysisType === "roc-curve"
       ) {
-        // Seq 963 remainder tranche: two-way ANOVA (TWO_WAY_ANOVA),
-        // contingency (CONTINGENCY_TABLE), correlation (CORRELATION) and
+        // Seq 963 tranches: two-way ANOVA (TWO_WAY_ANOVA),
+        // contingency (CONTINGENCY_TABLE), correlation (CORRELATION),
         // multiple linear regression (MULTIPLE_LINEAR_REGRESSION),
-        // params-only like the tranches above, shapes verbatim from the
-        // synthetic Prism 11.2 specimens in qa/prism-11/seq701
-        // (seq701-anova-twoway / -contingency / -multiple-regression,
-        // the last also carrying the correlation sheet). Anything with
-        // no observed corpus value (nonparametric/repeated-measures
-        // two-way, Yates/trend contingency methods, Spearman/Kendall
-        // correlation, categorical predictors, cells/marginal-mean
-        // post-hoc targets, selected-pairs two-way comparisons)
-        // registers, never guesses. Descriptive statistics and ROC
-        // have no specimen yet and stay in the not-supported registry
-        // below until a Prism 11 capture exists.
+        // descriptive statistics (DESCRIPTIVE_STATISTICS) and ROC
+        // (ROC_CURVE), params-only like the tranches above, shapes
+        // verbatim from the synthetic Prism 11.2 specimens in
+        // qa/prism-11/seq701 and qa/prism-11/seq963 (descriptive
+        // defaults + all-options, ROC control/patient + swapped/
+        // fraction, Spearman control-vs-all, Yates, trend, RM
+        // two-way rows-matched). Anything with no observed corpus
+        // value (nonparametric two-way, Kendall — which does not
+        // exist in Prism 11.2 — categorical predictors, cells/
+        // marginal-mean post-hoc targets, selected-pairs two-way
+        // comparisons, descriptive/ROC off a column table)
+        // registers, never guesses.
         const kind = node.analysisType;
         const reasons: string[] = [];
         const resolveSet = (title: string): number => {
@@ -2410,6 +2524,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         };
         // The stored MV variable type for a dataset title (own property
         // only); the label variable is a label whatever is stored.
+        // Default inputs never include the derived ROC score columns
+        // appended to the written table (seq963 split) — they are not
+        // datasets the user analyzed.
+        const defaultTitles963 = info.datasetTitles.filter((t) => !info.rocDerivedTitles.includes(t));
         const variableType963 = (title: string): string | undefined => {
           if (table.data?.labelVariable === title) return "label";
           const stored =
@@ -2425,14 +2543,16 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (params.design !== undefined && typeof params.design !== "string")
             reasons.push("its design is malformed");
           const design = typeof params.design === "string" ? params.design : "ordinary";
-          if (design !== "ordinary")
-            reasons.push(`its ${design} design — only ordinary two-way ANOVA was observed in the corpus`);
+          if (design !== "ordinary" && design !== "repeated-measures")
+            reasons.push(`its ${design} design — only ordinary and repeated-measures (rows matched) two-way ANOVA were observed in the corpus`);
+          if (params.sphericity !== undefined && typeof params.sphericity !== "boolean")
+            reasons.push("its sphericity setting is malformed");
           // Sphericity (sweep 161): the Geisser–Greenhouse correction is
           // a repeated-measures setting — on the ordinary design the
           // runner ignores sphericity:false, so it must not register an
           // ordinary sheet. A repeated-measures design already
           // registers above.
-          const inputTitles = setsParam963() ?? info.datasetTitles;
+          const inputTitles = setsParam963() ?? defaultTitles963;
           if (inputTitles.length < 2)
             reasons.push(`needs at least 2 input datasets, found ${inputTitles.length}`);
           const inputs = resolveInputs963(inputTitles);
@@ -2453,6 +2573,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           )
             reasons.push(`its post-hoc family “${String(params.posthocFamily)}” is not a comparison family grouping`);
           const family = params.posthocFamily === "single" ? "single" : "split";
+          if (design === "repeated-measures" && posthoc !== "none")
+            reasons.push(`its ${posthoc} post-hoc comparisons — only the no-post-tests repeated-measures shape was captured`);
+          if (design === "repeated-measures" && family === "single")
+            reasons.push("its single comparison family — repeated-measures comparisons were not captured");
           // Single-family combos the runner refuses (sweep 161): Tukey /
           // Games-Howell / Dunnett cannot merge families across
           // rows/groups, and one family needs comparisons at all.
@@ -2565,15 +2689,23 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             "TWO_WAY_ANOVA",
             "analyses/two_way_anova/parameters.schema.json",
             "0.0.2",
-            { major: 6, minor: 0, subminor: 0, build: 0 },
+            // RM specimen sheet minRequiredVersion is 11.2.0; the
+            // ordinary seq701 sheet's is 6.0.0.
+            design === "repeated-measures"
+              ? { major: 11, minor: 2, subminor: 0, build: 0 }
+              : { major: 6, minor: 0, subminor: 0, build: 0 },
             inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
             {
-              experimentalDesign: "ORDINARY_ANOVA",
+              experimentalDesign:
+                design === "repeated-measures" ? "REPEATED_MEASURES_BY_ROWS" : "ORDINARY_ANOVA",
               factorNames: { colFactor: "Column Factor", rowFactor: "Row Factor", matchedFactor: "Subject" },
               repeatedMeasures: {
                 method: "OPTIONAL",
                 dfMethod: "LEGACY",
-                assumeSphericity: false,
+                // Absent sphericity means assumed in Titer's saved
+                // files; explicit false is the GG correction the
+                // seq963 specimen carries.
+                assumeSphericity: design === "repeated-measures" ? params.sphericity !== false : false,
                 zeroRandomEffect: "DO_NOT_OMIT_FROM_MODEL",
                 useInitialValuesFromGLM: true,
                 removeNonPositiveRandomEffects: false,
@@ -2602,7 +2734,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             reasons.push(`its table “${table.name}” is not a contingency table`);
           // Sets subset (sweep 161): the sheet's inputs are the chosen
           // datasets, not every dataset in the table.
-          const resolvedChi963 = resolveInputs963(setsParam963() ?? info.datasetTitles);
+          const resolvedChi963 = resolveInputs963(setsParam963() ?? defaultTitles963);
           // The runner's matrix reads data-bearing columns only; an
           // empty/text dataset is not an input to the test, so it is
           // not an input to the sheet either (named below, not silent).
@@ -2628,9 +2760,31 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // Runner default: Fisher's on an effective 2 × 2, else chi-square.
           const test = testParam ?? (is2x2_963 ? "fisher" : "chi-square");
           const method =
-            test === "fisher" ? "FISHER_EXACT_TEST" : test === "chi-square" ? "CHI_SQUARE_TEST" : undefined;
-          if (!method && ["fisher", "yates", "chi-square", "trend"].includes(test))
-            reasons.push(`its ${test} test — only Fisher's exact and chi-square methods were observed in the corpus`);
+            test === "fisher"
+              ? "FISHER_EXACT_TEST"
+              : test === "chi-square"
+                ? "CHI_SQUARE_TEST"
+                : test === "yates"
+                  ? "YATES_CONTINUITY_CORRECTED_CHI_SQUARE_TEST"
+                  : test === "trend"
+                    ? "CHI_SQUARE_TEST_FOR_TREND"
+                    : undefined;
+          // Yates is 2×2-only and trend needs a 2×k/k×2 shape with
+          // the ordering confirmation (seq963 specimens; the runner
+          // gates both the same way).
+          if (test === "yates" && !is2x2_963)
+            reasons.push(
+              `its Yates' corrected chi-square on an effective ${completeRows963} × ${dataCols963.length} table — Yates' correction is for a 2 × 2 table`,
+            );
+          const trendShapeW =
+            (dataCols963.length === 2 && completeRows963 >= 3) ||
+            (completeRows963 === 2 && dataCols963.length >= 3);
+          if (test === "trend" && !trendShapeW)
+            reasons.push(
+              `its chi-square test for trend on an effective ${completeRows963} × ${dataCols963.length} table — trend needs 2 columns and 3 rows or more, or 2 rows and 3 columns or more`,
+            );
+          if (test === "trend" && params.trendOrdered !== true)
+            reasons.push("its trend test without the ordered-categories confirmation — the runner does not run trend without it");
           // Fisher's exact (and the Baptista–Pike odds ratio) are 2 × 2
           // only in the runner; off an effective 2 × 2 they register
           // instead of writing a sheet Prism recomputes differently.
@@ -2705,7 +2859,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           const trendShape963 =
             (dataCols963.length === 2 && completeRows963 >= 3) ||
             (completeRows963 === 2 && dataCols963.length >= 3);
-          if (params.trendOrdered === true && trendShape963)
+          if (params.trendOrdered === true && trendShape963 && test !== "trend")
             contBits.push("its ordered-rows trend confirmation");
           if (contBits.length) {
             issues.push({
@@ -2719,8 +2873,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           const method = typeof params.method === "string" ? params.method : "pearson";
           if (!["pearson", "spearman", "kendall"].includes(method))
             reasons.push(`its method “${method}” is not a correlation method`);
-          else if (method !== "pearson")
-            reasons.push(`its ${method} method — only parametric (Pearson) correlation was observed in the corpus`);
+          else if (method === "kendall")
+            reasons.push("its kendall method — Kendall does not exist in Prism 11.2, so it is Titer-only and cannot be written");
           if (params.mode !== undefined && typeof params.mode !== "string")
             reasons.push("its mode is malformed");
           const mode = typeof params.mode === "string" ? params.mode : undefined;
@@ -2737,11 +2891,18 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (kind === "correlation-matrix") {
             if (mode !== undefined)
               reasons.push(`its ${mode} mode — a correlation matrix has no XY mode`);
-            if (table.tableType !== "multiple")
-              reasons.push(`its table “${table.name}” is not a Multiple Variables table`);
-            else if (info.format !== "multivariable")
+            // Seq963 Spearman specimen sits on a column table; the
+            // seq701 Pearson matrix on a multivariable one. Both
+            // written formats carry the CORRELATION sheet.
+            if (table.tableType !== "multiple" && table.tableType !== "column")
+              reasons.push(`its table “${table.name}” is not a Multiple Variables or Column table`);
+            else if (table.tableType === "multiple" && info.format !== "multivariable")
               reasons.push(
                 `its table “${table.name}” was written as a ${info.format} table, not multivariable — a correlation-matrix sheet needs the multivariable shape`,
+              );
+            else if (table.tableType === "column" && info.format !== "column")
+              reasons.push(
+                `its table “${table.name}” was written as a ${info.format} table, not column — a correlation-matrix sheet needs the column shape`,
               );
           } else if (table.tableType !== "xy" || mode !== "matrix") {
             reasons.push(
@@ -2754,7 +2915,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // runner reads data-bearing variables only (dataGroups), so
           // a text/empty dataset is excluded from the sheet and named,
           // never written as a variable Prism would correlate as text.
-          const resolvedCorr963 = resolveInputs963(setsParam963() ?? info.datasetTitles);
+          const resolvedCorr963 = resolveInputs963(setsParam963() ?? defaultTitles963);
           const inputs = resolvedCorr963.filter((i) => datasetHasNumeric963(i.pos));
           const excludedCorr963 = resolvedCorr963.filter((i) => !datasetHasNumeric963(i.pos));
           if (inputs.length < 2)
@@ -2782,7 +2943,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             { major: 0, minor: 0, subminor: 0, build: 0 },
             inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
             {
-              experimentalDesign: "PARAMETRIC",
+              // Spearman is NONPARAMETRIC (seq963 specimen, there
+              // CONTROL_VS_ALL); the matrix keeps ALL_VS_ALL so every
+              // pair Titer reports is a pair Prism recomputes.
+              experimentalDesign: method === "spearman" ? "NONPARAMETRIC" : "PARAMETRIC",
               pairwiseDesign: {
                 type: "ALL_VS_ALL",
                 controlID: colOf(inputs[0]),
@@ -2800,6 +2964,118 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             },
             { major: 8, minor: 0, subminor: 0, build: 0 },
           );
+        } else if (kind === "descriptive-statistics") {
+          // Seq963 specimens: column table, defaults Mean/SD/SEM +
+          // min/max/range, all-options every calc boolean on,
+          // handleReplicatesAs AVERAGE, percentile 90, CI 95. The
+          // written calc set is the set Titer's runner reports (each
+          // boolean observed true in all-options, false in defaults);
+          // harmonic/quadratic means, the percentile and the
+          // median/geometric/harmonic/quadratic CIs are false because
+          // Titer does not compute them — nothing is lost.
+          if (table.tableType !== "column")
+            reasons.push(
+              `its table “${table.name}” is not a column table — only the column-table descriptive shape was captured`,
+            );
+          else if (info.format !== "column")
+            reasons.push(
+              `its table “${table.name}” was written as a ${info.format} table, not column — a descriptive-statistics sheet needs the column shape`,
+            );
+          const resolvedDesc963 = resolveInputs963(setsParam963() ?? defaultTitles963);
+          const inputs = resolvedDesc963.filter(
+            (i) => datasetHasNumeric963(i.pos) && (info.datasetColumns[i.pos] ?? []).length === 1,
+          );
+          const excludedDesc963 = resolvedDesc963.filter((i) => !inputs.includes(i));
+          for (const i of excludedDesc963) {
+            if ((info.datasetColumns[i.pos] ?? []).length !== 1)
+              reasons.push(
+                `dataset “${i.title}” is a replicates/summary dataset — only single-column datasets were captured`,
+              );
+          }
+          if (inputs.length < 1)
+            reasons.push(`needs at least 1 data-bearing input dataset, found ${inputs.length}`);
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          const emptyDesc963 = excludedDesc963.filter(
+            (i) => (info.datasetColumns[i.pos] ?? []).length === 1,
+          );
+          if (emptyDesc963.length) {
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without ${emptyDesc963.map((i) => `“${i.title}”`).join(", ")} — ${emptyDesc963.length === 1 ? "it holds" : "they hold"} no numbers, so the descriptive statistics do not read ${emptyDesc963.length === 1 ? "it" : "them"}.`,
+            });
+          }
+          emit963(
+            "DESCRIPTIVE_STATISTICS",
+            "analyses/descriptive_statistics/parameters.schema.json",
+            "0.0.0",
+            { major: 8, minor: 0, subminor: 0, build: 0 },
+            inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              data: { handleReplicatesAs: "AVERAGE" },
+              calc: {
+                sum: true,
+                mean: true,
+                meanCI: true,
+                coefficientOfVariation: true,
+                skewnessAndKurtosis: true,
+                minMaxRange: true,
+                median: true,
+                medianCI: false,
+                percentiles: false,
+                geometricMean: true,
+                geometricMeanCI: false,
+                harmonicMean: false,
+                harmonicMeanCI: false,
+                quadraticMean: false,
+                quadraticMeanCI: false,
+              },
+              options: { confidenceLevel: 95.0, percentileLevel: 90.0 },
+              output: output963,
+            },
+          );
+        } else if (kind === "roc-curve") {
+          // Seq963 specimens: ROC_CURVE over Control/Patient score
+          // columns (defaults Percentage, Wilson/Brown, 95%). The
+          // split plan was computed while the table was emitted
+          // (derived score columns appended to the written table);
+          // here the sheet points at those datasets.
+          const plan = info.rocPlans.get(node.id);
+          if (!plan || plan.reasons.length > 0 || !plan.controlTitle || !plan.patientTitle) {
+            report.analysesNotWritten.push(
+              `${node.name} (${kind} — ${(plan?.reasons.length ? plan.reasons : ["its ROC split could not be planned"]).join("; ")})`,
+            );
+            continue;
+          }
+          const controlInput = inputOf(info.datasetTitles.indexOf(plan.controlTitle));
+          const patientInput = inputOf(info.datasetTitles.indexOf(plan.patientTitle));
+          emit963(
+            "ROC_CURVE",
+            "analyses/roc_curve/parameters.schema.json",
+            "0.0.0",
+            { major: 8, minor: 0, subminor: 0, build: 0 },
+            [controlInput, patientInput].map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              data: { controlID: colOf(controlInput), patientID: colOf(patientInput) },
+              options: {
+                reportResultsAs: "PERCENTAGE",
+                confidenceMethod: "WILSON_BROWN",
+                confidenceLevel: 95.0,
+              },
+              output: output963,
+            },
+          );
+          issues.push({
+            severity: "warning",
+            message:
+              `“${node.name}” was written as Prism's Control-vs-Patient ROC: two derived score columns “${plan.controlTitle}” (${plan.negativeLabel} scores) and “${plan.patientTitle}” (${plan.positiveLabel} scores) were added to table “${table.name}” in the .prism file — the truth/score columns are written too. ` +
+              "Prism's ROC standard error and sensitivity/specificity intervals (Wilson/Brown) can differ slightly from Titer's DeLong AUC interval." +
+              (plan.auc !== undefined && plan.auc < 0.5
+                ? ` Prism orients the curve so the AUC is at least 0.5, so it will display ${(1 - plan.auc).toFixed(4)} where Titer reports ${plan.auc.toFixed(4)}.`
+                : ""),
+          });
         } else {
           // multiple-regression
           // Table shape (sweep 161): the specimen MLR sheet sits on a
