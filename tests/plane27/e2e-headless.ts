@@ -152,7 +152,7 @@ assert(
 );
 // tools_list: cargo-pinned count (112) in the MCP Rust tests (A class).
 assert(
-  read("src-tauri/src/mcp/tests/allowlist_and_settings.rs").includes("assert_eq!(all.len(), 117"),
+  read("src-tauri/src/mcp/tests/allowlist_and_settings.rs").includes("assert_eq!(all.len(), 120"),
   "cargo tool-count pin (112) must still cover tools_list",
 );
 // t99 search-UI remainder: plane23-search ProjectSearch coverage.

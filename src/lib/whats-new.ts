@@ -38,6 +38,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.15",
+    title: "Titer 2.15.15 \u2014 Prism write: ANOVA, Kruskal\u2013Wallis, one-sample; more AI tools",
+    items: [
+      "Prism export: one-way ANOVA (ordinary and Brown-Forsythe/Welch, with Tukey/Dunnett/T3/Games-Howell/Bonferroni/\u0160\u00edd\u00e1k/Holm-\u0160\u00edd\u00e1k/LSD/FDR post-tests), Kruskal\u2013Wallis with Dunn, and one-sample t / Wilcoxon analyses are now written to .prism and recompute in Prism \u2014 they used to be named in the write report as not written.",
+      "AI tools: a sheet's note, tags and Navigator highlight are controllable over MCP, a sheet can be made active, and tabs can be reordered (120 tools).",
+      "Fixes: a failed table-folder update no longer applies its rename before erroring, creating a duplicate-named folder reports the numbered name it got, and linear-regression export no longer silently drops slope-comparison or weighting settings.",
+    ],
+  },
+  {
     version: "2.15.14",
     title: "Titer 2.15.14 \u2014 Prism write: linear regression + two-group tests; folder tools for AI",
     items: [

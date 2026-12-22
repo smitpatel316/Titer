@@ -17,7 +17,7 @@ use super::*;
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 117 tools, so it enables every group first.
+    // this test drives all 120 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -723,7 +723,7 @@ async fn mcp_smoke_job_plumbing_over_http() {
         &client,
         &url,
         Some(&session),
-        tools_call(117, "titer_export_flow_workspace", json!({ "path": "  " })),
+        tools_call(120, "titer_export_flow_workspace", json!({ "path": "  " })),
     )
     .await;
     assert_eq!(wsp_bad_path["result"]["isError"], true);

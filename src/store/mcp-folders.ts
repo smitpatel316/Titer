@@ -6,6 +6,7 @@
 import type { McpJob } from "../native";
 import { argsOf, jobErr, need } from "./mcp-job-helpers";
 import { SHEET_HIGHLIGHTS, type ProjectNode, type SheetHighlight, type TableFolder } from "./types";
+import { uniqueFolderName } from "../lib/table-folders";
 
 export interface FolderJobState {
   nodes: Record<string, ProjectNode>;
@@ -66,8 +67,14 @@ export function executeListTableFolders(job: McpJob, deps: FolderJobDeps): Folde
     result: {
       project_id: job.project_id,
       folders: (state.tableFolders ?? []).map((f) => folderView(state, f)),
+      // A table naming a folder that no longer exists is ungrouped,
+      // never hidden (groupTablesByFolder's rule, sweep 159).
       ungrouped_table_ids: Object.values(state.nodes)
-        .filter((n) => n.type === "table" && !n.folderId)
+        .filter(
+          (n) =>
+            n.type === "table" &&
+            (!n.folderId || !(state.tableFolders ?? []).some((f) => f.id === n.folderId)),
+        )
         .map((n) => n.id),
     },
   };
@@ -84,9 +91,12 @@ export function executeCreateTableFolder(job: McpJob, deps: FolderJobDeps): Fold
     const table = state.nodes[tableId];
     if (!table || table.type !== "table") throw jobErr(job, `no table with id “${tableId}”.`);
   }
+  // The store uniquifies a colliding name ("Foo (2)"); report the
+  // name the folder actually got, not the requested one (sweep 159).
+  const actualName = uniqueFolderName(name.trim(), state.tableFolders ?? []);
   const id = need(job, deps.createFolder, "create a table folder")(name.trim(), color, tableId);
   return {
-    result: { project_id: job.project_id, folder_id: id, name: name.trim(), color, ...(tableId ? { table_id: tableId } : {}) },
+    result: { project_id: job.project_id, folder_id: id, name: actualName, color, ...(tableId ? { table_id: tableId } : {}) },
     created: { folder_id: id },
   };
 }
@@ -96,26 +106,37 @@ export function executeUpdateTableFolder(job: McpJob, deps: FolderJobDeps): Fold
   const folderId = reqStr(job, args, "folder_id");
   const state = deps.getState();
   const folder = reqFolder(job, state, folderId);
-  const changed: string[] = [];
+  // Validate everything before applying anything: a bad color or
+  // collapsed value must not leave a rename already applied behind
+  // an error (sweep 159).
+  let name: string | undefined;
   if (args.name !== undefined && args.name !== null) {
-    const name = reqStr(job, args, "name").trim();
+    name = reqStr(job, args, "name").trim();
     if (!name) throw jobErr(job, `“name” must not be blank.`);
     if ((state.tableFolders ?? []).some((f) => f.id !== folderId && f.name === name))
       throw jobErr(job, `a table folder named “${name}” already exists — folder names stay unique.`);
+  }
+  const color = optColor(job, args);
+  let collapsed: boolean | undefined;
+  if (args.collapsed !== undefined && args.collapsed !== null) {
+    if (typeof args.collapsed !== "boolean") throw jobErr(job, `“collapsed” must be true or false.`);
+    collapsed = args.collapsed;
+  }
+  if (name === undefined && !color && collapsed === undefined)
+    throw jobErr(job, `nothing to update — pass “name”, “color” and/or “collapsed”.`);
+  const changed: string[] = [];
+  if (name !== undefined) {
     need(job, deps.renameFolder, "rename a table folder")(folderId, name);
     changed.push("name");
   }
-  const color = optColor(job, args);
   if (color) {
     need(job, deps.setFolderColor, "recolor a table folder")(folderId, color);
     changed.push("color");
   }
-  if (args.collapsed !== undefined && args.collapsed !== null) {
-    if (typeof args.collapsed !== "boolean") throw jobErr(job, `“collapsed” must be true or false.`);
-    need(job, deps.setFolderCollapsed, "collapse a table folder")(folderId, args.collapsed);
+  if (collapsed !== undefined) {
+    need(job, deps.setFolderCollapsed, "collapse a table folder")(folderId, collapsed);
     changed.push("collapsed");
   }
-  if (!changed.length) throw jobErr(job, `nothing to update — pass “name”, “color” and/or “collapsed”.`);
   return { result: { project_id: job.project_id, folder_id: folderId, previous_name: folder.name, changed } };
 }
 

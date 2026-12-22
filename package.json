@@ -1,6 +1,6 @@
 {
   "name": "titer",
-  "version": "2.15.14",
+  "version": "2.15.15",
   "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -100,7 +100,7 @@
     "test:plane36": "node --import tsx tests/plane36/prism-equations.ts",
     "test:sweep152": "node --import tsx tests/sweep152/fcs-dismiss.ts",
     "validation:report": "node scripts/validation-report.mjs",
-    "test:plane37": "node --import tsx tests/plane37/table-folders-mcp.ts"
+    "test:plane37": "node --import tsx tests/plane37/table-folders-mcp.ts && node --import tsx tests/plane37/sheet-meta-mcp.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

@@ -1138,12 +1138,13 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "tabs",
         label: "Manage tabs",
-        description: "List, open, close and switch the window's tabs.",
+        description: "List, open, close, switch and reorder the window's tabs.",
         tools: &[
             "titer_list_tabs",
             "titer_open_tab",
             "titer_close_tab",
             "titer_activate_tab",
+            "titer_move_tab",
         ],
     },
     AllowlistGroup {
@@ -1167,6 +1168,8 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_update_table_folder",
             "titer_delete_table_folder",
             "titer_set_table_folder",
+            "titer_update_sheet_metadata",
+            "titer_activate_node",
             "titer_undo",
             "titer_redo",
         ],

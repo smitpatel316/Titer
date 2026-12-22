@@ -1569,13 +1569,31 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // offers it on XY tables only, so any other table registers.
         const reasons: string[] = [];
         if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+        // Sweep 159: settings with no observed corpus value register
+        // instead of silently dropping (compare-slopes is Prism's
+        // model-comparison test, which the importer does not transfer
+        // back; weights have no observed parameters shape).
+        if (params.compareSlopes === true) reasons.push("its slope/intercept comparison");
+        if (typeof params.weights === "string" && params.weights !== "none")
+          reasons.push(`its weights (${params.weights})`);
         const yTitle = typeof params.y === "string" ? params.y : undefined;
-        const yPos = yTitle
-          ? info.datasetTitles.indexOf(yTitle) >= 0
-            ? info.datasetTitles.indexOf(yTitle)
-            : info.datasetTitles.findIndex((t) => t.startsWith(yTitle + ":"))
-          : -1;
+        const ysTitles =
+          Array.isArray(params.ys) && params.ys.every((x) => typeof x === "string")
+            ? (params.ys as string[])
+            : undefined;
+        const posOf = (title: string) =>
+          info.datasetTitles.indexOf(title) >= 0
+            ? info.datasetTitles.indexOf(title)
+            : info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+        const yPos = yTitle ? posOf(yTitle) : -1;
         if (yTitle && yPos < 0) reasons.push(`dataset “${yTitle}” is not in table “${table.name}”`);
+        // A yColumn pin names one of several same-titled datasets; a
+        // title lookup would silently fit the first instead.
+        if (yTitle && typeof params.yColumn === "number" && info.datasetTitles.filter((t) => t === yTitle).length > 1)
+          reasons.push(`its pinned Y column among same-titled “${yTitle}” data sets`);
+        const ysPos = (ysTitles ?? []).map((title) => ({ title, pos: posOf(title) }));
+        for (const { title, pos } of ysPos)
+          if (pos < 0) reasons.push(`dataset “${title}” is not in table “${table.name}”`);
         if (reasons.length > 0) {
           report.analysesNotWritten.push(`${node.name} (linear-regression — ${reasons.join("; ")})`);
           continue;
@@ -1583,9 +1601,15 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         const baseName =
           yTitle && node.name.endsWith(` (${yTitle})`) ? node.name.slice(0, -(yTitle.length + 3)) : node.name;
         const inputs =
-          yTitle && yPos >= 0
-            ? [{ uid: info.datasetUids[yPos] ?? "", title: info.datasetTitles[yPos], idx: datasetLetterIdx(yPos) }]
-            : info.datasetTitles.map((title, i) => ({ uid: info.datasetUids[i] ?? "", title, idx: datasetLetterIdx(i) }));
+          ysTitles && ysTitles.length
+            ? ysPos.map(({ pos }) => ({
+                uid: info.datasetUids[pos] ?? "",
+                title: info.datasetTitles[pos],
+                idx: datasetLetterIdx(pos),
+              }))
+            : yTitle && yPos >= 0
+              ? [{ uid: info.datasetUids[yPos] ?? "", title: info.datasetTitles[yPos], idx: datasetLetterIdx(yPos) }]
+              : info.datasetTitles.map((title, i) => ({ uid: info.datasetUids[i] ?? "", title, idx: datasetLetterIdx(i) }));
         const fixed =
           params.forceOrigin === true
             ? { x: 0, y: 0 }
@@ -1749,6 +1773,272 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               pValueTailType: "P_VALUE_TWO_TAILED",
               significanceLevel: 0.05,
             },
+            output: {
+              significantDigitCount: 4,
+              pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
+            },
+          },
+        });
+        setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
+        report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
+      } else if (
+        node.analysisType === "anova" ||
+        node.analysisType === "kruskal-wallis" ||
+        node.analysisType === "one-sample-t"
+      ) {
+        // One-way ANOVA / Kruskal–Wallis → ONE_WAY_ANOVA and one-sample
+        // t / Wilcoxon → ONE_SAMPLE_TESTS (seq 963 tranche): params-only
+        // like the tranches above, shapes verbatim from the synthetic
+        // Prism 11.2 specimens in qa/prism-11/seq701 (ordinary /
+        // Brown-Forsythe / Kruskal-Wallis sheets with Tukey / Dunnett T3
+        // / Dunn post-tests; one-sample t and Wilcoxon sheets). The
+        // post-hoc enum is the reverse of the import mapping; anything
+        // with no observed corpus value (lognormal/trend ANOVA, Dunn
+        // correction variants, one-tailed / lognormal / Bayes / TOST
+        // one-sample) registers, never guesses.
+        const kind = node.analysisType;
+        const reasons: string[] = [];
+        const setsParam =
+          Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
+            ? (params.sets as string[])
+            : undefined;
+        const inputTitles = setsParam ?? info.datasetTitles;
+        const minSets = kind === "one-sample-t" ? 1 : 2;
+        if (inputTitles.length < minSets)
+          reasons.push(`needs at least ${minSets} input dataset${minSets === 1 ? "" : "s"}, found ${inputTitles.length}`);
+        const inputs: { uid: string; title: string; idx: string; pos: number }[] = [];
+        for (const title of inputTitles) {
+          const pos =
+            info.datasetTitles.indexOf(title) >= 0
+              ? info.datasetTitles.indexOf(title)
+              : info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+          if (pos < 0) {
+            reasons.push(`dataset “${title}” is not in table “${table.name}”`);
+            continue;
+          }
+          inputs.push({ uid: info.datasetUids[pos] ?? "", title: info.datasetTitles[pos], idx: datasetLetterIdx(pos), pos });
+        }
+        if (new Set(inputs.map((i) => i.uid)).size !== inputs.length)
+          reasons.push("two of its data sets resolve to the same dataset");
+        const colOf = (i: { uid: string; title: string; pos: number }) => ({
+          col: { idx: i.pos, title: i.title, uid: i.uid },
+        });
+        let design: string | undefined;
+        let postTests: Record<string, unknown> | undefined;
+        if (kind === "one-sample-t") {
+          const hypothetical = typeof params.hypotheticalValue === "number" ? params.hypotheticalValue : 0;
+          if (!Number.isFinite(hypothetical)) reasons.push("its hypothetical value is not a finite number");
+          if (typeof params.tails === "string" && params.tails !== "two-sided")
+            reasons.push(`its one-tailed P value (${params.tails}) — no one-tailed value was observed in the corpus`);
+          if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) test");
+          if (params.bayesFactor === true) reasons.push("its Bayes factor reporting");
+          if (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined)
+            reasons.push("its TOST equivalence bounds");
+          if (typeof params.response === "string" || typeof params.groupBy === "string")
+            reasons.push("its Multiple Variables response/grouping variables");
+          design = params.gaussian === false ? "WILCOXON_SIGNED_RANK_TEST" : "ONE_SAMPLE_T_TEST";
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          const analysisUid = crypto.randomUUID().toUpperCase();
+          analysisUids.push(analysisUid);
+          titles[analysisUid] = { title: node.name };
+          setJson(`analyses/${analysisUid}/sheet.json`, {
+            "@class": "AnalysisSheet",
+            analysisClass: "ONE_SAMPLE_TESTS",
+            uid: analysisUid,
+            fenID: allocAnalysisFenID(),
+            $id: "analyses/sheet.schema.json",
+            minRequiredVersion: { major: 8, minor: 0, subminor: 0, build: 0 },
+            title: node.name,
+            inputSheets: [{ uid: info.sheetUid, title: table.name }],
+            inputDataSets: inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            resultSheets: [],
+            isCalculated: false,
+          });
+          setJson(`analyses/${analysisUid}/parameters.json`, {
+            "@class": "AnalysisParameters",
+            $id: "analyses/one_sample_tests/parameters.schema.json",
+            version: "0.0.0",
+            analysisClass: "ONE_SAMPLE_TESTS",
+            content: {
+              data: { handleReplicatesAs: "AVERAGE" },
+              experimentalDesign: design,
+              calc: {
+                hypotheticalValue: hypothetical,
+                ciOfDifferenceBetweenMedians: false,
+                usePrattMethod: false,
+              },
+              options: { significanceLevel: 0.05 },
+              output: {
+                significantDigitCount: 4,
+                pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
+              },
+            },
+          });
+          setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
+          report.analyses.push(node.name);
+          writtenAnalysisIds.add(node.id);
+          continue;
+        }
+        // anova / kruskal-wallis share the ONE_WAY_ANOVA sheet.
+        const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
+        if (kind === "anova") {
+          if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) ANOVA");
+          if (params.trend === true) reasons.push("its test for linear trend");
+          design = params.equalSd === false ? "BROWN_FORSYTHE_ANOVA" : "ORDINARY_ANOVA";
+        } else {
+          design = "KRUSKAL_WALLIS_TEST";
+          if (posthoc === "dunn-sidak" || posthoc === "dunn-holm-sidak")
+            reasons.push(`its Dunn correction variant (${posthoc}) — only plain Dunn was observed in the corpus`);
+        }
+        const statisticalTest: Record<string, string> = {
+          tukey: "TUKEY",
+          bonferroni: "BONFERRONI",
+          sidak: "BONFERRONI_SIDAK",
+          "holm-sidak": "HOLM_SIDAK",
+          dunnett: "DUNNETT",
+          t3: "DUNNET_T3",
+          "games-howell": "GAMES_HOWELL",
+          dunn: "DUNN",
+        };
+        const mcBlock = (type: string, test: string) => ({
+          type,
+          statistical: {
+            test,
+            report: { adjustedPValues: true },
+            options: { significanceLevel: 0.05 },
+          },
+          fdr: {
+            test: type === "FDR" ? "BENJAMINI_HOCHBERG" : "BENJAMINI_KRIEGER_YEKUTIELI",
+            options: { discoveryLevel: 0.05 },
+          },
+          noCorrection: { options: { significanceLevel: 0.05 } },
+        });
+        const compared =
+          Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string")
+            ? (params.compared as string[])
+            : undefined;
+        const controlTitle = typeof params.control === "string" ? params.control : undefined;
+        if (posthoc === "none") {
+          if (compared?.length) reasons.push("its chosen comparison pairs with no post-hoc test");
+          postTests = {
+            type: "NO_TESTS",
+            pairwiseTests: {
+              pairwiseDesign: {
+                type: "NO_TESTS",
+                ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+                selectedPairIDList: [],
+              },
+              multipleComparisons: mcBlock("STATISTICAL", kind === "kruskal-wallis" ? "DUNN" : "TUKEY"),
+              graph: { differences: false, confidenceIntervals: false },
+              options: { swapDirection: false },
+            },
+          };
+        } else if (posthoc === "lsd" || posthoc === "fdr" || statisticalTest[posthoc]) {
+          let pairwiseDesign: Record<string, unknown> = {
+            type: "ALL_VS_ALL",
+            ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+            selectedPairIDList: [],
+          };
+          if (posthoc === "dunnett") {
+            const control = inputs.find((i) => i.title === controlTitle || i.title.startsWith((controlTitle ?? "") + ":"));
+            if (!controlTitle || !control) reasons.push("its Dunnett control group is not among its data sets");
+            else pairwiseDesign = { type: "ALL_VS_CONTROL", controlID: colOf(control), selectedPairIDList: [] };
+            if (compared?.length) reasons.push("its chosen comparison pairs alongside Dunnett's control comparisons");
+          } else if (compared?.length) {
+            const pairs: { first: unknown; second: unknown }[] = [];
+            for (const key of compared) {
+              const [a, b] = key.split("\u0000");
+              const ia = inputs.find((i) => i.title === a || i.title.startsWith((a ?? "") + ":"));
+              const ib = inputs.find((i) => i.title === b || i.title.startsWith((b ?? "") + ":"));
+              if (!ia || !ib || ia.uid === ib.uid) {
+                reasons.push(`compared pair “${a}” / “${b}” is not among its data sets`);
+                continue;
+              }
+              pairs.push({ first: colOf(ia), second: colOf(ib) });
+            }
+            pairwiseDesign = {
+              type: "SELECTED_PAIRS",
+              ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+              selectedPairIDList: pairs,
+            };
+          }
+          postTests = {
+            type: "PAIRWISE_TESTS",
+            pairwiseTests: {
+              pairwiseDesign,
+              multipleComparisons:
+                posthoc === "lsd"
+                  ? mcBlock("NO_CORRECTION", "TUKEY")
+                  : posthoc === "fdr"
+                    ? mcBlock("FDR", "TUKEY")
+                    : mcBlock("STATISTICAL", statisticalTest[posthoc]),
+              graph: { differences: false, confidenceIntervals: false },
+              options: { swapDirection: false },
+            },
+          };
+        } else if (posthoc !== "dunn-sidak" && posthoc !== "dunn-holm-sidak") {
+          reasons.push(`post-hoc test “${posthoc}” — no Prism value was observed for it`);
+        }
+        if (reasons.length > 0) {
+          report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+          continue;
+        }
+        const analysisUid = crypto.randomUUID().toUpperCase();
+        analysisUids.push(analysisUid);
+        titles[analysisUid] = { title: node.name };
+        setJson(`analyses/${analysisUid}/sheet.json`, {
+          "@class": "AnalysisSheet",
+          analysisClass: "ONE_WAY_ANOVA",
+          uid: analysisUid,
+          fenID: allocAnalysisFenID(),
+          $id: "analyses/sheet.schema.json",
+          // Specimen MRVs: ordinary/Kruskal 6.0.0.0, Brown-Forsythe 8.0.0.0.
+          minRequiredVersion:
+            design === "BROWN_FORSYTHE_ANOVA"
+              ? { major: 8, minor: 0, subminor: 0, build: 0 }
+              : { major: 6, minor: 0, subminor: 0, build: 0 },
+          title: node.name,
+          inputSheets: [{ uid: info.sheetUid, title: table.name }],
+          inputDataSets: inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+          resultSheets: [],
+          isCalculated: false,
+        });
+        setJson(`analyses/${analysisUid}/parameters.json`, {
+          "@class": "AnalysisParameters",
+          $id: "analyses/one_way_anova/parameters.schema.json",
+          version: "0.0.2",
+          analysisClass: "ONE_WAY_ANOVA",
+          content: {
+            experimentalDesign: design,
+            calc: { modelComparisonAIC: false },
+            repeatedMeasures: {
+              method: "OPTIONAL",
+              dfMethod: "LEGACY",
+              assumeSphericity: false,
+              zeroRandomEffect: "DO_NOT_OMIT_FROM_MODEL",
+              useInitialValuesFromGLM: true,
+              removeNonPositiveRandomEffects: false,
+            },
+            postTests,
+            residuals: {
+              diagnostics: { normalityTests: false, heteroscedasticityTests: true },
+              graphs: {
+                residualsPlot: false,
+                homoscedasticityPlot: false,
+                qqPlot: false,
+                heatMapPlot: false,
+              },
+            },
+            report: {
+              descriptiveStatistics: false,
+              goodnessOfFit: false,
+              effectSizes: params.effectSizes === true,
+            },
+            graph: { ranks: false },
             output: {
               significantDigitCount: 4,
               pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
