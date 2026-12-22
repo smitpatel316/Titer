@@ -207,6 +207,13 @@ export interface ProjectState extends Content {
    *  so the MCP server can tell a failed open from a slow one. Not content:
    *  never undoable, never dirtying, never saved. */
   openError: string | null;
+  /** Sweep 159: folders unfolded only to reveal the active sheet.
+   *  Display state, deliberately outside Content: never saved, never
+   *  in an undo snapshot, so a later save/undo baseline cannot persist
+   *  the unfold. The outline shows these folders open while their
+   *  persisted `collapsed` stays true; a manual fold/unfold clears
+   *  the id and writes the persisted value. */
+  transientUnfoldedFolderIds?: string[];
   /** Why undo history is shorter than the edits made (L8): set when the
    *  reducer's memory budgets (MAX_UNDO, retained cells, retained bytes)
    *  drop steps, so the shortening is said — in the status bar and the MCP
@@ -1069,6 +1076,11 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
       };
       if (action.tableFolders?.length) next.tableFolders = action.tableFolders;
       else delete next.tableFolders;
+      // Sweep 159: a transient unfold names a folder of the old
+      // project; keep only ids the merged folders still hold.
+      next.transientUnfoldedFolderIds = (state.transientUnfoldedFolderIds ?? []).filter((id) =>
+        (action.tableFolders ?? []).some((f) => f.id === id),
+      );
       return next;
     }
     case "rename": {
@@ -2681,9 +2693,35 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
     case "setFolderCollapsed": {
       const folders = state.tableFolders ?? [];
       const folder = folders.find((f) => f.id === action.folderId);
-      if (!folder || (folder.collapsed === true) === action.collapsed) return state;
+      if (!folder) return state;
+      const transientIds = state.transientUnfoldedFolderIds ?? [];
+      if (action.transient) {
+        // Sweep 159: transient unfold/fold touches only the display
+        // set above — the persisted folders (and so every later save
+        // and undo baseline) keep the folder folded.
+        if (action.collapsed) {
+          if (!transientIds.includes(action.folderId)) return state;
+          return {
+            ...state,
+            transientUnfoldedFolderIds: transientIds.filter((id) => id !== action.folderId),
+          };
+        }
+        if (folder.collapsed !== true || transientIds.includes(action.folderId)) return state;
+        return { ...state, transientUnfoldedFolderIds: [...transientIds, action.folderId] };
+      }
+      // A manual toggle writes the persisted value and ends any
+      // transient unfold of this folder (folding a transiently-open
+      // folder just clears the display set; the file already says
+      // folded, so that alone is neither dirty nor undoable — the
+      // reducer wrapper keys on the folders reference changing).
+      const cleared = transientIds.filter((id) => id !== action.folderId);
+      if ((folder.collapsed === true) === action.collapsed) {
+        if (cleared.length === transientIds.length) return state;
+        return { ...state, transientUnfoldedFolderIds: cleared };
+      }
       return {
         ...state,
+        transientUnfoldedFolderIds: cleared,
         tableFolders: folders.map((f) =>
           f.id === action.folderId
             ? action.collapsed
@@ -2691,7 +2729,7 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
               : { id: f.id, name: f.name, color: f.color }
             : f,
         ),
-        isDirty: action.transient ? state.isDirty : true,
+        isDirty: true,
       };
     }
     case "deleteFolder": {
@@ -2706,7 +2744,14 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
           return [id, next];
         }),
       );
-      const next = { ...state, nodes, isDirty: true };
+      const next = {
+        ...state,
+        nodes,
+        isDirty: true,
+        transientUnfoldedFolderIds: (state.transientUnfoldedFolderIds ?? []).filter(
+          (id) => id !== action.folderId,
+        ),
+      };
       const kept = folders.filter((f) => f.id !== action.folderId);
       if (kept.length) next.tableFolders = kept;
       else delete next.tableFolders;
@@ -2771,7 +2816,19 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         state.activeNodeId && restored.content.nodes[state.activeNodeId]
           ? state.activeNodeId
           : (restored.content.rootOrder[0] ?? null);
-      return { ...state, ...restored.content, ...history, activeNodeId, lastChange: null, isDirty: true };
+      return {
+        ...state,
+        ...restored.content,
+        ...history,
+        activeNodeId,
+        lastChange: null,
+        isDirty: true,
+        // Sweep 159: the display unfold survives undo only for a
+        // folder the restored content still holds.
+        transientUnfoldedFolderIds: (state.transientUnfoldedFolderIds ?? []).filter((id) =>
+          (restored.content.tableFolders ?? []).some((f) => f.id === id),
+        ),
+      };
     }
     case "load":
       return {
@@ -3076,9 +3133,11 @@ function rebaseHistorySteps(
 export function reducer(state: ProjectState, action: Action): ProjectState {
   const next = applyAction(state, action);
   if (next === state || !MUTATING.has(action.type)) return next;
-  // Sweep 158: a transient folder unfold is display state only — it
-  // must not bump the revision or enter undo history.
-  if (action.type === "setFolderCollapsed" && action.transient) return next;
+  // Sweep 158/159: a folder toggle that leaves the persisted folders
+  // untouched (a transient unfold, or manually folding a transiently
+  // unfolded folder) is display state only — it must not bump the
+  // revision or enter undo history.
+  if (action.type === "setFolderCollapsed" && next.tableFolders === state.tableFolders) return next;
   const revision = state.revision + 1;
   if (!UNDOABLE.has(action.type)) {
     const result = { ...next, revision };
@@ -4122,7 +4181,14 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   // The outline as text: editing what a table or a graph holds leaves it the same, so
   // the outline stays the same object and the sidebar doesn't redraw.
   const outlineText = JSON.stringify({
-    folders: state.tableFolders ?? [],
+    // Sweep 159: the sidebar sees a transiently unfolded folder as
+    // open; the persisted folders in state (what save/MCP read) stay
+    // folded.
+    folders: (state.tableFolders ?? []).map((f) =>
+      f.collapsed && state.transientUnfoldedFolderIds?.includes(f.id)
+        ? { id: f.id, name: f.name, color: f.color }
+        : f,
+    ),
     tables: state.rootOrder
       .filter((id) => state.nodes[id]?.type === "table")
       .map((id) => ({ ...outlineNode(state.nodes[id]), children: childrenOf(state, id).map(outlineNode) })),

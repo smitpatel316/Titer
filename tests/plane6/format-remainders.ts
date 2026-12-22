@@ -323,7 +323,9 @@ async function partB(): Promise<void> {
       report.analysesNotWritten.some((n) => n.includes("Orphan Analysis")) &&
       includes(msgs, "Sample One") &&
       includes(msgs, "Script One") &&
-      includes(msgs, "Journal"),
+      // Sweep 159: saved layouts named via the field, not an issue.
+      report.savedLayoutsNotWritten.includes("Journal") &&
+      !includes(msgs, "Journal"),
     JSON.stringify(report.analysesNotWritten),
   );
   check(
@@ -409,7 +411,8 @@ function partC(): void {
     "C .pzfx regression: analyses/graphs named [regression]",
     report.analysesNotWritten.some((n) => n.includes("Fit One")) &&
       JSON.stringify(report.graphsNotWritten) === JSON.stringify(["Graph One"]) &&
-      includes(msgs, "Journal"),
+      report.savedLayoutsNotWritten.includes("Journal") &&
+      !includes(msgs, "Journal"),
     JSON.stringify(report.analysesNotWritten),
   );
   check(

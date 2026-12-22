@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.15.15", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.15.16", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.15.15", "package.json must be bumped to 2.15.15");
+    strictEqual(ver, "2.15.16", "package.json must be bumped to 2.15.16");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -355,9 +355,9 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.15 release date");
+    ok(cff.includes("date-released: 2026-12-21"), "CITATION.cff date must match the 2.15.16 release date");
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
-    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.15"), "WHAT_S_NEW must include 2.15.15 release notes");
+    ok(WHAT_S_NEW.some((entry) => entry.version === "2.15.16"), "WHAT_S_NEW must include 2.15.16 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its
     // linked ANALYSIS is deleted — the note said "when a graph is
     // deleted", the one scenario the fix does nothing in.
@@ -1399,7 +1399,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("| Bmax | 10 | 1 | 10 |"), "stable coefficient keeps values");
     ok(md.includes("8 to 12"), "coefficient CI included");
     ok(md.includes("| Kd | Unstable | Unstable | — | — | Very wide |"), "unstable coefficient masked like the view");
-    ok(md.includes("| Hill | ~1 | ~0.1 |"), "ambiguous coefficient ~-prefixed");
+    ok(md.includes("| Hill | \\~1 | \\~0.1 |"), "ambiguous coefficient ~-prefixed and escaped (sweep 159)");
     ok(md.includes("not included in this copy: correlation matrix"), "omitted tables named, not silent");
 
     const { searchProject } = await import("../../src/lib/search");
@@ -1765,10 +1765,17 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     // export (single + --all) routes through the project-overwrite guard.
-    ok(cli.includes("write_cli_output_policy(") && cli.includes("CliOutputPolicy::Stream"), "export --out must use the guarded CLI output writer");
+    // Pin each export call site with its policy argument: the bare names
+    // also occur in the definition, convert/results/report, and cli.rs
+    // tests, so a substring anywhere would pass even if an export call
+    // site regressed to a raw write or the wrong policy.
     ok(
-      cli.includes("CliOutputPolicy::PublishFile"),
-      "export --all must publish through the guarded CLI output writer",
+      /write_cli_output_policy\(\s*&path,\s*&project,\s*project_identity,\s*CliOutputPolicy::Stream,\s*text\.as_bytes\(\),\s*\)/.test(cli),
+      "export --out must use the guarded CLI output writer (Stream)",
+    );
+    ok(
+      /write_cli_output_policy\(\s*&file_path\.to_string_lossy\(\),\s*project,\s*project_identity,\s*CliOutputPolicy::PublishFile,\s*content\.as_bytes\(\),\s*\)/.test(cli),
+      "export --all must publish through the guarded CLI output writer (PublishFile)",
     );
     ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
     ok(!cli.includes("fs::write(&file_path, content.as_bytes())"), "export --all must not raw fs::write");
@@ -1786,5 +1793,57 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cli.includes("open_validated_direct"), "direct writes use the validated handle");
     ok(!cli.includes("fs::write(out,"), "no pathname-reopen direct write");
     ok(cli.includes("options.mode(0o600)"), "staging temp created owner-only");
+  });
+
+  check("sweep 159 conclusions: chi row fallback, smoothed derivative/integral, capped p-value list", () => {
+    const emptyTable = { titles: [], columns: [], numeric: [], sets: [], nested: [] } as never;
+    const res = (o: object) => ({ stats: [], groups: [], notes: "", ...o }) as never;
+    // Chi trend across columns: the first complete row is row 3 and
+    // its title is empty, so the fallback must name "Row 3", not
+    // "Row 1".
+    const col = (name: string, byRow: (number | null)[]) => ({
+      name, cells: [], byRow, values: byRow.filter((v) => v != null), rows: [],
+    });
+    const chi = conclusionOf("chi-square", {} as never, res({
+      testType: "chi-square",
+      stats: [
+        { label: "P value", value: 0.01 },
+        { label: "Chi-square for trend", value: 9 },
+        { label: "P value (test for trend)", value: 0.003 },
+      ],
+    }), { sets: [{ name: "A" }, { name: "B" }, { name: "C" }] } as never, {
+      titles: ["x", "y", "", ""],
+      columns: [col("A", [null, null, 1, 9]), col("B", [null, 3, 5, 5]), col("C", [4, 9, 9, 1])],
+      numeric: [], sets: [], nested: [],
+    } as never);
+    ok(chi?.includes("“Row 3”") && chi.includes("across the columns"), `chi row fallback: ${chi}`);
+    ok(!chi?.includes("“Row 1”"), `chi row fallback: ${chi}`);
+    // A derivative/integral with smoothResults is smoothed after
+    // the operation; without it, no smoothing is claimed.
+    const deriv = conclusionOf("smooth-differentiate-integrate", { smoothResults: true } as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "First derivative(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(deriv?.includes("The first derivative was computed for “Y” and then smoothed"), `smoothed derivative: ${deriv}`);
+    const integral = conclusionOf("smooth-differentiate-integrate", { smoothResults: true } as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "Cumulative integral(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(integral?.includes("The cumulative integral was computed for “Y” and then smoothed"), `smoothed integral: ${integral}`);
+    const plain = conclusionOf("smooth-differentiate-integrate", {} as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "First derivative(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(plain && !plain.includes("smoothed"), `unsmoothed derivative: ${plain}`);
+    // Capped p-value list: one conjunction only ("…, “J”, and
+    // 3 more"), never the doubled "and “J”, and 3 more".
+    const rows = Array.from({ length: 13 }, (_, i) => ({
+      label: String.fromCharCode(65 + i), rank: i + 1, p: 0.001, adjusted: 0.01, flagged: true,
+    }));
+    const capped = conclusionOf("p-value-stack", {} as never, res({
+      testType: "p-value-stack", pValueRows: rows,
+    }), undefined, emptyTable);
+    ok(capped?.includes("“I”, “J”, and 3 more"), `capped list: ${capped}`);
+    ok(!capped?.includes("and “J”, and"), `capped list: ${capped}`);
   });
 }

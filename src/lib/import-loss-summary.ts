@@ -286,11 +286,16 @@ export function writeLossReport(
     dropped,
     // Read-side issues (migrations, dropped hand-edited fields) are part
     // of the loss picture too — the human text already names them.
-    // Sweep 158: folders are named by the dropped entries above; a
-    // legacy writer issue restating them double-counts the batch.
+    // Sweep 158/159: folders and saved-layout presets are named by the
+    // dropped entries above; a legacy writer issue restating them
+    // double-counts the batch.
     warnings: [...readIssues, ...report.issues].filter(
       (issue) =>
-        !(report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")),
+        !(report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")) &&
+        !(
+          report.savedLayoutsNotWritten?.length &&
+          issue.message.startsWith("Saved layout style presets not written")
+        ),
     ),
   };
 }

@@ -42,6 +42,13 @@ import {
 } from "../lib/layout-objects";
 
 /** A new drawing object's id, like the store's `genId`. */
+// Sweep 159: one clipboard chain for every drawing layer, at module
+// level — a per-instance chain lost write ordering across a remount
+// (sheet/tab switch), so a slow write from the old layer could land
+// after a newer copy/paste from the new one. Paste reads queue on the
+// same chain, behind any pending write.
+let clipboardChain: Promise<void> = Promise.resolve();
+
 export function newDrawingId() {
   return `drawing_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -435,8 +442,16 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     const clipboard = navigator.clipboard;
     if (!clipboard?.readText) return;
     pasteInFlightRef.current = true;
-    void Promise.resolve()
-      .then(() => clipboard.readText())
+    // Sweep 159: read behind the shared chain, so a paste issued
+    // while a copy/cut write is still pending reads that write's
+    // payload, not whatever preceded it. The read joins the chain,
+    // so a later write cannot overtake it either.
+    const read = clipboardChain.then(() => clipboard.readText());
+    clipboardChain = read.then(
+      () => undefined,
+      () => undefined,
+    );
+    void read
       .then((text) => {
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
@@ -471,8 +486,8 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   // write (a permission prompt) cannot resolve after a later Copy
   // and overwrite the clipboard with its stale payload. A sequence
   // token at resolve time could not undo that overwrite — the
-  // write itself has to be ordered.
-  const clipboardWriteChainRef = React.useRef<Promise<void>>(Promise.resolve());
+  // write itself has to be ordered. The chain is the module-level
+  // one above (sweep 159), shared across remounts and paste reads.
   // The copy half of the transfer, shared by the keyboard and the
   // Edit-menu paths (Low#326) so both write the identical payload.
   // onCopied also receives the cut snapshot (sweep 158): each id's
@@ -482,7 +497,10 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
   const copySelectionToClipboard = (
     onCopied?: (
       ids: string[],
-      snapshot: ReadonlyMap<string, { object: DrawingObject; fingerprint: string }>,
+      snapshot: ReadonlyMap<
+        string,
+        { object: DrawingObject; fingerprint: string; index: number }
+      >,
     ) => void,
     stamp = copyAtRef,
   ) => {
@@ -503,13 +521,18 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     // the payload and the snapshot must describe the same objects,
     // even if an edit lands while this write waits its turn.
     const payload = serializeDrawingTransfer(current, ids);
+    // Sweep 159: the snapshot carries each object's z-order index
+    // too — identity + fingerprint cannot see a reorder while the
+    // write was pending, and Cut must not delete a moved object.
     const snapshot = new Map(
-      current
-        .filter((o) => ids.includes(o.id))
-        .map((o) => [o.id, { object: o, fingerprint: JSON.stringify(o) }] as const),
+      current.flatMap((o, index) =>
+        ids.includes(o.id)
+          ? [[o.id, { object: o, fingerprint: JSON.stringify(o), index }] as const]
+          : [],
+      ),
     );
-    const write = clipboardWriteChainRef.current.then(() => clipboard.writeText(payload));
-    clipboardWriteChainRef.current = write.catch(() => undefined);
+    const write = clipboardChain.then(() => clipboard.writeText(payload));
+    clipboardChain = write.catch(() => undefined);
     void write
       .then(() => onCopied?.(ids, snapshot))
       .catch(() => {
@@ -541,16 +564,20 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         // reference with different content — than the one on the
         // clipboard, so deleting it would lose the edit; leave it.
         const sel = getDrawingSelection().ids;
-        const deleted: string[] = [];
-        for (const id of ids) {
+        // Decide the whole set before deleting any: each deletion
+        // shifts the z-order indices the snapshot recorded (sweep
+        // 159), so checking as we delete would spare every object
+        // after the first.
+        const deleted = ids.filter((id) => {
           const snap = snapshot.get(id);
-          const currentObject = objectsRef.current.find((o) => o.id === id);
-          if (!snap || !currentObject || !sel.includes(id)) continue;
-          if (currentObject !== snap.object) continue;
-          if (JSON.stringify(currentObject) !== snap.fingerprint) continue;
-          deleteDrawingObject(node.id, id);
-          deleted.push(id);
-        }
+          const index = objectsRef.current.findIndex((o) => o.id === id);
+          const currentObject = index >= 0 ? objectsRef.current[index] : undefined;
+          if (!snap || !currentObject || !sel.includes(id)) return false;
+          if (currentObject !== snap.object) return false;
+          if (index !== snap.index) return false;
+          return JSON.stringify(currentObject) === snap.fingerprint;
+        });
+        for (const id of deleted) deleteDrawingObject(node.id, id);
         if (deleted.length) select(sel.filter((id) => !deleted.includes(id)));
       },
       cutAtRef,

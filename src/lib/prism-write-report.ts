@@ -185,9 +185,15 @@ export function formatWriteReport(report: PrismWriteReport): string {
     );
   }
   for (const issue of report.issues) {
-    // Sweep 158: folders are named by the structured line above;
-    // a legacy writer issue restating them names each folder twice.
+    // Sweep 158/159: folders and saved-layout presets are named by the
+    // structured lines above; a legacy writer issue restating them
+    // names each twice.
     if (report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")) continue;
+    if (
+      report.savedLayoutsNotWritten?.length &&
+      issue.message.startsWith("Saved layout style presets not written")
+    )
+      continue;
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
   }
   return lines.join("\n");

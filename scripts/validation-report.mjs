@@ -61,7 +61,11 @@ for (const key of refKeys) {
   const family = key.split(" ")[0];
   refByFamily.set(family, (refByFamily.get(family) ?? 0) + 1);
   const value = reference[key];
-  const keys = value !== null && typeof value === "object" ? Object.keys(value) : [];
+  must(
+    value !== null && typeof value === "object" && !Array.isArray(value),
+    `unrecognised reference.json case shape: ${key} (expected an object)`,
+  );
+  const keys = Object.keys(value);
   if ("testType" in value) refAnalysis++;
   else if ("error" in value) refErrors++;
   else if (keys.length === 2 && "data" in value && "layout" in value) refGraphs++;
@@ -243,12 +247,13 @@ must(genDataNamesPrecision, "probe/gen-data.py does not name expected-precision.
 must(genDataDps !== null, "probe/gen-data.py sets no mp.mp.dps");
 must(precisionTables !== null, "tests/testdata/precision-1e13.json missing");
 
-// Inline SciPy citations: lines naming SciPy in the test sources and the
-// probe generators, scanned recursively so a citation in a subdirectory
-// is counted, not missed. Counted by line, grouped by file. The standalone
-// numeric file is probe/expected-precision.json above. There is no file
-// named for SciPy anywhere under tests/ or probe/ — this generator checks
-// recursively and says so only because the check just ran.
+// Inline SciPy citations: lines naming SciPy in tests/**/*.ts and
+// probe/**/*.py only, scanned recursively so a citation in a subdirectory
+// is counted, not missed; other file types are not scanned. Counted by
+// line, grouped by file. The standalone numeric file is
+// probe/expected-precision.json above. listFiles follows no symlinks:
+// a symlinked file or directory is skipped, neither counted nor listed,
+// so the named-file check below covers regular files only.
 const listFiles = (dir) => {
   const abs = join(ROOT, dir);
   if (!existsSync(abs)) return [];
@@ -306,8 +311,8 @@ const discrepancyRows = discrepancies.map((d) => tr(src(d.claim), src(d.source))
 const pick = (found) => (found ? "found" : "not found");
 const sciPyNaming =
   namedSciPyFiles.length === 0
-    ? "No file in tests/ or probe/ is named for SciPy: this generator listed both directories recursively and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy elsewhere in tests/ and probe/ are counted in the table below."
-    : `Files named for SciPy in tests/ or probe/: ${namedSciPyFiles.join(", ")}.`;
+    ? "No regular file under tests/ or probe/ is named for SciPy: this generator listed both directories recursively (symlinks are skipped, not followed or counted) and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy in tests/**/*.ts and probe/**/*.py are counted in the table below — other file types are not scanned for citations."
+    : `Regular files named for SciPy under tests/ or probe/ (symlinks skipped): ${namedSciPyFiles.join(", ")}. Lines naming SciPy are counted only in tests/**/*.ts and probe/**/*.py.`;
 
 const html = [
   "<!doctype html>",
@@ -424,7 +429,7 @@ const html = [
   "</tfoot>",
   "</table>",
   `<p class="note">${esc(sciPyNaming)}</p>`,
-  '<p class="note">Lines naming SciPy in the test sources and probe generators, counted recursively by this generator:</p>',
+  '<p class="note">Lines naming SciPy in tests/**/*.ts and probe/**/*.py only (other file types and symlinks are not scanned), counted recursively by this generator:</p>',
   "<table>",
   "<caption>Inline SciPy citations by file</caption>",
   "<thead><tr><th scope=\"col\">File</th><th scope=\"col\">Lines naming SciPy</th><th scope=\"col\">Source</th></tr></thead>",

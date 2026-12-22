@@ -185,7 +185,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(!cli.includes("entry_identity(out) == handle_identity(file)"), "None==None never matches");
     strictEqual(cli.split("matches!((fallback_path_identity(out), handle_identity(file))").length - 1, 2);
     const conclusion = readFileSync("src/stats/report/conclusion.ts", "utf8");
-    ok(conclusion.includes("const shareOf = acrossCols ? table.titles[complete[0]"), "transposed trend names first complete row");
+    ok(conclusion.includes("table.titles[complete[0] ?? 0] || `Row ${(complete[0] ?? 0) + 1}`"), "transposed trend names first complete row (sweep 159 fallback)");
     ok(conclusion.includes("top && top.count > 0"), "empty frequency bins say no values");
     const rustReport = readFileSync("src-tauri/src/cli_report.rs", "utf8");
     ok(rustReport.includes("to_ascii_lowercase()"), "rust link scheme case-insensitive");
@@ -423,12 +423,14 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(src.includes("const payload = serializeDrawingTransfer(current, ids);"), "payload serialized at copy time");
     ok(src.includes("fingerprint: JSON.stringify(o)"), "snapshot fingerprints each object");
     // Delete only untouched, still-selected snapshot objects.
-    ok(src.includes("if (currentObject !== snap.object) continue;"), "edited/moved object (new identity) left alone");
-    ok(src.includes("JSON.stringify(currentObject) !== snap.fingerprint"), "in-place edit left alone");
+    ok(src.includes("if (currentObject !== snap.object) return false;"), "edited/moved object (new identity) left alone (sweep 159 pre-validate)");
+    ok(src.includes("if (index !== snap.index) return false;"), "cut snapshot carries z-order index (sweep 159)");
+    ok(src.includes("return JSON.stringify(currentObject) === snap.fingerprint;"), "in-place edit left alone (sweep 159 pre-validate)");
     ok(src.includes("!sel.includes(id)"), "deselected object left alone");
     ok(!src.includes("for (const id of ids) deleteDrawingObject"), "no unconditional delete of cut ids");
     // Writes land in start order: a slow Cut cannot overwrite a later Copy.
-    ok(src.includes("clipboardWriteChainRef.current.then(() => clipboard.writeText(payload))"), "clipboard writes chained in order");
+    ok(src.includes("clipboardChain.then(() => clipboard.writeText(payload))"), "clipboard writes chained in order (module chain, sweep 159)");
+    ok(src.includes("clipboardChain.then(() => clipboard.readText())"), "paste read queues behind pending writes (sweep 159)");
   });
 
 
@@ -441,7 +443,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(md.includes("(see \\[fig\\] \\*2\\*)"), md);
   });
 
-  check("sweep-158: demoteHeadings demotes every level, capped at h6", () => {
+  check("sweep-159: result notes are escaped text, never headings (supersedes demoteHeadings pin)", () => {
     const node = {
       id: "a1",
       type: "analysis",
@@ -458,10 +460,10 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       },
     } as unknown as ProjectNode;
     const md = formatProjectReportMarkdown({ nodes: { a1: node }, rootOrder: ["a1"], childOrder: {} });
-    ok(md.includes("\n##### Deep\n"), md);
-    ok(md.includes("\n###### Deeper\n"), md);
-    ok(md.includes("\n###### Deepest"), md);
-    ok(!md.includes("\n#### Deeper"), md);
+    ok(md.includes("\\### Deep"), md);
+    ok(md.includes("\\#### Deeper"), md);
+    ok(md.includes("\\##### Deepest"), md);
+    ok(!md.includes("\n### Deep"), md);
     ok(md.includes("\\[A\\] \\*ctrl\\* (n = 3)"), md);
   });
 
@@ -505,8 +507,8 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
   check("sweep 158: note bold shortcut is not eaten by the sidebar menu", () => {
     const menu = readFileSync("src/app-menu.ts", "utf8");
     ok(
-      menu.includes('...(typing ? {} : { accelerator: "CmdOrCtrl+B" })'),
-      "sidebar accelerator dropped while typing",
+      menu.includes('...(noteTyping ? {} : { accelerator: "CmdOrCtrl+B" })'),
+      "sidebar accelerator dropped only while note-typing (sweep 159)",
     );
     const toolbar = readFileSync("src/components/note-format.tsx", "utf8");
     ok(toolbar.includes("formatShortcut(`CmdOrCtrl+${label}`, isMac)"), "toolbar title is platform-formatted");
@@ -543,13 +545,18 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       collapsed: false,
       transient: true,
     });
-    strictEqual(unfolded.tableFolders?.[0]?.collapsed, undefined);
+    // Sweep 159: transient unfold is display-only state outside
+    // Content — the persisted folder stays collapsed, so save/MCP
+    // and undo snapshots never see it open.
+    strictEqual(unfolded.tableFolders?.[0]?.collapsed, true, "persisted folder stays collapsed");
+    strictEqual(unfolded.transientUnfoldedFolderIds?.includes("f1"), true, "transient unfold recorded");
     strictEqual(unfolded.isDirty, false, "auto-unfold does not dirty");
     strictEqual(unfolded.past.length, 0, "auto-unfold is not undoable");
     strictEqual(unfolded.revision, 0, "auto-unfold does not bump revision");
     const folded = reducer(unfolded, { type: "setFolderCollapsed", folderId: "f1", collapsed: true });
-    strictEqual(folded.isDirty, true, "manual fold stays persisted/dirtying");
-    strictEqual(folded.past.length, 1, "manual fold is one undo step");
+    strictEqual(folded.transientUnfoldedFolderIds?.includes("f1"), false, "manual fold clears transient display state");
+    strictEqual(folded.isDirty, false, "folding a transiently-open folder does not dirty");
+    strictEqual(folded.past.length, 0, "folding a transiently-open folder is not an undo step");
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(sidebar.includes("setFolderCollapsed(folder.id, false, true)"), "auto-unfold dispatches transient");
   });
@@ -628,5 +635,22 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       { text: " d", bold: true, italic: true },
       { text: " e", bold: true },
     ]);
+  });
+
+  check("sweep 159: AppImage squashfs validation + staged hash (CodeRabbit #477)", () => {
+    const sh = readFileSync("scripts/build-linux-appimage.sh", "utf8");
+    ok(sh.includes("hsqs"), "squashfs magic scanned");
+    ok(sh.includes("bytes_used"), "superblock bytes_used validated");
+    ok(sh.includes('sha256sum < "$BUILT"'), "built digest is filename-independent");
+    ok(sh.includes('sha256sum < "$ARTIFACT"'), "staged digest is filename-independent");
+    ok(sh.includes("does not match built AppImage"), "staged copy compared to built hash");
+  });
+
+  check("sweep 159: transient folder unfold never persists (source pin)", () => {
+    const store = readFileSync("src/store/use-project-store.tsx", "utf8");
+    ok(store.includes("transientUnfoldedFolderIds"), "transient unfold state exists");
+    const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+    ok(sidebar.includes("liveFocusedFolderId"), "stale folder cursor derived from live folders");
+    ok(sidebar.includes("data-focused-folder-id"), "focused folder published for Delete routing");
   });
 }

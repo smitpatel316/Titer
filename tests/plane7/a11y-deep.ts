@@ -58,10 +58,14 @@ check(
 // --- 2. Navigator tree: Home/End + Alt+Arrow reorder ------------------------
 const sidebar = read("src/components/project-sidebar.tsx");
 const treeKeyAt = sidebar.indexOf("const onKeyDown = (e: React.KeyboardEvent) => {");
-check("sidebar: tree onKeyDown located", treeKeyAt > 0);
-// Sweep 158: the folder keyboard walk sits ahead of the Alt+Arrow
-// reorder in the handler, so the slice covers both.
-const treeKeySlice = treeKeyAt > 0 ? sidebar.slice(treeKeyAt, treeKeyAt + 7000) : "";
+// Slice to the handler's own closing brace, not a fixed width: a fixed
+// 7000-char window bled past the handler into the menu builders below,
+// so Home/End or reorder text there could satisfy these pins. The
+// folder keyboard walk (sweep 158) sits ahead of the Alt+Arrow reorder
+// inside the handler, so the handler-bounded slice covers both.
+const treeKeyEnd = treeKeyAt > 0 ? sidebar.indexOf("\n  };", treeKeyAt) : -1;
+check("sidebar: tree onKeyDown located", treeKeyAt > 0 && treeKeyEnd > treeKeyAt);
+const treeKeySlice = treeKeyEnd > treeKeyAt ? sidebar.slice(treeKeyAt, treeKeyEnd) : "";
 check(
   "sidebar: Home jumps to the first row, End to the last",
   /e\.key === "Home"/.test(treeKeySlice) && /e\.key === "End"/.test(treeKeySlice),

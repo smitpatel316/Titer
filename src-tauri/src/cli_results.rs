@@ -36,7 +36,7 @@ pub(crate) fn md_cell(text: &str) -> String {
     let cleaned: String = cleaned
         .chars()
         .flat_map(|c| {
-            if "*_`[]<>".contains(c) {
+            if "*_`[]<>~&".contains(c) { // sweep 159: ~ and & are live too
                 vec!['\\', c]
             } else {
                 vec![c]
@@ -49,6 +49,158 @@ pub(crate) fn md_cell(text: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// Text inside a code span (id, type, equation): a backtick or a
+/// CR/LF in a hand-edited value must not break out of the span
+/// (sweep 159; shared with the project report).
+pub(crate) fn code_id(id: &str) -> String {
+    id.replace(['`', '\r', '\n'], "'")
+}
+
+/// A pipe-less GFM table delimiter row ("---|---", ":-- | --:"):
+/// it turns the line above it into a table header (sweep 159).
+fn is_table_delimiter(trimmed: &str) -> bool {
+    let body = trimmed.trim_end();
+    let body = body.strip_suffix('|').unwrap_or(body);
+    body.contains('|')
+        && body.split('|').all(|cell| {
+            let cell = cell.trim();
+            let cell = cell.strip_prefix(':').unwrap_or(cell);
+            let cell = cell.strip_suffix(':').unwrap_or(cell);
+            !cell.is_empty() && cell.chars().all(|c| c == '-')
+        })
+}
+
+/// A link/footnote reference definition ("[x]: url", "[^1]: …"):
+/// it vanishes from the render and can hijack a reference
+/// elsewhere in the report (sweep 159).
+fn is_link_ref_def(trimmed: &str) -> bool {
+    if !trimmed.starts_with('[') {
+        return false;
+    }
+    let mut escaped = false;
+    for (i, c) in trimmed.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            '[' => return false,
+            ']' => return i > 1 && trimmed[i + 1..].starts_with(':'),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Escape a note line's leading Markdown structure (#, >, -, …): the
+/// user's text, not report structure (sweep 157). Shared with the
+/// project report so summary/notes escape identically (sweep 159).
+pub(crate) fn escape_note_text(text: &str) -> String {
+    // Parity with the TS escapeNoteText (sweep 158/159): headings,
+    // quotes, lists (bulleted and numbered), fences, setext/thematic
+    // lines, pipe-less table delimiters, link/footnote reference
+    // definitions, indented code and raw HTML are structure, not
+    // note text. A lone \r is a line ending too (sweep 159):
+    // str::lines splits only on \n / \r\n.
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    normalized
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            let lead = line.len() - trimmed.len();
+            // Char-aware (sweep 158): `at` is a byte offset into
+            // `trimmed`; slicing one byte panicked on a multibyte
+            // first character (e.g. an indented "élan").
+            let escape_at = |at: usize| {
+                let ch_len = trimmed[at..].chars().next().map_or(0, char::len_utf8);
+                format!(
+                    "{}\\{}{}",
+                    &line[..lead + at],
+                    &trimmed[at..at + ch_len],
+                    &trimmed[at + ch_len..]
+                )
+            };
+            if line.starts_with("    ") || line.starts_with('\t') {
+                // Dedent to three spaces (sweep 158, TS parity): four
+                // spaces / a tab is a CommonMark indented code block,
+                // and a backslash inside it stays literal. The dedented
+                // remainder still needs its own structure escaped.
+                if trimmed.is_empty() {
+                    return line.to_string();
+                }
+                return format!("   {}", escape_note_text(trimmed));
+            }
+            // Thematic breaks (***/___/---, optionally spaced) and
+            // GFM table lines are structure too (sweep 158).
+            let thematic = {
+                let mut chars = trimmed.chars().filter(|c| !c.is_whitespace());
+                match chars.next() {
+                    Some(c @ ('*' | '_' | '-')) => {
+                        trimmed.matches(c).count() >= 3 && chars.all(|x| x == c)
+                    }
+                    _ => false,
+                }
+            };
+            if thematic || trimmed.starts_with('|') {
+                return escape_at(0);
+            }
+            // Sweep 159: pipe-less table delimiter rows, link/
+            // footnote reference definitions, and setext underlines
+            // of any length ("=", "==", "--" — the old patterns
+            // needed 3+) are structure too.
+            let setext = {
+                let t = trimmed.trim_end();
+                !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
+            };
+            if setext || is_table_delimiter(trimmed) || is_link_ref_def(trimmed) {
+                return escape_at(0);
+            }
+            match trimmed.chars().next() {
+                Some('<') => escape_at(0),
+                Some('#') => {
+                    let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+                    if hashes <= 6
+                        && trimmed[hashes..].chars().next().is_none_or(|c| c.is_whitespace())
+                    {
+                        escape_at(0)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                Some('>') => escape_at(0),
+                Some(c @ ('-' | '+' | '*')) => {
+                    let rest = &trimmed[1..];
+                    if rest.is_empty()
+                        || rest.starts_with(char::is_whitespace)
+                        || (c == '-'
+                            && trimmed.chars().all(|c| c == '-' || c.is_whitespace())
+                            && trimmed.matches('-').count() >= 3)
+                    {
+                        escape_at(0)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                Some(c) if c.is_ascii_digit() => {
+                    let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+                    let rest = &trimmed[digits..];
+                    if (rest.starts_with('.') || rest.starts_with(')'))
+                        && rest[1..].starts_with(char::is_whitespace)
+                    {
+                        escape_at(digits)
+                    } else {
+                        line.to_string()
+                    }
+                }
+                _ if trimmed.starts_with("```") || trimmed.starts_with("~~~") => escape_at(0),
+                _ => line.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn format_json_value(v: &Value) -> String {
@@ -339,11 +491,11 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
         return format!("{}\n", parts.join("\n\n"));
     }
     for e in entries {
-        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), e.id.replace('`', "'"))];
+        let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), code_id(&e.id))];
         if let Some(sub) = &e.subtitle {
             block.push(format!("_{}_", md_cell(sub)));
         } else {
-            block.push(format!("Type: `{}`", e.analysis_type.replace('`', "'")));
+            block.push(format!("Type: `{}`", code_id(&e.analysis_type)));
         }
         match e.status {
             "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
@@ -354,12 +506,12 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
             _ => {
                 if let Some(summary) = &e.summary {
                     if !summary.trim().is_empty() {
-                        block.push(format!("**Summary:** {}", summary.trim()));
+                        block.push(format!("**Summary:** {}", escape_note_text(summary.trim())));
                     }
                 }
                 if let Some(eq) = &e.equation {
                     if !eq.trim().is_empty() {
-                        block.push(format!("**Equation:** `{}`", eq.trim().replace('`', "'")));
+                        block.push(format!("**Equation:** `{}`", code_id(eq.trim())));
                     }
                 }
                 if !e.stats.is_empty() {
@@ -373,7 +525,7 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                     block.push(table.join("\n"));
                 }
                 if let Some(notes) = &e.notes {
-                    block.push(format!("**Notes:** {}", notes.trim()));
+                    block.push(format!("**Notes:** {}", escape_note_text(notes.trim())));
                 }
             }
         }
@@ -832,5 +984,52 @@ mod tests {
 
         let prism_err = export_project_results("/tmp/x.prism", None, "json").unwrap_err();
         assert!(prism_err.contains(".prism") || prism_err.contains("Prism"));
+    }
+
+    #[test]
+    fn markdown_escapes_sibling_fields_and_note_structure() {
+        // Sweep 159: setext underlines of any length, pipe-less
+        // table delimiters, link/footnote reference definitions
+        // and lone-\r line endings are structure, not note text;
+        // summary/notes/equation/id/type are text, not Markdown;
+        // ~ and & are live in md_cell.
+        assert_eq!(escape_note_text("="), "\\=");
+        assert_eq!(escape_note_text("=="), "\\==");
+        assert_eq!(escape_note_text("--"), "\\--");
+        assert_eq!(escape_note_text("a|b\n---|---"), "a|b\n\\---|---");
+        assert_eq!(escape_note_text(":-- | --:"), "\\:-- | --:");
+        assert_eq!(
+            escape_note_text("[x]: https://example.org"),
+            "\\[x]: https://example.org"
+        );
+        assert_eq!(escape_note_text("[^1]: note"), "\\[^1]: note");
+        assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
+        assert_eq!(escape_note_text("intro\r\n# Head"), "intro\n\\# Head");
+        assert_eq!(escape_note_text("plain note"), "plain note");
+        assert_eq!(md_cell("R&D ~5"), "R\\&D \\~5");
+        assert_eq!(md_cell("a\rb"), "a b");
+        assert_eq!(code_id("a`b\rc\nd"), "a'b'c'd");
+
+        let entry = AnalysisEntry {
+            id: "a`1\n# id".to_string(),
+            name: "Fit".to_string(),
+            analysis_type: "ano`va\n# type".to_string(),
+            subtitle: None,
+            status: "ready",
+            summary: Some("intro\n# SummaryHead".to_string()),
+            equation: Some("y=`x`\n# EquationHead".to_string()),
+            error: None,
+            stats: Vec::new(),
+            notes: Some("[x]: https://example.org\n---".to_string()),
+        };
+        let md = format_markdown("study.hlx", &[entry]);
+        assert!(md.contains("## Fit (`a'1'# id`)"), "{md}");
+        assert!(md.contains("Type: `ano'va'# type`"), "{md}");
+        assert!(md.contains("\\# SummaryHead"), "{md}");
+        assert!(md.contains("**Equation:** `y='x''# EquationHead`"), "{md}");
+        assert!(md.contains("\\[x]: https://example.org"), "{md}");
+        assert!(!md.contains("\n# SummaryHead"), "{md}");
+        assert!(!md.contains("\n# EquationHead"), "{md}");
+        assert!(!md.contains("\n[x]:"), "{md}");
     }
 }

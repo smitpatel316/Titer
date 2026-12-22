@@ -37,7 +37,7 @@ code{font:inherit}
 <header class="header">
 <div>
 <h1>Titer validation results</h1>
-<p class="meta">Known-answer comparisons counted from the repository at package version 2.15.15 (package.json). Regenerate with: <code>npm run validation:report</code></p>
+<p class="meta">Known-answer comparisons counted from the repository at package version 2.15.16 (package.json). Regenerate with: <code>npm run validation:report</code></p>
 </div>
 <a href="https://titer.smitpatel.net/">Titer home</a>
 </header>
@@ -207,8 +207,8 @@ code{font:inherit}
 <tr><th scope="row">Input-table cases in tests/testdata/precision-1e13.json</th><td>9</td><td class="src">tests/testdata/precision-1e13.json</td></tr>
 </tfoot>
 </table>
-<p class="note">No file in tests/ or probe/ is named for SciPy: this generator listed both directories recursively and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy elsewhere in tests/ and probe/ are counted in the table below.</p>
-<p class="note">Lines naming SciPy in the test sources and probe generators, counted recursively by this generator:</p>
+<p class="note">No regular file under tests/ or probe/ is named for SciPy: this generator listed both directories recursively (symlinks are skipped, not followed or counted) and found none. The standalone numeric SciPy and mpmath values are the exact-value cases in the table above; lines naming SciPy in tests/**/*.ts and probe/**/*.py are counted in the table below — other file types are not scanned for citations.</p>
+<p class="note">Lines naming SciPy in tests/**/*.ts and probe/**/*.py only (other file types and symlinks are not scanned), counted recursively by this generator:</p>
 <table>
 <caption>Inline SciPy citations by file</caption>
 <thead><tr><th scope="col">File</th><th scope="col">Lines naming SciPy</th><th scope="col">Source</th></tr></thead>
