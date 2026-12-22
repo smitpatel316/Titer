@@ -60,12 +60,19 @@ for (const key of refKeys) {
   // Classify by shape independently of the generator: a refusal is an
   // error result, never merely a case without testType (graph figures
   // and counts cases have no testType either and are not refusals).
-  const value = reference[key] as Record<string, unknown>;
+  const rawValue = reference[key];
+  if (rawValue === null || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+    throw new Error(
+      `unrecognised reference.json case shape: ${key} (expected an object)`,
+    );
+  }
+  const value = rawValue as Record<string, unknown>;
   const keys = Object.keys(value);
   if ("testType" in value) refAnalysis++;
   else if ("error" in value) refErrors++;
   else if (keys.length === 2 && "data" in value && "layout" in value) refGraphs++;
   else if (keys.length === 2 && "columns" in value && "groups" in value) refCounts++;
+  else check(`reference case ${key} shape recognised`, false, "unrecognised shape");
 }
 const refRBacked = refAnalysis + refErrors;
 const nistVendored = sorted(
