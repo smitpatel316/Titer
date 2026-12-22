@@ -187,7 +187,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 - **Delivered:**
   - Split `src/lib/vector-export.ts` (`35`-line barrel re-export) into `src/lib/vector-export-color.ts` (`215` lines), `src/lib/vector-export-svg.ts` (`1,150` lines), `src/lib/vector-export-pdf.ts` (`389` lines), and `src/lib/vector-export-eps.ts` (`199` lines).
   - Split `src-tauri/src/mcp/tests.rs` (`4,875` lines, `110` tests — moved from Track 15 per seq 741) into `src-tauri/src/mcp/tests/mod.rs` (`251` lines), `readers.rs` (`1,145` lines), `tools_and_jobs.rs` (`1,025` lines), `http_smoke.rs` (`1,752` lines), `allowlist_and_settings.rs` (`828` lines), and `feedback_and_backup.rs` (`685` lines), updating `tests/rust-source.ts` (`MCP_TEST_SUBMODULES`) so all Rust source pins remain intact.
-  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,608` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
+  - Extracted `tests/checks/terminal.ts` (`163` lines, `registerTerminalChecks`) and `tests/checks/launch-dialog.ts` (`129` lines, `registerLaunchDialogChecks`) from `tests/checks.ts` (`88,609` lines), wired in `tests/checks.ts` with `track 20` pin in `tests/checks/tracks.ts`.
 
 ---
 
