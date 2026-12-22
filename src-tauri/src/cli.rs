@@ -321,7 +321,12 @@ fn metadata_identity(meta: &fs::Metadata) -> Option<FileIdentity> {
     use std::os::unix::fs::MetadataExt as _;
     Some((meta.dev(), meta.ino()))
 }
-#[cfg(not(unix))]
+// No Windows variant: std Metadata carries no volume/file-index
+// there, so a metadata-derived identity could only be None — and
+// passing that None as an expected target made every Windows
+// symlink write-through fail closed (sweep 159). Windows callers
+// must use handle_identity/path_identity, which open the object.
+#[cfg(not(any(unix, windows)))]
 fn metadata_identity(_meta: &fs::Metadata) -> Option<FileIdentity> {
     None
 }
@@ -510,13 +515,21 @@ fn open_validated_direct(
             ));
         }
     } else if regular {
-        // A regular-file direct write without a retained project
-        // identity cannot prove it is not truncating the project.
+        // A regular-file direct write without BOTH identities
+        // cannot prove it is not truncating the project: a missing
+        // retained project identity and a missing opened-handle
+        // identity (sweep 159: this used to fail open when only
+        // the opened identity was None) both refuse.
         #[cfg(any(unix, windows))]
-        if project_identity.is_none() {
+        {
             return Err(format!(
-                "could not write \"{}\": project identity unavailable",
-                out.display()
+                "could not write \"{}\": {} identity unavailable",
+                out.display(),
+                if project_identity.is_none() {
+                    "project"
+                } else {
+                    "destination"
+                }
             ));
         }
     }
@@ -658,6 +671,15 @@ fn write_cli_output_policy(
         .as_ref()
         .filter(|meta| meta.file_type().is_symlink())
         .and_then(|_| fs::metadata(out).ok());
+    // Identity of that classified target, captured now (not
+    // re-resolved at open time, so a swapped link cannot rebind
+    // the write). path_identity, not metadata_identity(target):
+    // on Windows the latter cannot exist (see metadata_identity)
+    // and its None made open_validated_direct refuse every
+    // symlink write-through — the non-regular branch below
+    // errored and the regular-file fallback was silently
+    // swallowed by .ok() (sweep 159).
+    let classified_target_identity = target.as_ref().and_then(|_| path_identity(out));
     if let Some(meta) = &existing {
         let kind = meta.file_type();
         if !kind.is_file() && !kind.is_symlink() {
@@ -691,7 +713,7 @@ fn write_cli_output_policy(
                         out,
                         false,
                         true,
-                        metadata_identity(target_meta),
+                        classified_target_identity,
                         project_identity,
                     )?;
                     return write_validated_direct(&mut file, out_path, rendered, false);
@@ -730,7 +752,7 @@ fn write_cli_output_policy(
     let mut direct_fallback = if policy == CliOutputPolicy::Stream && existing_permissions.is_some()
     {
         let expected = if fallback_follows_link {
-            target.as_ref().and_then(metadata_identity)
+            classified_target_identity
         } else {
             None
         };
@@ -822,7 +844,17 @@ fn write_cli_output_policy(
                         }
                     }
                 }
+                // Sweep 159: on Unix the staged handle stays open
+                // across the rename so final permissions are
+                // applied through it (fchmod) — chmod by pathname
+                // after the rename could be redirected by a
+                // symlink swap onto a different file. Off Unix
+                // the handle is dropped before the rename
+                // (Windows) and the pathname chmod below is
+                // gated on a verified identity instead.
+                #[cfg(not(unix))]
                 let tmp_identity = handle_identity(&file);
+                #[cfg(not(unix))]
                 drop(file);
                 if let Err(err) = written {
                     let _ = fs::remove_file(&tmp);
@@ -832,21 +864,41 @@ fn write_cli_output_policy(
                     Ok(()) => match final_permissions {
                         // Published owner-only; now widen to the
                         // final mode, but only on the very object
-                        // that was staged (identity re-checked).
+                        // that was staged (handle on Unix,
+                        // verified identity off Unix).
                         Some(perms) => {
-                            if matches!(
-                                (entry_identity(out), tmp_identity),
-                                (Some(a), Some(b)) if a != b
-                            ) {
-                                return Err(format!(
-                                    "could not write \"{out_path}\": destination changed kind"
-                                ));
+                            #[cfg(unix)]
+                            {
+                                // fchmod on the staged object itself:
+                                // whatever the pathname names now,
+                                // only the published inode widens.
+                                file.set_permissions(perms).map_err(|err| {
+                                    format!(
+                                        "could not write \"{out_path}\": published, but final permissions could not be applied: {err}"
+                                    )
+                                })
                             }
-                            fs::set_permissions(out, perms).map_err(|err| {
-                                format!(
-                                    "could not write \"{out_path}\": published, but final permissions could not be applied: {err}"
-                                )
-                            })
+                            #[cfg(not(unix))]
+                            {
+                                // Pathname chmod only on a verified
+                                // identity match; an unavailable
+                                // identity fails closed rather
+                                // than chmodding whatever the
+                                // pathname now names (sweep 159).
+                                if !matches!(
+                                    (entry_identity(out), tmp_identity),
+                                    (Some(a), Some(b)) if a == b
+                                ) {
+                                    return Err(format!(
+                                        "could not write \"{out_path}\": destination changed kind"
+                                    ));
+                                }
+                                fs::set_permissions(out, perms).map_err(|err| {
+                                    format!(
+                                        "could not write \"{out_path}\": published, but final permissions could not be applied: {err}"
+                                    )
+                                })
+                            }
                         }
                         None => Ok(()),
                     },
@@ -2988,6 +3040,91 @@ mod tests {
         )
         .is_err());
         assert_eq!(fs::read(&moved).unwrap(), b"PROJECT");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sweep159_cli_identity_pins() {
+        use std::os::unix::fs::PermissionsExt as _;
+        // Sweep 159 pins (UNRUN in the fix lane; the Windows
+        // symlink write-through itself cannot be pinned from a
+        // Unix test — there is no cfg(windows) test pattern in
+        // this module and Windows symlink creation needs a
+        // privilege the test runner may not have — so this pins
+        // the identity contract the Windows path now uses).
+        let dir = std::env::temp_dir().join(format!("titer-cli-out-sweep159-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("x.hlx");
+        fs::write(&project, b"PROJECT").unwrap();
+        let project_str = project.to_string_lossy().into_owned();
+        // (1) The expected target for a symlink write-through is
+        // the classified target's path_identity: Some, equal to
+        // the target's own identity, and accepted by the
+        // validated open — while a None expected (what
+        // metadata_identity produced on Windows) refuses.
+        let target = dir.join("target.md");
+        fs::write(&target, b"OLD").unwrap();
+        let link = dir.join("link.md");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(path_identity(&link).is_some());
+        assert_eq!(path_identity(&link), path_identity(&target));
+        assert!(open_validated_direct(
+            &link,
+            true,
+            true,
+            path_identity(&link),
+            path_identity(&project),
+        )
+        .is_ok());
+        assert!(open_validated_direct(
+            &link,
+            true,
+            true,
+            None,
+            path_identity(&project),
+        )
+        .is_err());
+        // (1, non-regular) Same contract for a link to /dev/null.
+        let dev_link = dir.join("devnull.md");
+        std::os::unix::fs::symlink("/dev/null", &dev_link).unwrap();
+        assert_eq!(path_identity(&dev_link), path_identity(Path::new("/dev/null")));
+        assert!(open_validated_direct(
+            &dev_link,
+            false,
+            true,
+            path_identity(&dev_link),
+            path_identity(&project),
+        )
+        .is_ok());
+        // (3) A regular direct write requires the project
+        // identity too: None refuses even for a plain file that
+        // is not the project, a retained other identity allows.
+        let plain = dir.join("plain.md");
+        fs::write(&plain, b"OLD").unwrap();
+        assert!(open_validated_direct(&plain, true, false, None, None).is_err());
+        assert!(open_validated_direct(
+            &plain,
+            true,
+            false,
+            None,
+            path_identity(&project),
+        )
+        .is_ok());
+        // (2) Final permissions land on the published object
+        // (through the staged handle on Unix): a 0640 output
+        // stays 0640, never the temp's owner-only 0600.
+        let out = dir.join("out.md");
+        fs::write(&out, b"OLD").unwrap();
+        fs::set_permissions(&out, fs::Permissions::from_mode(0o640)).unwrap();
+        write_cli_output(&out.to_string_lossy(), &project_str, b"NEW").unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"NEW");
+        assert_eq!(
+            fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(fs::read(&project).unwrap(), b"PROJECT");
         let _ = fs::remove_dir_all(&dir);
     }
 

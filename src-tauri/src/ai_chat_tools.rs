@@ -1582,7 +1582,7 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (2.4.0: titer_draft_workflow joined with the
-        // batch/workflow tools — 33 names below.)
+        // batch/workflow tools — 34 names below.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
             names,
