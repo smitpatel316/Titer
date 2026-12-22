@@ -2577,6 +2577,140 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     back161.report.issues.some((i) => i.message.includes("chi_sets") && i.message.includes("odds ratio is always reported")) &&
     !back161.report.issues.some((i) => i.message.includes("relative-risk calculation is not transferred")),
     back161.report.issues.map((i) => i.message).join(" | "));
+
+  // Sweep 162 (PRISM importer): MV currentType/isManual read back,
+  // MLR parent-format guard + accurate/preserved unsupported reasons,
+  // contingency effective shape excluded-aware via parseCell.
+  // Pins are UNRUN in the fix lane (no builds); the gate runs them.
+  const mvBack162 = backNode161(back161, "MV161");
+  check("S162a MV variable types + label variable round-trip (manual numeric categorical, manual label)",
+    mvBack162?.tableType === "multiple" &&
+    mvBack162?.data?.variableTypes?.Code?.type === "categorical" &&
+    mvBack162?.data?.variableTypes?.Code?.manual === true &&
+    mvBack162?.data?.variableTypes?.Label?.type === "label" &&
+    mvBack162?.data?.variableTypes?.Label?.manual === true &&
+    mvBack162?.data?.variableTypes?.Y?.type === "continuous" &&
+    mvBack162?.data?.variableTypes?.Y?.manual === false &&
+    mvBack162?.data?.variableTypes?.Cat?.type === "categorical" &&
+    mvBack162?.data?.variableTypes?.Cat?.manual === false &&
+    mvBack162?.data?.labelVariable === "Label" &&
+    dataSets161.get("Code")?.isManual === true &&
+    dataSets161.get("Y")?.isManual === undefined,
+    JSON.stringify([mvBack162?.data?.variableTypes, mvBack162?.data?.labelVariable]));
+  // An earlier auto-detected label column must not steal the label
+  // variable from a later hand-set one (Cat mutated to auto label).
+  const autoLabelFirst162 = await (async () => {
+    const z = await JSZip.loadAsync(written161.bytes);
+    for (const path of Object.keys(z.files)) {
+      if (!path.startsWith("data/sets/") || !path.endsWith(".json")) continue;
+      const set = JSON.parse(await z.file(path)!.async("string"));
+      if (set.title !== "Cat") continue;
+      set.currentType = "label";
+      delete set.isManual;
+      z.file(path, JSON.stringify(set));
+      break;
+    }
+    return convertPrism(await z.generateAsync({ type: "uint8array" }), "s162.prism");
+  })();
+  check("S162b label variable prefers the first manual label over an earlier auto label",
+    backNode161(autoLabelFirst162, "MV161")?.data?.variableTypes?.Cat?.type === "label" &&
+    backNode161(autoLabelFirst162, "MV161")?.data?.variableTypes?.Cat?.manual === false &&
+    backNode161(autoLabelFirst162, "MV161")?.data?.labelVariable === "Label",
+    JSON.stringify(backNode161(autoLabelFirst162, "MV161")?.data?.labelVariable));
+  const mutateBoth162 = async (title: string, fn: (sheet: any, params: any) => void) => {
+    const z = await JSZip.loadAsync(written161.bytes);
+    for (const path of Object.keys(z.files)) {
+      if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+      const sheet = JSON.parse(await z.file(path)!.async("string"));
+      if (sheet.title !== title) continue;
+      const uid = path.split("/")[1];
+      const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+      fn(sheet, params);
+      z.file(path, JSON.stringify(sheet));
+      z.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+      break;
+    }
+    return convertPrism(await z.generateAsync({ type: "uint8array" }), "s162.prism");
+  };
+  // A complete MLR model whose variables are the grouped table's
+  // datasets: unguarded, setNameOf strips ":Y1" and it imports as
+  // dependent "Control" / predictor "Treated" — columns that do
+  // not exist in the grouped table.
+  const groupedMlr162 = await mutateBoth162("mlr_sets", (sheet, params) => {
+    const control = dataSets161.get("Control");
+    const treated = dataSets161.get("Treated");
+    sheet.inputSheets = [{ uid: dataSheets161.get("Grp161")?.uid, title: "Grp161" }];
+    sheet.inputDataSets = [
+      { uid: control?.uid, title: "Control", idx: "A" },
+      { uid: treated?.uid, title: "Treated", idx: "B" },
+    ];
+    params.content.model.dependentVariable = { col: { idx: 0, title: "Control", uid: control?.uid } };
+    params.content.model.modelDef = [
+      { componentType: "INTERCEPT", variables: [] },
+      { componentType: "ADDITIVE", variables: [{ col: { idx: 1, title: "Treated", uid: treated?.uid } }] },
+    ];
+    params.content.model.variableInfo = [
+      { variable: { col: { idx: 0, title: "Control", uid: control?.uid } }, variableType: "CONTINUOUS" },
+      { variable: { col: { idx: 1, title: "Treated", uid: treated?.uid } }, variableType: "CONTINUOUS" },
+    ];
+  });
+  check("S162c MLR on a grouped table is unsupported by name, not imported with stripped names",
+    !backNode161(groupedMlr162, "mlr_sets") &&
+    groupedMlr162.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("not a multivariable table")),
+    groupedMlr162.report.analysesUnsupported.join(" | "));
+  const noModel162 = await mutate161("mlr_sets", (params) => { delete params.content.model; });
+  const noDependent162 = await mutate161("mlr_sets", (params) => { delete params.content.model.dependentVariable; });
+  const noInterceptDup162 = await mutate161("mlr_sets", (params) => {
+    params.content.model.modelDef = params.content.model.modelDef.filter((c: any) => c.componentType !== "INTERCEPT");
+    params.content.model.modelDef.push(params.content.model.modelDef[0]);
+  });
+  check("S162d MLR missing model/dependent named accurately; first reason preserved",
+    noModel162.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("no regression model")) &&
+    noDependent162.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("names no dependent variable")) &&
+    noInterceptDup162.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("no intercept") && !x.includes("more than once")),
+    [noModel162, noDependent162, noInterceptDup162].map((b) => b.report.analysesUnsupported.join(" | ")).join(" || "));
+  // Cont161 is an effective 2 x 2 (row 3 incomplete). Excluding the
+  // row-1 A count, or making it "0x10" (Number() reads 16, parseCell
+  // reads text), leaves 1 complete row — not a 2 x 2, so the
+  // relative-risk extra is named lost and no odds-ratio widening
+  // is claimed. Excluded/Number()-blind, both read as 2 x 2.
+  const mutateChi162 = async (mode: "excluded" | "hex") => {
+    const z = await JSZip.loadAsync(written161.bytes);
+    let aUid = "";
+    let contTableUid = "";
+    for (const path of Object.keys(z.files)) {
+      if (path.startsWith("analyses/") && path.endsWith("/sheet.json")) {
+        const sheet = JSON.parse(await z.file(path)!.async("string"));
+        if (sheet.title !== "chi_sets") continue;
+        const uid = path.split("/")[1];
+        const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+        params.content.calc.relativeRisk.calculate = true;
+        z.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+        aUid = sheet.inputDataSets[0].uid;
+      } else if (path.startsWith("data/sheets/") && path.endsWith("/sheet.json")) {
+        const sheet = JSON.parse(await z.file(path)!.async("string"));
+        if (sheet.title === "Cont161") contTableUid = sheet.table.uid;
+      }
+    }
+    if (mode === "excluded") {
+      const set = JSON.parse(await z.file(`data/sets/${aUid}.json`)!.async("string"));
+      set.replicates[0].cellAttributes = [{ rows: "0", attributes: ["EXCLUDED"] }];
+      z.file(`data/sets/${aUid}.json`, JSON.stringify(set));
+    } else {
+      const csvPath = `data/tables/${contTableUid}/data.csv`;
+      const csv = await z.file(csvPath)!.async("string");
+      z.file(csvPath, csv.replace(",10,", ",0x10,"));
+    }
+    return convertPrism(await z.generateAsync({ type: "uint8array" }), "s162.prism");
+  };
+  const chiExcluded162 = await mutateChi162("excluded");
+  const chiHex162 = await mutateChi162("hex");
+  const chiShape162 = (back: any) =>
+    back.report.issues.some((i: any) => i.message.includes("chi_sets") && i.message.includes("relative-risk calculation is not transferred")) &&
+    !back.report.issues.some((i: any) => i.message.includes("chi_sets") && i.message.includes("odds ratio is always reported"));
+  check("S162e contingency is2x2 reads excluded cells as blank and numbers via parseCell",
+    chiShape162(chiExcluded162) && chiShape162(chiHex162),
+    [chiExcluded162, chiHex162].map((b) => b.report.issues.map((i) => i.message).join(" | ")).join(" || "));
 }
 
 
