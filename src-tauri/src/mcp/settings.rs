@@ -1282,7 +1282,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "settings",
         label: "Preferences and update status",
-        description: "Read and set the scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
+        description: "Read and set the agent-visible scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
         tools: &["titer_get_preferences", "titer_set_preference", "titer_update_status"],
     },
 ];

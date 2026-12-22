@@ -320,6 +320,10 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
     // often not a string (a boolean, the P-value digit count), so the
     // generic string-only key args would hide exactly what the user
     // is confirming: name it as `key=<json value>` (sweep161).
+    // Sweep 162: key args are model-supplied and pre-validation, and
+    // they render verbatim in the confirmation row (and its sr-only
+    // alert) — bound them like the result summaries below. Valid
+    // preference key=value pairs and ordinary ids are far under 120.
     let key_args = if name == "titer_set_preference" {
         match (arg_str(args, "key"), args.get("value")) {
             (Some(key), Some(value)) => format!("{key}={value}"),
@@ -337,6 +341,7 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
             })
             .unwrap_or_default()
     };
+    let key_args = truncate_str(&key_args, 120);
     let summary = match name {
         "titer_list_projects" => "List projects".to_string(),
         "titer_list_tables" => "List tables".to_string(),
@@ -450,7 +455,9 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
             if key_args.is_empty() { display } else { format!("{display} ({key_args})") }
         }
     };
-    (summary, key_args)
+    // Sweep 162: the summary embeds model-supplied strings too
+    // (search query, ids, the preference key=value above).
+    (truncate_str(&summary, 120), key_args)
 }
 
 /// The partial-outcome part of a JSON-object result, if it carries
@@ -2550,6 +2557,26 @@ mod tests {
         );
         assert_eq!(summary, "Set preference noteFont=\"arial\"");
         assert_eq!(key, "noteFont=\"arial\"");
+        // Sweep 162: an overlong (invalid, pre-validation) key/value
+        // must not render unbounded in the confirmation row — both
+        // the summary and the key args are truncated (120 chars +
+        // the ellipsis truncate_str appends).
+        let long = "x".repeat(500);
+        let (summary, key) = summarize_tool_call(
+            "titer_set_preference",
+            &serde_json::json!({ "key": long, "value": long }),
+        );
+        assert!(summary.chars().count() <= 121, "summary bounded: {}", summary.len());
+        assert!(key.chars().count() <= 121, "key args bounded: {}", key.len());
+        assert!(summary.ends_with('…') && key.ends_with('…'));
+        // The generic string-arg path is bounded the same way.
+        let (summary, key) = summarize_tool_call(
+            "titer_no_such_tool",
+            &serde_json::json!({ "query": "y".repeat(500) }),
+        );
+        assert!(summary.chars().count() <= 121, "generic summary bounded");
+        assert!(key.chars().count() <= 121, "generic key args bounded");
+        assert!(summary.ends_with('…') && key.ends_with('…'));
         // The MCP activity log records the same value: call_args is
         // built inline in the async tool handler (no unit seam), so
         // pin its source — dropping `value` would log which key
