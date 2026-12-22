@@ -95,7 +95,14 @@ fn parent_label(nodes: &Map<String, Value>, node: &Value) -> String {
 /// when URL-like with no spaces/parens; otherwise plain parenthesised
 /// text with its parens escaped.
 fn floating_link(link: Option<&str>) -> String {
-    let Some(text) = link.map(str::trim).filter(|t| !t.is_empty()) else {
+    // Sweep 160: flatten CR/LF first — the plain branch below only
+    // escaped inline punctuation, so "x\n# Head" injected a heading.
+    let flattened = link.map(|l| l.replace("\r\n", " ").replace(['\r', '\n'], " "));
+    let Some(text) = flattened
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    else {
         return String::new();
     };
     // Sweep 158 parity: scheme match is case-insensitive, a backslash
@@ -829,10 +836,27 @@ mod tests {
         assert_eq!(escape_note_text("="), "\\=");
         assert_eq!(escape_note_text("--"), "\\--");
         assert_eq!(escape_note_text("a|b\n---|---"), "a|b\n\\---|---");
-        assert_eq!(escape_note_text("[x]: https://example.org"), "\\[x]: https://example.org");
-        assert_eq!(escape_note_text("[^1]: note"), "\\[^1]: note");
+        // Sweep 160: inline escaping also escapes the closing
+        // bracket (was "\\[x]: …" before).
+        assert_eq!(escape_note_text("[x]: https://example.org"), "\\[x\\]: https://example.org");
+        assert_eq!(escape_note_text("[^1]: note"), "\\[^1\\]: note");
         assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
         assert_eq!(floating_link(Some("a & b ~c")), " (a \\& b \\~c)");
+        // Sweep 160: bare ordered markers, leading $$, tab-stop
+        // indent, inline markup, floating-link newline flattening.
+        assert_eq!(escape_note_text("1."), "1\\.");
+        assert_eq!(escape_note_text("$$"), "\\$\\$");
+        assert_eq!(escape_note_text(" \t# Head"), "   \\# Head");
+        assert_eq!(
+            escape_note_text("**x** [y](z) <b> & ~"),
+            "**x** \\[y\\](z) \\<b\\> \\& \\~"
+        );
+        assert_eq!(floating_link(Some("x\n# Head")), " (x # Head)");
+        assert_eq!(floating_link(Some("x\r\n# Head")), " (x # Head)");
+        assert_eq!(
+            floating_link(Some("https://example.org\n# Head")),
+            " (https://example.org # Head)"
+        );
 
         let fixture = serde_json::json!({
             "app": "titer",

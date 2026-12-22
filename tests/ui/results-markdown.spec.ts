@@ -3,6 +3,7 @@ import { formatProjectReportMarkdown } from "../../src/lib/project-report";
 import {
   escapeNoteText,
   formatAnalysisMarkdown,
+  inlineEscape,
   mdCell,
 } from "../../src/lib/results-markdown";
 
@@ -52,8 +53,10 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
   expect(escapeNoteText("=")).toBe("\\=");
   expect(escapeNoteText("--")).toBe("\\--");
   expect(escapeNoteText("a|b\n---|---")).toBe("a|b\n\\---|---");
-  expect(escapeNoteText("[x]: https://example.org")).toBe("\\[x]: https://example.org");
-  expect(escapeNoteText("[^1]: note")).toBe("\\[^1]: note");
+  // Sweep 160: inline escaping also escapes the closing bracket
+  // (was "\\[x]: …" before).
+  expect(escapeNoteText("[x]: https://example.org")).toBe("\\[x\\]: https://example.org");
+  expect(escapeNoteText("[^1]: note")).toBe("\\[^1\\]: note");
   expect(escapeNoteText("intro\r# Head")).toBe("intro\n\\# Head");
   expect(mdCell("R&D ~5")).toBe("R\\&D \\~5");
   expect(mdCell("a\rb")).toBe("a b");
@@ -71,7 +74,7 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
   expect(md).toContain("\\# SummaryHead");
   expect(md).toContain("**Equation:** `y='x''# EquationHead`");
   expect(md).toContain("## Pairs \\<b\\> \\& \\~x");
-  expect(md).toContain("\\[x]: https://example.org");
+  expect(md).toContain("\\[x\\]: https://example.org");
   expect(md).not.toContain("\n# SummaryHead");
   expect(md).not.toContain("\n# EquationHead");
   expect(md).not.toContain("\n[x]:");
@@ -85,7 +88,11 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
         parentId: null,
         tableType: "col`umn\n# TableType",
         data: { columns: [], rows: [] },
-        floatingNotes: [{ id: "fn1", text: "see note", link: "a & b ~c" }],
+        floatingNotes: [
+          { id: "fn1", text: "see note", link: "a & b ~c" },
+          // Sweep 160: a newline in the link must not inject a heading.
+          { id: "fn2", text: "see other", link: "x\n# Head" },
+        ],
       },
       a1: {
         id: "a1",
@@ -109,6 +116,49 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
   expect(report).toContain("Type: `mean'error'# GraphType`");
   expect(report).toContain("**error** — Bad \\<b\\> \\& \\~x");
   expect(report).toContain("(a \\& b \\~c)");
+  expect(report).toContain("(x # Head)");
   expect(report).not.toContain("\n# TableType");
   expect(report).not.toContain("\n# GraphType");
+  expect(report).not.toContain("\n# Head");
+
+  // Sweep 160: Methods/Assumption Checks prose interpolates raw
+  // names (full mdCell set, no trim/"—" substitution); summary and
+  // notes inline-escape < > [ ] ` ~ & while the note markers
+  // **bold**/*italic*/__underline__ stay live; bare ordered
+  // markers, leading $$ math and tab-stop indent are structure.
+  expect(inlineEscape("")).toBe("");
+  expect(inlineEscape(" **x** [y](z) <b> & ~ ")).toBe(
+    " \\*\\*x\\*\\* \\[y\\](z) \\<b\\> \\& \\~ ",
+  );
+  expect(escapeNoteText("1.")).toBe("1\\.");
+  expect(escapeNoteText("1)")).toBe("1\\)");
+  expect(escapeNoteText("$$")).toBe("\\$\\$");
+  expect(escapeNoteText("$$x$$")).toBe("\\$\\$x$$");
+  expect(escapeNoteText(" \t# Head")).toBe("   \\# Head");
+  expect(
+    escapeNoteText("**bold** *italic* __underline__ [x](url) <img> `code` ~~gone~~ R&D"),
+  ).toBe(
+    "**bold** *italic* __underline__ \\[x\\](url) \\<img\\> \\`code\\` \\~\\~gone\\~\\~ R\\&D",
+  );
+  expect(escapeNoteText("\\[x](url)")).toBe("\\[x\\](url)");
+
+  const prose = formatAnalysisMarkdown(
+    "Fit",
+    {
+      testType: "compare-two-groups",
+      summary: "**x** [y](z) <b> & ~",
+      stats: [],
+      groups: [],
+      checks: [{ ok: false, text: "**x** [y](z) <b> & ~ failed" }],
+    },
+    { methods: "Compared **x** and [y](z) <b> & ~ (95% CI [0.10, 1.52])." },
+  );
+  // Summary keeps the note marker **x** live; the rest is text.
+  expect(prose).toContain("**Summary:** **x** \\[y\\](z) \\<b\\> \\& \\~");
+  expect(prose).toContain(
+    "Compared \\*\\*x\\*\\* and \\[y\\](z) \\<b\\> \\& \\~ (95% CI \\[0.10, 1.52\\]).",
+  );
+  expect(prose).toContain("- **Warning:** \\*\\*x\\*\\* \\[y\\](z) \\<b\\> \\& \\~ failed");
+  expect(prose).not.toContain("[y](z)");
+  expect(prose).not.toContain("<b>");
 });

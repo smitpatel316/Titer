@@ -72,27 +72,43 @@ fn is_table_delimiter(trimmed: &str) -> bool {
         })
 }
 
-/// A link/footnote reference definition ("[x]: url", "[^1]: …"):
-/// it vanishes from the render and can hijack a reference
-/// elsewhere in the report (sweep 159).
-fn is_link_ref_def(trimmed: &str) -> bool {
-    if !trimmed.starts_with('[') {
-        return false;
-    }
-    let mut escaped = false;
-    for (i, c) in trimmed.char_indices().skip(1) {
-        if escaped {
-            escaped = false;
-            continue;
+/// Inline-escape a note/summary line (sweep 160, TS parity):
+/// "[x](url)", "<img>", "`code`", "~~gone~~" and "&" are the
+/// user's text, not live markup — but the note markers **bold**,
+/// *italic* and __underline__ stay live, so * and _ are not
+/// escaped. A character already backslash-escaped (odd run of
+/// backslashes) is left alone, so pre-escaped text never doubles.
+fn note_inline_escape(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut slashes = 0usize;
+    for c in line.chars() {
+        if "<>[]`~&".contains(c) && slashes % 2 == 0 {
+            out.push('\\');
         }
+        out.push(c);
+        if c == '\\' {
+            slashes += 1;
+        } else {
+            slashes = 0;
+        }
+    }
+    out
+}
+
+/// Leading indent in columns, tabs expanding to the next multiple
+/// of 4 (sweep 160, TS parity): " \t# Head" is 4 columns — an
+/// indented code block — even though it is neither 4 spaces nor
+/// a leading tab.
+fn indent_columns(line: &str) -> usize {
+    let mut col = 0usize;
+    for c in line.chars() {
         match c {
-            '\\' => escaped = true,
-            '[' => return false,
-            ']' => return i > 1 && trimmed[i + 1..].starts_with(':'),
-            _ => {}
+            ' ' => col += 1,
+            '\t' => col += 4 - (col % 4),
+            _ => break,
         }
     }
-    false
+    col
 }
 
 /// Escape a note line's leading Markdown structure (#, >, -, …): the
@@ -108,7 +124,25 @@ pub(crate) fn escape_note_text(text: &str) -> String {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     normalized
         .lines()
-        .map(|line| {
+        .map(|raw_line| {
+            if indent_columns(raw_line) >= 4 {
+                // Dedent to three spaces (sweep 158/160, TS parity):
+                // 4+ columns (tabs expanded) is a CommonMark indented
+                // code block, and a backslash inside it stays literal.
+                // The dedented remainder still needs its own structure
+                // escaped (recursion inline-escapes it).
+                let rest = raw_line.trim_start();
+                if rest.is_empty() {
+                    return raw_line.to_string();
+                }
+                return format!("   {}", escape_note_text(rest));
+            }
+            // Sweep 160: inline markup first, so a leading "<", "[",
+            // "`" or "~" (HTML block, link/footnote reference
+            // definition, fence) is already escaped and the
+            // structural checks below cannot double-escape it.
+            let line_owned = note_inline_escape(raw_line);
+            let line = line_owned.as_str();
             let trimmed = line.trim_start();
             let lead = line.len() - trimmed.len();
             // Char-aware (sweep 158): `at` is a byte offset into
@@ -123,16 +157,6 @@ pub(crate) fn escape_note_text(text: &str) -> String {
                     &trimmed[at + ch_len..]
                 )
             };
-            if line.starts_with("    ") || line.starts_with('\t') {
-                // Dedent to three spaces (sweep 158, TS parity): four
-                // spaces / a tab is a CommonMark indented code block,
-                // and a backslash inside it stays literal. The dedented
-                // remainder still needs its own structure escaped.
-                if trimmed.is_empty() {
-                    return line.to_string();
-                }
-                return format!("   {}", escape_note_text(trimmed));
-            }
             // Thematic breaks (***/___/---, optionally spaced) and
             // GFM table lines are structure too (sweep 158).
             let thematic = {
@@ -147,19 +171,26 @@ pub(crate) fn escape_note_text(text: &str) -> String {
             if thematic || trimmed.starts_with('|') {
                 return escape_at(0);
             }
-            // Sweep 159: pipe-less table delimiter rows, link/
-            // footnote reference definitions, and setext underlines
-            // of any length ("=", "==", "--" — the old patterns
-            // needed 3+) are structure too.
+            // Sweep 159: pipe-less table delimiter rows and setext
+            // underlines of any length ("=", "==", "--" — the old
+            // patterns needed 3+) are structure too. (Link/footnote
+            // reference definitions, HTML blocks and fences need no
+            // check here: note_inline_escape above already escaped
+            // their leading "[", "<", "`" and "~".)
             let setext = {
                 let t = trimmed.trim_end();
                 !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
             };
-            if setext || is_table_delimiter(trimmed) || is_link_ref_def(trimmed) {
+            if setext || is_table_delimiter(trimmed) {
                 return escape_at(0);
             }
+            // Sweep 160: a leading "$$" opens a GitHub math block;
+            // escape both dollars so the second cannot open inline
+            // math either.
+            if let Some(rest) = trimmed.strip_prefix("$$") {
+                return format!("{}\\$\\${rest}", &line[..lead]);
+            }
             match trimmed.chars().next() {
-                Some('<') => escape_at(0),
                 Some('#') => {
                     let hashes = trimmed.chars().take_while(|c| *c == '#').count();
                     if hashes <= 6
@@ -187,15 +218,17 @@ pub(crate) fn escape_note_text(text: &str) -> String {
                 Some(c) if c.is_ascii_digit() => {
                     let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
                     let rest = &trimmed[digits..];
+                    // Sweep 160: a bare ordered marker ("1.", "1)"
+                    // with no trailing space) is an empty list item.
                     if (rest.starts_with('.') || rest.starts_with(')'))
-                        && rest[1..].starts_with(char::is_whitespace)
+                        && (rest[1..].is_empty()
+                            || rest[1..].starts_with(char::is_whitespace))
                     {
                         escape_at(digits)
                     } else {
                         line.to_string()
                     }
                 }
-                _ if trimmed.starts_with("```") || trimmed.starts_with("~~~") => escape_at(0),
                 _ => line.to_string(),
             }
         })
@@ -998,14 +1031,29 @@ mod tests {
         assert_eq!(escape_note_text("--"), "\\--");
         assert_eq!(escape_note_text("a|b\n---|---"), "a|b\n\\---|---");
         assert_eq!(escape_note_text(":-- | --:"), "\\:-- | --:");
+        // Sweep 160: inline escaping also escapes the closing
+        // bracket (was "\\[x]: …" before).
         assert_eq!(
             escape_note_text("[x]: https://example.org"),
-            "\\[x]: https://example.org"
+            "\\[x\\]: https://example.org"
         );
-        assert_eq!(escape_note_text("[^1]: note"), "\\[^1]: note");
+        assert_eq!(escape_note_text("[^1]: note"), "\\[^1\\]: note");
         assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
         assert_eq!(escape_note_text("intro\r\n# Head"), "intro\n\\# Head");
         assert_eq!(escape_note_text("plain note"), "plain note");
+        // Sweep 160: bare ordered markers, leading $$ math, tab-stop
+        // indent, and inline markup (note markers stay live; an
+        // already-escaped bracket never doubles).
+        assert_eq!(escape_note_text("1."), "1\\.");
+        assert_eq!(escape_note_text("1)"), "1\\)");
+        assert_eq!(escape_note_text("$$"), "\\$\\$");
+        assert_eq!(escape_note_text("$$x$$"), "\\$\\$x$$");
+        assert_eq!(escape_note_text(" \t# Head"), "   \\# Head");
+        assert_eq!(
+            escape_note_text("**bold** *italic* __underline__ [x](url) <img> `code` ~~gone~~ R&D"),
+            "**bold** *italic* __underline__ \\[x\\](url) \\<img\\> \\`code\\` \\~\\~gone\\~\\~ R\\&D"
+        );
+        assert_eq!(escape_note_text("\\[x](url)"), "\\[x\\](url)");
         assert_eq!(md_cell("R&D ~5"), "R\\&D \\~5");
         assert_eq!(md_cell("a\rb"), "a b");
         assert_eq!(code_id("a`b\rc\nd"), "a'b'c'd");
@@ -1027,7 +1075,7 @@ mod tests {
         assert!(md.contains("Type: `ano'va'# type`"), "{md}");
         assert!(md.contains("\\# SummaryHead"), "{md}");
         assert!(md.contains("**Equation:** `y='x''# EquationHead`"), "{md}");
-        assert!(md.contains("\\[x]: https://example.org"), "{md}");
+        assert!(md.contains("\\[x\\]: https://example.org"), "{md}");
         assert!(!md.contains("\n# SummaryHead"), "{md}");
         assert!(!md.contains("\n# EquationHead"), "{md}");
         assert!(!md.contains("\n[x]:"), "{md}");
