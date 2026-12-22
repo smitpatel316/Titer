@@ -150,6 +150,7 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
       stats: [],
       groups: [],
       checks: [{ ok: false, text: "**x** [y](z) <b> & ~ failed" }],
+      notes: [],
     },
     { methods: "Compared **x** and [y](z) <b> & ~ (95% CI [0.10, 1.52])." },
   );
