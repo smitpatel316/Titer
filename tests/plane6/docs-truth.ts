@@ -108,7 +108,7 @@ check(
 );
 check(
   "README MCP tool counts match the server inventory",
-  readme.includes(`It offers ${allowlistTotal} tools: ${readOnly} only read, ${mutating} can change`),
+  readme.includes(`It offers ${allowlistTotal} tools: ${readOnly} only read, ${mutating} that can change data or run actions`),
   `total=${allowlistTotal} read=${readOnly} mutating=${mutating}`,
 );
 check(
