@@ -2499,7 +2499,7 @@ impl TiterMcpServer {
         &self,
         Parameters(args): Parameters<SetPreferenceArgs>,
     ) -> Result<Json<serde_json::Value>, String> {
-        let call_args = serde_json::json!({ "project_id": args.project_id, "key": args.key });
+        let call_args = serde_json::json!({ "project_id": args.project_id, "key": args.key, "value": args.value });
         let result: Result<serde_json::Value, String> = async {
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
             let job_args = serde_json::json!({ "key": args.key, "value": args.value });

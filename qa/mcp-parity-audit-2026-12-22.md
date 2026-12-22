@@ -17,8 +17,9 @@ move-tab landed in 2.15.14/2.15.15.
 
 | Surface | State at open | This batch |
 | --- | --- | --- |
-| Preferences (scalar: fonts, units, P-value format/digits, auto-update check, graph alerts, …) | no tool | **closed**: `titer_get_preferences` + `titer_set_preference` (validated keys/values, same loaders/savers as the dialog) |
-| Update status | no tool | **closed (read-only)**: `titer_update_status` — running vs channel latest + quiet/optional/forced/disabled; installing stays the user's Update Now click |
+| Preferences (11 scalar keys: zoom reset, note/default font, measurement unit, title autocomplete, graph alerts, auto-update check, P-value format/digits, auto-create info, extended log) | no tool | **closed for those 11 keys**: `titer_get_preferences` + `titer_set_preference` (validated keys/values, same loaders/savers as the dialog). Preferences as a whole is NOT closed — see the remainder row |
+| Preferences remainder (autosave, theme, decimalSeparator, categoryAutocomplete, FlowJo module toggle, feedback sharing, print settings) | no tool | open — dialog-only for now; not covered by the 11-key closure above (sweep161 narrowed this claim) |
+| Update status | no tool | **closed (read-only)**: `titer_update_status` — running vs channel latest + quiet/optional/forced/disabled (unknown, no verdict, when only a stale cached manifest answers — sweep161); installing stays the user's Update Now click |
 | Telemetry consent | no tool | **deliberately not exposed** — consent is the user's, never an agent's to flip |
 | Object preferences (new-graph defaults, default folders, clipboard options) | no tool | open — needs a typed object schema per setting; dialog-only for now |
 | AI provider (provider/model/API-key config, AI chat) | no tool | open — key material must never transit MCP; a read-only provider/model listing is the safe first step |
@@ -34,7 +35,11 @@ pins updated everywhere they are asserted: `mcp.rs` header +
 instructions, README, AI Connections dialog, coverage gate,
 readonly-split pin, Rust inventory asserts.
 
-Remaining 964 work, in order: object-preference schemas, read-only
-AI-provider listing, extension surface when 753 unblocks. Each lands
+Remaining 964 work, in order: the Preferences remainder above
+(autosave / theme / decimalSeparator / categoryAutocomplete /
+FlowJo toggle / feedback sharing / print settings — each needs its
+own validated key or a deliberate dialog-only call),
+object-preference schemas, read-only AI-provider listing, extension
+surface when 753 unblocks. Each lands
 with registry + dispatch + allowlist + coverage row + count pins, or
 it is not done.

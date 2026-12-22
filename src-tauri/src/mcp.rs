@@ -1376,7 +1376,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 120 tools. Returns the new header value, or `None` when the type is
+/// 123 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -1879,7 +1879,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_recommend_tests (guided test advisor — ranked statistical test recommendations with optional table compatibility), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
-                titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the scalar Preferences-dialog settings), \
+                titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the agent-visible scalar Preferences-dialog settings), \
                 and titer_update_status (running vs latest version; never installs). \
                 Mutating tools change the project: create/open/save/import/close projects, open/close/switch/reorder tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, organise tables into folders, update sheet metadata (note, tags, highlight), activate a sheet, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
