@@ -181,9 +181,14 @@ const occurrences = (report: PrismWriteReport, name: string): number =>
     assert.deepEqual(report.layoutsNotWritten, ["Main figure"], format);
     assert.deepEqual(report.savedLayoutsNotWritten, ["Journal"], format);
     // Each dropped item named exactly once across issue messages.
-    for (const name of ["Scatter plot", "Main figure", "Journal"]) {
+    // Sweep 159: saved-layout presets are named via the
+    // savedLayoutsNotWritten field only — the writer issue that
+    // restated them is dropped, so "Journal" occurs 0x in issues
+    // and exactly once in the field asserted above.
+    for (const name of ["Scatter plot", "Main figure"]) {
       assert.equal(occurrences(report, name), 1, `${format}: ${name} named ${occurrences(report, name)}x`);
     }
+    assert.equal(occurrences(report, "Journal"), 0, `${format}: Journal named ${occurrences(report, "Journal")}x in issues`);
   }
   ok("prism+pzfx reports name each dropped graph/layout/saved-layout once, fields unchanged");
   // Kept: the warnings the graphs detail does not cover.
