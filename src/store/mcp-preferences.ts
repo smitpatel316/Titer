@@ -1,16 +1,21 @@
 // Preference + update-status jobs for the MCP dispatcher (seq 964
 // audit remainder): `titer_get_preferences`, `titer_set_preference`
-// and `titer_update_status`, closing the settings/update surface the
-// capability-vs-tool audit found with no MCP tool.
+// and `titer_update_status`, covering the agent-visible subset of the
+// settings/update surface the capability-vs-tool audit found with no
+// MCP tool. This does NOT close Preferences as a whole.
 //
-// Scope is deliberate: only the scalar Preferences-dialog settings
-// (booleans, enums, the P-value digit count) are agent-writable.
-// Telemetry consent is NOT here — consent is the user's to give in
-// the dialog, never an agent's to flip. Object settings (new-graph
-// defaults, default folders, clipboard options) and the AI-provider /
-// plugin-install surfaces stay dialog-only for now and are named in
-// the audit note (qa/mcp-parity-audit-2026-12-22.md); the update tool
-// is read-only status — installing an update stays the user's click
+// Scope is deliberate: only the 11 scalar keys in MCP_PREFERENCES
+// below (booleans, enums, the P-value digit count) are
+// agent-writable. Telemetry consent is NOT here — consent is the
+// user's to give in the dialog, never an agent's to flip. The rest
+// of the Preferences dialog stays dialog-only for now and is named
+// as open remainder in the audit note
+// (qa/mcp-parity-audit-2026-12-22.md): autosave, theme,
+// decimalSeparator, categoryAutocomplete, the FlowJo module toggle,
+// feedback sharing and the print settings, plus the object settings
+// (new-graph defaults, default folders, clipboard options) and the
+// AI-provider / plugin-install surfaces. The update tool is
+// read-only status — installing an update stays the user's click
 // (Check for Updates → Update Now), never an agent action.
 //
 // The dispatcher is the authority: it validates the key and value
@@ -54,6 +59,7 @@ import {
   lastChannelFetchError,
   lastChannelManifestWasCached,
   latestManifestVersion,
+  type ChannelManifest,
 } from "../lib/channel";
 import { getUpdateStatus } from "../lib/update-status";
 import { appVersion } from "../native";
@@ -118,7 +124,11 @@ export function executeGetPreferences(_job: McpJob): { result: Record<string, un
 export function executeSetPreference(job: McpJob): { result: Record<string, unknown> } {
   const args = argsOf(job);
   const key = args.key;
-  if (typeof key !== "string" || !MCP_PREFERENCES[key]) {
+  // Object.hasOwn, not a truthiness lookup: "toString" / "constructor"
+  // / "__proto__" resolve through Object.prototype to inherited
+  // members with no `valid`, and the check below would throw a
+  // TypeError instead of naming the legal keys (sweep161).
+  if (typeof key !== "string" || !Object.hasOwn(MCP_PREFERENCES, key)) {
     throw jobErr(
       job,
       `needs a preference key, one of: ${Object.keys(MCP_PREFERENCES).join(", ")}.`,
@@ -132,35 +142,72 @@ export function executeSetPreference(job: McpJob): { result: Record<string, unkn
   return executeGetPreferences(job);
 }
 
+/** The `titer_update_status` result for one gathered channel answer.
+ *  Pure seam (pinned in tests/plane37/preferences-mcp.ts) so the
+ *  stale-cache branch is testable without the channel or the native
+ *  shell; `executeUpdateStatus` below only gathers the inputs.
+ *
+ *  A stale cached manifest is NOT a verdict (BUG-133, sweep161): the
+ *  live fetch failed, so the result is state "unknown" with the fetch
+ *  error as detail and `stale: true` — never quiet/optional/forced
+ *  from old bytes, and no latest/update version an agent could act
+ *  on. Only a live manifest earns a verdict. */
+export function updateStatusResult(input: {
+  currentVersion: string;
+  manifest: ChannelManifest | null;
+  fetchError: string | null;
+  stale: boolean;
+  platform: ReturnType<typeof currentPlatform>;
+  downloading: string | null;
+}): Record<string, unknown> {
+  const { currentVersion: current, manifest, fetchError, stale, platform, downloading } = input;
+  if (!manifest) {
+    return {
+      currentVersion: current,
+      state: "unknown",
+      detail: fetchError ?? "the update channel did not answer",
+      downloading,
+    };
+  }
+  if (stale) {
+    return {
+      currentVersion: current,
+      state: "unknown",
+      detail: fetchError
+        ? `the update channel did not answer (${fetchError}); only a stale cached manifest is available, so there is no update verdict`
+        : "only a stale cached manifest is available, so there is no update verdict",
+      stale: true,
+      downloading,
+    };
+  }
+  const state = decideUpdate(current, manifest, platform === "macos", platform);
+  return {
+    currentVersion: current,
+    latestVersion: latestManifestVersion(manifest, platform === "macos", platform),
+    state: state.kind,
+    ...(state.kind === "optional" || state.kind === "forced" ? { updateVersion: state.version } : {}),
+    ...(state.kind === "disabled" ? { detail: state.message } : {}),
+    downloading,
+  };
+}
+
 /** `titer_update_status`: read-only — the running version, the
  *  channel's latest for this platform, and the update state
- *  (quiet/optional/forced/disabled). Never downloads or installs. */
+ *  (quiet/optional/forced/disabled, or unknown when the channel did
+ *  not answer live). Never downloads or installs. */
 export async function executeUpdateStatus(
   _job: McpJob,
 ): Promise<{ result: Record<string, unknown> }> {
   const current = await appVersion();
   const manifest = await fetchChannelManifest();
-  if (!manifest) {
-    return {
-      result: {
-        currentVersion: current,
-        state: "unknown",
-        detail: lastChannelFetchError() ?? "the update channel did not answer",
-        downloading: getUpdateStatus(),
-      },
-    };
-  }
-  const platform = currentPlatform();
-  const state = decideUpdate(current, manifest, platform === "macos", platform);
   return {
-    result: {
+    result: updateStatusResult({
       currentVersion: current,
-      latestVersion: latestManifestVersion(manifest, platform === "macos", platform),
-      state: state.kind,
-      ...(state.kind === "optional" || state.kind === "forced" ? { updateVersion: state.version } : {}),
-      ...(state.kind === "disabled" ? { detail: state.message } : {}),
-      ...(lastChannelManifestWasCached() ? { stale: true } : {}),
+      manifest,
+      fetchError: lastChannelFetchError(),
+      stale: lastChannelManifestWasCached(),
+      platform: currentPlatform(),
       downloading: getUpdateStatus(),
-    },
+    }),
   };
 }
