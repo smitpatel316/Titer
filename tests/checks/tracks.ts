@@ -1399,7 +1399,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(md.includes("| Bmax | 10 | 1 | 10 |"), "stable coefficient keeps values");
     ok(md.includes("8 to 12"), "coefficient CI included");
     ok(md.includes("| Kd | Unstable | Unstable | — | — | Very wide |"), "unstable coefficient masked like the view");
-    ok(md.includes("| Hill | ~1 | ~0.1 |"), "ambiguous coefficient ~-prefixed");
+    ok(md.includes("| Hill | \\~1 | \\~0.1 |"), "ambiguous coefficient ~-prefixed and escaped (sweep 159)");
     ok(md.includes("not included in this copy: correlation matrix"), "omitted tables named, not silent");
 
     const { searchProject } = await import("../../src/lib/search");

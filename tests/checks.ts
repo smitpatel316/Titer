@@ -74659,8 +74659,8 @@ check("mcp-readonly-split: 31 read-only / 89 mutating / 120 tools agree everywhe
   strictEqual(trueCount + falseCount, 120, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    12,
-    "mcp.rs must mark 12 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects and, since seq 744, titer_delete_floating_note)",
+    13,
+    "mcp.rs must mark 13 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects, titer_delete_floating_note and, since sweep 159, titer_delete_table_folder)",
   );
   // The 31 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing

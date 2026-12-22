@@ -185,7 +185,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(!cli.includes("entry_identity(out) == handle_identity(file)"), "None==None never matches");
     strictEqual(cli.split("matches!((fallback_path_identity(out), handle_identity(file))").length - 1, 2);
     const conclusion = readFileSync("src/stats/report/conclusion.ts", "utf8");
-    ok(conclusion.includes("const shareOf = acrossCols ? table.titles[complete[0]"), "transposed trend names first complete row");
+    ok(conclusion.includes("table.titles[complete[0] ?? 0] || `Row ${(complete[0] ?? 0) + 1}`"), "transposed trend names first complete row (sweep 159 fallback)");
     ok(conclusion.includes("top && top.count > 0"), "empty frequency bins say no values");
     const rustReport = readFileSync("src-tauri/src/cli_report.rs", "utf8");
     ok(rustReport.includes("to_ascii_lowercase()"), "rust link scheme case-insensitive");
@@ -423,7 +423,8 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     ok(src.includes("const payload = serializeDrawingTransfer(current, ids);"), "payload serialized at copy time");
     ok(src.includes("fingerprint: JSON.stringify(o)"), "snapshot fingerprints each object");
     // Delete only untouched, still-selected snapshot objects.
-    ok(src.includes("if (currentObject !== snap.object) continue;"), "edited/moved object (new identity) left alone");
+    ok(src.includes("if (currentObject !== snap.object) return false;"), "edited/moved object (new identity) left alone (sweep 159 pre-validate)");
+    ok(src.includes("if (index !== snap.index) return false;"), "cut snapshot carries z-order index (sweep 159)");
     ok(src.includes("JSON.stringify(currentObject) !== snap.fingerprint"), "in-place edit left alone");
     ok(src.includes("!sel.includes(id)"), "deselected object left alone");
     ok(!src.includes("for (const id of ids) deleteDrawingObject"), "no unconditional delete of cut ids");
@@ -506,8 +507,8 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
   check("sweep 158: note bold shortcut is not eaten by the sidebar menu", () => {
     const menu = readFileSync("src/app-menu.ts", "utf8");
     ok(
-      menu.includes('...(typing ? {} : { accelerator: "CmdOrCtrl+B" })'),
-      "sidebar accelerator dropped while typing",
+      menu.includes('...(noteTyping ? {} : { accelerator: "CmdOrCtrl+B" })'),
+      "sidebar accelerator dropped only while note-typing (sweep 159)",
     );
     const toolbar = readFileSync("src/components/note-format.tsx", "utf8");
     ok(toolbar.includes("formatShortcut(`CmdOrCtrl+${label}`, isMac)"), "toolbar title is platform-formatted");
@@ -544,13 +545,18 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       collapsed: false,
       transient: true,
     });
-    strictEqual(unfolded.tableFolders?.[0]?.collapsed, undefined);
+    // Sweep 159: transient unfold is display-only state outside
+    // Content — the persisted folder stays collapsed, so save/MCP
+    // and undo snapshots never see it open.
+    strictEqual(unfolded.tableFolders?.[0]?.collapsed, true, "persisted folder stays collapsed");
+    strictEqual(unfolded.transientUnfoldedFolderIds?.includes("f1"), true, "transient unfold recorded");
     strictEqual(unfolded.isDirty, false, "auto-unfold does not dirty");
     strictEqual(unfolded.past.length, 0, "auto-unfold is not undoable");
     strictEqual(unfolded.revision, 0, "auto-unfold does not bump revision");
     const folded = reducer(unfolded, { type: "setFolderCollapsed", folderId: "f1", collapsed: true });
-    strictEqual(folded.isDirty, true, "manual fold stays persisted/dirtying");
-    strictEqual(folded.past.length, 1, "manual fold is one undo step");
+    strictEqual(folded.transientUnfoldedFolderIds?.includes("f1"), false, "manual fold clears transient display state");
+    strictEqual(folded.isDirty, false, "folding a transiently-open folder does not dirty");
+    strictEqual(folded.past.length, 0, "folding a transiently-open folder is not an undo step");
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(sidebar.includes("setFolderCollapsed(folder.id, false, true)"), "auto-unfold dispatches transient");
   });

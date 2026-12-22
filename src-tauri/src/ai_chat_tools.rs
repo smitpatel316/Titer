@@ -116,13 +116,16 @@ const CHAT_FLOW_FILE_TOOLS: &[&str] = &[
 /// flow gating) on — every Tier 3/4 call is still confirmed per
 /// call, so offering a tool never auto-runs it. Without
 /// graphs/tables here the chat could read a project but not build a
-/// graph or figure in it (Smit, Dec 14 2026). The eight Tier 4
+/// graph or figure in it (Smit, Dec 14 2026). The nine Tier 4
 /// tools inside those groups (write/edit table, refresh linked
 /// data, delete/arrange drawing objects, delete floating
-/// note/layout, close tab) are offered fresh as a recorded
-/// decision, each call confirmed per call — the exact list is
-/// pinned in the test below, so a ninth Tier 4 tool cannot join
-/// silently. Seven have in-app effects only; the exception is
+/// note/layout/table-folder, close tab) are offered fresh as a
+/// recorded decision, each call confirmed per call — the exact
+/// list is pinned in the test below, so a tenth Tier 4 tool
+/// cannot join silently. Eight have in-app effects only (deleting
+/// a table folder keeps its tables, like deleting a layout; sweep
+/// 159 gave it the destructive hint its delete peers carry); the
+/// exception is
 /// `titer_close_tab` with `save: "save"`, which writes the tab's
 /// project back to its file before closing. That save is not
 /// hidden behind the tab label: the Settings tabs description
@@ -1857,14 +1860,16 @@ mod tests {
                 assert!(!offered.contains(name), "{name} must stay opt-in");
             }
         }
-        // Recorded decision (Dec 14 2026): exactly these eight Tier 4
-        // tools are offered on a fresh install, each call confirmed
-        // per call, so offering never auto-runs one. Seven are
-        // in-app effects only; titer_close_tab's save mode writes
-        // the project file, named in its confirmation summary and
-        // the Settings tabs description (pinned below). A ninth
-        // Tier 4 tool offered fresh fails this pin and needs its own
-        // recorded decision, not a silent widening.
+        // Recorded decision (Dec 14 2026, ninth added sweep 159):
+        // exactly these nine Tier 4 tools are offered on a fresh
+        // install, each call confirmed per call, so offering never
+        // auto-runs one. Eight are in-app effects only (deleting a
+        // table folder keeps its tables, like deleting a layout);
+        // titer_close_tab's save mode writes the project file,
+        // named in its confirmation summary and the Settings tabs
+        // description (pinned below). A tenth Tier 4 tool offered
+        // fresh fails this pin and needs its own recorded decision,
+        // not a silent widening.
         let mut tier4_offered: Vec<&str> = offered
             .iter()
             .map(String::as_str)
@@ -1879,11 +1884,12 @@ mod tests {
                 "titer_delete_drawing_object",
                 "titer_delete_floating_note",
                 "titer_delete_layout",
+                "titer_delete_table_folder",
                 "titer_edit_table",
                 "titer_refresh_linked_data",
                 "titer_write_table",
             ],
-            "the fresh-install Tier 4 offered set is exactly the recorded eight"
+            "the fresh-install Tier 4 offered set is exactly the recorded nine"
         );
         for name in &tier4_offered {
             assert!(tiers[*name].needs_confirmation(), "{name} must be confirmed per call");
