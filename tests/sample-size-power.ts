@@ -316,7 +316,7 @@ for (const [params, pattern] of bad) {
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
   ok(coverage.includes("EXPECTED_TOOL_COUNT = 120"), "the coverage gate must expect 120 tools");
   // The contract's two claims are already pinned from code above (the tool
-   // is registered in mcp.rs, the 117-tool inventory pins) — the remaining 
+   // is registered in mcp.rs, the 120-tool inventory pins) — the remaining 
   // inventory fact is the tool's group home, read from the allowlist.
   const analysesGroup = (mcp.match(/id:\s*"analyses",[\s\S]*?tools:\s*&\[([\s\S]*?)\]/) ?? ["", ""])[1];
   ok(analysesGroup.includes('"titer_sample_size_power"'), "the analyses allowlist group must include the new tool");

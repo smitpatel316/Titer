@@ -17,6 +17,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -336,6 +337,17 @@ check("Wampler1 row states SD digits", page.includes("Wampler1 (polynomial degre
     );
     writeFileSync(join(fx, "tests", "testdata", "precision-1e13.json"), JSON.stringify({ t: {} }));
     writeFileSync(join(fx, "tests", "checks", "cite.ts"), "// SciPy cross-check fixture\n");
+    // Scoped-prose pins: citations count only tests/**/*.ts and
+    // probe/**/*.py, symlinks are skipped (not followed or counted), and
+    // the named-for-SciPy list covers regular files only. None of these
+    // three may move the citation total or rows: a .md under tests/ and
+    // a .txt under probe/ naming SciPy are not scanned, and a symlinked
+    // tests/scipy-link.ts (pointing at the counted cite.ts) is skipped.
+    // probe/scipy-notes.txt IS a regular file named for SciPy, so the
+    // named-file prose must list exactly it — never the symlink.
+    writeFileSync(join(fx, "tests", "checks", "cite.md"), "SciPy cross-check fixture\nSciPy again\n");
+    writeFileSync(join(fx, "probe", "scipy-notes.txt"), "SciPy cross-check fixture\nSciPy again\n");
+    symlinkSync(join(fx, "tests", "checks", "cite.ts"), join(fx, "tests", "scipy-link.ts"));
     const fxGen = join(fx, "scripts", "validation-report.mjs");
     const fxOut = join(fx, "site", "validation.html");
     const run = spawnSync(process.execPath, [fxGen, "--out", fxOut], { encoding: "utf8", cwd: fx });
@@ -353,6 +365,22 @@ check("Wampler1 row states SD digits", page.includes("Wampler1 (polynomial degre
     check("fixture page exercised row is the vendored intersection", fxPage.includes("Of which nistDisagreements exercises</th><td>1</td>"));
     check("fixture page not-exercised row sums with exercised", fxPage.includes("Vendored but not exercised</th><td>1</td>"));
     check("fixture page counts a subdirectory SciPy citation", fxPage.includes("<th scope=\"row\">tests/checks/cite.ts</th><td>1</td>"));
+    // Citation total is the copied reference.ts lines + cite.ts (1) +
+    // gen-data.py (1); the .md/.txt/symlink fixtures above add nothing.
+    const fxCitationTotal =
+      read("tests/reference.ts").split("\n").filter((l) => /scipy/i.test(l)).length + 2;
+    check("fixture citation total ignores other types and symlinks", fxPage.includes(`All inline SciPy citation lines</th><td>${fxCitationTotal}</td>`));
+    check("fixture page does not list the .md citation", !fxPage.includes("tests/checks/cite.md"));
+    check("fixture page does not list the .txt as a citation row", !fxPage.includes("<th scope=\"row\">probe/scipy-notes.txt</th>"));
+    check("fixture page does not list the symlinked citation", !fxPage.includes("tests/scipy-link.ts"));
+    check(
+      "fixture named-file prose lists only the regular SciPy-named file",
+      fxPage.includes("Regular files named for SciPy under tests/ or probe/ (symlinks skipped): probe/scipy-notes.txt. Lines naming SciPy are counted only in tests/**/*.ts and probe/**/*.py."),
+    );
+    check(
+      "fixture citation-scope prose stays scoped",
+      fxPage.includes("Lines naming SciPy in tests/**/*.ts and probe/**/*.py only (other file types and symlinks are not scanned)"),
+    );
     check("fixture page names the unexercised fixture dataset", fxPage.includes("Vendored but not exercised: Extra1"));
     check("fixture page follows fixture precision totals", fxPage.includes("All exact-value cases</th><td>1</td>") && fxPage.includes("All exact values pinned</th><td>3</td>"));
     check("fixture page follows fixture dps", fxPage.includes("mp.mp.dps)</th><td>7</td>"));
