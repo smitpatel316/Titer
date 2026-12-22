@@ -93,6 +93,7 @@ const legs = new Map([
   ["headless-e2e", [npm, "run", "test:e2e:headless"]],
   ["coverage", [npm, "run", "test:coverage"]],
   ["gate-surface", [npm, "run", "test:gate-surface"]],
+  ["gate-speedup", [node, "--import", "tsx", "tests/gate-speedup.ts"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
   ["cargo-test", ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml"]],
