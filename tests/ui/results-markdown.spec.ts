@@ -252,3 +252,142 @@ test("sweep-161: data-analyzed structure, $math$ text, curve notice, analysis Ty
   // fall back to unknown — every analysis block carries a Type.
   expect(report.match(/Type: `unknown`/g)).toHaveLength(2);
 });
+
+// Sweep 162 (CLI/report): the project report Type line resolves a
+// plugin node's pluginAnalysisId (the loader deletes analysisType
+// for plugin nodes) and trims/falls through blank candidates to
+// unknown, mirroring the CLI; string values in every results table
+// reach mdTable raw and escape exactly once — a p-flagged string
+// stat is a literal, not ∞ — while numeric formatting is unchanged.
+test("sweep-162: plugin/blank Type, single-escape string table values", async () => {
+  const md = formatAnalysisMarkdown("Fit", {
+    testType: "compare-two-groups",
+    stats: [
+      { label: "P value", value: "$0.01", p: true },
+      { label: "Cost", value: "$5" },
+      { label: "Numeric P", value: 0.5, p: true },
+      { label: "Numeric", value: 2.5 },
+    ],
+    anovaTable: [{ source: "Treat $x$", df: "$1", ss: "$2", ms: "$3", f: "$4", p: "$0.5" }],
+    coefficients: [
+      {
+        term: "Slope $x$",
+        estimate: "$1",
+        stdError: "$2",
+        t: "$3",
+        df: "$4",
+        p: "$0.5",
+        low: "$0",
+        high: "$9",
+        hazardRatio: "$7",
+        dependency: "$0.1",
+      },
+      {
+        term: "Ambiguous",
+        estimate: "$1",
+        stdError: "$2",
+        t: 3,
+        df: 4,
+        p: 0.5,
+        low: null,
+        high: null,
+        hazardRatio: null,
+        dependency: null,
+        ambiguous: true,
+      },
+    ],
+    showDependency: true,
+    comparisons: [
+      { group1: "A $x$", group2: "B", diff: "$1", low: "$0", high: "$2", p: "$0.5" },
+    ],
+    groups: [
+      {
+        name: "G $x$",
+        n: 3,
+        mean: "$1",
+        sd: "$2",
+        sem: "$3",
+        median: "$4",
+        sum: "$5",
+        ciLow: "$0",
+        ciHigh: "$9",
+        cv: "$6",
+        geoMean: "$7",
+        skewness: "$8",
+        kurtosis: "$9",
+        min: "$0",
+        q1: "$1",
+        q3: "$3",
+        max: "$4",
+        range: "$4",
+      },
+    ],
+    notes: "",
+  } as never);
+  expect(md).toContain(String.raw`| P value | \$0.01 |`);
+  expect(md).toContain(String.raw`| Cost | \$5 |`);
+  expect(md).toContain("| Numeric P | 0.5 |");
+  expect(md).toContain("| Numeric | 2.5 |");
+  expect(md).toContain(String.raw`| Treat \$x\$ | \$1 | \$2 | \$3 | \$4 | \$0.5 |`);
+  expect(md).toContain(
+    String.raw`| Slope \$x\$ | \$1 | \$2 | \$3 | \$4 | \$0.5 | \$0 to \$9 | \$7 | \$0.1 |`,
+  );
+  expect(md).toContain(String.raw`| Ambiguous | \~\$1 | \~\$2 | 3 | 4 | 0.5 | Very wide | — | — |`);
+  expect(md).toContain(String.raw`| A \$x\$ vs. B | \$1 | \[\$0, \$2\] | \$0.5 |`);
+  expect(md).toContain(
+    String.raw`| G \$x\$ | 3 | \$1 | \$2 | \$3 | \$4 | \$5 | \$0 to \$9 | \$6 | \$7 | \$8 | \$9 | \$0 | \$1 | \$3 | \$4 | \$4 |`,
+  );
+  // Exactly one escape everywhere: no doubled backslash, no ∞.
+  expect(md).not.toContain(String.raw`\\$`);
+  expect(md).not.toContain("∞");
+
+  const report = formatProjectReportMarkdown({
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Data",
+        parentId: null,
+        tableType: "column",
+        data: { columns: [], rows: [] },
+      },
+      a1: {
+        id: "a1",
+        type: "analysis",
+        name: "PluginPending",
+        parentId: "t1",
+        pluginAnalysisId: "plugin:acme:assay",
+      },
+      a2: { id: "a2", type: "analysis", name: "Blank", parentId: "t1", analysisType: "   " },
+      a3: {
+        id: "a3",
+        type: "analysis",
+        name: "BlankFromCache",
+        parentId: "t1",
+        analysisType: "  ",
+        cachedResult: { testType: " compare-two-groups ", stats: [], groups: [], notes: "" },
+      },
+      a4: {
+        id: "a4",
+        type: "analysis",
+        name: "BlankPlugin",
+        parentId: "t1",
+        pluginAnalysisId: "  ",
+        analysisType: "anova",
+      },
+    } as never,
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2", "a3", "a4"] },
+  });
+  // Plugin uncomputed: the namespaced id, not unknown/empty.
+  expect(report).toContain("Type: `plugin:acme:assay`");
+  expect(report).toContain("Status: _not computed (no cached result stored)_");
+  // Blank analysisType falls through to the trimmed cached
+  // testType; blank plugin id falls through to analysisType.
+  expect(report).toContain("Type: `compare-two-groups`");
+  expect(report).toContain("Type: `anova`");
+  // Blank everywhere is unknown — never an empty Type line.
+  expect(report.match(/Type: `unknown`/g)).toHaveLength(1);
+  expect(report).not.toContain("Type: ``");
+  expect(report).not.toContain("Type: `   `");
+});
