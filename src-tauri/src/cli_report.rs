@@ -9,8 +9,9 @@ use crate::cli::{
     check_duplicate_node_ids, check_project_extension, project_and_nodes, read_project_file,
 };
 use crate::cli_results::{
-    cached_result_plausible, code_id, escape_note_text, format_json_value, md_cell,
-    normalized_cached_error, MALFORMED_CACHED_RESULT,
+    analysis_type_of, cached_result_plausible, code_id, escape_note_text, format_json_value,
+    md_cell, normalized_cached_error, omitted_notice, omitted_result_labels,
+    MALFORMED_CACHED_RESULT,
 };
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -338,6 +339,16 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                     "Parent table: {} · Analysis ID: `{safe_id}`",
                     parent_label(nodes, node)
                 ),
+                // Sweep 160: the analysis type always shows — a
+                // subtitle below is additional, not a replacement.
+                format!(
+                    "Type: `{}`",
+                    code_id(
+                        analysis_type_of(node)
+                            .as_deref()
+                            .unwrap_or("unknown")
+                    )
+                ),
             ];
             let cached = node.get("cachedResult").filter(|v| !v.is_null());
             match cached {
@@ -386,6 +397,13 @@ pub fn export_project_report(path: &str) -> Result<String, String> {
                         }
                         if let Some(notes) = non_empty_trimmed(obj.get("notes")) {
                             parts.push(format!("**Notes:** {}", escape_note_text(notes)));
+                        }
+                        // Sweep 160: name the cached-result
+                        // sections this report does not render
+                        // (groups/comparisons/…) instead of
+                        // silently omitting them.
+                        if let Some(notice) = omitted_notice(&omitted_result_labels(obj)) {
+                            parts.push(notice);
                         }
                     }
                 }
@@ -649,6 +667,11 @@ mod tests {
         assert!(md.contains("## Graphs") && md.contains("### Summary Graph (`g1`)"));
         assert!(md.contains("Type: `mean-error` · Parent: **Assay Data** (`t1`)"));
         assert!(md.contains("Parent table: **Assay Data** (`t1`) · Analysis ID: `a1`"));
+        // Sweep 160: type alongside the subtitle; empty groups
+        // alone raise no not-included notice.
+        assert!(md.contains("Type: `compare-two-groups`"), "{md}");
+        assert!(md.contains("_Unpaired t test_"), "{md}");
+        assert!(!md.contains("not included in this export"), "{md}");
         assert!(md.contains("_Table cell values are not included in this report._"));
 
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -701,6 +724,41 @@ mod tests {
         assert!(md.contains("(see fig \\(2\\) notes)"), "{md}");
         assert!(!md.contains("<see fig"), "{md}");
 
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn omitted_sections_notice_and_type_with_subtitle() {
+        // Sweep 160: a cached result carrying groups/comparisons/
+        // checks the report does not render names them in the
+        // not-included notice; the type shows with the subtitle.
+        let fixture = serde_json::json!({
+            "app": "titer",
+            "project": {
+                "rootOrder": ["a1"],
+                "childOrder": {},
+                "nodes": {
+                    "a1": { "id": "a1", "type": "analysis", "name": "ANOVA", "parentId": null,
+                        "analysisType": "anova",
+                        "cachedResult": { "testType": "anova", "subtitle": "One-way ANOVA",
+                            "groups": [{ "name": "Ctrl", "n": 3 }],
+                            "comparisons": [{ "group1": "Ctrl", "group2": "Drug" }],
+                            "checks": [{ "ok": true, "text": "Normality ok" }],
+                            "stats": [{ "label": "F", "value": 9.0 }], "notes": "" } }
+                }
+            }
+        });
+        let path = write_fixture("omitted160", &fixture.to_string());
+        let md = export_project_report(path.to_str().unwrap()).expect("report");
+        assert!(md.contains("Type: `anova`"), "{md}");
+        assert!(md.contains("_One-way ANOVA_"), "{md}");
+        assert!(
+            md.contains(
+                "_Additional result tables in Titer are not included in this export: \
+                 group descriptives, multiple comparisons, assumption checks._"
+            ),
+            "{md}"
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

@@ -88573,6 +88573,44 @@ check("cleanup: shared sanitizeFileStem and MCP job helpers stay canonical", asy
   throws(() => need(job, undefined, "run"), /can't run \(no store action wired for it\)/);
 });
 
+// Sweep 160: the Linux AppImage staging must not follow a
+// pre-existing symlink/hardlink at the artifact or checksum path,
+// the .sha256 must carry the verified hash (not a third hash of
+// the pathname a swap could bless), and that hash must come from
+// the integrity guard's own read of the bytes it validated.
+// Source pin only — the script builds a ~228 MB AppImage, so the
+// staging itself cannot run here.
+check("the Linux AppImage staging renames verified temps over the artifact and checksums the verified hash (sweep160-appimage-staging)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const script = readFileSync(join(root, "scripts/build-linux-appimage.sh"), "utf8");
+  // The guard hashes the exact bytes it validated, in the same read.
+  ok(script.includes("hashlib.sha256(data).hexdigest()"), "the integrity guard must hash the validated bytes");
+  ok(script.includes('SHA="$(printf'), "the staged hash must be captured from the guard output");
+  ok(!script.includes('SHA="$(sha256sum'), "the staged hash must not be a separate pathname hash after validation");
+  // Staging goes through fresh temps in OUT_DIR, renamed over the
+  // destinations — never cp/redirect straight onto them, which
+  // would follow a pre-existing symlink/hardlink.
+  ok(script.includes('STAGED_TMP="$(mktemp "$OUT_DIR/'), "the AppImage must stage through a temp in OUT_DIR");
+  ok(script.includes('SHA_TMP="$(mktemp "$OUT_DIR/'), "the checksum must stage through a temp in OUT_DIR");
+  ok(script.includes('cp "$BUILT" "$STAGED_TMP"'), "the copy must land in the staging temp");
+  ok(!script.includes('cp "$BUILT" "$ARTIFACT"'), "the copy must not land directly on the artifact path");
+  ok(script.includes('mv -f "$STAGED_TMP" "$ARTIFACT"'), "the staged AppImage must rename over the artifact entry");
+  ok(script.includes('mv -f "$SHA_TMP" "$ARTIFACT.sha256"'), "the staged checksum must rename over the checksum entry");
+  // The checksum file carries the verified $SHA; sha256sum -c
+  // re-verifies the published artifact against it.
+  ok(
+    script.includes(`printf '%s  %s\\n' "$SHA" "Titer-\${VERSION}-linux.AppImage" > "$SHA_TMP"`),
+    "the checksum must be written from the verified $SHA",
+  );
+  ok(!script.includes('sha256sum "Titer-'), "the checksum must not be a fresh hash of the staged pathname");
+  ok(script.includes('sha256sum -c "Titer-${VERSION}-linux.AppImage.sha256"'), "the published artifact must still be verified with sha256sum -c");
+  // Order: copy to temp, verify against $SHA, then rename.
+  const copy = script.indexOf('cp "$BUILT" "$STAGED_TMP"');
+  const verify = script.indexOf('STAGED_SHA="$(sha256sum < "$STAGED_TMP"');
+  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
+  ok(copy >= 0 && verify > copy && publish > verify, "staging must copy, verify, then rename, in that order");
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
