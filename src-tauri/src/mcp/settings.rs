@@ -1314,20 +1314,24 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 }
 
 /// The enabled groups from the persisted record: the `groups` array, with
-/// unknown ids dropped. Missing, unreadable, or malformed reads as the
-/// default-on set (`ALLOWLIST_DEFAULT_GROUPS`). An explicit empty
-/// array is honoured (nothing
-/// advertised); only a missing `groups` key falls back to the default.
+/// unknown ids dropped. Only a missing file (never visited Settings)
+/// reads as the default-on set (`ALLOWLIST_DEFAULT_GROUPS`). Fail
+/// closed otherwise: an unreadable file, malformed JSON, or a record
+/// without a `groups` array enables nothing — a corrupt record must
+/// never widen access to the default-on set. An explicit empty array
+/// is honoured (nothing advertised).
 pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
     let default: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
-    let Ok(text) = fs::read_to_string(dir.join(ALLOWLIST_FILE)) else {
-        return default;
+    let text = match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return default,
+        Err(_) => return HashSet::new(),
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return default;
+        return HashSet::new();
     };
     let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
-        return default;
+        return HashSet::new();
     };
     groups
         .iter()
@@ -1342,12 +1346,19 @@ pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<Strin
     sorted.sort();
     let record = serde_json::json!({ "groups": sorted, "ts": now_ts() });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-    fs::write(dir.join(ALLOWLIST_FILE), text).map_err(|e| e.to_string())?;
+    // Atomic temp + rename so a crash mid-write can never leave a
+    // truncated record (which now reads fail-closed as no groups).
+    let tmp = dir.join(format!("{ALLOWLIST_FILE}.tmp-{}", std::process::id()));
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir.join(ALLOWLIST_FILE), fs::Permissions::from_mode(0o600));
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
     }
+    fs::rename(&tmp, dir.join(ALLOWLIST_FILE)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     Ok(())
 }
 

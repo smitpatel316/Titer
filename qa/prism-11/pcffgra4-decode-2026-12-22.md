@@ -27,10 +27,11 @@ the experiment record, not a writer.
   `seq701-layout-linked-table.prism` and
   `seq701-ttest-unpaired.prism` (sha256 prefix `deb20195b3c0`), so
   parts of the serialization are template-like, not data-derived.
-- Printable strings in an auto-created blob: a UUID at offset ~150,
-  the graph title (`Data 1`) at ~193, and placeholder axis-title
-  markers (`Title`, `XTitle`, `YTitle`, `Y1Title`) around offsets
-  7.6–9.5 KB. Dataset titles (`Control`, `Treated`) do not appear —
+- Printable strings in an auto-created blob (offsets below are
+  examples from these specimens, not a fixed layout): a UUID at
+  offset ~150, the graph title (`Data 1`) at ~193, and placeholder
+  axis-title markers (`Title`, `XTitle`, `YTitle`, `Y1Title`)
+  around offsets 7.6–9.5 KB. Dataset titles (`Control`, `Treated`) do not appear —
   datasets are referenced by uid/position, not name.
 
 ## Verdict for this batch
@@ -73,8 +74,9 @@ near-templates, no new capture needed for this step:
 - Two-dataset auto graphs (18,720 B: anova-twoway, contingency
   Data 1/Data 2, ttest-paired, ttest-unpaired): pairwise diffs are
   35–158 bytes — the UUID/title region plus a handful of single
-  bytes at offsets ~520–1056 and ~3050–3923 (axis-range/series
-  fields; values not yet decoded, not guessed).
+  bytes at offsets ~520–1056 and ~3050–3923 in these specimens
+  (examples only; axis-range/series fields, values not yet
+  decoded, not guessed).
 - Layout `data.bin` carries the same `PCFFGRA4` magic + header.
 
 So the auto-graph blob is template + internal identity + small

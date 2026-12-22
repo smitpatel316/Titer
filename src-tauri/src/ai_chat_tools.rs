@@ -1799,7 +1799,7 @@ mod tests {
         let fresh = read_chat_tool_groups(&dir);
         assert_eq!(
             fresh,
-            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            ["read", "read_more", "discovery", "analyses", "tables", "graphs", "tabs", "settings", "flow"].iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
             "fresh install defaults in-app tool groups on"
         );
         for opt_in in ["destructive", "export", "cloud", "feedback", "project", "flow_files"] {

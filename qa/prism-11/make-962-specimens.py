@@ -39,6 +39,17 @@ def main():
     ap.add_argument("--out", default="/tmp/prism-962-specimens")
     args = ap.parse_args()
     out = pathlib.Path(args.out)
+    # Never let a variant path alias an input: opening the output
+    # truncates it before the input is read (CodeRabbit #498).
+    for name in ("A-sheet-json-only", "B-patched-title", "C-patched-uuid", "D-transplant"):
+        variant = out / f"962-{name}.prism"
+        for label, given in (("--src", args.src), ("--donor", args.donor)):
+            src_path = pathlib.Path(given)
+            same = variant.resolve() == src_path.resolve()
+            if not same and variant.exists() and src_path.exists():
+                same = variant.samefile(src_path)
+            if same:
+                ap.error(f"output {variant} aliases {label} {given}; choose a different --out")
     out.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.src) as z:
         target = graph_entries(z)[0]

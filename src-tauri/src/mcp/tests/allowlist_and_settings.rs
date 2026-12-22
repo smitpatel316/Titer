@@ -383,9 +383,13 @@ fn allowlist_file_read_defaults_and_ignores_unknown_groups() {
     // Missing file: the default.
     std::fs::remove_file(dir.join(ALLOWLIST_FILE)).expect("remove record");
     assert_eq!(read_allowlist_groups(&dir), ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>());
-    // Malformed JSON: the default, not an error.
+    // Malformed JSON: fail closed — nothing enabled, never the
+    // default-on set (a corrupt record must not widen access).
     std::fs::write(dir.join(ALLOWLIST_FILE), "not json").expect("garbage record");
-    assert_eq!(read_allowlist_groups(&dir), ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>());
+    assert!(read_allowlist_groups(&dir).is_empty(), "malformed record fails closed");
+    // A record without a groups array: also fail closed.
+    std::fs::write(dir.join(ALLOWLIST_FILE), "{\"ts\":0}").expect("no-groups record");
+    assert!(read_allowlist_groups(&dir).is_empty(), "no-groups record fails closed");
     // Unknown group ids are dropped; known ones kept.
     let record = serde_json::json!({ "groups": ["read", "no-such-group", "export"], "ts": 0 });
     std::fs::write(dir.join(ALLOWLIST_FILE), serde_json::to_string(&record).expect("record json"))
