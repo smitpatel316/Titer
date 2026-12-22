@@ -169,7 +169,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
       rootOrder: ["t1"],
       childOrder: {},
     });
-    ok(md.includes("\\<script>"), md);
+    ok(md.includes("\\<script\\>"), md);
     // Sweep 158: dedented out of the indented code block (the old
     // "    \\indented" pin asserted the defective rendering).
     ok(md.includes("\n   indented code"), md);
@@ -644,8 +644,8 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     const sh = readFileSync("scripts/build-linux-appimage.sh", "utf8");
     ok(sh.includes("hsqs"), "squashfs magic scanned");
     ok(sh.includes("bytes_used"), "superblock bytes_used validated");
-    ok(sh.includes('sha256sum < "$BUILT"'), "built digest is filename-independent");
-    ok(sh.includes('sha256sum < "$ARTIFACT"'), "staged digest is filename-independent");
+    ok(sh.includes("hashlib.sha256(data).hexdigest()"), "built digest hashes the validated bytes (sweep 160)");
+    ok(sh.includes('sha256sum < "$STAGED_TMP"'), "staged digest is filename-independent");
     ok(sh.includes("does not match built AppImage"), "staged copy compared to built hash");
   });
 

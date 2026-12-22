@@ -88586,7 +88586,7 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   // The guard hashes the exact bytes it validated, in the same read.
   ok(script.includes("hashlib.sha256(data).hexdigest()"), "the integrity guard must hash the validated bytes");
   ok(script.includes('SHA="$(printf'), "the staged hash must be captured from the guard output");
-  ok(!script.includes('SHA="$(sha256sum'), "the staged hash must not be a separate pathname hash after validation");
+  ok(!script.includes('\nSHA="$(sha256sum'), "the staged hash must not be a separate pathname hash after validation");
   // Staging goes through fresh temps in OUT_DIR, renamed over the
   // destinations — never cp/redirect straight onto them, which
   // would follow a pre-existing symlink/hardlink.

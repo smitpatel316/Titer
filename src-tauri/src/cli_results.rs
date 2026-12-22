@@ -90,7 +90,7 @@ fn note_inline_escape(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut slashes = 0usize;
     for c in line.chars() {
-        if "<>[]`~&".contains(c) && slashes % 2 == 0 {
+        if "<>[]`~&".contains(c) && slashes.is_multiple_of(2) {
             out.push('\\');
         }
         out.push(c);
