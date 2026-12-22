@@ -471,14 +471,46 @@ export function ProjectSidebar({ workspaceItems }: {
   // Sweep 158: the unfold is transient — revealing the active sheet
   // on open must not dirty the project or add an undo step (it
   // repeated on every reopen). A manual fold stays persisted.
+  // Sweep 160: keying only on activeNodeId missed the folder folding
+  // under the active sheet (undo of a folder delete/unfold, MCP
+  // collapsed:true) — the active row vanished and
+  // aria-activedescendant dangled. Re-apply on the folder's
+  // collapsed state too, except a fold the user just made by hand
+  // while this sheet is active: that intent stands until the active
+  // sheet changes or the folder is opened again.
+  const manuallyFoldedRef = React.useRef<{ folderId: string; activeNodeId: string | null } | null>(
+    null,
+  );
+  const activeTable = tables.find(
+    (t) => t.id === activeNodeId || t.children.some((c) => c.id === activeNodeId),
+  );
+  const activeFolder = activeTable?.folderId
+    ? folders.find((f) => f.id === activeTable.folderId)
+    : undefined;
+  const activeFolderId = activeFolder?.id;
+  const activeFolderCollapsed = activeFolder?.collapsed;
   React.useEffect(() => {
-    const table = tables.find(
-      (t) => t.id === activeNodeId || t.children.some((c) => c.id === activeNodeId),
-    );
-    const folder = table?.folderId ? folders.find((f) => f.id === table.folderId) : undefined;
-    if (folder?.collapsed) setFolderCollapsed(folder.id, false, true);
+    const manual = manuallyFoldedRef.current;
+    if (manual && manual.activeNodeId !== activeNodeId) manuallyFoldedRef.current = null;
+    if (!activeFolderId) return;
+    if (!activeFolderCollapsed) {
+      if (manuallyFoldedRef.current?.folderId === activeFolderId)
+        manuallyFoldedRef.current = null;
+      return;
+    }
+    if (manuallyFoldedRef.current?.folderId === activeFolderId) return;
+    setFolderCollapsed(activeFolderId, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeNodeId]);
+  }, [activeNodeId, activeFolderId, activeFolderCollapsed]);
+  // A folder fold/unfold by hand (row click, triangle, ←/→): record
+  // a fold so the effect above does not fight it, clear on unfold.
+  const toggleFolderCollapsed = (folder: TableFolder) => {
+    if (!folder.collapsed)
+      manuallyFoldedRef.current = { folderId: folder.id, activeNodeId };
+    else if (manuallyFoldedRef.current?.folderId === folder.id)
+      manuallyFoldedRef.current = null;
+    setFolderCollapsed(folder.id, !folder.collapsed);
+  };
 
   // The DOM id of a row, for the tree's aria-activedescendant: tables, samples
   // and their children carry it from rowDnd; info sheets, figures and orphans
@@ -525,11 +557,11 @@ export function ProjectSidebar({ workspaceItems }: {
   // A walk row is a sheet id or `folder:<id>` (sweep 158).
   const selectRow = (row: string) =>
     row.startsWith("folder:") ? selectFolder(row.slice("folder:".length)) : select(row);
-  // Sweep 159: the native Delete Sheet accelerator (Cmd/Ctrl+
-  // Backspace) fires in app-menu, which cannot see this cursor; it
-  // routes the key back here when the tree holds focus with a folder
-  // cursor (data-focused-folder-id above), and the folder — not the
-  // active sheet — is deleted.
+  // Sweep 159/160: the native Delete Folder item (Cmd/Ctrl+
+  // Backspace while this cursor is live) fires in app-menu, which
+  // tracks the cursor via data-focused-folder-id above and routes
+  // the deletion back here; the folder — not the active sheet — is
+  // deleted. Delete Sheet items always delete the sheet.
   React.useEffect(() => {
     const onDeleteFocusedFolder = (e: Event) => {
       const folderId = (e as CustomEvent<{ folderId?: string }>).detail?.folderId;
@@ -566,11 +598,11 @@ export function ProjectSidebar({ workspaceItems }: {
       ? folders.find((f) => f.id === liveFocusedFolderId)
       : undefined;
     if (focusedFolder) {
-      // Sweep 159: Cmd/Ctrl+Backspace on the folder cursor deletes
-      // the folder, never the active sheet. The native menu
-      // accelerator usually intercepts the key before this handler
-      // (app-menu routes it back via titer:delete-focused-folder);
-      // this covers the no-menu path.
+      // Sweep 159/160: Cmd/Ctrl+Backspace on the folder cursor
+      // deletes the folder, never the active sheet. The native
+      // Delete Folder accelerator usually intercepts the key before
+      // this handler (app-menu routes it back via
+      // titer:delete-focused-folder); this covers the no-menu path.
       if ((e.metaKey || e.ctrlKey) && e.key === "Backspace") {
         e.preventDefault();
         deleteFolder(focusedFolder.id);
@@ -583,9 +615,9 @@ export function ProjectSidebar({ workspaceItems }: {
       if (e.key === "ArrowDown") selectRow(rows[Math.min(rows.length - 1, i + 1)]!);
       else if (e.key === "ArrowUp") selectRow(rows[Math.max(0, i - 1)]!);
       else if (e.key === "ArrowLeft") {
-        if (!focusedFolder.collapsed) setFolderCollapsed(focusedFolder.id, true);
+        if (!focusedFolder.collapsed) toggleFolderCollapsed(focusedFolder);
       } else if (e.key === "ArrowRight") {
-        if (focusedFolder.collapsed) setFolderCollapsed(focusedFolder.id, false);
+        if (focusedFolder.collapsed) toggleFolderCollapsed(focusedFolder);
       } else if (e.key === "Home") {
         if (rows.length) selectRow(rows[0]!);
       } else if (e.key === "End") {
@@ -1104,7 +1136,7 @@ export function ProjectSidebar({ workspaceItems }: {
             open={!folder.collapsed}
             onToggle={() => {
               setFocusedFolderId(folder.id);
-              setFolderCollapsed(folder.id, !folder.collapsed);
+              toggleFolderCollapsed(folder);
             }}
             renaming={renaming === `folder:${folder.id}`}
             onRename={(name) => {
@@ -1133,7 +1165,7 @@ export function ProjectSidebar({ workspaceItems }: {
             }}
             onClick={() => {
               setFocusedFolderId(folder.id);
-              setFolderCollapsed(folder.id, !folder.collapsed);
+              toggleFolderCollapsed(folder);
             }}
             onDoubleClick={() => setTimeout(() => setRenaming(`folder:${folder.id}`))}
             onContextMenu={(e) => {
