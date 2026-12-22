@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 120 MCP tools to the model and
+// The chat backend offers a subset of the 123 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -316,17 +316,27 @@ fn arg_str<'a>(args: &'a serde_json::Value, key: &str) -> Option<&'a str> {
 /// raw JSON blob. Unknown tools fall back to their name plus the first
 /// string argument.
 pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, String) {
-    let key_args = args
-        .as_object()
-        .map(|obj| {
-            obj.iter()
-                .filter(|(k, _)| *k != "project_id")
-                .filter_map(|(_, v)| v.as_str())
-                .take(2)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
+    // A preference set is approved on its value, and the value is
+    // often not a string (a boolean, the P-value digit count), so the
+    // generic string-only key args would hide exactly what the user
+    // is confirming: name it as `key=<json value>` (sweep161).
+    let key_args = if name == "titer_set_preference" {
+        match (arg_str(args, "key"), args.get("value")) {
+            (Some(key), Some(value)) => format!("{key}={value}"),
+            _ => String::new(),
+        }
+    } else {
+        args.as_object()
+            .map(|obj| {
+                obj.iter()
+                    .filter(|(k, _)| *k != "project_id")
+                    .filter_map(|(_, v)| v.as_str())
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    };
     let summary = match name {
         "titer_list_projects" => "List projects".to_string(),
         "titer_list_tables" => "List tables".to_string(),
@@ -422,6 +432,15 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
             ),
             None => format!("Create graph on {}", arg_str(args, "table_id").unwrap_or("table")),
         },
+        // The key=value rides the label (sweep161): the confirmation
+        // row must distinguish pValueDigits=3 from graphAlerts=false.
+        "titer_set_preference" => {
+            if key_args.is_empty() {
+                "Set preference".to_string()
+            } else {
+                format!("Set preference {key_args}")
+            }
+        }
         "titer_cloud_status" => "Check cloud status".to_string(),
         "titer_cloud_list" => "List cloud files".to_string(),
         "titer_cloud_metadata" => "Read cloud file details".to_string(),
@@ -2509,6 +2528,39 @@ mod tests {
             &serde_json::json!({ "graph_id": "g-viab" }),
         );
         assert_eq!(summary, "Read g-viab graph");
+        // Sweep161: a preference set names key=<json value> in both
+        // the summary and the key args — numeric and boolean values
+        // included, not just enum strings — so the confirmation row
+        // shows exactly what will change.
+        let (summary, key) = summarize_tool_call(
+            "titer_set_preference",
+            &serde_json::json!({ "key": "pValueDigits", "value": 3 }),
+        );
+        assert_eq!(summary, "Set preference pValueDigits=3");
+        assert_eq!(key, "pValueDigits=3");
+        let (summary, key) = summarize_tool_call(
+            "titer_set_preference",
+            &serde_json::json!({ "key": "graphAlerts", "value": false }),
+        );
+        assert_eq!(summary, "Set preference graphAlerts=false");
+        assert_eq!(key, "graphAlerts=false");
+        let (summary, key) = summarize_tool_call(
+            "titer_set_preference",
+            &serde_json::json!({ "key": "noteFont", "value": "arial" }),
+        );
+        assert_eq!(summary, "Set preference noteFont=\"arial\"");
+        assert_eq!(key, "noteFont=\"arial\"");
+        // The MCP activity log records the same value: call_args is
+        // built inline in the async tool handler (no unit seam), so
+        // pin its source — dropping `value` would log which key
+        // changed but not to what (sweep161).
+        let tools_graphs = include_str!("mcp/tools_graphs.rs");
+        assert!(
+            tools_graphs.contains(
+                "let call_args = serde_json::json!({ \"project_id\": args.project_id, \"key\": args.key, \"value\": args.value });"
+            ),
+            "titer_set_preference call_args must log the value"
+        );
     }
 
     #[test]

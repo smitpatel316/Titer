@@ -251,9 +251,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     `back type ${nestedBack?.tableType}, columns ${JSON.stringify(nestedBack?.data?.columns)}, excluded ${JSON.stringify(nestedBack?.data?.excluded)}`,
   );
   check(
-    "W15b multiple table writes as Column, values verbatim (seq 162)",
-    seq162Sheets.get("Multi var")?.format === "column" &&
-      multiBack?.tableType === "column" &&
+    "W15b multiple table writes as multivariable, values verbatim (seq 162, sweep 161)",
+    seq162Sheets.get("Multi var")?.format === "multivariable" &&
+      multiBack?.tableType === "multiple" &&
       JSON.stringify(multiBack?.data?.columns) === JSON.stringify(multiData.columns) &&
       JSON.stringify(multiBack?.data?.rows) === JSON.stringify(multiData.rows),
     `back type ${multiBack?.tableType}, columns ${JSON.stringify(multiBack?.data?.columns)}`,
@@ -269,9 +269,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     seq162Warnings.some(
       (m) => m.includes("“Nested data”") && m.includes("Nested table") && m.includes("Column table"),
     ) &&
-      seq162Warnings.some(
-        (m) => m.includes("“Multi var”") && m.includes("Multiple variables table") && m.includes("Column table"),
-      ) &&
+      !seq162Warnings.some((m) => m.includes("“Multi var”")) &&
       !seq162Warnings.some((m) => m.includes("“Plain”")),
     seq162Warnings.join(" | "),
   );
@@ -1818,7 +1816,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
       emsgs.includes("its row-title heading “My Rows”") &&
       emsgs.includes("its transform link") &&
       emsgs.includes("calculated variables (Double)") &&
-      emsgs.includes("per-column variable types") &&
+      // Sweep 161: per-column variable types now write as
+      // VariableDataSet currentTypes — no longer a named loss.
+      !emsgs.includes("per-column variable types") &&
       emsgs.includes("categorical level orders") &&
       emsgs.includes("its label variable “Dose”") &&
       emsgs.includes("“LRx” has 1 colored result cell") &&
@@ -2141,7 +2141,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
         analysisParams: { test: "chi-square" } },
       a_yates: { id: "a_yates", type: "analysis", name: "Yates", parentId: "t_cont", analysisType: "chi-square",
         analysisParams: { test: "yates" } },
-      a_corr: { id: "a_corr", type: "analysis", name: "Pearson corr", parentId: "t_mv", analysisType: "correlation",
+      a_corr: { id: "a_corr", type: "analysis", name: "Pearson corr", parentId: "t_mv", analysisType: "correlation-matrix",
         analysisParams: { method: "pearson" } },
       a_spear: { id: "a_spear", type: "analysis", name: "Spearman corr", parentId: "t_mv", analysisType: "correlation",
         analysisParams: { method: "spearman" } },
@@ -2203,11 +2203,12 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     chi?.params.content.calc.oddsRatio.calculate === false,
     JSON.stringify([fisher?.params.content.calc, chi?.params.content.calc.method]));
   const corr = byTitle.get("Pearson corr");
-  check("W18d correlation writes CORRELATION parametric (seq 963)",
+  check("W18d correlation-matrix writes CORRELATION parametric, Cat excluded (seq 963, sweep 161)",
     corr?.sheet.analysisClass === "CORRELATION" &&
     corr?.params.content.experimentalDesign === "PARAMETRIC" &&
     corr?.params.content.pairwiseDesign.type === "ALL_VS_ALL" &&
-    corr?.sheet.inputDataSets.length === 4,
+    JSON.stringify(corr?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Y", "X1", "X2"]) &&
+    written.report.issues.some((i) => i.message.includes("Pearson corr") && i.message.includes("“Cat”")),
     JSON.stringify(corr?.params.content ?? null));
   const mlr = byTitle.get("MLR");
   check("W18e multiple regression writes MULTIPLE_LINEAR_REGRESSION (seq 963)",
@@ -2238,12 +2239,13 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   check("W18h written analyses read back (round-trip, seq 963)",
     backTypes.filter((x) => x.includes(":two-way-anova")).length === 3 &&
     backTypes.filter((x) => x.includes(":chi-square")).length === 2 &&
-    backTypes.some((x) => x.includes(":correlation")) &&
+    backTypes.some((x) => x.includes(":correlation-matrix")) &&
     backTypes.some((x) => x.includes(":multiple-regression")),
     backTypes.join("; "));
   const back2 = backNodes.find((n) => n.name === "2way Sidak");
   const backFisher = backNodes.find((n) => n.name === "Fisher BP");
   const backMlr = backNodes.find((n) => n.name === "MLR");
+  const backCorr = backNodes.find((n) => n.name === "Pearson corr");
   check("W18i round-trip params preserved (seq 963)",
     back2?.analysisParams?.posthoc === "sidak" &&
     back2?.analysisParams?.posthocTarget === "groups" &&
@@ -2251,8 +2253,12 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     backFisher?.analysisParams?.test === "fisher" &&
     backFisher?.analysisParams?.oddsRatio === "baptista-pike" &&
     backMlr?.analysisParams?.dependent === "Y" &&
-    JSON.stringify(backMlr?.analysisParams?.predictors) === JSON.stringify(["X1", "X2"]),
-    JSON.stringify([back2?.analysisParams, backFisher?.analysisParams, backMlr?.analysisParams]));
+    JSON.stringify(backMlr?.analysisParams?.predictors) === JSON.stringify(["X1", "X2"]) &&
+    JSON.stringify(backMlr?.analysisParams?.sets) === JSON.stringify(["Y", "X1", "X2"]) &&
+    JSON.stringify(backCorr?.analysisParams?.sets) === JSON.stringify(["Y", "X1", "X2"]) &&
+    JSON.stringify(backFisher?.analysisParams?.sets) === JSON.stringify(["Event", "NoEvent"]) &&
+    backFisher?.analysisParams?.effectSizes === false,
+    JSON.stringify([back2?.analysisParams, backFisher?.analysisParams, backMlr?.analysisParams, backCorr?.analysisParams]));
 }
 
 
@@ -2273,13 +2279,13 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     anova_no_effect: ana("anova_no_effect", "anova", { posthoc: "none", effectSizes: false, sets: ["A", "B"] }),
     kw_default: ana("kw_default", "kruskal-wallis", { posthoc: "dunn", sets: ["A", "B", "C"] }),
     kw_no_effect: ana("kw_no_effect", "kruskal-wallis", { posthoc: "none", effectSizes: false, sets: ["A", "B", "C"] }),
-    tukey_compared: ana("tukey_compared", "anova", { posthoc: "tukey", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    bonf_compared: ana("bonf_compared", "anova", { posthoc: "bonferroni", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    dun_compared: ana("dun_compared", "anova", { posthoc: "dunnett", control: "A", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    none_compared: ana("none_compared", "anova", { posthoc: "none", compared: ["A^@B"], sets: ["A", "B"] }),
+    tukey_compared: ana("tukey_compared", "anova", { posthoc: "tukey", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    bonf_compared: ana("bonf_compared", "anova", { posthoc: "bonferroni", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    dun_compared: ana("dun_compared", "anova", { posthoc: "dunnett", control: "A", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    none_compared: ana("none_compared", "anova", { posthoc: "none", compared: ["A\u0000B"], sets: ["A", "B"] }),
     wil_inert: ana("wil_inert", "one-sample-t", { hypotheticalValue: 0, gaussian: false, lognormal: true, bayesFactor: true, equivalenceLower: -1, equivalenceUpper: 1, sets: ["A"] }),
     bad_sets: ana("bad_sets", "anova", { posthoc: "none", sets: ["A", 2] }),
-    bad_compared: ana("bad_compared", "anova", { posthoc: "bonferroni", compared: "A^@B", sets: ["A", "B", "C"] }),
+    bad_compared: ana("bad_compared", "anova", { posthoc: "bonferroni", compared: "A\u0000B", sets: ["A", "B", "C"] }),
     bad_posthoc: ana("bad_posthoc", "anova", { posthoc: 3, sets: ["A", "B", "C"] }),
     kw_tukey: ana("kw_tukey", "kruskal-wallis", { posthoc: "tukey", sets: ["A", "B", "C"] }),
     anova_dunn: ana("anova_dunn", "anova", { posthoc: "dunn", sets: ["A", "B", "C"] }),
@@ -2330,12 +2336,249 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const back = await convertPrism(written.bytes, "s160.prism");
   const backParams = (name: string) =>
     (Object.values(back.project.nodes).find((n) => n.name === name) as any)?.analysisParams;
+  check("S160f imported compared is the canonical pairKey (NUL-joined, sweep 161)",
+    JSON.stringify(backParams("bonf_compared")?.compared) === JSON.stringify(["A\u0000B"]),
+    JSON.stringify(backParams("bonf_compared")?.compared));
   check("S160e KW/one-sample effectSizes round-trip (false kept, absent defaults true)",
     backParams("kw_default")?.effectSizes === true &&
     backParams("kw_no_effect")?.effectSizes === false &&
     backParams("wil_inert")?.effectSizes === true,
     JSON.stringify([backParams("kw_default"), backParams("kw_no_effect"), backParams("wil_inert")]));
 }
+
+
+// Sweep 161 (PRISM): pairKey separator, sets subsets, correlation
+// semantics, two-way/chi defaults and single-family refusals, effective
+// contingency shape, MLR variable types/fallback, multivariable table
+// shape, malformed/prototype params, importer sets/intercept/variableInfo.
+// Pins are UNRUN in the fix lane (no builds); the gate runs them.
+{
+  const mv161 = {
+    id: "t_mv161", type: "table", name: "MV161", parentId: null, tableType: "multiple",
+    data: {
+      columns: ["Title", "Y", "X1", "X2", "Cat", "Empty", "Code", "Label"],
+      rows: [
+        ["r1", "3", "1", "2", "a", null, "1", "id1"],
+        ["r2", "5", "2", "1", "b", null, "2", "id2"],
+        ["r3", "7", "3", "4", "a", null, "1", "id3"],
+        ["r4", "9", "4", "3", "b", null, "2", "id4"],
+      ],
+      variableTypes: {
+        Code: { type: "categorical", manual: true },
+        Label: { type: "label", manual: true },
+      },
+      labelVariable: "Label",
+    },
+  };
+  const cont161 = {
+    id: "t_cont161", type: "table", name: "Cont161", parentId: null, tableType: "contingency",
+    data: { columns: ["Title", "A", "B", "Empty"], rows: [["r1", "10", "20", null], ["r2", "15", "5", null], ["r3", null, "7", null]] },
+  };
+  const cont3 = {
+    id: "t_cont3", type: "table", name: "Cont3", parentId: null, tableType: "contingency",
+    data: { columns: ["Title", "A", "B"], rows: [["r1", "10", "20"], ["r2", "15", "5"], ["r3", "8", "9"]] },
+  };
+  const grp161 = {
+    id: "t_grp161", type: "table", name: "Grp161", parentId: null, tableType: "grouped",
+    data: { columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
+      rows: [["r1", "1", "2", "5", "6"], ["r2", "2", "3", "6", "7"], ["r3", "3", "4", "7", "8"]] },
+  };
+  const xy161 = {
+    id: "t_xy161", type: "table", name: "XY161", parentId: null, tableType: "xy",
+    data: { columns: ["Title", "X", "Ya", "Yb"], rows: [["r1", "1", "2", "9"], ["r2", "2", "4", "7"], ["r3", "3", "6", "5"], ["r4", "4", "8", "3"]] },
+  };
+  const ana161 = (id: string, parentId: string, analysisType: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId, analysisType, analysisParams,
+  });
+  const nodes161: Record<string, unknown> = {
+    t_mv161: mv161, t_cont161: cont161, t_cont3: cont3, t_grp161: grp161, t_xy161: xy161,
+    corr_sets: ana161("corr_sets", "t_mv161", "correlation-matrix", { method: "pearson", sets: ["Y", "X1"] }),
+    corr_default: ana161("corr_default", "t_mv161", "correlation-matrix", { method: "pearson" }),
+    corr_no_effect: ana161("corr_no_effect", "t_mv161", "correlation-matrix", { method: "pearson", effectSizes: false, sets: ["Y", "X1"] }),
+    plain_corr_mv: ana161("plain_corr_mv", "t_mv161", "correlation", { method: "pearson" }),
+    corr_bad_sets: ana161("corr_bad_sets", "t_mv161", "correlation-matrix", { method: "pearson", sets: ["Y", "Nope"] }),
+    corr_dup_sets: ana161("corr_dup_sets", "t_mv161", "correlation-matrix", { method: "pearson", sets: ["Y", "Y"] }),
+    corr_malformed_sets: ana161("corr_malformed_sets", "t_mv161", "correlation-matrix", { method: "pearson", sets: "Y" }),
+    mlr_sets: ana161("mlr_sets", "t_mv161", "multiple-regression", { dependent: "Y", sets: ["Y", "X1", "X2"] }),
+    mlr_fallback: ana161("mlr_fallback", "t_mv161", "multiple-regression", { dependent: "Y" }),
+    mlr_label_excluded: ana161("mlr_label_excluded", "t_mv161", "multiple-regression", { dependent: "Y", sets: ["Y", "X1", "Label", "Empty"] }),
+    mlr_code: ana161("mlr_code", "t_mv161", "multiple-regression", { dependent: "Y", predictors: ["Code"] }),
+    mlr_empty: ana161("mlr_empty", "t_mv161", "multiple-regression", { dependent: "Y", predictors: ["Empty"] }),
+    mlr_outside_sets: ana161("mlr_outside_sets", "t_mv161", "multiple-regression", { dependent: "Y", predictors: ["X2"], sets: ["Y", "X1"] }),
+    mlr_dup_pred: ana161("mlr_dup_pred", "t_mv161", "multiple-regression", { dependent: "Y", predictors: ["X1", "X1"] }),
+    chi_default: ana161("chi_default", "t_cont161", "chi-square", {}),
+    chi_sets: ana161("chi_sets", "t_cont161", "chi-square", { test: "chi-square", sets: ["A", "B"], effectSizes: false }),
+    chi_bad_sets: ana161("chi_bad_sets", "t_cont161", "chi-square", { sets: ["A", "Nope"] }),
+    chi_fisher3: ana161("chi_fisher3", "t_cont3", "chi-square", { test: "fisher" }),
+    chi_bp3: ana161("chi_bp3", "t_cont3", "chi-square", { test: "chi-square", oddsRatio: "baptista-pike" }),
+    chi_bad_test: ana161("chi_bad_test", "t_cont3", "chi-square", { test: "bogus" }),
+    chi_malformed_test: ana161("chi_malformed_test", "t_cont3", "chi-square", { test: 3 }),
+    tw_default: ana161("tw_default", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single" }),
+    tw_sphericity: ana161("tw_sphericity", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "none", posthocTarget: "groups", sphericity: false }),
+    tw_single_tukey: ana161("tw_single_tukey", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "tukey", posthocTarget: "groups", posthocFamily: "single" }),
+    tw_single_none: ana161("tw_single_none", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "none", posthocTarget: "groups", posthocFamily: "single" }),
+    tw_family_bogus: ana161("tw_family_bogus", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "bogus" }),
+    tw_design_malformed: ana161("tw_design_malformed", "t_grp161", "two-way-anova", { design: 3, posthoc: "none", posthocTarget: "groups" }),
+    tw_posthoc_malformed: ana161("tw_posthoc_malformed", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: 3, posthocTarget: "groups" }),
+    tw_target_malformed: ana161("tw_target_malformed", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "none", posthocTarget: 3 }),
+    tw_target_bogus: ana161("tw_target_bogus", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "none", posthocTarget: "bogus" }),
+    tw_compared_malformed: ana161("tw_compared_malformed", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", compared: "x" }),
+    tw_fdrq_string: ana161("tw_fdrq_string", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "fdr", posthocTarget: "groups", fdrQ: "5" }),
+    tw_fdrq_floor: ana161("tw_fdrq_floor", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "fdr", posthocTarget: "groups", fdrQ: 0.001 }),
+    tw_fdr_ctor: ana161("tw_fdr_ctor", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "fdr", posthocTarget: "groups", fdrMethod: "constructor" }),
+    tw_posthoc_ctor: ana161("tw_posthoc_ctor", "t_grp161", "two-way-anova", { design: "ordinary", posthoc: "constructor", posthocTarget: "groups" }),
+    xy_corr_matrix: ana161("xy_corr_matrix", "t_xy161", "correlation", { method: "pearson", mode: "matrix" }),
+    xy_corr_default: ana161("xy_corr_default", "t_xy161", "correlation", { method: "pearson" }),
+    xy_corr_bad_method: ana161("xy_corr_bad_method", "t_xy161", "correlation", { method: 3, mode: "matrix" }),
+    corr_matrix_xy: ana161("corr_matrix_xy", "t_xy161", "correlation-matrix", { method: "pearson" }),
+  };
+  const proj161 = {
+    nodes: nodes161,
+    rootOrder: ["t_mv161", "t_cont161", "t_cont3", "t_grp161", "t_xy161"],
+    childOrder: {
+      t_mv161: Object.keys(nodes161).filter((k) => (nodes161[k] as any).parentId === "t_mv161"),
+      t_cont161: Object.keys(nodes161).filter((k) => (nodes161[k] as any).parentId === "t_cont161"),
+      t_cont3: Object.keys(nodes161).filter((k) => (nodes161[k] as any).parentId === "t_cont3"),
+      t_grp161: Object.keys(nodes161).filter((k) => (nodes161[k] as any).parentId === "t_grp161"),
+      t_xy161: Object.keys(nodes161).filter((k) => (nodes161[k] as any).parentId === "t_xy161"),
+    },
+    activeNodeId: "t_mv161",
+  };
+  const written161 = await writePrism(proj161 as never, "2.15.17");
+  const z161 = await JSZip.loadAsync(written161.bytes);
+  const byTitle161 = new Map<string, { sheet: any; params: any }>();
+  const dataSheets161 = new Map<string, any>();
+  const dataSets161 = new Map<string, any>();
+  for (const path of Object.keys(z161.files)) {
+    if (path.startsWith("analyses/") && path.endsWith("/sheet.json")) {
+      const uid = path.split("/")[1];
+      const sheet = JSON.parse(await z161.file(path)!.async("string"));
+      const params = JSON.parse(await z161.file(`analyses/${uid}/parameters.json`)!.async("string"));
+      byTitle161.set(sheet.title, { sheet, params });
+    } else if (path.startsWith("data/sheets/") && path.endsWith("/sheet.json")) {
+      const sheet = JSON.parse(await z161.file(path)!.async("string"));
+      if (sheet.title) dataSheets161.set(sheet.title, sheet);
+    } else if (path.startsWith("data/sets/") && path.endsWith(".json")) {
+      const set = JSON.parse(await z161.file(path)!.async("string"));
+      if (set.title) dataSets161.set(set.title, set);
+    }
+  }
+  const notWritten161 = written161.report.analysesNotWritten.join("\n");
+  const warnings161 = written161.report.issues.map((i) => i.message).join("\n");
+  const inputs161 = (name: string) => byTitle161.get(name)?.sheet.inputDataSets.map((i: any) => i.title);
+  check("S161a multivariable table shape + VariableDataSet currentTypes",
+    dataSheets161.get("MV161")?.table?.format === "multivariable" &&
+    dataSheets161.get("MV161")?.table?.dataFormat === "y_single" &&
+    dataSets161.get("Cat")?.["@class"] === "VariableDataSet" &&
+    dataSets161.get("Cat")?.currentType === "categorical" &&
+    dataSets161.get("Code")?.currentType === "categorical" &&
+    dataSets161.get("Label")?.currentType === "label" &&
+    dataSets161.get("Y")?.currentType === "continuous",
+    JSON.stringify([dataSheets161.get("MV161")?.table, dataSets161.get("Cat"), dataSets161.get("Code")]));
+  check("S161b correlation sets subset, text/empty excluded, effectSizes:false warned",
+    JSON.stringify(inputs161("corr_sets")) === JSON.stringify(["Y", "X1"]) &&
+    JSON.stringify(inputs161("corr_default")) === JSON.stringify(["Y", "X1", "X2", "Code"]) &&
+    warnings161.includes("corr_default") && warnings161.includes("“Cat”") &&
+    warnings161.includes("corr_no_effect") && warnings161.includes("effectSizes: false"),
+    JSON.stringify([inputs161("corr_sets"), inputs161("corr_default")]) + " || " + warnings161.replace(/\n/g, " | "));
+  check("S161c plain correlation registers off XY-matrix; XY matrix writes Y datasets",
+    !byTitle161.has("plain_corr_mv") && notWritten161.includes("plain_corr_mv") &&
+    !byTitle161.has("xy_corr_default") && !byTitle161.has("corr_matrix_xy") &&
+    JSON.stringify(inputs161("xy_corr_matrix")) === JSON.stringify(["Ya", "Yb"]),
+    notWritten161.replace(/\n/g, " | "));
+  check("S161d MLR sets scope, fallback excludes label/empty, categorical/empty register",
+    JSON.stringify(inputs161("mlr_sets")) === JSON.stringify(["Y", "X1", "X2"]) &&
+    JSON.stringify(inputs161("mlr_label_excluded")) === JSON.stringify(["Y", "X1"]) &&
+    ["mlr_fallback", "mlr_code", "mlr_empty", "mlr_outside_sets", "mlr_dup_pred"]
+      .every((n) => !byTitle161.has(n) && notWritten161.includes(n)),
+    JSON.stringify([inputs161("mlr_sets"), inputs161("mlr_label_excluded")]) + " || " + notWritten161.replace(/\n/g, " | "));
+  check("S161e chi effective shape (complete rows x data-bearing cols) + sets + effect warning",
+    byTitle161.get("chi_default")?.params.content.calc.method === "FISHER_EXACT_TEST" &&
+    JSON.stringify(inputs161("chi_default")) === JSON.stringify(["A", "B"]) &&
+    JSON.stringify(inputs161("chi_sets")) === JSON.stringify(["A", "B"]) &&
+    warnings161.includes("chi_default") && warnings161.includes("effect-size confidence intervals") &&
+    !warnings161.split("\n").some((m) => m.includes("chi_sets") && m.includes("effect-size")),
+    JSON.stringify([byTitle161.get("chi_default")?.params.content.calc, inputs161("chi_default")]));
+  check("S161f fisher/Baptista-Pike off effective 2x2 and malformed chi params register",
+    ["chi_fisher3", "chi_bp3", "chi_bad_test", "chi_malformed_test", "chi_bad_sets"]
+      .every((n) => !byTitle161.has(n) && notWritten161.includes(n)),
+    notWritten161.replace(/\n/g, " | "));
+  check("S161g two-way effectSizes default true; sphericity:false ordinary writes",
+    byTitle161.get("tw_default")?.params.content.report.effectSizes === true &&
+    byTitle161.has("tw_sphericity"),
+    JSON.stringify(byTitle161.get("tw_default")?.params.content.report));
+  check("S161h two-way single-family/malformed/prototype params register",
+    ["tw_single_tukey", "tw_single_none", "tw_family_bogus", "tw_design_malformed", "tw_posthoc_malformed",
+     "tw_target_malformed", "tw_target_bogus", "tw_compared_malformed", "tw_fdrq_string", "tw_fdrq_floor",
+     "tw_fdr_ctor", "tw_posthoc_ctor", "corr_bad_sets", "corr_dup_sets", "corr_malformed_sets", "xy_corr_bad_method"]
+      .every((n) => !byTitle161.has(n) && notWritten161.includes(n)),
+    notWritten161.replace(/\n/g, " | "));
+  // Importer mutations of the written file (sweep 161): MLR intercept /
+  // duplicate predictor / variableInfo, correlation pairwise design /
+  // exclude-incomplete / confidence, contingency extras.
+  const mutate161 = async (title: string, fn: (params: any) => void) => {
+    const z = await JSZip.loadAsync(written161.bytes);
+    for (const path of Object.keys(z.files)) {
+      if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+      const sheet = JSON.parse(await z.file(path)!.async("string"));
+      if (sheet.title !== title) continue;
+      const uid = path.split("/")[1];
+      const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+      fn(params);
+      z.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+      break;
+    }
+    return convertPrism(await z.generateAsync({ type: "uint8array" }), "s161.prism");
+  };
+  const back161 = await convertPrism(written161.bytes, "s161.prism");
+  const backNode161 = (back: any, name: string) =>
+    Object.values(back.project.nodes).find((n: any) => n.name === name) as any;
+  check("S161i importer sets + chi effectSizes bool round-trip",
+    backNode161(back161, "corr_sets")?.analysisType === "correlation-matrix" &&
+    JSON.stringify(backNode161(back161, "corr_sets")?.analysisParams?.sets) === JSON.stringify(["Y", "X1"]) &&
+    JSON.stringify(backNode161(back161, "mlr_sets")?.analysisParams?.sets) === JSON.stringify(["Y", "X1", "X2"]) &&
+    JSON.stringify(backNode161(back161, "chi_sets")?.analysisParams?.sets) === JSON.stringify(["A", "B"]) &&
+    backNode161(back161, "chi_sets")?.analysisParams?.effectSizes === false &&
+    backNode161(back161, "xy_corr_matrix")?.analysisType === "correlation" &&
+    backNode161(back161, "xy_corr_matrix")?.analysisParams?.mode === "matrix",
+    JSON.stringify(["corr_sets", "mlr_sets", "chi_sets", "xy_corr_matrix"].map((n) => backNode161(back161, n)?.analysisParams)));
+  const noIntercept = await mutate161("mlr_sets", (params) => {
+    params.content.model.modelDef = params.content.model.modelDef.filter((c: any) => c.componentType !== "INTERCEPT");
+  });
+  const dupPred = await mutate161("mlr_sets", (params) => {
+    params.content.model.modelDef.push(params.content.model.modelDef[1]);
+  });
+  const catVar = await mutate161("mlr_sets", (params) => {
+    params.content.model.variableInfo[1].variableType = "CATEGORICAL";
+  });
+  check("S161j MLR importer: exactly one intercept, no dup predictors, CONTINUOUS only",
+    noIntercept.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("no intercept")) &&
+    dupPred.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("more than once")) &&
+    catVar.report.analysesUnsupported.some((x) => x.includes("mlr_sets") && x.includes("CATEGORICAL")),
+    [noIntercept, dupPred, catVar].map((b) => b.report.analysesUnsupported.join(" | ")).join(" || "));
+  const pairwise = await mutate161("corr_sets", (params) => {
+    params.content.pairwiseDesign.type = "ALL_VS_CONTROL";
+  });
+  const excludeConf = await mutate161("corr_sets", (params) => {
+    params.content.options.excludeIncompleteRows = true;
+    params.content.options.confidenceLevel = 99;
+  });
+  check("S161k correlation importer: pairwise design unsupported, exclude/confidence warned",
+    pairwise.report.analysesUnsupported.some((x) => x.includes("corr_sets") && x.includes("ALL_VS_CONTROL")) &&
+    backNode161(excludeConf, "corr_sets")?.analysisType === "correlation-matrix" &&
+    excludeConf.report.issues.some((i) => i.message.includes("corr_sets") && i.message.includes("pairwise-complete")) &&
+    excludeConf.report.issues.some((i) => i.message.includes("corr_sets") && i.message.includes("99%")),
+    pairwise.report.analysesUnsupported.join(" | ") + " || " + excludeConf.report.issues.map((i) => i.message).join(" | "));
+  const assoc = await mutate161("chi_sets", (params) => {
+    params.content.calc.associationMeasures.calculate = true;
+  });
+  check("S161l contingency importer extras match runner (RR/diff/proportions always, OR widening named)",
+    backNode161(assoc, "chi_sets")?.analysisParams?.effectSizes === true &&
+    back161.report.issues.some((i) => i.message.includes("chi_sets") && i.message.includes("odds ratio is always reported")) &&
+    !back161.report.issues.some((i) => i.message.includes("relative-risk calculation is not transferred")),
+    back161.report.issues.map((i) => i.message).join(" | "));
+}
+
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

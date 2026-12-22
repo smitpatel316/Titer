@@ -133,7 +133,9 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
   expect(escapeNoteText("1.")).toBe("1\\.");
   expect(escapeNoteText("1)")).toBe("1\\)");
   expect(escapeNoteText("$$")).toBe("\\$\\$");
-  expect(escapeNoteText("$$x$$")).toBe("\\$\\$x$$");
+  // Sweep 161: every "$" escapes (inline $..$ math is text too),
+  // not just a leading "$$" block opener.
+  expect(escapeNoteText("$$x$$")).toBe("\\$\\$x\\$\\$");
   expect(escapeNoteText(" \t# Head")).toBe("   \\# Head");
   expect(
     escapeNoteText("**bold** *italic* __underline__ [x](url) <img> `code` ~~gone~~ R&D"),
@@ -162,4 +164,91 @@ test("sweep-159: report escaping treats sibling fields as text", async () => {
   expect(prose).toContain("- **Warning:** \\*\\*x\\*\\* \\[y\\](z) \\<b\\> \\& \\~ failed");
   expect(prose).not.toContain("[y](z)");
   expect(prose).not.toContain("<b>");
+});
+
+// Sweep 161 (CLI/report): a "Data analyzed" set name is leading
+// structure in its standalone paragraph; inline $..$ math is text
+// in every escape set (mdCell/inlineEscape/note/floating link);
+// the fitted curve joins the omitted-tables notice after best-fit
+// values; every project-report analysis block carries its Type.
+test("sweep-161: data-analyzed structure, $math$ text, curve notice, analysis Type", async () => {
+  const md = formatAnalysisMarkdown("Fit", {
+    testType: "nonlinear-regression",
+    analyzed: {
+      sets: [{ name: "# Head", n: 3 }, { name: "Drug $x$", n: 3 }],
+      how: "vs",
+      detail: "paired $y$",
+      left: [],
+    },
+    fit: { sets: ["# Head"], rows: [] },
+    curve: [{ x: 1, y: 2 }],
+    stats: [],
+    groups: [],
+    notes: "cost $5 and $10 total",
+  });
+  expect(md).toContain("## Data analyzed\n\n\\# Head (n = 3) vs. Drug \\$x\\$ (n = 3) — paired \\$y\\$");
+  expect(md).not.toContain("\n# Head");
+  expect(md).toContain("cost \\$5 and \\$10 total");
+  expect(md).toContain(
+    "_Additional result tables in Titer are not included in this copy: best-fit values, fitted curve._",
+  );
+  expect(mdCell("$x$")).toBe("\\$x\\$");
+  // CodeRabbit #495: a dollar-bearing string stat escapes once
+  // (mdTable owns it), not three backslashes deep.
+  const dollar = formatAnalysisMarkdown("Fit", {
+    testType: "compare-two-groups",
+    // Loader admits a string stat value; StatRow types it number.
+    stats: [{ label: "Cost", value: "$5" as unknown as number }],
+    groups: [],
+    notes: "",
+  });
+  expect(dollar).toContain("| Cost | \\$5 |");
+  expect(dollar).not.toContain("\\\\\\$5");
+  expect(inlineEscape("$x$")).toBe("\\$x\\$");
+  expect(escapeNoteText("$x$")).toBe("\\$x\\$");
+
+  const report = formatProjectReportMarkdown({
+    nodes: {
+      t1: {
+        id: "t1",
+        type: "table",
+        name: "Data",
+        parentId: null,
+        tableType: "column",
+        data: { columns: [], rows: [] },
+        floatingNotes: [{ id: "fn1", text: "see note", link: "a $x$ b" }],
+      },
+      a1: {
+        id: "a1",
+        type: "analysis",
+        name: "Ready",
+        parentId: "t1",
+        analysisType: "anova",
+        cachedResult: { testType: "anova", stats: [], groups: [], notes: "" },
+      },
+      a2: {
+        id: "a2",
+        type: "analysis",
+        name: "FromCache",
+        parentId: "t1",
+        cachedResult: { testType: "compare-two-groups", stats: [], groups: [], notes: "" },
+      },
+      a3: { id: "a3", type: "analysis", name: "Pending", parentId: "t1" },
+      a4: {
+        id: "a4",
+        type: "analysis",
+        name: "Bad",
+        parentId: "t1",
+        cachedResult: { error: "boom" },
+      },
+    } as never,
+    rootOrder: ["t1"],
+    childOrder: { t1: ["a1", "a2", "a3", "a4"] },
+  });
+  expect(report).toContain("(a \\$x\\$ b)");
+  expect(report).toContain("Type: `anova`");
+  expect(report).toContain("Type: `compare-two-groups`");
+  // Pending (no type anywhere) and Bad (error, no testType) both
+  // fall back to unknown — every analysis block carries a Type.
+  expect(report.match(/Type: `unknown`/g)).toHaveLength(2);
 });

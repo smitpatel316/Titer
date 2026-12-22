@@ -772,7 +772,8 @@ try {
       { table: "My layout µ", what: "saved layout presets", token: "My layout µ" },
       { table: "MV cases", what: "multiple table type flattened", token: "MV cases" },
       { table: "Competing risks cohort", what: "multiple table type flattened (CR)", token: "Competing risks cohort" },
-      { table: "MV cases", what: "variableTypes lost", token: "variable types" },
+      // Sweep 161: MV variable types write as VariableDataSet
+      // currentTypes in the native multivariable table — no longer lost.
       { table: "MV cases", what: "levelOrder lost", token: "level orders" },
       { table: "MV cases", what: "calculated formulas lost", token: "calculated" },
       { table: "MV cases", what: "labelVariable lost", token: "label variable" },

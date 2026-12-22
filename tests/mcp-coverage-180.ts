@@ -797,6 +797,28 @@ const ROWS: Row[] = [
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
+    item: "964",
+    title: "Preferences (11 scalar keys) + update status MCP tools",
+    status: "covered",
+    note:
+      "titer_get_preferences + titer_set_preference cover ONLY the 11 scalar keys in MCP_PREFERENCES " +
+      "(zoom reset, note/default font, measurement unit, title autocomplete, graph alerts, auto-update " +
+      "check, P-value format/digits, auto-create info, extended log); titer_update_status is read-only. " +
+      "The Preferences remainder — autosave, theme, decimalSeparator, categoryAutocomplete, the FlowJo " +
+      "module toggle, feedback sharing, print settings — plus object settings and telemetry consent " +
+      "stay dialog-only and are tracked as open remainder in qa/mcp-parity-audit-2026-12-22.md, not as " +
+      "a gap row here: a gap row reddens this 1.8 gate for seq-964 work outside its scope (sweep161). " +
+      "This row guards the landed surface against regression.",
+    checks: [
+      { kind: "tools", tools: ["titer_get_preferences", "titer_set_preference", "titer_update_status"] },
+      { kind: "toolGroup", group: "settings", tool: "titer_set_preference" },
+      { kind: "toolGroup", group: "settings", tool: "titer_update_status" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeSetPreference" },
+      { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "Object.hasOwn(MCP_PREFERENCES, key)" },
+      { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "stale cached manifest" },
+    ],
+  },
+  {
     item: "FlowJo F2a",
     title: "FlowJo F2a compensation (seq 447): titer_apply_flow_compensation",
     status: "covered",
@@ -1652,7 +1674,7 @@ const ROWS: Row[] = [
   },
 
   // ── No meaningful MCP operation ──
-  { item: "225", title: "Unified Preferences dialog", status: "na", note: "App settings, not project operations; MCP has no settings surface (allowlist toggles are Tauri commands for the Settings UI, by design).", checks: [] },
+  { item: "225", title: "Unified Preferences dialog", status: "na", note: "The dialog as a whole is not an MCP surface: seq 964 exposed 11 scalar keys + update status (row 964); autosave, theme, decimalSeparator, categoryAutocomplete, the FlowJo toggle, feedback sharing, print settings, object settings, telemetry consent and the allowlist toggles stay dialog-only (allowlist toggles are Tauri commands for the Settings UI, by design).", checks: [] },
   { item: "227", title: "Print + Page Setup", status: "na", note: "Local OS dialog; MCP equivalent is export to PDF via titer_export_graph/export_figure.", checks: [] },
   { item: "231", title: "Select Row/Column", status: "na", note: "Transient UI selection state; MCP addresses data by id, not cursor.", checks: [] },
   { item: "239", title: "Manual zoom", status: "na", note: "View state only; no project effect.", checks: [] },

@@ -492,6 +492,11 @@ export function ProjectSidebar({ workspaceItems }: {
   React.useEffect(() => {
     const manual = manuallyFoldedRef.current;
     if (manual && manual.activeNodeId !== activeNodeId) manuallyFoldedRef.current = null;
+    // Sweep 161: the manual fold only stands for its own folder —
+    // if the active sheet's folder is now a different one (the table
+    // was moved/ungrouped, undo, MCP) without the sheet changing,
+    // the stale record must not suppress a later auto-unfold.
+    if (manual && activeFolderId !== manual.folderId) manuallyFoldedRef.current = null;
     if (!activeFolderId) return;
     if (!activeFolderCollapsed) {
       if (manuallyFoldedRef.current?.folderId === activeFolderId)
@@ -1135,7 +1140,9 @@ export function ProjectSidebar({ workspaceItems }: {
             selected={liveFocusedFolderId === folder.id}
             open={!folder.collapsed}
             onToggle={() => {
-              setFocusedFolderId(folder.id);
+              // Sweep 161: focus the tree like selectFolder does, so
+              // keyboard nav continues from the folder cursor.
+              selectFolder(folder.id);
               toggleFolderCollapsed(folder);
             }}
             renaming={renaming === `folder:${folder.id}`}
@@ -1164,7 +1171,7 @@ export function ProjectSidebar({ workspaceItems }: {
               listRef.current?.focus();
             }}
             onClick={() => {
-              setFocusedFolderId(folder.id);
+              selectFolder(folder.id);
               toggleFolderCollapsed(folder);
             }}
             onDoubleClick={() => setTimeout(() => setRenaming(`folder:${folder.id}`))}

@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.18",
+    title: "Titer 2.15.18 \u2014 Prism Multiple Variables tables write natively; sweep-161 fixes",
+    items: [
+      "Prism export: Multiple Variables tables now write as native multivariable tables (variable types included), so multiple-regression and correlation-matrix analyses on them round-trip to Prism and back; data-set subsets (sets) are honoured by the correlation, chi-square and regression writers and importers.",
+      "Reports and CLI: dollar amounts and $math$ in names, notes and statistics stay literal text in Markdown/CSV/JSON exports, fitted curves are named in the omitted-tables notice, and extra cached-result fields are preserved instead of dropped.",
+      "Clipboard and folders: drawing paste/cut can no longer land in a different tab than it started in, and a manually folded folder no longer stays folded when you switch folders.",
+      "AI tools: invalid preference keys are refused cleanly, set values are visible in the activity log, and update status reports unknown instead of trusting a stale cached manifest.",
+    ],
+  },
+  {
     version: "2.15.17",
     title: "Titer 2.15.17 \u2014 Prism write: two-way ANOVA, contingency, correlation, multiple regression",
     items: [

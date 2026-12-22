@@ -38,6 +38,7 @@ import { parseCsv } from "./prism-csv";
 import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnFormat, type XConversion } from "./date-time";
 import { newConstantId, readInfoConstants } from "./info-sheets";
 import { summarySubcolumns, type SummaryFormat } from "./summary-format";
+import { pairKey } from "./columns";
 
 export interface ConvertIssue {
   severity: "error" | "warning";
@@ -472,6 +473,8 @@ interface PrismFitModel {
     variables?: { col?: { uid?: string; title?: string } }[];
   }[];
   weighting?: { type?: string };
+  /** Multiple linear regression (seq 963): each variable's type. */
+  variableInfo?: { variable?: { col?: { uid?: string; title?: string } }; variableType?: string }[];
   /** Simple linear regression: force the line through a fixed point. */
   constrainLineToFixedPoint?: boolean;
   fixedPoint?: { x?: number; y?: number };
@@ -517,7 +520,12 @@ interface PrismAnalysisParameters {
       pValueTailType?: string;
       significanceLevel?: number;
       includeInteractionTerm?: boolean;
+      /** Correlation (seq 963): listwise vs pairwise-complete, CI level. */
+      excludeIncompleteRows?: boolean;
+      confidenceLevel?: number;
     };
+    /** Correlation (seq 963): the pairwise design (ALL_VS_ALL matrix). */
+    pairwiseDesign?: { type?: string };
     report?: { effectSizes?: boolean };
     postTests?: {
       type?: string;
@@ -2454,7 +2462,7 @@ export async function convertPrism(
               return {
                 posthoc,
                 ...extra,
-                compared: setNames.filter((n) => n !== control).map((n) => `${control}^@${n}`),
+                compared: setNames.filter((n) => n !== control).map((n) => pairKey(control, n)),
               };
             warn(
               `the ${posthoc} comparisons against a control are not transferred — the ANOVA imports without comparisons.`,
@@ -2479,7 +2487,7 @@ export async function convertPrism(
               const a = setNameOf(pair.first?.col?.uid);
               const b = setNameOf(pair.second?.col?.uid);
               return a && b && a !== b && setNames.includes(a) && setNames.includes(b)
-                ? [`${a}^@${b}`]
+                ? [pairKey(a, b)]
                 : [];
             });
             if (compared.length && compared.length === pairs.length) return { posthoc, ...extra, compared };
@@ -2705,6 +2713,28 @@ export async function convertPrism(
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
       if (content.options?.pValueTailType && content.options.pValueTailType !== "P_VALUE_TWO_TAILED")
         warn("the one-tailed P value is not transferred — Titer reports the two-tailed P value.");
+      // Sets subset (sweep 161): the sheet's input datasets, resolved
+      // to the names params.sets selects by. An unresolved input, a
+      // duplicated input, or another dataset in the table sharing an
+      // input's title (Titer selects by name and cannot tell them
+      // apart) is unsupported — never widened to the whole table.
+      const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+      const tableSetNames963 = (parentEntry?.datasetUids ?? [])
+        .map((uid) => setNameOf(uid))
+        .filter((n): n is string => n !== undefined);
+      const setsProblem963 = (min: number): string | undefined => {
+        if (inputs.length < min)
+          return `fewer than ${min} input datasets in the archive`;
+        if (inputNames.some((n) => n === undefined))
+          return "an input dataset has no imported columns";
+        const names = inputNames as string[];
+        if (new Set(names).size !== names.length)
+          return "two input datasets resolve to the same data set";
+        const ambiguous = names.find((n) => tableSetNames963.filter((m) => m === n).length > 1);
+        if (ambiguous !== undefined)
+          return `another dataset in the table shares the title “${ambiguous}”; Titer selects data sets by name and cannot tell them apart`;
+        return undefined;
+      };
       let nodeType: AnalysisType | undefined;
       let nodeParams: Record<string, unknown> | undefined;
       if (analysisClass === "CONTINGENCY_TABLE") {
@@ -2723,23 +2753,64 @@ export async function convertPrism(
           );
           continue;
         }
+        const problem = setsProblem963(2);
+        if (problem) {
+          report.analysesUnsupported.push(`${name} (CONTINGENCY_TABLE — ${problem})`);
+          continue;
+        }
+        const sets = inputNames as string[];
+        // Effective shape from the imported table (complete rows ×
+        // data-bearing chosen columns), as the runner builds it.
+        const parentData = nodes[parentId]?.data;
+        const chosenCols = inputs
+          .flatMap((ds) => parentEntry?.datasetColumns[inputDatasetUid(ds) ?? ""] ?? [])
+          .map((n) => parentData?.columns.indexOf(n) ?? -1)
+          .filter((c) => c >= 1);
+        const dataCols = chosenCols.filter((c) =>
+          (parentData?.rows ?? []).some((r) => {
+            const v = r[c];
+            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
+          }),
+        );
+        const completeRows = (parentData?.rows ?? []).filter((r) =>
+          dataCols.every((c) => {
+            const v = r[c];
+            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
+          }),
+        ).length;
+        const is2x2 = completeRows === 2 && dataCols.length === 2;
         const odds = content.calc?.oddsRatio;
         const baptistaPike = odds?.calculate === true && odds?.ciMethod === "CI_ODDS_RATIO_METHOD_BAPTISTA_PIKE";
         if (odds?.calculate === true && !baptistaPike)
           warn("the odds-ratio confidence interval method is not transferred — Titer reports Fisher's conditional interval.");
-        if (content.calc?.relativeRisk?.calculate === true)
-          warn("the relative-risk calculation is not transferred.");
-        if (content.calc?.differenceBetweenProportions?.calculate === true)
-          warn("the difference-between-proportions calculation is not transferred.");
-        if (content.calc?.proportions?.calculate === true)
-          warn("the proportions calculation is not transferred.");
+        // Extras (sweep 161): on a 2 × 2 the runner always reports the
+        // relative risk, difference of risks and proportions
+        // (sensitivity/specificity/predictive values), so Prism
+        // calculating them is transferred, not a loss to warn about.
+        // Off a 2 × 2 the runner reports none of them. The odds ratio
+        // is likewise always reported on a 2 × 2 — there is no param
+        // disabling it, so calculate:false is named as widening.
+        if (!is2x2) {
+          if (content.calc?.relativeRisk?.calculate === true)
+            warn("the relative-risk calculation is not transferred — Titer reports it on a 2 × 2 table only.");
+          if (content.calc?.differenceBetweenProportions?.calculate === true)
+            warn("the difference-between-proportions calculation is not transferred — Titer reports it on a 2 × 2 table only.");
+          if (content.calc?.proportions?.calculate === true)
+            warn("the proportions calculation is not transferred — Titer reports proportions on a 2 × 2 table only.");
+        } else if (odds?.calculate === false) {
+          warn("the odds ratio is always reported by Titer on a 2 × 2 table — Prism did not calculate it, and there is no setting to hide it.");
+        }
         const association = content.calc?.associationMeasures?.calculate === true;
         [nodeType, nodeParams] = [
           "chi-square",
           {
             test,
             ...(baptistaPike ? { oddsRatio: "baptista-pike" } : {}),
-            ...(association ? { effectSizes: true } : {}),
+            // Always emit the bool (sweep 161): associationMeasures
+            // off means effect-size CIs off, and the runner default
+            // is on — omitting it would turn them back on.
+            effectSizes: association,
+            sets,
           },
         ];
       } else if (analysisClass === "CORRELATION") {
@@ -2749,34 +2820,139 @@ export async function convertPrism(
           );
           continue;
         }
-        if (inputs.length < 2) {
-          report.analysesUnsupported.push(`${name} (CORRELATION — fewer than 2 input datasets in the archive)`);
+        // Semantics (sweep 161): the specimen sheet is an ALL_VS_ALL
+        // matrix over multivariable datasets — Titer's
+        // correlation-matrix type, not plain correlation (whose
+        // runner defaults to X vs every Y). An ALL_VS_ALL sheet over
+        // an XY table's Y datasets is plain correlation's matrix
+        // mode. Any other pairwise design, or another table format,
+        // is unsupported instead of imported as a different test.
+        const pairwiseType = content.pairwiseDesign?.type;
+        if (pairwiseType !== "ALL_VS_ALL") {
+          report.analysesUnsupported.push(
+            `${name} (CORRELATION ${pairwiseType ?? "no pairwise design"} — only the ALL_VS_ALL matrix design is transferred)`,
+          );
           continue;
         }
-        [nodeType, nodeParams] = ["correlation", { method: "pearson" }];
+        if (content.options?.excludeIncompleteRows === true)
+          warn("excluding incomplete rows is not transferred — Titer's correlation matrix uses pairwise-complete rows.");
+        const confidenceLevel = content.options?.confidenceLevel;
+        if (typeof confidenceLevel === "number" && Number.isFinite(confidenceLevel) && confidenceLevel !== 95)
+          warn(`the ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`);
+        if (parentEntry?.format === "multivariable") {
+          const problem = setsProblem963(2);
+          if (problem) {
+            report.analysesUnsupported.push(`${name} (CORRELATION — ${problem})`);
+            continue;
+          }
+          [nodeType, nodeParams] = ["correlation-matrix", { method: "pearson", sets: inputNames as string[] }];
+        } else if (parentEntry?.format === "xy") {
+          const problem = setsProblem963(2);
+          if (problem) {
+            report.analysesUnsupported.push(`${name} (CORRELATION — ${problem})`);
+            continue;
+          }
+          // A subset of the Y datasets cannot be scoped by sets: sets
+          // would drop the X column the XY runner splits on. Only a
+          // matrix over every Y dataset transfers.
+          const names = inputNames as string[];
+          if (names.length !== tableSetNames963.length || names.some((n) => !tableSetNames963.includes(n))) {
+            report.analysesUnsupported.push(
+              `${name} (CORRELATION — the matrix covers a subset of the Y data sets, which Titer cannot scope on an XY table)`,
+            );
+            continue;
+          }
+          [nodeType, nodeParams] = ["correlation", { method: "pearson", mode: "matrix" }];
+        } else {
+          report.analysesUnsupported.push(
+            `${name} (CORRELATION — the source table is ${parentEntry?.format ?? "unknown"}, not multivariable or XY)`,
+          );
+          continue;
+        }
       } else {
         const model = content.model;
-        const dependent = setNameOf(model?.dependentVariable?.col?.uid);
+        const dependentUid = model?.dependentVariable?.col?.uid;
+        const dependent = setNameOf(dependentUid);
         const predictors: string[] = [];
+        const predictorUids: (string | undefined)[] = [];
         let expressible = model?.regressionType === "LS" && dependent !== undefined;
+        let unsupportedReason = "Prism import mapping unavailable for this model";
         if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING") expressible = false;
-        for (const component of model?.modelDef ?? []) {
+        // Exactly one INTERCEPT component (sweep 161): zero is a
+        // no-intercept model Titer cannot express (its runner always
+        // fits an intercept), two is not a model at all.
+        const components = model?.modelDef ?? [];
+        const intercepts = components.filter((c) => c.componentType === "INTERCEPT");
+        if (intercepts.length !== 1 || (intercepts[0]?.variables?.length ?? 0) !== 0) {
+          expressible = false;
+          unsupportedReason =
+            intercepts.length === 0
+              ? "the model has no intercept — Titer's multiple regression always fits an intercept"
+              : "the model does not have exactly one intercept component";
+        }
+        for (const component of components) {
           if (component.componentType === "INTERCEPT") continue;
           if (component.componentType !== "ADDITIVE" || component.variables?.length !== 1) {
             expressible = false;
             continue;
           }
-          const predictor = setNameOf(component.variables[0]?.col?.uid);
+          const predictorUid = component.variables[0]?.col?.uid;
+          const predictor = setNameOf(predictorUid);
           if (!predictor || predictor === dependent) expressible = false;
-          else predictors.push(predictor);
+          else {
+            predictors.push(predictor);
+            predictorUids.push(predictorUid);
+          }
+        }
+        if (new Set(predictors).size !== predictors.length) {
+          expressible = false;
+          unsupportedReason = "a predictor appears more than once in the model";
+        }
+        // variableInfo types (sweep 161): only CONTINUOUS was
+        // observed; a categorical/label dependent or predictor is
+        // unsupported by name instead of imported as continuous.
+        const typeByUid = new Map<string, string>();
+        for (const info of model?.variableInfo ?? []) {
+          const uid = info.variable?.col?.uid;
+          if (uid && info.variableType) typeByUid.set(uid, info.variableType);
+        }
+        const nonContinuous: [string | undefined, string | undefined][] = [
+          [dependent, dependentUid],
+          ...predictors.map((p, i): [string, string | undefined] => [p, predictorUids[i]]),
+        ];
+        for (const [varName, uid] of nonContinuous) {
+          const type = uid ? typeByUid.get(uid) : undefined;
+          if (type !== undefined && type !== "CONTINUOUS") {
+            expressible = false;
+            unsupportedReason = `variable “${varName}” is ${type} — only CONTINUOUS variables are transferred`;
+          }
         }
         if (!expressible || predictors.length === 0) {
           report.analysesUnsupported.push(
-            `${name} (MULTIPLE_LINEAR_REGRESSION — Prism import mapping unavailable for this model)`,
+            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason})`,
           );
           continue;
         }
-        [nodeType, nodeParams] = ["multiple-regression", { dependent, predictors }];
+        // Sets from the sheet inputs when present (dup/unresolved
+        // guard); a sheet with no inputs scopes to the model itself.
+        let sets: string[];
+        if (inputs.length > 0) {
+          const problem = setsProblem963(1);
+          if (problem) {
+            report.analysesUnsupported.push(`${name} (MULTIPLE_LINEAR_REGRESSION — ${problem})`);
+            continue;
+          }
+          sets = inputNames as string[];
+          if (!sets.includes(dependent!) || predictors.some((p) => !sets.includes(p))) {
+            report.analysesUnsupported.push(
+              `${name} (MULTIPLE_LINEAR_REGRESSION — a model variable is not among the sheet's input datasets)`,
+            );
+            continue;
+          }
+        } else {
+          sets = [dependent!, ...predictors];
+        }
+        [nodeType, nodeParams] = ["multiple-regression", { dependent, predictors, sets }];
       }
       const node: ProjectNode = {
         id: genId("analysis"),

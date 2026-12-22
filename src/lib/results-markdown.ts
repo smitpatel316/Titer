@@ -15,9 +15,10 @@ export function inlineEscape(value: string): string {
     .replace(/\r\n|[\r\n]/g, " ") // sweep 159: a lone \r is a line ending too
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
-    // Sweep 158/159: "[x](url)", "**x**", "<b>x</b>", ~strikethrough~
-    // and &entities; in a name are text, not Markdown/HTML.
-    .replace(/([*_`[\]<>~&])/g, "\\$1");
+    // Sweep 158/159/161: "[x](url)", "**x**", "<b>x</b>",
+    // ~strikethrough~, &entities; and $inline math$ in a name are
+    // text, not Markdown/HTML/math.
+    .replace(/([*_`[\]<>~&$])/g, "\\$1");
 }
 
 export function mdCell(value: unknown): string {
@@ -26,14 +27,14 @@ export function mdCell(value: unknown): string {
   return inlineEscape(String(value)).trim() || "—";
 }
 
-/** Inline-escape a note/summary line (sweep 160): "[x](url)",
- *  "<img>", "`code`", "~~gone~~" and "&" are the user's text, not
- *  live markup — but the note markers **bold**, *italic* and
- *  __underline__ (note-format.ts) stay live, so * and _ are not
+/** Inline-escape a note/summary line (sweep 160/161): "[x](url)",
+ *  "<img>", "`code`", "~~gone~~", "&" and "$math$" are the user's
+ *  text, not live markup — but the note markers **bold**, *italic*
+ *  and __underline__ (note-format.ts) stay live, so * and _ are not
  *  escaped. A character already backslash-escaped (odd run of
  *  backslashes) is left alone, so pre-escaped text never doubles. */
 function noteInlineEscape(line: string): string {
-  return line.replace(/([<>[\]`~&])/g, (ch, _group, offset: number, whole: string) => {
+  return line.replace(/([<>[\]`~&$])/g, (ch, _group, offset: number, whole: string) => {
     let slashes = 0;
     for (let i = offset - 1; i >= 0 && whole[i] === "\\"; i--) slashes++;
     return slashes % 2 === 1 ? ch : `\\${ch}`;
@@ -104,9 +105,9 @@ export function escapeNoteText(text: string): string {
         return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
       }
       // Sweep 160: a bare ordered marker ("1.", "1)" with no
-      // trailing space) is an empty list item, and a leading "$$"
-      // opens a GitHub math block; escape both dollars so the
-      // second cannot open inline math either.
+      // trailing space) is an empty list item. (A leading "$$"
+      // math block needs no check here: noteInlineEscape above
+      // already escaped every "$", sweep 161.)
       if (/^\s*\d+[.)](?:\s|$)/.test(line)) {
         return line.replace(/^(\s*\d+)([.)])/, "$1\\$2");
       }
@@ -177,12 +178,25 @@ export function formatAnalysisMarkdown(
       how === "control" && sets.length > 1
         ? `${tag(sets[0])} vs. each of ${sets.slice(1).map(tag).join(", ")}`
         : sets.map(tag).join(how === "vs" ? " vs. " : how === "paired" ? " \u2192 " : ", ");
-    const lines = ["## Data analyzed", "", joined + (detail ? ` \u2014 ${clean(detail)}` : "")];
+    // Sweep 161: the joined line stands alone as a paragraph, so a
+    // set name like "# Head" or "1. Foo" is leading structure, not
+    // just inline text — escape it like the Methods sentence above
+    // (clean() already inline-escaped the names/detail).
+    const lines = [
+      "## Data analyzed",
+      "",
+      escapeNoteText(joined + (detail ? ` \u2014 ${clean(detail)}` : "")),
+    ];
     if (left?.length > 0) lines.push("", `Not included: ${left.map(clean).join(", ")}`);
     sections.push(lines.join("\n"));
   }
   if (result.stats.length > 0) {
-    const rows = result.stats.map((s) => [s.label, s.p ? mdP(s.value) : mdCell(s.value)]);
+    // CodeRabbit #495: mdTable owns cell escaping — a raw string
+    // value ("$5") must reach it unescaped or it double-escapes.
+    const rows = result.stats.map((s) => [
+      s.label,
+      s.p ? mdP(s.value) : typeof s.value === "string" ? s.value : mdCell(s.value),
+    ]);
     sections.push(["## Summary Statistics", "", ...mdTable(["Metric", "Value"], rows)].join("\n"));
   }
   if (result.anovaTable && result.anovaTable.length > 0) {
@@ -324,6 +338,7 @@ export function formatAnalysisMarkdown(
     [result.residuals, "residuals"],
     [result.residualDiagnostics, "residual diagnostics"],
     [result.fit, "best-fit values"],
+    [result.curve, "fitted curve"], // sweep 161: was missing from the omitted list
     [result.interpolated, "interpolated unknowns"],
     [result.varianceComponents, "variance components"],
     [result.correlations, "correlations"],
