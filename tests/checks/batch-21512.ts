@@ -425,7 +425,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     // Delete only untouched, still-selected snapshot objects.
     ok(src.includes("if (currentObject !== snap.object) return false;"), "edited/moved object (new identity) left alone (sweep 159 pre-validate)");
     ok(src.includes("if (index !== snap.index) return false;"), "cut snapshot carries z-order index (sweep 159)");
-    ok(src.includes("JSON.stringify(currentObject) !== snap.fingerprint"), "in-place edit left alone");
+    ok(src.includes("return JSON.stringify(currentObject) === snap.fingerprint;"), "in-place edit left alone (sweep 159 pre-validate)");
     ok(src.includes("!sel.includes(id)"), "deselected object left alone");
     ok(!src.includes("for (const id of ids) deleteDrawingObject"), "no unconditional delete of cut ids");
     // Writes land in start order: a slow Cut cannot overwrite a later Copy.
