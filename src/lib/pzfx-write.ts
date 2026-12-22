@@ -949,14 +949,10 @@ export function writePzfx(project: ProjectFilePayload, appVersion: string): Pzfx
     unwrittenGraphNames(project),
   );
   if (graphsWarning) issues.push(graphsWarning);
-  // Saved layout style presets are Titer's own — a .pzfx carries none of
-  // them, so each is named (the .prism writer names them the same way).
-  if (project.savedLayouts?.length) {
-    issues.push({
-      severity: "warning",
-      message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .pzfx file carries no Titer style presets.`,
-    });
-  }
+  // Saved layout style presets are named once, by the structured
+  // `savedLayoutsNotWritten` field the formatters/loss report render
+  // (sweep 159, mirroring folders) — a writer issue here named every
+  // preset twice.
   // Table folders are named once, by the structured
   // `foldersNotWritten` field the formatters/loss report render
   // (sweep 158) — a writer issue here named every folder twice.
@@ -1154,8 +1150,15 @@ export function formatPzfxWriteReport(report: PrismWriteReport): string {
     );
   }
   for (const issue of report.issues) {
-    // Sweep 158: folders are named by the structured line above.
+    // Sweep 158/159: folders and saved-layout presets are named by the
+    // structured lines above; a legacy writer issue restating them
+    // names each twice.
     if (report.foldersNotWritten?.length && issue.message.startsWith("Table folders not written")) continue;
+    if (
+      report.savedLayoutsNotWritten?.length &&
+      issue.message.startsWith("Saved layout style presets not written")
+    )
+      continue;
     lines.push(`${issue.severity === "error" ? "Error" : "Warning"}: ${issue.message}`);
   }
   return lines.join("\n");
