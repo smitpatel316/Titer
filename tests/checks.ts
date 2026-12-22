@@ -2917,7 +2917,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
 // default 7-tool read set is untouched and `titer_list_tabs` stays out
 // of it, like `titer_list_regenerable_graphs`.
 
-check("seq 468: the four MCP tab tools run the tab bar's store actions; close asks first on a dirty tab", async () => {
+check("seq 468: the five MCP tab tools run the tab bar's store actions; close asks first on a dirty tab", async () => {
   // 1. The store surface the tools run on.
   const store = readFileSync("src/store/use-project-store.tsx", "utf8");
   for (const sig of [
@@ -2950,12 +2950,12 @@ check("seq 468: the four MCP tab tools run the tab bar's store actions; close as
   for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
   // The §10.3 Tabs rollup lives in the tabs allowlist group now: exactly
-  // the four tab tools, in group order.
+  // the five tab tools (seq 964 added move), in group order.
   const tabsGroup = mcpAllowlistGroups(mcp).get("tabs") ?? [];
   deepStrictEqual(
     tabsGroup,
-    ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"],
-    "the tabs allowlist group must hold exactly the four tab tools",
+    ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab", "titer_move_tab"],
+    "the tabs allowlist group must hold exactly the five tab tools",
   );
 
   // 3. The executors, driven against the real tabs reducer: list →
@@ -55347,9 +55347,9 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
     toSaveWriteReport(report, "pzfx").summary.split("\n")[3],
     "Analyses not written (.pzfx never contains analyses): T-test (multiple-t-tests — not yet supported in Prism)",
   );
-  // One column table, one analysis Prism can't write (anova), one info
-  // sheet: the report must name the table written, the analysis dropped
-  // with its reason, and the info sheet written.
+  // One column table, one analysis (anova — written since seq 963), one
+  // info sheet: the report must name the table and analysis written and
+  // the info sheet written.
   const state: DocumentState = {
     nodes: {
       t1: {
@@ -55447,8 +55447,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
   strictEqual(prism.revision, 7);
   ok(prism.write_report !== null, "a .prism save reports nothing about what was written");
   deepStrictEqual(prism.write_report?.tables_written, ["Data 1"]);
-  deepStrictEqual(prism.write_report?.analyses_written, []);
-  deepStrictEqual(prism.write_report?.analyses_not_written, ["ANOVA (anova — not yet supported in Prism)"]);
+  deepStrictEqual(prism.write_report?.analyses_written, ["ANOVA"]);
+  deepStrictEqual(prism.write_report?.analyses_not_written, []);
   deepStrictEqual(prism.write_report?.info_sheets_written, ["Project info 1"]);
   // Seq 289: this project has no graphs/layouts, so the report names none
   // and carries no graphs warning (the old unconditional warning fired on
@@ -55461,10 +55461,8 @@ check("titer_save_project returns the write report (Mansi P0 #6, MCP side)", asy
   );
   ok(prism.write_report?.summary.includes("Tables written: 1 — Data 1"), "the summary misses the table");
   ok(
-    prism.write_report?.summary.includes(
-      "Analyses not written (not yet supported in Prism): ANOVA (anova — not yet supported in Prism)",
-    ),
-    "the summary misses the dropped analysis",
+    prism.write_report?.summary.includes("Analyses written: 1 — ANOVA"),
+    "the summary misses the written analysis",
   );
   strictEqual(written[0].path, "saved.prism");
   strictEqual(written[0].bytes[0], 0x50, "the .prism bytes are not a ZIP (PK)");

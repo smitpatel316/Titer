@@ -1713,7 +1713,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 116, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 119, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1743,7 +1743,7 @@ mod tests {
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 116, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 119, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }
