@@ -92,7 +92,7 @@ const CHAT_OLD_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "an
 /// the in-app creation/editing groups, flow gating included. The
 /// external-effect groups (destructive, export, cloud, feedback,
 /// project open/save, flow files) are never merged in.
-const CHAT_MIGRATION_GROUPS: &[&str] = &["tables", "graphs", "tabs", "flow"];
+const CHAT_MIGRATION_GROUPS: &[&str] = &["tables", "graphs", "tabs", "flow", "settings"];
 
 /// The chat-only split of the shared `flow` allowlist group. The
 /// allowlist group bundles `titer_import_fcs` (reads a file from
