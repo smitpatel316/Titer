@@ -544,7 +544,10 @@ pub(crate) fn extra_result_sections(obj: &Value) -> Map<String, Value> {
         if let Some(original) = map.get("cached_result_extra") {
             if nested.is_empty() {
                 extra.insert("cached_result_extra".to_string(), original.clone());
-            } else if value_present(original) {
+            } else {
+                // CodeRabbit #495: preserve the original whenever the
+                // key exists, empty/null/blank included — it passed
+                // through unchanged before the nesting existed.
                 nested.insert("cached_result_extra".to_string(), original.clone());
             }
         }
@@ -1424,6 +1427,22 @@ mod tests {
         assert_eq!(extra["analysis_type"], "cached-type", "{a}");
         assert_eq!(extra["status"], "cached-status", "{a}");
         assert_eq!(extra["cached_result_extra"]["kept"], true, "{a}");
+        // CodeRabbit #495: an empty/null/blank original
+        // cached_result_extra is preserved inside the nest too.
+        for original in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!([]),
+            serde_json::json!("  "),
+        ] {
+            let obj = serde_json::json!({"id": "cached-id", "cached_result_extra": original});
+            let extra = extra_result_sections(&obj);
+            assert_eq!(
+                extra["cached_result_extra"]["cached_result_extra"], original,
+                "{obj}"
+            );
+            assert_eq!(extra["cached_result_extra"]["id"], "cached-id", "{obj}");
+        }
 
         let md = export_project_results(p, None, "markdown").expect("md");
         assert!(

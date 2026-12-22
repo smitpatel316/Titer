@@ -193,6 +193,16 @@ test("sweep-161: data-analyzed structure, $math$ text, curve notice, analysis Ty
     "_Additional result tables in Titer are not included in this copy: best-fit values, fitted curve._",
   );
   expect(mdCell("$x$")).toBe("\\$x\\$");
+  // CodeRabbit #495: a dollar-bearing string stat escapes once
+  // (mdTable owns it), not three backslashes deep.
+  const dollar = formatAnalysisMarkdown("Fit", {
+    testType: "compare-two-groups",
+    stats: [{ label: "Cost", value: "$5" }],
+    groups: [],
+    notes: "",
+  });
+  expect(dollar).toContain("| Cost | \\$5 |");
+  expect(dollar).not.toContain("\\\\\\$5");
   expect(inlineEscape("$x$")).toBe("\\$x\\$");
   expect(escapeNoteText("$x$")).toBe("\\$x\\$");
 

@@ -191,7 +191,12 @@ export function formatAnalysisMarkdown(
     sections.push(lines.join("\n"));
   }
   if (result.stats.length > 0) {
-    const rows = result.stats.map((s) => [s.label, s.p ? mdP(s.value) : mdCell(s.value)]);
+    // CodeRabbit #495: mdTable owns cell escaping — a raw string
+    // value ("$5") must reach it unescaped or it double-escapes.
+    const rows = result.stats.map((s) => [
+      s.label,
+      s.p ? mdP(s.value) : typeof s.value === "string" ? s.value : mdCell(s.value),
+    ]);
     sections.push(["## Summary Statistics", "", ...mdTable(["Metric", "Value"], rows)].join("\n"));
   }
   if (result.anovaTable && result.anovaTable.length > 0) {
