@@ -481,7 +481,11 @@ export function conclusionOf(
         const where = acrossCols ? "across the columns" : "down the rows";
         // Across the columns the share is the first complete ROW's, so
         // name that row's title, not the first column/set.
-        const shareOf = acrossCols ? table.titles[complete[0] ?? 0] || "Row 1" : first;
+        // Sweep 159: the fallback names that complete row itself —
+        // when earlier rows are incomplete it is not "Row 1".
+        const shareOf = acrossCols
+          ? table.titles[complete[0] ?? 0] || `Row ${(complete[0] ?? 0) + 1}`
+          : first;
         return sig(tpv)
           ? `The share of ${q(shareOf)} ${dir === 1 ? "rises" : dir === -1 ? "falls" : "rises or falls"} steadily ${where}, in their order (${P(tpv)}).`
           : `The data don't show that the share of ${q(shareOf)} rises or falls ${where} (${P(tpv)}).`;
@@ -847,7 +851,13 @@ export function conclusionOf(
       const discovery = /discover/i.test(result.pValueFlagLabel ?? "");
       const shown = flagged.slice(0, 10);
       const more = flagged.length - shown.length;
-      const named = list(shown.map((r) => r.label)) + (more > 0 ? `, and ${more} more` : "");
+      // Sweep 159: when truncating, comma-join the shown labels so
+      // the only conjunction is the final "and N more" — list()
+      // would double it ("… and 'J', and 3 more").
+      const named =
+        more > 0
+          ? `${shown.map((r) => q(r.label)).join(", ")}, and ${more} more`
+          : list(shown.map((r) => r.label));
       return flagged.length
         ? discovery
           ? `After adjusting for ${rows.length} tests, ${named} ${flagged.length > 1 ? "are discoveries" : "is a discovery"} (flagged at the false-discovery rate, not significant in the ordinary sense).`
@@ -981,7 +991,11 @@ export function conclusionOf(
         return { what: known[label] ?? "The derived curve", dataset };
       });
       const what = parsed[0].what;
-      return `${what} was computed for ${list(parsed.map((x) => x.dataset))} (the new table holds the values).`;
+      // Sweep 159: with smoothResults a derivative/integral is
+      // smoothed after the operation (the runner's order) — name
+      // that step; the plain smoothed curve already says it.
+      const smoothed = p?.smoothResults && what !== "The smoothed curve" ? " and then smoothed" : "";
+      return `${what} was computed for ${list(parsed.map((x) => x.dataset))}${smoothed} (the new table holds the values).`;
     }
 
     case "remove-baseline": {
