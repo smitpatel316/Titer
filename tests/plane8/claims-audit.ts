@@ -136,7 +136,7 @@ check("README palette, fixture, R-version and table-type counts match their regi
 check("README MCP tool sentence matches the hint annotations", () => {
   const total = readOnly + mutating;
   ok(
-    readme.includes(`It offers ${total} tools: ${readOnly} only read, ${mutating} can change`),
+    readme.includes(`It offers ${total} tools: ${readOnly} only read, ${mutating} that can change data or run actions`),
     `README must state ${total} tools (${readOnly} read-only, ${mutating} mutating)`,
   );
 });

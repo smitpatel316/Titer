@@ -56,7 +56,9 @@ export function executeUpdateSheetMetadata(job: McpJob, deps: SheetMetaJobDeps):
   if (args.tags !== undefined) {
     if (!Array.isArray(args.tags) || args.tags.some((t) => typeof t !== "string"))
       throw jobErr(job, `“tags” must be an array of tag colours.`);
-    const bad = (args.tags as string[]).find((t) => !(t in TAG_COLORS));
+    // Object.hasOwn, not `in`: "toString" is on the prototype, and
+    // accepting it would filter down to [] and clear the tags (sweep 160).
+    const bad = (args.tags as string[]).find((t) => !Object.hasOwn(TAG_COLORS, t));
     if (bad) throw jobErr(job, `“tags” colour “${bad}” is not one of ${Object.keys(TAG_COLORS).join(", ")}.`);
     // Stored in TAG_COLORS order, deduplicated, as the sidebar keeps them.
     tags = (Object.keys(TAG_COLORS) as TagColor[]).filter((c) => (args.tags as string[]).includes(c));
@@ -74,17 +76,39 @@ export function executeUpdateSheetMetadata(job: McpJob, deps: SheetMetaJobDeps):
   if (note === undefined && tags === undefined && highlight === undefined)
     throw jobErr(job, `nothing to update — pass “note”, “tags” and/or “highlight”.`);
 
+  // Resolve every store action the update will need BEFORE mutating
+  // anything (a missing setTags must not leave the note already
+  // applied), and only apply/report fields that differ from the
+  // sheet's current values — setTags dirties and adds an undo step
+  // even for a same-value write (sweep 160). Tags compare as the
+  // ordered, deduplicated arrays both sides are kept in.
+  const currentTags = (Object.keys(TAG_COLORS) as TagColor[]).filter((c) =>
+    (node.tags ?? []).includes(c),
+  );
+  const setNotes =
+    note !== undefined && note !== (node.notes ?? "")
+      ? need(job, deps.setNotes, "set a sheet note")
+      : undefined;
+  const setTags =
+    tags !== undefined &&
+    (tags.length !== currentTags.length || tags.some((t, i) => t !== currentTags[i]))
+      ? need(job, deps.setTags, "set sheet tags")
+      : undefined;
+  const setSheetHighlight =
+    highlight !== undefined && highlight !== (node.highlight ?? null)
+      ? need(job, deps.setSheetHighlight, "set a sheet highlight")
+      : undefined;
   const changed: string[] = [];
-  if (note !== undefined) {
-    need(job, deps.setNotes, "set a sheet note")(node.id, note);
+  if (setNotes && note !== undefined) {
+    setNotes(node.id, note);
     changed.push("note");
   }
-  if (tags !== undefined) {
-    need(job, deps.setTags, "set sheet tags")(node.id, tags);
+  if (setTags && tags !== undefined) {
+    setTags(node.id, tags);
     changed.push("tags");
   }
-  if (highlight !== undefined) {
-    need(job, deps.setSheetHighlight, "set a sheet highlight")(node.id, highlight);
+  if (setSheetHighlight && highlight !== undefined) {
+    setSheetHighlight(node.id, highlight);
     changed.push("highlight");
   }
   return {

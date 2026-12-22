@@ -75,7 +75,9 @@ function demoteHeadings(markdown: string): string {
  *  when it is URL-like with no spaces/parens; anything else is plain
  *  parenthesised text with its parens escaped. */
 function floatingLink(link: string | undefined): string {
-  const text = link?.trim();
+  // Sweep 160: flatten CR/LF first — the plain branch below only
+  // escaped inline punctuation, so "x\n# Head" injected a heading.
+  const text = link?.replace(/\r\n|[\r\n]/g, " ").trim();
   if (!text) return "";
   // Sweep 158: a backslash in the URL breaks the autolink (it escapes
   // the closing >), so such links take the plain-text branch.

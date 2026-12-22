@@ -22,6 +22,14 @@ struct AnalysisEntry {
     error: Option<String>,
     stats: Vec<(String, String, Value)>, // label, formatted, raw (JSON keeps the exact value)
     notes: Option<String>,
+    // Sweep 160: every other cachedResult field, verbatim, for the
+    // JSON export (groups/comparisons/coefficients/anovaTable/
+    // checks/analyzed and the rest) — script consumers must not get
+    // a silently partial result.
+    extra_sections: Map<String, Value>,
+    // Fixed labels of the sections Markdown/CSV do not render, for
+    // the explicit not-included notice (never user text).
+    omitted_labels: Vec<&'static str>,
 }
 
 pub(crate) fn md_cell(text: &str) -> String {
@@ -72,27 +80,43 @@ fn is_table_delimiter(trimmed: &str) -> bool {
         })
 }
 
-/// A link/footnote reference definition ("[x]: url", "[^1]: …"):
-/// it vanishes from the render and can hijack a reference
-/// elsewhere in the report (sweep 159).
-fn is_link_ref_def(trimmed: &str) -> bool {
-    if !trimmed.starts_with('[') {
-        return false;
-    }
-    let mut escaped = false;
-    for (i, c) in trimmed.char_indices().skip(1) {
-        if escaped {
-            escaped = false;
-            continue;
+/// Inline-escape a note/summary line (sweep 160, TS parity):
+/// "[x](url)", "<img>", "`code`", "~~gone~~" and "&" are the
+/// user's text, not live markup — but the note markers **bold**,
+/// *italic* and __underline__ stay live, so * and _ are not
+/// escaped. A character already backslash-escaped (odd run of
+/// backslashes) is left alone, so pre-escaped text never doubles.
+fn note_inline_escape(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut slashes = 0usize;
+    for c in line.chars() {
+        if "<>[]`~&".contains(c) && slashes.is_multiple_of(2) {
+            out.push('\\');
         }
+        out.push(c);
+        if c == '\\' {
+            slashes += 1;
+        } else {
+            slashes = 0;
+        }
+    }
+    out
+}
+
+/// Leading indent in columns, tabs expanding to the next multiple
+/// of 4 (sweep 160, TS parity): " \t# Head" is 4 columns — an
+/// indented code block — even though it is neither 4 spaces nor
+/// a leading tab.
+fn indent_columns(line: &str) -> usize {
+    let mut col = 0usize;
+    for c in line.chars() {
         match c {
-            '\\' => escaped = true,
-            '[' => return false,
-            ']' => return i > 1 && trimmed[i + 1..].starts_with(':'),
-            _ => {}
+            ' ' => col += 1,
+            '\t' => col += 4 - (col % 4),
+            _ => break,
         }
     }
-    false
+    col
 }
 
 /// Escape a note line's leading Markdown structure (#, >, -, …): the
@@ -108,7 +132,25 @@ pub(crate) fn escape_note_text(text: &str) -> String {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     normalized
         .lines()
-        .map(|line| {
+        .map(|raw_line| {
+            if indent_columns(raw_line) >= 4 {
+                // Dedent to three spaces (sweep 158/160, TS parity):
+                // 4+ columns (tabs expanded) is a CommonMark indented
+                // code block, and a backslash inside it stays literal.
+                // The dedented remainder still needs its own structure
+                // escaped (recursion inline-escapes it).
+                let rest = raw_line.trim_start();
+                if rest.is_empty() {
+                    return raw_line.to_string();
+                }
+                return format!("   {}", escape_note_text(rest));
+            }
+            // Sweep 160: inline markup first, so a leading "<", "[",
+            // "`" or "~" (HTML block, link/footnote reference
+            // definition, fence) is already escaped and the
+            // structural checks below cannot double-escape it.
+            let line_owned = note_inline_escape(raw_line);
+            let line = line_owned.as_str();
             let trimmed = line.trim_start();
             let lead = line.len() - trimmed.len();
             // Char-aware (sweep 158): `at` is a byte offset into
@@ -123,16 +165,6 @@ pub(crate) fn escape_note_text(text: &str) -> String {
                     &trimmed[at + ch_len..]
                 )
             };
-            if line.starts_with("    ") || line.starts_with('\t') {
-                // Dedent to three spaces (sweep 158, TS parity): four
-                // spaces / a tab is a CommonMark indented code block,
-                // and a backslash inside it stays literal. The dedented
-                // remainder still needs its own structure escaped.
-                if trimmed.is_empty() {
-                    return line.to_string();
-                }
-                return format!("   {}", escape_note_text(trimmed));
-            }
             // Thematic breaks (***/___/---, optionally spaced) and
             // GFM table lines are structure too (sweep 158).
             let thematic = {
@@ -147,19 +179,26 @@ pub(crate) fn escape_note_text(text: &str) -> String {
             if thematic || trimmed.starts_with('|') {
                 return escape_at(0);
             }
-            // Sweep 159: pipe-less table delimiter rows, link/
-            // footnote reference definitions, and setext underlines
-            // of any length ("=", "==", "--" — the old patterns
-            // needed 3+) are structure too.
+            // Sweep 159: pipe-less table delimiter rows and setext
+            // underlines of any length ("=", "==", "--" — the old
+            // patterns needed 3+) are structure too. (Link/footnote
+            // reference definitions, HTML blocks and fences need no
+            // check here: note_inline_escape above already escaped
+            // their leading "[", "<", "`" and "~".)
             let setext = {
                 let t = trimmed.trim_end();
                 !t.is_empty() && (t.chars().all(|c| c == '=') || t.chars().all(|c| c == '-'))
             };
-            if setext || is_table_delimiter(trimmed) || is_link_ref_def(trimmed) {
+            if setext || is_table_delimiter(trimmed) {
                 return escape_at(0);
             }
+            // Sweep 160: a leading "$$" opens a GitHub math block;
+            // escape both dollars so the second cannot open inline
+            // math either.
+            if let Some(rest) = trimmed.strip_prefix("$$") {
+                return format!("{}\\$\\${rest}", &line[..lead]);
+            }
             match trimmed.chars().next() {
-                Some('<') => escape_at(0),
                 Some('#') => {
                     let hashes = trimmed.chars().take_while(|c| *c == '#').count();
                     if hashes <= 6
@@ -187,15 +226,17 @@ pub(crate) fn escape_note_text(text: &str) -> String {
                 Some(c) if c.is_ascii_digit() => {
                     let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
                     let rest = &trimmed[digits..];
+                    // Sweep 160: a bare ordered marker ("1.", "1)"
+                    // with no trailing space) is an empty list item.
                     if (rest.starts_with('.') || rest.starts_with(')'))
-                        && rest[1..].starts_with(char::is_whitespace)
+                        && (rest[1..].is_empty()
+                            || rest[1..].starts_with(char::is_whitespace))
                     {
                         escape_at(digits)
                     } else {
                         line.to_string()
                     }
                 }
-                _ if trimmed.starts_with("```") || trimmed.starts_with("~~~") => escape_at(0),
                 _ => line.to_string(),
             }
         })
@@ -289,6 +330,156 @@ pub(crate) fn trimmed_field(obj: &Value, key: &str) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
+}
+
+/// Cached-result sections the CLI Markdown/CSV exports do not render
+/// (sweep 160), key -> fixed notice label. Mirrors the tables the TS
+/// results Markdown renders (analyzed/groups/comparisons/
+/// coefficients/anovaTable/checks) plus its omitted-tables list
+/// (results-markdown.ts), so a CLI export never silently passes as
+/// the whole result. Labels are constants — no user text reaches
+/// the notice, so no escaping is needed there.
+const RESULT_SECTIONS: &[(&str, &str)] = &[
+    ("analyzed", "data analyzed"),
+    ("groups", "group descriptives"),
+    ("comparisons", "multiple comparisons"),
+    ("coefficients", "coefficients"),
+    ("anovaTable", "ANOVA table"),
+    ("checks", "assumption checks"),
+    ("normality", "normality"),
+    ("matrix", "correlation matrix"),
+    ("effectSizes", "effect sizes"),
+    ("vif", "multicollinearity (VIF)"),
+    ("covariance", "covariance matrix"),
+    ("residuals", "residuals"),
+    ("residualDiagnostics", "residual diagnostics"),
+    ("fit", "best-fit values"),
+    ("curve", "fitted curve"),
+    ("interpolated", "interpolated unknowns"),
+    ("varianceComponents", "variance components"),
+    ("correlations", "correlations"),
+    ("areas", "areas under curve"),
+    ("gofCategories", "goodness-of-fit categories"),
+    ("survivalGroups", "survival groups"),
+    ("hazardRatios", "hazard ratios"),
+    ("rocCurve", "ROC curve"),
+    ("pcaVariance", "PCA variance"),
+    ("pcaLoadings", "PCA loadings"),
+    ("pcaScores", "PCA scores"),
+    ("kmeansClusters", "K-means clusters"),
+    ("kmeansAssignments", "K-means assignments"),
+    ("hclustClusters", "hierarchical clusters"),
+    ("hclustAssignments", "hierarchical assignments"),
+    ("choosingK", "choosing K"),
+    ("frequencyBins", "frequency distribution"),
+    ("curveOutliers", "curve outliers"),
+    ("fractionsOfTotal", "fractions of total"),
+    ("rowMeans", "row means"),
+    ("outlierGroups", "outlier groups"),
+    ("fitted", "fitted values"),
+    ("normalized", "normalized values"),
+    ("transformed", "transformed values"),
+    ("transposed", "transposed table"),
+    ("extracted", "extracted table"),
+    ("cleanedData", "cleaned data"),
+    ("convertedColumns", "converted columns"),
+    ("prunedRows", "pruned rows"),
+    ("baselineRemoved", "baseline-removed values"),
+    ("columnMath", "column math"),
+    ("pValueRows", "stack of P values"),
+    ("kmeansConsensus", "K-means consensus"),
+    ("kmeansConsensusRecommendations", "K-means consensus recommendations"),
+    ("hclustDendrogram", "hierarchical dendrogram"),
+    ("derivedCurves", "derived curves"),
+    ("generatedCurves", "generated curves"),
+    ("parameterValues", "parameter values"),
+    ("monteCarlo", "Monte Carlo"),
+    ("difference", "difference"),
+];
+
+/// Companion fields that only qualify a section above (its label,
+/// effect/statistic naming, fit parameters): present alongside their
+/// section they add no separate omitted table; present alone they
+/// are still data the export drops, so they count as other data.
+const RESULT_COMPANIONS: &[(&str, &str)] = &[
+    ("comparisonsLabel", "comparisons"),
+    ("comparisonsEffect", "comparisons"),
+    ("comparisonsQValues", "comparisons"),
+    ("statisticLabel", "coefficients"),
+    ("showDependency", "coefficients"),
+    ("ligandConcentration", "fit"),
+    ("customEquation", "fit"),
+    ("centeredX", "fit"),
+    ("centeredXs", "fit"),
+    ("pValueAdjustedLabel", "pValueRows"),
+    ("pValueFlagLabel", "pValueRows"),
+];
+
+/// Fields the CLI exports already carry in their own right.
+const RESULT_REPRESENTED: &[&str] = &[
+    "testType", "subtitle", "summary", "equation", "stats", "notes", "error",
+];
+
+fn section_present(obj: &Value, key: &str) -> bool {
+    // TS predicate: present and, for arrays, non-empty.
+    match obj.get(key) {
+        Some(Value::Null) | None => false,
+        Some(Value::Array(rows)) => !rows.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// Fixed labels of every cached-result section present in `obj`
+/// that the Markdown/CSV exports do not render (sweep 160), plus
+/// "other result data" for any field outside the known sections —
+/// a hand-edited or newer field must not vanish silently either.
+pub(crate) fn omitted_result_labels(obj: &Value) -> Vec<&'static str> {
+    let mut labels: Vec<&'static str> = RESULT_SECTIONS
+        .iter()
+        .filter(|(key, _)| section_present(obj, key))
+        .map(|(_, label)| *label)
+        .collect();
+    let has_other = obj.as_object().is_some_and(|map| {
+        map.keys().any(|key| {
+            !RESULT_REPRESENTED.contains(&key.as_str())
+                && !RESULT_SECTIONS.iter().any(|(section, _)| section == key)
+                && !RESULT_COMPANIONS
+                    .iter()
+                    .any(|(companion, parent)| companion == key && section_present(obj, parent))
+        })
+    });
+    if has_other {
+        labels.push("other result data");
+    }
+    labels
+}
+
+/// Every cached-result field the JSON export does not already carry
+/// under its own name, verbatim (sweep 160): groups, comparisons,
+/// coefficients, anovaTable, checks, analyzed, their companions and
+/// any further section, so JSON consumers get the full result.
+pub(crate) fn extra_result_sections(obj: &Value) -> Map<String, Value> {
+    let mut extra = Map::new();
+    if let Some(map) = obj.as_object() {
+        for (key, value) in map {
+            if !RESULT_REPRESENTED.contains(&key.as_str()) {
+                extra.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    extra
+}
+
+/// The not-included notice, mirroring the TS copy wording
+/// ("Additional result tables in Titer are not included in this
+/// copy: …") with "export" for the CLI formats (sweep 160).
+pub(crate) fn omitted_notice(labels: &[&str]) -> Option<String> {
+    (!labels.is_empty()).then(|| {
+        format!(
+            "_Additional result tables in Titer are not included in this export: {}._",
+            labels.join(", ")
+        )
+    })
 }
 
 fn ordered_analysis_ids(project: &Map<String, Value>, nodes: &Map<String, Value>) -> Vec<String> {
@@ -409,6 +600,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
             error: None,
             stats: Vec::new(),
             notes: None,
+            extra_sections: Map::new(),
+            omitted_labels: Vec::new(),
         },
         Some(obj) => {
             // Sweep 156/157: a non-object or otherwise implausible
@@ -428,6 +621,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     error: Some(MALFORMED_CACHED_RESULT.to_string()),
                     stats: Vec::new(),
                     notes: None,
+                    extra_sections: Map::new(),
+                    omitted_labels: Vec::new(),
                 };
             }
             // Note: app-written files never store an error here
@@ -446,6 +641,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                     error: Some(err),
                     stats: Vec::new(),
                     notes: None,
+                    extra_sections: Map::new(),
+                    omitted_labels: Vec::new(),
                 };
             }
             let subtitle = trimmed_field(obj, "subtitle");
@@ -460,9 +657,9 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
-                    if label.is_empty() {
-                        continue;
-                    }
+                    // Sweep 160: keep empty-label rows, as the
+                    // report does — Markdown renders the label as
+                    // — (md_cell), JSON/CSV keep the exact "".
                     let raw = row.get("value").cloned().unwrap_or(Value::Null);
                     let val = format_json_value(&raw);
                     stats.push((label, val, raw));
@@ -479,6 +676,8 @@ fn entry_from_node(id: &str, node: &Value) -> AnalysisEntry {
                 error: None,
                 stats,
                 notes,
+                extra_sections: extra_result_sections(obj),
+                omitted_labels: omitted_result_labels(obj),
             }
         }
     }
@@ -494,9 +693,10 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
         let mut block = vec![format!("## {} (`{}`)", md_cell(&e.name), code_id(&e.id))];
         if let Some(sub) = &e.subtitle {
             block.push(format!("_{}_", md_cell(sub)));
-        } else {
-            block.push(format!("Type: `{}`", code_id(&e.analysis_type)));
         }
+        // Sweep 160: the analysis type always shows — a subtitle
+        // is additional, it does not replace the type.
+        block.push(format!("Type: `{}`", code_id(&e.analysis_type)));
         match e.status {
             "not_computed" => block.push("Status: _not computed (no cached result stored)_".to_string()),
             "error" => block.push(format!(
@@ -527,6 +727,9 @@ fn format_markdown(path: &str, entries: &[AnalysisEntry]) -> String {
                 if let Some(notes) = &e.notes {
                     block.push(format!("**Notes:** {}", escape_note_text(notes.trim())));
                 }
+                if let Some(notice) = omitted_notice(&e.omitted_labels) {
+                    block.push(notice);
+                }
             }
         }
         parts.push(block.join("\n\n"));
@@ -543,7 +746,7 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
                 .iter()
                 .map(|(label, _, raw)| serde_json::json!({ "label": label, "value": raw }))
                 .collect();
-            serde_json::json!({
+            let mut analysis = serde_json::json!({
                 "id": e.id,
                 "name": e.name,
                 "analysis_type": e.analysis_type,
@@ -554,7 +757,19 @@ fn format_json(path: &str, entries: &[AnalysisEntry]) -> Result<String, String> 
                 "error": e.error,
                 "stats": stats,
                 "notes": e.notes,
-            })
+            });
+            // Sweep 160: pass the full remaining cached result
+            // through under its own field names (groups,
+            // comparisons, coefficients, anovaTable, checks,
+            // analyzed, …) — never overriding the fields above,
+            // so a hand-edited "status"/"stats" key inside
+            // cachedResult cannot rewrite the export's own.
+            if let Some(map) = analysis.as_object_mut() {
+                for (key, value) in &e.extra_sections {
+                    map.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+            analysis
         })
         .collect();
     serde_json::to_string_pretty(&serde_json::json!({
@@ -607,6 +822,20 @@ fn format_csv(entries: &[AnalysisEntry]) -> String {
                     csv_cell(value),
                 ));
             }
+        }
+        // Sweep 160: name the sections CSV does not carry, as a
+        // metadata row, instead of silently omitting them.
+        if !e.omitted_labels.is_empty() {
+            metadata_emitted = true;
+            lines.push(format!(
+                "{},{},{},{},{},{}",
+                csv_cell(&e.id),
+                csv_cell(&e.name),
+                csv_cell(&e.analysis_type),
+                csv_cell(e.status),
+                csv_cell("additional_result_tables_not_included"),
+                csv_cell(&e.omitted_labels.join(", ")),
+            ));
         }
         if e.stats.is_empty() {
             // Sweep 156: the error text belongs in the value column,
@@ -978,6 +1207,71 @@ mod tests {
     }
 
     #[test]
+    fn full_sections_in_json_notice_in_markdown_csv_and_empty_label_kept() {
+        // Sweep 160: groups/comparisons/coefficients/anovaTable/
+        // checks/analyzed (and any further section) pass through
+        // JSON verbatim; Markdown/CSV name what they do not carry
+        // instead of silently omitting it; the type shows alongside
+        // the subtitle; an empty-label stat row is kept (Markdown
+        // —, JSON/CSV exact "").
+        let contents = serde_json::json!({"app":"titer","project":{"rootOrder":["a1"],"childOrder":{},
+            "nodes":{"a1":{"id":"a1","type":"analysis","name":"ANOVA","parentId":null,
+            "analysisType":"anova",
+            "cachedResult":{"testType":"anova","subtitle":"One-way ANOVA",
+            "analyzed":{"sets":[{"name":"Ctrl","n":3}],"how":"vs"},
+            "groups":[{"name":"Ctrl","n":3,"mean":1.5}],
+            "comparisons":[{"group1":"Ctrl","group2":"Drug","diff":2.0,"p":0.01}],
+            "comparisonsLabel":"Tukey",
+            "coefficients":[{"term":"Drug","estimate":2.0}],
+            "anovaTable":[{"source":"Treatment","df":1,"f":9.0}],
+            "checks":[{"ok":true,"text":"Normality ok"}],
+            "normality":[{"name":"Ctrl","p":0.5}],
+            "futureSection":{"x":1},
+            "stats":[{"label":"","value":1.5},{"label":"F","value":9.0}],
+            "notes":""}}}}}).to_string();
+        let path = write_fixture("sections160", &contents);
+        let p = path.to_str().unwrap();
+
+        let js: Value =
+            serde_json::from_str(&export_project_results(p, None, "json").expect("json"))
+                .expect("parse");
+        let a = &js["analyses"][0];
+        assert_eq!(a["groups"][0]["mean"], 1.5, "{a}");
+        assert_eq!(a["comparisons"][0]["diff"], 2.0, "{a}");
+        assert_eq!(a["comparisonsLabel"], "Tukey", "{a}");
+        assert_eq!(a["coefficients"][0]["term"], "Drug", "{a}");
+        assert_eq!(a["anovaTable"][0]["f"], 9.0, "{a}");
+        assert_eq!(a["checks"][0]["text"], "Normality ok", "{a}");
+        assert_eq!(a["analyzed"]["sets"][0]["name"], "Ctrl", "{a}");
+        assert_eq!(a["normality"][0]["p"], 0.5, "{a}");
+        assert_eq!(a["futureSection"]["x"], 1, "{a}");
+        assert_eq!(a["stats"][0]["label"], "", "{a}");
+
+        let md = export_project_results(p, None, "markdown").expect("md");
+        assert!(md.contains("_One-way ANOVA_"), "{md}");
+        assert!(md.contains("Type: `anova`"), "{md}");
+        assert!(md.contains("| — | 1.5 |"), "{md}");
+        assert!(
+            md.contains(
+                "_Additional result tables in Titer are not included in this export: \
+                 data analyzed, group descriptives, multiple comparisons, coefficients, \
+                 ANOVA table, assumption checks, normality, other result data._"
+            ),
+            "{md}"
+        );
+
+        let csv = export_project_results(p, None, "csv").expect("csv");
+        assert!(
+            csv.contains(
+                "a1,ANOVA,anova,ready,additional_result_tables_not_included,\"data analyzed, group descriptives, multiple comparisons, coefficients, ANOVA table, assumption checks, normality, other result data\""
+            ),
+            "{csv}"
+        );
+        assert!(csv.contains("a1,ANOVA,anova,ready,,1.5"), "{csv}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn rejects_invalid_format_and_prism_extension() {
         let fmt_err = export_project_results("/tmp/x.hlx", None, "xml").unwrap_err();
         assert!(fmt_err.contains("markdown, json, csv"));
@@ -998,14 +1292,29 @@ mod tests {
         assert_eq!(escape_note_text("--"), "\\--");
         assert_eq!(escape_note_text("a|b\n---|---"), "a|b\n\\---|---");
         assert_eq!(escape_note_text(":-- | --:"), "\\:-- | --:");
+        // Sweep 160: inline escaping also escapes the closing
+        // bracket (was "\\[x]: …" before).
         assert_eq!(
             escape_note_text("[x]: https://example.org"),
-            "\\[x]: https://example.org"
+            "\\[x\\]: https://example.org"
         );
-        assert_eq!(escape_note_text("[^1]: note"), "\\[^1]: note");
+        assert_eq!(escape_note_text("[^1]: note"), "\\[^1\\]: note");
         assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
         assert_eq!(escape_note_text("intro\r\n# Head"), "intro\n\\# Head");
         assert_eq!(escape_note_text("plain note"), "plain note");
+        // Sweep 160: bare ordered markers, leading $$ math, tab-stop
+        // indent, and inline markup (note markers stay live; an
+        // already-escaped bracket never doubles).
+        assert_eq!(escape_note_text("1."), "1\\.");
+        assert_eq!(escape_note_text("1)"), "1\\)");
+        assert_eq!(escape_note_text("$$"), "\\$\\$");
+        assert_eq!(escape_note_text("$$x$$"), "\\$\\$x$$");
+        assert_eq!(escape_note_text(" \t# Head"), "   \\# Head");
+        assert_eq!(
+            escape_note_text("**bold** *italic* __underline__ [x](url) <img> `code` ~~gone~~ R&D"),
+            "**bold** *italic* __underline__ \\[x\\](url) \\<img\\> \\`code\\` \\~\\~gone\\~\\~ R\\&D"
+        );
+        assert_eq!(escape_note_text("\\[x](url)"), "\\[x\\](url)");
         assert_eq!(md_cell("R&D ~5"), "R\\&D \\~5");
         assert_eq!(md_cell("a\rb"), "a b");
         assert_eq!(code_id("a`b\rc\nd"), "a'b'c'd");
@@ -1021,13 +1330,15 @@ mod tests {
             error: None,
             stats: Vec::new(),
             notes: Some("[x]: https://example.org\n---".to_string()),
+            extra_sections: Map::new(),
+            omitted_labels: Vec::new(),
         };
         let md = format_markdown("study.hlx", &[entry]);
         assert!(md.contains("## Fit (`a'1'# id`)"), "{md}");
         assert!(md.contains("Type: `ano'va'# type`"), "{md}");
         assert!(md.contains("\\# SummaryHead"), "{md}");
         assert!(md.contains("**Equation:** `y='x''# EquationHead`"), "{md}");
-        assert!(md.contains("\\[x]: https://example.org"), "{md}");
+        assert!(md.contains("\\[x\\]: https://example.org"), "{md}");
         assert!(!md.contains("\n# SummaryHead"), "{md}");
         assert!(!md.contains("\n# EquationHead"), "{md}");
         assert!(!md.contains("\n[x]:"), "{md}");

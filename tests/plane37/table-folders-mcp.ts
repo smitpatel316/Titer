@@ -142,5 +142,27 @@ nodes.t3 = { id: "t3", type: "table", name: "Three", parentId: null, folderId: "
 const relisted = executeListTableFolders(job("list-table-folders", {}), deps).result as any;
 check("dangling folderId lists ungrouped (sweep159)", relisted.ungrouped_table_ids.includes("t3"), JSON.stringify(relisted.ungrouped_table_ids));
 
+// Sweep 160: in the real app getState reads latest.current, updated
+// only post-render, so the synchronous read-back after createFolder
+// still sees the pre-dispatch folders. The reported name must be the
+// numbered one computed before dispatch, not the requested name.
+const preDispatch = { nodes, tableFolders: folders };
+let staleFolders = folders;
+const staleDeps: FolderJobDeps = {
+  ...deps,
+  getState: () => preDispatch,
+  createFolder: (name, color) => {
+    const id = "f-stale";
+    staleFolders = [...staleFolders, { id, name: uniqueFolderName(name, staleFolders), color }];
+    return id;
+  },
+};
+const stale = executeCreateTableFolder(job("create-table-folder", { name: "Assays" }), staleDeps);
+check(
+  "stale read-back still reports the numbered name (sweep160)",
+  (stale.result as any).name === "Assays (3)" && staleFolders[staleFolders.length - 1].name === "Assays (3)",
+  JSON.stringify(stale.result),
+);
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

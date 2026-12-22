@@ -1,0 +1,55 @@
+# PCFFGRA4 graph blob decode experiment (seq 962, 2026-12-22)
+
+Clean-room specimen study only: synthetic Prism 11.2 captures in
+`qa/prism-11/seq701/` (files Prism wrote), never Prism's program, never
+Mansi's files. No fake `data.bin` is written by Titer — this note is
+the experiment record, not a writer.
+
+## What the archive carries
+
+- `document.json` `sheets.graphs` lists graph uids; each graph is
+  `graphs/<uid>/sheet.json` (`FENGraphSheet`, `fenID`, `title`,
+  `isAutoCreated`, `inputDataSets` as bare dataset uid strings) plus
+  `graphs/<uid>/data.bin`.
+- Every `data.bin` in the seq701 set starts with the 8-byte magic
+  `PCFFGRA4` — the same magic as the legacy `.pzf` container
+  (`src/lib/pzf.ts`), followed by `\x01\x80\x0c\x00\x00\x00\x90\x01`
+  in the auto-created-graph specimens.
+- Auto-created graphs are ~18.7 KB (18,672–18,776 B across table
+  types); graphs with plotted analysis results are ~23–29 KB. One
+  24,347 B blob is byte-identical between
+  `seq701-layout-linked-table.prism` and
+  `seq701-ttest-unpaired.prism` (sha256 prefix `deb20195b3c0`), so
+  parts of the serialization are template-like, not data-derived.
+- Printable strings in an auto-created blob: a UUID at offset ~150,
+  the graph title (`Data 1`) at ~193, and placeholder axis-title
+  markers (`Title`, `XTitle`, `YTitle`, `Y1Title`) around offsets
+  7.6–9.5 KB. Dataset titles (`Control`, `Treated`) do not appear —
+  datasets are referenced by uid/position, not name.
+
+## Verdict for this batch
+
+The blob is a full graph serialization (geometry, axes, series
+styling, text objects), not a small header Titer can synthesize
+honestly from observed fields. Regenerating it would mean
+reverse-engineering ~18 KB of undocumented binary and proving byte-
+level acceptance in real Prism 11 for every graph family — not
+something to guess at, and a fake/template blob is forbidden
+(seq 289). The writer therefore keeps naming every graph/layout not
+written, and graph regeneration on import
+(`src/lib/prism-graph-regen.ts`) remains the round-trip path.
+
+## Next specimen-diff steps (before ~Jan 3 licence expiry)
+
+1. Capture synthetic twins in Prism 11: same table with/without its
+   auto-created graph; title-only change; one dataset added; axis
+   title set. Diff blobs to isolate the title/uid/series regions.
+2. Test whether Prism 11 opens a file whose graph sheet.json exists
+   without `data.bin`, and one whose `data.bin` is a captured blob
+   with only the title/uid bytes patched — acceptance there decides
+   whether a *captured-template* graph (real Prism bytes, patched
+   identity) is ever legitimate, vs. full regeneration.
+3. Only with (1)+(2) green: scope a writer for the single
+   auto-created graph family, with real-Prism open/compute proof per
+   table type. Layouts (`layouts/<uid>/`) get the same treatment
+   after graphs.

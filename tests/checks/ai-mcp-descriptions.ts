@@ -51,10 +51,10 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
     ok(src.includes("binary_outcome, categories, curve_kind, method_comparison, distribution"), "the advisor description must name the shaping inputs");
   });
 
-  check("L6 mcp instructions: 89 not-read-only, all eight table types, no 'this Mac'", () => {
+  check("L6 mcp instructions: 90 not-read-only, all eight table types, no 'this Mac'", () => {
     const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-    ok(mcp.includes("31 of the 120 are read-only and 89 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 89 include exports/clipboard/cloud/feedback, not only project edits");
-    ok(!mcp.includes("89 change the open project"), "89 non-read-only tools do not all change the open project");
+    ok(mcp.includes("33 of the 123 are read-only and 90 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 90 include exports/clipboard/cloud/feedback, not only project edits");
+    ok(!mcp.includes("90 change the open project"), "90 non-read-only tools do not all change the open project");
     ok(!mcp.includes("28 of the 107"), "the stale 107-tool inventory must not return (sweep 127)");
     ok(!mcp.includes("79 are not"), "the stale 79 not-read-only count must not return (sweep 127)");
     ok(!mcp.includes("80 are not"), "the stale 80 not-read-only count must not return (plane4 lane B)");

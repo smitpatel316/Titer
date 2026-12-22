@@ -1150,7 +1150,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "tables",
         label: "Edit tables",
-        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; organise tables into folders; undo and redo.",
+        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; organise tables into folders; update sheet metadata (note, tags, highlight) and activate a sheet; undo and redo.",
         tools: &[
             "titer_create_table",
             "titer_write_table",
@@ -1278,6 +1278,12 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
         label: "Flow cytometry (FlowJo)",
         description: "Import FCS files as flow samples, compensate spillover, transform and gate populations, compute statistics, and export FlowJo workspaces and FCS files.",
         tools: &["titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"],
+    },
+    AllowlistGroup {
+        id: "settings",
+        label: "Preferences and update status",
+        description: "Read and set the scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
+        tools: &["titer_get_preferences", "titer_set_preference", "titer_update_status"],
     },
 ];
 

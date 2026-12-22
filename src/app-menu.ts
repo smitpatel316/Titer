@@ -189,7 +189,19 @@ export function useAppMenu(doc: DocumentActions) {
   // that focus specifically, so the sidebar accelerator survives
   // typing anywhere else, as the shortcuts catalog describes.
   const [noteTyping, setNoteTyping] = React.useState(false);
+  // Sweep 160: the sidebar tree's folder cursor, while the tree itself
+  // holds focus (it publishes data-focused-folder-id). The menu
+  // rebuilds when it changes, so Cmd/Ctrl+Backspace can live on a
+  // dedicated Delete Folder item exactly while the cursor is on a
+  // folder — a shared Delete Sheet action cannot tell a mouse click
+  // from the accelerator, and used to delete the folder for both.
+  const [folderCursorId, setFolderCursorId] = React.useState<string | null>(null);
   React.useEffect(() => {
+    const readFolderCursor = () => {
+      const el = document.activeElement;
+      const id = el instanceof HTMLElement ? (el.dataset.focusedFolderId ?? null) : null;
+      setFolderCursorId((prev) => (prev === id ? prev : id));
+    };
     const update = () =>
       setTimeout(() => {
         setTyping(focusKind() === "text");
@@ -199,12 +211,23 @@ export function useAppMenu(doc: DocumentActions) {
             (el.getAttribute("aria-label") === "Notes" ||
               el.getAttribute("aria-label") === "Note text"),
         );
+        readFolderCursor();
       });
+    readFolderCursor();
     document.addEventListener("focusin", update);
     document.addEventListener("focusout", update);
+    // Arrow keys move the cursor within the focused tree without a
+    // focus change; the published attribute is the signal.
+    const observer = new MutationObserver(readFolderCursor);
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["data-focused-folder-id"],
+      subtree: true,
+    });
     return () => {
       document.removeEventListener("focusin", update);
       document.removeEventListener("focusout", update);
+      observer.disconnect();
     };
   }, []);
   const tableType = activeTableId ? nodes[activeTableId]?.tableType : undefined;
@@ -449,36 +472,38 @@ export function useAppMenu(doc: DocumentActions) {
     };
 
     // Each menu deletes what it makes: the item selected, when it is of its kind (the last
-    // table stays, so a project is never empty). ⌘⌫ goes to the one that can.
+    // table stays, so a project is never empty). ⌘⌫ goes to the one that can — unless the
+    // sidebar folder cursor holds it (deleteFolderItem below, sweep 160): this item always
+    // deletes the sheet its label names, however it was chosen.
     const deleteItem = (type: NodeType) => {
       const enabled = activeNode?.type === type && (type !== "table" || tableCount > 1);
       return {
         text: `Delete ${NODE_NAMES[type]}…`,
-        ...(activeNode?.type === type ? { accelerator: "CmdOrCtrl+Backspace" } : {}),
+        // Sweep 160: no accelerator while disabled (the sole table) or
+        // while the folder cursor holds ⌘⌫. In the grid the keydown
+        // still clears the selected cells without the menu.
+        ...(enabled && !folderCursorId ? { accelerator: "CmdOrCtrl+Backspace" } : {}),
         enabled,
         action: () => {
           // In the grid ⌘⌫ clears the selected cells; it never deletes the table from there.
           const focus = focusKind();
           if (focus === "grid") edit("delete");
           if (focus) return;
-          // Sweep 159: Cmd/Ctrl+Backspace with the sidebar tree
-          // focused on a folder row deletes that folder, not the
-          // active sheet. The sidebar publishes its folder cursor
-          // as data-focused-folder-id on the tree element and
-          // handles the routed event; only route while the tree
-          // itself holds focus, so a stale cursor elsewhere in the
-          // window cannot hijack Delete Sheet.
+          // Sweep 160: the live folder cursor differs from the one this
+          // menu was built for — the rebuild that moves ⌘⌫ to Delete
+          // Folder is still in flight, so this invocation cannot be
+          // told apart from the accelerator. Drop it rather than
+          // delete the wrong thing; the next press lands correctly.
           const active = document.activeElement;
-          const folderId =
-            active instanceof HTMLElement ? active.dataset.focusedFolderId : undefined;
-          if (folderId) {
-            window.dispatchEvent(
-              new CustomEvent("titer:delete-focused-folder", { detail: { folderId } }),
-            );
-            return;
-          }
+          const liveFolderId =
+            active instanceof HTMLElement ? (active.dataset.focusedFolderId ?? null) : null;
+          if (liveFolderId !== folderCursorId) return;
           const { activeNode, removeNode, nodes } = latest.current.store;
-          if (activeNode?.type === type)
+          if (
+            activeNode?.type === type &&
+            (type !== "table" ||
+              Object.values(nodes).filter((n) => n.type === "table").length > 1)
+          )
             void removeWithConfirm(
               activeNode,
               removeNode,
@@ -489,6 +514,28 @@ export function useAppMenu(doc: DocumentActions) {
             );
         },
       };
+    };
+
+    // Sweep 160: folder deletion has its own item, carrying
+    // Cmd/Ctrl+Backspace only while the sidebar tree is focused on a
+    // folder row. The sidebar handles the routed event (it owns the
+    // cursor and the announcement); its keydown fallback still covers
+    // the no-menu path, unchanged. Confirmation is as before: none,
+    // as in the folder's context menu.
+    const deleteFolderItem = {
+      text: "Delete Folder",
+      ...(folderCursorId ? { accelerator: "CmdOrCtrl+Backspace" } : {}),
+      enabled: folderCursorId !== null,
+      action: () => {
+        const active = document.activeElement;
+        const liveFolderId =
+          active instanceof HTMLElement ? (active.dataset.focusedFolderId ?? null) : null;
+        // Stale menu (cursor moved, rebuild in flight): drop, as above.
+        if (!folderCursorId || liveFolderId !== folderCursorId) return;
+        window.dispatchEvent(
+          new CustomEvent("titer:delete-focused-folder", { detail: { folderId: folderCursorId } }),
+        );
+      },
     };
 
     const themeItem = (value: Theme, text: string) => ({
@@ -878,6 +925,7 @@ export function useAppMenu(doc: DocumentActions) {
           },
           duplicateItem("table"),
           deleteItem("table"),
+          deleteFolderItem,
         ],
       },
       {
@@ -1480,6 +1528,7 @@ export function useAppMenu(doc: DocumentActions) {
     inspector,
     typing,
     noteTyping,
+    folderCursorId,
     undoName,
     redoName,
   ]);

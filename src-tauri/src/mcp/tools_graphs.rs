@@ -2442,4 +2442,125 @@ impl TiterMcpServer {
             }
         }
     }
+
+    /// Read the scalar Preferences-dialog settings an agent may see (fonts, units, P-value format, auto-update check, …). Telemetry consent and object settings are not exposed.
+    #[tool(
+        name = "titer_get_preferences",
+        description = "Read the scalar Preferences-dialog settings (zoom reset, note/default font, measurement unit, title autocomplete, graph alerts, auto-update check, P-value format and digits, auto-create info sheet, extended log). Telemetry consent, folder locations and other object settings are not exposed to agents.",
+        annotations(
+            title = "Get preferences",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_preferences(
+        &self,
+        Parameters(args): Parameters<GetPreferencesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "get-preferences", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The preferences job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The preferences job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_get_preferences", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_get_preferences", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Set one scalar preference by key (see titer_get_preferences for the keys and values). Takes effect immediately, like the Preferences dialog.
+    #[tool(
+        name = "titer_set_preference",
+        description = "Set one scalar preference by key: zoomResetOnSwitch, autocompleteTitles, graphAlerts, autoUpdateCheck, autoCreateInfo, extendedLog (booleans); noteFont (system/arial/times/courier), defaultFont (arial/helvetica/times/courier), measurementUnit (in/cm), pValueFormat (p<0.0001/p<0.001/exact); pValueDigits (integer 0-6). Takes effect immediately. Telemetry consent cannot be changed by an agent.",
+        annotations(
+            title = "Set preference",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn set_preference(
+        &self,
+        Parameters(args): Parameters<SetPreferenceArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "key": args.key });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "key": args.key, "value": args.value });
+            let job = self.state.enqueue_job(&project_id, "set-preference", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The preferences job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The preferences job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_set_preference", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_set_preference", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Read-only update status: running version, the channel's latest for this platform, and whether an update is optional, forced, or paused. Never downloads or installs — that stays the user's Update Now click.
+    #[tool(
+        name = "titer_update_status",
+        description = "Read-only update status: the running version, the update channel's latest version for this platform, and the state (quiet, optional, forced, disabled, or unknown when the channel did not answer). Never downloads or installs an update.",
+        annotations(
+            title = "Update status",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn update_status(
+        &self,
+        Parameters(args): Parameters<GetPreferencesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job = self.state.enqueue_job(&project_id, "update-status", serde_json::json!({}), serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The update-status job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The update-status job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_status", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_status", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
 }

@@ -4,23 +4,53 @@
 import type { AnalysisResult } from "../stats/types";
 import { num, pValue } from "./format";
 
+/** Inline-escape generated prose (sweep 160): the mdCell character
+ *  set, but no trim and no "—" empty substitution — a Methods or
+ *  Assumption Checks sentence interpolating dataset/group names is
+ *  text, not Markdown, and its "[95% CI]" brackets render the same
+ *  escaped. Backslashes first (CodeQL): "\|" must not become an
+ *  escaped backslash followed by a live table delimiter. */
+export function inlineEscape(value: string): string {
+  return value
+    .replace(/\r\n|[\r\n]/g, " ") // sweep 159: a lone \r is a line ending too
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    // Sweep 158/159: "[x](url)", "**x**", "<b>x</b>", ~strikethrough~
+    // and &entities; in a name are text, not Markdown/HTML.
+    .replace(/([*_`[\]<>~&])/g, "\\$1");
+}
+
 export function mdCell(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") return num(value); // num maps NaN to — and ±Infinity to ∞/−∞ (sweep 156)
-  // Backslashes first (CodeQL): "\|" must not become an escaped
-  // backslash followed by a live table delimiter.
-  // Sweep 158: "[x](url)", "**x**", "<b>x</b>" in a name are text,
-  // not a link/emphasis/HTML, wherever mdCell lands (headings,
-  // parents, columns, cells).
-  return (
-    String(value)
-      .replace(/\r\n|[\r\n]/g, " ") // sweep 159: a lone \r is a line ending too
-      .replace(/\\/g, "\\\\")
-      .replace(/\|/g, "\\|")
-      // Sweep 159: ~ (strikethrough) and & (entities) are live too.
-      .replace(/([*_`[\]<>~&])/g, "\\$1")
-      .trim() || "—"
-  );
+  return inlineEscape(String(value)).trim() || "—";
+}
+
+/** Inline-escape a note/summary line (sweep 160): "[x](url)",
+ *  "<img>", "`code`", "~~gone~~" and "&" are the user's text, not
+ *  live markup — but the note markers **bold**, *italic* and
+ *  __underline__ (note-format.ts) stay live, so * and _ are not
+ *  escaped. A character already backslash-escaped (odd run of
+ *  backslashes) is left alone, so pre-escaped text never doubles. */
+function noteInlineEscape(line: string): string {
+  return line.replace(/([<>[\]`~&])/g, (ch, _group, offset: number, whole: string) => {
+    let slashes = 0;
+    for (let i = offset - 1; i >= 0 && whole[i] === "\\"; i--) slashes++;
+    return slashes % 2 === 1 ? ch : `\\${ch}`;
+  });
+}
+
+/** Leading indent in columns, tabs expanding to the next multiple
+ *  of 4 (sweep 160): " \t# Head" is 4 columns — an indented code
+ *  block — even though it is neither 4 spaces nor a leading tab. */
+function indentColumns(line: string): number {
+  let col = 0;
+  for (const ch of line) {
+    if (ch === " ") col++;
+    else if (ch === "\t") col += 4 - (col % 4);
+    else break;
+  }
+  return col;
 }
 
 /** Text inside a code span (equation, id, type): a backtick or a
@@ -38,43 +68,50 @@ export function codeSpanText(value: string): string {
 export function escapeNoteText(text: string): string {
   return text
     .split(/\r\n|\r|\n/) // sweep 159: a lone \r is a line ending too
-    .map((line) => {
-      // Sweep 158: indented code (4+ spaces / a tab) and raw HTML blocks
-      // are structure too; a note line is the user's text. Dedent to
-      // three spaces — a backslash inside an indented code block stays
-      // literal — then escape the remainder's own structure.
-      if (/^(?: {4}|\t)/.test(line)) {
-        const rest = line.replace(/^\s+/, "");
-        return rest ? `   ${escapeNoteText(rest)}` : line;
+    .map((rawLine) => {
+      // Sweep 158/160: indented code (4+ columns, tabs expanded to
+      // the next multiple of 4) is structure too; a note line is
+      // the user's text. Dedent to three spaces — a backslash
+      // inside an indented code block stays literal — then escape
+      // the remainder's own structure (recursion inline-escapes it).
+      if (indentColumns(rawLine) >= 4) {
+        const rest = rawLine.replace(/^\s+/, "");
+        return rest ? `   ${escapeNoteText(rest)}` : rawLine;
       }
+      // Sweep 160: inline markup first, so a leading "<", "[",
+      // "`" or "~" (HTML block, link/footnote reference definition,
+      // fence) is already escaped and the structural checks below
+      // cannot double-escape it.
+      const line = noteInlineEscape(rawLine);
       // Thematic breaks (***) / (___) and GFM table lines too.
       if (/^\s*(?:(?:\*\s*){3,}|(?:_\s*){3,}|\|)/.test(line)) {
         return line.replace(/^(\s*)(.)/, "$1\\$2");
       }
       // Sweep 159: a pipe-less GFM table delimiter row ("---|---",
-      // ":-- | --:") turns the line above it into a table header;
-      // a link/footnote reference definition ("[x]: url", "[^1]: …")
-      // vanishes and can hijack a reference elsewhere; and a setext
-      // underline of any length ("=", "==", "--" — the old patterns
-      // needed 3+) turns the line above into a heading.
+      // ":-- | --:") turns the line above it into a table header,
+      // and a setext underline of any length ("=", "==", "--" —
+      // the old patterns needed 3+) turns the line above into a
+      // heading. (Link/footnote reference definitions, HTML blocks
+      // and fences need no check here: noteInlineEscape above
+      // already escaped their leading "[", "<", "`" and "~".)
       if (/^\s*:?-+:?(?:\s*\|\s*:?-+:?)+\s*\|?\s*$/.test(line)) {
         return line.replace(/^(\s*)(.)/, "$1\\$2");
-      }
-      if (/^\s*\[(?:\\.|[^\]\\])+\]:/.test(line)) {
-        return line.replace(/^(\s*)\[/, "$1\\[");
       }
       if (/^\s*(?:=+|-+)\s*$/.test(line)) {
         return line.replace(/^(\s*)(.)/, "$1\\$2");
       }
-      if (/^\s*</.test(line)) return line.replace(/^(\s*)</, "$1\\<");
       if (/^\s*(?:#{1,6}(?:\s|$)|>|[-*+](?:\s|$))/.test(line)) {
         return line.replace(/^(\s*)([#>+\-*])/, "$1\\$2");
       }
-      if (/^\s*\d+[.)]\s/.test(line)) {
+      // Sweep 160: a bare ordered marker ("1.", "1)" with no
+      // trailing space) is an empty list item, and a leading "$$"
+      // opens a GitHub math block; escape both dollars so the
+      // second cannot open inline math either.
+      if (/^\s*\d+[.)](?:\s|$)/.test(line)) {
         return line.replace(/^(\s*\d+)([.)])/, "$1\\$2");
       }
-      if (/^\s*(?:```|~~~)/.test(line)) {
-        return line.replace(/^(\s*)(.)/, "$1\\$2");
+      if (/^\s*\$\$/.test(line)) {
+        return line.replace(/^(\s*)\$\$/, "$1\\$\\$");
       }
       return line;
     })
@@ -111,26 +148,28 @@ export function formatAnalysisMarkdown(
     sections.push(`_${mdCell(result.subtitle)}_`);
   }
   if (result.summary?.trim()) {
-    // Sweep 159: summary/notes are text, not report structure.
+    // Sweep 159/160: summary/notes are text, not report structure
+    // or inline markup (conclusion names ride in via q()); the
+    // note markers **bold**/*italic*/__underline__ stay live.
     sections.push(`**Summary:** ${escapeNoteText(result.summary.trim())}`);
   }
   if (result.equation?.trim()) {
     sections.push(`**Equation:** \`${codeSpanText(result.equation.trim())}\``);
   }
   if (options.methods?.trim()) {
-    sections.push(["## Methods", "", options.methods.trim()].join("\n"));
+    // Sweep 160: the Methods sentence interpolates raw dataset/
+    // group names — inline-escape it like mdCell (its "[95% CI]"
+    // renders the same), then escape any leading structure the
+    // sentence itself starts with.
+    sections.push(
+      ["## Methods", "", escapeNoteText(inlineEscape(options.methods.trim()))].join("\n"),
+    );
   }
   // Sweep 157: carry the "Data analyzed" section the results view
   // shows first (sets with counts, how they are read, detail, and what
   // was left out) instead of silently dropping it from the copy.
   if (result.analyzed) {
-    const clean = (v: string) =>
-      v
-        .replace(/\r\n|[\r\n]/g, " ")
-        .replace(/\\/g, "\\\\")
-        .replace(/\|/g, "\\|")
-        .replace(/([*_`[\]<>~&])/g, "\\$1") // sweep 159: same set as mdCell
-        .trim();
+    const clean = (v: string) => inlineEscape(v).trim(); // sweep 159/160: same set as mdCell
     const { sets, how, detail, left } = result.analyzed;
     const tag = (s: (typeof sets)[number]) =>
       clean(s.name) + (s.n != null ? ` (n = ${s.n})` : "");
@@ -265,7 +304,8 @@ export function formatAnalysisMarkdown(
   if (result.checks && result.checks.length > 0) {
     const items = result.checks.map((c) => {
       const status = c.ok ? "Pass" : "Warning";
-      return `- **${status}:** ${c.text.replace(/\r\n|[\r\n]/g, " ").trim()}`;
+      // Sweep 160: check text interpolates raw group names.
+      return `- **${status}:** ${inlineEscape(c.text).trim()}`;
     });
     sections.push(["## Assumption Checks", "", ...items].join("\n"));
   }

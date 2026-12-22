@@ -464,6 +464,14 @@ interface PrismAnalysisView {
 
 interface PrismFitModel {
   equation?: { name?: string };
+  /** Multiple linear regression (seq 963): LS model over named variables. */
+  regressionType?: string;
+  dependentVariable?: { col?: { uid?: string; title?: string } };
+  modelDef?: {
+    componentType?: string;
+    variables?: { col?: { uid?: string; title?: string } }[];
+  }[];
+  weighting?: { type?: string };
   /** Simple linear regression: force the line through a fixed point. */
   constrainLineToFixedPoint?: boolean;
   fixedPoint?: { x?: number; y?: number };
@@ -491,6 +499,13 @@ interface PrismAnalysisParameters {
       departureFromLinearityTest?: boolean;
       /** One-sample tests: the hypothetical value. */
       hypotheticalValue?: number;
+      /** Contingency (seq 963): method + calculated extras. */
+      method?: string;
+      oddsRatio?: { calculate?: boolean; ciMethod?: string };
+      relativeRisk?: { calculate?: boolean };
+      differenceBetweenProportions?: { calculate?: boolean };
+      proportions?: { calculate?: boolean };
+      associationMeasures?: { calculate?: boolean };
       /** Survival: which curve comparisons were asked for. */
       twoGroupsLogrankTest?: boolean;
       twoGroupsGehanBreslowWilcoxonTest?: boolean;
@@ -1794,6 +1809,7 @@ export async function convertPrism(
     else if (format === "survival") helixType = "survival";
     else if (format === "grouped") helixType = "grouped";
     else if (format === "contingency") helixType = "contingency";
+    else if (format === "multivariable") helixType = "multiple";
     else if (format === "column") helixType = "column";
     else if (format === "parts_of_whole") helixType = "parts-of-whole";
     else if (format === "nested") {
@@ -2438,7 +2454,7 @@ export async function convertPrism(
               return {
                 posthoc,
                 ...extra,
-                compared: setNames.filter((n) => n !== control).map((n) => `${control}\u0000${n}`),
+                compared: setNames.filter((n) => n !== control).map((n) => `${control}^@${n}`),
               };
             warn(
               `the ${posthoc} comparisons against a control are not transferred — the ANOVA imports without comparisons.`,
@@ -2463,7 +2479,7 @@ export async function convertPrism(
               const a = setNameOf(pair.first?.col?.uid);
               const b = setNameOf(pair.second?.col?.uid);
               return a && b && a !== b && setNames.includes(a) && setNames.includes(b)
-                ? [`${a}\u0000${b}`]
+                ? [`${a}^@${b}`]
                 : [];
             });
             if (compared.length && compared.length === pairs.length) return { posthoc, ...extra, compared };
@@ -2555,7 +2571,10 @@ export async function convertPrism(
               hypotheticalValue,
               tails: "two-sided",
               gaussian: design === "ONE_SAMPLE_T_TEST",
-              effectSizes,
+              // ONE_SAMPLE parameters carry no report block, so the
+              // generic read above is always false; the runner default
+              // is true unless a report block explicitly says false.
+              effectSizes: content.report?.effectSizes !== false,
               sets: setNames,
             },
           ];
@@ -2581,7 +2600,10 @@ export async function convertPrism(
             );
           else if (post.posthoc !== "none" && post.posthoc !== "dunn")
             warn(`the ${post.posthoc} post-hoc test is not transferred — Kruskal–Wallis imports with Dunn's test or none.`);
-          [nodeType, nodeParams] = ["kruskal-wallis", { posthoc: rankPosthoc, sets: setNames }];
+          [nodeType, nodeParams] = [
+            "kruskal-wallis",
+            { posthoc: rankPosthoc, effectSizes: content.report?.effectSizes !== false, sets: setNames },
+          ];
         }
       } else {
         // TWO_WAY_ANOVA on a grouped table.
@@ -2646,6 +2668,115 @@ export async function convertPrism(
           `${name} (${analysisClass}${design ? ` ${design}` : ""} — Prism import mapping unavailable)`,
         );
         continue;
+      }
+      const node: ProjectNode = {
+        id: genId("analysis"),
+        type: "analysis",
+        name,
+        parentId,
+        analysisType: nodeType,
+        analysisParams: nodeParams as AnalysisParams,
+      };
+      nodes[node.id] = node;
+      childOrder[parentId].push(node.id);
+      report.analyses.push(name);
+    } else if (
+      analysisClass === "CONTINGENCY_TABLE" ||
+      analysisClass === "CORRELATION" ||
+      analysisClass === "MULTIPLE_LINEAR_REGRESSION"
+    ) {
+      // Seq 963 remainder: contingency / correlation / multiple linear
+      // regression import (the reverse of the writer tranche; shapes
+      // from the seq701 Prism 11.2 specimens). Titer recomputes each
+      // from the imported table; anything Titer cannot express is
+      // named, never silently dropped, and an unmapped method/design
+      // is listed unsupported instead of imported wrong.
+      const content = params?.content ?? {};
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        if (parentEntry.format === "grouped") return cols[0].split(":")[0];
+        return cols.length > 1 ? cols[0].replace(/_MEAN$/, "") : cols[0];
+      };
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      if (content.options?.pValueTailType && content.options.pValueTailType !== "P_VALUE_TWO_TAILED")
+        warn("the one-tailed P value is not transferred — Titer reports the two-tailed P value.");
+      let nodeType: AnalysisType | undefined;
+      let nodeParams: Record<string, unknown> | undefined;
+      if (analysisClass === "CONTINGENCY_TABLE") {
+        const method = content.calc?.method ?? "";
+        const test =
+          method === "FISHER_EXACT_TEST" ? "fisher" : method === "CHI_SQUARE_TEST" ? "chi-square" : undefined;
+        if (parentEntry?.format !== "contingency") {
+          report.analysesUnsupported.push(
+            `${name} (CONTINGENCY_TABLE — the source table isn't a contingency table)`,
+          );
+          continue;
+        }
+        if (!test) {
+          report.analysesUnsupported.push(
+            `${name} (CONTINGENCY_TABLE ${method || "unknown method"} — Prism import mapping unavailable)`,
+          );
+          continue;
+        }
+        const odds = content.calc?.oddsRatio;
+        const baptistaPike = odds?.calculate === true && odds?.ciMethod === "CI_ODDS_RATIO_METHOD_BAPTISTA_PIKE";
+        if (odds?.calculate === true && !baptistaPike)
+          warn("the odds-ratio confidence interval method is not transferred — Titer reports Fisher's conditional interval.");
+        if (content.calc?.relativeRisk?.calculate === true)
+          warn("the relative-risk calculation is not transferred.");
+        if (content.calc?.differenceBetweenProportions?.calculate === true)
+          warn("the difference-between-proportions calculation is not transferred.");
+        if (content.calc?.proportions?.calculate === true)
+          warn("the proportions calculation is not transferred.");
+        const association = content.calc?.associationMeasures?.calculate === true;
+        [nodeType, nodeParams] = [
+          "chi-square",
+          {
+            test,
+            ...(baptistaPike ? { oddsRatio: "baptista-pike" } : {}),
+            ...(association ? { effectSizes: true } : {}),
+          },
+        ];
+      } else if (analysisClass === "CORRELATION") {
+        if (content.experimentalDesign !== "PARAMETRIC") {
+          report.analysesUnsupported.push(
+            `${name} (CORRELATION ${content.experimentalDesign ?? "unknown design"} — Prism import mapping unavailable)`,
+          );
+          continue;
+        }
+        if (inputs.length < 2) {
+          report.analysesUnsupported.push(`${name} (CORRELATION — fewer than 2 input datasets in the archive)`);
+          continue;
+        }
+        [nodeType, nodeParams] = ["correlation", { method: "pearson" }];
+      } else {
+        const model = content.model;
+        const dependent = setNameOf(model?.dependentVariable?.col?.uid);
+        const predictors: string[] = [];
+        let expressible = model?.regressionType === "LS" && dependent !== undefined;
+        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING") expressible = false;
+        for (const component of model?.modelDef ?? []) {
+          if (component.componentType === "INTERCEPT") continue;
+          if (component.componentType !== "ADDITIVE" || component.variables?.length !== 1) {
+            expressible = false;
+            continue;
+          }
+          const predictor = setNameOf(component.variables[0]?.col?.uid);
+          if (!predictor || predictor === dependent) expressible = false;
+          else predictors.push(predictor);
+        }
+        if (!expressible || predictors.length === 0) {
+          report.analysesUnsupported.push(
+            `${name} (MULTIPLE_LINEAR_REGRESSION — Prism import mapping unavailable for this model)`,
+          );
+          continue;
+        }
+        [nodeType, nodeParams] = ["multiple-regression", { dependent, predictors }];
       }
       const node: ProjectNode = {
         id: genId("analysis"),

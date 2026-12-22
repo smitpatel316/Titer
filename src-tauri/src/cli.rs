@@ -382,6 +382,40 @@ fn path_identity(path: &Path) -> Option<FileIdentity> {
     }
 }
 
+/// Classify a symlink's target and capture its identity from the
+/// same resolution (sweep 160): the old code took the target kind
+/// from one `fs::metadata` and then re-resolved the pathname with
+/// `path_identity` for the identity, so a link rebound between the
+/// two named target B's identity for target A's classification —
+/// the open-time binding then faithfully bound the wrong object.
+/// Unix derives the identity from the classified metadata itself;
+/// Windows opens the target once (access_mode(0): neither read
+/// nor write, so a write-only or write-locked target still
+/// classifies — the write path opens it for writing itself later)
+/// and takes metadata and identity from that one handle. If the
+/// Windows open fails, metadata alone still classifies for the
+/// rename path, but the identity is None and any write-through
+/// fails closed rather than following an unverified link.
+fn classify_symlink_target(out: &Path) -> (Option<fs::Metadata>, Option<FileIdentity>) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        if let Ok(file) = fs::OpenOptions::new().access_mode(0).open(out) {
+            let identity = handle_identity(&file);
+            if let Ok(meta) = file.metadata() {
+                return (Some(meta), identity);
+            }
+        }
+        (fs::metadata(out).ok(), None)
+    }
+    #[cfg(not(windows))]
+    {
+        let target = fs::metadata(out).ok();
+        let identity = target.as_ref().and_then(metadata_identity);
+        (target, identity)
+    }
+}
+
 /// Identity of the directory entry itself, without following a final
 /// symlink — for revalidating that a pre-opened direct-write file is
 /// still the entry the output path names.
@@ -666,20 +700,21 @@ fn write_cli_output_policy(
     let out = Path::new(out_path);
     let existing = fs::symlink_metadata(out).ok();
     // Metadata of a symlink's target, following the link (None for a
-    // non-symlink or a dangling link).
-    let target = existing
+    // non-symlink or a dangling link), with the identity of that
+    // very target from the same resolution (sweep 160 — see
+    // classify_symlink_target; sweep 159's path_identity re-resolve
+    // could rebind A->B between classification and identity, and
+    // metadata_identity alone cannot exist on Windows, where its
+    // None made open_validated_direct refuse every symlink
+    // write-through).
+    let (target, classified_target_identity) = if existing
         .as_ref()
-        .filter(|meta| meta.file_type().is_symlink())
-        .and_then(|_| fs::metadata(out).ok());
-    // Identity of that classified target, captured now (not
-    // re-resolved at open time, so a swapped link cannot rebind
-    // the write). path_identity, not metadata_identity(target):
-    // on Windows the latter cannot exist (see metadata_identity)
-    // and its None made open_validated_direct refuse every
-    // symlink write-through — the non-regular branch below
-    // errored and the regular-file fallback was silently
-    // swallowed by .ok() (sweep 159).
-    let classified_target_identity = target.as_ref().and_then(|_| path_identity(out));
+        .is_some_and(|meta| meta.file_type().is_symlink())
+    {
+        classify_symlink_target(out)
+    } else {
+        (None, None)
+    };
     if let Some(meta) = &existing {
         let kind = meta.file_type();
         if !kind.is_file() && !kind.is_symlink() {
@@ -709,6 +744,16 @@ fn write_cli_output_policy(
                     // pre-window fs::write followed the link. The
                     // open binds the checked target identity and
                     // refuses the project file.
+                    // Sweep 160: an identity that could not be
+                    // captured at classification (e.g. the Windows
+                    // target open failed) refuses distinctly here
+                    // instead of surfacing as a kind change.
+                    #[cfg(any(unix, windows))]
+                    if classified_target_identity.is_none() {
+                        return Err(format!(
+                            "could not write \"{out_path}\": could not verify the symlink target's identity — refusing to write through it"
+                        ));
+                    }
                     let mut file = open_validated_direct(
                         out,
                         false,
@@ -3112,6 +3157,34 @@ mod tests {
             path_identity(&project),
         )
         .is_ok());
+        // (4) Sweep 160: classification and identity come from one
+        // resolution — the identity classify_symlink_target
+        // returns is the classified metadata's own, and rebinding
+        // the link afterwards cannot rebind a write bound to it.
+        let (classified_meta, classified_id) = classify_symlink_target(&link);
+        assert!(classified_meta.is_some_and(|meta| meta.file_type().is_file()));
+        assert_eq!(
+            classified_id,
+            fs::metadata(&link).ok().as_ref().and_then(metadata_identity)
+        );
+        assert_eq!(classified_id, path_identity(&target));
+        let other = dir.join("other.md");
+        fs::write(&other, b"OTHER").unwrap();
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert_ne!(classified_id, path_identity(&link));
+        assert!(open_validated_direct(
+            &link,
+            true,
+            true,
+            classified_id,
+            path_identity(&project),
+        )
+        .is_err());
+        assert_eq!(fs::read(&other).unwrap(), b"OTHER");
+        // Restore the original link for the checks below.
+        fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
         // (2) Final permissions land on the published object
         // (through the staged handle on Unix): a 0640 output
         // stays 0640, never the temp's owner-only 0600.
