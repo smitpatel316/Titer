@@ -1,0 +1,153 @@
+// Table-folder jobs for the MCP dispatcher (seq 964, MCP parity):
+// titer_list_table_folders / create / update / delete /
+// titer_set_table_folder, on the seq 954 store actions — the same code
+// the sidebar runs. Deleting a folder keeps its tables (they return to
+// ungrouped), so it is a change, not a destructive delete.
+import type { McpJob } from "../native";
+import { argsOf, jobErr, need } from "./mcp-job-helpers";
+import { SHEET_HIGHLIGHTS, type ProjectNode, type SheetHighlight, type TableFolder } from "./types";
+
+export interface FolderJobState {
+  nodes: Record<string, ProjectNode>;
+  tableFolders?: TableFolder[];
+}
+
+export interface FolderJobDeps {
+  getState: () => FolderJobState;
+  createFolder?: (name: string, color: SheetHighlight, tableId?: string) => string;
+  renameFolder?: (folderId: string, name: string) => void;
+  setFolderColor?: (folderId: string, color: SheetHighlight) => void;
+  setFolderCollapsed?: (folderId: string, collapsed: boolean, transient?: boolean) => void;
+  deleteFolder?: (folderId: string) => void;
+  setTableFolder?: (tableId: string, folderId: string | null) => void;
+}
+
+export interface FolderJobOutcome {
+  result: Record<string, unknown>;
+  created?: Record<string, unknown>;
+}
+
+function reqStr(job: McpJob, args: Record<string, unknown>, name: string): string {
+  const v = args[name];
+  if (typeof v !== "string" || v === "") throw jobErr(job, `“${name}” must be a non-empty string.`);
+  return v;
+}
+
+function optColor(job: McpJob, args: Record<string, unknown>): SheetHighlight | undefined {
+  const v = args.color;
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "string" || !(SHEET_HIGHLIGHTS as readonly string[]).includes(v))
+    throw jobErr(job, `“color” must be one of ${SHEET_HIGHLIGHTS.join(", ")}.`);
+  return v as SheetHighlight;
+}
+
+function reqFolder(job: McpJob, state: FolderJobState, folderId: string): TableFolder {
+  const folder = (state.tableFolders ?? []).find((f) => f.id === folderId);
+  if (!folder)
+    throw jobErr(job, `no table folder with id “${folderId}” — run titer_list_table_folders to see the folders.`);
+  return folder;
+}
+
+function folderView(state: FolderJobState, f: TableFolder) {
+  return {
+    id: f.id,
+    name: f.name,
+    color: f.color,
+    collapsed: f.collapsed === true,
+    table_ids: Object.values(state.nodes)
+      .filter((n) => n.type === "table" && n.folderId === f.id)
+      .map((n) => n.id),
+  };
+}
+
+export function executeListTableFolders(job: McpJob, deps: FolderJobDeps): FolderJobOutcome {
+  const state = deps.getState();
+  return {
+    result: {
+      project_id: job.project_id,
+      folders: (state.tableFolders ?? []).map((f) => folderView(state, f)),
+      ungrouped_table_ids: Object.values(state.nodes)
+        .filter((n) => n.type === "table" && !n.folderId)
+        .map((n) => n.id),
+    },
+  };
+}
+
+export function executeCreateTableFolder(job: McpJob, deps: FolderJobDeps): FolderJobOutcome {
+  const args = argsOf(job);
+  const name = reqStr(job, args, "name");
+  if (!name.trim()) throw jobErr(job, `“name” must not be blank.`);
+  const color = optColor(job, args) ?? "blue";
+  const tableId = args.table_id === undefined || args.table_id === null ? undefined : reqStr(job, args, "table_id");
+  const state = deps.getState();
+  if (tableId) {
+    const table = state.nodes[tableId];
+    if (!table || table.type !== "table") throw jobErr(job, `no table with id “${tableId}”.`);
+  }
+  const id = need(job, deps.createFolder, "create a table folder")(name.trim(), color, tableId);
+  return {
+    result: { project_id: job.project_id, folder_id: id, name: name.trim(), color, ...(tableId ? { table_id: tableId } : {}) },
+    created: { folder_id: id },
+  };
+}
+
+export function executeUpdateTableFolder(job: McpJob, deps: FolderJobDeps): FolderJobOutcome {
+  const args = argsOf(job);
+  const folderId = reqStr(job, args, "folder_id");
+  const state = deps.getState();
+  const folder = reqFolder(job, state, folderId);
+  const changed: string[] = [];
+  if (args.name !== undefined && args.name !== null) {
+    const name = reqStr(job, args, "name").trim();
+    if (!name) throw jobErr(job, `“name” must not be blank.`);
+    if ((state.tableFolders ?? []).some((f) => f.id !== folderId && f.name === name))
+      throw jobErr(job, `a table folder named “${name}” already exists — folder names stay unique.`);
+    need(job, deps.renameFolder, "rename a table folder")(folderId, name);
+    changed.push("name");
+  }
+  const color = optColor(job, args);
+  if (color) {
+    need(job, deps.setFolderColor, "recolor a table folder")(folderId, color);
+    changed.push("color");
+  }
+  if (args.collapsed !== undefined && args.collapsed !== null) {
+    if (typeof args.collapsed !== "boolean") throw jobErr(job, `“collapsed” must be true or false.`);
+    need(job, deps.setFolderCollapsed, "collapse a table folder")(folderId, args.collapsed);
+    changed.push("collapsed");
+  }
+  if (!changed.length) throw jobErr(job, `nothing to update — pass “name”, “color” and/or “collapsed”.`);
+  return { result: { project_id: job.project_id, folder_id: folderId, previous_name: folder.name, changed } };
+}
+
+export function executeDeleteTableFolder(job: McpJob, deps: FolderJobDeps): FolderJobOutcome {
+  const args = argsOf(job);
+  const folderId = reqStr(job, args, "folder_id");
+  const state = deps.getState();
+  const folder = reqFolder(job, state, folderId);
+  const kept = folderView(state, folder).table_ids;
+  need(job, deps.deleteFolder, "delete a table folder")(folderId);
+  return {
+    result: { project_id: job.project_id, folder_id: folderId, name: folder.name, deleted: true, tables_kept_ungrouped: kept },
+  };
+}
+
+export function executeSetTableFolder(job: McpJob, deps: FolderJobDeps): FolderJobOutcome {
+  const args = argsOf(job);
+  const tableId = reqStr(job, args, "table_id");
+  const state = deps.getState();
+  const table = state.nodes[tableId];
+  if (!table || table.type !== "table") throw jobErr(job, `no table with id “${tableId}”.`);
+  const folderId =
+    args.folder_id === undefined || args.folder_id === null ? null : reqStr(job, args, "folder_id");
+  if (folderId) reqFolder(job, state, folderId);
+  need(job, deps.setTableFolder, "move a table into a folder")(tableId, folderId);
+  return {
+    result: {
+      project_id: job.project_id,
+      table_id: tableId,
+      table_name: table.name,
+      folder_id: folderId,
+      previous_folder_id: table.folderId ?? null,
+    },
+  };
+}

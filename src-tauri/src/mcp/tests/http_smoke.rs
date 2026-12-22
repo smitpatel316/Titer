@@ -17,7 +17,7 @@ use super::*;
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 112 tools, so it enables every group first.
+    // this test drives all 117 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(

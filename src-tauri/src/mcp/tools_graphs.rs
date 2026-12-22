@@ -2099,4 +2099,209 @@ impl TiterMcpServer {
             }
         }
     }
+
+    /// List the project's table folders (named, coloured sidebar groups): each folder's id, name, colour, collapsed state and table ids, plus the ungrouped table ids. Ask this before creating, updating, deleting or assigning a folder instead of guessing an id.
+    #[tool(
+        name = "titer_list_table_folders",
+        description = "List the project's table folders (named, coloured sidebar groups): each folder's id, name, colour, collapsed state and table ids, plus the ungrouped table ids. Ask this before creating, updating, deleting or assigning a folder instead of guessing an id.",
+        annotations(
+            title = "List table folders",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_table_folders(
+        &self,
+        Parameters(args): Parameters<ListTableFoldersArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({});
+            let job = self.state.enqueue_job(&project_id, "list-table-folders", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The folder job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The folder job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_list_table_folders", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_list_table_folders", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Create a table folder (a named, coloured sidebar group of tables), optionally with a table in it straight away. A duplicate name is numbered, never refused. Colour is red, orange, yellow, green, blue or purple (default blue).
+    #[tool(
+        name = "titer_create_table_folder",
+        description = "Create a table folder (a named, coloured sidebar group of tables), optionally with a table in it straight away. A duplicate name is numbered, never refused. Colour is red, orange, yellow, green, blue or purple (default blue).",
+        annotations(
+            title = "Create table folder",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_table_folder(
+        &self,
+        Parameters(args): Parameters<CreateTableFolderArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "name": args.name, "color": args.color, "table_id": args.table_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "name": args.name, "color": args.color, "table_id": args.table_id });
+            let job = self.state.enqueue_job(&project_id, "create-table-folder", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The folder job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The folder job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_create_table_folder", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_create_table_folder", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Rename, recolour and/or fold/unfold a table folder. Pass at least one of name, color, collapsed. Folder names stay unique.
+    #[tool(
+        name = "titer_update_table_folder",
+        description = "Rename, recolour and/or fold/unfold a table folder. Pass at least one of name, color, collapsed. Folder names stay unique.",
+        annotations(
+            title = "Update table folder",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_table_folder(
+        &self,
+        Parameters(args): Parameters<UpdateTableFolderArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "folder_id": args.folder_id, "name": args.name, "color": args.color, "collapsed": args.collapsed });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "folder_id": args.folder_id, "name": args.name, "color": args.color, "collapsed": args.collapsed });
+            let job = self.state.enqueue_job(&project_id, "update-table-folder", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The folder job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The folder job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_table_folder", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_table_folder", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Delete a table folder. Its tables are kept and return to the ungrouped list; no data is deleted. Undoable.
+    #[tool(
+        name = "titer_delete_table_folder",
+        description = "Delete a table folder. Its tables are kept and return to the ungrouped list; no data is deleted. Undoable.",
+        annotations(
+            title = "Delete table folder",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_table_folder(
+        &self,
+        Parameters(args): Parameters<DeleteTableFolderArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "folder_id": args.folder_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "folder_id": args.folder_id });
+            let job = self.state.enqueue_job(&project_id, "delete-table-folder", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The folder job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The folder job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_delete_table_folder", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_delete_table_folder", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Move a table into a table folder, or ungroup it by omitting folder_id. The table's analyses and graphs travel with it.
+    #[tool(
+        name = "titer_set_table_folder",
+        description = "Move a table into a table folder, or ungroup it by omitting folder_id. The table's analyses and graphs travel with it.",
+        annotations(
+            title = "Set table folder",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn set_table_folder(
+        &self,
+        Parameters(args): Parameters<SetTableFolderArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "table_id": args.table_id, "folder_id": args.folder_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "table_id": args.table_id, "folder_id": args.folder_id });
+            let job = self.state.enqueue_job(&project_id, "set-table-folder", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The folder job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The folder job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_set_table_folder", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_set_table_folder", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
 }

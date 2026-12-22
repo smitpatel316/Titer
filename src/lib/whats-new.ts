@@ -38,6 +38,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.15.14",
+    title: "Titer 2.15.14 \u2014 Prism write: linear regression + two-group tests; folder tools for AI",
+    items: [
+      "Prism export: simple linear regression and compare-two-groups analyses (unpaired/Welch/paired t, Mann-Whitney, Wilcoxon) are now written to .prism and recompute in Prism \u2014 they used to be named in the write report as not written.",
+      "AI tools: table folders are fully controllable over MCP \u2014 list, create, rename/recolor/collapse, delete (tables kept), and move tables in or out (117 tools).",
+    ],
+  },
+  {
     version: "2.15.13",
     title: "Titer 2.15.13 \u2014 sweep-158 fixes: conclusions, reports, notes, folders",
     items: [

@@ -1559,6 +1559,205 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             message: `“${node.name}” was written without its desired FDR q (${String(params.q)}%) — the .prism file carries the corpus discovery level instead, and Prism recomputes the q-values on open.`,
           });
         }
+      } else if (node.analysisType === "linear-regression") {
+        // Simple linear regression → SIMPLE_LINEAR_REGRESSION (seq 963
+        // tranche): params-only like NLREG. Shape verbatim from the
+        // public corpus specimen (dilution-analysis, Prism 10):
+        // data.handleReplicatesAs, model.constrainLineToFixedPoint +
+        // fixedPoint, calc xCI/yCI/interpolation/modelComparisonTest/
+        // departureFromLinearityTest, graph + output blocks. Prism
+        // offers it on XY tables only, so any other table registers.
+        const reasons: string[] = [];
+        if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+        const yTitle = typeof params.y === "string" ? params.y : undefined;
+        const yPos = yTitle
+          ? info.datasetTitles.indexOf(yTitle) >= 0
+            ? info.datasetTitles.indexOf(yTitle)
+            : info.datasetTitles.findIndex((t) => t.startsWith(yTitle + ":"))
+          : -1;
+        if (yTitle && yPos < 0) reasons.push(`dataset “${yTitle}” is not in table “${table.name}”`);
+        if (reasons.length > 0) {
+          report.analysesNotWritten.push(`${node.name} (linear-regression — ${reasons.join("; ")})`);
+          continue;
+        }
+        const baseName =
+          yTitle && node.name.endsWith(` (${yTitle})`) ? node.name.slice(0, -(yTitle.length + 3)) : node.name;
+        const inputs =
+          yTitle && yPos >= 0
+            ? [{ uid: info.datasetUids[yPos] ?? "", title: info.datasetTitles[yPos], idx: datasetLetterIdx(yPos) }]
+            : info.datasetTitles.map((title, i) => ({ uid: info.datasetUids[i] ?? "", title, idx: datasetLetterIdx(i) }));
+        const fixed =
+          params.forceOrigin === true
+            ? { x: 0, y: 0 }
+            : params.fixedPoint && typeof params.fixedPoint === "object"
+              ? {
+                  x: typeof (params.fixedPoint as { x?: unknown }).x === "number" ? ((params.fixedPoint as { x: number }).x) : 0,
+                  y: typeof (params.fixedPoint as { y?: unknown }).y === "number" ? ((params.fixedPoint as { y: number }).y) : 0,
+                }
+              : undefined;
+        const analysisUid = crypto.randomUUID().toUpperCase();
+        analysisUids.push(analysisUid);
+        titles[analysisUid] = { title: baseName };
+        setJson(`analyses/${analysisUid}/sheet.json`, {
+          "@class": "AnalysisSheet",
+          analysisClass: "SIMPLE_LINEAR_REGRESSION",
+          uid: analysisUid,
+          fenID: allocAnalysisFenID(),
+          $id: "analyses/sheet.schema.json",
+          minRequiredVersion: { major: 0, minor: 0, subminor: 0, build: 0 },
+          title: baseName,
+          inputSheets: [{ uid: info.sheetUid, title: table.name }],
+          inputDataSets: inputs,
+          resultSheets: [],
+          isCalculated: false,
+        });
+        setJson(`analyses/${analysisUid}/parameters.json`, {
+          "@class": "AnalysisParameters",
+          $id: "analyses/simple_linear_regression/parameters.schema.json",
+          version: "0.0.0",
+          analysisClass: "SIMPLE_LINEAR_REGRESSION",
+          content: {
+            data: { handleReplicatesAs: params.replicates === "means" ? "AVERAGE" : "INDIVIDUAL" },
+            model: {
+              constrainLineToFixedPoint: fixed !== undefined,
+              fixedPoint: fixed ?? { x: 0, y: 0 },
+            },
+            calc: {
+              xCI: {
+                enabled: typeof params.interpolateY === "number",
+                y: typeof params.interpolateY === "number" ? params.interpolateY : 0,
+              },
+              yCI: {
+                enabled: typeof params.interpolateX === "number",
+                x: typeof params.interpolateX === "number" ? params.interpolateX : 0,
+              },
+              interpolation: false,
+              modelComparisonTest: false,
+              departureFromLinearityTest: params.runsTest === true,
+            },
+            graph: {
+              residualPlot: false,
+              regressionLineRange: {
+                minX: { isAuto: true, value: 0 },
+                maxX: { isAuto: true, value: 0 },
+              },
+              regressionLineBands: { type: "NONE", level: 95.0 },
+            },
+            output: {
+              significantDigitCount: 4,
+              pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
+            },
+          },
+        });
+        setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
+        report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
+      } else if (node.analysisType === "compare-two-groups") {
+        // Compare two groups → T_TESTS_AND_NONPARAMETRIC (seq 963
+        // tranche): design enum is the reverse of the import mapping;
+        // parameters block verbatim from the public corpus specimen
+        // (figure-s6 paired t test, Prism 10). swapDirection false:
+        // Titer's sets order is first − second and Prism must present
+        // the same sign (import flips when swapDirection is true).
+        // One-tailed, ratio/lognormal, Bayes/TOST and Multiple
+        // Variables response/groupBy have no observed corpus value —
+        // registered, never guessed.
+        const paired = params.paired === true;
+        const gaussian = params.gaussian !== false;
+        const equalVariance = params.equalVariance !== false;
+        const reasons: string[] = [];
+        let design: string | undefined;
+        if (gaussian && paired) design = "PAIRED_T_TEST";
+        else if (gaussian && !paired) design = equalVariance ? "UNPAIRED_T_TEST" : "WELCH_T_TEST";
+        else if (!gaussian && paired) design = "WILCOXON_TEST";
+        else design = "MANN_WHITNEY_TEST";
+        if (typeof params.tails === "string" && params.tails !== "two-sided")
+          reasons.push(`its one-tailed P value (${params.tails}) — no one-tailed pValueTailType value was observed in the corpus`);
+        if (params.ratio === true) reasons.push("its ratio (log-transformed) comparison");
+        if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) comparison");
+        if (params.bayesFactor === true) reasons.push("its Bayes factor reporting");
+        if (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined)
+          reasons.push("its TOST equivalence bounds");
+        if (typeof params.response === "string" || typeof params.groupBy === "string")
+          reasons.push("its Multiple Variables response/grouping variables");
+        const setsParam =
+          Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
+            ? (params.sets as string[])
+            : undefined;
+        const inputTitles = setsParam ?? info.datasetTitles.slice(0, 2);
+        if (inputTitles.length !== 2) reasons.push(`needs exactly 2 input datasets, found ${inputTitles.length}`);
+        const inputs: { uid: string; title: string; idx: string }[] = [];
+        for (const title of inputTitles) {
+          const pos = info.datasetTitles.indexOf(title);
+          if (pos < 0) {
+            reasons.push(`dataset “${title}” is not in table “${table.name}”`);
+            continue;
+          }
+          inputs.push({ uid: info.datasetUids[pos] ?? "", title, idx: datasetLetterIdx(pos) });
+        }
+        if (inputs.length === 2 && inputs[0].uid === inputs[1].uid)
+          reasons.push(`datasets “${inputTitles[0]}” and “${inputTitles[1]}” resolve to the same dataset`);
+        if (reasons.length > 0) {
+          report.analysesNotWritten.push(`${node.name} (compare-two-groups — ${reasons.join("; ")})`);
+          continue;
+        }
+        const analysisUid = crypto.randomUUID().toUpperCase();
+        analysisUids.push(analysisUid);
+        titles[analysisUid] = { title: node.name };
+        setJson(`analyses/${analysisUid}/sheet.json`, {
+          "@class": "AnalysisSheet",
+          analysisClass: "T_TESTS_AND_NONPARAMETRIC",
+          uid: analysisUid,
+          fenID: allocAnalysisFenID(),
+          $id: "analyses/sheet.schema.json",
+          minRequiredVersion: { major: 0, minor: 0, subminor: 0, build: 0 },
+          title: node.name,
+          inputSheets: [{ uid: info.sheetUid, title: table.name }],
+          inputDataSets: inputs,
+          resultSheets: [],
+          isCalculated: false,
+        });
+        setJson(`analyses/${analysisUid}/parameters.json`, {
+          "@class": "AnalysisParameters",
+          $id: "analyses/two_sample_tests/parameters.schema.json",
+          version: "0.0.0",
+          analysisClass: "T_TESTS_AND_NONPARAMETRIC",
+          content: {
+            experimentalDesign: design,
+            calc: {
+              modelComparisonAIC: false,
+              ciOfDifferenceBetweenMedians: false,
+              ciOfMedianOfDifferences: false,
+              usePrattMethod: false,
+            },
+            residuals: {
+              diagnostics: { normalityTests: false },
+              graphs: {
+                residualsPlot: false,
+                homoscedasticityPlot: false,
+                qqPlot: false,
+                heatMapPlot: false,
+              },
+            },
+            report: {
+              descriptiveStatistics: true,
+              ...(params.effectSizes === true ? { effectSizes: true } : {}),
+            },
+            graph: { differences: false, correlation: false, ranks: false, confidenceInterval: false },
+            options: {
+              swapDirection: false,
+              pValueTailType: "P_VALUE_TWO_TAILED",
+              significanceLevel: 0.05,
+            },
+            output: {
+              significantDigitCount: 4,
+              pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
+            },
+          },
+        });
+        setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
+        report.analyses.push(node.name);
+        writtenAnalysisIds.add(node.id);
       } else {
         // Plugin analyses carry no analysisType — name the plugin id, not
         // "undefined", so the registry entry says what was dropped.

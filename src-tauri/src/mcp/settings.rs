@@ -1149,7 +1149,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "tables",
         label: "Edit tables",
-        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; undo and redo.",
+        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; organise tables into folders; undo and redo.",
         tools: &[
             "titer_create_table",
             "titer_write_table",
@@ -1162,6 +1162,11 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_duplicate_table_family",
             "titer_rename_node",
             "titer_reorder_nodes",
+            "titer_list_table_folders",
+            "titer_create_table_folder",
+            "titer_update_table_folder",
+            "titer_delete_table_folder",
+            "titer_set_table_folder",
             "titer_undo",
             "titer_redo",
         ],
