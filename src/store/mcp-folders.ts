@@ -2,7 +2,8 @@
 // titer_list_table_folders / create / update / delete /
 // titer_set_table_folder, on the seq 954 store actions — the same code
 // the sidebar runs. Deleting a folder keeps its tables (they return to
-// ungrouped), so it is a change, not a destructive delete.
+// ungrouped); the tool still carries the destructive hint, like the
+// other delete tools, because the folder itself is deleted.
 import type { McpJob } from "../native";
 import { argsOf, jobErr, need } from "./mcp-job-helpers";
 import { SHEET_HIGHLIGHTS, type ProjectNode, type SheetHighlight, type TableFolder } from "./types";
@@ -85,8 +86,18 @@ export function executeCreateTableFolder(job: McpJob, deps: FolderJobDeps): Fold
     if (!table || table.type !== "table") throw jobErr(job, `no table with id “${tableId}”.`);
   }
   const id = need(job, deps.createFolder, "create a table folder")(name.trim(), color, tableId);
+  // The store numbers a colliding name ("Assays (2)") via
+  // uniqueFolderName, so report the created folder as it actually
+  // landed, not the name that was requested.
+  const created = (deps.getState().tableFolders ?? []).find((f) => f.id === id);
   return {
-    result: { project_id: job.project_id, folder_id: id, name: name.trim(), color, ...(tableId ? { table_id: tableId } : {}) },
+    result: {
+      project_id: job.project_id,
+      folder_id: id,
+      name: created?.name ?? name.trim(),
+      color: created?.color ?? color,
+      ...(tableId ? { table_id: tableId } : {}),
+    },
     created: { folder_id: id },
   };
 }
@@ -96,26 +107,48 @@ export function executeUpdateTableFolder(job: McpJob, deps: FolderJobDeps): Fold
   const folderId = reqStr(job, args, "folder_id");
   const state = deps.getState();
   const folder = reqFolder(job, state, folderId);
-  const changed: string[] = [];
+  // Validate every field (and resolve every store action the update
+  // will need) before mutating anything: a bad colour or collapsed
+  // value must not leave an earlier rename already applied.
+  let name: string | undefined;
   if (args.name !== undefined && args.name !== null) {
-    const name = reqStr(job, args, "name").trim();
+    name = reqStr(job, args, "name").trim();
     if (!name) throw jobErr(job, `“name” must not be blank.`);
     if ((state.tableFolders ?? []).some((f) => f.id !== folderId && f.name === name))
       throw jobErr(job, `a table folder named “${name}” already exists — folder names stay unique.`);
-    need(job, deps.renameFolder, "rename a table folder")(folderId, name);
-    changed.push("name");
   }
   const color = optColor(job, args);
-  if (color) {
-    need(job, deps.setFolderColor, "recolor a table folder")(folderId, color);
-    changed.push("color");
-  }
+  let collapsed: boolean | undefined;
   if (args.collapsed !== undefined && args.collapsed !== null) {
     if (typeof args.collapsed !== "boolean") throw jobErr(job, `“collapsed” must be true or false.`);
-    need(job, deps.setFolderCollapsed, "collapse a table folder")(folderId, args.collapsed);
+    collapsed = args.collapsed;
+  }
+  if (name === undefined && color === undefined && collapsed === undefined)
+    throw jobErr(job, `nothing to update — pass “name”, “color” and/or “collapsed”.`);
+  // The store no-ops a same-value rename/recolour/collapse, so only
+  // apply (and report) fields that actually differ; an all-no-op
+  // update succeeds with an empty changed list.
+  const rename =
+    name !== undefined && name !== folder.name ? need(job, deps.renameFolder, "rename a table folder") : undefined;
+  const recolor =
+    color !== undefined && color !== folder.color ? need(job, deps.setFolderColor, "recolor a table folder") : undefined;
+  const setCollapsed =
+    collapsed !== undefined && collapsed !== (folder.collapsed === true)
+      ? need(job, deps.setFolderCollapsed, "collapse a table folder")
+      : undefined;
+  const changed: string[] = [];
+  if (rename && name !== undefined) {
+    rename(folderId, name);
+    changed.push("name");
+  }
+  if (recolor && color !== undefined) {
+    recolor(folderId, color);
+    changed.push("color");
+  }
+  if (setCollapsed && collapsed !== undefined) {
+    setCollapsed(folderId, collapsed);
     changed.push("collapsed");
   }
-  if (!changed.length) throw jobErr(job, `nothing to update — pass “name”, “color” and/or “collapsed”.`);
   return { result: { project_id: job.project_id, folder_id: folderId, previous_name: folder.name, changed } };
 }
 

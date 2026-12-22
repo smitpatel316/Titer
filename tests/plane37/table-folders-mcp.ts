@@ -10,6 +10,7 @@ import {
   type FolderJobDeps,
 } from "../../src/store/mcp-folders";
 import type { ProjectNode, TableFolder } from "../../src/store/types";
+import { uniqueFolderName } from "../../src/lib/table-folders";
 
 let failures = 0;
 let checks = 0;
@@ -28,7 +29,8 @@ const deps: FolderJobDeps = {
   getState: () => ({ nodes, tableFolders: folders }),
   createFolder: (name, color, tableId) => {
     const id = `f${folders.length + 1}`;
-    folders = [...folders, { id, name, color }];
+    // Mirror the store: a colliding name is numbered, not refused.
+    folders = [...folders, { id, name: uniqueFolderName(name, folders), color }];
     if (tableId) nodes[tableId] = { ...nodes[tableId], folderId: id };
     return id;
   },
@@ -76,6 +78,64 @@ check("delete keeps tables", (deleted.result as any).tables_kept_ungrouped.join(
 threw = "";
 try { executeDeleteTableFolder(job("delete-table-folder", { folder_id: "nope" }), deps); } catch (e) { threw = String(e); }
 check("unknown folder named", threw.includes("titer_list_table_folders"), threw);
+
+// Sweep 159 pins. State here: only f1 "Assays" (green, expanded).
+const dup = executeCreateTableFolder(job("create-table-folder", { name: "Assays" }), deps);
+check(
+  "create reports the numbered actual name",
+  (dup.result as any).name === "Assays (2)" && folders[1].name === "Assays (2)",
+  JSON.stringify(dup.result),
+);
+const dupId = (dup.result as any).folder_id as string;
+
+threw = "";
+try { executeUpdateTableFolder(job("update-table-folder", { folder_id: dupId, name: "Renamed", color: "pink" }), deps); } catch (e) { threw = String(e); }
+check(
+  "bad colour leaves the rename unapplied",
+  threw.includes("color") && folders[1].name === "Assays (2)",
+  threw,
+);
+
+threw = "";
+try { executeUpdateTableFolder(job("update-table-folder", { folder_id: dupId, name: "Renamed", collapsed: "yes" }), deps); } catch (e) { threw = String(e); }
+check(
+  "bad collapsed leaves the rename unapplied",
+  threw.includes("collapsed") && folders[1].name === "Assays (2)",
+  threw,
+);
+
+threw = "";
+try {
+  executeUpdateTableFolder(
+    job("update-table-folder", { folder_id: dupId, name: "Renamed", color: "red" }),
+    { ...deps, setFolderColor: undefined },
+  );
+} catch (e) { threw = String(e); }
+check(
+  "missing recolour action leaves the rename unapplied",
+  threw.includes("recolor") && folders[1].name === "Assays (2)",
+  threw,
+);
+
+const noop = executeUpdateTableFolder(
+  job("update-table-folder", { folder_id: "f1", name: "Assays", color: "green", collapsed: false }),
+  deps,
+);
+check("all-no-op update reports no changes", (noop.result as any).changed.length === 0, JSON.stringify(noop.result));
+
+const mixed = executeUpdateTableFolder(
+  job("update-table-folder", { folder_id: "f1", name: "Assays", color: "green", collapsed: true }),
+  deps,
+);
+check(
+  "mixed update reports only the actual change",
+  (mixed.result as any).changed.join() === "collapsed" && folders[0].collapsed === true,
+  JSON.stringify(mixed.result),
+);
+
+threw = "";
+try { executeUpdateTableFolder(job("update-table-folder", { folder_id: "f1" }), deps); } catch (e) { threw = String(e); }
+check("empty update still refused", threw.includes("nothing to update"), threw);
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
