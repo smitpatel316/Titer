@@ -4,10 +4,9 @@
   "generatedAt": "2026-12-18T04:20:16.727Z",
   "baseSha": "ab59dbb5be3c104354cca77f26c324e7d5871a12",
   "corpusRecomputed": {
-    "note": "Hand annotation (sweep 159): generatedAt/baseSha above describe the original sampled mutation run only. summary.corpusRegisteredChecks (172 total / 72 source-only) was recomputed separately in the sweep-158 drain and is not a regeneration of this report; a full rerun of scripts/pin-mutation-audit.mjs supersedes this note.",
-    "commit": "7c2ebd92a77150a37d4eaeb2e692c49b032c9ddd",
-    "commitDate": "2026-12-21T23:49:15Z",
-    "presentAtBase": "80a611f3fa99a41058a94c403122b5a0fbd1e4f0"
+    "note": "Hand annotation (2.15.16 drain): generatedAt/baseSha above describe the original sampled mutation run only. summary.corpusRegisteredChecks (175 total / 74 source-only) was recomputed with the plane27/d discovery algorithm after sweep159 pins landed and is not a regeneration of this report; a full rerun of scripts/pin-mutation-audit.mjs supersedes this note.",
+    "recomputedAt": "2026-12-22T07:03:05Z",
+    "presentAtBase": "ebf0627439d3e20a628b15519ca0543662d54046"
   },
   "sampleSize": 13,
   "suites": [
@@ -391,9 +390,9 @@
       "pass": true
     },
     "corpusRegisteredChecks": {
-      "total": 172,
-      "sourceOnly": 72,
-      "share": 0.4186046511627907,
+      "total": 175,
+      "sourceOnly": 74,
+      "share": 0.4228571428571429,
       "perFile": {
         "ai-chat.ts": {
           "total": 64,
@@ -404,8 +403,8 @@
           "sourceOnly": 9
         },
         "batch-21512.ts": {
-          "total": 29,
-          "sourceOnly": 9
+          "total": 31,
+          "sourceOnly": 11
         },
         "cli.ts": {
           "total": 7,
@@ -428,7 +427,7 @@
           "sourceOnly": 2
         },
         "tracks.ts": {
-          "total": 35,
+          "total": 36,
           "sourceOnly": 25
         },
         "types.ts": {
