@@ -57,23 +57,24 @@
 //                 nested table whose columns do NOT form uniform
 //                 replicate groups still flattens to Column with the
 //                 seq 162 warning (W15 pins that fallback).
-//   multiple      → written as a Column table, with a warning in the
-//                 transfer report naming the table (seq 162). No values or
-//                 column names are dropped — the flattening is lossless at
-//                 the cell level — but the table TYPE is not preserved, and
-//                 the report says so plainly. For Multiple Variables there
-//                 is no `multiple` format at all, in real or synthetic
-//                 files: even the corpus generator writes MV tables as
-//                 `format: "column"`. This mirrors the import direction,
-//                 which reads Prism nested tables as Column with the same
-//                 warning (src/lib/prism.ts) — the import side is
-//                 unchanged by seq 303; only the writer now preserves a
-//                 genuine nested shape.
+//   multiple      → format "multivariable", dataFormat "y_single", one
+//                 VariableDataSet per variable with its currentType —
+//                 the seq701 Prism 11 specimen shape (sweep 161; the
+//                 importer already maps "multivariable" back to a
+//                 Multiple Variables table). Only when every dataset
+//                 is a single y_single variable: an MV table whose
+//                 columns group into replicates/summaries has no
+//                 specimen shape, so it still flattens to Column with
+//                 the seq 162 warning, and its MLR/correlation-matrix
+//                 analyses register instead of pointing at a
+//                 column-format table Prism would not read as MV.
 
 import JSZip from "jszip";
 import type { ProjectFilePayload } from "./project-file";
 import type { NonlinearModel } from "../stats/types";
-import { groupRuns } from "./columns";
+import { groupRuns, pairOf } from "./columns";
+import { parseCell } from "./numeric";
+import { detectVariableType } from "./variable-types";
 import { isoDateOf, prismUnits, xZeroMs, type XConversion } from "./date-time";
 import { summaryFormatDef, summaryFormatOf, type SummaryFormat } from "./summary-format";
 import {
@@ -627,6 +628,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       // space params.yColumn pins into, so a same-titled dataset resolves
       // by position, never by first title match (sweep 159).
       datasetColumns: number[][];
+      // The .prism table format actually emitted ("multivariable" vs a
+      // flattened "column", …) — MLR/correlation-matrix sheets only
+      // write onto the multivariable shape (sweep 161).
+      format: string;
     }
   >();
 
@@ -646,39 +651,6 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       continue;
     }
     const tableType = table.tableType ?? "column";
-    if (tableType === "multiple") {
-      // Written as a Column table, never refused and never dropped: the
-      // whole write used to fail here, so a project holding one MV table
-      // could not be saved as .prism at all. All values and column names
-      // survive verbatim (the generic path below emits one y_single
-      // dataset per column); only the table type is lost, and the report
-      // says so. No `multiple` format exists in Titer's verified file
-      // corpus, so there is nothing honest to emit instead.
-      issues.push({
-        severity: "warning",
-        message: `${displayName} is a Multiple variables table — .prism has no separate table format for it in Titer's verified file corpus, so it was written as a Column table with all values and column names preserved; re-create it as a Multiple Variables table in Prism.`,
-      });
-      // The MV-only extras have no Column-table home either: calculated
-      // formulas (values are materialized into rows), hand-set variable
-      // types, categorical level orders and the label variable. Name
-      // whichever is present so the generic warning above is not the
-      // last word on them.
-      const mvBits: string[] = [];
-      if (data.calculated?.length) {
-        mvBits.push(
-          `calculated variables (${data.calculated.map((c) => c.name).join(", ")}) — their values are written, their formulas are not`,
-        );
-      }
-      if (data.variableTypes && Object.keys(data.variableTypes).length > 0) mvBits.push("per-column variable types");
-      if (data.levelOrder && Object.keys(data.levelOrder).length > 0) mvBits.push("categorical level orders");
-      if (data.labelVariable) mvBits.push(`its label variable “${data.labelVariable}”`);
-      if (mvBits.length) {
-        issues.push({
-          severity: "warning",
-          message: `${displayName} also loses ${mvBits.join("; ")} — not written to .prism.`,
-        });
-      }
-    }
     // Presentation/metadata the .prism shape cannot carry is named, never
     // dropped silently: cell background colors, per-column display decimals
     // and grouped factor-C row bands stay in Titer; every value is written.
@@ -951,6 +923,48 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             message: `${displayName} is a Nested table — its columns do not form uniform replicate groups, so no verified .prism representation of this table exists; it was written as a Column table with all values and column names preserved; re-create the group/subgroup nesting in Prism.`,
           });
         }
+      } else if (tableType === "multiple") {
+        // Sweep 161: the seq701 specimen's MV table is format
+        // "multivariable" / dataFormat "y_single" with one
+        // VariableDataSet per variable (currentType carried below).
+        // That shape only fits single-variable datasets; grouped
+        // replicate/summary columns keep the seq 162 Column flattening.
+        const mvShape =
+          sets.length > 0 && sets.every((set) => set.dataFormat === "y_single" && set.columns.length === 1);
+        if (mvShape) {
+          format = "multivariable";
+          dataFormat = "y_single";
+        } else {
+          format = "column";
+          dataFormat = uniform ? sets[0].dataFormat : "y_single";
+          issues.push({
+            severity: "warning",
+            message: `${displayName} is a Multiple variables table — its columns do not form single-variable datasets, so no verified .prism representation of this table exists; it was written as a Column table with all values and column names preserved; re-create it as a Multiple Variables table in Prism.`,
+          });
+        }
+        // MV-only extras with no .prism home even in the multivariable
+        // shape: calculated formulas (values are materialized into
+        // rows), categorical level orders and the label-variable choice
+        // (the label column's currentType IS written). Per-column
+        // variable types ride as currentType only in the multivariable
+        // shape; flattened to Column they are lost too. Name whichever
+        // is present, never silently.
+        const mvBits: string[] = [];
+        if (data.calculated?.length) {
+          mvBits.push(
+            `calculated variables (${data.calculated.map((c) => c.name).join(", ")}) — their values are written, their formulas are not`,
+          );
+        }
+        if (format !== "multivariable" && data.variableTypes && Object.keys(data.variableTypes).length > 0)
+          mvBits.push("per-column variable types");
+        if (data.levelOrder && Object.keys(data.levelOrder).length > 0) mvBits.push("categorical level orders");
+        if (data.labelVariable) mvBits.push(`its label variable “${data.labelVariable}”`);
+        if (mvBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `${displayName} is a Multiple variables table and also loses ${mvBits.join("; ")} — not written to .prism.`,
+          });
+        }
       } else {
         format = "column";
         dataFormat = uniform ? sets[0].dataFormat : "y_single";
@@ -1063,6 +1077,52 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             };
           }),
         });
+      } else if (format === "multivariable") {
+        // Sweep 161: a multivariable dataset is a VariableDataSet
+        // carrying its currentType (seq701 specimen: continuous /
+        // categorical / label, isManual on a hand-set type, and the
+        // real/integer/text cell counts). The stored type wins (own
+        // property only — a column named "constructor" must not read
+        // Object.prototype); an untyped column detects from its cells,
+        // as the MV reader does. The label variable is a label
+        // whatever its stored entry says.
+        const values = yColumns[set.columns[0]].values;
+        const stored =
+          data.variableTypes && Object.hasOwn(data.variableTypes, set.title)
+            ? data.variableTypes[set.title]
+            : undefined;
+        const currentType =
+          data.labelVariable === set.title
+            ? "label"
+            : stored && ["continuous", "categorical", "label"].includes(stored.type)
+              ? stored.type
+              : detectVariableType(values);
+        let realsCount = 0;
+        let integersCount = 0;
+        let textsCount = 0;
+        for (const v of values) {
+          if (v === null || String(v).trim() === "") continue;
+          const n = parseCell(v);
+          if (n === null) textsCount++;
+          else if (Number.isInteger(n)) integersCount++;
+          else realsCount++;
+        }
+        setJson(`data/sets/${setUid}.json`, {
+          "@class": "VariableDataSet",
+          $id: "sheets/data_sheet/data_table/data_set.schema.json",
+          uid: setUid,
+          format: set.dataFormat,
+          title: set.title,
+          attributes: ["DS_ATTR_Y"],
+          replicates: set.columns.map((colIdx) =>
+            replicateEntry(0, lastRow, excludedCellAttributes(excludedByColumn.get(yColToAll(colIdx)))),
+          ),
+          currentType,
+          ...(stored?.manual ? { isManual: true } : {}),
+          realsCount,
+          integersCount,
+          textsCount,
+        });
       } else {
         setJson(`data/sets/${setUid}.json`, {
           "@class": "DataSet",
@@ -1144,6 +1204,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       datasetTitles,
       datasetUids: setUids,
       datasetColumns: sets.map((s) => s.columns.map((c) => yColToAll(c))),
+      format,
     });
     report.tables.push(name);
   }
@@ -2104,7 +2165,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           } else if (compared?.length && pairCorrections.includes(posthoc)) {
             const pairs: { first: unknown; second: unknown }[] = [];
             for (const key of compared) {
-              const [a, b] = key.split("^@");
+              // Canonical pairKey is NUL-joined (columns.ts); a key that
+              // does not split into exactly two names is malformed and
+              // registers below via the not-among-its-data-sets reason.
+              const parts = pairOf(key);
+              const [a, b] = parts.length === 2 ? parts : [undefined, undefined];
               const ia = inputs.find((i) => i.title === a || i.title.startsWith((a ?? "") + ":"));
               const ib = inputs.find((i) => i.title === b || i.title.startsWith((b ?? "") + ":"));
               if (!ia || !ib || ia.uid === ib.uid) {
@@ -2290,25 +2355,21 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           significantDigitCount: 4,
           pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
         };
-
-        if (kind === "two-way-anova") {
-          if (table.tableType !== "grouped")
-            reasons.push(`its table “${table.name}” is not a grouped table`);
-          const design = typeof params.design === "string" ? params.design : "ordinary";
-          if (design !== "ordinary")
-            reasons.push(`its ${design} design — only ordinary two-way ANOVA was observed in the corpus`);
-          if (params.sphericity === false)
-            reasons.push("its Geisser–Greenhouse sphericity correction — no repeated-measures value was observed in the corpus");
-          const setsParam =
-            Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
-              ? (params.sets as string[])
-              : undefined;
-          if (params.sets !== undefined && !setsParam) reasons.push("its dataset list (sets) is malformed");
-          const inputTitles = setsParam ?? info.datasetTitles;
-          if (inputTitles.length < 2)
-            reasons.push(`needs at least 2 input datasets, found ${inputTitles.length}`);
-          const inputs: ReturnType<typeof inputOf>[] = [];
-          for (const title of inputTitles) {
+        // Sweep 161 shared helpers: params.sets resolution (malformed /
+        // unresolved / duplicate register, as the two-way writer already
+        // did) and data-bearing readings over the written datasets.
+        // Excluded cells are not data (the runner nulls them on read).
+        type Input963 = ReturnType<typeof inputOf>;
+        const setsParam963 = (): string[] | undefined => {
+          if (params.sets === undefined) return undefined;
+          if (Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string"))
+            return params.sets as string[];
+          reasons.push("its dataset list (sets) is malformed");
+          return undefined;
+        };
+        const resolveInputs963 = (titles: string[]): Input963[] => {
+          const inputs: Input963[] = [];
+          for (const title of titles) {
             const pos = resolveSet(title);
             if (pos < 0) {
               reasons.push(`dataset “${title}” is not in table “${table.name}”`);
@@ -2318,11 +2379,94 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           }
           if (new Set(inputs.map((i) => i.uid)).size !== inputs.length)
             reasons.push("two of its data sets resolve to the same dataset");
+          return inputs;
+        };
+        const excludedFull963 = new Set(table.data?.excluded ?? []);
+        const cell963 = (allCol: number, row: number): string | null =>
+          excludedFull963.has(`${row},${allCol + 1}`) ? null : (table.data?.rows[row]?.[allCol + 1] ?? null);
+        const rowCount963All = table.data?.rows.length ?? 0;
+        const subcolumnNumeric963 = (allCol: number): boolean => {
+          for (let r = 0; r < rowCount963All; r++) if (parseCell(cell963(allCol, r)) !== null) return true;
+          return false;
+        };
+        const datasetHasNumeric963 = (pos: number): boolean =>
+          (info.datasetColumns[pos] ?? []).some((c) => subcolumnNumeric963(c));
+        const datasetHasText963 = (pos: number): boolean =>
+          (info.datasetColumns[pos] ?? []).some((c) => {
+            for (let r = 0; r < rowCount963All; r++) {
+              const v = cell963(c, r);
+              if (v !== null && String(v).trim() !== "" && parseCell(v) === null) return true;
+            }
+            return false;
+          });
+        const datasetLevels963 = (pos: number): Set<string> => {
+          const levels = new Set<string>();
+          for (const c of info.datasetColumns[pos] ?? [])
+            for (let r = 0; r < rowCount963All; r++) {
+              const v = cell963(c, r);
+              if (v !== null && String(v).trim() !== "") levels.add(String(v).trim().toLowerCase());
+            }
+          return levels;
+        };
+        // The stored MV variable type for a dataset title (own property
+        // only); the label variable is a label whatever is stored.
+        const variableType963 = (title: string): string | undefined => {
+          if (table.data?.labelVariable === title) return "label";
+          const stored =
+            table.data?.variableTypes && Object.hasOwn(table.data.variableTypes, title)
+              ? table.data.variableTypes[title]
+              : undefined;
+          return stored && ["continuous", "categorical", "label"].includes(stored.type) ? stored.type : undefined;
+        };
+
+        if (kind === "two-way-anova") {
+          if (table.tableType !== "grouped")
+            reasons.push(`its table “${table.name}” is not a grouped table`);
+          if (params.design !== undefined && typeof params.design !== "string")
+            reasons.push("its design is malformed");
+          const design = typeof params.design === "string" ? params.design : "ordinary";
+          if (design !== "ordinary")
+            reasons.push(`its ${design} design — only ordinary two-way ANOVA was observed in the corpus`);
+          // Sphericity (sweep 161): the Geisser–Greenhouse correction is
+          // a repeated-measures setting — on the ordinary design the
+          // runner ignores sphericity:false, so it must not register an
+          // ordinary sheet. A repeated-measures design already
+          // registers above.
+          const inputTitles = setsParam963() ?? info.datasetTitles;
+          if (inputTitles.length < 2)
+            reasons.push(`needs at least 2 input datasets, found ${inputTitles.length}`);
+          const inputs = resolveInputs963(inputTitles);
+          if (params.posthoc !== undefined && typeof params.posthoc !== "string")
+            reasons.push("its post-hoc test is malformed");
           const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
+          if (params.posthocTarget !== undefined && typeof params.posthocTarget !== "string")
+            reasons.push("its post-hoc target is malformed");
           const target = typeof params.posthocTarget === "string" ? params.posthocTarget : "groups";
-          const family = params.posthocFamily === "single" ? "single" : "split";
-          if (posthoc !== "none" && target !== "groups" && target !== "rows")
+          if (!["groups", "rows", "cells", "group-means", "row-means"].includes(target))
+            reasons.push(`its post-hoc target “${target}” is not a two-way comparison scope`);
+          else if (posthoc !== "none" && target !== "groups" && target !== "rows")
             reasons.push(`its ${target} post-hoc target — only comparing cells by columns within rows / by rows within columns was observed in the corpus`);
+          if (
+            params.posthocFamily !== undefined &&
+            params.posthocFamily !== "split" &&
+            params.posthocFamily !== "single"
+          )
+            reasons.push(`its post-hoc family “${String(params.posthocFamily)}” is not a comparison family grouping`);
+          const family = params.posthocFamily === "single" ? "single" : "split";
+          // Single-family combos the runner refuses (sweep 161): Tukey /
+          // Games-Howell / Dunnett cannot merge families across
+          // rows/groups, and one family needs comparisons at all.
+          if (family === "single" && ["tukey", "games-howell", "dunnett", "none"].includes(posthoc))
+            reasons.push(
+              posthoc === "none"
+                ? "its single comparison family with no post-hoc test — one family needs parametric multiple comparisons"
+                : `its single-family ${posthoc} comparisons — the runner refuses a single family for ${posthoc}`,
+            );
+          if (
+            params.compared !== undefined &&
+            !(Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string"))
+          )
+            reasons.push("its chosen comparison pairs (compared) are malformed");
           const compared =
             Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string")
               ? (params.compared as string[])
@@ -2357,7 +2501,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                 options: { swapDirection: false },
               },
             };
-          } else if (posthoc === "lsd" || posthoc === "fdr" || statisticalTest[posthoc]) {
+          } else if (posthoc === "lsd" || posthoc === "fdr" || Object.hasOwn(statisticalTest, posthoc)) {
             let pairwiseDesign: Record<string, unknown> = {
               type: "ALL_VS_ALL",
               ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
@@ -2382,9 +2526,18 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               bky: "BENJAMINI_KRIEGER_YEKUTIELI",
               by: "BENJAMINI_YEKUTIELI",
             };
+            if (posthoc === "fdr" && params.fdrMethod !== undefined && typeof params.fdrMethod !== "string")
+              reasons.push("its FDR method is malformed");
             const fdrMethod = typeof params.fdrMethod === "string" ? params.fdrMethod : "bh";
+            if (posthoc === "fdr" && params.fdrQ !== undefined && typeof params.fdrQ !== "number")
+              reasons.push("its FDR Q is not a number");
             const fdrQ = typeof params.fdrQ === "number" ? params.fdrQ : 5;
-            if (posthoc === "fdr" && (!fdrTests[fdrMethod] || !Number.isFinite(fdrQ) || fdrQ <= 0 || fdrQ > 50))
+            // Floor 0.01 mirrors the runner's fdrQError (sweep 161);
+            // Object.hasOwn so "constructor" is not an FDR method.
+            if (
+              posthoc === "fdr" &&
+              (!Object.hasOwn(fdrTests, fdrMethod) || !Number.isFinite(fdrQ) || fdrQ < 0.01 || fdrQ > 50)
+            )
               reasons.push("its FDR method or Q — outside the observed discovery-level range");
             postTests = {
               type: "PAIRWISE_TESTS",
@@ -2395,7 +2548,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                   posthoc === "lsd"
                     ? mcBlock963("NO_CORRECTION", "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05)
                     : posthoc === "fdr"
-                      ? mcBlock963("FDR", "BONFERRONI_SIDAK", fdrTests[fdrMethod] ?? "BENJAMINI_HOCHBERG", fdrQ / 100)
+                      ? mcBlock963("FDR", "BONFERRONI_SIDAK", Object.hasOwn(fdrTests, fdrMethod) ? fdrTests[fdrMethod] : "BENJAMINI_HOCHBERG", fdrQ / 100)
                       : mcBlock963("STATISTICAL", statisticalTest[posthoc], "BENJAMINI_KRIEGER_YEKUTIELI", 0.05),
                 graph: { confidenceIntervals: false },
                 options: { swapDirection: false },
@@ -2433,7 +2586,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               report: {
                 means: false,
                 goodnessOfFit: false,
-                effectSizes: params.effectSizes === true,
+                // Runner default is true (only === false omits the
+                // effect-size table); === true inverted the default
+                // for every wizard sheet that never emits the param
+                // (sweep 161, mirrors one-way ANOVA).
+                effectSizes: params.effectSizes !== false,
                 narrativeResults: false,
               },
               options: { includeInteractionTerm: true },
@@ -2443,22 +2600,69 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         } else if (kind === "chi-square") {
           if (table.tableType !== "contingency")
             reasons.push(`its table “${table.name}” is not a contingency table`);
-          const rowCount963 = table.data?.rows.length ?? 0;
+          // Sets subset (sweep 161): the sheet's inputs are the chosen
+          // datasets, not every dataset in the table.
+          const resolvedChi963 = resolveInputs963(setsParam963() ?? info.datasetTitles);
+          // The runner's matrix reads data-bearing columns only; an
+          // empty/text dataset is not an input to the test, so it is
+          // not an input to the sheet either (named below, not silent).
+          const inputs = resolvedChi963.filter((i) => datasetHasNumeric963(i.pos));
+          const excludedChi963 = resolvedChi963.filter((i) => !datasetHasNumeric963(i.pos));
+          // Effective shape (sweep 161): complete rows × data-bearing
+          // columns among the inputs — the contingency runner's matrix
+          // (contingency/common.ts: dataGroups + complete rows), not
+          // rows.length × dataset titles. An empty/text column and an
+          // incomplete row do not make the table bigger than the test.
+          const subcols963 = inputs.flatMap((i) => info.datasetColumns[i.pos] ?? []);
+          const dataCols963 = subcols963.filter((c) => subcolumnNumeric963(c));
+          let completeRows963 = 0;
+          for (let r = 0; r < rowCount963All; r++)
+            if (dataCols963.length > 0 && dataCols963.every((c) => parseCell(cell963(c, r)) !== null))
+              completeRows963++;
+          const is2x2_963 = completeRows963 === 2 && dataCols963.length === 2;
+          if (params.test !== undefined && typeof params.test !== "string")
+            reasons.push("its test is malformed");
           const testParam = typeof params.test === "string" ? params.test : undefined;
-          // Runner default: Fisher's on a 2 × 2, else the chi-square.
-          const test =
-            testParam ?? (rowCount963 === 2 && info.datasetTitles.length === 2 ? "fisher" : "chi-square");
+          if (testParam !== undefined && !["fisher", "yates", "chi-square", "trend"].includes(testParam))
+            reasons.push(`its test “${testParam}” is not a chi-square test`);
+          // Runner default: Fisher's on an effective 2 × 2, else chi-square.
+          const test = testParam ?? (is2x2_963 ? "fisher" : "chi-square");
           const method =
             test === "fisher" ? "FISHER_EXACT_TEST" : test === "chi-square" ? "CHI_SQUARE_TEST" : undefined;
-          if (!method)
+          if (!method && ["fisher", "yates", "chi-square", "trend"].includes(test))
             reasons.push(`its ${test} test — only Fisher's exact and chi-square methods were observed in the corpus`);
-          if (info.datasetTitles.length < 2)
-            reasons.push(`needs at least 2 input datasets, found ${info.datasetTitles.length}`);
+          // Fisher's exact (and the Baptista–Pike odds ratio) are 2 × 2
+          // only in the runner; off an effective 2 × 2 they register
+          // instead of writing a sheet Prism recomputes differently.
+          if (test === "fisher" && !is2x2_963)
+            reasons.push(
+              `its Fisher's exact test on an effective ${completeRows963} × ${dataCols963.length} table — Fisher's exact is for a 2 × 2 table`,
+            );
+          if (params.oddsRatio !== undefined && typeof params.oddsRatio !== "string")
+            reasons.push("its odds-ratio method is malformed");
+          if (
+            typeof params.oddsRatio === "string" &&
+            !["fisher", "baptista-pike"].includes(params.oddsRatio)
+          )
+            reasons.push(`its odds-ratio method “${params.oddsRatio}” is not an odds-ratio interval method`);
+          if (params.oddsRatio === "baptista-pike" && !is2x2_963)
+            reasons.push(
+              `its Baptista–Pike odds ratio on an effective ${completeRows963} × ${dataCols963.length} table — the odds ratio is for a 2 × 2 table`,
+            );
+          if (dataCols963.length < 2)
+            reasons.push(`needs at least 2 data-bearing input columns, found ${dataCols963.length}`);
+          if (completeRows963 < 2)
+            reasons.push(`needs at least 2 complete rows, found ${completeRows963}`);
           if (reasons.length > 0) {
             report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
             continue;
           }
-          const inputs = info.datasetTitles.map((_t, i) => inputOf(i));
+          if (excludedChi963.length) {
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without ${excludedChi963.map((i) => `“${i.title}”`).join(", ")} — ${excludedChi963.length === 1 ? "it holds" : "they hold"} no counts, so the contingency test does not read ${excludedChi963.length === 1 ? "it" : "them"}.`,
+            });
+          }
           emit963(
             "CONTINGENCY_TABLE",
             "analyses/contingency/parameters.schema.json",
@@ -2491,10 +2695,18 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             },
           );
           const contBits: string[] = [];
-          if (params.oddsRatio !== "baptista-pike" && rowCount963 === 2 && info.datasetTitles.length === 2)
+          if (params.oddsRatio !== "baptista-pike" && is2x2_963)
             contBits.push("its Fisher-conditional odds-ratio interval");
-          if (params.effectSizes === true) contBits.push("its effect-size confidence intervals");
-          if (params.trendOrdered === true) contBits.push("its ordered-rows trend confirmation");
+          // Effect-size CIs default ON in the runner (only === false
+          // omits them), so warn whenever they are not off (sweep 161).
+          if (params.effectSizes !== false) contBits.push("its effect-size confidence intervals");
+          // The trend confirmation is inert off a trend shape (2 × k /
+          // k × 2, k ≥ 3) — name it only where the runner would run it.
+          const trendShape963 =
+            (dataCols963.length === 2 && completeRows963 >= 3) ||
+            (completeRows963 === 2 && dataCols963.length >= 3);
+          if (params.trendOrdered === true && trendShape963)
+            contBits.push("its ordered-rows trend confirmation");
           if (contBits.length) {
             issues.push({
               severity: "warning",
@@ -2502,18 +2714,67 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             });
           }
         } else if (kind === "correlation" || kind === "correlation-matrix") {
+          if (params.method !== undefined && typeof params.method !== "string")
+            reasons.push("its method is malformed");
           const method = typeof params.method === "string" ? params.method : "pearson";
-          if (method !== "pearson")
+          if (!["pearson", "spearman", "kendall"].includes(method))
+            reasons.push(`its method “${method}” is not a correlation method`);
+          else if (method !== "pearson")
             reasons.push(`its ${method} method — only parametric (Pearson) correlation was observed in the corpus`);
-          if (typeof params.mode === "string" || table.tableType === "xy" || table.tableType === "survival")
-            reasons.push("its XY-table correlation mode — the corpus correlation sheet is over table datasets, not an X/Y pair");
-          if (info.datasetTitles.length < 2)
-            reasons.push(`needs at least 2 input datasets, found ${info.datasetTitles.length}`);
+          if (params.mode !== undefined && typeof params.mode !== "string")
+            reasons.push("its mode is malformed");
+          const mode = typeof params.mode === "string" ? params.mode : undefined;
+          if (mode !== undefined && !["x-vs-every-y", "two-datasets", "matrix"].includes(mode))
+            reasons.push(`its mode “${mode}” is not a correlation mode`);
+          // Semantics (sweep 161): the specimen CORRELATION sheet is an
+          // ALL_VS_ALL matrix over multivariable datasets — Titer's
+          // correlation-matrix type, on a Multiple Variables table
+          // only. Plain correlation is the XY runner (default
+          // x-vs-every-y, which the ALL_VS_ALL shape does not express);
+          // only its matrix mode over an XY table's Y datasets matches
+          // the observed shape. Everything else registers instead of
+          // writing a sheet that recomputes a different correlation.
+          if (kind === "correlation-matrix") {
+            if (mode !== undefined)
+              reasons.push(`its ${mode} mode — a correlation matrix has no XY mode`);
+            if (table.tableType !== "multiple")
+              reasons.push(`its table “${table.name}” is not a Multiple Variables table`);
+            else if (info.format !== "multivariable")
+              reasons.push(
+                `its table “${table.name}” was written as a ${info.format} table, not multivariable — a correlation-matrix sheet needs the multivariable shape`,
+              );
+          } else if (table.tableType !== "xy" || mode !== "matrix") {
+            reasons.push(
+              table.tableType === "xy"
+                ? `its ${mode ?? "x-vs-every-y"} mode — only the matrix mode matches the observed ALL_VS_ALL correlation sheet`
+                : `its table “${table.name}” is not an XY table — plain correlation on a ${table.tableType ?? "column"} table does not match the observed ALL_VS_ALL sheet (a Multiple Variables matrix is correlation-matrix)`,
+            );
+          }
+          // Sets subset + text/empty inputs (sweep 161): the matrix
+          // runner reads data-bearing variables only (dataGroups), so
+          // a text/empty dataset is excluded from the sheet and named,
+          // never written as a variable Prism would correlate as text.
+          const resolvedCorr963 = resolveInputs963(setsParam963() ?? info.datasetTitles);
+          const inputs = resolvedCorr963.filter((i) => datasetHasNumeric963(i.pos));
+          const excludedCorr963 = resolvedCorr963.filter((i) => !datasetHasNumeric963(i.pos));
+          if (inputs.length < 2)
+            reasons.push(`needs at least 2 data-bearing input datasets, found ${inputs.length}`);
           if (reasons.length > 0) {
             report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
             continue;
           }
-          const inputs = info.datasetTitles.map((_t, i) => inputOf(i));
+          if (excludedCorr963.length) {
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without ${excludedCorr963.map((i) => `“${i.title}”`).join(", ")} — ${excludedCorr963.length === 1 ? "it holds" : "they hold"} no numbers, so the correlation does not read ${excludedCorr963.length === 1 ? "it" : "them"}.`,
+            });
+          }
+          if (params.effectSizes === false) {
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without its effectSizes: false setting — no .prism value for hiding each r's confidence interval was observed in the corpus, so Prism reports the 95% confidence intervals on open.`,
+            });
+          }
           emit963(
             "CORRELATION",
             "analyses/correlation/parameters.schema.json",
@@ -2541,6 +2802,16 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           );
         } else {
           // multiple-regression
+          // Table shape (sweep 161): the specimen MLR sheet sits on a
+          // multivariable table; on any other written format it
+          // registers instead of pointing at a table Prism would not
+          // read as Multiple Variables.
+          if (table.tableType !== "multiple")
+            reasons.push(`its table “${table.name}” is not a Multiple Variables table`);
+          else if (info.format !== "multivariable")
+            reasons.push(
+              `its table “${table.name}” was written as a ${info.format} table, not multivariable — a multiple-regression sheet needs the multivariable shape`,
+            );
           const dependent = typeof params.dependent === "string" ? params.dependent : undefined;
           if (!dependent) reasons.push("its dependent variable is not named");
           const predictorsParam =
@@ -2549,13 +2820,43 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               : undefined;
           if (params.predictors !== undefined && !predictorsParam)
             reasons.push("its predictor list is malformed");
-          const predictorTitles =
-            predictorsParam && predictorsParam.length
-              ? predictorsParam
-              : info.datasetTitles.filter((t) => t !== dependent);
+          // Sets scope (sweep 161): params.sets limits the columns the
+          // runner sees, so the dependent and every predictor must lie
+          // inside it, and the fallback predictor list is drawn from
+          // it — not from every dataset in the table.
+          const setsTitles963 = setsParam963();
+          const scopeInputs963 = setsTitles963 ? resolveInputs963(setsTitles963) : undefined;
+          const scopePos963 = scopeInputs963 ? new Set(scopeInputs963.map((i) => i.pos)) : undefined;
           const depPos = dependent ? resolveSet(dependent) : -1;
           if (dependent && depPos < 0) reasons.push(`dependent variable “${dependent}” is not in table “${table.name}”`);
-          const predInputs: ReturnType<typeof inputOf>[] = [];
+          if (depPos >= 0 && scopePos963 && !scopePos963.has(depPos))
+            reasons.push(`its dependent variable “${dependent}” is outside its dataset list (sets)`);
+          const explicit963 = !!(predictorsParam && predictorsParam.length);
+          // Fallback (sweep 161, mirroring selectPredictors): every
+          // other data-bearing variable in scope, excluding label and
+          // empty columns (a label never enters a fit; an empty column
+          // holds nothing to fit) and single-level categoricals (the
+          // runner leaves those out of the default model). A
+          // multi-level categorical stays in — and registers below,
+          // because only CONTINUOUS variableInfo was observed.
+          const fallbackTitles963 = (): string[] => {
+            const candidates = scopeInputs963 ?? info.datasetTitles.map((_t, i) => inputOf(i));
+            return candidates
+              .filter((i) => i.pos !== depPos)
+              .filter((i) => variableType963(i.title) !== "label")
+              .filter((i) => datasetHasNumeric963(i.pos) || datasetHasText963(i.pos))
+              .filter(
+                (i) =>
+                  !(
+                    (variableType963(i.title) === "categorical" ||
+                      (!datasetHasNumeric963(i.pos) && datasetHasText963(i.pos))) &&
+                    datasetLevels963(i.pos).size <= 1
+                  ),
+              )
+              .map((i) => i.title);
+          };
+          const predictorTitles = explicit963 ? predictorsParam! : fallbackTitles963();
+          const predInputs: Input963[] = [];
           for (const title of predictorTitles) {
             const pos = resolveSet(title);
             if (pos < 0) {
@@ -2566,34 +2867,40 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               reasons.push(`predictor “${title}” is also the dependent variable`);
               continue;
             }
+            if (scopePos963 && !scopePos963.has(pos)) {
+              reasons.push(`its predictor “${title}” is outside its dataset list (sets)`);
+              continue;
+            }
             predInputs.push(inputOf(pos));
           }
           if (new Set(predInputs.map((i) => i.uid)).size !== predInputs.length)
             reasons.push("two of its predictors resolve to the same dataset");
           if (predInputs.length === 0 && reasons.length === 0)
             reasons.push("it has no predictors");
-          // Only CONTINUOUS variableInfo was observed: a predictor (or
-          // the dependent) holding text is categorical in Titer and
-          // registers instead of guessing its variableType.
-          const isTextColumn = (pos: number): boolean => {
-            const cols = info.datasetColumns[pos] ?? [];
-            const colIdx = cols[0];
-            if (colIdx === undefined) return false;
-            // datasetColumns indexes allColumns (Title excluded, X
-            // first); table rows carry Title at 0, and xy/survival
-            // tables carry X at 1 — the writer's yColToAll space.
-            const rowCol = colIdx + 1;
-            return (table.data?.rows ?? []).some((r) => {
-              const v = r[rowCol];
-              return v !== null && v !== undefined && String(v).trim() !== "" && !Number.isFinite(Number(v));
-            });
+          // Only CONTINUOUS variableInfo was observed. The stored
+          // variable type decides (sweep 161): a numeric-coded
+          // categorical (1/2/3 levels) is categorical even though its
+          // cells are numbers, and a label never enters a fit. A text
+          // column with no stored type is categorical from its cells.
+          // An empty dependent/predictor holds no data to fit.
+          const checkVar963 = (pos: number, title: string, role: string) => {
+            const type = variableType963(title);
+            if (type === "label")
+              reasons.push(`its ${role} “${title}” is a label variable — label variables never enter a fit`);
+            else if (type === "categorical")
+              reasons.push(`its categorical ${role} “${title}” — only continuous variables were observed in the corpus`);
+            else if (!datasetHasNumeric963(pos)) {
+              if (datasetHasText963(pos))
+                reasons.push(
+                  role === "dependent variable"
+                    ? `its dependent variable “${title}” holds text — only continuous variables were observed in the corpus`
+                    : `its categorical predictor “${title}” — only continuous variables were observed in the corpus`,
+                );
+              else reasons.push(`its ${role} “${title}” holds no data`);
+            }
           };
-          if (depPos >= 0 && isTextColumn(depPos))
-            reasons.push(`its dependent variable “${dependent}” holds text — only continuous variables were observed in the corpus`);
-          for (const p of predInputs) {
-            if (isTextColumn(p.pos))
-              reasons.push(`its categorical predictor “${p.title}” — only continuous variables were observed in the corpus`);
-          }
+          if (depPos >= 0) checkVar963(depPos, info.datasetTitles[depPos], "dependent variable");
+          for (const pred of predInputs) checkVar963(pred.pos, pred.title, "predictor");
           if (reasons.length > 0) {
             report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
             continue;
