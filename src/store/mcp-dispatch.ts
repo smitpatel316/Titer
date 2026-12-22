@@ -67,6 +67,13 @@ import {
 } from "./mcp-flow";
 import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab } from "./mcp-tabs";
 import {
+  executeCreateTableFolder,
+  executeDeleteTableFolder,
+  executeListTableFolders,
+  executeSetTableFolder,
+  executeUpdateTableFolder,
+} from "./mcp-folders";
+import {
   cancelR,
   isNative,
   mcpCompleteJob,
@@ -102,6 +109,7 @@ import {
   toDocumentDeps,
   toExportDeps,
   toFlowDeps,
+  toFolderDeps,
   toGraphDeps,
   toMergeDeps,
   toTabsDeps,
@@ -434,6 +442,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeUpdateLayout(job, toGraphDeps(deps));
     case "delete-layout":
       return executeDeleteLayout(job, toGraphDeps(deps));
+    case "list-table-folders":
+      return executeListTableFolders(job, toFolderDeps(deps));
+    case "create-table-folder":
+      return executeCreateTableFolder(job, toFolderDeps(deps));
+    case "update-table-folder":
+      return executeUpdateTableFolder(job, toFolderDeps(deps));
+    case "delete-table-folder":
+      return executeDeleteTableFolder(job, toFolderDeps(deps));
+    case "set-table-folder":
+      return executeSetTableFolder(job, toFolderDeps(deps));
     case "list-tabs":
       return executeListTabs(job, toTabsDeps(deps));
     case "open-tab":

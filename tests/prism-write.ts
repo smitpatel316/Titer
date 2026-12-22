@@ -1826,5 +1826,68 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   );
 }
 
+
+// W16 (seq 963): linear-regression + compare-two-groups write to .prism
+// (SIMPLE_LINEAR_REGRESSION / T_TESTS_AND_NONPARAMETRIC, corpus-verbatim
+// params) and read back as the same analysis types; one-tailed compare
+// registers not-written instead of guessing an enum.
+{
+  const proj = {
+    nodes: {
+      t_xy: { id: "t_xy", type: "table", name: "XY", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Y1", "Y2"], rows: [["r1","1","2","3"],["r2","2","4","5"],["r3","3","6","8"]] } },
+      t_col: { id: "t_col", type: "table", name: "Cols", parentId: null, tableType: "column",
+        data: { columns: ["Title", "A", "B", "C"], rows: [["r1","1","4","9"],["r2","2","5","8"],["r3","3","6","7"]] } },
+      a_lr: { id: "a_lr", type: "analysis", name: "Line (Y1)", parentId: "t_xy", analysisType: "linear-regression",
+        analysisParams: { y: "Y1", forceOrigin: true, runsTest: true, interpolateX: 1.5 } },
+      a_tt: { id: "a_tt", type: "analysis", name: "Welch A B", parentId: "t_col", analysisType: "compare-two-groups",
+        analysisParams: { paired: false, gaussian: true, equalVariance: false, tails: "two-sided", sets: ["A", "C"] } },
+      a_mw: { id: "a_mw", type: "analysis", name: "MW A B", parentId: "t_col", analysisType: "compare-two-groups",
+        analysisParams: { paired: false, gaussian: false, tails: "two-sided", sets: ["A", "B"] } },
+      a_one: { id: "a_one", type: "analysis", name: "One tail", parentId: "t_col", analysisType: "compare-two-groups",
+        analysisParams: { paired: true, gaussian: true, tails: "greater", sets: ["A", "B"] } },
+    },
+    rootOrder: ["t_xy", "t_col"],
+    childOrder: { t_xy: ["a_lr"], t_col: ["a_tt", "a_mw", "a_one"] },
+    activeNodeId: "t_xy",
+  };
+  const written = await writePrism(proj as never, "2.15.14");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byClass = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byClass.set(`${sheet.analysisClass}:${sheet.title}`, { sheet, params });
+  }
+  const lr = byClass.get("SIMPLE_LINEAR_REGRESSION:Line");
+  const tt = byClass.get("T_TESTS_AND_NONPARAMETRIC:Welch A B");
+  const mw = byClass.get("T_TESTS_AND_NONPARAMETRIC:MW A B");
+  check("W16a linear-regression writes SIMPLE_LINEAR_REGRESSION (seq 963)",
+    !!lr && lr.params.$id === "analyses/simple_linear_regression/parameters.schema.json" &&
+    lr.params.content.model.constrainLineToFixedPoint === true &&
+    lr.params.content.calc.departureFromLinearityTest === true &&
+    lr.params.content.calc.yCI.enabled === true && lr.params.content.calc.yCI.x === 1.5 &&
+    lr.sheet.isCalculated === false && lr.sheet.resultSheets.length === 0,
+    JSON.stringify(lr?.params.content ?? null));
+  check("W16b compare-two-groups writes designs + positional inputs (seq 963)",
+    !!tt && tt.params.content.experimentalDesign === "WELCH_T_TEST" &&
+    tt.params.content.options.swapDirection === false &&
+    JSON.stringify(tt.sheet.inputDataSets.map((i: any) => [i.title, i.idx])) === JSON.stringify([["A","A"],["C","C"]]) &&
+    !!mw && mw.params.content.experimentalDesign === "MANN_WHITNEY_TEST",
+    JSON.stringify([tt?.params.content.experimentalDesign, mw?.params.content.experimentalDesign]));
+  check("W16c one-tailed compare registers, not guessed (seq 963)",
+    written.report.analysesNotWritten.some((x) => x.startsWith("One tail") && x.includes("one-tailed")) &&
+    ![...byClass.keys()].some((k) => k.includes("One tail")),
+    written.report.analysesNotWritten.join(" | "));
+  const back = await convertPrism(written.bytes, "w16.prism");
+  const backTypes = Object.values(back.project.nodes).filter((n) => n.type === "analysis").map((n) => `${n.name}:${n.analysisType}`).sort();
+  check("W16d written analyses read back (round-trip, seq 963)",
+    backTypes.some((x) => x.includes("linear-regression")) &&
+    backTypes.filter((x) => x.includes("compare-two-groups")).length === 2,
+    backTypes.join("; "));
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

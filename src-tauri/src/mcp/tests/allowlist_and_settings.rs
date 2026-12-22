@@ -325,7 +325,7 @@ fn allowlist_groups_cover_all_tools_once() {
     // the part that actually catches it.
     let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
     all.sort_unstable();
-    assert_eq!(all.len(), 112, "tool inventory changed — assign the new tool a group: {all:?}");
+    assert_eq!(all.len(), 117, "tool inventory changed — assign the new tool a group: {all:?}");
     let mut deduped = all.clone();
     deduped.dedup();
     assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -479,7 +479,7 @@ fn all_tools_output_schema_is_typed_object() {
     // that (and the tool count) at the choke point.
     let server = TiterMcpServer::new(job_state());
     let tools = server.tool_router.list_all();
-    assert_eq!(tools.len(), 112, "tool count changed — update this pin");
+    assert_eq!(tools.len(), 117, "tool count changed — update this pin");
     for t in &tools {
         let schema = t
             .output_schema
@@ -545,7 +545,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
     assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
-    // all 112 tools, including the destructive ones (seq 540: the
+    // all 117 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
     let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
     let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -555,7 +555,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 112, "all tools on by default: {tools:?}");
+    assert_eq!(tools.len(), 117, "all tools on by default: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

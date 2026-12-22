@@ -615,6 +615,71 @@ pub struct DeleteLayoutArgs {
     pub layout_id: String,
 }
 
+
+/// No arguments beyond the project: `titer_list_table_folders` lists
+/// every table folder (seq 954/964).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ListTableFoldersArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CreateTableFolderArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The folder's name (a duplicate is numbered, never refused).
+    pub name: String,
+    /// Folder colour: red, orange, yellow, green, blue or purple (default blue).
+    #[serde(default)]
+    pub color: Option<String>,
+    /// A table to put in the new folder straight away.
+    #[serde(default)]
+    pub table_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateTableFolderArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The folder's id, as shown by titer_list_table_folders.
+    pub folder_id: String,
+    /// New name (blank or a duplicate of another folder is refused).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// New colour: red, orange, yellow, green, blue or purple.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Fold (true) or unfold (false) the folder in the sidebar.
+    #[serde(default)]
+    pub collapsed: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteTableFolderArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The folder's id, as shown by titer_list_table_folders. Its tables
+    /// are kept, ungrouped.
+    pub folder_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetTableFolderArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The table's id, as shown by titer_list_tables.
+    pub table_id: String,
+    /// The folder to move it into; omit/null to ungroup it.
+    #[serde(default)]
+    pub folder_id: Option<String>,
+}
+
 /// No arguments beyond the project: `titer_list_tabs` lists every open
 /// tab in the window.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

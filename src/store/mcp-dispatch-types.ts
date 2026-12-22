@@ -26,6 +26,7 @@ import {
 } from "./mcp-export";
 import { type FlowJobDeps } from "./mcp-flow";
 import { type TabsJobDeps } from "./mcp-tabs";
+import { type FolderJobDeps } from "./mcp-folders";
 import { readDataBytes, readDataText, type McpJob } from "../native";
 import { jobErr } from "./mcp-job-helpers";
 export { jobErr } from "./mcp-job-helpers";
@@ -216,6 +217,14 @@ export interface JobDeps {
     renameLayout: NonNullable<GraphJobDeps["renameLayout"]>;
     updateLayout: NonNullable<GraphJobDeps["updateLayout"]>;
     deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
+    /** Table folders (seq 954, surfaced seq 964). Optional so older
+     *  harnesses that build `actions` by hand still typecheck. */
+    createFolder?: NonNullable<FolderJobDeps["createFolder"]>;
+    renameFolder?: NonNullable<FolderJobDeps["renameFolder"]>;
+    setFolderColor?: NonNullable<FolderJobDeps["setFolderColor"]>;
+    setFolderCollapsed?: NonNullable<FolderJobDeps["setFolderCollapsed"]>;
+    deleteFolder?: NonNullable<FolderJobDeps["deleteFolder"]>;
+    setTableFolder?: NonNullable<FolderJobDeps["setTableFolder"]>;
     /** Tabs (TITER-468, surfaced seq 468). */
     getTabEntries: () => ProjectTabInfo[];
     openTab: (duplicate?: boolean) => string;
@@ -326,6 +335,19 @@ export function toFlowDeps(deps: JobDeps): FlowJobDeps {
  *  store action" error from the tab module's `need`); the close-save
  *  path saves through the document deps (the save reads the ACTIVE tab,
  *  so the tab is activated + settled first). */
+export function toFolderDeps(deps: JobDeps): FolderJobDeps {
+  const a = deps.actions;
+  return {
+    getState: deps.getState,
+    createFolder: a?.createFolder,
+    renameFolder: a?.renameFolder,
+    setFolderColor: a?.setFolderColor,
+    setFolderCollapsed: a?.setFolderCollapsed,
+    deleteFolder: a?.deleteFolder,
+    setTableFolder: a?.setTableFolder,
+  };
+}
+
 export function toTabsDeps(deps: JobDeps): TabsJobDeps {
   const a = deps.actions;
   return {
