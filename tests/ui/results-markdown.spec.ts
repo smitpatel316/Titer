@@ -197,7 +197,8 @@ test("sweep-161: data-analyzed structure, $math$ text, curve notice, analysis Ty
   // (mdTable owns it), not three backslashes deep.
   const dollar = formatAnalysisMarkdown("Fit", {
     testType: "compare-two-groups",
-    stats: [{ label: "Cost", value: "$5" }],
+    // Loader admits a string stat value; StatRow types it number.
+    stats: [{ label: "Cost", value: "$5" as unknown as number }],
     groups: [],
     notes: "",
   });
