@@ -18,6 +18,8 @@ import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { convertPrism } from "../src/lib/prism";
 import { formatWriteReport, writePrism } from "../src/lib/prism-write";
+import { formatPzfxWriteReport, writePzfx } from "../src/lib/pzfx-write";
+import { writeLossReport } from "../src/lib/import-loss-summary";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const DEMO = join(HERE, "testdata", "prism", "prism2R-demo_dataset.prism");
@@ -1618,7 +1620,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
       !msgs.includes("Graphs not written (1):") &&
       !msgs.includes("Layouts not written (1):") &&
       msgs.includes("Flow samples not written (1): SampleNode") &&
-      msgs.includes("Saved layout style presets not written (1): JournalStyle") &&
+      !msgs.includes("JournalStyle") &&
+      JSON.stringify(rich.report.savedLayoutsNotWritten) === JSON.stringify(["JournalStyle"]) &&
+      formatWriteReport(rich.report).split("JournalStyle").length === 2 &&
       msgs.includes("Project scripts not written (1): MyScript") &&
       msgs.includes("Frozen sheets were written without their freeze state (2): Main; Frozen log-rank") &&
       msgs.includes("“Main” has 1 cell background color") &&
@@ -1888,6 +1892,119 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     backTypes.filter((x) => x.includes("compare-two-groups")).length === 2,
     backTypes.join("; "));
 }
+
+// Sweep 159 (PRISM write): linear-regression inputs/settings, compare
+// effectSizes/inert flags/malformed sets, saved-layout single naming.
+{
+  const xy = (id: string, cols: string[]) => ({
+    id, type: "table", name: id, parentId: null, tableType: "xy",
+    data: { columns: cols, rows: [["r1", ...cols.slice(1).map((_, i) => String(i + 1))], ["r2", ...cols.slice(1).map((_, i) => String(i + 2))], ["r3", ...cols.slice(1).map((_, i) => String(i + 4))]] },
+  });
+  const col = {
+    id: "t_col159", type: "table", name: "Cols159", parentId: null, tableType: "column",
+    data: { columns: ["Title", "A", "B", "C"], rows: [["r1", "1", "4", "9"], ["r2", "2", "5", "8"], ["r3", "3", "6", "7"]] },
+  };
+  const lr = (id: string, parentId: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId, analysisType: "linear-regression", analysisParams,
+  });
+  const cmp = (id: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId: "t_col159", analysisType: "compare-two-groups", analysisParams,
+  });
+  const nodes: Record<string, unknown> = {
+    t_xy159: xy("t_xy159", ["Title", "X", "Y1", "Y2"]),
+    t_dup159: xy("t_dup159", ["Title", "X", "Y", "Y"]),
+    t_zero159: xy("t_zero159", ["Title", "X"]),
+    t_col159: col,
+    lr_omitted: lr("lr_omitted", "t_xy159", {}),
+    lr_ys: lr("lr_ys", "t_xy159", { ys: ["Y2", "Y1"] }),
+    lr_zero: lr("lr_zero", "t_zero159", {}),
+    lr_warn: lr("lr_warn", "t_xy159", { y: "Y1", weights: "1/y", compareSlopes: true }),
+    lr_x: lr("lr_x", "t_xy159", { x: "X", y: "Y1" }),
+    lr_fixed: lr("lr_fixed", "t_xy159", { y: "Y1", forceOrigin: true, fixedPoint: { x: 2, y: 3 } }),
+    lr_nan: lr("lr_nan", "t_xy159", { y: "Y1", interpolateX: Number.NaN }),
+    lr_inf: lr("lr_inf", "t_xy159", { y: "Y1", fixedPoint: { x: Number.POSITIVE_INFINITY, y: 1 } }),
+    lr_missing_coord: lr("lr_missing_coord", "t_xy159", { y: "Y1", fixedPoint: { x: 1 } }),
+    lr_pin: lr("lr_pin", "t_dup159", { y: "Y", yColumn: 2 }),
+    lr_pin_bad: lr("lr_pin_bad", "t_dup159", { y: "Y", yColumn: 99 }),
+    lr_pin_moved: lr("lr_pin_moved", "t_dup159", { y: "Z", yColumn: 1 }),
+    cmp_default: cmp("cmp_default", { sets: ["A", "B"] }),
+    cmp_no_effect: cmp("cmp_no_effect", { sets: ["A", "B"], effectSizes: false }),
+    cmp_inert_ratio: cmp("cmp_inert_ratio", { sets: ["A", "B"], paired: false, gaussian: true, ratio: true }),
+    cmp_inert_lognormal: cmp("cmp_inert_lognormal", { sets: ["A", "B"], paired: true, gaussian: true, lognormal: true }),
+    cmp_inert_bayes_tost: cmp("cmp_inert_bayes_tost", { sets: ["A", "B"], gaussian: false, bayesFactor: true, equivalenceLower: -1, equivalenceUpper: 1 }),
+    cmp_inert_welch_bayes: cmp("cmp_inert_welch_bayes", { sets: ["A", "B"], gaussian: true, equalVariance: false, bayesFactor: true }),
+    cmp_ratio: cmp("cmp_ratio", { sets: ["A", "B"], paired: true, gaussian: true, ratio: true }),
+    cmp_lognormal: cmp("cmp_lognormal", { sets: ["A", "B"], paired: false, gaussian: true, lognormal: true }),
+    cmp_bayes: cmp("cmp_bayes", { sets: ["A", "B"], gaussian: true, equalVariance: true, bayesFactor: true }),
+    cmp_tost: cmp("cmp_tost", { sets: ["A", "B"], gaussian: true, equivalenceLower: -1, equivalenceUpper: 1 }),
+    cmp_sets_bad: cmp("cmp_sets_bad", { sets: ["A", 2] }),
+  };
+  const proj159 = {
+    nodes,
+    rootOrder: ["t_xy159", "t_dup159", "t_zero159", "t_col159"],
+    childOrder: {
+      t_xy159: ["lr_omitted", "lr_ys", "lr_warn", "lr_x", "lr_fixed", "lr_nan", "lr_inf", "lr_missing_coord"],
+      t_dup159: ["lr_pin", "lr_pin_bad", "lr_pin_moved"],
+      t_zero159: ["lr_zero"],
+      t_col159: ["cmp_default", "cmp_no_effect", "cmp_inert_ratio", "cmp_inert_lognormal", "cmp_inert_bayes_tost", "cmp_inert_welch_bayes", "cmp_ratio", "cmp_lognormal", "cmp_bayes", "cmp_tost", "cmp_sets_bad"],
+    },
+    activeNodeId: "t_xy159",
+    savedLayouts: [{ id: "lay159", name: "Preset159", style: {} }],
+  };
+  const written = await writePrism(proj159 as never, "2.15.14");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const inputsOf = (name: string) => (byTitle.get(name)?.sheet.inputDataSets ?? []).map((i: any) => [i.title, i.idx]);
+  const notWritten = written.report.analysesNotWritten.join("\n");
+  const msgs = written.report.issues.map((i) => i.message).join("\n");
+  check("S159a omitted y inputs first Y only; ys inputs in order; zero Y registers",
+    JSON.stringify(inputsOf("lr_omitted")) === JSON.stringify([["Y1", "A"]]) &&
+    JSON.stringify(inputsOf("lr_ys")) === JSON.stringify([["Y2", "B"], ["Y1", "A"]]) &&
+    !byTitle.has("lr_zero") && notWritten.includes("lr_zero") && notWritten.includes("no Y datasets"),
+    `${JSON.stringify(inputsOf("lr_omitted"))} ${JSON.stringify(inputsOf("lr_ys"))} | ${notWritten.replace(/\n/g, " | ")}`);
+  check("S159b weights/compareSlopes warned, x registers",
+    byTitle.has("lr_warn") && msgs.includes("lr_warn") && msgs.includes("its weights (1/y)") &&
+    msgs.includes("its slope comparison") && !byTitle.has("lr_x") && notWritten.includes("lr_x"),
+    msgs.replace(/\n/g, " | "));
+  check("S159c fixedPoint wins over forceOrigin; non-finite/missing coords register",
+    JSON.stringify(byTitle.get("lr_fixed")?.params.content.model.fixedPoint) === JSON.stringify({ x: 2, y: 3 }) &&
+    !byTitle.has("lr_nan") && !byTitle.has("lr_inf") && !byTitle.has("lr_missing_coord") &&
+    notWritten.includes("lr_nan") && notWritten.includes("lr_inf") && notWritten.includes("lr_missing_coord"),
+    `${JSON.stringify(byTitle.get("lr_fixed")?.params.content.model)} | ${notWritten.replace(/\n/g, " | ")}`);
+  check("S159d yColumn pin resolves duplicate title by position; bad/moved pins register",
+    JSON.stringify(inputsOf("lr_pin")) === JSON.stringify([["Y", "B"]]) &&
+    !byTitle.has("lr_pin_bad") && !byTitle.has("lr_pin_moved") &&
+    notWritten.includes("lr_pin_bad") && notWritten.includes("lr_pin_moved"),
+    `${JSON.stringify(inputsOf("lr_pin"))} | ${notWritten.replace(/\n/g, " | ")}`);
+  check("S159e effectSizes defaults true, explicit false kept",
+    byTitle.get("cmp_default")?.params.content.report.effectSizes === true &&
+    byTitle.get("cmp_no_effect")?.params.content.report.effectSizes === false,
+    JSON.stringify([byTitle.get("cmp_default")?.params.content.report, byTitle.get("cmp_no_effect")?.params.content.report]));
+  check("S159f inert compare flags write; applicable ratio/lognormal/Bayes/TOST register",
+    ["cmp_inert_ratio", "cmp_inert_lognormal", "cmp_inert_bayes_tost", "cmp_inert_welch_bayes"].every((n) => byTitle.has(n)) &&
+    ["cmp_ratio", "cmp_lognormal", "cmp_bayes", "cmp_tost"].every((n) => !byTitle.has(n) && notWritten.includes(n)),
+    notWritten.replace(/\n/g, " | "));
+  check("S159g malformed sets registers instead of first-two fallback",
+    !byTitle.has("cmp_sets_bad") && notWritten.includes("cmp_sets_bad") && notWritten.includes("malformed"),
+    notWritten.replace(/\n/g, " | "));
+  const pzfx159 = writePzfx(proj159 as never, "2.15.14");
+  const loss159 = writeLossReport(written.report, "s159.hlx", "s159.prism");
+  check("S159h saved-layout preset named once in prism/pzfx reports and loss summary",
+    !msgs.includes("Preset159") &&
+    formatWriteReport(written.report).split("Preset159").length === 2 &&
+    formatPzfxWriteReport(pzfx159.report).split("Preset159").length === 2 &&
+    loss159.dropped.filter((d) => d.includes("Preset159")).length === 1 &&
+    !loss159.warnings.some((w) => w.message.includes("Preset159")),
+    `${formatWriteReport(written.report).split("\n").filter((l) => l.includes("Preset159")).join(" | ")} || ${loss159.dropped.join(" | ")}`);
+}
+
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

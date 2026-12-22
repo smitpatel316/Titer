@@ -623,6 +623,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       datasetUidByTitle: Map<string, string>;
       datasetTitles: string[];
       datasetUids: string[];
+      // Per-dataset data-column indexes (X first, Title excluded) — the
+      // space params.yColumn pins into, so a same-titled dataset resolves
+      // by position, never by first title match (sweep 159).
+      datasetColumns: number[][];
     }
   >();
 
@@ -1133,7 +1137,14 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         ...(rowTitlesUid ? { rowTitlesDataSet: rowTitlesUid } : {}),
       },
     });
-    tableInfo.set(table.id, { sheetUid, tableUid, datasetUidByTitle, datasetTitles, datasetUids: setUids });
+    tableInfo.set(table.id, {
+      sheetUid,
+      tableUid,
+      datasetUidByTitle,
+      datasetTitles,
+      datasetUids: setUids,
+      datasetColumns: sets.map((s) => s.columns.map((c) => yColToAll(c))),
+    });
     report.tables.push(name);
   }
 
@@ -1569,32 +1580,125 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // offers it on XY tables only, so any other table registers.
         const reasons: string[] = [];
         if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+        // Sweep 159: params.x names Multiple Variables variables — the
+        // runner then fits named columns, not this XY table's X/Y datasets,
+        // so writing an XY analysis would silently change the fit.
+        if (params.x !== undefined)
+          reasons.push(
+            `its X variable ${typeof params.x === "string" ? `“${params.x}”` : "(malformed)"} — a Multiple Variables fit has no XY-table representation`,
+          );
         const yTitle = typeof params.y === "string" ? params.y : undefined;
-        const yPos = yTitle
-          ? info.datasetTitles.indexOf(yTitle) >= 0
-            ? info.datasetTitles.indexOf(yTitle)
-            : info.datasetTitles.findIndex((t) => t.startsWith(yTitle + ":"))
-          : -1;
-        if (yTitle && yPos < 0) reasons.push(`dataset “${yTitle}” is not in table “${table.name}”`);
+        if (params.y !== undefined && yTitle === undefined) reasons.push("its Y dataset name is malformed");
+        const ysTitles =
+          Array.isArray(params.ys) && params.ys.every((t) => typeof t === "string") && params.ys.length
+            ? (params.ys as string[])
+            : undefined;
+        if (params.ys !== undefined && !(Array.isArray(params.ys) && params.ys.every((t) => typeof t === "string")))
+          reasons.push("its Y dataset list (ys) is malformed");
+        const resolveTitle = (title: string): number => {
+          const exact = info.datasetTitles.indexOf(title);
+          return exact >= 0 ? exact : info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+        };
+        // Sweep 159: a yColumn pin is the dataset's identity (duplicate
+        // titles resolve by position, as xyDataSetAt does in the runner);
+        // an unresolvable/moved pin registers, never first-title-matches.
+        const resolvePin = (): number => {
+          const pin = params.yColumn;
+          const colName =
+            typeof pin === "number" && Number.isInteger(pin) && pin >= 1
+              ? table.data?.columns[pin + 1]
+              : undefined;
+          const pos =
+            colName !== undefined ? info.datasetColumns.findIndex((cols) => cols.includes(pin as number)) : -1;
+          if (pos < 0) {
+            reasons.push(`its pinned Y column (${String(pin)}) does not resolve to a dataset in table “${table.name}”`);
+            return -1;
+          }
+          if (
+            yTitle !== undefined &&
+            info.datasetTitles[pos] !== yTitle &&
+            colName !== yTitle &&
+            !colName!.startsWith(yTitle + ":") &&
+            !colName!.startsWith(yTitle + "_")
+          ) {
+            reasons.push(
+              `its pinned Y column is now “${colName}”, not “${yTitle}” — the source column moved`,
+            );
+            return -1;
+          }
+          // xyDataSetAt's stale-column guard: a pin onto `y_1` beside a
+          // bare `y` column is unresolvable unless the recorded replicate
+          // extent proves the family (Low#45).
+          if (yTitle !== undefined && colName === `${yTitle}_1` && table.data?.columns.slice(2).includes(yTitle)) {
+            const extent = params.yReplicates;
+            const validExtent =
+              typeof extent === "number" &&
+              Number.isInteger(extent) &&
+              extent >= 2 &&
+              extent <= (table.data?.columns.length ?? 1) - 1 - (pin as number);
+            if (!validExtent) {
+              reasons.push(
+                `its pinned Y column “${colName}” beside a bare “${yTitle}” column does not resolve to a dataset`,
+              );
+              return -1;
+            }
+          }
+          return pos;
+        };
+        // Inputs mirror the runner: ys (multi-Y) else the pinned/single y
+        // else the FIRST Y dataset only — never every dataset, and zero
+        // Y datasets registers instead of writing a zero-input analysis.
+        let inputPositions: number[] = [];
+        if (ysTitles) {
+          for (const title of ysTitles) {
+            const pos = resolveTitle(title);
+            if (pos < 0) reasons.push(`dataset “${title}” is not in table “${table.name}”`);
+            else inputPositions.push(pos);
+          }
+          if (new Set(inputPositions).size !== inputPositions.length)
+            reasons.push("its Y dataset list resolves to the same dataset more than once");
+        } else if (params.yColumn !== undefined) {
+          const pos = resolvePin();
+          if (pos >= 0) inputPositions = [pos];
+        } else if (yTitle !== undefined) {
+          const pos = resolveTitle(yTitle);
+          if (pos < 0) reasons.push(`dataset “${yTitle}” is not in table “${table.name}”`);
+          else inputPositions = [pos];
+        } else if (info.datasetTitles.length > 0) {
+          inputPositions = [0];
+        } else {
+          reasons.push(`table “${table.name}” has no Y datasets`);
+        }
+        // Sweep 159: fixedPoint wins over forceOrigin (runner
+        // fixedPointOf); a present-but-non-finite/missing coordinate or
+        // interpolation value registers — never invented 0, never JSON
+        // null from NaN/Infinity.
+        let fixed: { x: number; y: number } | undefined;
+        if (params.fixedPoint !== undefined) {
+          const fp = params.fixedPoint as { x?: unknown; y?: unknown } | null;
+          if (fp && typeof fp === "object" && Number.isFinite(fp.x) && Number.isFinite(fp.y))
+            fixed = { x: fp.x as number, y: fp.y as number };
+          else reasons.push("its fixed point needs finite X and Y values");
+        } else if (params.forceOrigin === true) {
+          fixed = { x: 0, y: 0 };
+        }
+        if (params.interpolateX !== undefined && !Number.isFinite(params.interpolateX))
+          reasons.push("its X interpolation value is not a finite number");
+        if (params.interpolateY !== undefined && !Number.isFinite(params.interpolateY))
+          reasons.push("its Y interpolation value is not a finite number");
         if (reasons.length > 0) {
           report.analysesNotWritten.push(`${node.name} (linear-regression — ${reasons.join("; ")})`);
           continue;
         }
         const baseName =
-          yTitle && node.name.endsWith(` (${yTitle})`) ? node.name.slice(0, -(yTitle.length + 3)) : node.name;
-        const inputs =
-          yTitle && yPos >= 0
-            ? [{ uid: info.datasetUids[yPos] ?? "", title: info.datasetTitles[yPos], idx: datasetLetterIdx(yPos) }]
-            : info.datasetTitles.map((title, i) => ({ uid: info.datasetUids[i] ?? "", title, idx: datasetLetterIdx(i) }));
-        const fixed =
-          params.forceOrigin === true
-            ? { x: 0, y: 0 }
-            : params.fixedPoint && typeof params.fixedPoint === "object"
-              ? {
-                  x: typeof (params.fixedPoint as { x?: unknown }).x === "number" ? ((params.fixedPoint as { x: number }).x) : 0,
-                  y: typeof (params.fixedPoint as { y?: unknown }).y === "number" ? ((params.fixedPoint as { y: number }).y) : 0,
-                }
-              : undefined;
+          !ysTitles && yTitle && node.name.endsWith(` (${yTitle})`)
+            ? node.name.slice(0, -(yTitle.length + 3))
+            : node.name;
+        const inputs = inputPositions.map((pos) => ({
+          uid: info.datasetUids[pos] ?? "",
+          title: info.datasetTitles[pos],
+          idx: datasetLetterIdx(pos),
+        }));
         const analysisUid = crypto.randomUUID().toUpperCase();
         analysisUids.push(analysisUid);
         titles[analysisUid] = { title: baseName };
@@ -1624,12 +1728,12 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             },
             calc: {
               xCI: {
-                enabled: typeof params.interpolateY === "number",
-                y: typeof params.interpolateY === "number" ? params.interpolateY : 0,
+                enabled: Number.isFinite(params.interpolateY),
+                y: Number.isFinite(params.interpolateY) ? (params.interpolateY as number) : 0,
               },
               yCI: {
-                enabled: typeof params.interpolateX === "number",
-                x: typeof params.interpolateX === "number" ? params.interpolateX : 0,
+                enabled: Number.isFinite(params.interpolateX),
+                x: Number.isFinite(params.interpolateX) ? (params.interpolateX as number) : 0,
               },
               interpolation: false,
               modelComparisonTest: false,
@@ -1652,6 +1756,20 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
+        // Sweep 159: weights / slope comparison have no written
+        // representation — name them (as the NLREG branch does) instead
+        // of silently dropping the fitting choices.
+        const linregBits: string[] = [];
+        if (params.weights !== undefined && params.weights !== "none")
+          linregBits.push(`its weights (${String(params.weights)})`);
+        if (params.compareSlopes !== undefined && params.compareSlopes !== false)
+          linregBits.push("its slope comparison");
+        if (linregBits.length) {
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written without ${linregBits.join("; ")} — the .prism analysis carries its input data and line constraint only, so those settings are not written; re-apply them in Prism.`,
+          });
+        }
       } else if (node.analysisType === "compare-two-groups") {
         // Compare two groups → T_TESTS_AND_NONPARAMETRIC (seq 963
         // tranche): design enum is the reverse of the import mapping;
@@ -1673,19 +1791,37 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         else design = "MANN_WHITNEY_TEST";
         if (typeof params.tails === "string" && params.tails !== "two-sided")
           reasons.push(`its one-tailed P value (${params.tails}) — no one-tailed pValueTailType value was observed in the corpus`);
-        if (params.ratio === true) reasons.push("its ratio (log-transformed) comparison");
-        if (params.lognormal === true) reasons.push("its lognormal (geometric-mean) comparison");
-        if (params.bayesFactor === true) reasons.push("its Bayes factor reporting");
-        if (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined)
+        // Sweep 159: gate each extra on the runner's applicability, so an
+        // inert flag (ratio unpaired/non-Gaussian, lognormal
+        // paired/non-Gaussian, Bayes outside pooled-Student two-sided,
+        // TOST non-Gaussian) does not over-refuse a writable analysis.
+        const twoSided = params.tails === undefined || params.tails === "two-sided";
+        if (params.ratio === true && paired && gaussian)
+          reasons.push("its ratio (log-transformed) comparison");
+        if (params.lognormal === true && !paired && gaussian)
+          reasons.push("its lognormal (geometric-mean) comparison");
+        if (params.bayesFactor === true && gaussian && twoSided && (paired || equalVariance))
+          reasons.push("its Bayes factor reporting");
+        if (
+          (params.equivalenceLower !== undefined || params.equivalenceUpper !== undefined) &&
+          gaussian
+        )
           reasons.push("its TOST equivalence bounds");
         if (typeof params.response === "string" || typeof params.groupBy === "string")
           reasons.push("its Multiple Variables response/grouping variables");
+        // Sweep 159: a malformed sets list registers — silently falling
+        // back to the first two datasets could compare the wrong groups.
+        const setsMalformed =
+          params.sets !== undefined &&
+          !(Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string"));
+        if (setsMalformed) reasons.push("its dataset list (sets) is malformed");
         const setsParam =
           Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
             ? (params.sets as string[])
             : undefined;
-        const inputTitles = setsParam ?? info.datasetTitles.slice(0, 2);
-        if (inputTitles.length !== 2) reasons.push(`needs exactly 2 input datasets, found ${inputTitles.length}`);
+        const inputTitles = setsMalformed ? [] : (setsParam ?? info.datasetTitles.slice(0, 2));
+        if (!setsMalformed && inputTitles.length !== 2)
+          reasons.push(`needs exactly 2 input datasets, found ${inputTitles.length}`);
         const inputs: { uid: string; title: string; idx: string }[] = [];
         for (const title of inputTitles) {
           const pos = info.datasetTitles.indexOf(title);
@@ -1741,7 +1877,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             },
             report: {
               descriptiveStatistics: true,
-              ...(params.effectSizes === true ? { effectSizes: true } : {}),
+              // Runner default is true and the importer reads absent as
+              // false — write it explicitly (sweep 159).
+              effectSizes: params.effectSizes !== false,
             },
             graph: { differences: false, correlation: false, ranks: false, confidenceInterval: false },
             options: {
@@ -1898,12 +2036,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       message: `Flow samples not written (${sampleNames.length}): ${sampleNames.join("; ")} — a .prism file carries no flow samples.`,
     });
   }
-  if (project.savedLayouts?.length) {
-    issues.push({
-      severity: "warning",
-      message: `Saved layout style presets not written (${project.savedLayouts.length}): ${project.savedLayouts.map((l) => l.name).join("; ")} — a .prism file carries no Titer style presets.`,
-    });
-  }
+  // Saved layout style presets are named once, by the structured
+  // `savedLayoutsNotWritten` field the formatters/loss report render
+  // (sweep 159, mirroring folders) — a writer issue here named every
+  // preset twice.
   // Table folders are named once, by the structured
   // `foldersNotWritten` field the formatters/loss report render
   // (sweep 158) — a writer issue here named every folder twice.
