@@ -292,6 +292,10 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
   check("L132 collapsing a parent resolves active descendant", /if \(!open\)[\s\S]{0,600}setActiveNode\(/.test(sidebar.split("const setOpen")[1]?.slice(0, 1200) ?? ""));
   check("L133 context menu searches table/sample children", (sidebar.split("onContextMenu")[1]?.slice(0, 900) ?? "").includes("children"));
   check("L270 thumbnail refs include info sheets", /info/.test(sidebar.split("const refs = [")[1]?.slice(0, 400) ?? ""));
+  // Sweep 161: a manual fold clears when the active folder is a
+  // different folder; folder row/triangle focus the tree.
+  check("sweep161 manual fold clears on folder mismatch", sidebar.includes("if (manual && activeFolderId !== manual.folderId) manuallyFoldedRef.current = null;"));
+  check("sweep161 folder row/triangle focus via selectFolder", sidebar.split("selectFolder(folder.id);").length - 1 === 2);
 
   const picker = src("src/components/remote-picker.tsx");
   check("L153 remote picker does not offer binary .pzf", !/endsWith\("\.pzf"\)/.test(picker));

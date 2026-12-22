@@ -4,7 +4,7 @@
   "generatedAt": "2026-12-18T04:20:16.727Z",
   "baseSha": "ab59dbb5be3c104354cca77f26c324e7d5871a12",
   "corpusRecomputed": {
-    "note": "Hand annotation (2.15.16 drain): generatedAt/baseSha above describe the original sampled mutation run only. summary.corpusRegisteredChecks (175 total / 74 source-only) was recomputed with the plane27/d discovery algorithm after sweep159 pins landed and is not a regeneration of this report; a full rerun of scripts/pin-mutation-audit.mjs supersedes this note.",
+    "note": "Hand annotation (2.15.17 drain): generatedAt/baseSha above describe the original sampled mutation run only. summary.corpusRegisteredChecks (178 total / 77 source-only) was recomputed with the plane27/d discovery algorithm after sweep160 pins landed and is not a regeneration of this report; a full rerun of scripts/pin-mutation-audit.mjs supersedes this note.",
     "recomputedAt": "2026-12-22T07:03:05Z",
     "presentAtBase": "ebf0627439d3e20a628b15519ca0543662d54046"
   },

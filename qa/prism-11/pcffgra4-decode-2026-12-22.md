@@ -15,8 +15,14 @@ the experiment record, not a writer.
   `PCFFGRA4` — the same magic as the legacy `.pzf` container
   (`src/lib/pzf.ts`), followed by `\x01\x80\x0c\x00\x00\x00\x90\x01`
   in the auto-created-graph specimens.
-- Auto-created graphs are ~18.7 KB (18,672–18,776 B across table
-  types); graphs with plotted analysis results are ~23–29 KB. One
+- In this set, the plain `Data N` graphs are mostly ~18.7 KB
+  (18,672–18,776 B across table types), with one 20,764 B outlier
+  (`Data 1` in `seq701-layout-linked-table.prism`); graphs with
+  plotted analysis results are ~23–29 KB (22,957–29,041 B observed).
+  Size does not identify an auto-created graph, and neither does
+  the flag alone: every graph in the set — estimation plots
+  included — carries `isAutoCreated: true` in its `sheet.json`, so
+  `isAutoCreated` does not mean "plain/empty graph". One
   24,347 B blob is byte-identical between
   `seq701-layout-linked-table.prism` and
   `seq701-ttest-unpaired.prism` (sha256 prefix `deb20195b3c0`), so
