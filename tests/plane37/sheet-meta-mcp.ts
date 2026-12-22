@@ -89,5 +89,44 @@ threw = "";
 try { await executeMoveTab(job("move-tab", { tab_id: "a", to_index: 1.5 }), tabDeps); } catch (e) { threw = String(e); }
 check("fractional index refused", threw.includes("to_index"), threw);
 
+// Sweep 160 pins. State here: t1 cleared above.
+executeUpdateSheetMetadata(
+  job("update-sheet-metadata", { node_id: "t1", note: "keep", tags: ["red"], highlight: "green" }),
+  deps,
+);
+
+threw = "";
+try {
+  executeUpdateSheetMetadata(job("update-sheet-metadata", { node_id: "t1", tags: ["toString"] }), deps);
+} catch (e) { threw = String(e); }
+check(
+  "prototype tag colour refused, existing tags untouched (sweep160)",
+  threw.includes("toString") && nodes.t1.tags?.join() === "red" && nodes.t1.notes === "keep",
+  threw,
+);
+
+threw = "";
+try {
+  executeUpdateSheetMetadata(
+    job("update-sheet-metadata", { node_id: "t1", note: "changed", tags: ["blue"] }),
+    { ...deps, setTags: undefined },
+  );
+} catch (e) { threw = String(e); }
+check(
+  "missing setTags leaves the note unapplied (sweep160)",
+  threw.includes("set sheet tags") && nodes.t1.notes === "keep" && nodes.t1.tags?.join() === "red",
+  threw,
+);
+
+const sameValue = executeUpdateSheetMetadata(
+  job("update-sheet-metadata", { node_id: "t1", note: "keep", tags: ["red", "red"], highlight: "green" }),
+  deps,
+);
+check(
+  "same-value update reports no changes (sweep160)",
+  ((sameValue.result as Record<string, unknown>).changed as string[]).length === 0,
+  JSON.stringify(sameValue.result),
+);
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

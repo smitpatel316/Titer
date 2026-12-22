@@ -1150,7 +1150,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "tables",
         label: "Edit tables",
-        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; organise tables into folders; undo and redo.",
+        description: "Create, write, edit, convert, freeze, duplicate, rename and reorder tables; organise tables into folders; update sheet metadata (note, tags, highlight) and activate a sheet; undo and redo.",
         tools: &[
             "titer_create_table",
             "titer_write_table",

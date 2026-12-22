@@ -4,6 +4,7 @@
 // the sidebar runs. Deleting a folder keeps its tables (they return to
 // ungrouped); the tool still carries the destructive hint, like the
 // other delete tools, because the folder itself is deleted.
+import { uniqueFolderName } from "../lib/table-folders";
 import type { McpJob } from "../native";
 import { argsOf, jobErr, need } from "./mcp-job-helpers";
 import { SHEET_HIGHLIGHTS, type ProjectNode, type SheetHighlight, type TableFolder } from "./types";
@@ -91,16 +92,21 @@ export function executeCreateTableFolder(job: McpJob, deps: FolderJobDeps): Fold
     const table = state.nodes[tableId];
     if (!table || table.type !== "table") throw jobErr(job, `no table with id “${tableId}”.`);
   }
-  const id = need(job, deps.createFolder, "create a table folder")(name.trim(), color, tableId);
   // The store numbers a colliding name ("Assays (2)") via
-  // uniqueFolderName, so report the created folder as it actually
-  // landed, not the name that was requested.
+  // uniqueFolderName over its current folders (the createFolder
+  // reducer), so compute that name BEFORE dispatching, from the same
+  // list: in the real app getState reads latest.current, which only
+  // updates post-render, so a synchronous read-back after dispatch
+  // still sees the pre-dispatch state and would report the requested
+  // name (sweep 160).
+  const expectedName = uniqueFolderName(name.trim(), state.tableFolders ?? []);
+  const id = need(job, deps.createFolder, "create a table folder")(name.trim(), color, tableId);
   const created = (deps.getState().tableFolders ?? []).find((f) => f.id === id);
   return {
     result: {
       project_id: job.project_id,
       folder_id: id,
-      name: created?.name ?? name.trim(),
+      name: created?.name ?? expectedName,
       color: created?.color ?? color,
       ...(tableId ? { table_id: tableId } : {}),
     },
