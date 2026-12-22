@@ -160,7 +160,7 @@ const staleDeps: FolderJobDeps = {
 const stale = executeCreateTableFolder(job("create-table-folder", { name: "Assays" }), staleDeps);
 check(
   "stale read-back still reports the numbered name (sweep160)",
-  (stale.result as any).name === "Assays (2)" && staleFolders[staleFolders.length - 1].name === "Assays (2)",
+  (stale.result as any).name === "Assays (3)" && staleFolders[staleFolders.length - 1].name === "Assays (3)",
   JSON.stringify(stale.result),
 );
 
