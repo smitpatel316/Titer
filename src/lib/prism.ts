@@ -39,6 +39,7 @@ import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnF
 import { newConstantId, readInfoConstants } from "./info-sheets";
 import { summarySubcolumns, type SummaryFormat } from "./summary-format";
 import { pairKey } from "./columns";
+import { parseCell } from "./numeric";
 
 export interface ConvertIssue {
   severity: "error" | "warning";
@@ -195,6 +196,14 @@ interface PrismDataSet {
    */
   title?: string | { string?: string };
   format?: string;
+  /** Multiple Variables (VariableDataSet): the variable's type —
+   *  "continuous" | "categorical" | "label" (seq701 specimen; the
+   *  writer emits the same shape) — and whether it was set by hand.
+   *  Sweep 162: the importer reads both back (see the table loop);
+   *  before that a manual numeric-coded categorical re-imported as
+   *  continuous and a manual label was lost. */
+  currentType?: string;
+  isManual?: boolean;
   replicates?: { cellAttributes?: PrismCellAttributes[] }[];
   /** `y_replicates` datasets carry this instead of `replicates`: a list of
    *  ranges, each covering one or more replicate subcolumns ("0~1" = two,
@@ -1848,12 +1857,63 @@ export async function convertPrism(
       });
     }
 
+    // Sweep 162: a multivariable table's VariableDataSets carry each
+    // variable's currentType/isManual — read them back into
+    // variableTypes (manual sticks, auto re-detects on edit, per
+    // variable-types.ts), or a hand-set numeric-coded categorical
+    // re-imports as continuous and a hand-set label is lost, in
+    // Titer-written and genuine Prism 11 files alike. The file
+    // carries no label-variable CHOICE (the writer names it lost),
+    // so a label-typed column becomes the label variable — the
+    // first hand-set (manual) label if there is one, else the
+    // first label; any others stay label-typed. A duplicated
+    // column name's entry is its last dataset's, matching
+    // variable-types' ownership.
+    let importedVariableTypes: TableData["variableTypes"];
+    let firstLabelVariable: string | undefined;
+    let firstManualLabelVariable: string | undefined;
+    if (format === "multivariable") {
+      const types: NonNullable<TableData["variableTypes"]> = {};
+      layoutSets.forEach((entry, li) => {
+        const currentType = entry.set?.currentType;
+        if (currentType === undefined) return;
+        if (currentType !== "continuous" && currentType !== "categorical" && currentType !== "label") {
+          issues.push({
+            severity: "warning",
+            message: `${displayName}: dataset “${plainTitle(entry.set?.title) || "Y"}” carries variable type “${currentType}”, which Titer doesn't know; that column's type was left to auto-detect.`,
+          });
+          return;
+        }
+        for (const name of datasetColumns[setUids[li]] ?? []) {
+          // defineProperty, not assignment: a column named
+          // "__proto__" must become an entry, not the prototype
+          // (the variable-types.ts rule for name-keyed records).
+          Object.defineProperty(types, name, {
+            value: { type: currentType, manual: entry.set?.isManual === true },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+          if (currentType === "label") {
+            firstLabelVariable ??= name;
+            if (entry.set?.isManual === true) firstManualLabelVariable ??= name;
+          }
+        }
+      });
+      if (Object.keys(types).length > 0) importedVariableTypes = types;
+    }
+    const importedLabelVariable = importedVariableTypes
+      ? (firstManualLabelVariable ?? firstLabelVariable)
+      : undefined;
+
     const data: TableData = {
       columns: ["Title", ...columns.map((c) => c.name)],
       rows: Array.from({ length: rowCount }, (_, r) => [
         hasRowTitles ? (rowTitles[r] ?? null) : null,
         ...columns.map((c) => c.values[r] ?? null),
       ]),
+      ...(importedVariableTypes ? { variableTypes: importedVariableTypes } : {}),
+      ...(importedLabelVariable !== undefined ? { labelVariable: importedLabelVariable } : {}),
       ...(groups !== undefined && replicates !== undefined ? { groups, replicates } : {}),
       ...(summaryFormat !== undefined ? { summaryFormat } : {}),
       ...(xDateFormat === undefined
@@ -2766,17 +2826,20 @@ export async function convertPrism(
           .flatMap((ds) => parentEntry?.datasetColumns[inputDatasetUid(ds) ?? ""] ?? [])
           .map((n) => parentData?.columns.indexOf(n) ?? -1)
           .filter((c) => c >= 1);
+        // Sweep 162: mirror the runner exactly — an excluded cell
+        // reads as blank (dataset.ts) and parseCell decides what a
+        // number is (Number() also accepts "0x10", which the runner
+        // reads as text). Excluded-blind, a struck-through count
+        // made the shape 2 × 2 here while the runner saw 1 complete
+        // row, so the extras warnings below named the wrong losses.
+        const excludedCells = new Set(parentData?.excluded ?? []);
+        const cellUsable = (r: number, c: number) =>
+          !excludedCells.has(`${r},${c}`) && parseCell(parentData?.rows[r]?.[c] ?? null) !== null;
         const dataCols = chosenCols.filter((c) =>
-          (parentData?.rows ?? []).some((r) => {
-            const v = r[c];
-            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
-          }),
+          (parentData?.rows ?? []).some((_, r) => cellUsable(r, c)),
         );
-        const completeRows = (parentData?.rows ?? []).filter((r) =>
-          dataCols.every((c) => {
-            const v = r[c];
-            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
-          }),
+        const completeRows = (parentData?.rows ?? []).filter(
+          (_, r) => dataCols.length > 0 && dataCols.every((c) => cellUsable(r, c)),
         ).length;
         const is2x2 = completeRows === 2 && dataCols.length === 2;
         const odds = content.calc?.oddsRatio;
@@ -2875,39 +2938,74 @@ export async function convertPrism(
         const dependent = setNameOf(dependentUid);
         const predictors: string[] = [];
         const predictorUids: (string | undefined)[] = [];
-        let expressible = model?.regressionType === "LS" && dependent !== undefined;
-        let unsupportedReason = "Prism import mapping unavailable for this model";
-        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING") expressible = false;
+        // Sweep 162: the FIRST (most specific) reason wins — later
+        // checks never overwrite it. Before, a bare sheet (no model
+        // at all) reported "the model has no intercept" because the
+        // intercept check ran last over an empty component list.
+        let expressible = true;
+        let unsupportedReason: string | undefined;
+        const fail = (reason: string) => {
+          expressible = false;
+          unsupportedReason ??= reason;
+        };
+        if (!model) fail("the analysis carries no regression model in the archive");
+        else if (!dependentUid) fail("the model names no dependent variable");
+        else if (dependent === undefined)
+          fail("the model's dependent variable has no imported columns");
+        // Parent-format guard (sweep 162), like contingency and
+        // correlation above: MLR is a multivariable analysis (the
+        // specimen shape; the writer registers it off any other
+        // format). Unguarded, a grouped-table MLR imported with
+        // setNameOf's stripped names ("Control" for "Control:Y1" /
+        // "Control:Mean") — columns that do not exist. A missing
+        // model/dependent is named first, above: it is the more
+        // specific reason even on the wrong table shape.
+        if (parentEntry?.format !== "multivariable") {
+          report.analysesUnsupported.push(
+            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? `the source table is ${parentEntry?.format ?? "unknown"}, not a multivariable table`})`,
+          );
+          continue;
+        }
+        if (model && model.regressionType !== "LS")
+          fail(
+            model.regressionType
+              ? `the model's regression type is ${model.regressionType} — only LS (least squares) is transferred`
+              : "the model names no regression type — only LS (least squares) is transferred",
+          );
+        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING")
+          fail(`the model is weighted (${model.weighting.type}) — weighted multiple regression is not transferred`);
         // Exactly one INTERCEPT component (sweep 161): zero is a
         // no-intercept model Titer cannot express (its runner always
         // fits an intercept), two is not a model at all.
         const components = model?.modelDef ?? [];
         const intercepts = components.filter((c) => c.componentType === "INTERCEPT");
         if (intercepts.length !== 1 || (intercepts[0]?.variables?.length ?? 0) !== 0) {
-          expressible = false;
-          unsupportedReason =
+          fail(
             intercepts.length === 0
               ? "the model has no intercept — Titer's multiple regression always fits an intercept"
-              : "the model does not have exactly one intercept component";
+              : "the model does not have exactly one intercept component",
+          );
         }
         for (const component of components) {
           if (component.componentType === "INTERCEPT") continue;
           if (component.componentType !== "ADDITIVE" || component.variables?.length !== 1) {
-            expressible = false;
+            fail(
+              `a model component is ${component.componentType ?? "unnamed"} with ${component.variables?.length ?? 0} variable(s) — only single-variable additive terms are transferred`,
+            );
             continue;
           }
           const predictorUid = component.variables[0]?.col?.uid;
           const predictor = setNameOf(predictorUid);
-          if (!predictor || predictor === dependent) expressible = false;
+          if (!predictor) fail("a predictor in the model has no imported columns");
+          else if (predictor === dependent)
+            fail(`predictor “${predictor}” is also the dependent variable`);
           else {
             predictors.push(predictor);
             predictorUids.push(predictorUid);
           }
         }
-        if (new Set(predictors).size !== predictors.length) {
-          expressible = false;
-          unsupportedReason = "a predictor appears more than once in the model";
-        }
+        if (new Set(predictors).size !== predictors.length)
+          fail("a predictor appears more than once in the model");
         // variableInfo types (sweep 161): only CONTINUOUS was
         // observed; a categorical/label dependent or predictor is
         // unsupported by name instead of imported as continuous.
@@ -2921,15 +3019,14 @@ export async function convertPrism(
           ...predictors.map((p, i): [string, string | undefined] => [p, predictorUids[i]]),
         ];
         for (const [varName, uid] of nonContinuous) {
+          if (!varName) continue;
           const type = uid ? typeByUid.get(uid) : undefined;
-          if (type !== undefined && type !== "CONTINUOUS") {
-            expressible = false;
-            unsupportedReason = `variable “${varName}” is ${type} — only CONTINUOUS variables are transferred`;
-          }
+          if (type !== undefined && type !== "CONTINUOUS")
+            fail(`variable “${varName}” is ${type} — only CONTINUOUS variables are transferred`);
         }
         if (!expressible || predictors.length === 0) {
           report.analysesUnsupported.push(
-            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason})`,
+            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? "the model has no predictors"})`,
           );
           continue;
         }
