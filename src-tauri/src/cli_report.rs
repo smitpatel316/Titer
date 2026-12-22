@@ -122,7 +122,7 @@ fn floating_link(link: Option<&str>) -> String {
         // code, link and HTML punctuation as well as parens.
         let mut escaped = String::new();
         for c in text.chars() {
-            if "\\()*_`[]<>~&".contains(c) { // sweep 159: ~ and & are live too
+            if "\\()*_`[]<>~&$".contains(c) { // sweep 159/161: ~, & and $ are live too
                 escaped.push('\\');
             }
             escaped.push(c);
@@ -900,6 +900,8 @@ mod tests {
         assert_eq!(escape_note_text("[^1]: note"), "\\[^1\\]: note");
         assert_eq!(escape_note_text("intro\r# Head"), "intro\n\\# Head");
         assert_eq!(floating_link(Some("a & b ~c")), " (a \\& b \\~c)");
+        // Sweep 161: inline $..$ math in a plain link is text too.
+        assert_eq!(floating_link(Some("a $x$ b")), " (a \\$x\\$ b)");
         // Sweep 160: bare ordered markers, leading $$, tab-stop
         // indent, inline markup, floating-link newline flattening.
         assert_eq!(escape_note_text("1."), "1\\.");
