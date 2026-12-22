@@ -1,0 +1,4 @@
+Two-way RM ANOVA, rows matched, GG correction
+Time x Column Factor: 5.105% P=0.0102 epsilon=0.5000
+Time: 66.36% P<0.0001 epsilon=0.5000
+Column Factor: 26.34% P=0.0007

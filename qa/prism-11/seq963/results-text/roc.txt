@@ -1,0 +1,3 @@
+ROC curve (defaults, Percentage, Wilson/Brown 95%)
+Area=0.9306 StdError=0.07338 95%CI=0.7867 to 1.000 P=0.0131
+Swapped roles + Fraction: Area=0.9306 P=0.0131
