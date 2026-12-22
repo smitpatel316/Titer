@@ -318,7 +318,7 @@ async function partB(): Promise<void> {
   check(
     "B .prism regression: graphs/analyses/samples/scripts named [regression]",
     JSON.stringify(report.graphsNotWritten) === JSON.stringify(["Graph One"]) &&
-      report.analysesNotWritten.some((n) => n.includes("Anova One")) &&
+      report.analyses.some((n) => n.includes("Anova One")) &&
       report.analysesNotWritten.some((n) => n.includes("Plugin One")) &&
       report.analysesNotWritten.some((n) => n.includes("Orphan Analysis")) &&
       includes(msgs, "Sample One") &&
