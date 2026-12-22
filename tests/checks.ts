@@ -2911,9 +2911,9 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
 });
 
 // ── Tabs, surfaced (seq 468) ────────────────────────────────────────────
-// The TITER-468 store actions gain their MCP surface: four tab tools on
+// The TITER-468 store actions gain their MCP surface: five tab tools on
 // the same actions the tab bar uses (openTab / closeTab / activateTab /
-// getTabEntries), in their own allowlist group — off by default, so the
+// moveTab / getTabEntries), in their own allowlist group — off by default, so the
 // default 7-tool read set is untouched and `titer_list_tabs` stays out
 // of it, like `titer_list_regenerable_graphs`.
 
@@ -2930,24 +2930,24 @@ check("seq 468: the five MCP tab tools run the tab bar's store actions; close as
   const projectTabs = readFileSync("src/store/project-tabs.ts", "utf8");
   ok(projectTabs.includes("active: id === state.activeId"), "tabInfos must mark the active tab, so the list names it");
 
-  // 2. The MCP slice: four tools, four Args structs, four job actions,
+  // 2. The MCP slice: five tools, five Args structs, five job actions,
   //    one allowlist group (tabs — the list stays out of the default
-  //    read set), four executors, four dispatch branches, and the
+  //    read set), five executors, five dispatch branches, and the
   //    contract's §8.1 table + §10.3 rollup.
   const mcp = readRustMcpSource();
-  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab"]) {
+  for (const tool of ["titer_list_tabs", "titer_open_tab", "titer_close_tab", "titer_activate_tab", "titer_move_tab"]) {
     ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
     ok(mcp.includes(`"${tool}",`), `the tabs allowlist group must hold ${tool}`);
   }
-  for (const args of ["ListTabsArgs", "OpenTabArgs", "CloseTabArgs", "ActivateTabArgs"])
+  for (const args of ["ListTabsArgs", "OpenTabArgs", "CloseTabArgs", "ActivateTabArgs", "MoveTabArgs"])
     ok(mcp.includes(`pub struct ${args}`), `mcp.rs must define the ${args} schema`);
-  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab", "move-tab"])
     ok(mcp.includes(`"${action}"`), `mcp.rs must dispatch the ${action} job action`);
   const tabsMod = readFileSync("src/store/mcp-tabs.ts", "utf8");
-  for (const fn of ["executeListTabs", "executeOpenTab", "executeCloseTab", "executeActivateTab"])
+  for (const fn of ["executeListTabs", "executeOpenTab", "executeCloseTab", "executeActivateTab", "executeMoveTab"])
     ok(tabsMod.includes(`export function ${fn}`) || tabsMod.includes(`export async function ${fn}`), `mcp-tabs.ts must execute ${fn}`);
   const dispatch = readMcpDispatchSource();
-  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab"])
+  for (const action of ["list-tabs", "open-tab", "close-tab", "activate-tab", "move-tab"])
     ok(dispatch.includes(`case "${action}":`), `mcp-dispatch.ts must route ${action}`);
   // The §10.3 Tabs rollup lives in the tabs allowlist group now: exactly
   // the five tab tools (seq 964 added move), in group order.
@@ -74711,8 +74711,8 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
   ok(
-    readFileSync("README.md", "utf8").includes("33 only read, 90 can change"),
-    "README must say 123 tools: 33 only read, 90 can change your project",
+    readFileSync("README.md", "utf8").includes("33 only read, 90 that can change data or run actions"),
+    "README must say 123 tools: 33 only read, 90 that can change data or run actions",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
