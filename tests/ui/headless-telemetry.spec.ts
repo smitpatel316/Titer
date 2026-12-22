@@ -1,8 +1,9 @@
 // Headless migration batch 1: telemetry consent + queue/flush.
 // The consent UI is already pinned by telemetry-consent10.spec.ts; this
 // spec pins the bridge-level behavior the Mac gate used to eyeball:
-// nothing leaves without consent, an opted-in queue flushes oldest
-// first through the (faked) POST, and withdrawing consent stops sends.
+// nothing leaves when telemetry is off (including a decline under the
+// old opt-in ask), an on queue flushes oldest first through the
+// (faked) POST, and withdrawing consent stops sends.
 import { expect, test } from "./fixtures";
 import { e2e, openHeadlessApp } from "./headless-helpers";
 
@@ -10,8 +11,11 @@ test.beforeEach(async ({ page }) => {
   await openHeadlessApp(page);
 });
 
-test("consent defaults OFF and flush is a no-op that posts nothing", async ({ page }) => {
+test("declined under the old ask stays OFF and flush is a no-op that posts nothing", async ({ page }) => {
   const result = await e2e(page, async (app) => {
+    // Old opt-in decline: ask settled, category keys absent. Default-on
+    // must never flip this.
+    localStorage.setItem("titer.telemetry.asked", "1");
     localStorage.removeItem("titer.telemetry-usage");
     localStorage.removeItem("titer.telemetry-reliability");
     const consent = app.telemetry.loadTelemetryConsent();

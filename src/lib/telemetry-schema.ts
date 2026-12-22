@@ -16,7 +16,9 @@
 //   validator (`assertAllowlisted`) rejects anything else outright.
 // - Coarse: day granularity (never a timestamp), bucketed sizes/durations,
 //   counts only. No free text, names, paths, data values, prompts, or keys.
-// - Consent: both categories default OFF and are separately toggleable.
+// - Consent: both categories are separately toggleable and ON by
+//   default for never-asked installs (Dec 22 2026); an explicit off —
+//   including a decline under the old opt-in ask — is never flipped.
 //   Absent consent in the builder is treated as OFF (fail-safe), and
 //   saving OFF discards that category's queued payloads immediately.
 // - Local-first: payloads wait in one inspectable localStorage queue;
@@ -28,6 +30,11 @@
 // session lengths, geography, and anything needing identity to be useful.
 
 import { preserveCorruptStoredValue } from "./stored";
+import {
+  telemetryConsentState,
+  TELEMETRY_RELIABILITY_KEY,
+  TELEMETRY_USAGE_KEY,
+} from "./telemetry-consent-state";
 import {
   MCP_TOOL_BUCKETS,
   PLUGIN_BUCKETS,
@@ -646,28 +653,19 @@ export function assertAllowlisted(payload: unknown): asserts payload is Telemetr
 }
 
 // ── Consent ──────────────────────────────────────────────────────────────
-// Follows the preferences.ts pattern (a "1"/"0" localStorage key, never
-// throws) with one difference: the defaults are OFF. Nothing is consented
-// until the user turns it on, per category, in Preferences (Lane D).
+// A "1"/"0" localStorage key per category, never throws. Resolution is
+// the shared tri-state in telemetry-consent-state.ts: explicit choice
+// wins; unset defaults ON only for a never-asked install; a decline
+// under the old opt-in ask (settled ask, key absent) stays OFF.
 
-export const TELEMETRY_USAGE_KEY = "titer.telemetry-usage";
-
-/** The localStorage key for reliability-report consent (default off). */
-export const TELEMETRY_RELIABILITY_KEY = "titer.telemetry-reliability";
+export { TELEMETRY_RELIABILITY_KEY, TELEMETRY_USAGE_KEY };
 
 /** The event dispatched after a consent change, so collectors re-read. */
 export const TELEMETRY_CONSENT_CHANGED_EVENT = "titer:telemetry-consent-changed";
 
-/** Both categories' consent — false/false until the user opts in. */
+/** Both categories' consent, applying the shared default-on resolution. */
 export function loadTelemetryConsent(): TelemetryConsent {
-  try {
-    return {
-      usage: localStorage.getItem(TELEMETRY_USAGE_KEY) === "1",
-      reliability: localStorage.getItem(TELEMETRY_RELIABILITY_KEY) === "1",
-    };
-  } catch {
-    return { usage: false, reliability: false };
-  }
+  return telemetryConsentState();
 }
 
 /**
