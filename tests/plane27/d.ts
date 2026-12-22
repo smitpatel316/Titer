@@ -87,7 +87,8 @@ check(
     cSource += s;
   }
   const report = JSON.parse(read("tests/plane27/pin-mutation-report.json")) as {
-    corpusRecomputed?: { note?: string };
+    generatedAt?: string;
+    corpusRecomputed?: { note?: string; commit?: string; recomputedAt?: string; presentAtBase?: string };
     summary: { corpusRegisteredChecks: { total: number; sourceOnly: number; share: number; perFile: Record<string, { total: number; sourceOnly: number }> } };
   };
   const corpus = report.summary.corpusRegisteredChecks;
@@ -106,12 +107,26 @@ check(
   );
   // Sweep 161: the hand annotation must quote the same corpus
   // counts as the summary it annotates (it lagged a recompute).
+  // Sweep 162: its provenance fields must describe that same
+  // recompute — they still described the previous (175/74) one
+  // after the note moved to 178/77. Pin the shape: full commit
+  // and presentAtBase SHAs, the note naming that commit, and a
+  // recomputedAt after the original run's generatedAt. (Whether
+  // presentAtBase is an ancestor needs git history, which a
+  // shallow checkout may not have — not pinned here.)
+  const recomputed = report.corpusRecomputed;
   check(
     "G1b audit report hand annotation matches corpus counts",
-    (report.corpusRecomputed?.note ?? "").includes(
+    (recomputed?.note ?? "").includes(
       `(${corpus.total} total / ${corpus.sourceOnly} source-only)`,
-    ),
-    report.corpusRecomputed?.note,
+    ) &&
+      /^[0-9a-f]{40}$/.test(recomputed?.commit ?? "") &&
+      /^[0-9a-f]{40}$/.test(recomputed?.presentAtBase ?? "") &&
+      recomputed?.commit !== recomputed?.presentAtBase &&
+      (recomputed?.note ?? "").includes((recomputed?.commit ?? "").slice(0, 8)) &&
+      Number.isFinite(Date.parse(recomputed?.recomputedAt ?? "")) &&
+      Date.parse(recomputed?.recomputedAt ?? "") > Date.parse(report.generatedAt ?? ""),
+    JSON.stringify(recomputed),
   );
 
   // G2: abnormal mutant-child exits are harness errors, never kills.

@@ -209,19 +209,26 @@ if [ -n "$OUT_DIR" ]; then
   # checksum blessed them. A rename replaces the entry itself,
   # never its target, and the previous artifact stays intact until
   # the verified copy is ready to publish.
-  # Sweep 161: refuse a non-symlink directory at either
-  # destination before publishing anything — `mv -f temp dir`
-  # moves the temp INTO the directory and succeeds, so one
-  # destination could publish while the other lands inside a
-  # directory and the checksum check then fails: a partial
-  # publish. (A symlink destination is replaced by the rename,
-  # never followed, per sweep 160.)
-  for DEST in "$ARTIFACT" "$ARTIFACT.sha256"; do
-    if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then
-      echo "ERROR: destination $DEST is a directory — refusing to stage into it" >&2
-      exit 1
-    fi
-  done
+  # Sweep 161/162: refuse a directory at either destination
+  # before publishing anything — `mv -f temp dir` moves the
+  # temp INTO the directory and succeeds, so one destination
+  # could publish while the other lands inside a directory and
+  # the checksum check then fails: a partial publish. Sweep 162:
+  # a symlink TO a directory is refused too — GNU mv treats it
+  # as the target directory exactly like a real one (the sweep
+  # 161 guard exempted symlinks on the mistaken theory that the
+  # rename always replaces the link itself; without -T it does
+  # not). A symlink to a regular file (or a dangling symlink) is
+  # still replaced by the rename, never followed, per sweep 160.
+  refuse_directory_destinations() {
+    for DEST in "$ARTIFACT" "$ARTIFACT.sha256"; do
+      if [ -d "$DEST" ]; then
+        echo "ERROR: destination $DEST is a directory — refusing to stage into it" >&2
+        exit 1
+      fi
+    done
+  }
+  refuse_directory_destinations
   # Sweep 161: arm the cleanup trap before the first mktemp —
   # if the second mktemp (or anything after) failed, the first
   # temp leaked because the trap was only set after both.
@@ -250,8 +257,25 @@ if [ -n "$OUT_DIR" ]; then
   # very file meant to detect it. sha256sum -c then re-verifies
   # the published artifact against that verified hash.
   printf '%s  %s\n' "$SHA" "Titer-${VERSION}-linux.AppImage" > "$SHA_TMP"
-  mv -f "$STAGED_TMP" "$ARTIFACT"
-  mv -f "$SHA_TMP" "$ARTIFACT.sha256"
+  # Sweep 162: re-check the destinations right before publishing.
+  # The preflight above runs before the long cp+hash, so a
+  # destination swapped for a directory (or a symlink to one)
+  # in between would otherwise be caught only by the mv itself.
+  # Residual TOCTOU, accepted: OUT_DIR is a local release staging
+  # directory under the operator's control, so a hostile swap in
+  # the remaining instant (or of the mktemp files themselves) is
+  # out of scope. What the re-check + `mv -T` do guarantee is
+  # that a directory destination can never silently absorb a
+  # temp: -T (--no-target-directory, GNU coreutils — fine here,
+  # this script only builds the Linux AppImage) makes mv treat
+  # the destination as a plain file path, so it replaces a
+  # symlink entry itself and fails loudly on a real directory
+  # instead of moving the temp into it. If the second mv fails
+  # after the first succeeded, sha256sum -c below fails loudly
+  # on the stale checksum rather than blessing a partial publish.
+  refuse_directory_destinations
+  mv -f -T "$STAGED_TMP" "$ARTIFACT"
+  mv -f -T "$SHA_TMP" "$ARTIFACT.sha256"
   ( cd "$OUT_DIR" && sha256sum -c "Titer-${VERSION}-linux.AppImage.sha256" )
   echo "staged: $ARTIFACT"
 fi

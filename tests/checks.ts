@@ -88595,8 +88595,9 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   ok(script.includes('SHA_TMP="$(mktemp "$OUT_DIR/'), "the checksum must stage through a temp in OUT_DIR");
   ok(script.includes('cp "$BUILT" "$STAGED_TMP"'), "the copy must land in the staging temp");
   ok(!script.includes('cp "$BUILT" "$ARTIFACT"'), "the copy must not land directly on the artifact path");
-  ok(script.includes('mv -f "$STAGED_TMP" "$ARTIFACT"'), "the staged AppImage must rename over the artifact entry");
-  ok(script.includes('mv -f "$SHA_TMP" "$ARTIFACT.sha256"'), "the staged checksum must rename over the checksum entry");
+  ok(script.includes('mv -f -T "$STAGED_TMP" "$ARTIFACT"'), "the staged AppImage must rename over the artifact entry (sweep 162: -T so a symlink-to-directory is never treated as the target directory)");
+  ok(script.includes('mv -f -T "$SHA_TMP" "$ARTIFACT.sha256"'), "the staged checksum must rename over the checksum entry (sweep 162: -T, as above)");
+  ok(!script.includes('mv -f "$STAGED_TMP"') && !script.includes('mv -f "$SHA_TMP"'), "no publish rename may omit -T (sweep 162)");
   // The checksum file carries the verified $SHA; sha256sum -c
   // re-verifies the published artifact against it.
   ok(
@@ -88608,14 +88609,19 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   // Order: copy to temp, verify against $SHA, then rename.
   const copy = script.indexOf('cp "$BUILT" "$STAGED_TMP"');
   const verify = script.indexOf('STAGED_SHA="$(sha256sum < "$STAGED_TMP"');
-  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
+  const publish = script.indexOf('mv -f -T "$STAGED_TMP" "$ARTIFACT"');
   ok(copy >= 0 && verify > copy && publish > verify, "staging must copy, verify, then rename, in that order");
 });
 
-// Sweep 161: a non-symlink directory at either staging destination
-// is refused before anything publishes (`mv -f temp dir` moves the
-// temp INTO the directory and succeeds — a partial publish), and
-// the cleanup trap is armed before the first mktemp so a failed
+// Sweep 161/162: a directory at either staging destination is
+// refused before anything publishes (`mv -f temp dir` moves the
+// temp INTO the directory and succeeds — a partial publish).
+// Sweep 162: a symlink TO a directory is refused too (GNU mv
+// treats it as the target directory; the sweep-161 guard exempted
+// symlinks), the publish renames use `mv -T`, and the guard is
+// re-run right before publishing because the preflight precedes
+// the long cp+hash (TOCTOU; residual documented in the script).
+// The cleanup trap is armed before the first mktemp so a failed
 // second mktemp cannot leak the first temp. Source pin only, like
 // the sweep-160 staging check above.
 check("the Linux AppImage staging refuses directory destinations and arms its trap before mktemp (sweep161-appimage-destination)", () => {
@@ -88626,14 +88632,23 @@ check("the Linux AppImage staging refuses directory destinations and arms its tr
     "both destinations must be preflighted",
   );
   ok(
-    script.includes('if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then'),
-    "a non-symlink directory destination must be refused",
+    script.includes('if [ -d "$DEST" ]; then'),
+    "a directory destination must be refused, symlink-to-directory included (sweep 162)",
   );
-  const preflight = script.indexOf('for DEST in "$ARTIFACT"');
+  ok(
+    !script.includes('[ -d "$DEST" ] && [ ! -L "$DEST" ]'),
+    "the guard must not exempt symlink-to-directory destinations (sweep 162)",
+  );
+  const preflight = script.indexOf("\n  refuse_directory_destinations\n");
   const trap = script.indexOf("trap '[ -n \"$STAGED_TMP\" ]");
   const firstMktemp = script.indexOf('STAGED_TMP="$(mktemp "$OUT_DIR/');
-  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
+  const publish = script.indexOf('mv -f -T "$STAGED_TMP" "$ARTIFACT"');
+  const recheck = script.lastIndexOf("\n  refuse_directory_destinations\n");
   ok(preflight >= 0 && publish > preflight, "the directory preflight must run before the publish rename");
+  ok(
+    recheck > firstMktemp && publish > recheck,
+    "the directory guard must be re-run after staging, right before the publish rename (sweep 162 TOCTOU)",
+  );
   ok(
     trap >= 0 && firstMktemp > trap,
     "the cleanup trap must be armed before the first staging mktemp",
