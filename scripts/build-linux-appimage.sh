@@ -107,14 +107,70 @@ python3 - "$BUILT" <<'PYEOF'
 import struct, subprocess, sys
 path = sys.argv[1]
 data = open(path, "rb").read()
+
+def superblock_used(candidate):
+    # Squashfs superblock (little-endian): magic at +0, inodes (u32) at
+    # +4, block_size (u32) at +12, compression (u16) at +20, block_log
+    # (u16) at +22, major/minor (u16 each) at +28/+30, bytes_used (u64)
+    # at +40. Bounds-check before unpacking so a magic near EOF is a
+    # clean refusal, not a struct.error traceback.
+    if candidate < 0 or candidate + 48 > len(data):
+        return None
+    if data[candidate:candidate + 4] != b"hsqs":
+        return None
+    inodes = struct.unpack_from("<I", data, candidate + 4)[0]
+    block_size = struct.unpack_from("<I", data, candidate + 12)[0]
+    compression, block_log = struct.unpack_from("<HH", data, candidate + 20)
+    major, minor = struct.unpack_from("<HH", data, candidate + 28)
+    used = struct.unpack_from("<Q", data, candidate + 40)[0]
+    if major != 4 or minor != 0 or inodes == 0:
+        return None
+    if not 4096 <= block_size <= 1048576 or block_size & (block_size - 1):
+        return None
+    if block_log != block_size.bit_length() - 1:
+        return None
+    # Compression ids: 1 gzip, 2 lzma, 3 lzo, 4 xz, 5 lz4, 6 zstd.
+    if compression not in range(1, 7) or used < 96:
+        return None
+    return used
+
+offset = used = None
 try:
-    offset = int(subprocess.check_output([path, "--appimage-offset"]))
+    reported = int(subprocess.check_output([path, "--appimage-offset"]))
 except Exception:
-    # Fall back to scanning for the squashfs magic.
-    offset = data.find(b"hsqs")
-if offset < 0 or data[offset:offset + 4] != b"hsqs":
+    reported = None
+if reported is not None:
+    used = superblock_used(reported)
+    if used is None:
+        sys.exit(
+            f"ERROR: {path} --appimage-offset {reported} does not point at "
+            "a valid squashfs superblock — refusing to stage it"
+        )
+    offset = reported
+else:
+    # Fall back to scanning for the squashfs magic. The first b"hsqs"
+    # may occur inside the ELF runtime, so keep scanning until an
+    # occurrence carries a plausible superblock that fits in the file.
+    truncated = None
+    search_from = 0
+    while True:
+        candidate = data.find(b"hsqs", search_from)
+        if candidate < 0:
+            break
+        candidate_used = superblock_used(candidate)
+        if candidate_used is not None:
+            if candidate + candidate_used <= len(data):
+                offset, used = candidate, candidate_used
+                break
+            if truncated is None:
+                truncated = (candidate, candidate_used)
+        search_from = candidate + 1
+    if offset is None and truncated is not None:
+        # A plausible superblock that does not fit is the truncated
+        # artifact this guard exists for — report it as such below.
+        offset, used = truncated
+if offset is None:
     sys.exit(f"ERROR: {path} has no squashfs image — refusing to stage it")
-used = struct.unpack("<Q", data[offset + 40:offset + 48])[0]
 if offset + used > len(data):
     sys.exit(
         f"ERROR: {path} is truncated: squashfs declares {used} bytes "
@@ -139,6 +195,14 @@ if [ -n "$OUT_DIR" ]; then
   ARTIFACT="$OUT_DIR/Titer-${VERSION}-linux.AppImage"
   cp "$BUILT" "$ARTIFACT"
   chmod +x "$ARTIFACT"
+  # The .sha256 written below only proves the staged copy matches
+  # itself; compare it against the built AppImage's hash first so a
+  # truncated or corrupted copy cannot pass its own checksum.
+  STAGED_SHA="$(sha256sum "$ARTIFACT" | cut -d' ' -f1)"
+  if [ "$STAGED_SHA" != "$SHA" ]; then
+    echo "ERROR: staged AppImage $ARTIFACT sha256 $STAGED_SHA does not match built AppImage $BUILT sha256 $SHA — refusing to stage a corrupted copy" >&2
+    exit 1
+  fi
   ( cd "$OUT_DIR" && sha256sum "Titer-${VERSION}-linux.AppImage" > "Titer-${VERSION}-linux.AppImage.sha256" )
   ( cd "$OUT_DIR" && sha256sum -c "Titer-${VERSION}-linux.AppImage.sha256" )
   echo "staged: $ARTIFACT"
