@@ -1816,7 +1816,9 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
       emsgs.includes("its row-title heading “My Rows”") &&
       emsgs.includes("its transform link") &&
       emsgs.includes("calculated variables (Double)") &&
-      emsgs.includes("per-column variable types") &&
+      // Sweep 161: per-column variable types now write as
+      // VariableDataSet currentTypes — no longer a named loss.
+      !emsgs.includes("per-column variable types") &&
       emsgs.includes("categorical level orders") &&
       emsgs.includes("its label variable “Dose”") &&
       emsgs.includes("“LRx” has 1 colored result cell") &&
