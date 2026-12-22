@@ -95,6 +95,9 @@ export function lockHash(lockContents) {
 // --- runner -------------------------------------------------------------
 
 function runCaptured(argv, { env } = {}) {
+  // systemd/cron gate launches lack the login-shell PATH; cargo lives
+  // in ~/.cargo/bin on every gate machine.
+  env = { PATH: `${join(homedir(), ".cargo", "bin")}:${process.env.PATH ?? ""}`, ...env };
   return new Promise((res) => {
     const started = Date.now();
     const child = spawn(argv[0], argv.slice(1), {
@@ -159,8 +162,8 @@ async function main() {
     return;
   }
   const cores = cpus().length;
-  const jobs = Number(opt("--jobs", String(Math.max(2, Math.floor(cores / 2)))));
-  const workers = Number(opt("--workers", String(Math.max(2, cores - 2))));
+  const jobs = Number(opt("--jobs", String(Math.max(2, cores - 2))));
+  const workers = Number(opt("--workers", String(Math.min(4, Math.max(2, cores - 2))))); // 6w oversubscribed XPS (load ~19); Vite server eats CPU too
   const only = opt("--legs", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
   const want = (leg) => !only || only.includes(leg);
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
