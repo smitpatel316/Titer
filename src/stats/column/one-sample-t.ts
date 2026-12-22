@@ -14,6 +14,7 @@ import {
   tostStandardizedRows,
 } from "../bayes-tost";
 import { ciRows, declareGroups, extremeScale, identical, pRow, R_EFFECT_CI, R_HEDGES, rAlt, type ColumnTestSpec } from "./base";
+import { unreachablePWarning, wilcoxonMinP } from "./rank-min-p";
 
 const DEFAULTS: OneSampleTParams = { hypotheticalValue: 0, tails: "two-sided", gaussian: true, effectSizes: true };
 
@@ -236,11 +237,29 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
         return d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue);
       });
+      // Seq 965: per column, warn when the exact floor for its
+      // non-zero differences sits above 0.05. A column with tied
+      // |differences| gets no warning — R's normal approximation
+      // there can cross 0.05 below the exact floor.
+      const unreachable = groups
+        .map((g) => {
+          const absDiffs = g.values
+            .map((v) => Math.abs(v - p.hypotheticalValue))
+            .filter((v) => v !== 0);
+          if (new Set(absDiffs).size !== absDiffs.length) return "";
+          const warn = unreachablePWarning(
+            wilcoxonMinP(absDiffs.length, p.tails),
+            `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
+          );
+          return warn ? ` “${g.name}”:${warn}` : "";
+        })
+        .join("");
       return (
         `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}` +
         (tied
           ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
-          : "")
+          : "") +
+        unreachable
       );
     }
     const extra =
