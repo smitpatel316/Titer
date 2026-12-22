@@ -1787,4 +1787,56 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(!cli.includes("fs::write(out,"), "no pathname-reopen direct write");
     ok(cli.includes("options.mode(0o600)"), "staging temp created owner-only");
   });
+
+  check("sweep 159 conclusions: chi row fallback, smoothed derivative/integral, capped p-value list", () => {
+    const emptyTable = { titles: [], columns: [], numeric: [], sets: [], nested: [] } as never;
+    const res = (o: object) => ({ stats: [], groups: [], notes: "", ...o }) as never;
+    // Chi trend across columns: the first complete row is row 3 and
+    // its title is empty, so the fallback must name "Row 3", not
+    // "Row 1".
+    const col = (name: string, byRow: (number | null)[]) => ({
+      name, cells: [], byRow, values: byRow.filter((v) => v != null), rows: [],
+    });
+    const chi = conclusionOf("chi-square", {} as never, res({
+      testType: "chi-square",
+      stats: [
+        { label: "P value", value: 0.01 },
+        { label: "Chi-square for trend", value: 9 },
+        { label: "P value (test for trend)", value: 0.003 },
+      ],
+    }), { sets: [{ name: "A" }, { name: "B" }, { name: "C" }] } as never, {
+      titles: ["x", "y", "", ""],
+      columns: [col("A", [null, null, 1, 9]), col("B", [null, 3, 5, 5]), col("C", [4, 9, 9, 1])],
+      numeric: [], sets: [], nested: [],
+    } as never);
+    ok(chi?.includes("“Row 3”") && chi.includes("across the columns"), `chi row fallback: ${chi}`);
+    ok(!chi?.includes("“Row 1”"), `chi row fallback: ${chi}`);
+    // A derivative/integral with smoothResults is smoothed after
+    // the operation; without it, no smoothing is claimed.
+    const deriv = conclusionOf("smooth-differentiate-integrate", { smoothResults: true } as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "First derivative(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(deriv?.includes("The first derivative was computed for “Y” and then smoothed"), `smoothed derivative: ${deriv}`);
+    const integral = conclusionOf("smooth-differentiate-integrate", { smoothResults: true } as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "Cumulative integral(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(integral?.includes("The cumulative integral was computed for “Y” and then smoothed"), `smoothed integral: ${integral}`);
+    const plain = conclusionOf("smooth-differentiate-integrate", {} as never, res({
+      testType: "smooth-differentiate-integrate",
+      stats: [{ label: "First derivative(Y) — N", value: 9 }],
+    }), undefined, emptyTable);
+    ok(plain && !plain.includes("smoothed"), `unsmoothed derivative: ${plain}`);
+    // Capped p-value list: one conjunction only ("…, “J”, and
+    // 3 more"), never the doubled "and “J”, and 3 more".
+    const rows = Array.from({ length: 13 }, (_, i) => ({
+      label: String.fromCharCode(65 + i), rank: i + 1, p: 0.001, adjusted: 0.01, flagged: true,
+    }));
+    const capped = conclusionOf("p-value-stack", {} as never, res({
+      testType: "p-value-stack", pValueRows: rows,
+    }), undefined, emptyTable);
+    ok(capped?.includes("“I”, “J”, and 3 more"), `capped list: ${capped}`);
+    ok(!capped?.includes("and “J”, and"), `capped list: ${capped}`);
+  });
 }
