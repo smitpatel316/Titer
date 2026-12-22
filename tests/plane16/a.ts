@@ -171,7 +171,7 @@ check("Low320/321/322/323/325/327 CONTROL: component contracts on main", () => {
   ok(s.includes("normalizeRotationDeg(o.rotation)"), "Low321: resize rotates the delta into local axes");
   ok(s.includes('if (constrainedAxis === "x") adjustY = 0') && s.includes('if (constrainedAxis === "y") adjustX = 0'), "Low322: snap suppressed on the constrained axis");
   ok(s.includes("objects.filter((x) => x.groupId === o.groupId)"), "Low323: marquee expands hits to whole groups");
-  ok(s.includes("aliveRef.current && nodeIdRef.current === node.id"), "Low325: late clipboard read cannot steal selection ownership");
+  ok(s.includes("!aliveRef.current || nodeIdRef.current !== node.id"), "Low325: late clipboard read cannot steal selection ownership");
   ok(s.includes("e.currentTarget.focus();"), "Low327: pointer-down focuses the object before the drag");
 });
 

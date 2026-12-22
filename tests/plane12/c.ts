@@ -724,7 +724,7 @@ has("components/drawing-objects.tsx", /key=\{`\$\{value\}:\$\{epoch\}`\}/, "Low3
 has("components/drawing-objects.tsx", /normalizeRotationDeg\(o\.rotation\)/, "Low321: resize rotates into the object's axes");
 has("components/drawing-objects.tsx", /constrainedAxis === "x"\) adjustY = 0/, "Low322: snap keeps a Shift-locked axis locked");
 has("components/drawing-objects.tsx", /objects\.filter\(\(x\) => x\.groupId === o\.groupId\)/, "Low323: marquee selects whole groups");
-has("components/drawing-objects.tsx", /aliveRef\.current && nodeIdRef\.current === node\.id/, "Low325: late paste cannot steal selection ownership");
+has("components/drawing-objects.tsx", /!aliveRef\.current \|\| nodeIdRef\.current !== node\.id/, "Low325: late paste cannot steal selection ownership");
 has("components/drawing-objects.tsx", /\.currentTarget\.focus\(\)/, "Low327: click focuses the dragged object");
 
 console.log(`\n${pass} passed, ${fail} failed`);
