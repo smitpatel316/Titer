@@ -32,8 +32,9 @@ function eq(actual: unknown, expected: unknown, what = "value"): void {
   }
 }
 
-await check("both categories off: flush is a no-op and posts nothing", async () => {
+await check("both categories off (declined under the old ask): flush is a no-op and posts nothing", async () => {
   store.clear();
+  store.set("titer.telemetry.asked", "1");
   let posts = 0;
   const outcome = await flushTelemetryQueue({
     today: "2026-12-16",

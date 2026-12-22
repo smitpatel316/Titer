@@ -1,5 +1,6 @@
-// Privacy-safe reliability telemetry (Round 10, Lane C) — opt-in,
-// default OFF, counts and coarse buckets only.
+// Privacy-safe reliability telemetry (Round 10, Lane C) — on by
+// default for never-asked installs, explicit off always respected,
+// counts and coarse buckets only.
 //
 // This module implements the `reliability` category of the shared
 // telemetry schema v1 (see HANDOFF: payload {v, day, platform, arch,
@@ -23,9 +24,11 @@
 //   corrupted store cannot inject keys into a payload. Error inputs
 //   contribute ONLY a taxonomy class (see classifyErrorClass) — never
 //   the message, stack, error name, action/title, or any path.
-// - Consent: `telemetryReliability` defaults OFF (nothing is stored,
-//   not even markers). Turning it off discards all queued rollups
-//   immediately via saveTelemetryReliabilityConsent(false).
+// - Consent: `telemetryReliability` is on by default only for a
+//   never-asked install; an explicit off (or a decline under the old
+//   opt-in ask) stores nothing, not even markers. Turning it off
+//   discards all queued rollups immediately via
+//   saveTelemetryReliabilityConsent(false).
 // - Fail-silent: every exported function swallows every error
 //   (throwing/full/absent storage included) and never throws to its
 //   caller. Telemetry must never crash or block the app.
@@ -40,6 +43,7 @@ import {
   type TableSizeBucket,
   type TimeBucket,
 } from "./telemetry-constants";
+import { telemetryCategoryOn, TELEMETRY_RELIABILITY_KEY as TELEMETRY_RELIABILITY_CONSENT_KEY } from "./telemetry-consent-state";
 
 /** Coarse duration buckets, shared by cold-start and large-open times.
  *  Boundaries: `<1000ms`, `1000–1999`, `2000–4999`, `5000–9999`,
@@ -82,8 +86,9 @@ export interface ReliabilityRollup {
   refusedLaunches: number;
 }
 
-/** The consent key: `"1"` = on; absent/anything else = off. */
-export const TELEMETRY_RELIABILITY_CONSENT_KEY = "titer.telemetry-reliability";
+/** The consent key (single-sourced in telemetry-consent-state.ts):
+ *  "1" explicit on, "0" explicit off, absent unset. */
+export { TELEMETRY_RELIABILITY_CONSENT_KEY };
 /** The local rollup queue: `{ v, pendingDay, days }` as JSON. */
 export const TELEMETRY_RELIABILITY_KEY = "titer.telemetry-reliability-v1";
 export const TELEMETRY_RELIABILITY_CHANGED_EVENT = "titer:telemetry-reliability-changed";
@@ -170,13 +175,11 @@ export function telemetryDayOf(when: Date = new Date()): string {
   }
 }
 
-/** Whether the reliability category is consented. Default OFF. */
+/** Whether the reliability category is on, applying the shared
+ *  tri-state resolution (explicit choice wins; unset defaults on
+ *  only before the first-run notice was ever settled). */
 export function loadTelemetryReliabilityConsent(): boolean {
-  try {
-    return storageOrNull()?.getItem(TELEMETRY_RELIABILITY_CONSENT_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return telemetryCategoryOn("reliability");
 }
 
 /** Persist consent. Turning OFF discards every queued rollup and the

@@ -1,5 +1,6 @@
 // Round 10 Lane D pins (standalone: node --import tsx tests/plane10/telemetry-consent.ts).
-// Privacy contract under test: consent defaults OFF per category; turning a
+// Privacy contract under test: consent defaults ON per category for
+// never-asked installs and a prior decline stays off; turning a
 // category off discards its queued payloads + rollup immediately; poisoned
 // rollups (extra keys, paths, file names, free text, bad counts) can never
 // reach a payload; assertAllowlisted refuses any unknown key/value shape;
@@ -61,12 +62,12 @@ const CTX = {
 };
 const BOTH_ON = { consent: { usage: true, reliability: true } };
 
-await check("telemetry consent defaults OFF for both categories on fresh storage", () => {
+await check("telemetry consent defaults ON for both categories on fresh storage, notice pending", () => {
   store.clear();
-  eq(consent.loadTelemetryUsage(), false, "usage default");
-  eq(consent.loadTelemetryReliability(), false, "reliability default");
-  eq(consent.loadTelemetryConsent(), { usage: false, reliability: false }, "consent object default");
-  eq(consent.shouldAskTelemetry(), true, "first-run ask pending on fresh storage");
+  eq(consent.loadTelemetryUsage(), true, "usage default on");
+  eq(consent.loadTelemetryReliability(), true, "reliability default on");
+  eq(consent.loadTelemetryConsent(), { usage: true, reliability: true }, "consent object default");
+  eq(consent.shouldAskTelemetry(), true, "first-run notice pending on fresh storage");
 });
 
 await check("builder returns null when both categories are off, day already sent, or day malformed", () => {
@@ -218,11 +219,12 @@ await check("preview on empty storage is a labeled example built by the same bui
   schema.assertAllowlisted(empty.payload);
   ok(empty.payload.usage !== undefined && empty.payload.reliability !== undefined, "example carries both categories");
   consent.setTelemetryConsent("usage", true);
+  consent.setTelemetryConsent("reliability", false);
   for (let i = 0; i < 7; i++) recordAnalysisRun("anova");
   const real = consent.buildTelemetryPreview();
   eq(real.source, "this-machine", "seeded rollups preview as this-machine");
   eq(real.payload?.usage?.analysesRunByType?.["anova"], 7, "real count shown");
-  eq(real.payload.reliability, undefined, "unconsented reliability not in preview");
+  eq(real.payload.reliability, undefined, "reliability turned off not in preview");
   consent.setTelemetryConsent("reliability", true);
   beginTelemetrySession(); beginTelemetrySession(); beginTelemetrySession();
   const bothOn = consent.buildTelemetryPreview();
@@ -231,11 +233,11 @@ await check("preview on empty storage is a labeled example built by the same bui
   eq(consent.buildTelemetryPreview().payload.reliability, undefined, "turning reliability off removes it from preview at once");
 });
 
-await check("first-run ask dismissal persists forever and toggles never reset it", () => {
+await check("first-run notice settlement persists forever and toggles never reset it", () => {
   store.clear();
-  eq(consent.shouldAskTelemetry(), true, "ask pending initially");
+  eq(consent.shouldAskTelemetry(), true, "notice pending initially");
   consent.markTelemetryAsked();
-  eq(consent.shouldAskTelemetry(), false, "ask dismissed");
+  eq(consent.shouldAskTelemetry(), false, "notice settled");
   consent.setTelemetryConsent("usage", true);
   consent.setTelemetryConsent("usage", false);
   eq(consent.shouldAskTelemetry(), false, "toggling does not re-ask");

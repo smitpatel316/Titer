@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // Privacy pins for anonymous usage telemetry (Plane 10, Lane B):
-// consent default-off and discard semantics, exact counters through
+// consent resolution and discard semantics, exact counters through
 // the real record seams and the real project-store reducer, bucket
 // boundaries, allowlist equality with the compile-time unions, and
 // poison tests proving injected names/paths/free text/extra keys at
@@ -68,11 +68,13 @@ function storedJson(store: Map<string, string>): string {
   return store.get(TELEMETRY_USAGE_STORAGE_KEY) ?? "";
 }
 
-// ── Consent defaults OFF: nothing accumulates, nothing builds ──────────
+// ── Declined under the old ask (settled, key absent): off, nothing
+// accumulates, nothing builds ────────────────────────────────────────
 {
   const store = installStorage();
   try {
-    strictEqual(loadTelemetryUsage(), false, "usage consent defaults OFF");
+    store.set("titer.telemetry.asked", "1");
+    strictEqual(loadTelemetryUsage(), false, "declined usage stays OFF");
     recordAnalysisRun("anova");
     recordGraphCreated("individual");
     recordTableOpened(10);

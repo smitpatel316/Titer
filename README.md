@@ -442,7 +442,12 @@ Titer runs analyses and renders graphs on your machine. Optional online
 features include hosted AI Chat, connected storage, the plugin marketplace,
 and feedback. Hosted AI Chat sends messages and any summary you explicitly
 include to the selected service after you consent. Titer also checks for app
-updates.
+updates. Anonymous, aggregate telemetry about how the app itself behaves
+(usage and reliability counts — never file contents, data, names, or paths,
+and no persistent ID) is on by default for new installs; either kind can be
+turned off in Preferences ▸ Privacy, where the exact payload is shown, and
+a kind you turned off or declined before stays off. See
+[docs/privacy.md](docs/privacy.md).
 
 ## Building from source
 

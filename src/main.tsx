@@ -45,11 +45,12 @@ void checkForUpdatesDaily();
 // and unhandled rejections from here on, and send any unsent entries from
 // a previous run (e.g. a crash) — only when the user opted in to
 // error-report sharing; otherwise everything stays on this Mac.
-// Reliability telemetry (Round 10 Lane C, opt-in default OFF): count
-// this launch and settle any crash marker from the previous one. A
-// no-op until the user opts in; fail-silent inside the module.
+// Reliability telemetry (Round 10 Lane C; on by default for
+// never-asked installs, explicit off respected): count this launch
+// and settle any crash marker from the previous one. A no-op when
+// the category is off; fail-silent inside the module.
 beginTelemetrySession(new Date(), windowLabel());
-// Daily telemetry flush (opt-in categories only; fail-silent inside).
+// Daily telemetry flush (categories that are on only; fail-silent).
 void flushTelemetryQueue({ windowLabel: windowLabel() });
 
 if (isNative) {
