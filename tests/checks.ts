@@ -65933,15 +65933,16 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
   const bytes = await buildPrism({
     tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
       sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
-    // Seq 704 mapped the group-comparison classes; multiple regression
-    // import is still unmapped, so it carries this pin now.
+    // Seq 704 mapped the group-comparison classes and seq 963/sweep161
+    // mapped multiple-regression import; a bare model with no intercept
+    // is still unsupported by name, so it carries this pin now.
     analyses: [{ title: "Multiple regression", analysisClass: "MULTIPLE_LINEAR_REGRESSION" }],
   });
   const { report } = await convertPrism(bytes, "analysis.prism");
   for (const message of [formatReport(report), ...importWarnings(report)]) {
     if (!message.includes("MULTIPLE_LINEAR_REGRESSION")) continue;
     ok(message.includes("Analyses not transferred:"));
-    ok(message.includes("Prism import mapping unavailable"));
+    ok(message.includes("the model has no intercept"));
     ok(!message.includes("not yet supported in Titer"));
   }
   strictEqual(report.analysesUnsupported.length, 1);
