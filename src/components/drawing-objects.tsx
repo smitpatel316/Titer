@@ -453,14 +453,17 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     );
     void read
       .then((text) => {
+        // Sweep 160: mirror Cut's guard — a read that resolves after
+        // this layer unmounted (or the sheet changed) aborts. Node ids
+        // alone do not address the paste: a duplicated tab shares
+        // them, so landing by id could paste into the wrong
+        // tab/project.
+        if (!aliveRef.current || nodeIdRef.current !== node.id) return;
         const pasted = parseDrawingTransfer(text, newDrawingId);
         if (!pasted?.length) return;
         pasteAtRef.current = Date.now();
         addDrawingObjects(node.id, pasted);
-        // A read that resolves after this layer unmounted (or the sheet
-        // changed) must not steal the new sheet's selection ownership:
-        // the pasted objects land, but only a still-active layer selects.
-        if (aliveRef.current && nodeIdRef.current === node.id) select(pasted.map((o) => o.id));
+        select(pasted.map((o) => o.id));
       })
       .catch(() => undefined)
       .finally(() => {

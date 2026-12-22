@@ -558,7 +558,10 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     strictEqual(folded.isDirty, false, "folding a transiently-open folder does not dirty");
     strictEqual(folded.past.length, 0, "folding a transiently-open folder is not an undo step");
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
-    ok(sidebar.includes("setFolderCollapsed(folder.id, false, true)"), "auto-unfold dispatches transient");
+    ok(
+      sidebar.includes("setFolderCollapsed(activeFolderId, false, true)"),
+      "auto-unfold dispatches transient (sweep 160 active-folder form)",
+    );
   });
 
   check("sweep 158: bold inside italic parses and round-trips", () => {
@@ -652,5 +655,76 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(sidebar.includes("liveFocusedFolderId"), "stale folder cursor derived from live folders");
     ok(sidebar.includes("data-focused-folder-id"), "focused folder published for Delete routing");
+  });
+
+  // ── sweep-160 (UI delete/paste/fold) pins ────────────────────────
+  // Headless specs owed for the menu-click, paste-after-unmount and
+  // fold-under-active interactions themselves; these pin the wiring.
+  check("sweep 160: Delete Sheet never routes to the folder (source pin)", () => {
+    const menu = readFileSync("src/app-menu.ts", "utf8");
+    const deleteItem = menu.slice(
+      menu.indexOf("const deleteItem"),
+      menu.indexOf("const deleteFolderItem"),
+    );
+    ok(
+      !deleteItem.includes("titer:delete-focused-folder"),
+      "sheet delete action does not dispatch folder deletion",
+    );
+    ok(
+      deleteItem.includes(
+        '...(enabled && !folderCursorId ? { accelerator: "CmdOrCtrl+Backspace" } : {})',
+      ),
+      "sheet accelerator only while enabled and no folder cursor (sole table carries none)",
+    );
+    ok(menu.includes('text: "Delete Folder"'), "dedicated Delete Folder item");
+    ok(
+      menu.includes('...(folderCursorId ? { accelerator: "CmdOrCtrl+Backspace" } : {})'),
+      "folder item carries the accelerator only while the cursor is live",
+    );
+    ok(menu.includes("deleteFolderItem,"), "Delete Folder item is in a menu");
+    ok(
+      menu.includes('attributeFilter: ["data-focused-folder-id"]'),
+      "folder cursor tracked across arrow-key moves within the tree",
+    );
+  });
+
+  check("sweep 160: drawing paste aborts after unmount like Cut (source pin)", () => {
+    const src = readFileSync("src/components/drawing-objects.tsx", "utf8");
+    const paste = src.slice(
+      src.indexOf("const pasteFromClipboard"),
+      src.indexOf("const pasteRef"),
+    );
+    const guard = paste.indexOf("if (!aliveRef.current || nodeIdRef.current !== node.id) return;");
+    ok(guard >= 0, "paste mirrors the cut alive/node guard");
+    ok(
+      guard < paste.indexOf("addDrawingObjects(node.id, pasted)"),
+      "guard runs before the paste lands",
+    );
+    ok(
+      paste.includes("clipboardChain.then(() => clipboard.readText())"),
+      "paste read still queues on the shared chain",
+    );
+  });
+
+  check("sweep 160: transient unfold re-applies when the folder folds under the active sheet (source pin)", () => {
+    const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
+    ok(
+      sidebar.includes("}, [activeNodeId, activeFolderId, activeFolderCollapsed]);"),
+      "unfold effect keys on the active folder's collapsed state, not only the sheet",
+    );
+    ok(sidebar.includes("manuallyFoldedRef"), "manual fold is recorded");
+    ok(
+      sidebar.includes("if (manuallyFoldedRef.current?.folderId === activeFolderId) return;"),
+      "a manual fold is not fought by the auto-unfold",
+    );
+    // Row click, triangle and arrow keys all record through the helper.
+    ok(
+      sidebar.split("toggleFolderCollapsed(folder)").length - 1 >= 2,
+      "folder row click/triangle record manual folds",
+    );
+    ok(
+      sidebar.includes("toggleFolderCollapsed(focusedFolder)"),
+      "arrow-key fold/unfold records manual folds",
+    );
   });
 }
