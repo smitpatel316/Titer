@@ -123,6 +123,25 @@ function mdP(value: number | null | undefined): string {
   return pValue(value); // pValue maps null/NaN to — and ±Infinity to ∞/−∞
 }
 
+/** Sweep 162: a hand-edited cached result can carry a string where
+ *  a table field is typed number (the loader admits string stat
+ *  values). mdTable owns cell escaping, so a string must reach it
+ *  raw — pre-escaping with mdCell double-escapes ("\\\$5" renders
+ *  with a visible backslash), and running it through num/pValue
+ *  mangles it ("Infinity" reads as ∞). Numeric formatting is
+ *  unchanged: numbers still format here, strings pass through. */
+function rawCell(value: unknown): string {
+  return typeof value === "string" ? value : mdCell(value);
+}
+
+function rawP(value: unknown): string {
+  return typeof value === "string" ? value : mdP(value as number | null | undefined);
+}
+
+function rawNum(value: unknown): string {
+  return typeof value === "string" ? value : num(value as number | null | undefined);
+}
+
 export function mdTable(headers: string[], rows: string[][]): string[] {
   if (!rows.length) return [];
   const head = `| ${headers.map(mdCell).join(" | ")} |`;
@@ -191,22 +210,20 @@ export function formatAnalysisMarkdown(
     sections.push(lines.join("\n"));
   }
   if (result.stats.length > 0) {
-    // CodeRabbit #495: mdTable owns cell escaping — a raw string
-    // value ("$5") must reach it unescaped or it double-escapes.
-    const rows = result.stats.map((s) => [
-      s.label,
-      s.p ? mdP(s.value) : typeof s.value === "string" ? s.value : mdCell(s.value),
-    ]);
+    // CodeRabbit #495 / sweep 162: mdTable owns cell escaping — a
+    // raw string value ("$5") must reach it unescaped or it
+    // double-escapes, p-flagged or not.
+    const rows = result.stats.map((s) => [s.label, s.p ? rawP(s.value) : rawCell(s.value)]);
     sections.push(["## Summary Statistics", "", ...mdTable(["Metric", "Value"], rows)].join("\n"));
   }
   if (result.anovaTable && result.anovaTable.length > 0) {
     const rows = result.anovaTable.map((r) => [
       r.source,
-      mdCell(r.df),
-      mdCell(r.ss),
-      mdCell(r.ms),
-      mdCell(r.f),
-      mdP(r.p),
+      rawCell(r.df),
+      rawCell(r.ss),
+      rawCell(r.ms),
+      rawCell(r.f),
+      rawP(r.p),
     ]);
     sections.push(["## ANOVA Table", "", ...mdTable(["Source", "df", "SS", "MS", "F", "P value"], rows)].join("\n"));
   }
@@ -229,18 +246,18 @@ export function formatAnalysisMarkdown(
       result.showDependency === true && result.coefficients.some((c) => c.dependency != null);
     const rows = result.coefficients.map((c) => [
       c.term,
-      c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.estimate)}` : mdCell(c.estimate),
-      c.unstable ? "Unstable" : c.ambiguous ? `~${num(c.stdError)}` : mdCell(c.stdError),
-      c.unstable ? "—" : mdCell(c.t),
-      ...(showDf ? [mdCell(c.df)] : []),
-      c.unstable ? "—" : mdP(c.p),
+      c.unstable ? "Unstable" : c.ambiguous ? `~${rawNum(c.estimate)}` : rawCell(c.estimate),
+      c.unstable ? "Unstable" : c.ambiguous ? `~${rawNum(c.stdError)}` : rawCell(c.stdError),
+      c.unstable ? "—" : rawCell(c.t),
+      ...(showDf ? [rawCell(c.df)] : []),
+      c.unstable ? "—" : rawP(c.p),
       c.unstable || c.ambiguous
         ? "Very wide"
         : c.low == null && c.high == null
           ? "—"
-          : `${num(c.low)} to ${num(c.high)}`,
-      ...(showHr ? [c.unstable ? "—" : mdCell(c.hazardRatio)] : []),
-      ...(showDependency ? [mdCell(c.dependency)] : []),
+          : `${rawNum(c.low)} to ${rawNum(c.high)}`,
+      ...(showHr ? [c.unstable ? "—" : rawCell(c.hazardRatio)] : []),
+      ...(showDependency ? [rawCell(c.dependency)] : []),
     ]);
     const headers = [
       "Term",
@@ -263,10 +280,11 @@ export function formatAnalysisMarkdown(
     const rows = result.comparisons.map((c) => {
       const pair = `${c.group1} vs. ${c.group2}`;
       if (hasCi) {
-        const ci = c.low != null && c.high != null ? `[${mdCell(c.low)}, ${mdCell(c.high)}]` : "—";
-        return [pair, mdCell(c.diff), ci, mdP(c.p)];
+        const ci =
+          c.low != null && c.high != null ? `[${rawCell(c.low)}, ${rawCell(c.high)}]` : "—";
+        return [pair, rawCell(c.diff), ci, rawP(c.p)];
       }
-      return [pair, mdCell(c.diff), mdP(c.p)];
+      return [pair, rawCell(c.diff), rawP(c.p)];
     });
     const label = result.comparisonsLabel?.trim() || "Multiple Comparisons";
     sections.push([`## ${mdCell(label)}`, "", ...mdTable(headers, rows)].join("\n")); // sweep 159: label is text
@@ -278,30 +296,30 @@ export function formatAnalysisMarkdown(
     // them, instead of silently dropping them from the copy. Groups
     // without extras keep the original six-column table.
     const extras: [string, (g: (typeof result.groups)[number]) => string, (g: (typeof result.groups)[number]) => boolean][] = [
-      ["Sum", (g) => mdCell(g.sum), (g) => g.sum != null],
+      ["Sum", (g) => rawCell(g.sum), (g) => g.sum != null],
       [
         "95% CI of mean",
-        (g) => (g.ciLow == null && g.ciHigh == null ? "—" : `${num(g.ciLow)} to ${num(g.ciHigh)}`),
+        (g) => (g.ciLow == null && g.ciHigh == null ? "—" : `${rawNum(g.ciLow)} to ${rawNum(g.ciHigh)}`),
         (g) => g.ciLow != null || g.ciHigh != null,
       ],
-      ["%CV", (g) => mdCell(g.cv), (g) => g.cv != null],
-      ["Geometric mean", (g) => mdCell(g.geoMean), (g) => g.geoMean != null],
-      ["Skewness", (g) => mdCell(g.skewness), (g) => g.skewness != null],
-      ["Kurtosis", (g) => mdCell(g.kurtosis), (g) => g.kurtosis != null],
-      ["Minimum", (g) => mdCell(g.min), (g) => g.min != null],
-      ["25th percentile", (g) => mdCell(g.q1), (g) => g.q1 != null],
-      ["75th percentile", (g) => mdCell(g.q3), (g) => g.q3 != null],
-      ["Maximum", (g) => mdCell(g.max), (g) => g.max != null],
-      ["Range", (g) => mdCell(g.range), (g) => g.range != null],
+      ["%CV", (g) => rawCell(g.cv), (g) => g.cv != null],
+      ["Geometric mean", (g) => rawCell(g.geoMean), (g) => g.geoMean != null],
+      ["Skewness", (g) => rawCell(g.skewness), (g) => g.skewness != null],
+      ["Kurtosis", (g) => rawCell(g.kurtosis), (g) => g.kurtosis != null],
+      ["Minimum", (g) => rawCell(g.min), (g) => g.min != null],
+      ["25th percentile", (g) => rawCell(g.q1), (g) => g.q1 != null],
+      ["75th percentile", (g) => rawCell(g.q3), (g) => g.q3 != null],
+      ["Maximum", (g) => rawCell(g.max), (g) => g.max != null],
+      ["Range", (g) => rawCell(g.range), (g) => g.range != null],
     ];
     const shownExtras = extras.filter(([, , present]) => result.groups.some(present));
     const rows = result.groups.map((g) => [
       g.name,
       String(g.n),
-      mdCell(g.mean),
-      mdCell(g.sd),
-      mdCell(g.sem),
-      mdCell(g.median),
+      rawCell(g.mean),
+      rawCell(g.sd),
+      rawCell(g.sem),
+      rawCell(g.median),
       ...shownExtras.map(([, cell]) => cell(g)),
     ]);
     sections.push(
