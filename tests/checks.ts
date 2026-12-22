@@ -73448,17 +73448,17 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // Sweep 157: pin the real-data upgrade paths explicitly — seen the
   // previous release shows only the newest entry; seen one release
   // earlier (skipped one) shows both, newest first. These name the
-  // base 2.15.13 entries: when a newer entry lands on top, the
+  // base 2.15.14 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.12").map((e) => e.version),
-    ["2.15.13"],
-    "seen 2.15.12: only the 2.15.13 entry shows",
+    visibleWhatsNewEntries("2.15.13").map((e) => e.version),
+    ["2.15.14"],
+    "seen 2.15.13: only the 2.15.14 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.11").map((e) => e.version),
-    ["2.15.13", "2.15.12"],
-    "seen 2.15.11 (skipped 2.15.12): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.15.12").map((e) => e.version),
+    ["2.15.14", "2.15.13"],
+    "seen 2.15.12 (skipped 2.15.13): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
