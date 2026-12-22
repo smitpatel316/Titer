@@ -2162,6 +2162,452 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
         report.analyses.push(node.name);
         writtenAnalysisIds.add(node.id);
+      } else if (
+        node.analysisType === "two-way-anova" ||
+        node.analysisType === "chi-square" ||
+        node.analysisType === "correlation" ||
+        node.analysisType === "correlation-matrix" ||
+        node.analysisType === "multiple-regression"
+      ) {
+        // Seq 963 remainder tranche: two-way ANOVA (TWO_WAY_ANOVA),
+        // contingency (CONTINGENCY_TABLE), correlation (CORRELATION) and
+        // multiple linear regression (MULTIPLE_LINEAR_REGRESSION),
+        // params-only like the tranches above, shapes verbatim from the
+        // synthetic Prism 11.2 specimens in qa/prism-11/seq701
+        // (seq701-anova-twoway / -contingency / -multiple-regression,
+        // the last also carrying the correlation sheet). Anything with
+        // no observed corpus value (nonparametric/repeated-measures
+        // two-way, Yates/trend contingency methods, Spearman/Kendall
+        // correlation, categorical predictors, cells/marginal-mean
+        // post-hoc targets, selected-pairs two-way comparisons)
+        // registers, never guesses. Descriptive statistics and ROC
+        // have no specimen yet and stay in the not-supported registry
+        // below until a Prism 11 capture exists.
+        const kind = node.analysisType;
+        const reasons: string[] = [];
+        const resolveSet = (title: string): number => {
+          const exact = info.datasetTitles.indexOf(title);
+          return exact >= 0 ? exact : info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+        };
+        const inputOf = (pos: number): { uid: string; title: string; idx: string; pos: number } => ({
+          uid: info.datasetUids[pos] ?? "",
+          title: info.datasetTitles[pos],
+          idx: datasetLetterIdx(pos),
+          pos,
+        });
+        const colOf = (i: { uid: string; title: string; pos: number }) => ({
+          col: { idx: i.pos, title: i.title, uid: i.uid },
+        });
+        const mcBlock963 = (type: string, test: string, fdrTest: string, discoveryLevel: number) => ({
+          type,
+          statistical: {
+            test,
+            report: { adjustedPValues: true },
+            options: { significanceLevel: 0.05 },
+          },
+          fdr: { test: fdrTest, options: { discoveryLevel } },
+          noCorrection: { options: { significanceLevel: 0.05 } },
+        });
+        const emit963 = (
+          analysisClass: string,
+          schema: string,
+          version: string,
+          minRequiredVersion: { major: number; minor: number; subminor: number; build: number },
+          inputs: { uid: string; title: string; idx: string }[],
+          content: Record<string, unknown>,
+          minRecommendedVersion?: { major: number; minor: number; subminor: number; build: number },
+        ) => {
+          const analysisUid = crypto.randomUUID().toUpperCase();
+          analysisUids.push(analysisUid);
+          titles[analysisUid] = { title: node.name };
+          setJson(`analyses/${analysisUid}/sheet.json`, {
+            "@class": "AnalysisSheet",
+            analysisClass,
+            uid: analysisUid,
+            fenID: allocAnalysisFenID(),
+            $id: "analyses/sheet.schema.json",
+            minRequiredVersion,
+            ...(minRecommendedVersion ? { minRecommendedVersion } : {}),
+            title: node.name,
+            inputSheets: [{ uid: info.sheetUid, title: table.name }],
+            inputDataSets: inputs,
+            resultSheets: [],
+            isCalculated: false,
+          });
+          setJson(`analyses/${analysisUid}/parameters.json`, {
+            "@class": "AnalysisParameters",
+            $id: schema,
+            version,
+            analysisClass,
+            content,
+          });
+          setJson(`analyses/${analysisUid}/constants.json`, { "@class": "AnalysisConstants", version: "0.0.0" });
+          report.analyses.push(node.name);
+          writtenAnalysisIds.add(node.id);
+        };
+        const output963 = {
+          significantDigitCount: 4,
+          pValueStyle: { type: "P_VALUE_STYLE_GP", decimalDigitCount: 6 },
+        };
+
+        if (kind === "two-way-anova") {
+          if (table.tableType !== "grouped")
+            reasons.push(`its table “${table.name}” is not a grouped table`);
+          const design = typeof params.design === "string" ? params.design : "ordinary";
+          if (design !== "ordinary")
+            reasons.push(`its ${design} design — only ordinary two-way ANOVA was observed in the corpus`);
+          if (params.sphericity === false)
+            reasons.push("its Geisser–Greenhouse sphericity correction — no repeated-measures value was observed in the corpus");
+          const setsParam =
+            Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
+              ? (params.sets as string[])
+              : undefined;
+          if (params.sets !== undefined && !setsParam) reasons.push("its dataset list (sets) is malformed");
+          const inputTitles = setsParam ?? info.datasetTitles;
+          if (inputTitles.length < 2)
+            reasons.push(`needs at least 2 input datasets, found ${inputTitles.length}`);
+          const inputs: ReturnType<typeof inputOf>[] = [];
+          for (const title of inputTitles) {
+            const pos = resolveSet(title);
+            if (pos < 0) {
+              reasons.push(`dataset “${title}” is not in table “${table.name}”`);
+              continue;
+            }
+            inputs.push(inputOf(pos));
+          }
+          if (new Set(inputs.map((i) => i.uid)).size !== inputs.length)
+            reasons.push("two of its data sets resolve to the same dataset");
+          const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
+          const target = typeof params.posthocTarget === "string" ? params.posthocTarget : "groups";
+          const family = params.posthocFamily === "single" ? "single" : "split";
+          if (posthoc !== "none" && target !== "groups" && target !== "rows")
+            reasons.push(`its ${target} post-hoc target — only comparing cells by columns within rows / by rows within columns was observed in the corpus`);
+          const compared =
+            Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string")
+              ? (params.compared as string[])
+              : undefined;
+          if (compared?.length)
+            reasons.push("its chosen comparison pairs — selected-pairs two-way comparisons were not observed in the corpus");
+          const statisticalTest: Record<string, string> = {
+            tukey: "TUKEY",
+            bonferroni: "BONFERRONI",
+            sidak: "BONFERRONI_SIDAK",
+            "holm-sidak": "HOLM_SIDAK",
+            dunnett: "DUNNETT",
+            "games-howell": "GAMES_HOWELL",
+          };
+          const meansDesignType =
+            (target === "rows"
+              ? "COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS"
+              : "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS") + (family === "single" ? "_SINGLE_FAMILY" : "");
+          let postTests: Record<string, unknown> | undefined;
+          if (posthoc === "none") {
+            postTests = {
+              type: "NO_TESTS",
+              pairwiseTests: {
+                meansDesignType,
+                pairwiseDesign: {
+                  type: "NO_TESTS",
+                  ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+                  selectedPairIDList: [],
+                },
+                multipleComparisons: mcBlock963("STATISTICAL", "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05),
+                graph: { confidenceIntervals: false },
+                options: { swapDirection: false },
+              },
+            };
+          } else if (posthoc === "lsd" || posthoc === "fdr" || statisticalTest[posthoc]) {
+            let pairwiseDesign: Record<string, unknown> = {
+              type: "ALL_VS_ALL",
+              ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+              selectedPairIDList: [],
+            };
+            if (posthoc === "dunnett") {
+              const controlTitle = typeof params.control === "string" ? params.control : undefined;
+              const control =
+                target === "groups"
+                  ? inputs.find((i) => i.title === controlTitle)
+                  : undefined;
+              if (!controlTitle || !control)
+                reasons.push(
+                  target === "groups"
+                    ? "its Dunnett control group is not among its data sets"
+                    : "its Dunnett control row — a row control has no dataset identity in the corpus shape",
+                );
+              else pairwiseDesign = { type: "ALL_VS_CONTROL", controlID: colOf(control), selectedPairIDList: [] };
+            }
+            const fdrTests: Record<string, string> = {
+              bh: "BENJAMINI_HOCHBERG",
+              bky: "BENJAMINI_KRIEGER_YEKUTIELI",
+              by: "BENJAMINI_YEKUTIELI",
+            };
+            const fdrMethod = typeof params.fdrMethod === "string" ? params.fdrMethod : "bh";
+            const fdrQ = typeof params.fdrQ === "number" ? params.fdrQ : 5;
+            if (posthoc === "fdr" && (!fdrTests[fdrMethod] || !Number.isFinite(fdrQ) || fdrQ <= 0 || fdrQ > 50))
+              reasons.push("its FDR method or Q — outside the observed discovery-level range");
+            postTests = {
+              type: "PAIRWISE_TESTS",
+              pairwiseTests: {
+                meansDesignType,
+                pairwiseDesign,
+                multipleComparisons:
+                  posthoc === "lsd"
+                    ? mcBlock963("NO_CORRECTION", "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05)
+                    : posthoc === "fdr"
+                      ? mcBlock963("FDR", "BONFERRONI_SIDAK", fdrTests[fdrMethod] ?? "BENJAMINI_HOCHBERG", fdrQ / 100)
+                      : mcBlock963("STATISTICAL", statisticalTest[posthoc], "BENJAMINI_KRIEGER_YEKUTIELI", 0.05),
+                graph: { confidenceIntervals: false },
+                options: { swapDirection: false },
+              },
+            };
+          } else {
+            reasons.push(`post-hoc test “${posthoc}” — no Prism value was observed for it`);
+          }
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          emit963(
+            "TWO_WAY_ANOVA",
+            "analyses/two_way_anova/parameters.schema.json",
+            "0.0.2",
+            { major: 6, minor: 0, subminor: 0, build: 0 },
+            inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              experimentalDesign: "ORDINARY_ANOVA",
+              factorNames: { colFactor: "Column Factor", rowFactor: "Row Factor", matchedFactor: "Subject" },
+              repeatedMeasures: {
+                method: "OPTIONAL",
+                dfMethod: "LEGACY",
+                assumeSphericity: false,
+                zeroRandomEffect: "DO_NOT_OMIT_FROM_MODEL",
+                useInitialValuesFromGLM: true,
+                removeNonPositiveRandomEffects: false,
+              },
+              postTests,
+              residuals: {
+                diagnostics: { normalityTests: false, heteroscedasticityTests: false },
+                graphs: { residualsPlot: false, homoscedasticityPlot: false, qqPlot: false },
+              },
+              report: {
+                means: false,
+                goodnessOfFit: false,
+                effectSizes: params.effectSizes === true,
+                narrativeResults: false,
+              },
+              options: { includeInteractionTerm: true },
+              output: output963,
+            },
+          );
+        } else if (kind === "chi-square") {
+          if (table.tableType !== "contingency")
+            reasons.push(`its table “${table.name}” is not a contingency table`);
+          const rowCount963 = table.data?.rows.length ?? 0;
+          const testParam = typeof params.test === "string" ? params.test : undefined;
+          // Runner default: Fisher's on a 2 × 2, else the chi-square.
+          const test =
+            testParam ?? (rowCount963 === 2 && info.datasetTitles.length === 2 ? "fisher" : "chi-square");
+          const method =
+            test === "fisher" ? "FISHER_EXACT_TEST" : test === "chi-square" ? "CHI_SQUARE_TEST" : undefined;
+          if (!method)
+            reasons.push(`its ${test} test — only Fisher's exact and chi-square methods were observed in the corpus`);
+          if (info.datasetTitles.length < 2)
+            reasons.push(`needs at least 2 input datasets, found ${info.datasetTitles.length}`);
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          const inputs = info.datasetTitles.map((_t, i) => inputOf(i));
+          emit963(
+            "CONTINGENCY_TABLE",
+            "analyses/contingency/parameters.schema.json",
+            "0.0.0",
+            { major: 0, minor: 0, subminor: 0, build: 0 },
+            inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              calc: {
+                method,
+                relativeRisk: { calculate: false, ciMethod: "CI_RELATIVE_RISK_METHOD_KOOPMAN" },
+                differenceBetweenProportions: {
+                  calculate: false,
+                  ciMethod: "CI_PROPORTIONS_DIFFERENCE_METHOD_NEWCOMBE_WILSON_CC",
+                },
+                oddsRatio: {
+                  // Only the Baptista–Pike odds ratio was observed
+                  // calculated; Titer's Fisher-conditional interval has
+                  // no observed ciMethod, so it is named, not guessed.
+                  calculate: params.oddsRatio === "baptista-pike",
+                  ciMethod: "CI_ODDS_RATIO_METHOD_BAPTISTA_PIKE",
+                },
+                proportions: { calculate: false, ciMethod: "CI_PROPORTION_METHOD_WILSON_BROWN" },
+                associationMeasures: {
+                  calculate: false,
+                  ciMethod: "CI_ASSOCIATION_MEASURE_CRAMERS_V_ANALYTICAL_CHI_SQUARE_METHOD",
+                },
+              },
+              options: { pValueTailType: "P_VALUE_TWO_TAILED", significanceLevel: 0.05 },
+              output: output963,
+            },
+          );
+          const contBits: string[] = [];
+          if (params.oddsRatio !== "baptista-pike" && rowCount963 === 2 && info.datasetTitles.length === 2)
+            contBits.push("its Fisher-conditional odds-ratio interval");
+          if (params.effectSizes === true) contBits.push("its effect-size confidence intervals");
+          if (contBits.length) {
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without ${contBits.join("; ")} — no .prism value for them was observed in the corpus, so Prism recomputes the test itself on open; re-apply them in Prism.`,
+            });
+          }
+        } else if (kind === "correlation" || kind === "correlation-matrix") {
+          const method = typeof params.method === "string" ? params.method : "pearson";
+          if (method !== "pearson")
+            reasons.push(`its ${method} method — only parametric (Pearson) correlation was observed in the corpus`);
+          if (typeof params.mode === "string")
+            reasons.push("its XY-table correlation mode — the corpus correlation sheet is over table datasets, not an X/Y pair");
+          if (info.datasetTitles.length < 2)
+            reasons.push(`needs at least 2 input datasets, found ${info.datasetTitles.length}`);
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          const inputs = info.datasetTitles.map((_t, i) => inputOf(i));
+          emit963(
+            "CORRELATION",
+            "analyses/correlation/parameters.schema.json",
+            "0.0.0",
+            { major: 0, minor: 0, subminor: 0, build: 0 },
+            inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              experimentalDesign: "PARAMETRIC",
+              pairwiseDesign: {
+                type: "ALL_VS_ALL",
+                controlID: colOf(inputs[0]),
+                // The specimen carries the first pair here even under
+                // ALL_VS_ALL — mirrored verbatim.
+                selectedPairID: [colOf(inputs[0]), colOf(inputs[1])],
+              },
+              graph: { heatMap: true },
+              options: {
+                excludeIncompleteRows: false,
+                pValueTailType: "P_VALUE_TWO_TAILED",
+                confidenceLevel: 95.0,
+              },
+              output: output963,
+            },
+            { major: 8, minor: 0, subminor: 0, build: 0 },
+          );
+        } else {
+          // multiple-regression
+          const dependent = typeof params.dependent === "string" ? params.dependent : undefined;
+          if (!dependent) reasons.push("its dependent variable is not named");
+          const predictorsParam =
+            Array.isArray(params.predictors) && params.predictors.every((x) => typeof x === "string")
+              ? (params.predictors as string[])
+              : undefined;
+          if (params.predictors !== undefined && !predictorsParam)
+            reasons.push("its predictor list is malformed");
+          const predictorTitles =
+            predictorsParam && predictorsParam.length
+              ? predictorsParam
+              : info.datasetTitles.filter((t) => t !== dependent);
+          const depPos = dependent ? resolveSet(dependent) : -1;
+          if (dependent && depPos < 0) reasons.push(`dependent variable “${dependent}” is not in table “${table.name}”`);
+          const predInputs: ReturnType<typeof inputOf>[] = [];
+          for (const title of predictorTitles) {
+            const pos = resolveSet(title);
+            if (pos < 0) {
+              reasons.push(`predictor “${title}” is not in table “${table.name}”`);
+              continue;
+            }
+            if (pos === depPos) {
+              reasons.push(`predictor “${title}” is also the dependent variable`);
+              continue;
+            }
+            predInputs.push(inputOf(pos));
+          }
+          if (new Set(predInputs.map((i) => i.uid)).size !== predInputs.length)
+            reasons.push("two of its predictors resolve to the same dataset");
+          if (predInputs.length === 0 && reasons.length === 0)
+            reasons.push("it has no predictors");
+          // Only CONTINUOUS variableInfo was observed: a predictor (or
+          // the dependent) holding text is categorical in Titer and
+          // registers instead of guessing its variableType.
+          const isTextColumn = (pos: number): boolean => {
+            const cols = info.datasetColumns[pos] ?? [];
+            const colIdx = cols[0];
+            if (colIdx === undefined) return false;
+            // datasetColumns indexes allColumns (Title excluded, X
+            // first); table rows carry Title at 0, and xy/survival
+            // tables carry X at 1 — the writer's yColToAll space.
+            const rowCol = table.tableType === "xy" || table.tableType === "survival" ? colIdx + 1 : colIdx + 1;
+            return (table.data?.rows ?? []).some((r) => {
+              const v = r[rowCol];
+              return v !== null && v !== undefined && String(v).trim() !== "" && !Number.isFinite(Number(v));
+            });
+          };
+          if (depPos >= 0 && isTextColumn(depPos))
+            reasons.push(`its dependent variable “${dependent}” holds text — only continuous variables were observed in the corpus`);
+          for (const p of predInputs) {
+            if (isTextColumn(p.pos))
+              reasons.push(`its categorical predictor “${p.title}” — only continuous variables were observed in the corpus`);
+          }
+          if (reasons.length > 0) {
+            report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+            continue;
+          }
+          const dep = inputOf(depPos);
+          const vars = [dep, ...predInputs];
+          emit963(
+            "MULTIPLE_LINEAR_REGRESSION",
+            "analyses/multiple_linear_regression/parameters.schema.json",
+            "0.1.0",
+            { major: 8, minor: 0, subminor: 0, build: 0 },
+            vars.map(({ uid, title, idx }) => ({ uid, title, idx })),
+            {
+              model: {
+                regressionType: "LS",
+                dependentVariable: colOf(dep),
+                modelDef: [
+                  { componentType: "INTERCEPT", variables: [] },
+                  ...predInputs.map((p) => ({ componentType: "ADDITIVE", variables: [colOf(p)] })),
+                ],
+                weighting: { type: "NO_WEIGHTING", k: 2.0 },
+                variableInfo: vars.map((v) => ({ variable: colOf(v), variableType: "CONTINUOUS" })),
+                updateAutoReferenceLevels: true,
+              },
+              modelComparison: { method: "NO", alpha: 0.05 },
+              interpolation: { fromData: true, fromList: false, calcCI: false, pointsList: [] },
+              confidence: {
+                calcCI: true,
+                ciMethod: "PROFILE_LIKELIHOOD",
+                calcSE: true,
+                confidenceLevel: 95.0,
+                ciOutputFormat: "RANGE",
+              },
+              diagnostics: {
+                parSignificanceTest: true,
+                parCorrelation: true,
+                parMulticollinearity: true,
+                r2: true,
+                adjR2: false,
+                multipleR: false,
+                ss: false,
+                syx: false,
+                rmse: false,
+                aicc: false,
+                normalityTestDP: true,
+                normalityTestSW: true,
+                normalityTestKS: true,
+                normalityTestAD: true,
+                alpha: 0.05,
+              },
+              graph: { plots: ["ACTUAL_VS_PREDICTED", "Y_VS_RESIDUAL"] },
+              output: output963,
+            },
+            { major: 9, minor: 0, subminor: 0, build: 0 },
+          );
+        }
       } else {
         // Plugin analyses carry no analysisType — name the plugin id, not
         // "undefined", so the registry entry says what was dropped.

@@ -2107,5 +2107,154 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
 }
 
 
+
+// W18 (seq 963 remainder): two-way-anova / chi-square / correlation /
+// multiple-regression write to .prism (TWO_WAY_ANOVA / CONTINGENCY_TABLE
+// / CORRELATION / MULTIPLE_LINEAR_REGRESSION, seq701 specimen shapes)
+// and read back; unobserved variants register instead of guessing.
+// Descriptive statistics and ROC have no specimen yet and stay
+// registered not-supported.
+{
+  const proj = {
+    nodes: {
+      t_grp: { id: "t_grp", type: "table", name: "Grouped", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
+          rows: [["r1","1","2","5","6"],["r2","2","3","6","7"],["r3","3","4","7","8"]] } },
+      t_cont: { id: "t_cont", type: "table", name: "Cont", parentId: null, tableType: "contingency",
+        data: { columns: ["Title", "Event", "NoEvent"], rows: [["A","10","20"],["B","15","5"]] } },
+      t_mv: { id: "t_mv", type: "table", name: "MV", parentId: null, tableType: "multiple",
+        data: { columns: ["Title", "Y", "X1", "X2", "Cat"],
+          rows: [["r1","3","1","2","a"],["r2","5","2","1","b"],["r3","7","3","4","a"],["r4","9","4","3","b"]] } },
+      a_2way: { id: "a_2way", type: "analysis", name: "2way Sidak", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single", effectSizes: true } },
+      a_2none: { id: "a_2none", type: "analysis", name: "2way none", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "ordinary", posthoc: "none", posthocTarget: "groups" } },
+      a_2rows: { id: "a_2rows", type: "analysis", name: "2way rows Tukey", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "ordinary", posthoc: "tukey", posthocTarget: "rows" } },
+      a_2np: { id: "a_2np", type: "analysis", name: "2way nonparametric", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "nonparametric", posthoc: "none", posthocTarget: "groups" } },
+      a_2cells: { id: "a_2cells", type: "analysis", name: "2way cells", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "ordinary", posthoc: "tukey", posthocTarget: "cells" } },
+      a_fisher: { id: "a_fisher", type: "analysis", name: "Fisher BP", parentId: "t_cont", analysisType: "chi-square",
+        analysisParams: { test: "fisher", oddsRatio: "baptista-pike" } },
+      a_chi: { id: "a_chi", type: "analysis", name: "Chi square", parentId: "t_cont", analysisType: "chi-square",
+        analysisParams: { test: "chi-square" } },
+      a_yates: { id: "a_yates", type: "analysis", name: "Yates", parentId: "t_cont", analysisType: "chi-square",
+        analysisParams: { test: "yates" } },
+      a_corr: { id: "a_corr", type: "analysis", name: "Pearson corr", parentId: "t_mv", analysisType: "correlation",
+        analysisParams: { method: "pearson" } },
+      a_spear: { id: "a_spear", type: "analysis", name: "Spearman corr", parentId: "t_mv", analysisType: "correlation",
+        analysisParams: { method: "spearman" } },
+      a_mlr: { id: "a_mlr", type: "analysis", name: "MLR", parentId: "t_mv", analysisType: "multiple-regression",
+        analysisParams: { dependent: "Y", predictors: ["X1", "X2"] } },
+      a_mlr_cat: { id: "a_mlr_cat", type: "analysis", name: "MLR categorical", parentId: "t_mv", analysisType: "multiple-regression",
+        analysisParams: { dependent: "Y", predictors: ["X1", "Cat"] } },
+      a_desc: { id: "a_desc", type: "analysis", name: "Descriptives", parentId: "t_mv", analysisType: "descriptive-statistics",
+        analysisParams: {} },
+      a_roc: { id: "a_roc", type: "analysis", name: "ROC", parentId: "t_mv", analysisType: "roc-curve",
+        analysisParams: {} },
+    },
+    rootOrder: ["t_grp", "t_cont", "t_mv"],
+    childOrder: {
+      t_grp: ["a_2way", "a_2none", "a_2rows", "a_2np", "a_2cells"],
+      t_cont: ["a_fisher", "a_chi", "a_yates"],
+      t_mv: ["a_corr", "a_spear", "a_mlr", "a_mlr_cat", "a_desc", "a_roc"],
+    },
+    activeNodeId: "t_grp",
+  };
+  const written = await writePrism(proj as never, "2.15.17");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const tw = byTitle.get("2way Sidak");
+  check("W18a two-way writes TWO_WAY_ANOVA + Sidak single-family (seq 963)",
+    !!tw && tw.sheet.analysisClass === "TWO_WAY_ANOVA" &&
+    tw.params.$id === "analyses/two_way_anova/parameters.schema.json" &&
+    tw.params.version === "0.0.2" &&
+    tw.params.content.experimentalDesign === "ORDINARY_ANOVA" &&
+    tw.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY" &&
+    tw.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "BONFERRONI_SIDAK" &&
+    tw.params.content.report.effectSizes === true &&
+    tw.params.content.options.includeInteractionTerm === true &&
+    JSON.stringify(tw.sheet.inputDataSets.map((i: any) => [i.title, i.idx])) === JSON.stringify([["Control","A"],["Treated","B"]]) &&
+    tw.sheet.isCalculated === false && tw.sheet.resultSheets.length === 0,
+    JSON.stringify(tw?.params.content.postTests ?? null));
+  const twn = byTitle.get("2way none");
+  const twr = byTitle.get("2way rows Tukey");
+  check("W18b two-way no-posthoc + rows target (seq 963)",
+    twn?.params.content.postTests.type === "NO_TESTS" &&
+    twr?.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS" &&
+    twr?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "TUKEY",
+    JSON.stringify([twn?.params.content.postTests.type, twr?.params.content.postTests.pairwiseTests.meansDesignType]));
+  const fisher = byTitle.get("Fisher BP");
+  const chi = byTitle.get("Chi square");
+  check("W18c contingency writes CONTINGENCY_TABLE methods (seq 963)",
+    fisher?.sheet.analysisClass === "CONTINGENCY_TABLE" &&
+    fisher?.params.content.calc.method === "FISHER_EXACT_TEST" &&
+    fisher?.params.content.calc.oddsRatio.calculate === true &&
+    fisher?.params.content.calc.oddsRatio.ciMethod === "CI_ODDS_RATIO_METHOD_BAPTISTA_PIKE" &&
+    chi?.params.content.calc.method === "CHI_SQUARE_TEST" &&
+    chi?.params.content.calc.oddsRatio.calculate === false,
+    JSON.stringify([fisher?.params.content.calc, chi?.params.content.calc.method]));
+  const corr = byTitle.get("Pearson corr");
+  check("W18d correlation writes CORRELATION parametric (seq 963)",
+    corr?.sheet.analysisClass === "CORRELATION" &&
+    corr?.params.content.experimentalDesign === "PARAMETRIC" &&
+    corr?.params.content.pairwiseDesign.type === "ALL_VS_ALL" &&
+    corr?.sheet.inputDataSets.length === 4,
+    JSON.stringify(corr?.params.content ?? null));
+  const mlr = byTitle.get("MLR");
+  check("W18e multiple regression writes MULTIPLE_LINEAR_REGRESSION (seq 963)",
+    mlr?.sheet.analysisClass === "MULTIPLE_LINEAR_REGRESSION" &&
+    mlr?.params.version === "0.1.0" &&
+    mlr?.params.content.model.regressionType === "LS" &&
+    mlr?.params.content.model.dependentVariable.col.title === "Y" &&
+    JSON.stringify(mlr?.params.content.model.modelDef.map((c: any) => [c.componentType, c.variables.map((v: any) => v.col.title)])) ===
+      JSON.stringify([["INTERCEPT", []], ["ADDITIVE", ["X1"]], ["ADDITIVE", ["X2"]]]) &&
+    mlr?.params.content.model.weighting.type === "NO_WEIGHTING" &&
+    JSON.stringify(mlr?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Y", "X1", "X2"]),
+    JSON.stringify(mlr?.params.content.model ?? null));
+  check("W18f unobserved variants register, not guessed (seq 963)",
+    written.report.analysesNotWritten.some((x) => x.startsWith("2way nonparametric") && x.includes("nonparametric")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("2way cells") && x.includes("cells")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Yates") && x.includes("yates")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Spearman corr") && x.includes("spearman")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("MLR categorical") && x.includes("categorical")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Descriptives")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("ROC")) &&
+    !byTitle.has("2way nonparametric") && !byTitle.has("Yates") && !byTitle.has("MLR categorical"),
+    written.report.analysesNotWritten.join(" | "));
+  const fenIDs = [...byTitle.values()].map((x) => x.sheet.fenID);
+  check("W18g distinct fenIDs (seq 289)", new Set(fenIDs).size === fenIDs.length, fenIDs.join(","));
+  const back = await convertPrism(written.bytes, "w18.prism");
+  const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
+  const backTypes = backNodes.map((n) => `${n.name}:${n.analysisType}`).sort();
+  check("W18h written analyses read back (round-trip, seq 963)",
+    backTypes.filter((x) => x.includes(":two-way-anova")).length === 3 &&
+    backTypes.filter((x) => x.includes(":chi-square")).length === 2 &&
+    backTypes.some((x) => x.includes(":correlation")) &&
+    backTypes.some((x) => x.includes(":multiple-regression")),
+    backTypes.join("; "));
+  const back2 = backNodes.find((n) => n.name === "2way Sidak");
+  const backFisher = backNodes.find((n) => n.name === "Fisher BP");
+  const backMlr = backNodes.find((n) => n.name === "MLR");
+  check("W18i round-trip params preserved (seq 963)",
+    back2?.analysisParams?.posthoc === "sidak" &&
+    back2?.analysisParams?.posthocTarget === "groups" &&
+    back2?.analysisParams?.posthocFamily === "single" &&
+    backFisher?.analysisParams?.test === "fisher" &&
+    backFisher?.analysisParams?.oddsRatio === "baptista-pike" &&
+    backMlr?.analysisParams?.dependent === "Y" &&
+    JSON.stringify(backMlr?.analysisParams?.predictors) === JSON.stringify(["X1", "X2"]),
+    JSON.stringify([back2?.analysisParams, backFisher?.analysisParams, backMlr?.analysisParams]));
+}
+
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
