@@ -1765,10 +1765,17 @@ export function registerTrackChecks(check: CheckRegistrar): void {
   check("sweep 157: export/report/results CLI guards (overwrite, exit codes, EPIPE)", () => {
     const cli = readFileSync("src-tauri/src/cli.rs", "utf8");
     // export (single + --all) routes through the project-overwrite guard.
-    ok(cli.includes("write_cli_output_policy(") && cli.includes("CliOutputPolicy::Stream"), "export --out must use the guarded CLI output writer");
+    // Pin each export call site with its policy argument: the bare names
+    // also occur in the definition, convert/results/report, and cli.rs
+    // tests, so a substring anywhere would pass even if an export call
+    // site regressed to a raw write or the wrong policy.
     ok(
-      cli.includes("CliOutputPolicy::PublishFile"),
-      "export --all must publish through the guarded CLI output writer",
+      /write_cli_output_policy\(\s*&path,\s*&project,\s*project_identity,\s*CliOutputPolicy::Stream,\s*text\.as_bytes\(\),\s*\)/.test(cli),
+      "export --out must use the guarded CLI output writer (Stream)",
+    );
+    ok(
+      /write_cli_output_policy\(\s*&file_path\.to_string_lossy\(\),\s*project,\s*project_identity,\s*CliOutputPolicy::PublishFile,\s*content\.as_bytes\(\),\s*\)/.test(cli),
+      "export --all must publish through the guarded CLI output writer (PublishFile)",
     );
     ok(!cli.includes("fs::write(&path, text.as_bytes())"), "export --out must not raw fs::write");
     ok(!cli.includes("fs::write(&file_path, content.as_bytes())"), "export --all must not raw fs::write");

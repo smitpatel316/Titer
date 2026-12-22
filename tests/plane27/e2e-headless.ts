@@ -150,10 +150,10 @@ assert(
   read("tests/ui/headless-project.spec.ts").includes("negative_control_truncated"),
   "headless-project must keep the negative_control_truncated pin",
 );
-// tools_list: cargo-pinned count (112) in the MCP Rust tests (A class).
+// tools_list: cargo-pinned count (120) in the MCP Rust tests (A class).
 assert(
   read("src-tauri/src/mcp/tests/allowlist_and_settings.rs").includes("assert_eq!(all.len(), 120"),
-  "cargo tool-count pin (112) must still cover tools_list",
+  "cargo tool-count pin (120) must still cover tools_list",
 );
 // t99 search-UI remainder: plane23-search ProjectSearch coverage.
 assert(read("tests/ui/plane23-search.spec.ts").includes("ProjectSearch"), "plane23-search must cover the search UI remainder");
