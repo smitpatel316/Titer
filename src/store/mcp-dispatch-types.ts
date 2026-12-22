@@ -27,6 +27,7 @@ import {
 import { type FlowJobDeps } from "./mcp-flow";
 import { type TabsJobDeps } from "./mcp-tabs";
 import { type FolderJobDeps } from "./mcp-folders";
+import { type SheetMetaJobDeps } from "./mcp-sheet-meta";
 import { readDataBytes, readDataText, type McpJob } from "../native";
 import { jobErr } from "./mcp-job-helpers";
 export { jobErr } from "./mcp-job-helpers";
@@ -225,11 +226,18 @@ export interface JobDeps {
     setFolderCollapsed?: NonNullable<FolderJobDeps["setFolderCollapsed"]>;
     deleteFolder?: NonNullable<FolderJobDeps["deleteFolder"]>;
     setTableFolder?: NonNullable<FolderJobDeps["setTableFolder"]>;
+    /** Sheet metadata + activation (seq 964 audit remainder).
+     *  Optional so older harnesses still typecheck. */
+    setNotes?: NonNullable<SheetMetaJobDeps["setNotes"]>;
+    setTags?: NonNullable<SheetMetaJobDeps["setTags"]>;
+    setSheetHighlight?: NonNullable<SheetMetaJobDeps["setSheetHighlight"]>;
+    setActiveNode?: NonNullable<SheetMetaJobDeps["setActiveNode"]>;
     /** Tabs (TITER-468, surfaced seq 468). */
     getTabEntries: () => ProjectTabInfo[];
     openTab: (duplicate?: boolean) => string;
     closeTab: (tabId: string) => void;
     activateTab: (tabId: string) => void;
+    moveTab?: (tabId: string, toIndex: number) => void;
   };
   /** Wait for the store to settle after a dispatch, so a `getState()` read
    *  sees the dispatched change. In the app this is two macrotasks (React
@@ -348,6 +356,17 @@ export function toFolderDeps(deps: JobDeps): FolderJobDeps {
   };
 }
 
+export function toSheetMetaDeps(deps: JobDeps): SheetMetaJobDeps {
+  const a = deps.actions;
+  return {
+    getState: deps.getState,
+    setNotes: a?.setNotes,
+    setTags: a?.setTags,
+    setSheetHighlight: a?.setSheetHighlight,
+    setActiveNode: a?.setActiveNode,
+  };
+}
+
 export function toTabsDeps(deps: JobDeps): TabsJobDeps {
   const a = deps.actions;
   return {
@@ -355,6 +374,7 @@ export function toTabsDeps(deps: JobDeps): TabsJobDeps {
     openTab: a?.openTab,
     closeTab: a?.closeTab,
     activateTab: a?.activateTab,
+    moveTab: a?.moveTab,
     flush: deps.flush,
     document: toDocumentDeps(deps),
   };

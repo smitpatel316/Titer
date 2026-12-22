@@ -239,10 +239,10 @@ async function main(): Promise<void> {
       !("saved_layouts_not_written" in bareMapped),
   );
 
-  // ── R1 [regression]: unsupported analyses already named on .prism export ──
+  // ── R1: ANOVA writes to .prism since seq 963 (was named not-written) ──
   check(
-    "R1 .prism export names the unsupported analysis (already done)",
-    prismWritten.report.analysesNotWritten.some((n) => n.includes("ANOVA")),
+    "R1 .prism export writes the ANOVA analysis (seq 963)",
+    prismWritten.report.analyses.some((n) => n.includes("ANOVA")),
     JSON.stringify(prismWritten.report.analysesNotWritten),
   );
 

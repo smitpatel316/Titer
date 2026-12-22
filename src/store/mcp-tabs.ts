@@ -43,6 +43,8 @@ export interface TabsJobDeps {
   closeTab?: (tabId: string) => void;
   /** Make a tab active. */
   activateTab?: (tabId: string) => void;
+  /** Move a tab to a tab-bar position (seq 964 audit remainder). */
+  moveTab?: (tabId: string, toIndex: number) => void;
   /** Wait for the store to settle after a dispatch, so a
    *  `getTabEntries()` read sees the dispatched change. In the app this
    *  is two macrotasks (React flushes the render + layout effects before
@@ -148,6 +150,33 @@ export async function executeActivateTab(job: McpJob, deps: TabsJobDeps): Promis
       tab_id: tabId,
       title: tab.title,
       active_tab_id: tabId,
+    },
+  };
+}
+
+/** `titer_move_tab`: move a tab to a 0-based tab-bar position
+ *  (clamped to the bar, as the tab drag does). The active tab does
+ *  not change. */
+export async function executeMoveTab(job: McpJob, deps: TabsJobDeps): Promise<TabsJobOutcome> {
+  const args = argsOf(job);
+  const tabId = reqStr(job, args, "tab_id");
+  const toIndex = args.to_index;
+  if (typeof toIndex !== "number" || !Number.isInteger(toIndex))
+    throw jobErr(job, "“to_index” must be an integer tab-bar position (0-based).");
+  const before = listEntries(job, deps);
+  const tab = reqTab(job, before, tabId);
+  const fromIndex = before.findIndex((t) => t.id === tabId);
+  need(job, deps.moveTab, "move a tab")(tabId, toIndex);
+  await deps.flush?.();
+  const after = listEntries(job, deps);
+  return {
+    result: {
+      project_id: job.project_id,
+      tab_id: tabId,
+      title: tab.title,
+      from_index: fromIndex,
+      to_index: after.findIndex((t) => t.id === tabId),
+      tabs: after.map(tabEntry),
     },
   };
 }

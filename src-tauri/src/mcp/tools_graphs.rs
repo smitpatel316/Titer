@@ -2304,4 +2304,138 @@ impl TiterMcpServer {
             }
         }
     }
+
+    /// Set a sheet's note, Finder-style tags and/or Navigator highlight (the sidebar metadata). Pass at least one of note, tags, highlight; null note/highlight or an empty tags array clears that field, omitting it leaves it. Tag colours: red, orange, yellow, green, blue, purple, gray. Highlight colours: red, orange, yellow, green, blue, purple.
+    #[tool(
+        name = "titer_update_sheet_metadata",
+        description = "Set a sheet's note, Finder-style tags and/or Navigator highlight (the sidebar metadata). Pass at least one of note, tags, highlight; null note/highlight or an empty tags array clears that field, omitting it leaves it. Tag colours: red, orange, yellow, green, blue, purple, gray. Highlight colours: red, orange, yellow, green, blue, purple.",
+        annotations(
+            title = "Update sheet metadata",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn update_sheet_metadata(
+        &self,
+        Parameters(args): Parameters<UpdateSheetMetadataArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        // The activity log records which fields were given, never the
+        // note text itself.
+        let call_args = serde_json::json!({ "project_id": args.project_id, "node_id": args.node_id, "note": args.note.as_ref().map(|n| n.is_some()), "tags": args.tags, "highlight": args.highlight });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({ "node_id": args.node_id });
+            if let Some(note) = &args.note {
+                job_args["note"] = serde_json::json!(note);
+            }
+            if let Some(tags) = &args.tags {
+                job_args["tags"] = serde_json::json!(tags);
+            }
+            if let Some(highlight) = &args.highlight {
+                job_args["highlight"] = serde_json::json!(highlight);
+            }
+            let job = self.state.enqueue_job(&project_id, "update-sheet-metadata", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The sheet job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The sheet job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_update_sheet_metadata", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_update_sheet_metadata", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Make a sheet (table, analysis, graph, figure or info sheet) the active one in the window, as clicking it in the sidebar does.
+    #[tool(
+        name = "titer_activate_node",
+        description = "Make a sheet (table, analysis, graph, figure or info sheet) the active one in the window, as clicking it in the sidebar does.",
+        annotations(
+            title = "Activate sheet",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn activate_node(
+        &self,
+        Parameters(args): Parameters<ActivateNodeArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "node_id": args.node_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "node_id": args.node_id });
+            let job = self.state.enqueue_job(&project_id, "activate-node", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The sheet job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The sheet job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_activate_node", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_activate_node", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Move a tab to a 0-based tab-bar position (clamped to the bar). The active tab does not change; ask titer_list_tabs for the current order first.
+    #[tool(
+        name = "titer_move_tab",
+        description = "Move a tab to a 0-based tab-bar position (clamped to the bar). The active tab does not change; ask titer_list_tabs for the current order first.",
+        annotations(
+            title = "Move tab",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn move_tab(
+        &self,
+        Parameters(args): Parameters<MoveTabArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "tab_id": args.tab_id, "to_index": args.to_index });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let job_args = serde_json::json!({ "tab_id": args.tab_id, "to_index": args.to_index });
+            let job = self.state.enqueue_job(&project_id, "move-tab", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The sheet job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The sheet job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_move_tab", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_move_tab", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
 }

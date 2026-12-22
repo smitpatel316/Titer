@@ -77,5 +77,19 @@ threw = "";
 try { executeDeleteTableFolder(job("delete-table-folder", { folder_id: "nope" }), deps); } catch (e) { threw = String(e); }
 check("unknown folder named", threw.includes("titer_list_table_folders"), threw);
 
+// Sweep 159: a failed update applies nothing (validate-first).
+threw = "";
+try { executeUpdateTableFolder(job("update-table-folder", { folder_id: "f1", name: "Renamed", color: "pink" }), deps); } catch (e) { threw = String(e); }
+check("failed update leaves name unchanged (sweep159)", threw.includes("color") && folders[0].name === "Assays", threw);
+
+// Sweep 159: create reports the uniquified name the store assigns.
+const dup = executeCreateTableFolder(job("create-table-folder", { name: "Assays" }), deps);
+check("create duplicate reports uniquified name (sweep159)", (dup.result as any).name === "Assays (2)", JSON.stringify(dup.result));
+
+// Sweep 159: a table naming a missing folder lists as ungrouped.
+nodes.t3 = { id: "t3", type: "table", name: "Three", parentId: null, folderId: "gone" } as ProjectNode;
+const relisted = executeListTableFolders(job("list-table-folders", {}), deps).result as any;
+check("dangling folderId lists ungrouped (sweep159)", relisted.ungrouped_table_ids.includes("t3"), JSON.stringify(relisted.ungrouped_table_ids));
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

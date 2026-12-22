@@ -65,7 +65,8 @@ import {
   executeExportFlowWorkspace,
   executeExportFlowFcs,
 } from "./mcp-flow";
-import { executeActivateTab, executeCloseTab, executeListTabs, executeOpenTab } from "./mcp-tabs";
+import { executeActivateTab, executeCloseTab, executeListTabs, executeMoveTab, executeOpenTab } from "./mcp-tabs";
+import { executeActivateNode, executeUpdateSheetMetadata } from "./mcp-sheet-meta";
 import {
   executeCreateTableFolder,
   executeDeleteTableFolder,
@@ -110,6 +111,7 @@ import {
   toExportDeps,
   toFlowDeps,
   toFolderDeps,
+  toSheetMetaDeps,
   toGraphDeps,
   toMergeDeps,
   toTabsDeps,
@@ -460,6 +462,12 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeCloseTab(job, toTabsDeps(deps));
     case "activate-tab":
       return executeActivateTab(job, toTabsDeps(deps));
+    case "move-tab":
+      return executeMoveTab(job, toTabsDeps(deps));
+    case "update-sheet-metadata":
+      return executeUpdateSheetMetadata(job, toSheetMetaDeps(deps));
+    case "activate-node":
+      return executeActivateNode(job, toSheetMetaDeps(deps));
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":

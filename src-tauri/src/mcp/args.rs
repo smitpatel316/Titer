@@ -680,6 +680,48 @@ pub struct SetTableFolderArgs {
     pub folder_id: Option<String>,
 }
 
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateSheetMetadataArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sheet's id (table, analysis, graph, figure or info sheet), as
+    /// shown by titer_list_tables.
+    pub node_id: String,
+    /// The sheet's note (the sidebar note); null clears it. Omit to leave.
+    #[serde(default)]
+    pub note: Option<Option<String>>,
+    /// Finder-style tag colours: red, orange, yellow, green, blue, purple
+    /// or gray. An empty array clears the tags. Omit to leave.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// Navigator highlight colour: red, orange, yellow, green, blue or
+    /// purple; null clears it. Omit to leave.
+    #[serde(default)]
+    pub highlight: Option<Option<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ActivateNodeArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The sheet's id to make active, as shown by titer_list_tables.
+    pub node_id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MoveTabArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The tab's id, as shown by titer_list_tabs.
+    pub tab_id: String,
+    /// The 0-based tab-bar position to move it to (clamped to the bar).
+    pub to_index: i64,
+}
+
 /// No arguments beyond the project: `titer_list_tabs` lists every open
 /// tab in the window.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

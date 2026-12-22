@@ -1889,5 +1889,106 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     backTypes.join("; "));
 }
 
+// W17 (seq 963): anova / kruskal-wallis / one-sample-t write to .prism
+// (ONE_WAY_ANOVA / ONE_SAMPLE_TESTS, seq701 specimen shapes) and read
+// back; unobserved variants register instead of guessing.
+{
+  const proj = {
+    nodes: {
+      t_col: { id: "t_col", type: "table", name: "Cols", parentId: null, tableType: "column",
+        data: { columns: ["Title", "A", "B", "C"], rows: [["r1","1","4","9"],["r2","2","5","8"],["r3","3","6","7"],["r4","2","5","8"]] } },
+      a_anova: { id: "a_anova", type: "analysis", name: "ANOVA Tukey", parentId: "t_col", analysisType: "anova",
+        analysisParams: { posthoc: "tukey", effectSizes: true, sets: ["A", "B", "C"] } },
+      a_welch: { id: "a_welch", type: "analysis", name: "Welch ANOVA", parentId: "t_col", analysisType: "anova",
+        analysisParams: { posthoc: "t3", equalSd: false, sets: ["A", "B", "C"] } },
+      a_kw: { id: "a_kw", type: "analysis", name: "Kruskal Dunn", parentId: "t_col", analysisType: "kruskal-wallis",
+        analysisParams: { posthoc: "dunn", sets: ["A", "B", "C"] } },
+      a_none: { id: "a_none", type: "analysis", name: "ANOVA none", parentId: "t_col", analysisType: "anova",
+        analysisParams: { posthoc: "none", sets: ["A", "B"] } },
+      a_dun: { id: "a_dun", type: "analysis", name: "Dunnett vs A", parentId: "t_col", analysisType: "anova",
+        analysisParams: { posthoc: "dunnett", control: "A", sets: ["A", "B", "C"] } },
+      a_one: { id: "a_one", type: "analysis", name: "One sample", parentId: "t_col", analysisType: "one-sample-t",
+        analysisParams: { hypotheticalValue: 10, tails: "two-sided", gaussian: true, sets: ["A"] } },
+      a_wil: { id: "a_wil", type: "analysis", name: "One Wilcoxon", parentId: "t_col", analysisType: "one-sample-t",
+        analysisParams: { hypotheticalValue: 0, tails: "two-sided", gaussian: false, sets: ["B"] } },
+      a_log: { id: "a_log", type: "analysis", name: "Lognormal ANOVA", parentId: "t_col", analysisType: "anova",
+        analysisParams: { posthoc: "tukey", lognormal: true, sets: ["A", "B", "C"] } },
+      a_ds: { id: "a_ds", type: "analysis", name: "Dunn Sidak", parentId: "t_col", analysisType: "kruskal-wallis",
+        analysisParams: { posthoc: "dunn-sidak", sets: ["A", "B", "C"] } },
+    },
+    rootOrder: ["t_col"],
+    childOrder: { t_col: ["a_anova", "a_welch", "a_kw", "a_none", "a_dun", "a_one", "a_wil", "a_log", "a_ds"] },
+    activeNodeId: "t_col",
+  };
+  const written = await writePrism(proj as never, "2.15.15");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const anova = byTitle.get("ANOVA Tukey");
+  check("W17a anova writes ONE_WAY_ANOVA + Tukey (seq 963)",
+    !!anova && anova.sheet.analysisClass === "ONE_WAY_ANOVA" &&
+    anova.params.$id === "analyses/one_way_anova/parameters.schema.json" &&
+    anova.params.version === "0.0.2" &&
+    anova.params.content.experimentalDesign === "ORDINARY_ANOVA" &&
+    anova.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "TUKEY" &&
+    anova.params.content.report.effectSizes === true &&
+    JSON.stringify(anova.sheet.inputDataSets.map((i: any) => [i.title, i.idx])) === JSON.stringify([["A","A"],["B","B"],["C","C"]]) &&
+    anova.sheet.isCalculated === false && anova.sheet.resultSheets.length === 0,
+    JSON.stringify(anova?.params.content.postTests ?? null));
+  const welch = byTitle.get("Welch ANOVA");
+  const kw = byTitle.get("Kruskal Dunn");
+  check("W17b Brown-Forsythe + Kruskal designs (seq 963)",
+    welch?.params.content.experimentalDesign === "BROWN_FORSYTHE_ANOVA" &&
+    welch?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "DUNNET_T3" &&
+    welch?.sheet.minRequiredVersion.major === 8 &&
+    kw?.params.content.experimentalDesign === "KRUSKAL_WALLIS_TEST" &&
+    kw?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "DUNN",
+    JSON.stringify([welch?.params.content.experimentalDesign, kw?.params.content.experimentalDesign]));
+  const none = byTitle.get("ANOVA none");
+  const dun = byTitle.get("Dunnett vs A");
+  check("W17c no-posthoc + Dunnett control design (seq 963)",
+    none?.params.content.postTests.type === "NO_TESTS" &&
+    dun?.params.content.postTests.pairwiseTests.pairwiseDesign.type === "ALL_VS_CONTROL" &&
+    dun?.params.content.postTests.pairwiseTests.pairwiseDesign.controlID.col.title === "A" &&
+    dun?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "DUNNETT",
+    JSON.stringify([none?.params.content.postTests.type, dun?.params.content.postTests.pairwiseTests.pairwiseDesign]));
+  const one = byTitle.get("One sample");
+  const wil = byTitle.get("One Wilcoxon");
+  check("W17d one-sample writes ONE_SAMPLE_TESTS (seq 963)",
+    one?.sheet.analysisClass === "ONE_SAMPLE_TESTS" &&
+    one?.params.content.experimentalDesign === "ONE_SAMPLE_T_TEST" &&
+    one?.params.content.calc.hypotheticalValue === 10 &&
+    wil?.params.content.experimentalDesign === "WILCOXON_SIGNED_RANK_TEST",
+    JSON.stringify([one?.params.content, wil?.params.content.experimentalDesign]));
+  check("W17e unobserved variants register, not guessed (seq 963)",
+    written.report.analysesNotWritten.some((x) => x.startsWith("Lognormal ANOVA") && x.includes("lognormal")) &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Dunn Sidak") && x.includes("Dunn correction")) &&
+    !byTitle.has("Lognormal ANOVA") && !byTitle.has("Dunn Sidak"),
+    written.report.analysesNotWritten.join(" | "));
+  const fenIDs = [...byTitle.values()].map((x) => x.sheet.fenID);
+  check("W17f distinct fenIDs (seq 289)", new Set(fenIDs).size === fenIDs.length, fenIDs.join(","));
+  const back = await convertPrism(written.bytes, "w17.prism");
+  const backTypes = Object.values(back.project.nodes).filter((n) => n.type === "analysis").map((n) => `${n.name}:${n.analysisType}`).sort();
+  check("W17g written analyses read back (round-trip, seq 963)",
+    backTypes.filter((x) => x.includes(":anova")).length === 4 &&
+    backTypes.some((x) => x.includes("kruskal-wallis")) &&
+    backTypes.filter((x) => x.includes("one-sample-t")).length === 2,
+    backTypes.join("; "));
+  const backAnova = Object.values(back.project.nodes).find((n) => n.name === "ANOVA Tukey") as any;
+  const backWelch = Object.values(back.project.nodes).find((n) => n.name === "Welch ANOVA") as any;
+  const backOne = Object.values(back.project.nodes).find((n) => n.name === "One sample") as any;
+  check("W17h round-trip params preserved (seq 963)",
+    backAnova?.analysisParams?.posthoc === "tukey" &&
+    backWelch?.analysisParams?.equalSd === false && backWelch?.analysisParams?.posthoc === "t3" &&
+    backOne?.analysisParams?.hypotheticalValue === 10,
+    JSON.stringify([backAnova?.analysisParams, backWelch?.analysisParams, backOne?.analysisParams]));
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
