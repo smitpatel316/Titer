@@ -157,7 +157,7 @@ async fn mcp_606_params_table_aware_and_import_table_type() {
 async fn mcp_smoke_allowlist_default_over_http() {
     // No `mcp/` directory at all: the default-on allowlist — every
     // group except destructive/export/cloud/project/feedback/flow
-    // (88 of 123 tools). The opt-in tools must not be advertised to
+    // (93 of 130 tools). The opt-in tools must not be advertised to
     // a fresh client.
     let state = job_state();
     state.lock().last_published = Some("project-1".to_string());
@@ -166,11 +166,11 @@ async fn mcp_smoke_allowlist_default_over_http() {
     let session = mcp_initialize(&client, &url).await;
 
     let names = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names.len(), 88, "default tools/list is the 88 default-on tools: {names:?}");
-    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs"] {
+    assert_eq!(names.len(), 93, "default tools/list is the 93 default-on tools: {names:?}");
+    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs", "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery", "titer_manage_template_folders", "titer_duplicate_gallery_graphs"] {
         assert!(names.contains(&on.to_string()), "{on} on by default: {names:?}");
     }
-    for off in ["titer_delete_node", "titer_run_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_import_fcs"] {
+    for off in ["titer_delete_node", "titer_run_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_set_feedback_sharing", "titer_save_as_template", "titer_import_fcs"] {
         assert!(!names.contains(&off.to_string()), "{off} opt-in, not advertised: {names:?}");
     }
 
@@ -202,7 +202,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     state.lock().dir = Some(dir.clone());
     let session2 = mcp_initialize(&client, &url).await;
     let names2 = mcp_list_tool_names(&client, &url, &session2).await;
-    assert_eq!(names2.len(), 9, "seven reads + two destructive tools: {names2:?}");
+    assert_eq!(names2.len(), 10, "eight reads + two destructive tools: {names2:?}");
     assert!(names2.contains(&"titer_delete_node".to_string()), "delete appears: {names2:?}");
     assert!(names2.contains(&"titer_run_script".to_string()), "script appears: {names2:?}");
 
@@ -223,11 +223,11 @@ async fn mcp_smoke_allowlist_default_over_http() {
         call_raw_text(&resp)
     );
 
-    // The first session follows the toggle too — it now lists 9, and
+    // The first session follows the toggle too — it now lists 10, and
     // the previously-rejected call passes the gate (seq 540: the
     // allowlist is live per request, not frozen per session).
     let names_again = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names_again.len(), 9, "existing session follows the toggle: {names_again:?}");
+    assert_eq!(names_again.len(), 10, "existing session follows the toggle: {names_again:?}");
     let (resp, _) = mcp_post(
         &client,
         &url,
@@ -319,7 +319,7 @@ fn allowlist_groups_cover_all_tools_once() {
     // the part that actually catches it.
     let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
     all.sort_unstable();
-    assert_eq!(all.len(), 123, "tool inventory changed — assign the new tool a group: {all:?}");
+    assert_eq!(all.len(), 130, "tool inventory changed — assign the new tool a group: {all:?}");
     let mut deduped = all.clone();
     deduped.dedup();
     assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -369,7 +369,7 @@ fn allowlist_default_is_default_on_except_opt_in_groups() {
         assert!(!groups.contains(off), "{off} stays opt-in");
     }
     let tools = allowed_tools(&groups);
-    assert_eq!(tools.len(), 88, "88 default-on tools: {tools:?}");
+    assert_eq!(tools.len(), 93, "93 default-on tools: {tools:?}");
     assert!(tools.contains("titer_create_table"));
     assert!(!tools.contains("titer_delete_node"));
     // Every group is either default-on or named opt-in — no group
@@ -472,7 +472,7 @@ fn all_tools_output_schema_is_typed_object() {
     // that (and the tool count) at the choke point.
     let server = TiterMcpServer::new(job_state());
     let tools = server.tool_router.list_all();
-    assert_eq!(tools.len(), 123, "tool count changed — update this pin");
+    assert_eq!(tools.len(), 130, "tool count changed — update this pin");
     for t in &tools {
         let schema = t
             .output_schema
@@ -496,7 +496,7 @@ fn allowed_for(groups: &[&str]) -> HashSet<String> {
 #[test]
 fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-    // Default allowlist (read group only): exactly the seven read
+    // Default allowlist (read group only): exactly the eight read
     // tools — no titer_send_feedback, because the server does not
     // advertise it either.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
@@ -505,6 +505,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         entry["enabledTools"],
         json!([
             "titer_list_backups",
+            "titer_list_gallery",
             "titer_list_plugin_analyses",
             "titer_list_projects",
             "titer_list_tables",
@@ -514,7 +515,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         ])
     );
     // read_more on: the entry gains exactly the read_more tools —
-    // four, not five: titer_send_feedback lives in its own `feedback`
+    // four: titer_send_feedback lives in its own `feedback`
     // group now (seq 540: the old hardcoded five-tool list forbade it
     // in Antigravity while the server advertised it — and it is not a
     // read tool: it writes feedback.jsonl and POSTs with sharing on).
@@ -526,8 +527,8 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(!tools.contains(&"titer_send_feedback"), "feedback is not a read tool: {tools:?}");
-    assert_eq!(tools.len(), 11, "seven read + four read-more: {tools:?}");
-    // feedback group on: the entry gains exactly titer_send_feedback.
+    assert_eq!(tools.len(), 12, "eight read + four read-more: {tools:?}");
+    // feedback group on: the entry gains the two feedback tools.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "feedback"]));
     let tools: Vec<&str> = entry["enabledTools"]
         .as_array()
@@ -536,9 +537,10 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
-    assert_eq!(tools.len(), 8, "seven read + feedback: {tools:?}");
+    assert!(tools.contains(&"titer_set_feedback_sharing"), "feedback sharing is in the entry: {tools:?}");
+    assert_eq!(tools.len(), 10, "eight read + two feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
-    // all 123 tools, including the destructive ones (seq 540: the
+    // all 130 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
     let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
     let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -548,7 +550,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 123, "all tools on by default: {tools:?}");
+    assert_eq!(tools.len(), 130, "all tools on by default: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
@@ -578,7 +580,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 7);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 8);
 }
 
 #[test]

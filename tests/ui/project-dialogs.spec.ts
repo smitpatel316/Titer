@@ -36,7 +36,7 @@ test("AI Connections waits for sharing settings and reports partial delivery", a
   await page.goto("/tests/ui/project-dialogs.html");
   await page.getByRole("button", { name: "Open AI Connections" }).click();
   const dialog = page.getByRole("dialog", { name: "AI Connections" });
-  const permissionDetails = dialog.getByText(/Most groups are on by default \(88 tools\)/);
+  const permissionDetails = dialog.getByText(/Most groups are on by default \(93 tools\)/);
   await expect(permissionDetails).toBeHidden();
   await dialog.getByText("Permissions", { exact: true }).click();
   await expect(permissionDetails).toBeVisible();

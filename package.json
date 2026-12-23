@@ -103,7 +103,7 @@
     "test:plane36": "node --import tsx tests/plane36/prism-equations.ts",
     "test:sweep152": "node --import tsx tests/sweep152/fcs-dismiss.ts",
     "validation:report": "node scripts/validation-report.mjs",
-    "test:plane37": "node --import tsx tests/plane37/table-folders-mcp.ts && node --import tsx tests/plane37/sheet-meta-mcp.ts && node --import tsx tests/plane37/preferences-mcp.ts"
+    "test:plane37": "node --import tsx tests/plane37/table-folders-mcp.ts && node --import tsx tests/plane37/sheet-meta-mcp.ts && node --import tsx tests/plane37/preferences-mcp.ts && node --import tsx tests/plane37/mcp-parity-remainder.ts && node --import tsx tests/plane37/mcp-store-action-diff.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

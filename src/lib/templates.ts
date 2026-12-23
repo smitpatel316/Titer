@@ -401,6 +401,30 @@ export function serializeTemplateFolders(folders: TemplateFolder[]): string {
   return JSON.stringify(folders);
 }
 
+/** The registered folders, as stored — none when nothing (or nothing
+ *  usable) is stored. Never throws. One home for the registry read:
+ *  the Welcome dialog and the MCP template tools share it. */
+export function loadTemplateFolders(): TemplateFolder[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    return parseTemplateFolders(localStorage.getItem(TEMPLATE_FOLDERS_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** Persist the registered folders. Never throws — a registry that
+ *  can't be stored simply isn't there next launch. */
+export function saveTemplateFolders(folders: TemplateFolder[]): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(TEMPLATE_FOLDERS_KEY, serializeTemplateFolders(folders));
+    }
+  } catch {
+    // Not kept: see above.
+  }
+}
+
 /** Register a folder: a duplicate (after normalizing) is a no-op, and a
  *  full registry stays full — the new folder is not added past the cap. */
 export function addTemplateFolder(folders: TemplateFolder[], folder: TemplateFolder): TemplateFolder[] {
