@@ -155,11 +155,16 @@ async fn mcp_606_params_table_aware_and_import_table_type() {
 
 #[tokio::test]
 async fn mcp_smoke_allowlist_default_over_http() {
-    // No `mcp/` directory at all: the default-on allowlist — every
-    // group except destructive/export/cloud/project/feedback/flow
-    // (88 of 123 tools). The opt-in tools must not be advertised to
-    // a fresh client.
+    // A known `mcp/` directory with no allowlist record yet (fresh
+    // install): the default-on allowlist — every group except
+    // destructive/export/cloud/project/feedback/flow (88 of 123
+    // tools). The opt-in tools must not be advertised to a fresh
+    // client. (An unknown directory fails closed instead — sweep
+    // 163, pinned below.)
     let state = job_state();
+    let fresh_dir = allowlist_scratch_dir("fresh-default", &["read"]);
+    std::fs::remove_file(fresh_dir.join(ALLOWLIST_FILE)).expect("no record yet");
+    state.lock().dir = Some(fresh_dir.clone());
     state.lock().last_published = Some("project-1".to_string());
     state.lock().token = Some(SMOKE_TOKEN.to_string());
     let (url, client, cancel, server) = mcp_allowlist_harness(state.clone()).await;
@@ -245,6 +250,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     cancel.cancel();
     server.abort();
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&fresh_dir);
 }
 
 /// Seq 540: toggling a group notifies live sessions. A client with an
@@ -406,6 +412,121 @@ fn allowlist_file_read_defaults_and_ignores_unknown_groups() {
 }
 
 #[test]
+fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
+    // Sweep 163: a pre-2.16 record has no version and the old
+    // fresh-install default was exactly ["read"], so honouring it
+    // exactly blocked the 88-tool default-on set forever. It
+    // migrates once to the default-on set, stamped; a custom
+    // unversioned set is preserved; after the migration, turning
+    // back down to exactly ["read"] is an explicit choice and
+    // stays. An unknown directory fails closed (no 88 tools).
+    let dir = allowlist_scratch_dir("migrate-read", &["read"]);
+    let default: HashSet<String> =
+        ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+    let read_version = |dir: &std::path::Path| -> Option<u64> {
+        serde_json::from_str::<serde_json::Value>(
+            &std::fs::read_to_string(dir.join(ALLOWLIST_FILE)).expect("record"),
+        )
+        .expect("record json")
+        .get("version")
+        .and_then(|v| v.as_u64())
+    };
+    assert_eq!(read_allowlist_groups(&dir), default, "unversioned [read] migrates to default-on");
+    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 88, "88 tools after migration");
+    assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "migration stamps the version");
+    assert_eq!(read_allowlist_groups(&dir), default, "migrated once, not per read");
+
+    // Post-migration opt-out down to exactly ["read"]: respected.
+    let read_only: HashSet<String> = ["read".to_string()].into_iter().collect();
+    write_allowlist_file(&dir, &read_only).expect("opt-out write");
+    assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "settings write stamps the version");
+    assert_eq!(read_allowlist_groups(&dir), read_only, "versioned [read] honoured exactly");
+    assert_eq!(read_allowlist_groups(&dir), read_only, "and stays honoured on re-read");
+
+    // Custom unversioned record: preserved exactly, only stamped.
+    let custom = serde_json::json!({ "groups": ["read", "export"], "ts": 0 });
+    std::fs::write(dir.join(ALLOWLIST_FILE), serde_json::to_string(&custom).expect("record json"))
+        .expect("custom record");
+    let custom_groups: HashSet<String> =
+        ["read".to_string(), "export".to_string()].into_iter().collect();
+    assert_eq!(read_allowlist_groups(&dir), custom_groups, "custom record preserved");
+    assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "custom record stamped");
+    assert_eq!(read_allowlist_groups(&dir), custom_groups, "custom record stays preserved");
+
+    // Explicit empty unversioned record: preserved, never widened.
+    let empty = serde_json::json!({ "groups": [], "ts": 0 });
+    std::fs::write(dir.join(ALLOWLIST_FILE), serde_json::to_string(&empty).expect("record json"))
+        .expect("empty record");
+    assert!(read_allowlist_groups(&dir).is_empty(), "explicit empty stays empty");
+
+    // Unknown directory: fail closed, never the 88-tool default.
+    let stateless = McpState::default();
+    assert!(load_allowlist(&stateless).is_empty(), "no directory means no tools");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn allowlist_concurrent_writes_never_share_a_temp_or_tear_the_record() {
+    // Sweep 163: the allowlist write used a pid-only temp path, so
+    // concurrent saves in one process shared it and could rename
+    // each other's bytes; it also never fsynced. The write now
+    // goes through `write_private_record` (pid+nanos temp,
+    // create_new, 0600, fsync). Pin the behaviour: many concurrent
+    // writers all succeed, the surviving record is one writer's
+    // exact set (never torn), and no temp file is left behind.
+    let dir = allowlist_scratch_dir("concurrent-write", &["read"]);
+    let sets: Vec<HashSet<String>> = (0..8)
+        .map(|i| {
+            let mut groups: HashSet<String> = ["read".to_string()].into_iter().collect();
+            if i % 2 == 0 {
+                groups.insert("export".to_string());
+            }
+            if i % 3 == 0 {
+                groups.insert("cloud".to_string());
+            }
+            groups
+        })
+        .collect();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(sets.len()));
+    let handles: Vec<_> = sets
+        .iter()
+        .map(|groups| {
+            let dir = dir.clone();
+            let groups = groups.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..25 {
+                    write_allowlist_file(&dir, &groups).expect("concurrent write");
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().expect("writer thread");
+    }
+    let surviving = read_allowlist_groups(&dir);
+    assert!(sets.contains(&surviving), "surviving record is one writer's exact set: {surviving:?}");
+    let leftovers: Vec<String> = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "no temp file left behind: {leftovers:?}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join(ALLOWLIST_FILE))
+            .expect("record metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "record stays private");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn allowlist_rejection_names_tool_group_and_toggle() {
     let message = allowlist_rejection("titer_delete_node");
     assert!(message.contains("titer_delete_node"), "names the tool: {message}");
@@ -496,9 +617,9 @@ fn allowed_for(groups: &[&str]) -> HashSet<String> {
 #[test]
 fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-    // Default allowlist (read group only): exactly the seven read
-    // tools — no titer_send_feedback, because the server does not
-    // advertise it either.
+    // Read group only (the pre-2.16 default): exactly the seven
+    // read tools — no titer_send_feedback, because the server does
+    // not advertise it either.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
     assert_eq!(entry["command"], "/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
     assert_eq!(
@@ -548,7 +669,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 123, "all tools on by default: {tools:?}");
+    assert_eq!(tools.len(), 123, "all groups on means all tools: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");

@@ -1,7 +1,7 @@
 // Round 10 composition pins: daily flush (standalone:
 // node --import tsx tests/plane10/telemetry-flush.ts).
 import { flushTelemetryQueue } from "../../src/lib/telemetry-flush";
-import { setTelemetryConsent } from "../../src/lib/telemetry-consent";
+import { setTelemetryConsent, settleTelemetryNotice } from "../../src/lib/telemetry-consent";
 import { recordAnalysisRun, readUsageAccumulator } from "../../src/lib/telemetry-usage";
 import { loadTelemetryLastSentDay, loadTelemetryQueue } from "../../src/lib/telemetry-schema";
 
@@ -47,6 +47,7 @@ await check("both categories off (declined under the old ask): flush is a no-op 
 
 await check("consented usage: yesterday payload sends once, marks sent, resets counters", async () => {
   store.clear();
+  store.set("titer.telemetry.asked", "1"); // notice settled: flush may send
   setTelemetryConsent("usage", true);
   recordAnalysisRun("anova");
   recordAnalysisRun("anova");
@@ -66,6 +67,7 @@ await check("consented usage: yesterday payload sends once, marks sent, resets c
 
 await check("send failure queues the payload; counters transfer to it (no per-day recount)", async () => {
   store.clear();
+  store.set("titer.telemetry.asked", "1"); // notice settled: flush may send
   setTelemetryConsent("usage", true);
   recordAnalysisRun("anova");
   const post = async () => false;
@@ -83,6 +85,23 @@ await check("send failure queues the payload; counters transfer to it (no per-da
   eq(await flushTelemetryQueue({ today: "2026-12-17", post }), "queued", "retry outcome");
   eq(loadTelemetryQueue().filter((p) => p.day === "2026-12-15").length, 1, "no duplicate day");
   eq(loadTelemetryQueue().length, 1, "no second payload from the same counters");
+});
+
+await check("unset + notice unsettled: collects but builds/posts nothing until settled", async () => {
+  store.clear(); // never asked: usage resolves ON by default
+  recordAnalysisRun("anova");
+  eq(readUsageAccumulator().analysesRunByType["anova"], 1, "collector records while notice pending");
+  let posts = 0;
+  const post = async () => { posts++; return true; };
+  eq(await flushTelemetryQueue({ today: "2026-12-16", post }), "idle", "unsettled flush outcome");
+  eq(posts, 0, "nothing posted before the notice is answered");
+  eq(loadTelemetryQueue(), [], "no payload built before the notice is answered");
+  eq(readUsageAccumulator().analysesRunByType["anova"], 1, "counters wait on-device");
+  // Answering keep-on settles the notice; the next flush sends.
+  settleTelemetryNotice(true);
+  eq(await flushTelemetryQueue({ today: "2026-12-16", post }), "sent", "settled flush sends");
+  eq(posts, 1, "one post after settling");
+  eq(loadTelemetryQueue(), [], "queue drained after settling");
 });
 
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);

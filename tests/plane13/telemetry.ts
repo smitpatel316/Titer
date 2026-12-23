@@ -57,6 +57,7 @@ let pass = 0;
 const failures: string[] = [];
 async function check(name: string, fn: () => Promise<void> | void): Promise<void> {
   store.clear();
+  store.set("titer.telemetry.asked", "1"); // notice settled: flush may build/send (sweep 163)
   try {
     await fn();
     pass++;

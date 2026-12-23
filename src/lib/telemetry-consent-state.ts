@@ -25,6 +25,14 @@
 //   this key absent — that was a decline, and a decline stays off.
 //   Storage that throws reads OFF (the safe direction).
 //
+// Writes are verified by read-back (`writeTelemetryCategoryFlag`):
+// a choice that cannot be persisted is held as a session override
+// so it still reads as chosen in this run — turning OFF with a
+// throwing store must not resolve back ON under the never-asked
+// default — without settling the notice marker or flipping the
+// other category. The notice stays unsettled, so the choice is
+// re-asked (and persistence retried) next launch.
+//
 // This module is import-free and never throws, so every layer —
 // including the schema/ingest side — can share it.
 
@@ -60,12 +68,80 @@ export function telemetryNoticeSettled(): boolean {
   return readRaw(TELEMETRY_ASKED_KEY) === "1";
 }
 
+/** Session overrides for choices whose persistence failed
+ *  verification, keyed by category, with the raw stored value
+ *  seen at failure time. Cleared by the next verified write for
+ *  that category, by a cross-window `storage` event for its key,
+ *  or when the stored value changes underneath it (another
+ *  window's persisted choice wins). */
+const sessionOverrides = new Map<
+  TelemetryConsentCategory,
+  { on: boolean; rawAtFailure: string | null | undefined }
+>();
+
+/** Drop a session override (cross-window sync: the persisted value
+ *  another window just wrote is the authority now). */
+export function clearTelemetrySessionOverride(key: string | null): void {
+  if (key === null) {
+    sessionOverrides.clear();
+    return;
+  }
+  for (const category of ["usage", "reliability"] as const) {
+    if (KEY_FOR[category] === key) sessionOverrides.delete(category);
+  }
+}
+
+/** Write one flag and verify it by read-back (an OFF write
+ *  retries once after a remove). Returns true only when the persisted value is the
+ *  intended one. Never throws. */
+export function writeTelemetryFlag(key: string, on: boolean): boolean {
+  const want = on ? "1" : "0";
+  const attempt = (): boolean => {
+    try {
+      const s = (globalThis as { localStorage?: Storage }).localStorage;
+      if (!s || typeof s.setItem !== "function") return false;
+      s.setItem(key, want);
+    } catch {
+      return false;
+    }
+    return readRaw(key) === want;
+  };
+  if (attempt()) return true;
+  if (on) return false; // never remove a prior explicit "0" on a failed "1"
+  try {
+    (globalThis as { localStorage?: Storage }).localStorage?.removeItem(key);
+  } catch {
+    // The retry below is the last attempt either way.
+  }
+  return attempt();
+}
+
+/** Persist one category's choice, verified. On failure the choice
+ *  is held as a session override (reads as chosen this run, the
+ *  other category and the notice marker untouched) and false is
+ *  returned so callers that settle the notice can leave it
+ *  unsettled. Never throws. */
+export function writeTelemetryCategoryFlag(category: TelemetryConsentCategory, on: boolean): boolean {
+  if (writeTelemetryFlag(KEY_FOR[category], on)) {
+    sessionOverrides.delete(category);
+    return true;
+  }
+  sessionOverrides.set(category, { on, rawAtFailure: readRaw(KEY_FOR[category]) });
+  return false;
+}
+
 /** The stored choice for a category before defaults apply:
- *  true/false for an explicit "1"/"0", null when unset (absent or an
- *  unusable value), undefined when storage throws. */
+ *  true/false for an explicit "1"/"0" (or a session override whose
+ *  persistence failed), null when unset (absent or an unusable
+ *  value), undefined when storage throws. */
 export function storedTelemetryChoice(category: TelemetryConsentCategory): boolean | null | undefined {
   const raw = readRaw(KEY_FOR[category]);
   if (raw === undefined) return undefined;
+  const override = sessionOverrides.get(category);
+  if (override !== undefined) {
+    if (raw === override.rawAtFailure) return override.on;
+    sessionOverrides.delete(category); // stored value moved: it wins
+  }
   if (raw === "1") return true;
   if (raw === "0") return false;
   return null;
