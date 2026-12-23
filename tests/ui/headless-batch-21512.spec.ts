@@ -14,11 +14,14 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript((version) => {
     localStorage.setItem("titer.whats-new-seen", version);
   }, packageVersion);
-  const decline = page.getByRole("button", { name: "Don't share", exact: true });
-  await page.addLocatorHandler(decline, async () => {
-    await decline.click();
-  });
   await openHeadlessApp(page);
+  // Answer the first-run feedback prompt up front: the locator-handler
+  // version intercepted later actions and looped until the test timed
+  // out even though the folder had already been created.
+  const decline = page.getByRole("button", { name: "Don't share", exact: true });
+  await decline.waitFor({ state: "visible", timeout: 30000 });
+  await decline.click();
+  await expect(decline).toBeHidden();
 });
 
 test("seq 954: New Folder creates a folder row that renames inline", async ({ page }) => {

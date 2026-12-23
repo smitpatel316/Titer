@@ -191,7 +191,7 @@ import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { AppShell } from "../../src/components/app-shell";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { waitForRevision } from "../../src/store/mcp-dispatch-types";
-import { cancelR, readDataBytes, type McpJob } from "../../src/native";
+import { cancelR, readDataBytes, readPrismBytes, type McpJob } from "../../src/native";
 import { serializeProjectFile, parseProjectText } from "../../src/lib/project-file";
 import { setFlowEnabled } from "../../src/flow/feature-flag";
 import { compensateColumns, invertMatrix, type FlowCompensationState } from "../../src/flow/compensation";
@@ -341,7 +341,12 @@ function Driver() {
       /** Mock-FS file bytes (the .prism ZIP check needs real bytes;
        *  mock.getFile decodes text lossily). */
       async fileBytes(path: string): Promise<number[]> {
-        return Array.from(await readDataBytes(path));
+        // Route by extension like production: the shell's read
+        // commands each have their own allowlist (read_data_bytes is
+        // xlsx/csv only), so reading a .prism through it only worked
+        // while the mock accepted every extension.
+        const prism = /\.(prism|pzf|pzm)$/i.test(path);
+        return Array.from(await (prism ? readPrismBytes(path) : readDataBytes(path)));
       },
       /** Open a .hlx from the mock FS into the store (the headless
        *  titer_open_project: parse + loadProject, marked saved-clean

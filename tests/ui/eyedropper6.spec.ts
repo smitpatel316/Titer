@@ -30,7 +30,7 @@ const openMenu = async (page: import("./fixtures").Page, mode: "present" | "abse
   await page.evaluate(() => {
     (window as unknown as { __openMenu: () => void }).__openMenu();
   });
-  await page.waitForTimeout(500);
+  await expect(page.getByRole("menu").first()).toBeVisible();
 };
 const picked = (page: import("./fixtures").Page) =>
   page.evaluate(() => (window as unknown as { __picked: string[] }).__picked);
@@ -39,22 +39,19 @@ const item = (page: import("./fixtures").Page) => page.getByRole("menuitem", { n
 test("eyedropper present (mocked picker): menu offers the pick and applies its hex", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 750 });
   await page.goto("/tests/ui/graph-text2.html");
-  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible();
+  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible({ timeout: 30000 });
   await openMenu(page, "present");
   await expect(item(page)).toBeVisible();
-  await page.screenshot({ path: "/tmp/plane6-eyedropper-present.png" });
   await item(page).click();
-  await page.waitForTimeout(500);
-  expect(await picked(page)).toEqual(["#12a34a"]);
+  await expect.poll(() => picked(page)).toEqual(["#12a34a"]);
 });
 
 test("eyedropper absent: no EyeDropper, no menu item, pick is null", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 750 });
   await page.goto("/tests/ui/graph-text2.html");
-  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible();
+  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible({ timeout: 30000 });
   await openMenu(page, "absent");
   await expect(item(page)).toHaveCount(0);
-  await page.screenshot({ path: "/tmp/plane6-eyedropper-absent.png" });
   const direct = await page.evaluate(async () => {
     const dyn = (s: string) => import(/* @vite-ignore */ s);
     const eye = await dyn("../../src/lib/eyedropper.ts");
@@ -67,18 +64,18 @@ test("eyedropper absent: no EyeDropper, no menu item, pick is null", async ({ pa
 test("eyedropper cancel and invalid answer apply nothing", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 750 });
   await page.goto("/tests/ui/graph-text2.html");
-  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible();
+  await expect(page.locator(".js-plotly-plot svg.main-svg").first()).toBeVisible({ timeout: 30000 });
   await openMenu(page, "cancel");
   await expect(item(page)).toBeVisible();
   await item(page).click();
-  await page.waitForTimeout(500);
+  await expect(item(page)).toBeHidden();
   expect(await picked(page)).toEqual([]);
   await page.keyboard.press("Escape");
 
   await openMenu(page, "invalid");
   await expect(item(page)).toBeVisible();
   await item(page).click();
-  await page.waitForTimeout(500);
+  await expect(item(page)).toBeHidden();
   expect(await picked(page)).toEqual([]);
   await page.keyboard.press("Escape");
 });

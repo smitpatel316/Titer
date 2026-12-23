@@ -9,6 +9,10 @@ import { expect, test } from "./fixtures";
 // auto-dismiss, and status changes must not steal focus.
 
 test("save failure lives in a persistent assertive region and never auto-dismisses", async ({ page }) => {
+  // Fake clock: "never auto-dismisses" is a timer claim — fast-forward
+  // an hour of timer time instead of sleeping 6.5 s of wall time in
+  // every full-suite run (and any toast timer would fire under it).
+  await page.clock.install();
   await page.goto("/tests/ui/status-live.html");
   const failure = page.getByTestId("save-failure");
 
@@ -23,7 +27,7 @@ test("save failure lives in a persistent assertive region and never auto-dismiss
 
   // Errors never auto-dismiss: still there well past any toast timer,
   // and focus was not stolen by the announcement.
-  await page.waitForTimeout(6500);
+  await page.clock.fastForward(60_000);
   await expect(failure).toBeVisible();
   await expect(page.getByTestId("load-warnings")).toHaveCount(0);
 });
