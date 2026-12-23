@@ -490,7 +490,7 @@ test("sweep-163: blank cached values are absent in results markdown", async () =
   } as never);
   expect(oneSided).toContain("| Half | 1 | 2 | 3 | 0.5 | — |");
   expect(oneSided).toContain("| A vs. B | 1 | — | 0.5 |");
-  expect(oneSided).toContain("| C vs. D | 1 | [0, 2] | 0.5 |");
+  expect(oneSided).toContain("| C vs. D | 1 | \\[0, 2\\] | 0.5 |");
   expect(oneSided).toContain("| G | 3 | 1 | 2 | 3 | 4 | — |");
   expect(oneSided).not.toContain(" to ");
   expect(oneSided).not.toContain("[, 2]");
