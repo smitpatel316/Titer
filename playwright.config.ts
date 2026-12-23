@@ -1,6 +1,15 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:4178";
+// Parallel lanes/shards on one box each need their own Vite server:
+// TITER_E2E_PORT=4187 npx playwright test … (default unchanged).
+// Before this, a second lane's suite died instantly with "4178 is
+// already used" — the hardcoded port made the one full run per
+// release impossible to parallelize or shard locally.
+const port = Number(process.env.TITER_E2E_PORT ?? 4178);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error(`TITER_E2E_PORT must be a port number, got ${process.env.TITER_E2E_PORT}`);
+}
+const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests/ui",
@@ -20,7 +29,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "npm run web -- --host 127.0.0.1 --port 4178 --strictPort",
+    command: `npm run web -- --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
   },
