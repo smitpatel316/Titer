@@ -1,8 +1,8 @@
 // "Descriptive statistics" (Prism's Column statistics) — a per-column summary, computed by
 // R: N, mean, SD, SEM, median, the 95% confidence interval of the mean (t-based), the
 // minimum, maximum and range, the 25th and 75th percentiles (R's type 6, Prism's method), the
-// coefficient of variation and the geometric mean (values above 0 only), the sum, the moment
-// skewness and the excess kurtosis. Not an inferential test, so there are no `stats` rows.
+// coefficient of variation and the geometric mean (values above 0 only), the sum, the adjusted
+// skewness (G1) and excess kurtosis (G2) Prism reports (seq963 proof). Not an inferential test, so there are no `stats` rows.
 import type { AnalysisOutcome, Column } from "../types";
 import { dataGroups, describedBy, extremeScale, medianOf, quantileType6Of, R_DESCRIBE, rVec } from "./base";
 import { evalNamedVector } from "../webr";
@@ -16,7 +16,9 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
   }
   // Each column's descriptives, then its CI (none under 2 values), minimum, maximum, range,
   // quartiles, CV (none under 2 values or for a mean of 0) and geometric mean (none with a value at or under 0),
-  // the sum, and the moment skewness and excess kurtosis (none under 3 values or on a constant column).
+  // the sum, and the adjusted Fisher-Pearson skewness G1 and excess kurtosis G2 Prism
+  // reports (seq963: Prism Alpha skewness 0.2958 = G1, not moment g1 0.2371; kurtosis
+  // none under 4 values, skewness none under 3, neither on a constant column).
   // At extreme magnitudes R's sd/quantile arithmetic squares the deviations
   // raw: past ~1e154 they overflow to Inf (SD/SEM/CI/CV blank) and past
   // ~1e-154 they underflow toward subnormals (SD off by ~1e-5 relative).
@@ -32,7 +34,8 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
     `G<-list(${scaledGroups.map((g) => rVec(g.values)).join(",")});c(${R_DESCRIBE},` +
       "unlist(lapply(seq_along(G),function(i){x<-G[[i]];n<-length(x);s<-if(n>1)sd(x) else NA;" +
       "h<-if(n>1)qt(0.975,n-1)*s/sqrt(n) else NA;q<-quantile(x,c(0.25,0.75),type=6,names=FALSE);" +
-      "d<-x-mean(x);m2<-mean(d^2);sk<-if(n>2&&m2>0)mean(d^3)/m2^1.5 else NA;ku<-if(n>2&&m2>0)mean(d^4)/m2^2-3 else NA;" +
+      "d<-x-mean(x);m2<-mean(d^2);sk<-if(n>2&&m2>0)sqrt(n*(n-1))/(n-2)*mean(d^3)/m2^1.5 else NA;" +
+      "ku<-if(n>3&&m2>0)((n+1)*(mean(d^4)/m2^2-3)+6)*(n-1)/((n-2)*(n-3)) else NA;" +
       "setNames(c(mean(x)-h,mean(x)+h,min(x),max(x),max(x)-min(x),q,if(mean(x)!=0)100*s/mean(x) else NA," +
       "if(all(x>0))exp(mean(log(x))) else NA,sum(x),sk,ku)," +
       'paste0(c("lo_","hi_","min_","max_","r_","q1_","q3_","cv_","gm_","sum_","sk_","ku_"),i-1))})))',
@@ -95,8 +98,9 @@ export async function runDescriptiveStatistics(columns: Column[]): Promise<Analy
     notes:
       "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th " +
       "percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. " +
-      "Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a " +
-      "normal distribution); both need at least 3 values and a non-constant column. " +
+      "Skewness and kurtosis are the adjusted Fisher–Pearson coefficients (G1 and excess G2, as " +
+      "Prism reports; 0 for a normal distribution); skewness needs at least 3 values, kurtosis " +
+      "at least 4, and both a non-constant column. " +
       "Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
   };
 }
