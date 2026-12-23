@@ -11,26 +11,34 @@
 // Ratchet: tests/coverage-baseline.json records the floor. `--check`
 // fails when either figure drops more than 0.5pp below baseline
 // (run-to-run variance observed in CI: 28.38 vs 28.05); `--update-baseline` raises the floor to the
-// current numbers and refuses to lower it.
+// current numbers and refuses to lower it; it requires --whole-suite
+// attestation so subset/shard raw cannot raise the floor (C7).
 import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { canUpdateBaseline, resolveRawDir, unresolvedSrcEntries } from "./coverage-report-lib.mjs";
 
 const root = process.cwd();
 // --raw-dir: report on a merged shard raw dir (docs/gate.md).
 const rawDirArg = process.argv.indexOf("--raw-dir");
-const rawDir = rawDirArg >= 0 ? join(root, process.argv[rawDirArg + 1]) : join(root, "coverage", "raw");
+const rawDir = resolveRawDir(root, rawDirArg >= 0 ? process.argv[rawDirArg + 1] : null);
 const baselinePath = join(root, "tests", "coverage-baseline.json");
 const check = process.argv.includes("--check");
 const update = process.argv.includes("--update-baseline");
+const wholeSuite = process.argv.includes("--whole-suite");
 // Sweep 134: an unknown flag (a typo'd --check in CI) used to report
 // and exit 0 — the ratchet silently never ran. Fail closed.
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg === "--raw-dir") { i++; continue; }
-  if (arg !== "--check" && arg !== "--update-baseline") {
-    console.error(`coverage: unknown argument ${arg} (expected --check, --update-baseline or --raw-dir <dir>)`);
+  if (arg !== "--check" && arg !== "--update-baseline" && arg !== "--whole-suite") {
+    console.error(`coverage: unknown argument ${arg} (expected --check, --update-baseline --whole-suite or --raw-dir <dir>)`);
     process.exit(2);
   }
+}
+if (!canUpdateBaseline({ update, wholeSuite })) {
+  console.error("coverage: --update-baseline needs --whole-suite attestation (raw is the whole suite, " +
+    "unsharded or all shards merged) — subset raw must not raise the floor");
+  process.exit(2);
 }
 if (rawDirArg >= 0 && !process.argv[rawDirArg + 1]) {
   console.error("coverage: --raw-dir needs a directory");
@@ -81,9 +89,11 @@ function resolveSource(entry) {
   }
   return sourceBlobs.get(entry.sourceRef);
 }
+const unresolved = [];
 for (const file of readdirSync(rawDir)) {
   if (!file.endsWith(".json")) continue;
   const entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
+  unresolved.push(...unresolvedSrcEntries(entries, resolveSource));
   for (const entry of entries) {
     const match = /\/src\/([^?]+)/.exec(entry.url ?? "");
     const source = resolveSource(entry);
@@ -101,6 +111,12 @@ for (const file of readdirSync(rawDir)) {
     mod.entries.push(ranges);
     modules.set(key, mod);
   }
+}
+
+if (unresolved.length > 0) {
+  console.error(`coverage: ${unresolved.length} /src/ entr${unresolved.length === 1 ? "y" : "ies"} with unresolved source ` +
+    `(missing sourceRef blob under ${join(rawDir, "sources")}) — refusing to undercount: ${unresolved.slice(0, 5).join(", ")}`);
+  process.exit(2);
 }
 
 let SourceMapConsumer = null;
