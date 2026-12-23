@@ -9,9 +9,11 @@ landing workflow.
 
 ## Working model
 
-Fixes and features land in batches. One staging branch, one full gate on the
-staging tip, then one merge, one tag, one release. A lane that introduces a
-regression does not merge. Never waive a red gate.
+Fixes and features land in batches. Targeted tests per change (the
+specific UI/feature test plus relevant unit/pins, fast); ONE full
+E2E run per release at cut on the staging tip, then one merge, one
+tag, one release. Fewer, bigger releases. A lane that introduces a
+regression does not merge. Never waive a red gate. See docs/gate.md.
 
 ## The bar
 

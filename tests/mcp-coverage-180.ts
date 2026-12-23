@@ -321,8 +321,8 @@ const invariants = new Map<string, { ok: boolean; detail: string }>();
       grouped.length === toolNames.size &&
       groupedSet.size === grouped.length &&
       [...toolNames].every((t) => groupedSet.has(t)) &&
-      defaultGroups.length === 1 &&
-      defaultGroups[0] === "read",
+      JSON.stringify([...defaultGroups].sort()) ===
+        JSON.stringify(["analyses", "discovery", "graphs", "read", "read_more", "settings", "tables", "tabs"]),
     detail: `${allowlist.size} allowlist groups covering ${grouped.length} tools (${groupedSet.size} unique), default=[${defaultGroups}]`,
   });
   invariants.set("dispatch-gate", {
@@ -793,7 +793,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 123 tools exactly once; default = read group only.",
+    note: "14 groups covering all 123 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (88 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -811,11 +811,18 @@ const ROWS: Row[] = [
       "This row guards the landed surface against regression.",
     checks: [
       { kind: "tools", tools: ["titer_get_preferences", "titer_set_preference", "titer_update_status"] },
+      { kind: "toolGroup", group: "settings", tool: "titer_get_preferences" },
       { kind: "toolGroup", group: "settings", tool: "titer_set_preference" },
       { kind: "toolGroup", group: "settings", tool: "titer_update_status" },
       { kind: "sourceContains", file: "mcpDispatch", text: "executeSetPreference" },
       { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "Object.hasOwn(MCP_PREFERENCES, key)" },
       { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "stale cached manifest" },
+      // Sweep 162: the server instructions / settings-group copy must
+      // not overclaim — set_preference is a second non-project
+      // mutating tool, and only the agent-visible scalar subset is
+      // exposed, not every Preferences-dialog setting.
+      { kind: "sourceContains", file: "mcp.rs", text: "Two mutating tools do not touch the project" },
+      { kind: "sourceContains", file: "mcp.rs", text: "Read and set the agent-visible scalar Preferences-dialog settings" },
     ],
   },
   {

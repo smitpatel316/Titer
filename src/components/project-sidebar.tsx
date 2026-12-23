@@ -478,9 +478,15 @@ export function ProjectSidebar({ workspaceItems }: {
   // collapsed state too, except a fold the user just made by hand
   // while this sheet is active: that intent stands until the active
   // sheet changes or the folder is opened again.
-  const manuallyFoldedRef = React.useRef<{ folderId: string; activeNodeId: string | null } | null>(
-    null,
-  );
+  // Sweep 162: one record PER folder (folderId -> the active sheet
+  // at fold time). A single slot meant folding a second folder
+  // overwrote the first folder's record, so a later undo/refold of
+  // the first auto-unfolded it despite the manual-fold intent.
+  const manuallyFoldedRef = React.useRef<Map<string, string | null>>(new Map());
+  const prevActiveFolderRef = React.useRef<{
+    activeNodeId: string | null;
+    folderId: string | undefined;
+  } | null>(null);
   const activeTable = tables.find(
     (t) => t.id === activeNodeId || t.children.some((c) => c.id === activeNodeId),
   );
@@ -491,29 +497,42 @@ export function ProjectSidebar({ workspaceItems }: {
   const activeFolderCollapsed = activeFolder?.collapsed;
   React.useEffect(() => {
     const manual = manuallyFoldedRef.current;
-    if (manual && manual.activeNodeId !== activeNodeId) manuallyFoldedRef.current = null;
+    // Active sheet changed: a manual fold stands only for the sheet
+    // that was active when it was made (sweep 160/161).
+    for (const [folderId, foldedActiveNodeId] of manual) {
+      if (foldedActiveNodeId !== activeNodeId) manual.delete(folderId);
+    }
     // Sweep 161: the manual fold only stands for its own folder —
     // if the active sheet's folder is now a different one (the table
-    // was moved/ungrouped, undo, MCP) without the sheet changing,
-    // the stale record must not suppress a later auto-unfold.
-    if (manual && activeFolderId !== manual.folderId) manuallyFoldedRef.current = null;
-    if (!activeFolderId) return;
-    if (!activeFolderCollapsed) {
-      if (manuallyFoldedRef.current?.folderId === activeFolderId)
-        manuallyFoldedRef.current = null;
-      return;
+    // was moved/ungrouped, its folder deleted, undo, MCP) without
+    // the sheet changing, the stale records for both the folder it
+    // left and the one it entered must not suppress an auto-unfold.
+    const prevActiveFolder = prevActiveFolderRef.current;
+    if (
+      prevActiveFolder &&
+      prevActiveFolder.activeNodeId === activeNodeId &&
+      prevActiveFolder.folderId !== activeFolderId
+    ) {
+      if (prevActiveFolder.folderId) manual.delete(prevActiveFolder.folderId);
+      if (activeFolderId) manual.delete(activeFolderId);
     }
-    if (manuallyFoldedRef.current?.folderId === activeFolderId) return;
+    prevActiveFolderRef.current = { activeNodeId, folderId: activeFolderId };
+    // A folder that has been opened again, or deleted, no longer
+    // carries a manual-fold record.
+    for (const folderId of manual.keys()) {
+      const folder = folders.find((candidate) => candidate.id === folderId);
+      if (!folder || !folder.collapsed) manual.delete(folderId);
+    }
+    if (!activeFolderId || !activeFolderCollapsed) return;
+    if (manual.has(activeFolderId)) return;
     setFolderCollapsed(activeFolderId, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNodeId, activeFolderId, activeFolderCollapsed]);
   // A folder fold/unfold by hand (row click, triangle, ←/→): record
   // a fold so the effect above does not fight it, clear on unfold.
   const toggleFolderCollapsed = (folder: TableFolder) => {
-    if (!folder.collapsed)
-      manuallyFoldedRef.current = { folderId: folder.id, activeNodeId };
-    else if (manuallyFoldedRef.current?.folderId === folder.id)
-      manuallyFoldedRef.current = null;
+    if (!folder.collapsed) manuallyFoldedRef.current.set(folder.id, activeNodeId);
+    else manuallyFoldedRef.current.delete(folder.id);
     setFolderCollapsed(folder.id, !folder.collapsed);
   };
 

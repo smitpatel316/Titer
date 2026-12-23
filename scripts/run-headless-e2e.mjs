@@ -4,30 +4,70 @@
 // seq 923 multi-window spec, and the seq 931/932/935 migrated MCP-suite
 // cases (numeric 68, core, state, Plotly, FlowJo job chain); the Mac
 // gate GUI leg is residue-only (suite.py --only, mac-gate.sh).
-// --all: the whole Playwright UI suite. --coverage: collect Chromium
-// JS coverage and print the TS coverage report; the ratchet check
-// runs only with --all (sweep 133: the baseline is a whole-suite
-// figure, so checking the headless batch against it always failed
-// and taught people to ignore the ratchet).
+// --all: the whole Playwright UI suite. This IS the E2E suite —
+// there is no separate "UI components" run beside it (docs/gate.md).
+// --coverage: collect Chromium JS coverage and print the TS coverage
+// report; the ratchet check runs only on the whole suite (sweep 133:
+// the baseline is a whole-suite figure, so checking a subset against
+// it always failed and taught people to ignore the ratchet). Coverage
+// is nightly/RC only, not per-gate: instrumentation + raw writes are
+// the expensive part (19 GB raw crashed the Mac disk; raw is now
+// deduplicated + capped, tests/ui/coverage-raw.ts). Sharded coverage
+// (--shard i/n): each shard collects raw only; merge the shards'
+// coverage/raw dirs and run coverage-report --check once on the merge.
+// Raw is deleted after a successful report (--keep-raw retains; a
+// failed report keeps it for debugging, bounded by the cap).
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
+// Playwright flags that do not narrow which tests run. Anything else
+// (spec path, --grep, --shard, --project, unknown flag) is not the
+// whole suite and must not ratchet. The old `passthrough.length===0`
+// check meant the gate's own --workers/--fully-parallel silently
+// disabled the ratchet on every warm-gate run.
+const NON_NARROWING = new Map([
+  ["--workers", true], ["--fully-parallel", false], ["--reporter", true],
+  ["--retries", true], ["--timeout", true], ["--max-failures", true],
+  ["--quiet", false],
+]);
+
+/** Is this passthrough the unfiltered whole suite? (pinned) */
+export function isWholeSuite(passthrough) {
+  for (let i = 0; i < passthrough.length; i++) {
+    const [flag, inline] = passthrough[i].split("=", 2);
+    if (!NON_NARROWING.has(flag)) return false;
+    if (NON_NARROWING.get(flag) && inline === undefined) i++;
+  }
+  return true;
+}
+
+function main() {
 const args = process.argv.slice(2);
 const coverage = args.includes("--coverage");
 const all = args.includes("--all");
-const passthrough = args.filter((a) => a !== "--coverage" && a !== "--all");
+const keepRaw = args.includes("--keep-raw");
+const passthrough = args.filter((a) => a !== "--coverage" && a !== "--all" && a !== "--keep-raw");
 
 if (coverage) rmSync("coverage/raw", { recursive: true, force: true });
 const env = { ...process.env, ...(coverage ? { TITER_COVERAGE: "1" } : {}) };
-const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/seq750-print.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-fcs-open.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts", "tests/ui/headless-flow-comp4.spec.ts", "tests/ui/plane23-search.spec.ts", "tests/ui/plane24-frame-provenance.spec.ts", "tests/ui/multi-window.spec.ts", "tests/ui/headless-numeric-a.spec.ts", "tests/ui/headless-numeric-b.spec.ts", "tests/ui/headless-core.spec.ts", "tests/ui/headless-state.spec.ts", "tests/ui/headless-plotly.spec.ts", "tests/ui/headless-flow-chain.spec.ts", "tests/ui/headless-flow-axis-gate.spec.ts", "tests/ui/headless-flowjo-chain31.spec.ts", "tests/ui/headless-fcs-lane-a.spec.ts", "tests/ui/headless-flow-gate-edit.spec.ts", "tests/ui/headless-batch-21512.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
+const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/seq750-print.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-fcs-open.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts", "tests/ui/headless-flow-comp4.spec.ts", "tests/ui/plane23-search.spec.ts", "tests/ui/plane24-frame-provenance.spec.ts", "tests/ui/multi-window.spec.ts", "tests/ui/headless-numeric-a.spec.ts", "tests/ui/headless-numeric-b.spec.ts", "tests/ui/headless-core.spec.ts", "tests/ui/headless-state.spec.ts", "tests/ui/headless-plotly.spec.ts", "tests/ui/headless-flow-chain.spec.ts", "tests/ui/headless-flow-axis-gate.spec.ts", "tests/ui/headless-flowjo-chain31.spec.ts", "tests/ui/headless-fcs-lane-a.spec.ts", "tests/ui/headless-flow-gate-edit.spec.ts", "tests/ui/headless-batch-21512.spec.ts", "tests/ui/headless-prism963.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
 const run = spawnSync("npx", ["playwright", "test", ...specs], { stdio: "inherit", env, shell: process.platform === "win32" });
-if (run.status !== 0) process.exit(run.status ?? 1);
+if (!coverage) process.exit(run.status ?? 1);
 if (coverage) {
-  // Sweep 134: --all with passthrough filters (--grep, one spec) is
-  // not the whole suite either; ratchet only the unfiltered run.
-  const wholeSuite = all && passthrough.length === 0;
+  const wholeSuite = all && isWholeSuite(passthrough);
   const reportArgs = wholeSuite ? ["scripts/coverage-report.mjs", "--check"] : ["scripts/coverage-report.mjs"];
-  if (!wholeSuite) console.log("coverage: batch report only — ratchet check needs the whole suite (--all --coverage)");
+  if (!wholeSuite) console.log("coverage: subset/shard report only — ratchet needs the whole suite (--all --coverage unsharded, or merge shard raw and run coverage-report --check)");
   const report = spawnSync(process.execPath, reportArgs, { stdio: "inherit" });
-  process.exit(report.status ?? 1);
+  const code = report.status ?? 1;
+  if (code === 0 && !keepRaw && existsSync("coverage/raw")) {
+    rmSync("coverage/raw", { recursive: true, force: true });
+    console.log("coverage: raw deleted after successful report (--keep-raw to retain)");
+  }
+  // A failing suite must fail the run even when the report passes.
+  process.exit(run.status !== 0 ? (run.status ?? 1) : code);
 }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

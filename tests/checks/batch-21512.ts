@@ -714,8 +714,15 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     );
     ok(sidebar.includes("manuallyFoldedRef"), "manual fold is recorded");
     ok(
-      sidebar.includes("if (manuallyFoldedRef.current?.folderId === activeFolderId) return;"),
+      sidebar.includes("if (manual.has(activeFolderId)) return;"),
       "a manual fold is not fought by the auto-unfold",
+    );
+    // Sweep 162: per-folder records — folding a second folder must
+    // not overwrite the first folder's manual-fold record.
+    ok(
+      sidebar.includes("useRef<Map<string, string | null>>(new Map())") &&
+        sidebar.includes("manuallyFoldedRef.current.set(folder.id, activeNodeId)"),
+      "manual folds are recorded per folder",
     );
     // Row click, triangle and arrow keys all record through the helper.
     ok(

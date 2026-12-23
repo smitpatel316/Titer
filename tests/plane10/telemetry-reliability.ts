@@ -82,9 +82,10 @@ function assertNoPoison(rollup: unknown, label: string): void {
 
 // ── Consent ─────────────────────────────────────────────────────────────
 
-await t("consent defaults OFF and recorders store nothing while off", () => {
+await t("declined under the old ask: recorders store nothing while off", () => {
   freshStorage();
-  strictEqual(loadTelemetryReliabilityConsent(), false, "absent consent reads off");
+  store.set("titer.telemetry.asked", "1");
+  strictEqual(loadTelemetryReliabilityConsent(), false, "settled ask + absent key (a decline) reads off");
   beginTelemetrySession(D1);
   recordErrorClass("uncaught-exception", "TypeError");
   recordColdStartMs(500, D1);

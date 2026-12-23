@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.15.18/Titer-2.15.18-x64.dmg) is v2.15.18.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.16.0/Titer-2.16.0-x64.dmg) is v2.16.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -442,7 +442,12 @@ Titer runs analyses and renders graphs on your machine. Optional online
 features include hosted AI Chat, connected storage, the plugin marketplace,
 and feedback. Hosted AI Chat sends messages and any summary you explicitly
 include to the selected service after you consent. Titer also checks for app
-updates.
+updates. Anonymous, aggregate telemetry about how the app itself behaves
+(usage and reliability counts — never file contents, data, names, or paths,
+and no persistent ID) is on by default for new installs; either kind can be
+turned off in Preferences ▸ Privacy, where the exact payload is shown, and
+a kind you turned off or declined before stays off. See
+[docs/privacy.md](docs/privacy.md).
 
 ## Building from source
 

@@ -1,5 +1,6 @@
-// Anonymous feature-usage telemetry (Plane 10, Lane B): the opt-in
-// `usage` category of the shared v1 daily payload.
+// Anonymous feature-usage telemetry (Plane 10, Lane B): the `usage`
+// category of the shared v1 daily payload (on by default for
+// never-asked installs; explicit off always respected).
 //
 // PRIVACY CONTRACT (non-negotiable, see the Plane 10 brief): counts and
 // coarse buckets only. No persistent user/device/install ID, no account,
@@ -13,7 +14,8 @@
 // only in a session-memory Set (for distinct counting) and are never
 // persisted or sent, and AI providers are reduced to a coarse class.
 //
-// Consent: `telemetryUsage` (preferences.ts) defaults OFF. Every record
+// Consent: `telemetryUsage` (preferences.ts) resolves via the shared
+// tri-state (telemetry-consent-state.ts). Every record
 // entry point checks consent at increment time; `buildUsageRollup`
 // checks again at build time and returns null (discarding the queued
 // counters) when consent is off. Turning consent off via

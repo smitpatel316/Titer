@@ -102,8 +102,21 @@ ls -la "$WT/src-tauri/target/debug/titer" 2>&1
 df -h / | tail -1
 
 # --- 6. Playwright (Vite server only) ---
-npx playwright test > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec"; leg_fail "$ec"
-tail -5 "$WT/mac-playwright.log"
+# The Playwright suite IS the E2E suite (docs/gate.md): exactly one
+# run per release gate, sharded across machines — never the whole
+# suite here AND on XPS. TITER_UI_SHARD=1/2 runs this machine's half
+# (pair with `npm run gate:release -- --shard 2/2` on XPS);
+# TITER_SKIP_UI=1 when the other machine ran it whole. Unset = whole
+# suite (single-machine gate). No coverage here: nightly/RC only.
+if [ "${TITER_SKIP_UI:-}" = "1" ]; then
+  echo "PLAYWRIGHT_SKIPPED=TITER_SKIP_UI (full E2E ran on the other gate machine)"
+elif [ -n "${TITER_UI_SHARD:-}" ]; then
+  npx playwright test --fully-parallel --shard="$TITER_UI_SHARD" > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec shard=$TITER_UI_SHARD"; leg_fail "$ec"
+  tail -5 "$WT/mac-playwright.log"
+else
+  npx playwright test --fully-parallel > "$WT/mac-playwright.log" 2>&1; ec=$?; echo "PLAYWRIGHT_EXIT=$ec"; leg_fail "$ec"
+  tail -5 "$WT/mac-playwright.log"
+fi
 
 # --- 7. GUI E2E MCP suite, RESIDUE ONLY (seq 935; wrapper .app + open; NEVER from SSH) ---
 # Migrated cases (90 full + partial halves) assert the same pins in
@@ -342,11 +355,11 @@ if [ "$FREE_GB" -ge 5 ]; then
     # Newest first (bash 3.2 on macOS: no mapfile/sort -z).
     sorted_prev=()
     for prev_backup in ${prev_backups[@]+"${prev_backups[@]}"}; do
-      prev_mtime=$(stat -f %m "$prev_backup" 2>/dev/null || stat -c %Y "$prev_backup" 2>/dev/null || echo 0)
+      prev_mtime=$(stat -c %Y "$prev_backup" 2>/dev/null || stat -f %m "$prev_backup" 2>/dev/null || echo 0)
       inserted=0
       next_sorted=()
       for kept in ${sorted_prev[@]+"${sorted_prev[@]}"}; do
-        kept_mtime=$(stat -f %m "$kept" 2>/dev/null || stat -c %Y "$kept" 2>/dev/null || echo 0)
+        kept_mtime=$(stat -c %Y "$kept" 2>/dev/null || stat -f %m "$kept" 2>/dev/null || echo 0)
         if [ "$inserted" = "0" ] && [ "$prev_mtime" -ge "$kept_mtime" ]; then
           next_sorted+=("$prev_backup")
           inserted=1
@@ -454,7 +467,7 @@ if [ "$FREE_GB" -ge 5 ]; then
         # aside (never leave unverified ownership in the live path: a
         # retry would back it up as the pre-existing original and could
         # PASS with a stale proof endpoint) and abort the leg.
-        discovery_mtime=$(stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
+        discovery_mtime=$(stat -c %Y "$LIVE_DISCOVERY" 2>/dev/null || stat -f %m "$LIVE_DISCOVERY" 2>/dev/null || echo 0)
         smit_now=$(ps -ax -o pid=,command= | grep -F "/Applications/Titer.app/Contents/MacOS/Titer" | grep -v grep | awk '{print $1}' | head -1)
         if [ -z "$smit_now" ] && [ -z "${SMIT_PID_BEFORE:-}" ] && [ -z "${SMIT_PID_AFTER:-}" ] && [ -z "${SMIT_RESTARTED_DURING:-}" ] && [ "$discovery_mtime" -ge "${PROOF_OPEN_EPOCH:-0}" ]; then
           rm -f "$LIVE_DISCOVERY" && echo "LIVE_PROFILE_ABSENT_RESTORED (removed proof discovery.json)"

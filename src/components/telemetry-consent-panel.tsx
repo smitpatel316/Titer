@@ -1,5 +1,6 @@
-// Privacy / telemetry consent panel (Round 10, Lane D): the two opt-in
-// switches (usage, reliability — both OFF by default), the exact payload
+// Privacy / telemetry consent panel (Round 10, Lane D): the two
+// switches (usage, reliability — on by default for never-asked
+// installs, explicit off always respected), the exact payload
 // this machine would send, and the on-device send queue with per-item and
 // all delete. Mounted in Preferences ▸ Privacy and in the UI-test fixture.
 // Turning a switch off stops that category at once: setTelemetryConsent
@@ -78,9 +79,10 @@ export function TelemetryConsentPanel() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-regular text-primary">
-        Titer can send anonymous counts that help decide what to build and fix — only if you turn a kind on
-        below. Both kinds are off until you choose. Nothing here has an account, an email, or any ID for you,
-        your computer, or this install.
+        Titer sends anonymous, aggregate counts about how the app itself behaves, to help decide what to
+        build and fix. Both kinds are on by default for new installs — turn either off below and it stops at
+        once; a kind you turned off (or declined before) stays off. Nothing here has an account, an email, or
+        any ID for you, your computer, or this install, and IP addresses are not stored.
       </p>
 
       <label className="flex items-center justify-between gap-4 text-regular">
@@ -126,7 +128,7 @@ export function TelemetryConsentPanel() {
         </h4>
         <p className="text-small text-secondary" aria-describedby={previewHeadingId}>
           {preview.source === "this-machine"
-            ? "From this machine — built from the tallies collected here so far, with the kinds you turned on."
+            ? "From this machine — built from the tallies collected here so far, with the kinds that are on."
             : nothingConsented
               ? "Nothing is sent while both switches are off. This example shows the exact shape one day's payload would take if you turned a kind on."
               : "Example — this machine has no tallies to show yet. This is the exact shape a day's payload takes, filled with ones and zeros."}

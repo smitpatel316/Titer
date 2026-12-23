@@ -412,9 +412,11 @@ check("bucket helpers hit their boundaries; provider classes map the shipped pro
   }
 });
 
-check("consent defaults OFF, persists per category, and turning a category off discards its queued data", () => {
+check("consent defaults ON for never-asked installs, persists per category, and turning a category off discards its queued data", () => {
   resetStorage();
-  deepStrictEqual(loadTelemetryConsent(), { usage: false, reliability: false }, "fresh defaults are off/off");
+  deepStrictEqual(loadTelemetryConsent(), { usage: true, reliability: true }, "fresh never-asked defaults are on/on");
+  saveTelemetryConsent({ reliability: false });
+  deepStrictEqual(loadTelemetryConsent(), { usage: true, reliability: false }, "explicit reliability off respected, usage default stays on");
   saveTelemetryConsent({ usage: true });
   deepStrictEqual(loadTelemetryConsent(), { usage: true, reliability: false });
   saveTelemetryConsent({ reliability: true });

@@ -38,10 +38,21 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
-    version: "2.15.18",
-    title: "Titer 2.15.18 \u2014 Prism Multiple Variables tables write natively; sweep-161 fixes",
+    version: "2.16.0",
+    title: "Titer 2.16.0 \u2014 AI tools on by default (88 of 123), telemetry on by default with opt-out; sweep-162 fixes",
     items: [
-      "Prism export: Multiple Variables tables now write as native multivariable tables (variable types included), so multiple-regression and correlation-matrix analyses on them round-trip to Prism and back; data-set subsets (sets) are honoured by the correlation, chi-square and regression writers and importers.",
+      "AI tools: most MCP tool groups are now on by default \u2014 88 of the 123 tools, including tables, analyses, graphs, tabs and settings \u2014 so an AI assistant can do real work without setup. Destructive, export, cloud, project, feedback and flow tools stay opt-in in Settings \u2192 AI Connections, and any group you already turned off stays off.",
+      "Telemetry: anonymous, aggregate app-behaviour counts are now on by default for installs that never answered the old ask, with a one-time notice. Anyone who declined before stays off, and you can turn it off anytime in Preferences \u2192 Privacy. File contents, names, paths and AI prompts are never collected.",
+      "Prism: Multiple Variables variable types import back, multiple-regression format guards and contingency-table shapes are corrected. Descriptive-statistics and ROC analyses now import and write, and Spearman, Yates/trend and repeated-measures mappings round-trip (proofed against real Prism specimens).",
+      "Statistics: multiple-regression coefficients carry 95% confidence intervals, and rank tests warn when P < 0.05 is unreachable at the sample size.",
+      "Reports, folders and plugins: report type and string escaping are fixed, preference confirmation is bounded, manual folder folds are per-folder, and the Linux AppImage staging refuses directory destinations.",
+    ],
+  },
+  {
+    version: "2.15.18",
+    title: "Titer 2.15.18 \u2014 single-variable Prism Multiple Variables tables write natively; sweep-161 fixes",
+    items: [
+      "Prism export: single-variable Multiple Variables tables now write as native multivariable tables (variable types included, and they import back), so multiple-regression and correlation-matrix analyses on them round-trip to Prism and back; MV tables whose columns form grouped replicate/summary datasets still flatten to Column, and calculated-variable formulas, categorical level orders and the choice among multiple label variables are not written. Data-set subsets (sets) are honoured by the correlation, chi-square and regression writers and importers.",
       "Reports and CLI: dollar amounts and $math$ in names, notes and statistics stay literal text in Markdown/CSV/JSON exports, fitted curves are named in the omitted-tables notice, and extra cached-result fields are preserved instead of dropped.",
       "Clipboard and folders: drawing paste/cut can no longer land in a different tab than it started in, and a manually folded folder no longer stays folded when you switch folders.",
       "AI tools: invalid preference keys are refused cleanly, set values are visible in the activity log, and update status reports unknown instead of trusting a stale cached manifest.",

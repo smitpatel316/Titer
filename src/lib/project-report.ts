@@ -193,14 +193,22 @@ export function formatProjectReportMarkdown(
       // Sweep 161: the analysis type on every block too (CLI report
       // parity, sweep 160) — the node's type, else the cached
       // result's testType, else unknown; a subtitle does not
-      // replace it.
+      // replace it. Sweep 162: a plugin node carries
+      // pluginAnalysisId instead of analysisType (the loader
+      // deletes the latter), so it wins first like the CLI's
+      // analysis_type_of; every candidate is trimmed and a blank
+      // one falls through instead of rendering an empty Type.
       const cachedTestType =
         typeof cached === "object" &&
         cached !== null &&
         typeof (cached as { testType?: unknown }).testType === "string"
           ? (cached as { testType: string }).testType
           : undefined;
-      const typeLine = `Type: \`${codeId(node.analysisType ?? cachedTestType ?? "unknown")}\``;
+      const typeId =
+        [node.pluginAnalysisId, node.analysisType, cachedTestType]
+          .map((v) => v?.trim())
+          .find((v) => v) ?? "unknown";
+      const typeLine = `Type: \`${codeId(typeId)}\``;
       if (!cached) {
         const parts = [
           `### ${mdCell(node.name)} (\`${codeId(node.id)}\`)`,

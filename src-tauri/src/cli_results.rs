@@ -437,8 +437,11 @@ fn section_present(obj: &Value, key: &str) -> bool {
 /// A cached field carries data worth naming/preserving (sweep 161):
 /// null, an empty array/object and a blank string are the absence
 /// of data, not "other result data" — but `false` and `0` are
-/// values. Guards the omitted notice's other-data check and the
-/// cached_result_extra nesting below.
+/// values. Guards the omitted notice's other-data check and which
+/// colliding/non-string fields nest under cached_result_extra
+/// below. It does not guard an original cached_result_extra: that
+/// key is preserved whenever it exists, empty/null/blank included
+/// (CodeRabbit #495).
 fn value_present(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -518,7 +521,11 @@ pub(crate) fn omitted_result_labels(obj: &Value) -> Vec<&'static str> {
 /// fields (subtitle/summary/equation/error, which the string
 /// readers drop) nest under cached_result_extra instead of being
 /// discarded by format_json's or_insert or excluded as
-/// "represented" — present values only, mirroring the notice.
+/// "represented" — present values only (value_present), mirroring
+/// the notice. An original cached_result_extra is the exception:
+/// it nests inside the new one whenever the key exists, even when
+/// empty/null/blank (CodeRabbit #495). Other unrepresented fields
+/// pass through verbatim at the top level regardless of presence.
 pub(crate) fn extra_result_sections(obj: &Value) -> Map<String, Value> {
     let mut extra = Map::new();
     let mut nested = Map::new();
@@ -1416,6 +1423,9 @@ mod tests {
         assert_eq!(a["name"], "ANOVA", "{a}");
         assert_eq!(a["analysis_type"], "anova", "{a}");
         assert_eq!(a["status"], "ready", "{a}");
+        // Sweep 162: key presence too — a missing key indexes as
+        // Null, so the equality alone would pass vacuously.
+        assert!(a.get("subtitle").is_some(), "{a}");
         assert_eq!(a["subtitle"], Value::Null, "{a}");
         let extra = &a["cached_result_extra"];
         assert_eq!(extra["subtitle"], 123, "{a}");
@@ -1429,6 +1439,9 @@ mod tests {
         assert_eq!(extra["cached_result_extra"]["kept"], true, "{a}");
         // CodeRabbit #495: an empty/null/blank original
         // cached_result_extra is preserved inside the nest too.
+        // Sweep 162: assert the key exists — indexing a missing
+        // key yields Null, so the equality alone passes vacuously
+        // for the Null original.
         for original in [
             serde_json::json!({}),
             serde_json::Value::Null,
@@ -1437,11 +1450,13 @@ mod tests {
         ] {
             let obj = serde_json::json!({"id": "cached-id", "cached_result_extra": original});
             let extra = extra_result_sections(&obj);
-            assert_eq!(
-                extra["cached_result_extra"]["cached_result_extra"], original,
-                "{obj}"
+            let nest = &extra["cached_result_extra"];
+            assert!(
+                nest.get("cached_result_extra").is_some(),
+                "original cached_result_extra key preserved: {obj} -> {extra:?}"
             );
-            assert_eq!(extra["cached_result_extra"]["id"], "cached-id", "{obj}");
+            assert_eq!(nest["cached_result_extra"], original, "{obj}");
+            assert_eq!(nest["id"], "cached-id", "{obj}");
         }
 
         let md = export_project_results(p, None, "markdown").expect("md");

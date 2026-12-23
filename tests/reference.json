@@ -20,8 +20,8 @@
     "cv": 44.44461939,
     "geoMean": 13.53168056,
     "sum": 114.7,
-    "skewness": 2.205926356,
-    "kurtosis": 2.988556623
+    "skewness": 2.751273548,
+    "kurtosis": 7.675968908
    },
    {
     "name": "Low",
@@ -40,8 +40,8 @@
     "cv": 5.688316403,
     "geoMean": 14.82247051,
     "sum": 103.9,
-    "skewness": 0.3279737961,
-    "kurtosis": -1.026585569
+    "skewness": 0.4251026257,
+    "kurtosis": -0.6638053662
    },
    {
     "name": "High",
@@ -60,8 +60,8 @@
     "cv": 5.522645577,
     "geoMean": 19.5919028,
     "sum": 117.7,
-    "skewness": 0.2597626993,
-    "kurtosis": -0.8107687707
+    "skewness": 0.3556947251,
+    "kurtosis": 0.135257752
    },
    {
     "name": "Sparse",
@@ -80,11 +80,11 @@
     "cv": 11.76470588,
     "geoMean": 10.56821001,
     "sum": 42.5,
-    "skewness": -0.3233161507,
-    "kurtosis": -1.076266667
+    "skewness": -0.56,
+    "kurtosis": 0.928
    }
   ],
-  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a normal distribution); both need at least 3 values and a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
+  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness and kurtosis are the adjusted Fisher–Pearson coefficients (G1 and excess G2, as Prism reports; 0 for a normal distribution); skewness needs at least 3 values, kurtosis at least 4, and both a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
   "analyzed": {
    "sets": [
     {
@@ -1181,7 +1181,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.",
+  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution. “Sparse”: With 3 non-zero differences, this test cannot reach P < 0.05 however separated the data are — the smallest P value these sample sizes allow is 0.25. A non-significant result here is a sample-size limit, not evidence of no difference.",
   "analyzed": {
    "sets": [
     {
@@ -55757,35 +55757,43 @@
     "n": 9
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 3 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. “Height” and “Age” and “Dose” are strongly collinear with the other predictor(s) (VIF above 10) — their coefficient is imprecise. Row 8 has a Cook's distance of 2.40 (above 1). Durbin–Watson 2.78 — above 2.5, so the residuals may be negatively autocorrelated in row order. The residuals' size varies with the fitted values (Spearman P < 0.05) — the scatter may not be constant.",
+  "notes": "Ordinary least-squares regression of “Weight” on 3 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. “Height” and “Age” and “Dose” are strongly collinear with the other predictor(s) (VIF above 10) — their coefficient is imprecise. Row 8 has a Cook's distance of 2.40 (above 1). Durbin–Watson 2.78 — above 2.5, so the residuals may be negatively autocorrelated in row order. The residuals' size varies with the fitted values (Spearman P < 0.05) — the scatter may not be constant.",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -83.55523832,
     "stdError": 21.66019095,
     "t": -3.857548555,
-    "p": 0.01190956221
+    "p": 0.01190956221,
+    "low": -139.2345317,
+    "high": -27.87594489
    },
    {
     "term": "Height",
     "estimate": 0.8528435836,
     "stdError": 0.1620901327,
     "t": 5.261539179,
-    "p": 0.003294683329
+    "p": 0.003294683329,
+    "low": 0.4361776328,
+    "high": 1.269509534
    },
    {
     "term": "Age",
     "estimate": -0.07989299586,
     "stdError": 0.2550769974,
     "t": -0.3132112917,
-    "p": 0.7667640417
+    "p": 0.7667640417,
+    "low": -0.7355892921,
+    "high": 0.5758033004
    },
    {
     "term": "Dose",
     "estimate": 7.247267022,
     "stdError": 1.792150905,
     "t": 4.043893292,
-    "p": 0.009884695568
+    "p": 0.009884695568,
+    "low": 2.640396459,
+    "high": 11.85413758
    }
   ],
   "vif": [
@@ -56037,28 +56045,34 @@
     "n": 9
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 2 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. Row 8 has a Cook's distance of 1.53 (above 1).",
+  "notes": "Ordinary least-squares regression of “Weight” on 2 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. Row 8 has a Cook's distance of 1.53 (above 1).",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -31.69295923,
     "stdError": 32.92924729,
     "t": -0.9624562308,
-    "p": 0.3729884714
+    "p": 0.3729884714,
+    "low": -112.2679247,
+    "high": 48.88200622
    },
    {
     "term": "Height",
     "estimate": 0.4226042284,
     "stdError": 0.2306914311,
     "t": 1.831902582,
-    "p": 0.1166801189
+    "p": 0.1166801189,
+    "low": -0.1418773684,
+    "high": 0.9870858252
    },
    {
     "term": "Age",
     "estimate": 0.856194428,
     "stdError": 0.2021317953,
     "t": 4.235822607,
-    "p": 0.005464896356
+    "p": 0.005464896356,
+    "low": 0.3615957426,
+    "high": 1.350793113
    }
   ],
   "vif": [
@@ -56298,28 +56312,34 @@
     "n": 12
    }
   ],
-  "notes": "Ordinary least-squares regression of “Y” on 2 predictor(s), fit on 12 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. Row 8 has high leverage (0.520, above 2p/n = 0.500). Row 9 has high leverage (0.668, above 2p/n = 0.500) and a Cook's distance of 2.41 (above 1).",
+  "notes": "Ordinary least-squares regression of “Y” on 2 predictor(s), fit on 12 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. Row 8 has high leverage (0.520, above 2p/n = 0.500). Row 9 has high leverage (0.668, above 2p/n = 0.500) and a Cook's distance of 2.41 (above 1).",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -3460067821000,
     "stdError": 365126632800,
     "t": -9.476350147,
-    "p": 0.000005588496939
+    "p": 0.000005588496939,
+    "low": -4286041649000,
+    "high": -2634093993000
    },
    {
     "term": "X1",
     "estimate": 1.922045928,
     "stdError": 0.02741135516,
     "t": 70.11860294,
-    "p": 1.233451991e-13
+    "p": 1.233451991e-13,
+    "low": 1.860037135,
+    "high": 1.984054722
    },
    {
     "term": "X2",
     "estimate": -1.576039146,
     "stdError": 0.03481964296,
     "t": -45.26293242,
-    "p": 6.271894044e-12
+    "p": 6.271894044e-12,
+    "low": -1.654806651,
+    "high": -1.497271642
    }
   ],
   "vif": [
@@ -56759,8 +56779,8 @@
     "cv": 15.74012882,
     "geoMean": 75.45021301,
     "sum": 763,
-    "skewness": 0.1637912903,
-    "kurtosis": -1.145903721
+    "skewness": 0.1942325769,
+    "kurtosis": -1.061508363
    },
    {
     "name": "Height",
@@ -56779,8 +56799,8 @@
     "cv": 5.053244814,
     "geoMean": 175.1327303,
     "sum": 1578,
-    "skewness": -0.194692533,
-    "kurtosis": -0.8369000771
+    "skewness": -0.2360029891,
+    "kurtosis": -0.4512382421
    },
    {
     "name": "Age",
@@ -56799,8 +56819,8 @@
     "cv": 24.65414778,
     "geoMean": 38.7729186,
     "sum": 399,
-    "skewness": 0.04088384809,
-    "kurtosis": -1.166727203
+    "skewness": 0.04848227981,
+    "kurtosis": -1.098321306
    },
    {
     "name": "Dose",
@@ -56819,11 +56839,11 @@
     "cv": 46.08394925,
     "geoMean": 1.711769859,
     "sum": 19,
-    "skewness": 0.1884300309,
-    "kurtosis": -1.526149968
+    "skewness": 0.223450529,
+    "kurtosis": -1.733729409
    }
   ],
-  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a normal distribution); both need at least 3 values and a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
+  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness and kurtosis are the adjusted Fisher–Pearson coefficients (G1 and excess G2, as Prism reports; 0 for a normal distribution); skewness needs at least 3 values, kurtosis at least 4, and both a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
   "analyzed": {
    "sets": [
     {
@@ -63397,8 +63417,8 @@
     "cv": 11.76470588,
     "geoMean": 10.56821001,
     "sum": 42.5,
-    "skewness": -0.3233161507,
-    "kurtosis": -1.076266667
+    "skewness": -0.56,
+    "kurtosis": 0.928
    },
    {
     "name": "Low",
@@ -63417,11 +63437,11 @@
     "cv": 5.688316403,
     "geoMean": 14.82247051,
     "sum": 103.9,
-    "skewness": 0.3279737961,
-    "kurtosis": -1.026585569
+    "skewness": 0.4251026257,
+    "kurtosis": -0.6638053662
    }
   ],
-  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a normal distribution); both need at least 3 values and a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
+  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness and kurtosis are the adjusted Fisher–Pearson coefficients (G1 and excess G2, as Prism reports; 0 for a normal distribution); skewness needs at least 3 values, kurtosis at least 4, and both a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
   "analyzed": {
    "sets": [
     {
@@ -64321,11 +64341,11 @@
     "cv": 19.13846806,
     "geoMean": 100.8606392,
     "sum": 2057.576006,
-    "skewness": -0.5687930669,
-    "kurtosis": -0.03039876666
+    "skewness": -0.6159898942,
+    "kurtosis": 0.3329114121
    }
   ],
-  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness is the moment coefficient m3/m2^1.5 and kurtosis is the excess m4/m2^2 − 3 (0 for a normal distribution); both need at least 3 values and a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
+  "notes": "Range is Max − Min. 95% CI is the t-based confidence interval of the mean. The 25th and 75th percentiles are R's type 6, the (n + 1)p method. The coefficient of variation is SD ÷ mean. Skewness and kurtosis are the adjusted Fisher–Pearson coefficients (G1 and excess G2, as Prism reports; 0 for a normal distribution); skewness needs at least 3 values, kurtosis at least 4, and both a non-constant column. Columns with fewer than 2 values have no SD, SEM, CI or CV; the geometric mean needs every value above 0.",
   "analyzed": {
    "sets": [
     {

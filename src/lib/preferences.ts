@@ -12,6 +12,7 @@
 // format.ts can import this module and stay pure.
 
 import { preserveCorruptStoredValue } from "./stored";
+import { telemetryCategoryOn, TELEMETRY_USAGE_KEY } from "./telemetry-consent-state";
 
 // ── Zoom Reset on Switch (L1) ────────────────────────────────────────────
 
@@ -687,26 +688,24 @@ export function saveExtendedLog(on: boolean): void {
 
 // ── Anonymous Usage Telemetry (Plane 10, Lane B) ─────────────────────────
 
-/** The localStorage key for the opt-in anonymous usage-telemetry consent.
- *  Default OFF: only an explicit "1" counts as consent, so a fresh
- *  install (and any unusable stored value) collects nothing. The
- *  collector itself lives in telemetry-usage.ts; Lane D's Preferences
- *  toggles call `setUsageTelemetryConsent` there, which also discards
- *  the queued counters when consent turns off. */
-export const TELEMETRY_USAGE_KEY = "titer.telemetry-usage";
+/** The localStorage key for the anonymous usage-telemetry choice
+ *  (single-sourced in telemetry-consent-state.ts). Default ON for a
+ *  never-asked install since Dec 22 2026; an explicit "0" — including
+ *  a decline under the old opt-in ask — stays off forever. The
+ *  collector itself lives in telemetry-usage.ts; the Preferences
+ *  toggles call `setTelemetryConsent` (telemetry-consent.ts), which
+ *  also discards the queued counters when consent turns off. */
+export { TELEMETRY_USAGE_KEY };
 
 /** The event the Preferences dialog dispatches after changing the
  *  consent, so any live reader re-reads it at once. */
 export const TELEMETRY_USAGE_CHANGED_EVENT = "titer:telemetry-usage-changed";
 
-/** Whether anonymous usage telemetry is consented — false when nothing
- *  (or nothing usable) is stored. Never throws. */
+/** Whether anonymous usage telemetry is on, applying the shared
+ *  tri-state resolution (explicit choice wins; unset defaults on
+ *  only before the first-run notice was ever settled). Never throws. */
 export function loadTelemetryUsage(): boolean {
-  try {
-    return localStorage.getItem(TELEMETRY_USAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return telemetryCategoryOn("usage");
 }
 
 /** Persist the consent. Turning it off should go through
@@ -716,7 +715,7 @@ export function saveTelemetryUsage(on: boolean): void {
   try {
     localStorage.setItem(TELEMETRY_USAGE_KEY, on ? "1" : "0");
   } catch {
-    // Not kept: telemetry stays off.
+    // Not kept: the stored-state resolution applies next launch.
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_USAGE_CHANGED_EVENT));
 }

@@ -1,15 +1,21 @@
 # Privacy in Titer
 
 Titer works on your computer. Your projects, tables, and results stay in
-your files unless a feature you turned on sends something specific — and
-this page says exactly what each of those features sends.
+your files. The only things that leave it are the anonymous aggregate
+telemetry below (on by default, easy to turn off), the update check,
+and features you explicitly use that send something specific — this
+page says exactly what each of them sends.
 
-## Anonymous telemetry (opt-in, off by default)
+## Anonymous telemetry (on by default, opt-out)
 
-Titer has two optional kinds of anonymous telemetry. Both are **off**
-until you turn them on, each one separately, in **Preferences ▸ Privacy**
-(or when the one-time first-run ask offers them). Turning one off stops
-it immediately and deletes its queued payloads and tallies from your
+Titer has two kinds of anonymous, aggregate telemetry about how the
+app itself behaves: usage counts and reliability counts. Both are
+**on by default** for new installs, each one separately switchable in
+**Preferences ▸ Privacy**, and a one-time first-run notice says so and
+offers a one-click turn-off. If you turned a kind off before — or
+declined it under the old opt-in ask — it stays off; defaults never
+override a choice you already made. Turning one off stops it
+immediately and deletes its queued payloads and tallies from your
 computer.
 
 At most once a day, a kind that is on contributes its counts to one small
@@ -66,7 +72,7 @@ tallies when there are any — before anything is sent.
 - no precise timestamps — the day only (`YYYY-MM-DD`);
 - no device fingerprinting. Platform, architecture, app version, and
   operating-system major version are the coarsest environment facts sent,
-  and only with a telemetry payload you opted into.
+  and only with a telemetry payload from a kind that is on.
 
 ### Retention
 
@@ -83,8 +89,10 @@ built from fewer than 10 installs is never shown or published
 - **Delete queued payloads:** in the same section, expand any queued
   item to see its exact JSON, delete it singly, or choose **Delete all
   queued** to empty the queue.
-- The first-run ask appears once. Choosing "Not now" (or Enable for one
-  kind) settles it forever; Titer never asks again.
+- The first-run notice appears once. Keeping telemetry on, turning it
+  off there, or dismissing the notice settles it forever; Titer never
+  shows it again. Installs that already answered the old opt-in ask
+  never see the notice, and their answer stands.
 
 ### An honest note on "anonymous"
 

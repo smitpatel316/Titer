@@ -1,0 +1,4 @@
+Spearman correlation (X control vs Y, Z; two-tailed)
+X vs Y: r=1.000 P<0.0001 exact
+X vs Z: r=-0.9286 P=0.0022 exact
+Kendall: no such analysis in Prism 11.2

@@ -39,6 +39,7 @@ import { parseDateCell, parseElapsedCell, prismDateTimeConversion, type XColumnF
 import { newConstantId, readInfoConstants } from "./info-sheets";
 import { summarySubcolumns, type SummaryFormat } from "./summary-format";
 import { pairKey } from "./columns";
+import { parseCell } from "./numeric";
 
 export interface ConvertIssue {
   severity: "error" | "warning";
@@ -195,6 +196,14 @@ interface PrismDataSet {
    */
   title?: string | { string?: string };
   format?: string;
+  /** Multiple Variables (VariableDataSet): the variable's type —
+   *  "continuous" | "categorical" | "label" (seq701 specimen; the
+   *  writer emits the same shape) — and whether it was set by hand.
+   *  Sweep 162: the importer reads both back (see the table loop);
+   *  before that a manual numeric-coded categorical re-imported as
+   *  continuous and a manual label was lost. */
+  currentType?: string;
+  isManual?: boolean;
   replicates?: { cellAttributes?: PrismCellAttributes[] }[];
   /** `y_replicates` datasets carry this instead of `replicates`: a list of
    *  ranges, each covering one or more replicate subcolumns ("0~1" = two,
@@ -488,6 +497,9 @@ interface PrismAnalysisParameters {
     modelComparison?: { type?: string; modelToCompare?: PrismFitModel };
     data?: {
       handleReplicatesAs?: string;
+      /** ROC (seq963 specimen): the control/patient score datasets. */
+      controlID?: { col?: { uid?: string; title?: string } };
+      patientID?: { col?: { uid?: string; title?: string } };
       range?: {
         minX?: { enabled?: boolean; value?: unknown };
         maxX?: { enabled?: boolean; value?: unknown };
@@ -509,6 +521,22 @@ interface PrismAnalysisParameters {
       differenceBetweenProportions?: { calculate?: boolean };
       proportions?: { calculate?: boolean };
       associationMeasures?: { calculate?: boolean };
+      /** Descriptive statistics (seq963 specimen): the calc checkboxes. */
+      sum?: boolean;
+      mean?: boolean;
+      meanCI?: boolean;
+      coefficientOfVariation?: boolean;
+      skewnessAndKurtosis?: boolean;
+      minMaxRange?: boolean;
+      median?: boolean;
+      medianCI?: boolean;
+      percentiles?: boolean;
+      geometricMean?: boolean;
+      geometricMeanCI?: boolean;
+      harmonicMean?: boolean;
+      harmonicMeanCI?: boolean;
+      quadraticMean?: boolean;
+      quadraticMeanCI?: boolean;
       /** Survival: which curve comparisons were asked for. */
       twoGroupsLogrankTest?: boolean;
       twoGroupsGehanBreslowWilcoxonTest?: boolean;
@@ -523,9 +551,23 @@ interface PrismAnalysisParameters {
       /** Correlation (seq 963): listwise vs pairwise-complete, CI level. */
       excludeIncompleteRows?: boolean;
       confidenceLevel?: number;
+      /** Descriptive (seq963): the percentile level (specimen 90). */
+      percentileLevel?: number;
+      /** ROC (seq963): PERCENTAGE | FRACTION, CI method (WILSON_BROWN). */
+      reportResultsAs?: string;
+      confidenceMethod?: string;
     };
-    /** Correlation (seq 963): the pairwise design (ALL_VS_ALL matrix). */
-    pairwiseDesign?: { type?: string };
+    /** Correlation (seq963): ALL_VS_ALL matrix, or CONTROL_VS_ALL
+     *  (Spearman specimen: control X against every other dataset). */
+    pairwiseDesign?: { type?: string; controlID?: { col?: { uid?: string; title?: string } } };
+    /** Two-way ANOVA (seq963 RM specimen): factor labels + the
+     *  repeated-measures correction block. */
+    factorNames?: { colFactor?: string; rowFactor?: string; matchedFactor?: string };
+    repeatedMeasures?: {
+      method?: string;
+      dfMethod?: string;
+      assumeSphericity?: boolean;
+    };
     report?: { effectSizes?: boolean };
     postTests?: {
       type?: string;
@@ -1848,12 +1890,63 @@ export async function convertPrism(
       });
     }
 
+    // Sweep 162: a multivariable table's VariableDataSets carry each
+    // variable's currentType/isManual — read them back into
+    // variableTypes (manual sticks, auto re-detects on edit, per
+    // variable-types.ts), or a hand-set numeric-coded categorical
+    // re-imports as continuous and a hand-set label is lost, in
+    // Titer-written and genuine Prism 11 files alike. The file
+    // carries no label-variable CHOICE (the writer names it lost),
+    // so a label-typed column becomes the label variable — the
+    // first hand-set (manual) label if there is one, else the
+    // first label; any others stay label-typed. A duplicated
+    // column name's entry is its last dataset's, matching
+    // variable-types' ownership.
+    let importedVariableTypes: TableData["variableTypes"];
+    let firstLabelVariable: string | undefined;
+    let firstManualLabelVariable: string | undefined;
+    if (format === "multivariable") {
+      const types: NonNullable<TableData["variableTypes"]> = {};
+      layoutSets.forEach((entry, li) => {
+        const currentType = entry.set?.currentType;
+        if (currentType === undefined) return;
+        if (currentType !== "continuous" && currentType !== "categorical" && currentType !== "label") {
+          issues.push({
+            severity: "warning",
+            message: `${displayName}: dataset “${plainTitle(entry.set?.title) || "Y"}” carries variable type “${currentType}”, which Titer doesn't know; that column's type was left to auto-detect.`,
+          });
+          return;
+        }
+        for (const name of datasetColumns[setUids[li]] ?? []) {
+          // defineProperty, not assignment: a column named
+          // "__proto__" must become an entry, not the prototype
+          // (the variable-types.ts rule for name-keyed records).
+          Object.defineProperty(types, name, {
+            value: { type: currentType, manual: entry.set?.isManual === true },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+          if (currentType === "label") {
+            firstLabelVariable ??= name;
+            if (entry.set?.isManual === true) firstManualLabelVariable ??= name;
+          }
+        }
+      });
+      if (Object.keys(types).length > 0) importedVariableTypes = types;
+    }
+    const importedLabelVariable = importedVariableTypes
+      ? (firstManualLabelVariable ?? firstLabelVariable)
+      : undefined;
+
     const data: TableData = {
       columns: ["Title", ...columns.map((c) => c.name)],
       rows: Array.from({ length: rowCount }, (_, r) => [
         hasRowTitles ? (rowTitles[r] ?? null) : null,
         ...columns.map((c) => c.values[r] ?? null),
       ]),
+      ...(importedVariableTypes ? { variableTypes: importedVariableTypes } : {}),
+      ...(importedLabelVariable !== undefined ? { labelVariable: importedLabelVariable } : {}),
       ...(groups !== undefined && replicates !== undefined ? { groups, replicates } : {}),
       ...(summaryFormat !== undefined ? { summaryFormat } : {}),
       ...(xDateFormat === undefined
@@ -2669,6 +2762,31 @@ export async function convertPrism(
             "two-way-anova",
             { design: "nonparametric", posthoc: "none", posthocTarget: "groups", sets: setNames },
           ];
+        } else if (design === "REPEATED_MEASURES_BY_ROWS") {
+          // Seq963 RM specimen: rows matched (each replicate column a
+          // subject measured at every row), full model, Geisser–
+          // Greenhouse (assumeSphericity false), no post-tests. Titer's
+          // repeated-measures two-way is the same split-plot model.
+          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
+            warn("the post-hoc comparisons are not transferred — the repeated-measures two-way ANOVA imports without comparisons (only the no-post-tests shape was captured).");
+          const rm = content.repeatedMeasures;
+          if (rm?.method !== undefined && rm.method !== "OPTIONAL")
+            warn(`the repeated-measures method ${rm.method} is not transferred — Titer fits the split-plot model.`);
+          if (rm?.dfMethod !== undefined && rm.dfMethod !== "LEGACY")
+            warn(`the repeated-measures df method ${rm.dfMethod} is not transferred.`);
+          [nodeType, nodeParams] = [
+            "two-way-anova",
+            {
+              design: "repeated-measures",
+              posthoc: "none",
+              posthocTarget: "groups",
+              // Explicit both ways: absent means sphericity assumed in
+              // Titer's saved files, Prism's specimen corrects (GG).
+              sphericity: rm?.assumeSphericity === true,
+              effectSizes,
+              sets: setNames,
+            },
+          ];
         }
       }
       if (!nodeType || !nodeParams) {
@@ -2739,8 +2857,18 @@ export async function convertPrism(
       let nodeParams: Record<string, unknown> | undefined;
       if (analysisClass === "CONTINGENCY_TABLE") {
         const method = content.calc?.method ?? "";
+        // Seq963 specimens add Yates (2×2) and chi-square-for-trend
+        // (≥3 ordered rows × 2) — both are Titer contingency tests.
         const test =
-          method === "FISHER_EXACT_TEST" ? "fisher" : method === "CHI_SQUARE_TEST" ? "chi-square" : undefined;
+          method === "FISHER_EXACT_TEST"
+            ? "fisher"
+            : method === "CHI_SQUARE_TEST"
+              ? "chi-square"
+              : method === "YATES_CONTINUITY_CORRECTED_CHI_SQUARE_TEST"
+                ? "yates"
+                : method === "CHI_SQUARE_TEST_FOR_TREND"
+                  ? "trend"
+                  : undefined;
         if (parentEntry?.format !== "contingency") {
           report.analysesUnsupported.push(
             `${name} (CONTINGENCY_TABLE — the source table isn't a contingency table)`,
@@ -2766,17 +2894,20 @@ export async function convertPrism(
           .flatMap((ds) => parentEntry?.datasetColumns[inputDatasetUid(ds) ?? ""] ?? [])
           .map((n) => parentData?.columns.indexOf(n) ?? -1)
           .filter((c) => c >= 1);
+        // Sweep 162: mirror the runner exactly — an excluded cell
+        // reads as blank (dataset.ts) and parseCell decides what a
+        // number is (Number() also accepts "0x10", which the runner
+        // reads as text). Excluded-blind, a struck-through count
+        // made the shape 2 × 2 here while the runner saw 1 complete
+        // row, so the extras warnings below named the wrong losses.
+        const excludedCells = new Set(parentData?.excluded ?? []);
+        const cellUsable = (r: number, c: number) =>
+          !excludedCells.has(`${r},${c}`) && parseCell(parentData?.rows[r]?.[c] ?? null) !== null;
         const dataCols = chosenCols.filter((c) =>
-          (parentData?.rows ?? []).some((r) => {
-            const v = r[c];
-            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
-          }),
+          (parentData?.rows ?? []).some((_, r) => cellUsable(r, c)),
         );
-        const completeRows = (parentData?.rows ?? []).filter((r) =>
-          dataCols.every((c) => {
-            const v = r[c];
-            return v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
-          }),
+        const completeRows = (parentData?.rows ?? []).filter(
+          (_, r) => dataCols.length > 0 && dataCols.every((c) => cellUsable(r, c)),
         ).length;
         const is2x2 = completeRows === 2 && dataCols.length === 2;
         const odds = content.calc?.oddsRatio;
@@ -2800,11 +2931,22 @@ export async function convertPrism(
         } else if (odds?.calculate === false) {
           warn("the odds ratio is always reported by Titer on a 2 × 2 table — Prism did not calculate it, and there is no setting to hide it.");
         }
+        const trendShape =
+          (completeRows >= 3 && dataCols.length === 2) || (completeRows === 2 && dataCols.length >= 3);
+        if ((test === "yates" && !is2x2) || (test === "trend" && !trendShape)) {
+          report.analysesUnsupported.push(
+            `${name} (CONTINGENCY_TABLE ${method} — the effective ${completeRows} × ${dataCols.length} table does not fit the test)`,
+          );
+          continue;
+        }
         const association = content.calc?.associationMeasures?.calculate === true;
         [nodeType, nodeParams] = [
           "chi-square",
           {
             test,
+            // Prism choosing the trend test is the ordering
+            // confirmation Titer's runner gates on.
+            ...(test === "trend" ? { trendOrdered: true } : {}),
             ...(baptistaPike ? { oddsRatio: "baptista-pike" } : {}),
             // Always emit the bool (sweep 161): associationMeasures
             // off means effect-size CIs off, and the runner default
@@ -2814,39 +2956,72 @@ export async function convertPrism(
           },
         ];
       } else if (analysisClass === "CORRELATION") {
-        if (content.experimentalDesign !== "PARAMETRIC") {
+        // PARAMETRIC is Pearson; NONPARAMETRIC is Spearman (seq963
+        // specimen — Prism's dialog offers those two only; Kendall
+        // does not exist in Prism 11.2, so it is Titer-only and
+        // registers on write, never imports).
+        const corrMethod =
+          content.experimentalDesign === "PARAMETRIC"
+            ? "pearson"
+            : content.experimentalDesign === "NONPARAMETRIC"
+              ? "spearman"
+              : undefined;
+        if (!corrMethod) {
           report.analysesUnsupported.push(
             `${name} (CORRELATION ${content.experimentalDesign ?? "unknown design"} — Prism import mapping unavailable)`,
           );
           continue;
         }
-        // Semantics (sweep 161): the specimen sheet is an ALL_VS_ALL
-        // matrix over multivariable datasets — Titer's
+        // Semantics (sweep 161 + seq963): an ALL_VS_ALL sheet over
+        // multivariable or column datasets is Titer's
         // correlation-matrix type, not plain correlation (whose
-        // runner defaults to X vs every Y). An ALL_VS_ALL sheet over
-        // an XY table's Y datasets is plain correlation's matrix
-        // mode. Any other pairwise design, or another table format,
-        // is unsupported instead of imported as a different test.
+        // runner defaults to X vs every Y); over an XY table's Y
+        // datasets it is plain correlation's matrix mode. The
+        // Spearman specimen is CONTROL_VS_ALL on a column table
+        // (control X against Y and Z): Titer's matrix also reports
+        // the pairs not involving the control, which is named, never
+        // silent. Any other pairwise design, or another table
+        // format, is unsupported instead of imported wrong.
         const pairwiseType = content.pairwiseDesign?.type;
-        if (pairwiseType !== "ALL_VS_ALL") {
+        if (pairwiseType !== "ALL_VS_ALL" && pairwiseType !== "CONTROL_VS_ALL") {
           report.analysesUnsupported.push(
-            `${name} (CORRELATION ${pairwiseType ?? "no pairwise design"} — only the ALL_VS_ALL matrix design is transferred)`,
+            `${name} (CORRELATION ${pairwiseType ?? "no pairwise design"} — only the ALL_VS_ALL and CONTROL_VS_ALL designs are transferred)`,
           );
           continue;
+        }
+        if (pairwiseType === "CONTROL_VS_ALL") {
+          const control = setNameOf(content.pairwiseDesign?.controlID?.col?.uid);
+          if (!control || !(inputNames as (string | undefined)[]).includes(control)) {
+            report.analysesUnsupported.push(
+              `${name} (CORRELATION CONTROL_VS_ALL — the control dataset is not among the sheet's input datasets)`,
+            );
+            continue;
+          }
+          const extraPairs = ((inputNames.length - 1) * (inputNames.length - 2)) / 2;
+          if (extraPairs > 0)
+            warn(
+              `Prism correlated “${control}” against each other data set only — Titer's correlation matrix also reports the ${extraPairs} pair${extraPairs === 1 ? "" : "s"} not involving “${control}”.`,
+            );
         }
         if (content.options?.excludeIncompleteRows === true)
           warn("excluding incomplete rows is not transferred — Titer's correlation matrix uses pairwise-complete rows.");
         const confidenceLevel = content.options?.confidenceLevel;
         if (typeof confidenceLevel === "number" && Number.isFinite(confidenceLevel) && confidenceLevel !== 95)
           warn(`the ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`);
-        if (parentEntry?.format === "multivariable") {
+        if (parentEntry?.format === "multivariable" || parentEntry?.format === "column") {
           const problem = setsProblem963(2);
           if (problem) {
             report.analysesUnsupported.push(`${name} (CORRELATION — ${problem})`);
             continue;
           }
-          [nodeType, nodeParams] = ["correlation-matrix", { method: "pearson", sets: inputNames as string[] }];
+          [nodeType, nodeParams] = ["correlation-matrix", { method: corrMethod, sets: inputNames as string[] }];
         } else if (parentEntry?.format === "xy") {
+          if (pairwiseType !== "ALL_VS_ALL") {
+            report.analysesUnsupported.push(
+              `${name} (CORRELATION ${pairwiseType} — on an XY table only the ALL_VS_ALL matrix design is transferred)`,
+            );
+            continue;
+          }
           const problem = setsProblem963(2);
           if (problem) {
             report.analysesUnsupported.push(`${name} (CORRELATION — ${problem})`);
@@ -2862,10 +3037,10 @@ export async function convertPrism(
             );
             continue;
           }
-          [nodeType, nodeParams] = ["correlation", { method: "pearson", mode: "matrix" }];
+          [nodeType, nodeParams] = ["correlation", { method: corrMethod, mode: "matrix" }];
         } else {
           report.analysesUnsupported.push(
-            `${name} (CORRELATION — the source table is ${parentEntry?.format ?? "unknown"}, not multivariable or XY)`,
+            `${name} (CORRELATION — the source table is ${parentEntry?.format ?? "unknown"}, not multivariable, column or XY)`,
           );
           continue;
         }
@@ -2875,39 +3050,74 @@ export async function convertPrism(
         const dependent = setNameOf(dependentUid);
         const predictors: string[] = [];
         const predictorUids: (string | undefined)[] = [];
-        let expressible = model?.regressionType === "LS" && dependent !== undefined;
-        let unsupportedReason = "Prism import mapping unavailable for this model";
-        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING") expressible = false;
+        // Sweep 162: the FIRST (most specific) reason wins — later
+        // checks never overwrite it. Before, a bare sheet (no model
+        // at all) reported "the model has no intercept" because the
+        // intercept check ran last over an empty component list.
+        let expressible = true;
+        let unsupportedReason: string | undefined;
+        const fail = (reason: string) => {
+          expressible = false;
+          unsupportedReason ??= reason;
+        };
+        if (!model) fail("the analysis carries no regression model in the archive");
+        else if (!dependentUid) fail("the model names no dependent variable");
+        else if (dependent === undefined)
+          fail("the model's dependent variable has no imported columns");
+        // Parent-format guard (sweep 162), like contingency and
+        // correlation above: MLR is a multivariable analysis (the
+        // specimen shape; the writer registers it off any other
+        // format). Unguarded, a grouped-table MLR imported with
+        // setNameOf's stripped names ("Control" for "Control:Y1" /
+        // "Control:Mean") — columns that do not exist. A missing
+        // model/dependent is named first, above: it is the more
+        // specific reason even on the wrong table shape.
+        if (parentEntry?.format !== "multivariable") {
+          report.analysesUnsupported.push(
+            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? `the source table is ${parentEntry?.format ?? "unknown"}, not a multivariable table`})`,
+          );
+          continue;
+        }
+        if (model && model.regressionType !== "LS")
+          fail(
+            model.regressionType
+              ? `the model's regression type is ${model.regressionType} — only LS (least squares) is transferred`
+              : "the model names no regression type — only LS (least squares) is transferred",
+          );
+        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING")
+          fail(`the model is weighted (${model.weighting.type}) — weighted multiple regression is not transferred`);
         // Exactly one INTERCEPT component (sweep 161): zero is a
         // no-intercept model Titer cannot express (its runner always
         // fits an intercept), two is not a model at all.
         const components = model?.modelDef ?? [];
         const intercepts = components.filter((c) => c.componentType === "INTERCEPT");
         if (intercepts.length !== 1 || (intercepts[0]?.variables?.length ?? 0) !== 0) {
-          expressible = false;
-          unsupportedReason =
+          fail(
             intercepts.length === 0
               ? "the model has no intercept — Titer's multiple regression always fits an intercept"
-              : "the model does not have exactly one intercept component";
+              : "the model does not have exactly one intercept component",
+          );
         }
         for (const component of components) {
           if (component.componentType === "INTERCEPT") continue;
           if (component.componentType !== "ADDITIVE" || component.variables?.length !== 1) {
-            expressible = false;
+            fail(
+              `a model component is ${component.componentType ?? "unnamed"} with ${component.variables?.length ?? 0} variable(s) — only single-variable additive terms are transferred`,
+            );
             continue;
           }
           const predictorUid = component.variables[0]?.col?.uid;
           const predictor = setNameOf(predictorUid);
-          if (!predictor || predictor === dependent) expressible = false;
+          if (!predictor) fail("a predictor in the model has no imported columns");
+          else if (predictor === dependent)
+            fail(`predictor “${predictor}” is also the dependent variable`);
           else {
             predictors.push(predictor);
             predictorUids.push(predictorUid);
           }
         }
-        if (new Set(predictors).size !== predictors.length) {
-          expressible = false;
-          unsupportedReason = "a predictor appears more than once in the model";
-        }
+        if (new Set(predictors).size !== predictors.length)
+          fail("a predictor appears more than once in the model");
         // variableInfo types (sweep 161): only CONTINUOUS was
         // observed; a categorical/label dependent or predictor is
         // unsupported by name instead of imported as continuous.
@@ -2921,15 +3131,14 @@ export async function convertPrism(
           ...predictors.map((p, i): [string, string | undefined] => [p, predictorUids[i]]),
         ];
         for (const [varName, uid] of nonContinuous) {
+          if (!varName) continue;
           const type = uid ? typeByUid.get(uid) : undefined;
-          if (type !== undefined && type !== "CONTINUOUS") {
-            expressible = false;
-            unsupportedReason = `variable “${varName}” is ${type} — only CONTINUOUS variables are transferred`;
-          }
+          if (type !== undefined && type !== "CONTINUOUS")
+            fail(`variable “${varName}” is ${type} — only CONTINUOUS variables are transferred`);
         }
         if (!expressible || predictors.length === 0) {
           report.analysesUnsupported.push(
-            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason})`,
+            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? "the model has no predictors"})`,
           );
           continue;
         }
@@ -2965,6 +3174,232 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+    } else if (analysisClass === "DESCRIPTIVE_STATISTICS" || analysisClass === "ROC_CURVE") {
+      // Seq963 specimens (real Prism 11.2, synthetic tables):
+      // descriptive statistics on a column table (defaults Mean/SD/
+      // SEM + min/max/range; all-options adds the other calc
+      // booleans, handleReplicatesAs AVERAGE, percentile 90, CI 95),
+      // and ROC as Control-vs-Patient score columns — not a
+      // truth/score pair, so import re-joins the two score columns
+      // into Titer's truth/score model (the writer splits back).
+      // Anything outside the captured shapes is named unsupported,
+      // never silently dropped (the base importer already named
+      // these classes in analysesUnsupported; now they map).
+      const content = params?.content ?? {};
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        if (parentEntry.format === "grouped") return cols[0].split(":")[0];
+        return cols.length > 1 ? cols[0].replace(/_MEAN$/, "") : cols[0];
+      };
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      if (parentEntry?.format !== "column") {
+        report.analysesUnsupported.push(
+          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}, not a column table; only the column-table shape was captured)`,
+        );
+        continue;
+      }
+      if (analysisClass === "DESCRIPTIVE_STATISTICS") {
+        const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+        const tableSetNames = (parentEntry?.datasetUids ?? [])
+          .map((uid) => setNameOf(uid))
+          .filter((n): n is string => n !== undefined);
+        const ambiguous = (inputNames as (string | undefined)[]).find(
+          (n) => n !== undefined && tableSetNames.filter((m) => m === n).length > 1,
+        );
+        if (
+          inputs.length < 1 ||
+          inputNames.some((n) => n === undefined) ||
+          new Set(inputNames).size !== inputNames.length ||
+          ambiguous !== undefined
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (DESCRIPTIVE_STATISTICS — ${inputs.length < 1 ? "no input datasets in the archive" : ambiguous !== undefined ? `another dataset in the table shares the title “${ambiguous}”; Titer selects data sets by name and cannot tell them apart` : "an input dataset has no imported columns or resolves twice"})`,
+          );
+          continue;
+        }
+        if (content.data?.handleReplicatesAs !== undefined && content.data.handleReplicatesAs !== "AVERAGE")
+          warn(`handleReplicatesAs ${content.data.handleReplicatesAs} is not transferred — only AVERAGE was captured.`);
+        const calc = content.calc ?? {};
+        // Titer always reports its full set (N, mean, SD, SEM, median,
+        // 95% CI of the mean, min/max/range, quartiles, CV, geometric
+        // mean, sum, skewness, kurtosis). Prism calc options Titer
+        // does not compute are named; options Prism left off that
+        // Titer reports anyway are named as widening.
+        const notComputed: [boolean | undefined, string][] = [
+          [calc.medianCI, "the CI of the median"],
+          [calc.percentiles, `the ${content.options?.percentileLevel ?? 90}th percentile`],
+          [calc.geometricMeanCI, "the CI of the geometric mean"],
+          [calc.harmonicMean, "the harmonic mean"],
+          [calc.harmonicMeanCI, "the CI of the harmonic mean"],
+          [calc.quadraticMean, "the quadratic mean"],
+          [calc.quadraticMeanCI, "the CI of the quadratic mean"],
+        ];
+        const missing = notComputed.filter(([on]) => on === true).map(([, label]) => label);
+        if (missing.length)
+          warn(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not transferred — Titer's descriptive statistics do not compute ${missing.length === 1 ? "it" : "them"}.`);
+        const widened: [boolean | undefined, string][] = [
+          [calc.sum, "sum"],
+          [calc.mean, "mean/SD/SEM"],
+          [calc.meanCI, "95% CI of the mean"],
+          [calc.coefficientOfVariation, "coefficient of variation"],
+          [calc.skewnessAndKurtosis, "skewness and kurtosis"],
+          [calc.minMaxRange, "minimum/maximum/range"],
+          [calc.median, "median and quartiles"],
+          [calc.geometricMean, "geometric mean"],
+        ];
+        const extra = widened.filter(([on]) => on === false).map(([, label]) => label);
+        if (extra.length)
+          warn(`Titer always reports its full descriptive set, including ${extra.join(", ")}, which Prism did not calculate.`);
+        const confidenceLevel = content.options?.confidenceLevel;
+        if (typeof confidenceLevel === "number" && Number.isFinite(confidenceLevel) && confidenceLevel !== 95)
+          warn(`the ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`);
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId,
+          analysisType: "descriptive-statistics",
+          analysisParams: { sets: inputNames as string[] } as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(name);
+      } else {
+        // ROC_CURVE: controlID/patientID name the two score datasets.
+        const controlUid = content.data?.controlID?.col?.uid;
+        const patientUid = content.data?.patientID?.col?.uid;
+        const controlTitle = setNameOf(controlUid);
+        const patientTitle = setNameOf(patientUid);
+        const inputUids = inputs.map((ds) => inputDatasetUid(ds));
+        if (
+          !controlUid || !patientUid || controlUid === patientUid ||
+          !controlTitle || !patientTitle || controlTitle === patientTitle ||
+          !inputUids.includes(controlUid) || !inputUids.includes(patientUid)
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (ROC_CURVE — the control/patient datasets are missing, identical, or not among the sheet's input datasets)`,
+          );
+          continue;
+        }
+        const parentData = nodes[parentId]?.data;
+        const excluded = new Set(parentData?.excluded ?? []);
+        const scoresOf = (uid: string): { values: string[]; dropped: number; text: boolean } => {
+          const col = parentEntry?.datasetColumnIndexes?.[uid]?.[0];
+          const values: string[] = [];
+          let dropped = 0;
+          let text = false;
+          if (col === undefined || !parentData) return { values, dropped, text: true };
+          parentData.rows.forEach((row, r) => {
+            const v = row[col + 1];
+            if (v === null || v === undefined || String(v).trim() === "" || excluded.has(`${r},${col + 1}`)) {
+              if (v !== null && v !== undefined && String(v).trim() !== "") dropped++;
+              return;
+            }
+            if (!Number.isFinite(Number(v))) text = true;
+            else values.push(String(v));
+          });
+          return { values, dropped, text };
+        };
+        const control = scoresOf(controlUid);
+        const patient = scoresOf(patientUid);
+        if (control.text || patient.text || control.values.length < 1 || patient.values.length < 1) {
+          report.analysesUnsupported.push(
+            `${name} (ROC_CURVE — a control/patient dataset holds text or no scores)`,
+          );
+          continue;
+        }
+        if (control.dropped + patient.dropped > 0)
+          warn(`${control.dropped + patient.dropped} excluded score${control.dropped + patient.dropped === 1 ? "" : "s"} left out of the re-joined truth/score table.`);
+        // Prism orients the curve (swapped specimen: AUC still
+        // 0.9306 with the roles reversed), so the positive class is
+        // whichever scores higher — named when that flips the
+        // patient dataset's role, or Titer would report 1 − AUC.
+        const aucOf = (pos: string[], neg: string[]) =>
+          pos.reduce(
+            (sum, p) => sum + neg.reduce((s2, q) => s2 + (Number(p) > Number(q) ? 1 : Number(p) === Number(q) ? 0.5 : 0), 0),
+            0,
+          ) / (pos.length * neg.length);
+        let positiveTitle = patientTitle;
+        if (aucOf(patient.values, control.values) < 0.5) {
+          positiveTitle = controlTitle;
+          warn(
+            `Prism orients the ROC curve so the AUC is at least 0.5 — “${controlTitle}” scores higher than “${patientTitle}”, so “${controlTitle}” is the positive class in Titer.`,
+          );
+        }
+        const confidenceLevel = content.options?.confidenceLevel;
+        if (typeof confidenceLevel === "number" && Number.isFinite(confidenceLevel) && confidenceLevel !== 95)
+          warn(`the ${confidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`);
+        if (content.options?.confidenceMethod !== undefined && content.options.confidenceMethod !== "WILSON_BROWN")
+          warn(`the ${content.options.confidenceMethod} confidence method is not transferred.`);
+        warn(
+          "Prism's ROC standard error and sensitivity/specificity intervals (Wilson/Brown) are not transferred — Titer reports DeLong's AUC interval, so the interval can differ slightly from Prism's.",
+        );
+        if (content.options?.reportResultsAs === "FRACTION")
+          warn("Prism reported sensitivity/specificity as fractions — Titer's display format applies on open.");
+        else if (
+          content.options?.reportResultsAs !== undefined &&
+          content.options.reportResultsAs !== "PERCENTAGE"
+        )
+          warn(`reportResultsAs ${content.options.reportResultsAs} is not transferred.`);
+        // Re-join: truth/score rows, control scores first. In place
+        // only when this ROC is the table's sole analysis and the
+        // table holds exactly the two score datasets (the specimen
+        // shape) — otherwise a derived table carries the re-join and
+        // the source table is untouched.
+        const rejoined = {
+          columns: ["Title", "Truth", "Score"],
+          rows: [
+            ...control.values.map((v) => [null, controlTitle, v] as (string | null)[]),
+            ...patient.values.map((v) => [null, patientTitle, v] as (string | null)[]),
+          ],
+        };
+        const analysesOnTable = analysisSheets.filter(
+          (uid) => analysisByUid.get(uid)?.inputSheets?.[0]?.uid === parentEntry?.sheetUid,
+        ).length;
+        let rocParentId = parentId;
+        if (
+          analysesOnTable === 1 &&
+          (parentEntry?.datasetUids.length ?? 0) === 2 &&
+          parentData
+        ) {
+          nodes[parentId] = { ...nodes[parentId], data: rejoined };
+          warn(
+            `the “${controlTitle}”/“${patientTitle}” score columns were re-joined into Truth/Score columns (positive: “${positiveTitle}”) — Prism stores ROC as two score columns, Titer as truth/score.`,
+          );
+        } else {
+          const derived: ProjectNode = {
+            id: genId("table"),
+            type: "table",
+            name: `${nodes[parentId]?.name ?? "Data"} (ROC truth/score)`,
+            parentId: null,
+            tableType: "column",
+            data: rejoined,
+          };
+          nodes[derived.id] = derived;
+          rootOrder.push(derived.id);
+          childOrder[derived.id] = [];
+          rocParentId = derived.id;
+          warn(
+            `the “${controlTitle}”/“${patientTitle}” score columns were re-joined into a new Truth/Score table “${derived.name}” (positive: “${positiveTitle}”) — the source table also carries other data or analyses, so it was left untouched.`,
+          );
+        }
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId: rocParentId,
+          analysisType: "roc-curve",
+          analysisParams: { truth: "Truth", score: "Score", positive: positiveTitle } as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[rocParentId].push(node.id);
+        report.analyses.push(name);
+      }
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);
     }

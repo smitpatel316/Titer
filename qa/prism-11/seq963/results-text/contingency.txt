@@ -1,0 +1,2 @@
+Yates continuity corrected chi-square: chi2=3.610 df=1 z=1.900 P=0.0574 ns two-sided
+Chi-square test for trend (3x2): chi2=15.02 df=1 P=0.0001

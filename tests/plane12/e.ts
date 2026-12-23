@@ -292,9 +292,15 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
   check("L132 collapsing a parent resolves active descendant", /if \(!open\)[\s\S]{0,600}setActiveNode\(/.test(sidebar.split("const setOpen")[1]?.slice(0, 1200) ?? ""));
   check("L133 context menu searches table/sample children", (sidebar.split("onContextMenu")[1]?.slice(0, 900) ?? "").includes("children"));
   check("L270 thumbnail refs include info sheets", /info/.test(sidebar.split("const refs = [")[1]?.slice(0, 400) ?? ""));
-  // Sweep 161: a manual fold clears when the active folder is a
-  // different folder; folder row/triangle focus the tree.
-  check("sweep161 manual fold clears on folder mismatch", sidebar.includes("if (manual && activeFolderId !== manual.folderId) manuallyFoldedRef.current = null;"));
+  // Sweep 161/162: manual folds are per-folder records; they clear
+  // on active-sheet change, on the sheet moving out of / into a
+  // folder (or its folder being deleted), and when the folder is
+  // opened again or deleted. Folder row/triangle focus the tree.
+  check("sweep162 manual folds are per-folder", sidebar.includes("useRef<Map<string, string | null>>(new Map())") && sidebar.includes("manuallyFoldedRef.current.set(folder.id, activeNodeId)"));
+  check("sweep162 manual fold clears on active sheet change", sidebar.includes("if (foldedActiveNodeId !== activeNodeId) manual.delete(folderId);"));
+  check("sweep162 manual fold clears on move-out/delete", sidebar.includes("manual.delete(prevActiveFolder.folderId)") && sidebar.includes("if (activeFolderId) manual.delete(activeFolderId);"));
+  check("sweep162 manual fold clears when folder opened/deleted", sidebar.includes("if (!folder || !folder.collapsed) manual.delete(folderId);"));
+  check("sweep162 manual fold suppresses auto-unfold for its folder", sidebar.includes("if (manual.has(activeFolderId)) return;"));
   check("sweep161 folder row/triangle focus via selectFolder", sidebar.split("selectFolder(folder.id);").length - 1 === 2);
 
   const picker = src("src/components/remote-picker.tsx");

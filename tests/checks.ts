@@ -58105,10 +58105,11 @@ check("prune-rows wizard asks for the condition and finishes with its params", (
   });
 });
 
-check("descriptive statistics reports sum, moment skewness and excess kurtosis, pinned by hand", async () => {
-  // Skewness is the moment coefficient g1 = m3/m2^1.5 and kurtosis is the excess
-  // b2 − 3 = m4/m2^2 − 3 (a normal distribution is ~0); both are NA under 3 values
-  // or on a constant column. Values below are hand-computed (exact rational arithmetic).
+check("descriptive statistics reports sum, adjusted skewness and excess kurtosis, pinned by hand", async () => {
+  // Skewness/kurtosis are the adjusted Fisher-Pearson G1/G2 Prism reports
+  // (seq963 proof: Prism Alpha 0.2958 = G1, not moment g1 0.2371); skewness is
+  // NA under 3 values, kurtosis under 4, both on a constant column. Values
+  // below are hand-computed from the moment values (exact rational arithmetic).
   const table: TableData = {
     columns: ["Title", "Skewed", "Symmetric", "Pair", "Constant"],
     rows: [
@@ -58131,11 +58132,11 @@ check("descriptive statistics reports sum, moment skewness and excess kurtosis, 
     if (got == null || Math.abs(got - want) > 1e-9) throw new Error(`${label}: got ${got}, by hand ${want}`);
   };
   close(skewed.sum, 37, "Skewed sum");
-  close(skewed.skewness, 1.6689330728161373, "Skewed skewness");
-  close(skewed.kurtosis, 2.238725728502388, "Skewed kurtosis");
+  close(skewed.skewness, 1.9791111646809894, "Skewed skewness");
+  close(skewed.kurtosis, 4.922032984316721, "Skewed kurtosis");
   close(symmetric.sum, 15, "Symmetric sum");
   close(symmetric.skewness, 0, "Symmetric skewness");
-  close(symmetric.kurtosis, -1.3, "Symmetric kurtosis");
+  close(symmetric.kurtosis, -1.2, "Symmetric kurtosis");
   // Two values still sum, but have no skewness or kurtosis; a constant column has none either.
   close(pair.sum, 10, "Pair sum");
   if (pair.skewness != null || pair.kurtosis != null)
@@ -65934,7 +65935,7 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
     tables: [{ sheetTitle: "Measurements", format: "column", dataFormat: "y_replicates",
       sets: [{ title: "Control", replicates: [1] }], csv: [["1"], ["2"]] }],
     // Seq 704 mapped the group-comparison classes and seq 963/sweep161
-    // mapped multiple-regression import; a bare model with no intercept
+    // mapped multiple-regression import; a bare sheet with no model
     // is still unsupported by name, so it carries this pin now.
     analyses: [{ title: "Multiple regression", analysisClass: "MULTIPLE_LINEAR_REGRESSION" }],
   });
@@ -65942,7 +65943,7 @@ check("seq 278 reports unmapped Prism analyses as transfer limitations", async (
   for (const message of [formatReport(report), ...importWarnings(report)]) {
     if (!message.includes("MULTIPLE_LINEAR_REGRESSION")) continue;
     ok(message.includes("Analyses not transferred:"));
-    ok(message.includes("the model has no intercept"));
+    ok(message.includes("no regression model"));
     ok(!message.includes("not yet supported in Titer"));
   }
   strictEqual(report.analysesUnsupported.length, 1);
@@ -73447,17 +73448,17 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // Sweep 157: pin the real-data upgrade paths explicitly — seen the
   // previous release shows only the newest entry; seen one release
   // earlier (skipped one) shows both, newest first. These name the
-  // base 2.15.18 entries: when a newer entry lands on top, the
+  // base 2.16.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.17").map((e) => e.version),
-    ["2.15.18"],
-    "seen 2.15.17: only the 2.15.18 entry shows",
+    visibleWhatsNewEntries("2.15.18").map((e) => e.version),
+    ["2.16.0"],
+    "seen 2.15.18: only the 2.16.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.16").map((e) => e.version),
-    ["2.15.18", "2.15.17"],
-    "seen 2.15.16 (skipped 2.15.17): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.15.17").map((e) => e.version),
+    ["2.16.0", "2.15.18"],
+    "seen 2.15.17 (skipped 2.15.18): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -73596,50 +73597,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.15.18", "2.15.17", "2.15.16"], "prev 2.15.1 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.15.1 sees the three newer entries");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.15.0")),
-    ["2.15.18", "2.15.17", "2.15.16"],
+    ["2.16.0", "2.15.18", "2.15.17"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.18")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.15.18"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.16.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.16.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.15.18"],
+    ["2.16.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74692,8 +74693,17 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
   // Header comment + server instructions (both in mcp.rs).
   ok(mcp.includes("123 tools: 33 read-only"), "mcp.rs header must say 123 tools: 33 read-only");
   ok(
-    mcp.includes("by default only the 7 read tools below are enabled"),
-    "server instructions must say the default read group is 7 tools",
+    mcp.includes("most groups are on by default (88 tools)"),
+    "server instructions must say most groups are on by default (88 tools)",
+  );
+  ok(
+    mcp.includes("destructive, export, cloud, project,") &&
+      mcp.includes("feedback and flow groups are opt-in"),
+    "server instructions must name the opt-in groups",
+  );
+  ok(
+    mcp.includes("titer_update_status, which fetches the update"),
+    "server instructions must name the update-status channel fetch as a network exception",
   );
   ok(
     mcp.includes("33 of the 123 are read-only and 90 are not"),
@@ -85793,11 +85803,10 @@ check("L8 descriptive/transform edges: Descriptive statistics scaled at cross-si
   strictEqual(cross?.range, null);
   strictEqual(cross?.q1, -1e308);
   strictEqual(cross?.q3, 1e308);
-  // Same for the moment skewness/kurtosis at n=3: R's m2 overflows to Inf and
-  // the ratio is NaN, blanked — asserted as-is (see above).
+  // Adjusted skewness at n=3 (G1 = -sqrt(3) here); kurtosis G2 needs n>=4.
   const cross3 = await desc(["1e308", "-1e308", "1e308"]);
-  l8Close(cross3?.skewness, -1 / Math.SQRT2, 1e-12, "cross3 skewness scaled (seq 778)");
-  l8Close(cross3?.kurtosis, -1.5, 1e-12, "cross3 kurtosis scaled (seq 778)");
+  l8Close(cross3?.skewness, -Math.sqrt(3), 1e-12, "cross3 skewness scaled (seq 778)");
+  strictEqual(cross3?.kurtosis, null);
   // Constant huge column: R mean/sd stay finite (mean 1e308, SD 0), so the
   // descriptives are complete except the sum (3e308 unrepresentable -> blank,
   // matching R's Inf). The geometric mean carries the usual exp(mean(log))
@@ -88595,8 +88604,9 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   ok(script.includes('SHA_TMP="$(mktemp "$OUT_DIR/'), "the checksum must stage through a temp in OUT_DIR");
   ok(script.includes('cp "$BUILT" "$STAGED_TMP"'), "the copy must land in the staging temp");
   ok(!script.includes('cp "$BUILT" "$ARTIFACT"'), "the copy must not land directly on the artifact path");
-  ok(script.includes('mv -f "$STAGED_TMP" "$ARTIFACT"'), "the staged AppImage must rename over the artifact entry");
-  ok(script.includes('mv -f "$SHA_TMP" "$ARTIFACT.sha256"'), "the staged checksum must rename over the checksum entry");
+  ok(script.includes('mv -f -T "$STAGED_TMP" "$ARTIFACT"'), "the staged AppImage must rename over the artifact entry (sweep 162: -T so a symlink-to-directory is never treated as the target directory)");
+  ok(script.includes('mv -f -T "$SHA_TMP" "$ARTIFACT.sha256"'), "the staged checksum must rename over the checksum entry (sweep 162: -T, as above)");
+  ok(!script.includes('mv -f "$STAGED_TMP"') && !script.includes('mv -f "$SHA_TMP"'), "no publish rename may omit -T (sweep 162)");
   // The checksum file carries the verified $SHA; sha256sum -c
   // re-verifies the published artifact against it.
   ok(
@@ -88608,14 +88618,19 @@ check("the Linux AppImage staging renames verified temps over the artifact and c
   // Order: copy to temp, verify against $SHA, then rename.
   const copy = script.indexOf('cp "$BUILT" "$STAGED_TMP"');
   const verify = script.indexOf('STAGED_SHA="$(sha256sum < "$STAGED_TMP"');
-  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
+  const publish = script.indexOf('mv -f -T "$STAGED_TMP" "$ARTIFACT"');
   ok(copy >= 0 && verify > copy && publish > verify, "staging must copy, verify, then rename, in that order");
 });
 
-// Sweep 161: a non-symlink directory at either staging destination
-// is refused before anything publishes (`mv -f temp dir` moves the
-// temp INTO the directory and succeeds — a partial publish), and
-// the cleanup trap is armed before the first mktemp so a failed
+// Sweep 161/162: a directory at either staging destination is
+// refused before anything publishes (`mv -f temp dir` moves the
+// temp INTO the directory and succeeds — a partial publish).
+// Sweep 162: a symlink TO a directory is refused too (GNU mv
+// treats it as the target directory; the sweep-161 guard exempted
+// symlinks), the publish renames use `mv -T`, and the guard is
+// re-run right before publishing because the preflight precedes
+// the long cp+hash (TOCTOU; residual documented in the script).
+// The cleanup trap is armed before the first mktemp so a failed
 // second mktemp cannot leak the first temp. Source pin only, like
 // the sweep-160 staging check above.
 check("the Linux AppImage staging refuses directory destinations and arms its trap before mktemp (sweep161-appimage-destination)", () => {
@@ -88626,14 +88641,27 @@ check("the Linux AppImage staging refuses directory destinations and arms its tr
     "both destinations must be preflighted",
   );
   ok(
-    script.includes('if [ -d "$DEST" ] && [ ! -L "$DEST" ]; then'),
-    "a non-symlink directory destination must be refused",
+    script.includes('if [ -d "$DEST" ]; then'),
+    "a directory destination must be refused, symlink-to-directory included (sweep 162)",
   );
-  const preflight = script.indexOf('for DEST in "$ARTIFACT"');
+  ok(
+    !script.includes('[ -d "$DEST" ] && [ ! -L "$DEST" ]'),
+    "the guard must not exempt symlink-to-directory destinations (sweep 162)",
+  );
+  const preflight = script.indexOf("\n  refuse_directory_destinations\n");
   const trap = script.indexOf("trap '[ -n \"$STAGED_TMP\" ]");
   const firstMktemp = script.indexOf('STAGED_TMP="$(mktemp "$OUT_DIR/');
-  const publish = script.indexOf('mv -f "$STAGED_TMP" "$ARTIFACT"');
-  ok(preflight >= 0 && publish > preflight, "the directory preflight must run before the publish rename");
+  const publish = script.indexOf('mv -f -T "$STAGED_TMP" "$ARTIFACT"');
+  const recheck = script.lastIndexOf("\n  refuse_directory_destinations\n");
+  const stagedSha = script.indexOf('STAGED_SHA="$(sha256sum < "$STAGED_TMP"');
+  ok(
+    preflight >= 0 && firstMktemp > preflight,
+    "the directory preflight must run before the first staging mktemp (CodeRabbit #502)",
+  );
+  ok(
+    recheck > preflight && stagedSha > firstMktemp && recheck > stagedSha && publish > recheck,
+    "the directory guard must be re-run as a distinct call after completed staging (STAGED_SHA), right before the publish rename (sweep 162 TOCTOU)",
+  );
   ok(
     trap >= 0 && firstMktemp > trap,
     "the cleanup trap must be armed before the first staging mktemp",

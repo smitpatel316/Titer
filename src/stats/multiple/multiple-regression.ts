@@ -206,7 +206,10 @@ export async function runMultipleRegression(
     `fp=if(is.null(f)) NA else unname(pf(f[1],f[2],f[3],lower.tail=FALSE)),` +
     `dw=dw,sw0=sw[1],sw1=sw[2],dpn=dpm[1],dpm2=dpm[2],dpm3=dpm[3],dpm4=dpm[4],` +
     `ad0=ad[1],ad1=ad[2],ks0=ks[1],ks1=ks[2],sp0=sp[1],sp1=sp[2],${residAssigns},` +
-    `aliased=as.numeric(nal),${aliasAssigns.join(",")},${coefAssigns.join(",")})`;
+    // Seq 965: the residual df and its two-sided 95% t critical value,
+    // for each coefficient's 95% CI (estimate ± tcrit·SE, R confint's
+    // interval) — computed in R so the quantile is R's own.
+    `aliased=as.numeric(nal),rdf=df.residual(m),tcrit=qt(0.975,df.residual(m)),${aliasAssigns.join(",")},${coefAssigns.join(",")})`;
 
   const v = await evalNamedVector(code);
   if (v.aliased === 1) {
@@ -221,13 +224,29 @@ export async function runMultipleRegression(
     };
   }
   const terms = ["Intercept", ...design.map((d) => d.term)];
-  const coefficients: RegressionCoefficient[] = terms.map((term, t) => ({
-    term,
-    estimate: applyCoef(v[`b${t}`], t),
-    stdError: applyCoef(v[`se${t}`], t),
-    t: v[`t${t}`] ?? null,
-    p: v[`pv${t}`] ?? null,
-  }));
+  // Seq 965: each coefficient's 95% CI, estimate ± t(0.975, residual
+  // df)·SE on the rescaled estimate/SE (the results view's existing
+  // "95% CI" column renders low/high). A bound that overflows at
+  // extreme scales reads null, never Infinity; a perfect fit's SE of
+  // 0 gives the estimate itself at both ends.
+  const ciBound = (estimate: number | null, stdError: number | null, sign: 1 | -1): number | null => {
+    if (estimate == null || stdError == null || v.tcrit == null) return null;
+    const bound = estimate + sign * v.tcrit * stdError;
+    return Number.isFinite(bound) ? bound : null;
+  };
+  const coefficients: RegressionCoefficient[] = terms.map((term, t) => {
+    const estimate = applyCoef(v[`b${t}`], t);
+    const stdError = applyCoef(v[`se${t}`], t);
+    return {
+      term,
+      estimate,
+      stdError,
+      t: v[`t${t}`] ?? null,
+      p: v[`pv${t}`] ?? null,
+      low: ciBound(estimate, stdError, -1),
+      high: ciBound(estimate, stdError, 1),
+    };
+  });
   const vif: VifRow[] = design.map((d, j) => ({ term: d.term, vif: v[`vf${j}`] ?? null }));
   const ssrO = resc(resc(v.ssr, syScale), syScale);
   const sseO = resc(resc(v.sse, syScale), syScale);
@@ -346,7 +365,8 @@ export async function runMultipleRegression(
     groups: described,
     notes:
       `Ordinary least-squares regression of “${dep.name}” on ${p} predictor(s), fit on ${n} complete rows. ` +
-      "Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed." +
+      "Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; " +
+      "its 95% CI is the estimate ± t(0.975, residual df)·SE." +
       categoricalPredictorsNote(sel.categorical, sel.singleLevel) +
       (highVif.length
         ? ` ${highVif.join(" and ")} ${highVif.length > 1 ? "are" : "is"} strongly collinear with the other predictor(s) (VIF above 10) — ${highVif.length > 1 ? "their" : "its"} coefficient is imprecise.`
