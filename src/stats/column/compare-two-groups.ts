@@ -620,8 +620,11 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
         const tied = new Set(absDiffs).size !== absDiffs.length;
         const zeros = diffs.some((d) => d === 0);
-        // Seq 965: with no tied |differences| the exact floor applies
-        // (zeros are dropped, so n is the non-zero count); tied, R's
+        // Seq 965: with no tied |differences| the unreachable
+        // conclusion applies (zeros are dropped, so n is the
+        // non-zero count; sweep 163: with zeros the numeric exact
+        // floor is suppressed — the normal approximation undercuts
+        // it); tied, R's
         // normal approximation can cross 0.05 below that floor, so no
         // unreachable warning is made then.
         const unreachable = tied
@@ -629,6 +632,7 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
           : unreachablePWarning(
               wilcoxonMinP(absDiffs.length, p.tails),
               `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
+              !zeros,
             );
         return (
           (tied || zeros

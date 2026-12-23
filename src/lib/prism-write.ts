@@ -828,8 +828,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (excludedCells.has(`${r},${truthIdx}`) || excludedCells.has(`${r},${scoreIdx}`)) return;
           const label = labelOf(row[truthIdx] ?? null);
           const raw = row[scoreIdx];
-          const score = raw === null || raw === undefined || String(raw).trim() === "" ? NaN : Number(raw);
-          if (label !== null && Number.isFinite(score)) pairs.push({ label, score, text: String(raw) });
+          // parseCell, as the runner reads scores (sweep 163):
+          // Number() also accepts "0x10" as 16, which the runner
+          // drops as text — the split must drop it too.
+          const score = parseCell(raw ?? null);
+          if (label !== null && score !== null) pairs.push({ label, score, text: String(raw) });
         });
       }
       const labels = [...new Set(pairs.map((x) => x.label))];
@@ -1377,6 +1380,17 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       }
       continue;
     }
+    // Default inputs never include the derived ROC score columns
+    // appended to the written table (seq963 split) — they are not
+    // datasets the user analyzed, in ANY branch (sweep 163: the
+    // exclusion used to live only in the seq963 branch, so a default
+    // multiple-t-tests / one-sample / ANOVA sheet on an ROC table
+    // picked up Control/Patient). Explicit sets naming them still
+    // resolve — only defaults exclude them.
+    const defaultDatasetEntries = info.datasetTitles
+      .map((title, i) => ({ title, i }))
+      .filter(({ title }) => !info.rocDerivedTitles.includes(title));
+    const defaultTitles = defaultDatasetEntries.map((e) => e.title);
     for (const node of children) {
       seenAnalysisIds.add(node.id);
       visitedAnalysisIds.add(node.id);
@@ -1416,7 +1430,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         const inputDataSets =
           yTitle && yPos >= 0
             ? [{ uid: info.datasetUids[yPos] ?? "", title: yTitle, idx: datasetLetterIdx(yPos) }]
-            : info.datasetTitles.map((title, i) => ({
+            : defaultDatasetEntries.map(({ title, i }) => ({
                 uid: info.datasetUids[i] ?? "",
                 title,
                 idx: datasetLetterIdx(i),
@@ -1555,7 +1569,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           minRequiredVersion: { major: 0, minor: 0, subminor: 0, build: 0 },
           title: node.name,
           inputSheets: [{ uid: info.sheetUid, title: table.name }],
-          inputDataSets: info.datasetTitles.map((title, i) => ({
+          inputDataSets: defaultDatasetEntries.map(({ title, i }) => ({
             uid: info.datasetUids[i] ?? "",
             title,
             idx: datasetLetterIdx(i),
@@ -1658,7 +1672,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           Array.isArray(params.sets) && params.sets.every((s) => typeof s === "string")
             ? (params.sets as string[])
             : undefined;
-        const inputTitles = setsParam ?? info.datasetTitles;
+        const inputTitles = setsParam ?? defaultTitles;
         if (inputTitles.length !== 2) reasons.push(`needs exactly 2 input datasets, found ${inputTitles.length}`);
         const inputs: { uid: string; title: string; idx: string }[] = [];
         for (const title of inputTitles) {
@@ -1991,7 +2005,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
             ? (params.sets as string[])
             : undefined;
-        const inputTitles = setsMalformed ? [] : (setsParam ?? info.datasetTitles.slice(0, 2));
+        const inputTitles = setsMalformed ? [] : (setsParam ?? defaultTitles.slice(0, 2));
         if (!setsMalformed && inputTitles.length !== 2)
           reasons.push(`needs exactly 2 input datasets, found ${inputTitles.length}`);
         const inputs: { uid: string; title: string; idx: string }[] = [];
@@ -2095,7 +2109,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string")
             ? (params.sets as string[])
             : undefined;
-        const inputTitles = setsMalformed ? [] : (setsParam ?? info.datasetTitles);
+        const inputTitles = setsMalformed ? [] : (setsParam ?? defaultTitles);
         const minSets = kind === "one-sample-t" ? 1 : 2;
         if (!setsMalformed && inputTitles.length < minSets)
           reasons.push(`needs at least ${minSets} input dataset${minSets === 1 ? "" : "s"}, found ${inputTitles.length}`);
@@ -2524,10 +2538,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         };
         // The stored MV variable type for a dataset title (own property
         // only); the label variable is a label whatever is stored.
-        // Default inputs never include the derived ROC score columns
-        // appended to the written table (seq963 split) — they are not
-        // datasets the user analyzed.
-        const defaultTitles963 = info.datasetTitles.filter((t) => !info.rocDerivedTitles.includes(t));
+        const defaultTitles963 = defaultTitles;
         const variableType963 = (title: string): string | undefined => {
           if (table.data?.labelVariable === title) return "label";
           const stored =
@@ -2776,12 +2787,18 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             reasons.push(
               `its Yates' corrected chi-square on an effective ${completeRows963} × ${dataCols963.length} table — Yates' correction is for a 2 × 2 table`,
             );
-          const trendShapeW =
-            (dataCols963.length === 2 && completeRows963 >= 3) ||
-            (completeRows963 === 2 && dataCols963.length >= 3);
-          if (test === "trend" && !trendShapeW)
+          const trendShapeW = dataCols963.length === 2 && completeRows963 >= 3;
+          // Sweep 163: the transposed 2 × k orientation was never
+          // observed in Prism (MANIFEST: trend requires ≥3 rows;
+          // specimen 3 × 2) — register it by name instead of writing
+          // a sheet whose orientation Prism may not read as trend.
+          if (test === "trend" && completeRows963 === 2 && dataCols963.length >= 3)
             reasons.push(
-              `its chi-square test for trend on an effective ${completeRows963} × ${dataCols963.length} table — trend needs 2 columns and 3 rows or more, or 2 rows and 3 columns or more`,
+              `its chi-square test for trend on an effective 2 × ${dataCols963.length} table — the transposed orientation (2 rows, ${dataCols963.length} columns) was not observed in Prism; the captured trend shape is 3 or more rows by 2 columns, so transpose the table to write it`,
+            );
+          else if (test === "trend" && !trendShapeW)
+            reasons.push(
+              `its chi-square test for trend on an effective ${completeRows963} × ${dataCols963.length} table — trend needs 2 columns and 3 rows or more`,
             );
           if (test === "trend" && params.trendOrdered !== true)
             reasons.push("its trend test without the ordered-categories confirmation — the runner does not run trend without it");
@@ -3036,6 +3053,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               output: output963,
             },
           );
+          // Sweep 163: Prism's geometric-mean option also reports
+          // the geometric SD factor, which Titer does not compute —
+          // name it, as the importer names it on the way in.
+          issues.push({
+            severity: "warning",
+            message: `“${node.name}” was written with the geometric mean calculated — Prism also reports the geometric SD factor, which Titer does not compute, so that factor appears in Prism with no Titer counterpart.`,
+          });
         } else if (kind === "roc-curve") {
           // Seq963 specimens: ROC_CURVE over Control/Patient score
           // columns (defaults Percentage, Wilson/Brown, 95%). The
@@ -3116,7 +3140,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // multi-level categorical stays in — and registers below,
           // because only CONTINUOUS variableInfo was observed.
           const fallbackTitles963 = (): string[] => {
-            const candidates = scopeInputs963 ?? info.datasetTitles.map((_t, i) => inputOf(i));
+            const candidates = scopeInputs963 ?? defaultDatasetEntries.map(({ i }) => inputOf(i));
             return candidates
               .filter((i) => i.pos !== depPos)
               .filter((i) => variableType963(i.title) !== "label")

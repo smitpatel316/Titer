@@ -45,12 +45,19 @@ export function wilcoxonMinP(n: number, tails: string): number {
 
 /** The warning sentence, or "" when P < 0.05 is reachable. `sizes`
  *  names the sample sizes in the user's terms ("3 vs 3 values",
- *  "5 non-zero differences"). */
-export function unreachablePWarning(minP: number, sizes: string): string {
+ *  "5 non-zero differences"). With zero differences present R uses
+ *  the normal approximation, whose P can sit slightly BELOW the
+ *  exact floor (5 non-zero + 1 zero: ~0.0591, not 0.0625) while
+ *  still clearing 0.05 — `exactFloor: false` keeps the conclusion
+ *  and suppresses the numeric floor it would contradict
+ *  (sweep 163). */
+export function unreachablePWarning(minP: number, sizes: string, exactFloor = true): string {
   if (!(minP > 0.05)) return "";
   return (
-    ` With ${sizes}, this test cannot reach P < 0.05 however separated the data are — ` +
-    `the smallest P value these sample sizes allow is ${formatMinP(minP)}. ` +
+    ` With ${sizes}, this test cannot reach P < 0.05 however separated the data are` +
+    (exactFloor
+      ? ` — the smallest P value these sample sizes allow is ${formatMinP(minP)}. `
+      : ` — the normal approximation used with zero differences can report a P slightly below the exact-distribution floor, but still above 0.05 at this size. `) +
     `A non-significant result here is a sample-size limit, not evidence of no difference.`
   );
 }

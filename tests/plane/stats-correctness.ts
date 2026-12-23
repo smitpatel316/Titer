@@ -360,5 +360,66 @@ if (repoReady) {
   check("965 one-sample wilcoxon n=6 no warning", !/cannot reach P/.test(notes965(os6)), notes965(os6));
 }
 
+// ── Sweep 163: Wilcoxon zero-difference floor, MLR CI overflow,
+// ROC hex score + positive normalization ─────────────────────────
+// FIX: 5 non-zero differences + 1 zero. Exact floor is 0.0625 but
+// R's normal approximation reports ~0.0591 — the warning keeps
+// "cannot reach P < 0.05" and must not quote 0.0625 as the
+// smallest P these sizes allow. Same one-sample.
+{
+  const notes163 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
+  const wxZero = await run("compare-two-groups", twoCol([2, 3, 4, 5, 6, 1], [1, 1, 1, 1, 1, 1]), {
+    paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  check(
+    "163 wilcoxon 5 nonzero + 1 zero warns without quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(wxZero)) && !/0\.0625/.test(notes163(wxZero)),
+    notes163(wxZero),
+  );
+  const osZero = await run("one-sample-t", col("Y", [0, 1, 2, 3, 4, 5]), {
+    hypotheticalValue: 0, tails: "two-sided", gaussian: false,
+  } as never);
+  check(
+    "163 one-sample wilcoxon 5 nonzero + 1 zero warns without quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(osZero)) && !/0\.0625/.test(notes163(osZero)),
+    notes163(osZero),
+  );
+  // FIX: ROC hex score dropped (parseCell) and positive "1.0"
+  // normalized to the "1" class. Pairs: neg {0.2}, pos {0.8,0.9}
+  // (the 0x10 row dropped) — AUC 1, N negative 1. Base: positive
+  // "1.0" errored outright.
+  const roc163 = await run(
+    "roc-curve",
+    table(["Title", "Truth", "Score"], [["", "0", "0x10"], ["", "0", "0.2"], ["", "1", "0.8"], ["", "1", "0.9"]]),
+    { truth: "Truth", score: "Score", positive: "1.0" } as never,
+  );
+  near("163 roc hex dropped AUC", stat(roc163, "AUC"), 1, 1e-12);
+  near("163 roc hex dropped N negative", stat(roc163, "N negative"), 1, 1e-12);
+}
+// FIX (package): MLR CI bound at extreme scale. Orthogonal design
+// (965 pattern) with Y0 = 0.6 − 1.2·X1 + e, e = ±sqrt(0.8)
+// orthogonal to X1/X2, scaled by 1e308: X1 estimate −1.2e308,
+// SE 0.8e308, df 5, tcrit 2.5705818366147395. tcrit·SE overflows
+// on the rescaled values, but the upper bound
+// (−1.2 + 2.5705818366147395·0.8)e308 = 0.8564654692917916e308 is
+// representable; the lower bound is not and stays null.
+if (repoReady) {
+  const e163 = Math.sqrt(0.8);
+  const rows163: [number, number, number][] = [
+    [0.6 + e163, 0, 0], [0.6 - e163, 0, 1], [0.6 - 1.2 + e163, 1, 0], [0.6 - 1.2 - e163, 1, 1],
+    [0.6 - e163, 0, 0], [0.6 + e163, 0, 1], [0.6 - 1.2 - e163, 1, 0], [0.6 - 1.2 + e163, 1, 1],
+  ];
+  const o163 = await run(
+    "multiple-regression",
+    table(["Title", "Y", "X1", "X2"], rows163.map(([y, x1, x2]) => ["", y * 1e308, x1, x2])),
+    { dependent: "Y", predictors: ["X1", "X2"] } as never,
+  );
+  const x1_163 = "error" in o163 ? undefined : o163.coefficients?.find((c) => c.term === "X1");
+  near("163 multreg extreme X1 estimate", x1_163?.estimate, -1.2e308, 1e-9);
+  near("163 multreg extreme X1 SE", x1_163?.stdError, 0.8e308, 1e-9);
+  near("163 multreg extreme X1 CI high representable", x1_163?.high, 0.8564654692917916e308, 1e-9);
+  check("163 multreg extreme X1 CI low unrepresentable null", x1_163?.low == null, `(got ${x1_163?.low})`);
+}
+
 console.log(`\nstats-correctness: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : !repoReady && process.env.TITER_ALLOW_WEBR_SKIP !== "1" ? 2 : 0);
