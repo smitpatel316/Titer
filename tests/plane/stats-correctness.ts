@@ -363,26 +363,31 @@ if (repoReady) {
 
 // ── Sweep 163: Wilcoxon zero-difference floor, MLR CI overflow,
 // ROC hex score + positive normalization ─────────────────────────
-// FIX: 5 non-zero differences + 1 zero. Exact floor is 0.0625 but
-// R's normal approximation reports ~0.0591 — the warning keeps
-// "cannot reach P < 0.05" and must not quote 0.0625 as the
-// smallest P these sizes allow. Same one-sample.
+// FIX: 5 non-zero differences + 1 zero. Seq 970 oracle: R 4.6
+// computes the exact conditional P with zeros dropped (reported
+// P = 0.0625 here, verified against the runner), so the warning
+// quotes the exact floor 0.0625 as the smallest P these sizes
+// allow — never suppressed. Same one-sample.
 {
   const notes163 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
   const wxZero = await run("compare-two-groups", twoCol([2, 3, 4, 5, 6, 1], [1, 1, 1, 1, 1, 1]), {
     paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
   } as never);
   check(
-    "163 wilcoxon 5 nonzero + 1 zero warns without quoting exact floor",
-    /cannot reach P < 0\.05/.test(notes163(wxZero)) && !/0\.0625/.test(notes163(wxZero)),
+    "163 wilcoxon 5 nonzero + 1 zero warns quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(wxZero)) &&
+      /smallest P value these sample sizes allow is 0\.0625/.test(notes163(wxZero)) &&
+      stat(wxZero, "P value") === 0.0625,
     notes163(wxZero),
   );
   const osZero = await run("one-sample-t", col("Y", [0, 1, 2, 3, 4, 5]), {
     hypotheticalValue: 0, tails: "two-sided", gaussian: false,
   } as never);
   check(
-    "163 one-sample wilcoxon 5 nonzero + 1 zero warns without quoting exact floor",
-    /cannot reach P < 0\.05/.test(notes163(osZero)) && !/0\.0625/.test(notes163(osZero)),
+    "163 one-sample wilcoxon 5 nonzero + 1 zero warns quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(osZero)) &&
+      /smallest P value these sample sizes allow is 0\.0625/.test(notes163(osZero)) &&
+      stat(osZero, "Y — P value") === 0.0625,
     notes163(osZero),
   );
   // FIX: ROC hex score dropped (parseCell) and positive "1.0"
