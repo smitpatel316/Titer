@@ -1872,7 +1872,10 @@ export function useDocument() {
     const timer = setTimeout(() => {
       void (async () => {
         for (const t of dirty) {
-          if (discardingWindow.current) break;
+          // Recheck the toggle at fire time (CodeRabbit #517): an
+          // autosave=false set after this timer was armed — dialog
+          // or MCP — must stop the pending inactive-tab saves.
+          if (discardingWindow.current || !isAutosaveEnabled()) break;
           await saveTabSilentRef.current(t.id);
         }
       })();

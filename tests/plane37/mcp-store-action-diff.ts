@@ -193,7 +193,12 @@ for (; end < store.length; end++) {
   if (store[end] === "{") depth++;
   else if (store[end] === "}" && --depth === 0) break;
 }
-const actions = [...store.slice(start, end).matchAll(/^  ([A-Za-z][A-Za-z0-9]*):/gm)].map((m) => m[1]);
+// Property declarations AND method signatures (CodeRabbit #517):
+// `newAction(): void;` must enter the inventory and fail until
+// classified, exactly like `newAction: () => void;`.
+const actions = [
+  ...store.slice(start, end).matchAll(/^  ([A-Za-z][A-Za-z0-9]*)(?::|\()/gm),
+].map((m) => m[1]);
 check("91 store actions, every one classified",
   actions.length === 91 &&
   actions.every((a) => a in STORE_ACTIONS) &&

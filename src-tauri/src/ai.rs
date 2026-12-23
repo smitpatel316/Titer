@@ -482,7 +482,10 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
             .and_then(|v| serde_json::from_value::<AiProvider>(v.clone()).ok())
             .filter(|provider| *provider != AiProvider::Ollama);
         match (record, provider) {
-            (Some(record), Some(provider)) => {
+            (Some(record), Some(provider))
+                if record.get("version").and_then(|v| v.as_u64()) == Some(1)
+                    && record.get("allow_hosted").is_some_and(|v| v.is_boolean()) =>
+            {
                 let models: Vec<String> = record
                     .get("models")
                     .and_then(|v| v.as_array())
@@ -504,7 +507,14 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
                     .get("allow_hosted")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-                configured = Some((provider, models, model, allow_hosted));
+                // A record decode_stored_connection would reject (no
+                // usable model left) is malformed here too, never
+                // "configured" (CodeRabbit #517).
+                if models.is_empty() {
+                    malformed = true;
+                } else {
+                    configured = Some((provider, models, model, allow_hosted));
+                }
             }
             _ => malformed = true,
         }
@@ -542,7 +552,17 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
 
 /// `ai_provider_listing_from` over the stored record on disk.
 pub(crate) fn ai_provider_listing(app: &AppHandle) -> serde_json::Value {
-    let raw = stored_connection_path(app).and_then(|path| std::fs::read_to_string(path).ok());
+    // Only NotFound is "no record"; an existing-but-unreadable file
+    // is malformed, as ai_restore_hosted classifies it — never
+    // state "none" (CodeRabbit #517).
+    let raw = match stored_connection_path(app) {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return ai_provider_listing_from(Some("")),
+        },
+        None => None,
+    };
     ai_provider_listing_from(raw.as_deref())
 }
 
@@ -2734,5 +2754,17 @@ mod tests {
         let malformed = ai_provider_listing_from(Some("{not json"));
         assert_eq!(malformed["state"], "malformed");
         assert_eq!(malformed["configuredProvider"], serde_json::Value::Null);
+        // CodeRabbit #517: records decode_stored_connection rejects
+        // (newer version, no usable model) are malformed, not
+        // configured.
+        for raw in [
+            r#"{"version":2,"provider":"openrouter","models":["vendor/model-a"],"model":null,"allow_hosted":true}"#,
+            r#"{"version":1,"provider":"openrouter","models":["vendor/embedding-x"],"model":null,"allow_hosted":true}"#,
+            r#"{"version":1,"provider":"openrouter","models":[],"model":null,"allow_hosted":true}"#,
+        ] {
+            let listing = ai_provider_listing_from(Some(raw));
+            assert_eq!(listing["state"], "malformed", "{raw}");
+            assert_eq!(listing["configuredProvider"], serde_json::Value::Null);
+        }
     }
 }

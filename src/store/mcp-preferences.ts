@@ -324,6 +324,27 @@ export async function executeSetPreference(
     );
   }
   spec.save(args.value as never);
+  // Persistence read-back (CodeRabbit #517): the savers swallow
+  // localStorage failures, so a set that did not stick must refuse
+  // by name instead of reporting success with the old value. For an
+  // object partial, every named field must read back as set.
+  const readBack = spec.load() as Record<string, unknown> | unknown;
+  const stuck =
+    args.value && typeof args.value === "object" && !Array.isArray(args.value)
+      ? Object.entries(args.value as Record<string, unknown>).every(
+          ([field, v]) => {
+            const got = (readBack as Record<string, unknown>)?.[field];
+            // Optional fields clear on false/"" (loader shape):
+            // absent after setting false/"" is the set sticking.
+            return JSON.stringify(got) === JSON.stringify(v) || (got === undefined && (v === false || v === ""));
+          },
+        )
+      : JSON.stringify(readBack) === JSON.stringify(args.value);
+  if (!stuck)
+    throw jobErr(
+      job,
+      `preference “${key}” could not be saved — the write did not stick (storage unavailable or full); the previous value is unchanged.`,
+    );
   return executeGetPreferences(job);
 }
 

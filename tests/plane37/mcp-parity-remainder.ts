@@ -161,5 +161,27 @@ check("duplicate-gallery-graphs duplicates batch", dup.duplicated.length === 2 &
 check("duplicate-gallery-graphs empty refused", (await refuses("duplicate-gallery-graphs", { graph_ids: [] })).includes("graph_ids"));
 check("duplicate-gallery-graphs unknown id refused", (await refuses("duplicate-gallery-graphs", { graph_ids: ["nope"] })).includes("nope"));
 
+// ── CodeRabbit #517 drain pins ───────────────────────────────────────
+// Persistence failure refuses by name (savers swallow localStorage
+// throws): preference set + template-folder add.
+{
+  const realSet = (globalThis as any).localStorage.setItem;
+  (globalThis as any).localStorage.setItem = () => { throw new Error("quota"); };
+  check("preference set refuses when the write does not stick",
+    (await refuses("set-preference", { key: "theme", value: "light" })).includes("could not be saved"));
+  check("object preference set refuses when the write does not stick",
+    (await refuses("set-preference", { key: "defaultLocations", value: { exportsFolder: "/tmp/other-exports" } })).includes("could not be saved"));
+  check("template folder add refuses when the write does not stick",
+    (await refuses("manage-template-folders", { action: "add", path: "/tmp/quota-templates" })).includes("could not be saved"));
+  (globalThis as any).localStorage.setItem = realSet;
+}
+// Linked image without embedded data: template save refuses by name
+// outside the native shell instead of writing a broken template.
+nodes.fig1 = { id: "fig1", type: "figure", name: "Fig", parentId: null,
+  panels: [{ kind: "image", image: { path: "images/photo.png", relative: true }, imageName: "photo.png", row: 0, col: 0 }] };
+check("save-as-template refuses unembeddable linked image by name",
+  (await refuses("save-as-template", { kind: "template", path: "/tmp/fig.pzt" })).includes("photo.png"));
+delete nodes.fig1;
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

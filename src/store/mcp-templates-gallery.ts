@@ -15,7 +15,8 @@
 // a tool; batch print stays the user's File ▸ Print (the print
 // settings themselves are agent-settable via `titer_set_preference`).
 import type { McpJob } from "../native";
-import { isNative, listTemplateFiles } from "../native";
+import { isNative, listTemplateFiles, readImageBytes } from "../native";
+import { FIGURE_IMAGE_MAX_DATA_URL } from "../lib/figure";
 import { argsOf, jobErr, need } from "./mcp-job-helpers";
 import {
   addTemplateFolder,
@@ -129,12 +130,16 @@ export function executeManageTemplateFolders(
       throw jobErr(job, `the template folder “${path}” is already registered.`);
     }
     saveTemplateFolders(next);
+    if (JSON.stringify(loadTemplateFolders()) !== JSON.stringify(next))
+      throw jobErr(job, "the template folder registry could not be saved — the write did not stick (storage unavailable or full).");
     return { result: folderListing(next) };
   }
   const next = removeTemplateFolder(folders, path);
   if (next.length === folders.length)
     throw jobErr(job, `the template folder “${path}” is not registered.`);
   saveTemplateFolders(next);
+  if (JSON.stringify(loadTemplateFolders()) !== JSON.stringify(next))
+    throw jobErr(job, "the template folder registry could not be saved — the write did not stick (storage unavailable or full).");
   return { result: folderListing(next) };
 }
 
@@ -175,7 +180,44 @@ export async function executeSaveAsTemplate(
   }
   const io = need(job, deps.exportIo, "write a template file");
   const state = deps.getState();
-  const text = serializeProjectFile({ ...state, template: info });
+  // Linked images (CodeRabbit #517): a template opens untitled, so a
+  // relative image reference would resolve nowhere. Embed linked
+  // panels into the exported copy (original project untouched), or
+  // refuse by name when the bytes cannot be read — never write a
+  // template whose pictures silently break.
+  const nodes = { ...state.nodes };
+  for (const node of Object.values(nodes)) {
+    if (!node.panels?.some((panel) => panel.kind === "image" && panel.image && !panel.imageData))
+      continue;
+    const panels = [];
+    for (const panel of node.panels) {
+      if (panel.kind !== "image" || !panel.image || panel.imageData) {
+        panels.push(panel);
+        continue;
+      }
+      const ext = panel.image.path.split(".").pop()?.toLowerCase() ?? "";
+      const mime = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" }[ext];
+      let b64: string;
+      try {
+        if (!mime) throw new Error("unsupported image type");
+        b64 = await readImageBytes(panel.image.path, {
+          projectPath: state.filePath,
+          approvedAbsolute: panel.image.approvedAbsolute === true,
+        });
+      } catch {
+        throw jobErr(
+          job,
+          `the linked image “${panel.imageName ?? panel.image.path}” could not be embedded into the template — embed it in the project first (Figure ▸ image panel), then save the template again.`,
+        );
+      }
+      const dataUrl = `data:${mime};base64,${b64}`;
+      if (dataUrl.length > FIGURE_IMAGE_MAX_DATA_URL)
+        throw jobErr(job, `the linked image “${panel.imageName ?? panel.image.path}” is too large to embed in a template.`);
+      panels.push({ ...panel, imageData: dataUrl, image: undefined });
+    }
+    nodes[node.id] = { ...node, panels };
+  }
+  const text = serializeProjectFile({ ...state, nodes, template: info });
   await io.writeFile(path, new TextEncoder().encode(text));
   return { result: { path, kind, ...(info.name ? { name: info.name } : {}) } };
 }
