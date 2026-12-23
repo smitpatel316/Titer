@@ -1,0 +1,4 @@
+Descriptive statistics (defaults)
+Alpha: n=8 mean=5.163 SD=0.2669 SEM=0.09437 min=4.800 max=5.600 range=0.8000
+Beta: n=7 mean=12.34 SD=0.4721 SEM=0.1784 min=11.70 max=13.00 range=1.300
+All-options adds: Alpha median=5.150 Q1=4.925 Q3=5.375; Beta median=12.40 Q1=11.90 Q3=12.80
