@@ -2822,7 +2822,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     rm?.params.content.repeatedMeasures.method === "OPTIONAL" &&
     rm?.sheet.minRequiredVersion.major === 11 && rm?.sheet.minRequiredVersion.minor === 2 &&
     !byTitle.has("RM posthoc") &&
-    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc") && x.includes("no-post-tests")),
+    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc") && x.includes("separate-family group")),
     JSON.stringify([trend?.params.content.calc.method, rm?.params.content.experimentalDesign, written.report.analysesNotWritten]));
   const back = await convertPrism(written.bytes, "w19.prism");
   const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
@@ -2873,6 +2873,162 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   }
   check("W19g every seq963 specimen imports, writes back, re-imports (seq963)",
     specimensOk, specimenResults.join(" | "));
+}
+
+// W20 (seq963b specimens, Dec 22 remaining-gaps capture): descriptive
+// off column tables (grouped replicates/summary, XY), ROC on a grouped
+// table + Wilson/Clopper-Pearson method naming, descriptive percentile/
+// CI variants named on import, RM two-way post-tests (groups single
+// family, rows separate families) + RM factor label "Time", nested
+// t / nested one-way ANOVA write + import. Nonparametric two-way does
+// not exist in Prism 11.2 (Analyze search: no matching items for
+// Scheirer/Friedman) — it registers named, like Kendall.
+{
+  const proj = {
+    nodes: {
+      t_grp: { id: "t_grp", type: "table", name: "Grouped", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+          rows: [["Low", "10", "11", "9", "13", "14", "12"], ["Mid", "15", "16", "14", "20", "21", "19"], ["High", "18", "17", "19", "27", "28", "26"], ["Peak", "22", "23", "21", "31", "33", "30"]] } },
+      a_gdesc: { id: "a_gdesc", type: "analysis", name: "Grouped descriptives", parentId: "t_grp", analysisType: "descriptive-statistics",
+        analysisParams: { sets: ["Control", "Treated"] } },
+      a_rm_groups: { id: "a_rm_groups", type: "analysis", name: "RM posthoc groups", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single", sphericity: false, effectSizes: false } },
+      a_rm_rows: { id: "a_rm_rows", type: "analysis", name: "RM posthoc rows", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "rows", sphericity: false, effectSizes: false } },
+      a_rm_bad: { id: "a_rm_bad", type: "analysis", name: "RM posthoc groups split", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "groups", sphericity: false } },
+      a_np: { id: "a_np", type: "analysis", name: "Nonparametric two-way", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "nonparametric", posthoc: "none", posthocTarget: "groups" } },
+      t_xy: { id: "t_xy", type: "table", name: "XY", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Alpha:Y1", "Alpha:Y2", "Beta:Y1", "Beta:Y2"],
+          rows: [["r1", "1", "5.0", "5.2", "12.0", "12.4"], ["r2", "2", "5.4", "5.1", "12.8", "12.2"], ["r3", "3", "4.9", "5.3", "11.9", "12.6"], ["r4", "4", "5.6", "5.0", "13.0", "12.1"]] } },
+      a_xdesc: { id: "a_xdesc", type: "analysis", name: "XY descriptives", parentId: "t_xy", analysisType: "descriptive-statistics",
+        analysisParams: { sets: ["Alpha", "Beta"] } },
+      t_nest: { id: "t_nest", type: "table", name: "Nested", parentId: null, tableType: "nested",
+        data: { columns: ["Title", "Control_1", "Control_2", "Control_3", "Low_1", "Low_2", "Low_3", "High_1", "High_2", "High_3"],
+          rows: [["Exp1", "10", "11", "9", "14", "15", "13", "20", "21", "19"], ["Exp2", "12", "11", "13", "16", "15", "17", "22", "21", "23"], ["Exp3", "9", "10", "11", "13", "14", "15", "19", "20", "21"], ["Exp4", "11", "12", "10", "15", "16", "14", "21", "22", "20"]],
+          groups: 3, subgroups: 3, replicates: 3 } },
+      a_nt: { id: "a_nt", type: "analysis", name: "Nested t", parentId: "t_nest", analysisType: "nested-t-test",
+        analysisParams: { sets: ["Control", "Low"] } },
+      a_na: { id: "a_na", type: "analysis", name: "Nested ANOVA", parentId: "t_nest", analysisType: "nested-anova",
+        analysisParams: { posthoc: "sidak" } },
+      a_na_none: { id: "a_na_none", type: "analysis", name: "Nested ANOVA no posthoc", parentId: "t_nest", analysisType: "nested-anova",
+        analysisParams: { posthoc: "none" } },
+    },
+    rootOrder: ["t_grp", "t_xy", "t_nest"],
+    childOrder: {
+      t_grp: ["a_gdesc", "a_rm_groups", "a_rm_rows", "a_rm_bad", "a_np"],
+      t_xy: ["a_xdesc"], t_nest: ["a_nt", "a_na", "a_na_none"],
+    },
+    activeNodeId: "t_grp",
+  };
+  const written = await writePrism(proj as never, "2.16.0");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const gdesc = byTitle.get("Grouped descriptives");
+  const xdesc = byTitle.get("XY descriptives");
+  check("W20a descriptive writes on grouped + XY tables (seq963b)",
+    gdesc?.sheet.analysisClass === "DESCRIPTIVE_STATISTICS" &&
+    gdesc?.params.content.data.handleReplicatesAs === "AVERAGE" &&
+    JSON.stringify(gdesc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Control", "Treated"]) &&
+    xdesc?.sheet.analysisClass === "DESCRIPTIVE_STATISTICS" &&
+    JSON.stringify(xdesc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Alpha", "Beta"]),
+    JSON.stringify([gdesc?.sheet.inputDataSets, xdesc?.sheet.inputDataSets, written.report.analysesNotWritten]));
+  const rmg = byTitle.get("RM posthoc groups");
+  const rmr = byTitle.get("RM posthoc rows");
+  check("W20b RM post-tests write observed family shapes + Time factor label (seq963b)",
+    rmg?.params.content.experimentalDesign === "REPEATED_MEASURES_BY_ROWS" &&
+    rmg?.params.content.factorNames.rowFactor === "Time" &&
+    rmg?.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY" &&
+    rmg?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "BONFERRONI_SIDAK" &&
+    rmr?.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS_SEPARATE_FAMILIES" &&
+    rmr?.params.content.postTests.pairwiseTests.pairwiseDesign.controlID.row.title === "Low" &&
+    !byTitle.has("RM posthoc groups split") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc groups split")) &&
+    !byTitle.has("Nonparametric two-way") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Nonparametric two-way") && x.includes("does not exist in Prism")),
+    JSON.stringify([rmg?.params.content.postTests, rmr?.params.content.postTests, written.report.analysesNotWritten]));
+  const nt = byTitle.get("Nested t");
+  const na = byTitle.get("Nested ANOVA");
+  const naNone = byTitle.get("Nested ANOVA no posthoc");
+  check("W20c nested t + nested ANOVA write specimen shapes (seq963b)",
+    nt?.sheet.analysisClass === "NESTED_T_TEST" &&
+    nt?.params.$id === "analyses/nested_t_test/parameters.schema.json" &&
+    nt?.params.content.options.dfMethod === "KENWARD_ROGER" &&
+    nt?.params.content.options.zeroRandomEffect === "DO_NOT_OMIT_FROM_MODEL" &&
+    JSON.stringify(nt?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Control", "Low"]) &&
+    na?.sheet.analysisClass === "ONE_WAY_NESTED_ANOVA" &&
+    na?.params.$id === "analyses/nested_one_way_anova/parameters.schema.json" &&
+    na?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "BONFERRONI_SIDAK" &&
+    naNone?.sheet.analysisClass === "ONE_WAY_NESTED_ANOVA" &&
+    naNone?.params.content.postTests.type === "NO_TESTS",
+    JSON.stringify([nt?.params.content, na?.params.content, written.report.analysesNotWritten]));
+  const back = await convertPrism(written.bytes, "w20.prism");
+  const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
+  const backByName = new Map(backNodes.map((n) => [n.name, n]));
+  check("W20d written grouped/XY descriptive, RM posthoc, nested read back (seq963b)",
+    back.report.analysesUnsupported.length === 0 &&
+    backByName.get("Grouped descriptives")?.analysisType === "descriptive-statistics" &&
+    backByName.get("XY descriptives")?.analysisType === "descriptive-statistics" &&
+    backByName.get("RM posthoc groups")?.analysisParams?.posthoc === "sidak" &&
+    backByName.get("RM posthoc groups")?.analysisParams?.posthocFamily === "single" &&
+    backByName.get("RM posthoc rows")?.analysisParams?.posthocTarget === "rows" &&
+    backByName.get("Nested t")?.analysisType === "nested-t-test" &&
+    backByName.get("Nested ANOVA")?.analysisType === "nested-anova" &&
+    backByName.get("Nested ANOVA")?.analysisParams?.posthoc === "sidak" &&
+    backByName.get("Nested ANOVA no posthoc")?.analysisParams?.posthoc === "none",
+    `${backNodes.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ")} unsupported=${back.report.analysesUnsupported.join(";")}`);
+  // Every seq963b specimen imports with its analysis mapped (nothing
+  // unsupported); the ROC method variants and percentile/CI variants
+  // are named in warnings, never silently dropped.
+  const specimenTypes963b: Record<string, string> = {
+    "seq963b-descriptive-grouped-average.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-subcolumns.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-pooled.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-summary.prism": "descriptive-statistics",
+    "seq963b-descriptive-xy.prism": "descriptive-statistics",
+    "seq963b-descriptive-percentile75-ci90.prism": "descriptive-statistics",
+    "seq963b-roc-wilson.prism": "roc-curve",
+    "seq963b-roc-grouped.prism": "roc-curve",
+    "seq963b-twoway-rm-posthoc-sidak.prism": "two-way-anova",
+    "seq963b-twoway-rm-posthoc-rows-sidak.prism": "two-way-anova",
+    "seq963b-nested-t.prism": "nested-t-test",
+    "seq963b-nested-anova.prism": "nested-anova",
+  };
+  const results963b: string[] = [];
+  let ok963b = true;
+  for (const [file, type] of Object.entries(specimenTypes963b)) {
+    const bytes = await readFile(join(HERE, "..", "qa", "prism-11", "seq963", file));
+    const imported = await convertPrism(new Uint8Array(bytes), file);
+    const types = (Object.values(imported.project.nodes).filter((n) => n.type === "analysis") as any[])
+      .map((n) => n.analysisType);
+    const ok = imported.report.analysesUnsupported.length === 0 && types.includes(type);
+    ok963b = ok963b && ok;
+    results963b.push(`${file}:${types.join(",")}${ok ? "" : ` UNSUPPORTED=${imported.report.analysesUnsupported.join(";")}`}`);
+  }
+  check("W20e every seq963b specimen imports mapped, nothing unsupported (seq963b)",
+    ok963b, results963b.join(" | "));
+  const pct = await convertPrism(
+    new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963b-descriptive-percentile75-ci90.prism"))),
+    "seq963b-descriptive-percentile75-ci90.prism",
+  );
+  const wil = await convertPrism(
+    new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963b-roc-wilson.prism"))),
+    "seq963b-roc-wilson.prism",
+  );
+  check("W20f percentile/CI + ROC method variants named on import (seq963b)",
+    pct.report.issues.some((i) => i.message.includes("75th percentile")) &&
+    pct.report.issues.some((i) => i.message.includes("90% confidence level")) &&
+    pct.report.issues.some((i) => i.message.includes("CLOPPER_PEARSON")) &&
+    wil.report.issues.some((i) => i.message.includes("WILSON confidence method")),
+    [...pct.report.issues, ...wil.report.issues].map((i) => i.message).join(" | "));
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

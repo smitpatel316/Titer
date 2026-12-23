@@ -1,0 +1,13 @@
+Seq963b displayed results (Prism 11.2, Dec 22 2026 evening)
+Descriptive grouped AVERAGE: Control mean 16.25 SD 5.058 SEM 2.529 min 10 max 22; Treated mean 22.83 SD 8.048
+Descriptive grouped COLUMN (pooled): n=12/group, Control SD 4.654, Treated SD 7.346
+Descriptive grouped summary (y_sd_n): Control mean 6.750 SD 1.686, Treated mean 8.983 SD 2.738 (Mean/SD/N treated as replicates)
+Descriptive XY AVERAGE: Alpha mean 5.150 SD 0.2490, Beta mean 12.28 SD 0.4320
+Descriptive percentile75/CI90: 25%/75% rows Alpha 4.925/5.375, Beta 11.90/12.80; 90% CI of median reported
+ROC Clopper-Pearson (in percentile75 file): AUC 0.9306 SE 0.07338 CI 0.7867-1.000 P=0.0131
+ROC Wilson: same AUC display; confidenceMethod WILSON in parameters
+ROC grouped: AUC 0.7500 SE 0.1875 CI 0.3825-1.000 P=0.2482 (row-mean scores)
+RM posthoc groups Sidak: Dose x Treatment 3.949% P=0.0087, GG (assume sphericity No)
+Nested t: P=0.0395, t=3.011 df=4.000, F=9.065, diff 5.500, 95% CI 0.4280 to 10.57
+Nested ANOVA Sidak: P=0.0001, F=56.40 df 2,6.000; Control-Low adj P 0.0431, Control-High 0.0001, Low-High 0.0013
+Nonparametric two-way: Analyze search nonparametric = t/one-way/multiple-t only; Scheirer/Friedman = no matching items

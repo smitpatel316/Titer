@@ -2386,7 +2386,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         node.analysisType === "correlation-matrix" ||
         node.analysisType === "multiple-regression" ||
         node.analysisType === "descriptive-statistics" ||
-        node.analysisType === "roc-curve"
+        node.analysisType === "roc-curve" ||
+        node.analysisType === "nested-t-test" ||
+        node.analysisType === "nested-anova"
       ) {
         // Seq 963 tranches: two-way ANOVA (TWO_WAY_ANOVA),
         // contingency (CONTINGENCY_TABLE), correlation (CORRELATION),
@@ -2544,7 +2546,11 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             reasons.push("its design is malformed");
           const design = typeof params.design === "string" ? params.design : "ordinary";
           if (design !== "ordinary" && design !== "repeated-measures")
-            reasons.push(`its ${design} design — only ordinary and repeated-measures (rows matched) two-way ANOVA were observed in the corpus`);
+            reasons.push(
+              design === "nonparametric"
+                ? "its nonparametric design — a nonparametric two-way ANOVA does not exist in Prism 11.2 (Analyze search “Scheirer”/“Friedman”: no matching items; seq963b)"
+                : `its ${design} design — only ordinary and repeated-measures (rows matched) two-way ANOVA were observed in the corpus`,
+            );
           if (params.sphericity !== undefined && typeof params.sphericity !== "boolean")
             reasons.push("its sphericity setting is malformed");
           // Sphericity (sweep 161): the Geisser–Greenhouse correction is
@@ -2573,10 +2579,19 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           )
             reasons.push(`its post-hoc family “${String(params.posthocFamily)}” is not a comparison family grouping`);
           const family = params.posthocFamily === "single" ? "single" : "split";
-          if (design === "repeated-measures" && posthoc !== "none")
-            reasons.push(`its ${posthoc} post-hoc comparisons — only the no-post-tests repeated-measures shape was captured`);
-          if (design === "repeated-measures" && family === "single")
-            reasons.push("its single comparison family — repeated-measures comparisons were not captured");
+          // Seq963b RM post-test specimens: cells by columns within
+          // rows as ONE family, and cells by rows within columns as
+          // SEPARATE families (Šídák both). The other two family
+          // combinations were not captured under RM — register,
+          // never guess the suffix.
+          if (
+            design === "repeated-measures" &&
+            posthoc !== "none" &&
+            !((target === "groups" && family === "single") || (target === "rows" && family === "split"))
+          )
+            reasons.push(
+              `its ${target === "rows" ? "single-family row" : "separate-family group"} post-hoc comparisons — only single-family group comparisons and separate-family row comparisons were captured under repeated measures (seq963b)`,
+            );
           // Single-family combos the runner refuses (sweep 161): Tukey /
           // Games-Howell / Dunnett cannot merge families across
           // rows/groups, and one family needs comparisons at all.
@@ -2608,7 +2623,22 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           const meansDesignType =
             (target === "rows"
               ? "COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS"
-              : "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS") + (family === "single" ? "_SINGLE_FAMILY" : "");
+              : "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS") +
+            (family === "single"
+              ? "_SINGLE_FAMILY"
+              : design === "repeated-measures" && target === "rows"
+                ? "_SEPARATE_FAMILIES"
+                : "");
+          // Seq963b rows specimen: the pairwise control is a ROW
+          // ({row:{idx,title}}), not a dataset column.
+          const firstRowTitle =
+            table.data?.rows.find((r) => r[0] !== null && String(r[0]).trim() !== "")?.[0] ?? null;
+          const pairwiseControl963 =
+            target === "rows" && design === "repeated-measures"
+              ? { row: { idx: 0, title: firstRowTitle === null ? "" : String(firstRowTitle) } }
+              : inputs[0]
+                ? colOf(inputs[0])
+                : undefined;
           let postTests: Record<string, unknown> | undefined;
           if (posthoc === "none") {
             postTests = {
@@ -2617,7 +2647,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                 meansDesignType,
                 pairwiseDesign: {
                   type: "NO_TESTS",
-                  ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+                  ...(pairwiseControl963 ? { controlID: pairwiseControl963 } : {}),
                   selectedPairIDList: [],
                 },
                 multipleComparisons: mcBlock963("STATISTICAL", "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05),
@@ -2628,7 +2658,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           } else if (posthoc === "lsd" || posthoc === "fdr" || Object.hasOwn(statisticalTest, posthoc)) {
             let pairwiseDesign: Record<string, unknown> = {
               type: "ALL_VS_ALL",
-              ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+              ...(pairwiseControl963 ? { controlID: pairwiseControl963 } : {}),
               selectedPairIDList: [],
             };
             if (posthoc === "dunnett") {
@@ -2698,7 +2728,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             {
               experimentalDesign:
                 design === "repeated-measures" ? "REPEATED_MEASURES_BY_ROWS" : "ORDINARY_ANOVA",
-              factorNames: { colFactor: "Column Factor", rowFactor: "Row Factor", matchedFactor: "Subject" },
+              factorNames: {
+                colFactor: "Column Factor",
+                // Seq963/963b: Prism's rows-matched default row factor
+                // is "Time"; the ordinary default is "Row Factor".
+                rowFactor: design === "repeated-measures" ? "Time" : "Row Factor",
+                matchedFactor: "Subject",
+              },
               repeatedMeasures: {
                 method: "OPTIONAL",
                 dfMethod: "LEGACY",
@@ -2973,34 +3009,31 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // harmonic/quadratic means, the percentile and the
           // median/geometric/harmonic/quadratic CIs are false because
           // Titer does not compute them — nothing is lost.
-          if (table.tableType !== "column")
+          // Seq963b: the same DESCRIPTIVE_STATISTICS shape sits on
+          // grouped (replicates and summary), XY and nested tables —
+          // Prism averages replicates per row (handleReplicatesAs
+          // AVERAGE, its default; SUB_COLUMN/COLUMN are import-side
+          // variants Titer has no parameter for). Summary subcolumns
+          // are treated by Prism as replicates (specimen: Mean/SD/N
+          // averaged), named below, never silently.
+          if (!["column", "grouped", "xy", "nested"].includes(table.tableType ?? "column"))
             reasons.push(
-              `its table “${table.name}” is not a column table — only the column-table descriptive shape was captured`,
+              `its table “${table.name}” is a ${table.tableType} table — descriptive statistics were captured on column, grouped, XY and nested tables (seq963b)`,
             );
-          else if (info.format !== "column")
+          else if (!["column", "grouped", "xy", "nested"].includes(info.format))
             reasons.push(
-              `its table “${table.name}” was written as a ${info.format} table, not column — a descriptive-statistics sheet needs the column shape`,
+              `its table “${table.name}” was written as a ${info.format} table — a descriptive-statistics sheet needs a column, grouped, XY or nested shape (seq963b)`,
             );
           const resolvedDesc963 = resolveInputs963(setsParam963() ?? defaultTitles963);
-          const inputs = resolvedDesc963.filter(
-            (i) => datasetHasNumeric963(i.pos) && (info.datasetColumns[i.pos] ?? []).length === 1,
-          );
+          const inputs = resolvedDesc963.filter((i) => datasetHasNumeric963(i.pos));
           const excludedDesc963 = resolvedDesc963.filter((i) => !inputs.includes(i));
-          for (const i of excludedDesc963) {
-            if ((info.datasetColumns[i.pos] ?? []).length !== 1)
-              reasons.push(
-                `dataset “${i.title}” is a replicates/summary dataset — only single-column datasets were captured`,
-              );
-          }
           if (inputs.length < 1)
             reasons.push(`needs at least 1 data-bearing input dataset, found ${inputs.length}`);
           if (reasons.length > 0) {
             report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
             continue;
           }
-          const emptyDesc963 = excludedDesc963.filter(
-            (i) => (info.datasetColumns[i.pos] ?? []).length === 1,
-          );
+          const emptyDesc963 = excludedDesc963;
           if (emptyDesc963.length) {
             issues.push({
               severity: "warning",
@@ -3076,6 +3109,126 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                 ? ` Prism orients the curve so the AUC is at least 0.5, so it will display ${(1 - plan.auc).toFixed(4)} where Titer reports ${plan.auc.toFixed(4)}.`
                 : ""),
           });
+        } else if (kind === "nested-t-test" || kind === "nested-anova") {
+          // Seq963b specimens: NESTED_T_TEST (defaults: difference
+          // second − first via swapDirection true, Kenward-Roger,
+          // zero random effect restricted) and ONE_WAY_NESTED_ANOVA
+          // (Šídák all-vs-all captured; NO_TESTS by the corpus
+          // postTests shape) on a nested table, one y_replicates
+          // dataset per group.
+          if (table.tableType !== "nested")
+            reasons.push(`its table “${table.name}” is not a nested table`);
+          else if (info.format !== "nested")
+            reasons.push(
+              `its table “${table.name}” was written as a ${info.format} table, not nested — its columns do not form uniform replicate groups, so a nested analysis sheet has no verified shape on it`,
+            );
+          const resolvedNested963 = resolveInputs963(setsParam963() ?? defaultTitles963);
+          const inputs = resolvedNested963.filter((i) => datasetHasNumeric963(i.pos));
+          if (kind === "nested-t-test" && inputs.length !== 2)
+            reasons.push(`needs exactly 2 input datasets, found ${inputs.length}`);
+          if (kind === "nested-anova" && inputs.length < 3)
+            reasons.push(`needs at least 3 input datasets, found ${inputs.length}`);
+          if (kind === "nested-anova") {
+            if (params.posthoc !== undefined && typeof params.posthoc !== "string")
+              reasons.push("its post-hoc test is malformed");
+            const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
+            const statisticalTest: Record<string, string> = {
+              tukey: "TUKEY",
+              bonferroni: "BONFERRONI",
+              sidak: "BONFERRONI_SIDAK",
+              "holm-sidak": "HOLM_SIDAK",
+              dunnett: "DUNNETT",
+              "games-howell": "GAMES_HOWELL",
+            };
+            const scope = typeof params.comparisonScope === "string" ? params.comparisonScope : "all";
+            if (scope !== "all" && posthoc !== "dunnett")
+              reasons.push(`its ${scope} comparison scope — only all-vs-all nested comparisons were captured (seq963b)`);
+            if (
+              params.compared !== undefined &&
+              !(Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string"))
+            )
+              reasons.push("its chosen comparison pairs (compared) are malformed");
+            else if (Array.isArray(params.compared) && params.compared.length)
+              reasons.push("its chosen comparison pairs — selected-pairs nested comparisons were not captured (seq963b)");
+            let pairwiseDesign: Record<string, unknown> = {
+              type: posthoc === "none" ? "NO_TESTS" : "ALL_VS_ALL",
+              ...(inputs[0] ? { controlID: colOf(inputs[0]) } : {}),
+              selectedPairIDList: [],
+            };
+            if (posthoc === "dunnett") {
+              const controlTitle = typeof params.control === "string" ? params.control : undefined;
+              const control = inputs.find((i) => i.title === controlTitle);
+              if (!control) reasons.push("its Dunnett control group is not among its data sets");
+              else pairwiseDesign = { type: "ALL_VS_CONTROL", controlID: colOf(control), selectedPairIDList: [] };
+            }
+            const fdrTests: Record<string, string> = {
+              bh: "BENJAMINI_HOCHBERG",
+              bky: "BENJAMINI_KRIEGER_YEKUTIELI",
+              by: "BENJAMINI_YEKUTIELI",
+            };
+            const fdrMethod = typeof params.fdrMethod === "string" ? params.fdrMethod : "bh";
+            const fdrQ = typeof params.fdrQ === "number" ? params.fdrQ : 5;
+            if (posthoc === "fdr" && (!Object.hasOwn(fdrTests, fdrMethod) || !Number.isFinite(fdrQ) || fdrQ < 0.01 || fdrQ > 50))
+              reasons.push("its FDR method or Q — outside the observed discovery-level range");
+            if (posthoc !== "none" && posthoc !== "lsd" && posthoc !== "fdr" && !Object.hasOwn(statisticalTest, posthoc))
+              reasons.push(`post-hoc test “${posthoc}” — no Prism value was observed for it`);
+            if (reasons.length > 0) {
+              report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+              continue;
+            }
+            emit963(
+              "ONE_WAY_NESTED_ANOVA",
+              "analyses/nested_one_way_anova/parameters.schema.json",
+              "0.0.2",
+              { major: 11, minor: 2, subminor: 0, build: 0 },
+              inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                postTests: {
+                  type: posthoc === "none" ? "NO_TESTS" : "PAIRWISE_TESTS",
+                  pairwiseTests: {
+                    pairwiseDesign,
+                    multipleComparisons:
+                      posthoc === "lsd"
+                        ? mcBlock963("NO_CORRECTION", "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05)
+                        : posthoc === "fdr"
+                          ? mcBlock963("FDR", "BONFERRONI_SIDAK", Object.hasOwn(fdrTests, fdrMethod) ? fdrTests[fdrMethod] : "BENJAMINI_HOCHBERG", fdrQ / 100)
+                          : mcBlock963("STATISTICAL", statisticalTest[posthoc] ?? "BONFERRONI_SIDAK", "BENJAMINI_KRIEGER_YEKUTIELI", 0.05),
+                    graph: { confidenceIntervals: false },
+                    options: { swapDirection: false },
+                  },
+                },
+                residuals: { graphs: { residualsPlot: false, homoscedasticityPlot: false, qqPlot: false } },
+                report: { goodnessOfFit: false },
+                graph: { confidenceIntervals: false },
+                options: { zeroRandomEffect: "DO_NOT_OMIT_FROM_MODEL", dfMethod: "KENWARD_ROGER" },
+                output: output963,
+              },
+            );
+          } else {
+            if (reasons.length > 0) {
+              report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+              continue;
+            }
+            emit963(
+              "NESTED_T_TEST",
+              "analyses/nested_t_test/parameters.schema.json",
+              "0.0.2",
+              { major: 11, minor: 2, subminor: 0, build: 0 },
+              inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                residuals: { graphs: { residualsPlot: false, homoscedasticityPlot: false, qqPlot: false } },
+                report: { goodnessOfFit: false },
+                graph: { confidenceInterval: false },
+                options: {
+                  zeroRandomEffect: "DO_NOT_OMIT_FROM_MODEL",
+                  dfMethod: "KENWARD_ROGER",
+                  swapDirection: true,
+                  significanceLevel: 0.05,
+                },
+                output: output963,
+              },
+            );
+          }
         } else {
           // multiple-regression
           // Table shape (sweep 161): the specimen MLR sheet sits on a
