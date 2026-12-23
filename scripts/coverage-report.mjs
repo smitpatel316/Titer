@@ -16,17 +16,32 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "
 import { join, relative } from "node:path";
 
 const root = process.cwd();
-const rawDir = join(root, "coverage", "raw");
+// --raw-dir: report on a merged shard raw dir (docs/gate.md).
+const rawDirArg = process.argv.indexOf("--raw-dir");
+const rawDir = rawDirArg >= 0 ? join(root, process.argv[rawDirArg + 1]) : join(root, "coverage", "raw");
 const baselinePath = join(root, "tests", "coverage-baseline.json");
 const check = process.argv.includes("--check");
 const update = process.argv.includes("--update-baseline");
 // Sweep 134: an unknown flag (a typo'd --check in CI) used to report
 // and exit 0 — the ratchet silently never ran. Fail closed.
-for (const arg of process.argv.slice(2)) {
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i];
+  if (arg === "--raw-dir") { i++; continue; }
   if (arg !== "--check" && arg !== "--update-baseline") {
-    console.error(`coverage: unknown argument ${arg} (expected --check or --update-baseline)`);
+    console.error(`coverage: unknown argument ${arg} (expected --check, --update-baseline or --raw-dir <dir>)`);
     process.exit(2);
   }
+}
+if (rawDirArg >= 0 && !process.argv[rawDirArg + 1]) {
+  console.error("coverage: --raw-dir needs a directory");
+  process.exit(2);
+}
+// A capped raw dir is truncated data: fail loud, never ratchet on it
+// (tests/ui/coverage-raw.ts leaves this marker at the size cap).
+if (existsSync(join(rawDir, "CAP_EXCEEDED"))) {
+  console.error("coverage: raw cap was exceeded during collection — data truncated, run invalid. " +
+    "Free disk / raise TITER_COVERAGE_RAW_CAP_MB and re-run; do not ratchet on this raw.");
+  process.exit(2);
 }
 
 function srcFiles(dir, out = []) {
@@ -53,16 +68,30 @@ if (!existsSync(rawDir) || readdirSync(rawDir).length === 0) {
 // mapped into the wrong text. Now: key by path+source, compute each
 // entry's covered lines on its own, union the line sets.
 const modules = new Map(); // path + "\0" + source -> { path, source, entries: ranges[][] }
+// Deduplicated raw (tests/ui/coverage-raw.ts): sources live once in
+// raw/sources/<hash>.json, entries carry sourceRef. Old inline-source
+// entries still read, so merged raw across versions works.
+const sourceBlobs = new Map();
+function resolveSource(entry) {
+  if (entry.source) return entry.source;
+  if (!entry.sourceRef) return null;
+  if (!sourceBlobs.has(entry.sourceRef)) {
+    const blobPath = join(rawDir, "sources", `${entry.sourceRef}.json`);
+    sourceBlobs.set(entry.sourceRef, existsSync(blobPath) ? JSON.parse(readFileSync(blobPath, "utf8")) : null);
+  }
+  return sourceBlobs.get(entry.sourceRef);
+}
 for (const file of readdirSync(rawDir)) {
   if (!file.endsWith(".json")) continue;
   const entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
   for (const entry of entries) {
     const match = /\/src\/([^?]+)/.exec(entry.url ?? "");
-    if (!match || !entry.source) continue;
+    const source = resolveSource(entry);
+    if (!match || !source) continue;
     const path = `src/${match[1]}`;
     if (!/\.(ts|tsx)$/.test(path)) continue;
-    const key = `${path}\0${entry.source}`;
-    const mod = modules.get(key) ?? { path, source: entry.source, entries: [] };
+    const key = `${path}\0${source}`;
+    const mod = modules.get(key) ?? { path, source, entries: [] };
     const ranges = [];
     for (const fn of entry.functions ?? []) {
       for (const range of fn.ranges ?? []) {

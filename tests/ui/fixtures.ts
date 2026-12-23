@@ -12,13 +12,14 @@
 // is expected in a scenario is a bug in the fixture or the app, and
 // waiving it here would recreate the overclaim.
 import { expect, test as base, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeCoverageRaw } from "./coverage-raw";
 
 // Coverage (docs/headless-e2e.md): with TITER_COVERAGE=1 each test's
 // Chromium JS coverage is written to coverage/raw/ for
-// scripts/coverage-report.mjs. Off by default — zero cost in the gate.
-let coverageSeq = 0;
+// scripts/coverage-report.mjs, deduplicated + size-capped
+// (tests/ui/coverage-raw.ts — the inline-source shape wrote 19 GB
+// and crashed the Mac disk). Off by default — zero cost in the gate;
+// coverage runs nightly/RC only (docs/gate.md).
 
 export interface PageDiagnostics {
   pageErrors: string[];
@@ -46,13 +47,7 @@ export async function registerPageDiagnostics(page: Page): Promise<PageDiagnosti
     stopCoverage: async () => {
       if (!collectCoverage) return;
       const entries = await page.coverage.stopJSCoverage().catch(() => []);
-      if (entries.length > 0) {
-        mkdirSync(join(process.cwd(), "coverage", "raw"), { recursive: true });
-        writeFileSync(
-          join(process.cwd(), "coverage", "raw", `cov-${process.pid}-${coverageSeq++}.json`),
-          JSON.stringify(entries),
-        );
-      }
+      writeCoverageRaw(entries);
     },
   };
 }
