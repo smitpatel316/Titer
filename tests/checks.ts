@@ -2776,7 +2776,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   //    set, like titer_list_regenerable_graphs), six executors, six
   //    dispatch branches, and the contract's §8.3 table.
   const mcp = readRustMcpSource();
-  for (const tool of ["titer_list_layouts", "titer_duplicate_gallery_graphs", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
+  for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
     ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
     ok(mcp.includes(`"${tool}",`), `the graphs allowlist group must hold ${tool}`);
   }
@@ -2798,7 +2798,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   const graphsGroup = mcpAllowlistGroups(mcp).get("graphs") ?? [];
   deepStrictEqual(
     graphsGroup,
-    ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
+    ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_duplicate_gallery_graphs", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
     "the graphs allowlist group must hold exactly the 29 graph/figure/info/floating-note tools (incl. the titer_create_graph alias and gallery duplicate)",
   );
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
@@ -27971,6 +27971,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/headless-helpers.ts", "Playwright helper imported by tests/ui/headless-*.spec.ts"],
+    ["tests/ui/coverage-raw.ts", "coverage raw writer imported by tests/ui/fixtures.ts; no assertions of its own"],
     // tests/linux-smoke.ts is NOT excluded (sweep 134): test:plane runs
     // it first, so it is a gate pin despite the old manual-QA note.
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],

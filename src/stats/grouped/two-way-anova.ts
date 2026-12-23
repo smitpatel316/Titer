@@ -782,18 +782,24 @@ async function runRepeatedMeasures(
   // the scaled stratum SS (returned on the scaled values) over its df is
   // the scaled mse; runPosthoc then runs on scaled cell values below.
   // Groups within a row take the same combined error on the scaled SS
-  // (its Satterthwaite df is scale-invariant, already in dfResid); a flat
+  // (its Satterthwaite df is scale-invariant — but dfResid itself is
+  // null when sc² is unrepresentable, so the scaled combined df below
+  // stands in); a flat
   // subjects stratum (gflat) still leaves the within component, so the
   // comparisons run at every magnitude alike. (Rows target: rMse is null
   // only when sc² is unrepresentable — a flat within stratum returns
   // NO_SCATTER above.)
+  const groupErrorScaled =
+    vscale !== 1 && params.posthocTarget === "groups"
+      ? combined(
+          v.e1SSSc != null && dfE1 ? v.e1SSSc / dfE1 : null,
+          v.e2SSSc != null && dfE2 ? v.e2SSSc / dfE2 : null,
+        )
+      : { mse: null, df: null };
   const mseScaledRaw =
     vscale !== 1
       ? params.posthocTarget === "groups"
-        ? combined(
-            v.e1SSSc != null && dfE1 ? v.e1SSSc / dfE1 : null,
-            v.e2SSSc != null && dfE2 ? v.e2SSSc / dfE2 : null,
-          ).mse
+        ? groupErrorScaled.mse
         : v.e2SSSc != null && dfResid ? v.e2SSSc / dfResid : null
       : null;
   // The restored stratum mse can likewise round to 0 rather than NA
@@ -835,7 +841,7 @@ async function runRepeatedMeasures(
           params.posthoc as OrdinaryMethod,
           params.posthocTarget as "groups" | "rows",
           mseScaled ?? mse ?? null,
-          dfResid ?? null,
+          dfResid ?? groupErrorScaled.df ?? null,
           titles,
           params.control,
           params.posthoc === "fdr"
