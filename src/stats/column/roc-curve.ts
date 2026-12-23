@@ -221,7 +221,11 @@ export async function runRocCurve(columns: Column[], params?: RocParams): Promis
     return { error: `The outcome column must have exactly two values (found ${distinct.length}).` };
   }
   const given = params?.positive;
-  const positive = given === undefined ? defaultPositive(distinct) : String(given);
+  // Normalize as truth cells are normalized (sweep 163): positive
+  // "1.0" is the class labelled "1" — the writer already accepted
+  // it via its labelOf, the runner used to error on String(given).
+  const positive =
+    given === undefined ? defaultPositive(distinct) : (truthLabel(String(given)) ?? String(given));
   if (!distinct.includes(positive)) {
     return { error: `The positive value “${given}” is not in the outcome column.` };
   }

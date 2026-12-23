@@ -620,12 +620,16 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
         const tied = new Set(absDiffs).size !== absDiffs.length;
         const zeros = diffs.some((d) => d === 0);
-        // Seq 965/970: the exact floor applies tied or not (zeros are
-        // dropped, so n is the non-zero count) — R 4.6 computes the
-        // exact conditional P value with tied |differences| too.
+        // Seq 965/970 + sweep 163: the exact floor applies tied or
+        // not (zeros are dropped, so n is the non-zero count; R 4.6
+        // computes the exact conditional P with tied |differences|).
+        // With zero differences R uses the normal approximation,
+        // which can undercut the numeric floor, so the conclusion
+        // stands but the floor number is suppressed then.
         const unreachable = unreachablePWarning(
           wilcoxonMinP(absDiffs.length, p.tails),
           `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
+          !zeros,
         );
         return (
           (tied || zeros
