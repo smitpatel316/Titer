@@ -34,9 +34,12 @@ export function mannWhitneyMinP(n0: number, n1: number, tails: string): number {
 
 /** Smallest exact Wilcoxon signed-rank P for n non-zero differences:
  *  all signs alike is one of the 2^n sign assignments in each tail.
- *  Only meaningful with no tied |differences| — ties move R to the
- *  normal approximation, whose P can cross 0.05 below this floor, so
- *  callers must not warn from it when ties are present. */
+ *  Seq 970: R 4.6's wilcox.test computes the exact conditional
+ *  distribution even with tied |differences| (verified: five tied
+ *  same-sign differences give P = 2/2^5 = 0.0625, below which the
+ *  normal approximation would have crossed 0.05), so the floor binds with ties too — callers
+ *  warn from it regardless. (At n ≥ 50 R switches to the normal
+ *  approximation, where this floor is far below 0.05 anyway.) */
 export function wilcoxonMinP(n: number, tails: string): number {
   if (n < 1) return 1;
   const oneTail = Math.pow(2, -n);

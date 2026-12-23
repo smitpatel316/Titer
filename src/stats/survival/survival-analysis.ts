@@ -182,6 +182,17 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
           ? `The ${k === 2 ? "two groups'" : "groups'"} risk sets do not overlap — no subject from one group was at risk when the other group's events occurred — so the comparison and the hazard ratios cannot be computed; only the per-group medians above are meaningful. `
           : "") +
       (k === 2 && !disjoint ? "A hazard ratio above 1: the first group's events come sooner. " : "") +
-      (k > 2 ? "A pairwise hazard ratio is the first group's to the second's (log-rank method)." : ""),
+      (k > 2
+        ? `A pairwise hazard ratio is the first group's to the second's (log-rank method).${comparisons.some((c) => c.p == null) ? " " : ""}`
+        : "") +
+      // Seq 970: a pair whose risk sets never overlap (one group ends
+      // before the other's first event) has no comparison — name it,
+      // rather than leaving a bare "—" P value unexplained.
+      (comparisons.some((c) => c.p == null)
+        ? `No comparison is possible for ${comparisons
+            .filter((c) => c.p == null)
+            .map((c) => `“${c.group1}” vs. “${c.group2}”`)
+            .join(", ")}: those groups' risk sets do not overlap (one group ends before the other's first event), so their hazard ratio and P value cannot be computed.`
+        : ""),
   };
 }

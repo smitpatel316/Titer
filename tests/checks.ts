@@ -16196,7 +16196,7 @@ check("report conclusions and analyzed sets (Round 2 #61)", async () => {
     undefined,
     table({ sets: [{ name: "X", columns: [] }, { name: "Y", columns: [] }] }),
   );
-  ok(norm?.includes("between two plateaus, 0 and 100"), `normalized conclusion: ${norm}`);
+  ok(norm?.includes("rises from a plateau of 0 to a plateau of 100"), `normalized conclusion: ${norm}`);
 
   // Every correlation null: a sentence, never a bare scale.
   const nocorr = conclusionOf(

@@ -118,7 +118,7 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       const vals = groups.map(
         (_, i) =>
           `V${i}=unname(wt${i}$statistic),p${i}=wt${i}$p.value,mh${i}=median(g${i})-${p.hypotheticalValue},` +
-          `hl${i}=unname(wt${i}$estimate)-${p.hypotheticalValue},hlLo${i}=wt${i}$conf.int[1]-${p.hypotheticalValue},hlHi${i}=wt${i}$conf.int[2]-${p.hypotheticalValue},rb${i}=rbv${i}`,
+          `hl${i}=unname(wt${i}$estimate)-${p.hypotheticalValue},hlLo${i}=wt${i}$conf.int[1]-${p.hypotheticalValue},hlHi${i}=wt${i}$conf.int[2]-${p.hypotheticalValue},al${i}=attr(wt${i}$conf.int,"conf.level"),rb${i}=rbv${i}`,
       );
       return `${decl};${stmts.join(";")};c(${vals.join(",")})`;
     }
@@ -184,6 +184,11 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
           : [
               { label: `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical`, value: v[`hl${i}`] },
               ...ciRows(p.tails, v[`hlLo${i}`] ?? null, v[`hlHi${i}`] ?? null, `${g.name} — Hodges-Lehmann pseudo-median vs. hypothetical `),
+              // Seq 970: same achieved-level surfacing as the two-group
+              // test — R's exact interval may not reach the requested 95%.
+              ...(v[`al${i}`] != null && v[`al${i}`]! < 0.95
+                ? [{ label: `${g.name} — Achieved confidence level (Hodges-Lehmann interval)`, value: v[`al${i}`] }]
+                : []),
               { label: `${g.name} — Matched-pairs rank-biserial correlation`, value: v[`rb${i}`] ?? null },
             ]),
       ]);
@@ -237,16 +242,18 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
         return d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue);
       });
-      // Seq 965: per column, warn when the exact floor for its
-      // non-zero differences sits above 0.05. A column with tied
-      // |differences| gets no warning — R's normal approximation
-      // there can cross 0.05 below the exact floor.
+      const exactTied = groups.every(
+        (g) => g.values.filter((v) => v !== p.hypotheticalValue).length < 50,
+      );
+      // Seq 965/970: per column, warn when the exact floor for its
+      // non-zero differences sits above 0.05 — tied |differences|
+      // included, since R 4.6's exact conditional P value respects
+      // the same floor.
       const unreachable = groups
         .map((g) => {
           const absDiffs = g.values
             .map((v) => Math.abs(v - p.hypotheticalValue))
             .filter((v) => v !== 0);
-          if (new Set(absDiffs).size !== absDiffs.length) return "";
           const warn = unreachablePWarning(
             wilcoxonMinP(absDiffs.length, p.tails),
             `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
@@ -257,7 +264,9 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
       return (
         `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}` +
         (tied
-          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+          ? exactTied
+            ? ` Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation.`
+            : ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
           : "") +
         unreachable
       );
