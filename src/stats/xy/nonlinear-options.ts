@@ -547,6 +547,19 @@ export function globalParamBounds(
   return out;
 }
 
+/** Points a model's domain rule omitted, by reason (seq 970). */
+export interface OmittedPoints {
+  x: number;
+  y: number;
+  xRule: "positive" | "nonnegative" | null;
+}
+export const NO_OMITTED: OmittedPoints = { x: 0, y: 0, xRule: null };
+export const addOmitted = (a: OmittedPoints, b: OmittedPoints): OmittedPoints => ({
+  x: a.x + b.x,
+  y: a.y + b.y,
+  xRule: a.xRule ?? b.xRule,
+});
+
 /** The X/Y columns and the points to fit: the `positiveX` X > 0 drop rule
  *  (log forms), the `nonNegativeX` X ≥ 0 drop rule (raw ratio forms), and
  *  the `nParams + 1` minimum-points rule, shared by both runners. */
@@ -587,6 +600,11 @@ export function prepareFit(
    *  each weighting factor by N when fitting means). */
   ns: number[];
   rangeExcluded: number;
+  /** Seq 970: points the model's own domain rule left out (X ≤ 0 for a
+   *  log-X curve, X < 0 for a raw-ratio curve, Y ≤ 0 for a log-Y curve),
+   *  counted so the result notes can state how many and why — before,
+   *  they vanished silently. Range-excluded points are counted apart. */
+  omitted: OmittedPoints;
 } | { error: string } {
   const { x: xCol, ys: yCols } = splitXY(columns);
   // A Y data set's replicates pool into one fit (see datasetColumns): a name
@@ -681,6 +699,11 @@ export function prepareFit(
   // undefined there).
   let xs = complete.x;
   let ys = complete.y;
+  const omitted: OmittedPoints = {
+    x: 0,
+    y: 0,
+    xRule: spec.positiveX ? "positive" : spec.nonNegativeX ? "nonnegative" : null,
+  };
   if (spec.positiveX || spec.nonNegativeX) {
     const keep = spec.positiveX ? (x: number) => x > 0 : (x: number) => x >= 0;
     const keptNs: number[] = [];
@@ -691,11 +714,12 @@ export function prepareFit(
         xs.push(x);
         ys.push(complete.y[i]);
         keptNs.push(ns[i]);
-      }
+      } else omitted.x++;
     });
     ns = keptNs;
   }
   if (spec.positiveY) {
+    omitted.y = ys.filter((y) => y <= 0).length;
     const kept = ys.filter((y) => y > 0);
     const keptXs = xs.filter((_, i) => ys[i] > 0);
     ns = ns.filter((_, i) => ys[i] > 0);
@@ -764,7 +788,7 @@ export function prepareFit(
       ((!spec.positiveX && !spec.nonNegativeX) || (spec.positiveX ? complete.x[i] > 0 : complete.x[i] >= 0)) &&
       (!spec.positiveY || complete.y[i] > 0),
   );
-  return { xCol, yCol, xs, ys, rows, columns: pointColumns, ns, rangeExcluded };
+  return { xCol, yCol, xs, ys, rows, columns: pointColumns, ns, rangeExcluded, omitted };
 }
 
 /** Seq 323 — Prism's unstable-parameter check (Prism 8/9 Curve Fitting

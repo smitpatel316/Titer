@@ -28,7 +28,21 @@ export async function runAreaUnderCurve(
   // series' Y range (max − min of the per-X means) has its heights zeroed, so it contributes
   // no area. The threshold is 0 when the option is off, and a run's height is always > 0, so
   // nothing is ever ignored then. The function returns c(area, ignored-peaks) per series.
-  const rows = yCols.map((y) => xyRows(xCol, y));
+  // Seq 970: repeated X across rows pool into one point at that X (every
+  // replicate value there, mean weighted by count) before the trapezoid —
+  // kept as separate sorted points, the area depended on the rows' order
+  // whenever the neighbouring X gaps differed (X 0,1,1,3 / Y 0,10,0,0 gave
+  // 5 or 10 by row order; the pooled mean at X = 1 gives 7.5 either way).
+  const rows = yCols.map((y) => {
+    const p = xyRows(xCol, y);
+    const byX = new Map<number, number[]>();
+    p.x.forEach((x, i) => byX.set(x, [...(byX.get(x) ?? []), ...p.values[i]]));
+    return {
+      x: [...byX.keys()],
+      values: [...byX.values()],
+      n: p.x.length,
+    };
+  });
   const means = (values: number[][]) => `sapply(list(${values.map(rVec).join(",")}),mean)`;
   const v = await evalNamedVector(
     `auc<-function(x,y){if(length(x)<2)return(c(NA,0));o<-order(x);x<-x[o];y<-y[o];h<-y-${baseline};` +
@@ -37,7 +51,7 @@ export async function runAreaUnderCurve(
       `e<-cumsum(r$lengths);s<-e-r$lengths+1;` +
       `for(k in seq_along(r$values))if(r$values[k]){idx<-s[k]:e[k];if(max(h[idx])<thr){h[idx]<-0;ig<-ig+1}}};` +
       `c(sum(diff(x)*(head(h,-1)+tail(h,-1))/2),ig)};` +
-      `c(${rows.map((p, i) => `a_${i}=auc(${rVec(p.x)},${means(p.values)})[1],ig_${i}=auc(${rVec(p.x)},${means(p.values)})[2],n_${i}=${p.x.length}`).join(",")})`,
+      `c(${rows.map((p, i) => `a_${i}=auc(${rVec(p.x)},${means(p.values)})[1],ig_${i}=auc(${rVec(p.x)},${means(p.values)})[2],n_${i}=${p.n}`).join(",")})`,
   );
   const areas: AreaUnderCurveRow[] = yCols.map((y, i) => ({
     variable: y.name,
@@ -63,7 +77,7 @@ export async function runAreaUnderCurve(
       (aboveOnly
         ? "Area below the baseline counts as zero."
         : "Area below the baseline counts as negative.") +
-      " Points are sorted by X first, replicates as their mean; a data set needs at least 2 points." +
+      " Points are sorted by X first; replicates — and rows sharing an X — pool as their mean at that X; a data set needs at least 2 distinct X values." +
       peakNotes,
     areas,
   };

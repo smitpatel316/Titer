@@ -301,8 +301,9 @@ if (repoReady) {
 // ORACLE: exact rank floors. Mann-Whitney 3v3 separated: smallest
 // two-sided P = 2/C(6,3) = 0.1 (warn); 4v4: 2/C(8,4) = 2/70 < 0.05
 // (no warn). Wilcoxon 5 non-zero differences: 2/2^5 = 0.0625 (warn);
-// 6: 2/2^6 = 0.03125 (no warn). Tied |differences| use R's normal
-// approximation, which can cross 0.05, so no warning there.
+// 6: 2/2^6 = 0.03125 (no warn). Seq 970 superseded the tied case: R 4.6
+// computes the exact conditional P value with tied |differences| too,
+// so five tied same-sign differences (P = 0.0625) warn as well.
 {
   const notes965 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
   const mw33 = await run("compare-two-groups", twoCol([7, 8, 9], [1, 2, 3]), {
@@ -342,8 +343,8 @@ if (repoReady) {
     paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
   } as never);
   check(
-    "965 wilcoxon tied diffs no unreachable warning (normal approx)",
-    !/cannot reach P/.test(notes965(wxTied)),
+    "970 wilcoxon tied diffs warn unreachable (exact conditional)",
+    /cannot reach P < 0\.05/.test(notes965(wxTied)) && /exact conditional/.test(notes965(wxTied)),
     notes965(wxTied),
   );
   const os5 = await run("one-sample-t", col("Y", [1, 2, 3, 4, 5]), {

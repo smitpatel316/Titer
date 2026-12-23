@@ -620,19 +620,18 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
         const tied = new Set(absDiffs).size !== absDiffs.length;
         const zeros = diffs.some((d) => d === 0);
-        // Seq 965: with no tied |differences| the exact floor applies
-        // (zeros are dropped, so n is the non-zero count); tied, R's
-        // normal approximation can cross 0.05 below that floor, so no
-        // unreachable warning is made then.
-        const unreachable = tied
-          ? ""
-          : unreachablePWarning(
-              wilcoxonMinP(absDiffs.length, p.tails),
-              `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
-            );
+        // Seq 965/970: the exact floor applies tied or not (zeros are
+        // dropped, so n is the non-zero count) — R 4.6 computes the
+        // exact conditional P value with tied |differences| too.
+        const unreachable = unreachablePWarning(
+          wilcoxonMinP(absDiffs.length, p.tails),
+          `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
+        );
         return (
           (tied || zeros
-            ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+            ? absDiffs.length < 50
+              ? ` Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation.`
+              : ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
             : "") + unreachable
         );
       }

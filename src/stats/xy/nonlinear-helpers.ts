@@ -1241,6 +1241,11 @@ export function fitRows(derivedSets: DerivedRow[][], statsSets: StatRow[][]): Fi
  *  RSDR)²)); then, the points ranked by their distance to it, from the 70th percentile on:
  *  the first whose P (t = |residual| / RSDR, N − K df, two-sided) is under Q(N − (i − 1)) / N
  *  is an outlier, and every point farther. `out`: the outliers; `rsdr`, `m`: the robust fit.
+ *  Seq 970: a mostly-identical column drives RSDR to 0 (over 68% of the
+ *  residuals are 0) — that is not "all alike": the robust fit stands, and
+ *  any point in the farthest-30% window whose residual is nonzero beyond
+ *  rounding (1e-9 relative) is infinitely many RSDR away, so it flags.
+ *  Before, such a column was skipped whole and its far point missed.
  *  (Upstream 1.0.9, verbatim — wired by `detectRoutOutliers` below: the runner's
  *  effective spec (fixed/bounded parameters, weights) is rewired as the `fit`
  *  function ROUT calls, each fitted set's outliers are found and left out of
@@ -1253,7 +1258,8 @@ export const R_ROUT_CURVE =
   `for(it in 1:100){s<-rsdr(m);if(!is.finite(s)||s<=0)break;b<-coef(m)\n` +
   `m2<-tryCatch(fit(x,y,1/(1+((y-fitted(m))/s)^2)),error=function(e)NULL);if(is.null(m2))break\n` +
   `m<-m2;if(max(abs(coef(m)-b)/pmax(abs(b),1e-12))<1e-10)break}\n` +
-  `s<-rsdr(m);if(!is.finite(s)||s<=0)return(none);r<-abs(y-fitted(m));o<-order(r);out<-rep(FALSE,n)\n` +
+  `s<-rsdr(m);if(!is.finite(s))return(none);r<-abs(y-fitted(m));o<-order(r);out<-rep(FALSE,n)\n` +
+  `if(s<=0){tol<-1e-9*pmax(1,abs(fitted(m)));idx<-o[max(1,floor(0.7*n)):n];out[idx[r[idx]>tol[idx]]]<-TRUE;return(list(out=out,rsdr=s,m=m))}\n` +
   `for(i in max(1,floor(0.7*n)):n)if(2*pt(-r[o[i]]/s,n-K)<q*(n-(i-1))/n){out[o[i:n]]<-TRUE;break}\n` +
   `list(out=out,rsdr=s,m=m)}`;
 
@@ -1560,6 +1566,23 @@ export const numericBounds = (bounds: NonlinearRegressionParams["bounds"]): Reco
 
 /** Seq 166: the Range-tab sentence for the notes — which X the fit kept,
  *  and how many points outside it were not fitted. */
+/** Seq 970: the omitted-points sentence — how many points the model's
+ *  domain rule left out, and why (X = 0 vehicle points on raw-ratio
+ *  curves are kept, never counted here). "" when nothing was omitted. */
+export function omittedNotes(omitted: { x: number; y: number; xRule: "positive" | "nonnegative" | null } | undefined): string {
+  if (!omitted || (omitted.x === 0 && omitted.y === 0)) return "";
+  const parts: string[] = [];
+  if (omitted.x > 0)
+    parts.push(
+      omitted.xRule === "positive"
+        ? `${omitted.x} with X ≤ 0 (this curve is fitted against log X, so it needs X > 0)`
+        : `${omitted.x} with X < 0 (this curve needs X ≥ 0)`,
+    );
+  if (omitted.y > 0) parts.push(`${omitted.y} with Y ≤ 0 (this curve is fitted on log Y, so it needs Y > 0)`);
+  const total = omitted.x + omitted.y;
+  return ` ${total} point${total === 1 ? "" : "s"} ${total === 1 ? "was" : "were"} not fitted: ${parts.join(" and ")}.`;
+}
+
 export function rangeNotes(params: NonlinearRegressionParams | undefined, rangeExcluded: number): string {
   if (params?.fitXMin == null && params?.fitXMax == null) return "";
   const bounds = [
@@ -1744,7 +1767,7 @@ export function summaryWeights(set: DataSet, x: Column, rows: number[]): Weights
 export function frameworkNotes(
   params: NonlinearRegressionParams | undefined,
   coefficients: RegressionCoefficient[],
-  first: { xs: number[]; ys: number[]; rangeExcluded?: number },
+  first: { xs: number[]; ys: number[]; rangeExcluded?: number; omitted?: { x: number; y: number; xRule: "positive" | "nonnegative" | null } },
 ): string {
   const parts: string[] = [];
   // Seq 200: a robust/Poisson fit is uninterpretable without naming the
@@ -1816,6 +1839,8 @@ export function frameworkNotes(
   // points outside it were not fitted.
   const range = rangeNotes(params, first.rangeExcluded ?? 0);
   if (range) parts.push(range.trim());
+  const omitted = omittedNotes(first.omitted);
+  if (omitted) parts.push(omitted.trim());
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
@@ -1904,7 +1929,7 @@ export async function assembleResult(
   interpolated: InterpolatedRow[],
   v: RVector | [],
   _titles: (string | null)[],
-  first: { xs: number[]; ys: number[]; rangeExcluded?: number },
+  first: { xs: number[]; ys: number[]; rangeExcluded?: number; omitted?: { x: number; y: number; xRule: "positive" | "nonnegative" | null } },
   retried: boolean | undefined,
   retryMethod: string | undefined,
   params: NonlinearRegressionParams | undefined,

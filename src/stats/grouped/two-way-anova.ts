@@ -754,12 +754,26 @@ async function runRepeatedMeasures(
   const { groups } = await describe(
     [...new Set(group)].map((name) => ({ name, values: values.filter((_, i) => group[i] === name) })),
   );
-  // Groups (between-subjects) comparisons use the "Error: id" stratum's residual;
-  // rows (within-subject) comparisons use the "Error: id:r" stratum's — an
-  // approximation of Prism's exact RM multiple-comparisons SE, using each effect's
-  // own pooled error term.
-  const mse = params.posthocTarget === "groups" ? v.gMse : v.rMse;
-  const dfResid = params.posthocTarget === "groups" ? v.gDfResid : v.rDfResid;
+  // Seq 970 (sphericity assumed): groups within a row compare different
+  // subjects at one row, so their error variance is σ²_subject + σ²_within.
+  // The subjects stratum's MS estimates σ²_within + R·σ²_subject (R rows)
+  // and the within stratum's MS estimates σ²_within, so the pooled error
+  // is (MS_subjects + (R−1)·MS_within)/R with Satterthwaite df — not the
+  // subjects MS alone, which overstates the variance R-fold on the subject
+  // component. Rows within a group compare the same subjects, the subject
+  // component cancels, and the within stratum's MS/df is exact there.
+  const dfE1 = v.gDfResid ?? null;
+  const dfE2 = v.rDfResidU ?? null;
+  const combined = (msS: number | null | undefined, msW: number | null | undefined) => {
+    if (msS == null || msW == null || !dfE1 || !dfE2) return { mse: null, df: null };
+    const ms = (msS + (q - 1) * msW) / q;
+    const df = ms ** 2 / ((msS / q) ** 2 / dfE1 + (((q - 1) * msW) / q) ** 2 / dfE2);
+    return { mse: ms, df };
+  };
+  const msSubjects = v.e1SS != null && dfE1 ? v.e1SS / dfE1 : null;
+  const groupError = combined(msSubjects, v.rMse);
+  const mse = params.posthocTarget === "groups" ? groupError.mse : v.rMse;
+  const dfResid = params.posthocTarget === "groups" ? groupError.df : v.rDfResid;
   // The Geisser-Greenhouse comparisons ran on the scaled values: their
   // differences and intervals are multiplied back by vscale (1 normally).
   const vscale = v.vscale ?? 1;
@@ -767,16 +781,19 @@ async function runRepeatedMeasures(
   // Uncorrected post-hoc at extremes where the raw mse is unrepresentable:
   // the scaled stratum SS (returned on the scaled values) over its df is
   // the scaled mse; runPosthoc then runs on scaled cell values below.
-  // Not when the groups stratum is flat (gflat): there gMse is NA by
-  // design (subjects within a group alike on average — untestable), and
-  // the ~0 scaled mse would resurrect comparisons with t≈∞ at extreme
-  // magnitudes that ordinary magnitudes omit. Scale must not change
-  // whether comparisons run. (Rows target: rMse is null only when sc²
-  // is unrepresentable — a flat within stratum returns NO_SCATTER above.)
+  // Groups within a row take the same combined error on the scaled SS
+  // (its Satterthwaite df is scale-invariant, already in dfResid); a flat
+  // subjects stratum (gflat) still leaves the within component, so the
+  // comparisons run at every magnitude alike. (Rows target: rMse is null
+  // only when sc² is unrepresentable — a flat within stratum returns
+  // NO_SCATTER above.)
   const mseScaledRaw =
-    vscale !== 1 && !(params.posthocTarget === "groups" && v.gflat === 1)
+    vscale !== 1
       ? params.posthocTarget === "groups"
-        ? v.e1SSSc != null && v.gDfResid ? v.e1SSSc / v.gDfResid : null
+        ? combined(
+            v.e1SSSc != null && dfE1 ? v.e1SSSc / dfE1 : null,
+            v.e2SSSc != null && dfE2 ? v.e2SSSc / dfE2 : null,
+          ).mse
         : v.e2SSSc != null && dfResid ? v.e2SSSc / dfResid : null
       : null;
   // The restored stratum mse can likewise round to 0 rather than NA
@@ -864,20 +881,20 @@ async function runRepeatedMeasures(
   // Omega squared uses the raw (uncorrected) dfs of each stratum: e1's error
   // df is subjects − groups, e2's is (subjects − groups) × (rows − 1).
   const nSubjects = new Set(subject).size;
-  const dfE1 = nSubjects - groupNames.length;
-  const dfE2 = dfE1 * (q - 1);
+  const dfError1 = nSubjects - groupNames.length;
+  const dfError2 = dfError1 * (q - 1);
   const effectSizes =
     params.effectSizes === false
       ? undefined
       : [
           effectSizeRow("Group", gSS, e1SS, ssTotal, v.gLo, v.gHi, {
             dfEffect: groupNames.length - 1,
-            dfError: dfE1,
+            dfError: dfError1,
           }),
-          effectSizeRow("Row", rSS, e2SS, ssTotal, v.rLo, v.rHi, { dfEffect: q - 1, dfError: dfE2 }),
+          effectSizeRow("Row", rSS, e2SS, ssTotal, v.rLo, v.rHi, { dfEffect: q - 1, dfError: dfError2 }),
           effectSizeRow("Interaction", iSS, e2SS, ssTotal, v.iLo, v.iHi, {
             dfEffect: (groupNames.length - 1) * (q - 1),
-            dfError: dfE2,
+            dfError: dfError2,
           }),
         ];
   return {
@@ -895,7 +912,13 @@ async function runRepeatedMeasures(
             ? ", and each comparison has its own error (rows within a group: a paired t test; groups within a row: " +
               "that row's pooled SD)."
             : ".")
-        : "Assumes sphericity (no Geisser-Greenhouse correction).") +
+        : "Assumes sphericity (no Geisser-Greenhouse correction)." +
+          (params.posthoc !== "none" && params.posthocTarget === "groups"
+            ? " Groups within a row are compared on the combined subjects-and-within error " +
+              "((MS subjects + (rows − 1)·MS within)/rows, Satterthwaite df)."
+            : params.posthoc !== "none" && params.posthocTarget === "rows"
+              ? " Rows within a group are compared on the within-subjects error."
+              : "")) +
       (v.gflat === 1
         ? " Each group's subjects have the same mean over the rows: the groups' effect has no scatter to be tested on."
         : "") +

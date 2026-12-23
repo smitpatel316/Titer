@@ -738,7 +738,7 @@
     "n": 7
    }
   ],
-  "notes": "Non-parametric: no normality assumption on the paired differences. One-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
+  "notes": "Non-parametric: no normality assumption on the paired differences. One-tailed P value. Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation. Uses complete rows only (every subject measured in every group). 1 row left out for missing data. Compares “Control” and “Low”, the first two columns with data; not included: “High”, “Sparse”.",
   "analyzed": {
    "sets": [
     {
@@ -1181,7 +1181,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution. “Sparse”: With 3 non-zero differences, this test cannot reach P < 0.05 however separated the data are — the smallest P value these sample sizes allow is 0.25. A non-significant result here is a sample-size limit, not evidence of no difference.",
+  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation. “Sparse”: With 3 non-zero differences, this test cannot reach P < 0.05 however separated the data are — the smallest P value these sample sizes allow is 0.25. A non-significant result here is a sample-size limit, not evidence of no difference.",
   "analyzed": {
    "sets": [
     {
@@ -13664,7 +13664,7 @@
     "n": 8
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first; replicates — and rows sharing an X — pool as their mean at that X; a data set needs at least 2 distinct X values.",
   "areas": [
    {
     "variable": "Y1",
@@ -13741,7 +13741,7 @@
     "n": 8
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 2. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 2. Area below the baseline counts as negative. Points are sorted by X first; replicates — and rows sharing an X — pool as their mean at that X; a data set needs at least 2 distinct X values.",
   "areas": [
    {
     "variable": "Y1",
@@ -14488,7 +14488,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Control” (R²). “Treated” runs between two plateaus, 1.092 and 99.7, and is halfway between them at a concentration of 0.4145 (the EC50; 95% CI 0.4007 to 0.4288). The curve accounts for 100% of the variation in “Treated” (R²)."
+  "summary": "“Control” rises from a plateau of 1.278 to a plateau of 99.24 as “X” increases, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Control” (R²). “Treated” rises from a plateau of 1.092 to a plateau of 99.7 as “X” increases, and is halfway between them at a concentration of 0.4145 (the EC50; 95% CI 0.4007 to 0.4288). The curve accounts for 100% of the variation in “Treated” (R²)."
  },
  "linear-regression xyReps {\"y\":\"B\",\"forceOrigin\":true}": {
   "testType": "linear-regression",
@@ -14616,7 +14616,7 @@
     "n": 11
    }
   ],
-  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first, replicates as their mean; a data set needs at least 2 points.",
+  "notes": "Trapezoidal-rule area under the curve for each Y data set vs. X, measured from a baseline of Y = 0. Area below the baseline counts as negative. Points are sorted by X first; replicates — and rows sharing an X — pool as their mean at that X; a data set needs at least 2 distinct X values.",
   "areas": [
    {
     "variable": "A",
@@ -14874,7 +14874,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“R” runs between two plateaus, 1.367 and 99.77, and is halfway between them at a concentration of 0.1432 (the EC50; 95% CI 0.1279 to 0.1603). The curve accounts for 99.74% of the variation in “R” (R²)."
+  "summary": "“R” rises from a plateau of 1.367 to a plateau of 99.77 as “X” increases, and is halfway between them at a concentration of 0.1432 (the EC50; 95% CI 0.1279 to 0.1603). The curve accounts for 99.74% of the variation in “R” (R²)."
  },
  "nonlinear-regression xy {\"model\":\"line\"}": {
   "testType": "nonlinear-regression",
@@ -15326,7 +15326,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 99.9% of the variation in “Y1” (R²)."
+  "summary": "The “Fourth order polynomial (quartic)” curve describes how “Y1” changes with “X” (its parameters below). The curve accounts for 99.9% of the variation in “Y1” (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y1\",\"model\":\"quintic\"}": {
   "testType": "nonlinear-regression",
@@ -15464,7 +15464,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 99.92% of the variation in “Y1” (R²)."
+  "summary": "The “Fifth order polynomial (quintic)” curve describes how “Y1” changes with “X” (its parameters below). The curve accounts for 99.92% of the variation in “Y1” (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y1\",\"model\":\"segmental-linear\"}": {
   "testType": "nonlinear-regression",
@@ -15617,7 +15617,7 @@
     "Y3"
    ]
   },
-  "summary": "“Y1” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 99.86% of the variation in “Y1” (R²)."
+  "summary": "The “Segmental linear regression (two segments)” curve describes how “Y1” changes with “X” (its parameters below). The curve accounts for 99.86% of the variation in “Y1” (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"sigmoidal-4pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -15762,7 +15762,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.278 to a plateau of 99.24 as “X” increases, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseTextbook {\"model\":\"sigmoidal-4pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -15907,7 +15907,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, -1.351 and 101.4, and is halfway between them at a concentration of 1 (the EC50; 95% CI 0.8316 to 1.203). The curve accounts for 99.93% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of -1.351 to a plateau of 101.4 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 0.8316 to 1.203). The curve accounts for 99.93% of the variation in “Response” (R²)."
  },
  "spline-lowess doseLog {\"y\":\"Response\",\"method\":\"lowess\",\"f\":0.6666666666666666}": {
   "testType": "spline-lowess",
@@ -17536,7 +17536,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 0.9957 and 99.38, and is halfway between them when “X” is 1.134 (the EC50; 95% CI 1.095 to 1.172). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 0.9957 to a plateau of 99.38 as “X” increases, and is halfway between them when “X” is 1.134 (the EC50; 95% CI 1.095 to 1.172). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"hyperbola\"}": {
   "testType": "nonlinear-regression",
@@ -17692,7 +17692,7 @@
     "n": 8
    }
   ],
-  "notes": "Least-squares fit (\"Semilog line\") of “Response” on “X”. 95% CIs are asymptotic (from each parameter's standard error).",
+  "notes": "Least-squares fit (\"Semilog line\") of “Response” on “X”. 95% CIs are asymptotic (from each parameter's standard error). 1 point was not fitted: 1 with X ≤ 0 (this curve is fitted against log X, so it needs X > 0).",
   "coefficients": [
    {
     "term": "Intercept",
@@ -17861,7 +17861,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.592 and 98.96, and is halfway between them at a concentration of 0.144 (the EC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.592 to a plateau of 98.96 as “X” increases, and is halfway between them at a concentration of 0.144 (the EC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\"}": {
   "testType": "nonlinear-regression",
@@ -17996,7 +17996,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” falls from a plateau of 98.41 to a plateau of 1.036 as “X” increases, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\",\"fitKi\":true,\"ligandConcentration\":1,\"ligandKd\":0.5}": {
   "testType": "nonlinear-regression",
@@ -18147,7 +18147,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.036 and 98.41, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” falls from a plateau of 98.41 to a plateau of 1.036 as “X” increases, and is halfway between them at a concentration of 0.144 (the IC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression competitionTwoSite {\"model\":\"two-site-competition-logx\"}": {
   "testType": "nonlinear-regression",
@@ -18318,7 +18318,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 9.959e-8 and 100, and is halfway between them at a concentration of — (the EC50; ). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "The “Two sites — Fit logIC50, X is log(concentration)” curve describes how “Response” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression competitionTwoSite {\"model\":\"two-site-competition-logx\",\"fitKi\":true,\"ligandConcentration\":1,\"ligandKd\":0.5}": {
   "testType": "nonlinear-regression",
@@ -18520,7 +18520,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 9.959e-8 and 100, and is halfway between them at a concentration of — (the EC50; ). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "The “Two sites — Fit logIC50, X is log(concentration)” curve describes how “Response” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression competitionTwoSiteRaw {\"model\":\"two-site-competition-x\"}": {
   "testType": "nonlinear-regression",
@@ -18661,7 +18661,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 5.606e-8 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "The “Two sites — Fit logIC50, X is concentration” curve describes how “Response” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression competitionHomologous {\"model\":\"homologous-competition-logx\",\"ligandConcentration\":1}": {
   "testType": "nonlinear-regression",
@@ -18798,7 +18798,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 8.395e-8 and —, and is halfway between them at a concentration of 1.5 (the IC50; 95% CI 1.5 to 1.5). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "The “One site — Homologous, X is log(concentration)” curve describes how “Response” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseFall {\"model\":\"inhibitor-3pl-logx\",\"fitKi\":true}": {
   "error": "Enter the radioligand concentration [L] and Kd (both greater than 0, in the same units as X) to calculate Ki — Ki = IC50 / (1 + [L]/Kd)."
@@ -18959,7 +18959,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.431 and 99.33, and is halfway between them at a concentration of 0.1441 (the EC50; 95% CI 0.1371 to 0.1516). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.431 to a plateau of 99.33 as “X” increases, and is halfway between them at a concentration of 0.1441 (the EC50; 95% CI 0.1371 to 0.1516). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression xy {\"y\":\"Y1\",\"model\":\"line\",\"compareModel\":\"quadratic\"}": {
   "testType": "nonlinear-regression",
@@ -19621,7 +19621,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.592 and 98.96, and is halfway between them at a concentration of 0.144 (the EC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.592 to a plateau of 98.96 as “X” increases, and is halfway between them at a concentration of 0.144 (the EC50; 95% CI 0.1378 to 0.1505). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseLog {\"model\":\"sigmoidal-4pl-logx\",\"bounds\":{\"HillSlope\":[0,2]}}": {
   "testType": "nonlinear-regression",
@@ -19766,7 +19766,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.278 to a plateau of 99.24 as “X” increases, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"globalY\":[\"Treated\"]}": {
   "testType": "nonlinear-regression",
@@ -19942,7 +19942,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” runs between two plateaus, — and —, and is halfway between them at a concentration of 0.2421 (the EC50; 95% CI 0.1762 to 0.3325). The curve accounts for 98.92% of the variation in “Control” (R²). “Treated” runs between two plateaus, — and —, and is halfway between them at a concentration of 0.2421 (the EC50; 95% CI 0.1762 to 0.3325). The curve accounts for 98.86% of the variation in “Treated” (R²)."
+  "summary": "“Control” rises from a plateau of 4.868 to a plateau of 104.5 as “X” increases, and is halfway between them at a concentration of 0.2421 (the EC50; 95% CI 0.1762 to 0.3325). The curve accounts for 98.92% of the variation in “Control” (R²). “Treated” rises from a plateau of -3.223 to a plateau of 94.84 as “X” increases, and is halfway between them at a concentration of 0.2421 (the EC50; 95% CI 0.1762 to 0.3325). The curve accounts for 98.86% of the variation in “Treated” (R²)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"globalY\":[\"Treated\"],\"sharedParams\":[\"LogEC50\"]}": {
   "testType": "nonlinear-regression",
@@ -20128,7 +20128,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Control” runs between two plateaus, — and —, and is halfway between them at a concentration of 0.245 (the EC50; 95% CI 0.1758 to 0.3415). The curve accounts for 98.88% of the variation in “Control” (R²). “Treated” runs between two plateaus, — and —, and is halfway between them at a concentration of 0.245 (the EC50; 95% CI 0.1758 to 0.3415). The curve accounts for 98.91% of the variation in “Treated” (R²)."
+  "summary": "“Control” rises from a plateau of 4.587 to a plateau of 105 as “X” increases, and is halfway between them at a concentration of 0.245 (the EC50; 95% CI 0.1758 to 0.3415). The curve accounts for 98.88% of the variation in “Control” (R²). “Treated” rises from a plateau of -2.823 to a plateau of 94.62 as “X” increases, and is halfway between them at a concentration of 0.245 (the EC50; 95% CI 0.1758 to 0.3415). The curve accounts for 98.91% of the variation in “Treated” (R²)."
  },
  "nonlinear-regression doseRaw {\"model\":\"sigmoidal-4pl-x\",\"compareModel\":\"hyperbola\"}": {
   "testType": "nonlinear-regression",
@@ -20560,7 +20560,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.278 and 99.24, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.278 to a plateau of 99.24 as “X” increases, and is halfway between them at a concentration of 0.1439 (the EC50; 95% CI 0.1378 to 0.1502). The curve accounts for 99.99% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseFar {\"y\":\"A\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"B\",\"compare\":\"ec50\"}": {
   "error": "These two curves can't be fitted with one EC50: they are too far apart, or their slopes too different. Ask whether one curve fits both instead, or compare them with a standard-slope (3PL) model."
@@ -21199,7 +21199,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Response” runs between two plateaus, 1.035 and 99.47, and is halfway between them when “X” is 1.135 (the EC50; 95% CI 1.084 to 1.185). The curve accounts for 100% of the variation in “Response” (R²)."
+  "summary": "“Response” rises from a plateau of 1.035 to a plateau of 99.47 as “X” increases, and is halfway between them when “X” is 1.135 (the EC50; 95% CI 1.084 to 1.185). The curve accounts for 100% of the variation in “Response” (R²)."
  },
  "nonlinear-regression doseTwo {\"y\":\"Control\",\"model\":\"sigmoidal-4pl-logx\",\"compareWith\":\"Treated\",\"compare\":\"ec50\"}": {
   "testType": "nonlinear-regression",
@@ -22348,7 +22348,7 @@
     "E"
    ]
   },
-  "summary": "“C” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C” (R²)."
+  "summary": "The “One-phase association” curve describes how “C” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C” (R²)."
  },
  "nonlinear-regression expX {\"y\":\"D\",\"model\":\"one-phase-association\"}": {
   "testType": "nonlinear-regression",
@@ -22490,7 +22490,7 @@
     "E"
    ]
   },
-  "summary": "“D” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “D” (R²)."
+  "summary": "The “One-phase association” curve describes how “D” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “D” (R²)."
  },
  "nonlinear-regression expX {\"y\":\"D2\",\"model\":\"exponential-growth\"}": {
   "testType": "nonlinear-regression",
@@ -22774,7 +22774,7 @@
     "D2"
    ]
   },
-  "summary": "“E” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “E” (R²)."
+  "summary": "The “Plateau followed by one-phase decay” curve describes how “E” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “E” (R²)."
  },
  "nonlinear-regression plateauOneSided {\"model\":\"plateau-decay\"}": {
   "error": "Plateau followed by one-phase decay needs data on both sides of the breakpoint."
@@ -22911,7 +22911,7 @@
     "S"
    ]
   },
-  "summary": "“G” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “G” (R²)."
+  "summary": "The “Gaussian” curve describes how “G” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “G” (R²)."
  },
  "nonlinear-regression classicX {\"y\":\"B\",\"model\":\"boltzmann-sigmoid\"}": {
   "testType": "nonlinear-regression",
@@ -23046,7 +23046,7 @@
     "S"
    ]
   },
-  "summary": "“B” runs between two plateaus, 1.565e-8 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “B” (R²)."
+  "summary": "“B” rises from a plateau of 1.565e-8 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 5 (the V50; 95% CI 5 to 5). The curve accounts for 100% of the variation in “B” (R²)."
  },
  "nonlinear-regression classicX {\"y\":\"L\",\"model\":\"lorentzian\"}": {
   "testType": "nonlinear-regression",
@@ -23177,7 +23177,7 @@
     "S"
    ]
   },
-  "summary": "“L” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “L” (R²)."
+  "summary": "The “Lorentzian” curve describes how “L” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “L” (R²)."
  },
  "nonlinear-regression classicX {\"y\":\"S\",\"model\":\"sine-wave\"}": {
   "testType": "nonlinear-regression",
@@ -23312,7 +23312,7 @@
     "L"
    ]
   },
-  "summary": "“S” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “S” (R²)."
+  "summary": "The “Sine wave” curve describes how “S” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “S” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"G2\",\"model\":\"sum-of-two-gaussians\"}": {
   "testType": "nonlinear-regression",
@@ -23464,7 +23464,7 @@
     "PA"
    ]
   },
-  "summary": "“G2” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “G2” (R²)."
+  "summary": "The “Sum of two Gaussians” curve describes how “G2” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “G2” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"L2\",\"model\":\"sum-of-two-lorentzians\"}": {
   "testType": "nonlinear-regression",
@@ -23616,7 +23616,7 @@
     "PA"
    ]
   },
-  "summary": "“L2” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “L2” (R²)."
+  "summary": "The “Sum of two Lorentzians” curve describes how “L2” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “L2” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"CP\",\"model\":\"cumulative-gaussian-percent\"}": {
   "testType": "nonlinear-regression",
@@ -23722,7 +23722,7 @@
     "PA"
    ]
   },
-  "summary": "“CP” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “CP” (R²)."
+  "summary": "The “Cumulative Gaussian — Percents” curve describes how “CP” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “CP” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"CF\",\"model\":\"cumulative-gaussian-fraction\"}": {
   "testType": "nonlinear-regression",
@@ -23828,7 +23828,7 @@
     "PA"
    ]
   },
-  "summary": "“CF” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “CF” (R²)."
+  "summary": "The “Cumulative Gaussian — Fraction” curve describes how “CF” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “CF” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"CC\",\"model\":\"cumulative-gaussian-counts\"}": {
   "testType": "nonlinear-regression",
@@ -23944,7 +23944,7 @@
     "PA"
    ]
   },
-  "summary": "“CC” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “CC” (R²)."
+  "summary": "The “Cumulative Gaussian — Counts” curve describes how “CC” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “CC” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"SS\",\"model\":\"standard-sine-wave\"}": {
   "testType": "nonlinear-regression",
@@ -24075,7 +24075,7 @@
     "PA"
    ]
   },
-  "summary": "“SS” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “SS” (R²)."
+  "summary": "The “Standard sine wave” curve describes how “SS” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “SS” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"DS\",\"model\":\"damped-sine-wave\"}": {
   "testType": "nonlinear-regression",
@@ -24231,7 +24231,7 @@
     "PA"
    ]
   },
-  "summary": "“DS” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “DS” (R²)."
+  "summary": "The “Damped sine wave” curve describes how “DS” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “DS” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"D3\",\"model\":\"three-phase-decay\"}": {
   "testType": "nonlinear-regression",
@@ -24434,7 +24434,7 @@
     "PA"
    ]
   },
-  "summary": "“D3” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “D3” (R²)."
+  "summary": "The “Three-phase decay” curve describes how “D3” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “D3” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"A2\",\"model\":\"two-phase-association\"}": {
   "testType": "nonlinear-regression",
@@ -24615,7 +24615,7 @@
     "PA"
    ]
   },
-  "summary": "“A2” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “A2” (R²)."
+  "summary": "The “Two-phase association” curve describes how “A2” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “A2” (R²)."
  },
  "nonlinear-regression classicB6X {\"y\":\"PA\",\"model\":\"plateau-association\"}": {
   "testType": "nonlinear-regression",
@@ -24771,7 +24771,7 @@
     "A2"
    ]
   },
-  "summary": "“PA” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “PA” (R²)."
+  "summary": "The “Plateau followed by one-phase association” curve describes how “PA” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “PA” (R²)."
  },
  "nonlinear-regression lognormX {\"y\":\"LN\",\"model\":\"lognormal\"}": {
   "testType": "nonlinear-regression",
@@ -24889,7 +24889,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“LN” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “LN” (R²)."
+  "summary": "The “Lognormal” curve describes how “LN” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “LN” (R²)."
  },
  "nonlinear-regression sincX {\"y\":\"SC\",\"model\":\"sinc\"}": {
   "testType": "nonlinear-regression",
@@ -25000,7 +25000,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“SC” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “SC” (R²)."
+  "summary": "The “Sinc()” curve describes how “SC” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “SC” (R²)."
  },
  "nonlinear-regression specialB6X {\"y\":\"BP\",\"model\":\"biphasic-logx\"}": {
   "testType": "nonlinear-regression",
@@ -25193,7 +25193,7 @@
     "AI"
    ]
   },
-  "summary": "“BP” runs between two plateaus, -2.259e-8 and 100, and is halfway between them at a concentration of — (the EC50; ). The curve accounts for 100% of the variation in “BP” (R²)."
+  "summary": "The “Biphasic, X is log(concentration)” curve describes how “BP” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “BP” (R²)."
  },
  "nonlinear-regression specialB6X {\"y\":\"BL\",\"model\":\"bell-shaped-logx\"}": {
   "testType": "nonlinear-regression",
@@ -25401,7 +25401,7 @@
     "AI"
    ]
   },
-  "summary": "“BL” runs between two plateaus, — and —, and is halfway between them at a concentration of — (the EC50; ). The curve accounts for 100% of the variation in “BL” (R²)."
+  "summary": "The “Bell-shaped, X is log(concentration)” curve describes how “BL” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “BL” (R²)."
  },
  "nonlinear-regression specialB6X {\"y\":\"AI\",\"model\":\"absolute-ic50-logx\"}": {
   "testType": "nonlinear-regression",
@@ -25555,7 +25555,7 @@
     "BL"
    ]
   },
-  "summary": "“AI” runs between two plateaus, 10 and 100, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AI” (R²)."
+  "summary": "“AI” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AI” (R²)."
  },
  "nonlinear-regression specialXB6X {\"y\":\"BPX\",\"model\":\"biphasic-x\"}": {
   "testType": "nonlinear-regression",
@@ -25718,7 +25718,7 @@
     "AIX"
    ]
   },
-  "summary": "“BPX” runs between two plateaus, 1.495e-19 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “BPX” (R²)."
+  "summary": "The “Biphasic, X is concentration” curve describes how “BPX” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “BPX” (R²)."
  },
  "nonlinear-regression specialXB6X {\"y\":\"BLX\",\"model\":\"bell-shaped-x\"}": {
   "testType": "nonlinear-regression",
@@ -25896,7 +25896,7 @@
     "AIX"
    ]
   },
-  "summary": "“BLX” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “BLX” (R²)."
+  "summary": "The “Bell-shaped, X is concentration” curve describes how “BLX” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “BLX” (R²)."
  },
  "nonlinear-regression specialXB6X {\"y\":\"AIX\",\"model\":\"absolute-ic50-x\"}": {
   "testType": "nonlinear-regression",
@@ -26035,7 +26035,7 @@
     "BLX"
    ]
   },
-  "summary": "“AIX” runs between two plateaus, 10 and 100, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AIX” (R²)."
+  "summary": "“AIX” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AIX” (R²)."
  },
  "nonlinear-regression growthB6X {\"y\":\"PD\",\"model\":\"pade-11\"}": {
   "testType": "nonlinear-regression",
@@ -26144,7 +26144,7 @@
     "BG"
    ]
   },
-  "summary": "“PD” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “PD” (R²)."
+  "summary": "The “Pade (1,1) approximant” curve describes how “PD” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “PD” (R²)."
  },
  "nonlinear-regression growthB6X {\"y\":\"PS\",\"model\":\"power-series\"}": {
   "testType": "nonlinear-regression",
@@ -26263,7 +26263,7 @@
     "BG"
    ]
   },
-  "summary": "“PS” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “PS” (R²)."
+  "summary": "The “Power series” curve describes how “PS” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “PS” (R²)."
  },
  "nonlinear-regression growthB6X {\"y\":\"EP\",\"model\":\"exponential-plateau\"}": {
   "testType": "nonlinear-regression",
@@ -26402,7 +26402,7 @@
     "BG"
    ]
   },
-  "summary": "“EP” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “EP” (R²)."
+  "summary": "The “Exponential plateau” curve describes how “EP” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “EP” (R²)."
  },
  "nonlinear-regression growthB6X {\"y\":\"BG\",\"model\":\"beta-growth-decay\"}": {
   "testType": "nonlinear-regression",
@@ -26511,7 +26511,7 @@
     "EP"
    ]
   },
-  "summary": "“BG” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “BG” (R²)."
+  "summary": "The “Beta growth then decay” curve describes how “BG” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “BG” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"FS\",\"model\":\"lq-fraction-surviving\"}": {
   "testType": "nonlinear-regression",
@@ -26612,7 +26612,7 @@
     "CD"
    ]
   },
-  "summary": "“FS” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “FS” (R²)."
+  "summary": "The “Linear quadratic cell death (Y is fraction of cells surviving)” curve describes how “FS” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “FS” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"PSV\",\"model\":\"lq-percent-surviving\"}": {
   "testType": "nonlinear-regression",
@@ -26713,7 +26713,7 @@
     "CD"
    ]
   },
-  "summary": "“PSV” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “PSV” (R²)."
+  "summary": "The “Linear quadratic survival (Y is percentage)” curve describes how “PSV” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “PSV” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"FD\",\"model\":\"lq-fraction-dead\"}": {
   "testType": "nonlinear-regression",
@@ -26814,7 +26814,7 @@
     "CD"
    ]
   },
-  "summary": "“FD” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “FD” (R²)."
+  "summary": "The “Linear quadratic cell death (Y is fraction of dead cells)” curve describes how “FD” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “FD” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"PDD\",\"model\":\"lq-percent-dead\"}": {
   "testType": "nonlinear-regression",
@@ -26915,7 +26915,7 @@
     "CD"
    ]
   },
-  "summary": "“PDD” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “PDD” (R²)."
+  "summary": "The “Linear quadratic survival (Y is percentage cells dead)” curve describes how “PDD” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “PDD” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"CA\",\"model\":\"lq-count-alive\"}": {
   "testType": "nonlinear-regression",
@@ -27026,7 +27026,7 @@
     "CD"
    ]
   },
-  "summary": "“CA” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “CA” (R²)."
+  "summary": "The “Linear quadratic survival (Y is # alive cells)” curve describes how “CA” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “CA” (R²)."
  },
  "nonlinear-regression lqB6X {\"y\":\"CD\",\"model\":\"lq-count-dead\"}": {
   "testType": "nonlinear-regression",
@@ -27137,7 +27137,7 @@
     "CA"
    ]
   },
-  "summary": "“CD” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “CD” (R²)."
+  "summary": "The “Linear quadratic survival (Y is # dead cells)” curve describes how “CD” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “CD” (R²)."
  },
  "nonlinear-regression doseLogB6X {\"y\":\"N3A\",\"model\":\"agonist-3pl-normalized-logx\"}": {
   "testType": "nonlinear-regression",
@@ -27248,7 +27248,7 @@
     "N3B"
    ]
   },
-  "summary": "“N3A” runs between two plateaus, 0 and 100, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3A” (R²)."
+  "summary": "“N3A” rises from a plateau of 0 to a plateau of 100 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3A” (R²)."
  },
  "nonlinear-regression doseLogB6X {\"y\":\"N4A\",\"model\":\"agonist-4pl-normalized-logx\"}": {
   "testType": "nonlinear-regression",
@@ -27369,7 +27369,7 @@
     "N3B"
    ]
   },
-  "summary": "“N4A” runs between two plateaus, 0 and 100, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4A” (R²)."
+  "summary": "“N4A” rises from a plateau of 0 to a plateau of 100 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4A” (R²)."
  },
  "nonlinear-regression doseLogB6X {\"y\":\"N3I\",\"model\":\"inhibitor-3pl-normalized-logx\"}": {
   "testType": "nonlinear-regression",
@@ -27480,7 +27480,7 @@
     "N3B"
    ]
   },
-  "summary": "“N3I” runs between two plateaus, 0 and 100, and is halfway between them at a concentration of 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3I” (R²)."
+  "summary": "“N3I” falls from a plateau of 100 to a plateau of 0 as “X” increases, and is halfway between them at a concentration of 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3I” (R²)."
  },
  "nonlinear-regression doseLogB6X {\"y\":\"N4I\",\"model\":\"inhibitor-4pl-normalized-logx\"}": {
   "testType": "nonlinear-regression",
@@ -27601,7 +27601,7 @@
     "N3B"
    ]
   },
-  "summary": "“N4I” runs between two plateaus, 0 and 100, and is halfway between them at a concentration of 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4I” (R²)."
+  "summary": "“N4I” falls from a plateau of 100 to a plateau of 0 as “X” increases, and is halfway between them at a concentration of 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4I” (R²)."
  },
  "nonlinear-regression doseLogB6X {\"y\":\"N3A\",\"model\":\"agonist-3pl-normalized-logx\",\"compareWith\":\"N3B\",\"compare\":\"ec50\"}": {
   "testType": "nonlinear-regression",
@@ -27889,7 +27889,7 @@
     "N4IX"
    ]
   },
-  "summary": "“A3X” runs between two plateaus, -1.717e-20 and 100, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “A3X” (R²)."
+  "summary": "“A3X” rises from a plateau of -1.717e-20 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “A3X” (R²)."
  },
  "nonlinear-regression doseXB6X {\"y\":\"I3X\",\"model\":\"inhibitor-3pl-x\"}": {
   "testType": "nonlinear-regression",
@@ -28015,7 +28015,7 @@
     "N4IX"
    ]
   },
-  "summary": "“I3X” runs between two plateaus, -1.242e-8 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “I3X” (R²)."
+  "summary": "“I3X” falls from a plateau of 100 to a plateau of -1.242e-8 as “X” increases, and is halfway between them when “X” is 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “I3X” (R²)."
  },
  "nonlinear-regression doseXB6X {\"y\":\"N3AX\",\"model\":\"agonist-3pl-normalized-x\"}": {
   "testType": "nonlinear-regression",
@@ -28112,7 +28112,7 @@
     "N4IX"
    ]
   },
-  "summary": "“N3AX” runs between two plateaus, 0 and 100, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3AX” (R²)."
+  "summary": "“N3AX” rises from a plateau of 0 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3AX” (R²)."
  },
  "nonlinear-regression doseXB6X {\"y\":\"N4AX\",\"model\":\"agonist-4pl-normalized-x\"}": {
   "testType": "nonlinear-regression",
@@ -28219,7 +28219,7 @@
     "N4IX"
    ]
   },
-  "summary": "“N4AX” runs between two plateaus, 0 and 100, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4AX” (R²)."
+  "summary": "“N4AX” rises from a plateau of 0 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4AX” (R²)."
  },
  "nonlinear-regression doseXB6X {\"y\":\"N3IX\",\"model\":\"inhibitor-3pl-normalized-x\"}": {
   "testType": "nonlinear-regression",
@@ -28316,7 +28316,7 @@
     "N4IX"
    ]
   },
-  "summary": "“N3IX” runs between two plateaus, 0 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “N3IX” (R²)."
+  "summary": "“N3IX” falls from a plateau of 100 to a plateau of 0 as “X” increases, and is halfway between them when “X” is 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N3IX” (R²)."
  },
  "nonlinear-regression doseXB6X {\"y\":\"N4IX\",\"model\":\"inhibitor-4pl-normalized-x\"}": {
   "testType": "nonlinear-regression",
@@ -28423,7 +28423,7 @@
     "N3IX"
    ]
   },
-  "summary": "“N4IX” runs between two plateaus, 0 and 100, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “N4IX” (R²)."
+  "summary": "“N4IX” falls from a plateau of 100 to a plateau of 0 as “X” increases, and is halfway between them when “X” is 1 (the IC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “N4IX” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"LO\",\"model\":\"line-through-origin\"}": {
   "testType": "nonlinear-regression",
@@ -28520,7 +28520,7 @@
     "C6"
    ]
   },
-  "summary": "“LO” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “LO” (R²)."
+  "summary": "The “Line through origin” curve describes how “LO” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “LO” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"HL\",\"model\":\"horizontal-line\"}": {
   "testType": "nonlinear-regression",
@@ -28617,7 +28617,7 @@
     "C6"
    ]
   },
-  "summary": "“HL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for — of the variation in “HL” (R²)."
+  "summary": "The “Horizontal line” curve describes how “HL” changes with “X” (its parameters below). The curve accounts for — of the variation in “HL” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"SL\",\"model\":\"semilog-y-log\"}": {
   "testType": "nonlinear-regression",
@@ -28724,7 +28724,7 @@
     "C6"
    ]
   },
-  "summary": "“SL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “SL” (R²)."
+  "summary": "The “Semilog line — X is linear, Y is log” curve describes how “SL” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “SL” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"LL\",\"model\":\"log-log-line\"}": {
   "testType": "nonlinear-regression",
@@ -28785,7 +28785,7 @@
     "n": 25
    }
   ],
-  "notes": "Least-squares fit (\"Log-log line — X and Y both log\") of “LL” on “X”. 95% CIs are asymptotic (from each parameter's standard error).",
+  "notes": "Least-squares fit (\"Log-log line — X and Y both log\") of “LL” on “X”. 95% CIs are asymptotic (from each parameter's standard error). 1 point was not fitted: 1 with X ≤ 0 (this curve is fitted against log X, so it needs X > 0).",
   "coefficients": [
    {
     "term": "Intercept",
@@ -28831,7 +28831,7 @@
     "C6"
    ]
   },
-  "summary": "“LL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “LL” (R²)."
+  "summary": "The “Log-log line — X and Y both log” curve describes how “LL” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “LL” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"GL\",\"model\":\"exponential-growth-log\"}": {
   "testType": "nonlinear-regression",
@@ -28938,7 +28938,7 @@
     "C6"
    ]
   },
-  "summary": "“GL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “GL” (R²)."
+  "summary": "The “Exponential growth with log(population)” curve describes how “GL” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “GL” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"SX\",\"model\":\"sextic\"}": {
   "testType": "nonlinear-regression",
@@ -29095,7 +29095,7 @@
     "C6"
    ]
   },
-  "summary": "“SX” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “SX” (R²)."
+  "summary": "The “Sixth order polynomial” curve describes how “SX” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “SX” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C1\",\"model\":\"centered-first\"}": {
   "testType": "nonlinear-regression",
@@ -29217,7 +29217,7 @@
     "C6"
    ]
   },
-  "summary": "“C1” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C1” (R²)."
+  "summary": "The “Centered first order polynomial (straight line)” curve describes how “C1” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C1” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C2\",\"model\":\"centered-second\"}": {
   "testType": "nonlinear-regression",
@@ -29349,7 +29349,7 @@
     "C6"
    ]
   },
-  "summary": "“C2” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C2” (R²)."
+  "summary": "The “Centered second order polynomial (quadratic)” curve describes how “C2” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C2” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C3\",\"model\":\"centered-third\"}": {
   "testType": "nonlinear-regression",
@@ -29491,7 +29491,7 @@
     "C6"
    ]
   },
-  "summary": "“C3” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C3” (R²)."
+  "summary": "The “Centered third order polynomial (cubic)” curve describes how “C3” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C3” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C4\",\"model\":\"centered-fourth\"}": {
   "testType": "nonlinear-regression",
@@ -29643,7 +29643,7 @@
     "C6"
    ]
   },
-  "summary": "“C4” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C4” (R²)."
+  "summary": "The “Centered fourth order polynomial” curve describes how “C4” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C4” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C5\",\"model\":\"centered-fifth\"}": {
   "testType": "nonlinear-regression",
@@ -29805,7 +29805,7 @@
     "C6"
    ]
   },
-  "summary": "“C5” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C5” (R²)."
+  "summary": "The “Centered fifth order polynomial” curve describes how “C5” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C5” (R²)."
  },
  "nonlinear-regression linesX {\"y\":\"C6\",\"model\":\"centered-sixth\"}": {
   "testType": "nonlinear-regression",
@@ -29977,7 +29977,7 @@
     "C5"
    ]
   },
-  "summary": "“C6” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C6” (R²)."
+  "summary": "The “Centered sixth order polynomial” curve describes how “C6” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C6” (R²)."
  },
  "nonlinear-regression linesDropX {\"y\":\"SL\",\"model\":\"semilog-y-log\"}": {
   "testType": "nonlinear-regression",
@@ -30038,7 +30038,7 @@
     "n": 5
    }
   ],
-  "notes": "Least-squares fit (\"Semilog line — X is linear, Y is log\") of “SL” on “X”. 95% CIs are asymptotic (from each parameter's standard error).",
+  "notes": "Least-squares fit (\"Semilog line — X is linear, Y is log\") of “SL” on “X”. 95% CIs are asymptotic (from each parameter's standard error). 1 point was not fitted: 1 with Y ≤ 0 (this curve is fitted on log Y, so it needs Y > 0).",
   "coefficients": [
    {
     "term": "Intercept",
@@ -30072,7 +30072,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“SL” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “SL” (R²)."
+  "summary": "The “Semilog line — X is linear, Y is log” curve describes how “SL” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “SL” (R²)."
  },
  "nonlinear-regression classicTooFew {\"model\":\"sine-wave\"}": {
   "error": "Not enough complete points (4) to fit this curve; need at least 5."
@@ -30409,7 +30409,7 @@
     "C"
    ]
   },
-  "summary": "“B” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “B” (R²)."
+  "summary": "The “Allosteric sigmoidal” curve describes how “B” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “B” (R²)."
  },
  "nonlinear-regression enzymeS {\"y\":\"C\",\"model\":\"substrate-inhibition\"}": {
   "testType": "nonlinear-regression",
@@ -30518,7 +30518,7 @@
     "B"
    ]
   },
-  "summary": "“C” runs between two plateaus, — and —, and is halfway between them when “X” is — (the EC50; ). The curve accounts for 100% of the variation in “C” (R²)."
+  "summary": "The “Substrate inhibition” curve describes how “C” changes with “X” (its parameters below). The curve accounts for 100% of the variation in “C” (R²)."
  },
  "nonlinear-regression enzymeNoisy {\"model\":\"michaelis-menten\"}": {
   "testType": "nonlinear-regression",
@@ -44532,7 +44532,7 @@
     "partialOmega2Hi": 0.8563150194
    }
   ],
-  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). 1 replicate column excluded (missing a value in at least one row).",
+  "notes": "Matched by row: each replicate column is treated as the same subject across every row within its group. Assumes sphericity (no Geisser-Greenhouse correction). Groups within a row are compared on the combined subjects-and-within error ((MS subjects + (rows − 1)·MS within)/rows, Satterthwaite df). 1 replicate column excluded (missing a value in at least one row).",
   "comparisons": [
    {
     "group1": "A (Day 1)",
@@ -44548,9 +44548,9 @@
      }
     ],
     "diff": -3,
-    "low": -7.155731488,
-    "high": 1.155731488,
-    "p": 0.1379876594
+    "low": -5.390089991,
+    "high": -0.6099100086,
+    "p": 0.01238812893
    },
    {
     "group1": "A (Day 1)",
@@ -44566,9 +44566,9 @@
      }
     ],
     "diff": 1,
-    "low": -3.646249051,
-    "high": 5.646249051,
-    "p": 0.7737999395
+    "low": -1.672201847,
+    "high": 3.672201847,
+    "p": 0.6205400365
    },
    {
     "group1": "B (Day 1)",
@@ -44584,9 +44584,9 @@
      }
     ],
     "diff": 4,
-    "low": -0.6462490512,
-    "high": 8.646249051,
-    "p": 0.08220062516
+    "low": 1.327798153,
+    "high": 6.672201847,
+    "p": 0.003024644735
    },
    {
     "group1": "A (Day 2)",
@@ -44602,9 +44602,9 @@
      }
     ],
     "diff": -5,
-    "low": -9.155731488,
-    "high": -0.8442685125,
-    "p": 0.02537397426
+    "low": -7.390089991,
+    "high": -2.609910009,
+    "p": 0.0000857981312
    },
    {
     "group1": "A (Day 2)",
@@ -44620,9 +44620,9 @@
      }
     ],
     "diff": 2,
-    "low": -2.646249051,
-    "high": 6.646249051,
-    "p": 0.4082627427
+    "low": -0.6722018466,
+    "high": 4.672201847,
+    "p": 0.1676995216
    },
    {
     "group1": "B (Day 2)",
@@ -44638,9 +44638,9 @@
      }
     ],
     "diff": 7,
-    "low": 2.353750949,
-    "high": 11.64624905,
-    "p": 0.01026170575
+    "low": 4.327798153,
+    "high": 9.672201847,
+    "p": 0.000004087544776
    },
    {
     "group1": "A (Day 3)",
@@ -44656,9 +44656,9 @@
      }
     ],
     "diff": -7.333333333,
-    "low": -11.48906482,
-    "high": -3.177601846,
-    "p": 0.005206244266
+    "low": -9.723423325,
+    "high": -4.943243342,
+    "p": 3.623157735e-7
    },
    {
     "group1": "A (Day 3)",
@@ -44674,9 +44674,9 @@
      }
     ],
     "diff": 3,
-    "low": -1.646249051,
-    "high": 7.646249051,
-    "p": 0.1842093695
+    "low": 0.3277981534,
+    "high": 5.672201847,
+    "p": 0.02598147789
    },
    {
     "group1": "B (Day 3)",
@@ -44692,9 +44692,9 @@
      }
     ],
     "diff": 10.33333333,
-    "low": 5.687084282,
-    "high": 14.97958238,
-    "p": 0.001839901626
+    "low": 7.661131487,
+    "high": 13.00553518,
+    "p": 7.313626482e-9
    },
    {
     "group1": "A (Day 4)",
@@ -44710,9 +44710,9 @@
      }
     ],
     "diff": -9,
-    "low": -13.15573149,
-    "high": -4.844268512,
-    "p": 0.002078292219
+    "low": -11.39008999,
+    "high": -6.609910009,
+    "p": 1.166899388e-8
    },
    {
     "group1": "A (Day 4)",
@@ -44728,9 +44728,9 @@
      }
     ],
     "diff": 5.5,
-    "low": 0.8537509488,
-    "high": 10.14624905,
-    "p": 0.0270034571
+    "low": 2.827798153,
+    "high": 8.172201847,
+    "p": 0.0001048290847
    },
    {
     "group1": "B (Day 4)",
@@ -44746,9 +44746,9 @@
      }
     ],
     "diff": 14.5,
-    "low": 9.853750949,
-    "high": 19.14624905,
-    "p": 0.0003741971488
+    "low": 11.82779815,
+    "high": 17.17220185,
+    "p": 1.347466583e-11
    },
    {
     "group1": "A (Day 5)",
@@ -44764,9 +44764,9 @@
      }
     ],
     "diff": -10.33333333,
-    "low": -14.48906482,
-    "high": -6.177601846,
-    "p": 0.00109718618
+    "low": -12.72342332,
+    "high": -7.943243342,
+    "p": 9.825050773e-10
    },
    {
     "group1": "A (Day 5)",
@@ -44782,9 +44782,9 @@
      }
     ],
     "diff": 7,
-    "low": 2.353750949,
-    "high": 11.64624905,
-    "p": 0.01026170575
+    "low": 4.327798153,
+    "high": 9.672201847,
+    "p": 0.000004087544776
    },
    {
     "group1": "B (Day 5)",
@@ -44800,9 +44800,9 @@
      }
     ],
     "diff": 17.33333333,
-    "low": 12.68708428,
-    "high": 21.97958238,
-    "p": 0.0001577607759
+    "low": 14.66113149,
+    "high": 20.00553518,
+    "p": 4.592992653e-13
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons (groups within each row, each row a family)",
@@ -44825,7 +44825,7 @@
    "detail": "5 rows",
    "left": []
   },
-  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 10 of 15 pairs differ significantly in the comparisons."
+  "summary": "The difference between the column groups (“A”, “B” and “C”) depends on the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) (a significant interaction, P < 0.0001): look at the comparisons within each row or group, not only at the overall effects. Overall, the column groups (“A”, “B” and “C”) differ (P < 0.0001). Overall, the rows (“Day 1”, “Day 2”, “Day 3”, “Day 4” and 1 more) differ (P < 0.0001). 13 of 15 pairs differ significantly in the comparisons."
  },
  "two-way-anova grouped {\"design\":\"repeated-measures\",\"posthoc\":\"tukey\",\"posthocTarget\":\"groups\",\"sphericity\":false}": {
   "testType": "two-way-anova",
@@ -62443,7 +62443,7 @@
    "detail": "on “X”",
    "left": []
   },
-  "summary": "“Y” runs between two plateaus, 0.6175 and 100.6, and is halfway between them at a concentration of 8.957e-8 (the EC50; 95% CI 8.077e-8 to 9.932e-8). The curve accounts for 99.97% of the variation in “Y” (R²)."
+  "summary": "“Y” falls from a plateau of 100.6 to a plateau of 0.6175 as “X” increases, and is halfway between them at a concentration of 8.957e-8 (the EC50; 95% CI 8.077e-8 to 9.932e-8). The curve accounts for 99.97% of the variation in “Y” (R²)."
  },
  "shapiro-wilk sparse {}": {
   "testType": "shapiro-wilk",

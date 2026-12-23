@@ -27,6 +27,8 @@ import {
   modelSpec,
   parseFit,
   prepareFit,
+  addOmitted,
+  NO_OMITTED,
   residualRetry,
   startExpressions,
   withNlsControl,
@@ -60,6 +62,7 @@ import {
   nlsControlOf,
   numericBounds,
   rangeNotes,
+  omittedNotes,
   retryChain,
   routNotes,
   termLabel,
@@ -239,7 +242,7 @@ export async function compareModels(
   params: NonlinearRegressionParams,
   model: NonlinearModel,
   spec: ModelSpec,
-  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[] },
+  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[]; rangeExcluded?: number; omitted?: { x: number; y: number; xRule: "positive" | "nonnegative" | null } },
   xCol: Column,
   weights: number[] | undefined,
   titles: (string | null)[],
@@ -445,7 +448,7 @@ export async function compareManyModels(
   params: NonlinearRegressionParams,
   model: NonlinearModel,
   spec: ModelSpec,
-  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[] },
+  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[]; rangeExcluded?: number; omitted?: { x: number; y: number; xRule: "positive" | "nonnegative" | null } },
   xCol: Column,
   weights: number[] | undefined,
   titles: (string | null)[],
@@ -569,7 +572,7 @@ export async function runGlobalNonlinear(
   params: NonlinearRegressionParams | undefined,
   model: NonlinearModel,
   spec: ModelSpec,
-  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[]; columns: string[]; rangeExcluded: number },
+  first: { xCol: Column; yCol: Column; xs: number[]; ys: number[]; rows: number[]; columns: string[]; rangeExcluded: number; omitted?: { x: number; y: number; xRule: "positive" | "nonnegative" | null } },
   xCol: Column,
   rout?: { q: number; titles: (string | null)[] },
 ): Promise<AnalysisOutcome> {
@@ -586,6 +589,7 @@ export async function runGlobalNonlinear(
     rows: number[];
     columns: string[];
     rangeExcluded: number;
+    omitted: { x: number; y: number; xRule: "positive" | "nonnegative" | null };
   }[] = [
     {
       name: first.yCol.name,
@@ -594,13 +598,14 @@ export async function runGlobalNonlinear(
       rows: first.rows,
       columns: first.columns,
       rangeExcluded: first.rangeExcluded ?? 0,
+      omitted: first.omitted ?? NO_OMITTED,
     },
   ];
   const yCols: Column[] = [first.yCol];
   for (const name of extraNames) {
     const p = prepareFit(columns, name, model, Object.keys(fixed).length, undefined, fitRange(params), undefined, params?.replicates ?? "each");
     if ("error" in p) return p;
-    series.push({ name, xs: p.xs, ys: p.ys, rows: p.rows, columns: p.columns, rangeExcluded: p.rangeExcluded });
+    series.push({ name, xs: p.xs, ys: p.ys, rows: p.rows, columns: p.columns, rangeExcluded: p.rangeExcluded, omitted: p.omitted });
     yCols.push(p.yCol);
   }
   // ROUT (upstream 1.0.9): each series' outliers found on its own
@@ -951,6 +956,7 @@ export async function runGlobalNonlinear(
     ]) +
     ambiguousNote([{ coefficients }]) +
     rangeNotes(params, series.reduce((s, x) => s + x.rangeExcluded, 0)) +
+    omittedNotes(series.reduce((a, x) => addOmitted(a, x.omitted), NO_OMITTED)) +
     (Object.keys(fixed).length
       ? ` Fixed: ${Object.entries(fixed)
           .map(([n, v]) => `${termLabel(n)} = ${num(v)}`)
