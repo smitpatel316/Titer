@@ -73,3 +73,82 @@ export function groupTablesByFolder<T extends { folderId?: string }>(
   groups.ungrouped = tables.filter((t) => !t.folderId || !known.has(t.folderId));
   return groups;
 }
+
+/** Manual folder folds (sweeps 160-163): folderId -> the active
+ *  sheet at fold time. A fold the user made by hand while a sheet
+ *  is active stands for that sheet; the sidebar's auto-unfold
+ *  (the active sheet is never hidden in a folded folder) must
+ *  not fight it. Records are per folder, and clear when the
+ *  active sheet changes, when the sheet moves between folders
+ *  (or out of one) without changing, and when the folder is
+ *  opened again or deleted. Pure transitions so the sequences
+ *  are unit-testable without the sidebar. */
+export type ManualFoldRecord = Map<string, string | null>;
+
+export interface ManualFoldState {
+  manual: ManualFoldRecord;
+  prevActiveFolder: { activeNodeId: string | null; folderId: string | undefined } | null;
+}
+
+/** A folder fold/unfold by hand: record a fold (the folder is
+ *  about to collapse) against the active sheet, clear on unfold. */
+export function toggleManualFold(
+  manual: ManualFoldRecord,
+  folder: { id: string; collapsed?: boolean },
+  activeNodeId: string | null,
+): ManualFoldRecord {
+  const next = new Map(manual);
+  if (!folder.collapsed) next.set(folder.id, activeNodeId);
+  else next.delete(folder.id);
+  return next;
+}
+
+/** One auto-unfold evaluation: prune stale manual-fold records
+ *  for the current active sheet/folder, then name the folder to
+ *  transiently unfold (the active sheet's, collapsed with no
+ *  standing manual fold), or null. */
+export function transitionManualFolds(
+  state: ManualFoldState,
+  input: {
+    activeNodeId: string | null;
+    activeFolderId: string | undefined;
+    activeFolderCollapsed: boolean | undefined;
+    folders: readonly { id: string; collapsed?: boolean }[];
+  },
+): { state: ManualFoldState; autoUnfoldFolderId: string | null } {
+  const { activeNodeId, activeFolderId, activeFolderCollapsed, folders } = input;
+  const manual = new Map(state.manual);
+  // Active sheet changed: a manual fold stands only for the sheet
+  // that was active when it was made (sweep 160/161).
+  for (const [folderId, foldedActiveNodeId] of manual) {
+    if (foldedActiveNodeId !== activeNodeId) manual.delete(folderId);
+  }
+  // Sweep 161: the manual fold only stands for its own folder —
+  // if the active sheet's folder is now a different one (the table
+  // was moved/ungrouped, its folder deleted, undo, MCP) without
+  // the sheet changing, the stale records for both the folder it
+  // left and the one it entered must not suppress an auto-unfold.
+  const prevActiveFolder = state.prevActiveFolder;
+  if (
+    prevActiveFolder &&
+    prevActiveFolder.activeNodeId === activeNodeId &&
+    prevActiveFolder.folderId !== activeFolderId
+  ) {
+    if (prevActiveFolder.folderId) manual.delete(prevActiveFolder.folderId);
+    if (activeFolderId) manual.delete(activeFolderId);
+  }
+  const nextState: ManualFoldState = {
+    manual,
+    prevActiveFolder: { activeNodeId, folderId: activeFolderId },
+  };
+  // A folder that has been opened again, or deleted, no longer
+  // carries a manual-fold record.
+  for (const folderId of manual.keys()) {
+    const folder = folders.find((candidate) => candidate.id === folderId);
+    if (!folder || !folder.collapsed) manual.delete(folderId);
+  }
+  if (!activeFolderId || !activeFolderCollapsed)
+    return { state: nextState, autoUnfoldFolderId: null };
+  if (manual.has(activeFolderId)) return { state: nextState, autoUnfoldFolderId: null };
+  return { state: nextState, autoUnfoldFolderId: activeFolderId };
+}

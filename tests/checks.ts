@@ -74721,9 +74721,21 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
+  const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
   ok(
-    readFileSync("README.md", "utf8").includes("33 only read, 90 that can change data or run actions"),
+    readme.includes("33 only read, 90 that can change data or run actions"),
     "README must say 123 tools: 33 only read, 90 that can change data or run actions",
+  );
+  // Sweep 163: the README MCP examples (open a project, export a
+  // PNG) need opt-in groups — the section must say 88 tools are
+  // default-on and name the opt-in groups + where to enable them.
+  ok(
+    readme.includes("88 of those tools are on by default") &&
+      readme.includes(
+        "the destructive, export, cloud, project, feedback and flow groups are opt-in in Settings \u2192 AI Connections",
+      ) &&
+      readme.includes("enable the Project and Export groups for the examples above"),
+    "README MCP section must say 88 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -87403,6 +87415,35 @@ check("site copy accuracy: README names the external badge, stats page promises 
     "site/stats.html must say no install counts are shown yet",
   );
   ok(!statsPage.includes("Each metric counts participating installs"), "site/stats.html must not restore the replaced install-count definition (Low#146)");
+  // Sweep 163 (D1): telemetry default-on also switched on
+  // existing installs that were never asked (whats-new 2.16.0),
+  // not only new installs — README, site and privacy page must
+  // all say so, with the one-time notice and declined/off
+  // staying off.
+  for (const [name, text] of [
+    ["README.md", readFileSync(join(root, "README.md"), "utf8")],
+    ["site/index.html", readFileSync(join(root, "site/index.html"), "utf8")],
+    ["docs/privacy.md", readFileSync(join(root, "docs/privacy.md"), "utf8")],
+  ] as const) {
+    const flat = text.replace(/\s+/g, " ");
+    ok(
+      flat.includes("never asked") && flat.includes("one-time notice") && flat.includes("stays off"),
+      `${name} telemetry copy must cover never-asked existing installs, the one-time notice, and declined/off staying off`,
+    );
+    ok(
+      !flat.includes("on by default for new installs;") &&
+        !flat.includes("on by default for new installs, with a first-run notice"),
+      `${name} must not understate telemetry default-on as new installs only`,
+    );
+  }
+  // Sweep 163 (D3): MV variable types import back shipped in
+  // 2.16.0 (sweep 162) — the 2.15.18 entry must not claim it
+  // retroactively, while the 2.16.0 entry keeps the claim.
+  const whatsNew = readFileSync(join(root, "src/lib/whats-new.ts"), "utf8");
+  const entry21518 = whatsNew.slice(whatsNew.indexOf('version: "2.15.18"'), whatsNew.indexOf('version: "2.15.17"'));
+  const entry2160 = whatsNew.slice(whatsNew.indexOf('version: "2.16.0"'), whatsNew.indexOf('version: "2.15.18"'));
+  ok(!entry21518.includes("and they import back"), "2.15.18 whats-new must not claim MV types import back");
+  ok(entry2160.includes("variable types import back"), "2.16.0 whats-new keeps the MV import-back claim");
 });
 
 // ── L4 csv/tsv fuzz round-trip (fuzz/csv-tsv-roundtrip) ──────────────────

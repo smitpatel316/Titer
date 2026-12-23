@@ -114,6 +114,9 @@ check(
   // recomputedAt after the original run's generatedAt. (Whether
   // presentAtBase is an ancestor needs git history, which a
   // shallow checkout may not have — not pinned here.)
+  // Sweep 163: shape alone lets stale provenance recur, so pin
+  // the exact current literals too — a recompute must roll
+  // these consciously in the same change as the report.
   const recomputed = report.corpusRecomputed;
   check(
     "G1b audit report hand annotation matches corpus counts",
@@ -125,7 +128,10 @@ check(
       recomputed?.commit !== recomputed?.presentAtBase &&
       (recomputed?.note ?? "").includes((recomputed?.commit ?? "").slice(0, 8)) &&
       Number.isFinite(Date.parse(recomputed?.recomputedAt ?? "")) &&
-      Date.parse(recomputed?.recomputedAt ?? "") > Date.parse(report.generatedAt ?? ""),
+      Date.parse(recomputed?.recomputedAt ?? "") > Date.parse(report.generatedAt ?? "") &&
+      recomputed?.commit === "905a416b06455543d8935d4b0e6115a792542b2d" &&
+      recomputed?.recomputedAt === "2026-12-22T10:49:47Z" &&
+      recomputed?.presentAtBase === "6399b5c6469726a3c175532d4dda3f2579b9b33b",
     JSON.stringify(recomputed),
   );
 
