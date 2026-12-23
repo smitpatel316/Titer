@@ -69,6 +69,14 @@ import { executeActivateTab, executeCloseTab, executeListTabs, executeMoveTab, e
 import { executeActivateNode, executeUpdateSheetMetadata } from "./mcp-sheet-meta";
 import { executeGetPreferences, executeSetPreference, executeUpdateStatus } from "./mcp-preferences";
 import {
+  executeDuplicateGalleryGraphs,
+  executeListGallery,
+  executeListTemplates,
+  executeManageTemplateFolders,
+  executeSaveAsTemplate,
+} from "./mcp-templates-gallery";
+import { defaultExportIo } from "./mcp-export";
+import {
   executeCreateTableFolder,
   executeDeleteTableFolder,
   executeListTableFolders,
@@ -249,6 +257,13 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
   "export-table-data": "export",
   "copy-graph-image": "export",
   "copy-table": "export",
+  "create-table-folder": "update-table",
+  "update-table-folder": "update-table",
+  "delete-table-folder": "update-table",
+  "set-table-folder": "update-table",
+  "update-sheet-metadata": "update-table",
+  "save-as-template": "export",
+  "duplicate-gallery-graphs": "create-graph",
 };
 
 /** Actions that mutate nothing (pure reads/drafts) plus the tab
@@ -262,13 +277,32 @@ export const MCP_READONLY_ACTIONS: readonly string[] = [
   "list-flow-gates",
   "list-regenerable-graphs",
   "list-layouts",
+  "list-table-folders",
   "list-tabs",
   "open-tab",
   "close-tab",
   "activate-tab",
+  "move-tab",
+  "activate-node",
+  "get-preferences",
+  "update-status",
+  "list-templates",
+  "list-gallery",
   "draft-workflow",
   "sample-size-power",
   "recommend-tests",
+];
+
+/** Actions that mutate app-level settings, not the project: no
+ *  operation capability fits, and binding them to the context's
+ *  project would refuse a settings change after a tab switch. The
+ *  allowlist group is their gate (settings, default-on). Every
+ *  dispatch case is classified in exactly one of
+ *  MCP_ACTION_OPERATIONS, MCP_READONLY_ACTIONS or this list — the
+ *  store-action vs dispatch recount pin enforces it. */
+export const MCP_APP_LEVEL_ACTIONS: readonly string[] = [
+  "set-preference",
+  "manage-template-folders",
 ];
 
 /** Execute one job. Throws with a plain-language message when the job
@@ -475,6 +509,22 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeSetPreference(job);
     case "update-status":
       return executeUpdateStatus(job);
+    case "list-templates":
+      return executeListTemplates(job, { getState: deps.getState });
+    case "manage-template-folders":
+      return executeManageTemplateFolders(job);
+    case "save-as-template":
+      return executeSaveAsTemplate(job, {
+        getState: deps.getState,
+        exportIo: deps.exportIo ?? defaultExportIo,
+      });
+    case "list-gallery":
+      return executeListGallery(job, { getState: deps.getState });
+    case "duplicate-gallery-graphs":
+      return executeDuplicateGalleryGraphs(job, {
+        getState: deps.getState,
+        duplicateGalleryGraphs: deps.actions?.duplicateGalleryGraphs,
+      });
     case "create-info-sheet":
       return executeCreateInfoSheet(job, toGraphDeps(deps));
     case "update-info-sheet":

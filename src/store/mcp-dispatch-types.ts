@@ -218,6 +218,9 @@ export interface JobDeps {
     renameLayout: NonNullable<GraphJobDeps["renameLayout"]>;
     updateLayout: NonNullable<GraphJobDeps["updateLayout"]>;
     deleteLayout: NonNullable<GraphJobDeps["deleteLayout"]>;
+    /** Duplicate gallery graphs as one undo step (seq 964 remainder).
+     *  Optional: a harness driving other jobs need not wire it. */
+    duplicateGalleryGraphs?: (ids: string[]) => import("../lib/gallery").GalleryBatchDuplicateResult;
     /** Table folders (seq 954, surfaced seq 964). Optional so older
      *  harnesses that build `actions` by hand still typecheck. */
     createFolder?: NonNullable<FolderJobDeps["createFolder"]>;

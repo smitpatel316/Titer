@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 123 MCP tools to the model and
+// The chat backend offers a subset of the 130 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -68,6 +68,12 @@ pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"];
 /// annotated destructive.
 const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
     &["titer_cloud_upload_new", "titer_cloud_create_folder", "titer_cloud_move"];
+
+/// File writes and consent flips whose names carry no export_/copy_
+/// prefix for `tier_for` to catch: saving a template writes a file to
+/// disk, and feedback sharing flips a sharing consent — both always
+/// Tier 4, confirmed per call even when their group is enabled.
+const CHAT_TIER4_TOOLS: &[&str] = &["titer_save_as_template", "titer_set_feedback_sharing"];
 
 /// The persisted chat-tool record: which allowlist groups the user
 /// enabled for the chat (Tier 3/4 tools). Lives next to the MCP
@@ -209,6 +215,7 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
     } else if destructive
         || CHAT_EXCLUDED_FROM_DEFAULT.contains(&name)
         || CHAT_CLOUD_WRITE_TOOLS.contains(&name)
+        || CHAT_TIER4_TOOLS.contains(&name)
         || name.starts_with("titer_export_")
         || name.starts_with("titer_copy_")
     {
@@ -363,6 +370,27 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         }
         "titer_list_jobs" => "List jobs".to_string(),
         "titer_list_backups" => "List backups".to_string(),
+        "titer_list_ai_providers" => "List AI providers".to_string(),
+        "titer_list_templates" => "List templates".to_string(),
+        "titer_list_gallery" => "List gallery".to_string(),
+        "titer_set_feedback_sharing" => {
+            if args.get("sharing").and_then(|v| v.as_bool()) == Some(true) {
+                "Turn feedback sharing on".to_string()
+            } else {
+                "Turn feedback sharing off".to_string()
+            }
+        }
+        "titer_save_as_template" => format!(
+            "Save as {} {}",
+            arg_str(args, "kind").unwrap_or("template"),
+            arg_str(args, "path").unwrap_or("")
+        ),
+        "titer_manage_template_folders" => format!(
+            "{} template folder {}",
+            if arg_str(args, "action") == Some("remove") { "Remove" } else { "Add" },
+            arg_str(args, "path").unwrap_or("")
+        ),
+        "titer_duplicate_gallery_graphs" => "Duplicate gallery graphs".to_string(),
         "titer_list_layouts" => "List layouts".to_string(),
         "titer_list_table_folders" => "List table folders".to_string(),
         "titer_list_plugin_analyses" => "List plugin analyses".to_string(),
@@ -1612,8 +1640,8 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (2.4.0: titer_draft_workflow joined with the
-        // batch/workflow tools — 36 names below; seq 964 added the two
-        // read-only preference/update-status tools.)
+        // batch/workflow tools — 39 names below; seq 964 added the
+        // read-only preference/update-status/AI-provider/template/gallery tools.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
             names,
@@ -1627,8 +1655,10 @@ mod tests {
                 "titer_draft_workflow",
                 "titer_get_analysis_params",
                 "titer_get_preferences",
+                "titer_list_ai_providers",
                 "titer_list_backups",
                 "titer_list_flow_gates",
+                "titer_list_gallery",
                 "titer_list_jobs",
                 "titer_list_layouts",
                 "titer_list_plugin_analyses",
@@ -1637,6 +1667,7 @@ mod tests {
                 "titer_list_table_folders",
                 "titer_list_tables",
                 "titer_list_tabs",
+                "titer_list_templates",
                 "titer_project_summary",
                 "titer_read_activity",
                 "titer_read_error_log",
@@ -1660,18 +1691,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 123 converts, and every converted schema is
+        // Every one of the 130 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 36, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status)");
+        assert_eq!(tools.len(), 39, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 123, "the router still carries 123 tools");
+        assert_eq!(all.len(), 130, "the router still carries 130 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1746,7 +1777,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 122, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 129, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1776,7 +1807,7 @@ mod tests {
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 122, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 129, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }

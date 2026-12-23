@@ -23,6 +23,7 @@ const MCP_SUBMODULES = [
   "src-tauri/src/mcp/tools_tables.rs",
   "src-tauri/src/mcp/tools_analyses.rs",
   "src-tauri/src/mcp/tools_graphs.rs",
+  "src-tauri/src/mcp/tools_settings.rs",
   "src-tauri/src/mcp/readers.rs",
 ] as const;
 

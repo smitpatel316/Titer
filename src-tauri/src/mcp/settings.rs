@@ -253,26 +253,30 @@ pub(super) fn feedback_sharing_enabled(dir: &std::path::Path) -> bool {
 /// Share, `Some(false)` Don't share, `None` never asked (fresh install or
 /// upgrade — the first-run prompt shows). A malformed record reads as
 /// never asked, so the prompt shows again rather than erroring.
+/// The recorded feedback-sharing choice in one `mcp/` directory, if
+/// made — the shared read behind the dialog command and the MCP
+/// listing in `titer_get_preferences`.
+pub(super) fn read_feedback_consent(dir: &std::path::Path) -> Option<bool> {
+    let text = fs::read_to_string(dir.join(FEEDBACK_CONSENT_FILE)).ok()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("sharing")?.as_bool())
+}
+
 #[tauri::command]
 pub fn mcp_feedback_consent(app: AppHandle, state: State<McpState>) -> Result<Option<bool>, String> {
     let dir = state.ensure_dir(&app)?;
-    let Ok(text) = fs::read_to_string(dir.join(FEEDBACK_CONSENT_FILE)) else {
-        return Ok(None);
-    };
-    if text.trim().is_empty() {
-        return Ok(None);
-    }
-    Ok(serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get("sharing")?.as_bool()))
+    Ok(read_feedback_consent(&dir))
 }
 
-/// Records the user's feedback-sharing choice (first-run prompt, or the
-/// Settings toggle). Overwrites any earlier record; the file is owner-only
-/// (0600) like the token. Returns the choice now in effect.
-#[tauri::command]
-pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing: bool) -> Result<Option<bool>, String> {
-    let dir = state.ensure_dir(&app)?;
+/// Record the feedback-sharing choice in one `mcp/` directory — the
+/// shared write behind the dialog command and
+/// `titer_set_feedback_sharing` (feedback group, opt-in). Owner-only
+/// (0600) like the token.
+pub(super) fn write_feedback_consent(dir: &std::path::Path, sharing: bool) -> Result<(), String> {
     let record = serde_json::json!({ "sharing": sharing, "ts": now_ts() });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     fs::write(dir.join(FEEDBACK_CONSENT_FILE), text).map_err(|e| e.to_string())?;
@@ -281,6 +285,16 @@ pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing:
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(dir.join(FEEDBACK_CONSENT_FILE), fs::Permissions::from_mode(0o600));
     }
+    Ok(())
+}
+
+/// Records the user's feedback-sharing choice (first-run prompt, or the
+/// Settings toggle). Overwrites any earlier record; the file is owner-only
+/// (0600) like the token. Returns the choice now in effect.
+#[tauri::command]
+pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing: bool) -> Result<Option<bool>, String> {
+    let dir = state.ensure_dir(&app)?;
+    write_feedback_consent(&dir, sharing)?;
     // Heal a stale Antigravity entry (e.g. pre-seq-540, without
     // `titer_send_feedback`) for an already-connected user.
     reapply_antigravity_entry_if_connected(&app, &state);
@@ -1104,10 +1118,11 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables, plugin analyses and automatic backups; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses, automatic backups and the graph gallery; read summaries, results and graphs.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
+            "titer_list_gallery",
             "titer_read_table_summary",
             "titer_read_results",
             "titer_read_graph",
@@ -1124,14 +1139,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "feedback",
         label: "Send feedback",
-        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
-        tools: &["titer_send_feedback"],
+        description: "Report a missing feature or a bug to the Titer team, and set whether feedback is shared with the team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
+        tools: &["titer_send_feedback", "titer_set_feedback_sharing"],
     },
     AllowlistGroup {
         id: "discovery",
         label: "Discover projects and params",
-        description: "Summarise projects, search nodes by name, and look up an analysis type's valid params before running it.",
-        tools: &["titer_project_summary", "titer_search", "titer_get_analysis_params"],
+        description: "Summarise projects, search nodes by name, list templates, and look up an analysis type's valid params before running it.",
+        tools: &["titer_project_summary", "titer_search", "titer_get_analysis_params", "titer_list_templates"],
     },
     AllowlistGroup {
         id: "project",
@@ -1239,6 +1254,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_list_regenerable_graphs",
             "titer_regenerate_graphs",
             "titer_list_layouts",
+            "titer_duplicate_gallery_graphs",
             "titer_save_layout",
             "titer_apply_layout",
             "titer_rename_layout",
@@ -1249,8 +1265,9 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "export",
         label: "Export",
-        description: "Export graphs, figures and tables to files, and copy graphs and tables to the clipboard.",
+        description: "Export graphs, figures and tables to files, save the project as a template/example/method file, and copy graphs and tables to the clipboard.",
         tools: &[
+            "titer_save_as_template",
             "titer_export_graph",
             "titer_export_figure",
             "titer_export_office",
@@ -1294,8 +1311,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "settings",
         label: "Preferences and update status",
-        description: "Read and set the agent-visible scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
-        tools: &["titer_get_preferences", "titer_set_preference", "titer_update_status"],
+        description: "Read and set the Preferences-dialog settings (autosave, theme, fonts, units, decimal separator, FlowJo module, print settings, new-graph defaults, default folders, clipboard options), manage template folders, list AI providers (metadata only, never keys) and read the update status. Telemetry consent, feedback sharing and installing updates stay with the user unless the feedback group is on.",
+        tools: &[
+            "titer_get_preferences",
+            "titer_set_preference",
+            "titer_update_status",
+            "titer_list_ai_providers",
+            "titer_manage_template_folders",
+        ],
     },
 ];
 
