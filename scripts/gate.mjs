@@ -1,5 +1,25 @@
-// One-command warm gate: npm run gate [-- --legs a,b] [--no-cache]
-//   [--jobs N] [--workers N] [--pin-base <sha>]
+// One-command warm gate:
+//   npm run gate                      per-change: phase-1 legs +
+//                                     TARGETED ui specs only
+//                                     (--specs a.spec.ts,b.spec.ts)
+//   npm run gate:release              full E2E once, at release cut
+//   npm run gate:coverage             full E2E + coverage + ratchet
+//                                     (nightly / RC only)
+//   [--legs a,b] [--no-cache] [--jobs N] [--workers N]
+//   [--shard i/n] [--pin-base <sha>]
+//
+// Policy (Smit, Dec 22): targeted tests per change, the full E2E
+// suite exactly once per release at the cut, fewer/bigger releases.
+// The Playwright suite IS the E2E suite — wiring/rendering coverage
+// lives there, so there is never a second "UI components" run beside
+// it, and never the same suite on both Mac and XPS: shard it
+// (--shard 1/2 on one machine, 2/2 on the other; mac-gate.sh leg 6
+// takes TITER_UI_SHARD / TITER_SKIP_UI). Coverage instrumentation is
+// NOT part of the per-change or release gate: it is the expensive,
+// disk-hazardous part (19 GB raw crashed the Mac), so it runs
+// nightly/RC with the ratchet there (raw deduplicated + capped +
+// cleaned, tests/ui/coverage-raw.ts). No wiring/rendering E2E
+// coverage is dropped: the full suite still runs whole at release.
 //
 // Why (Dec 22, 2.15.16/2.15.17 gate logs): the old gate ran the full
 // 410-test Playwright suite up to three times (Mac playwright leg,
@@ -22,10 +42,10 @@
 //           group (one target dir = one cargo lock; clippy artifacts
 //           differ from test artifacts, so a second target dir would
 //           be a cold build, not parallelism).
-//   ui      ONE Playwright run: whole suite + JS coverage + ratchet
-//           (scripts/run-headless-e2e.mjs --all --coverage). This is
-//           the old coverage leg; it subsumes the plain playwright
-//           leg and the headless batch, which are subsets of it.
+//   ui      ONE Playwright run, mode-selected (above): targeted
+//           specs per change, whole suite plain at release, whole
+//           suite + coverage + ratchet nightly/RC. It subsumes the
+//           old plain-playwright and headless-batch legs (subsets).
 //           --fully-parallel spreads a file's tests across workers
 //           (Playwright's default pins a file to one worker).
 //   types / lint / vite-build as before.
@@ -39,8 +59,10 @@
 // installed lockfile + node runtime, same binding as scoped-gate) and
 // reused verbatim on the same tree — re-running the gate after a
 // publish hiccup costs seconds, not 40 minutes. Dirty tree or
-// --no-cache disables receipts. A cached ui receipt means the
-// coverage ratchet already passed on this exact tree.
+// --no-cache disables receipts. UI receipts are mode+shard specific
+// (ui-targeted-…, ui-full, ui-coverage, -shard-i-of-n): a targeted
+// or plain receipt never satisfies the coverage ratchet, and one
+// shard's receipt never satisfies the other.
 //
 // --pin-base <sha>: print whether FAIL-on-base pin runs are needed
 // for the diff base...HEAD. Docs-only and pin/test-only diffs cannot
@@ -90,6 +112,48 @@ export function pinNeeded(changedFiles) {
 /** npm ci needed? Compare lockfile hash against the install stamp. */
 export function lockHash(lockContents) {
   return createHash("sha256").update(lockContents).digest("hex");
+}
+
+/** Parse --shard i/n (1-based). Returns {i, n} or null; throws on junk. */
+export function parseShard(value) {
+  if (value == null) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(value);
+  if (!m) throw new Error(`--shard expects i/n, got ${value}`);
+  const i = Number(m[1]);
+  const n = Number(m[2]);
+  if (n < 1 || i < 1 || i > n) throw new Error(`--shard ${value} out of range`);
+  return { i, n };
+}
+
+/**
+ * The ONE ui/E2E run for a mode. Exactly one of:
+ *  targeted (per-change, specs required), release (full, plain),
+ *  coverage (full + instrumentation + ratchet, nightly/RC).
+ * Coverage never rides the per-change/release gate.
+ */
+export function uiArgv({ mode, specs = [], shard = null, workers }) {
+  const argv = [process.execPath, "scripts/run-headless-e2e.mjs"];
+  if (mode === "targeted") {
+    if (specs.length === 0) throw new Error("targeted ui needs --specs a.spec.ts[,b.spec.ts]");
+    argv.push("--all", ...specs);
+  } else if (mode === "release") {
+    argv.push("--all");
+  } else if (mode === "coverage") {
+    argv.push("--all", "--coverage");
+  } else {
+    throw new Error(`unknown ui mode ${mode}`);
+  }
+  argv.push("--workers", String(workers), "--fully-parallel");
+  if (shard) argv.push(`--shard=${shard.i}/${shard.n}`);
+  return argv;
+}
+
+/** Receipt leg name: mode- and shard-specific, never interchangeable. */
+export function uiLegName({ mode, specs = [], shard = null }) {
+  const base = mode === "targeted"
+    ? `ui-targeted-${createHash("sha256").update([...specs].sort().join(",")).digest("hex").slice(0, 12)}`
+    : mode === "coverage" ? "ui-coverage" : "ui-full";
+  return shard ? `${base}-shard-${shard.i}-of-${shard.n}` : base;
 }
 
 // --- runner -------------------------------------------------------------
@@ -165,7 +229,16 @@ async function main() {
   const jobs = Number(opt("--jobs", String(Math.max(2, cores - 2))));
   const workers = Number(opt("--workers", String(Math.min(4, Math.max(2, cores - 2))))); // 6w oversubscribed XPS (load ~19); Vite server eats CPU too
   const only = opt("--legs", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
-  const want = (leg) => !only || only.includes(leg);
+  const want = (leg) => !only || only.includes(leg) || (leg.startsWith("ui-") && only.includes("ui"));
+  // Mode: coverage (nightly/RC) > release (full once at cut) >
+  // targeted per-change default. --coverage implies the full suite.
+  const mode = args.includes("--coverage") ? "coverage"
+    : args.includes("--release") ? "release" : "targeted";
+  const specs = opt("--specs", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+  const shard = parseShard(opt("--shard", null));
+  if (mode === "targeted" && shard) throw new Error("--shard applies to the full suite (--release/--coverage), not targeted specs");
+  console.log(`[gate] mode ${mode}${shard ? ` shard ${shard.i}/${shard.n}` : ""}` +
+    (mode === "targeted" ? (specs.length ? ` specs ${specs.join(",")}` : " (no --specs: ui leg skipped, full E2E runs once at release cut)") : ""));
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   const rows = [];
   const record = (leg, secs, code, note = "") => {
@@ -234,16 +307,20 @@ async function main() {
     }),
   ]);
 
-  // phase 2: the one browser run (suite + coverage + ratchet)
-  await leg("ui", async () => {
-    const r = await runCaptured(
-      [process.execPath, "scripts/run-headless-e2e.mjs", "--all", "--coverage",
-       "--workers", String(workers), "--fully-parallel"],
-    );
-    const summary = /(\d+) passed[^\n]*/.exec(r.out)?.[0] ?? "";
-    const cov = /line coverage ([\d.]+%)/.exec(r.out)?.[0] ?? "";
-    return { ...r, note: [summary, cov, `${workers} workers`].filter(Boolean).join(", ") };
-  });
+  // phase 2: the ONE browser/E2E run for this mode. Targeted with
+  // no specs skips loudly — it must never read as a full-suite pass.
+  if (mode === "targeted" && specs.length === 0) {
+    if (want("ui")) console.log("[gate] ui: SKIPPED (per-change gate, no --specs; full E2E once at release: npm run gate:release)");
+  } else {
+    await leg(uiLegName({ mode, specs, shard }), async () => {
+      const r = await runCaptured(uiArgv({ mode, specs, shard, workers }));
+      const summary = /(\d+) passed[^\n]*/.exec(r.out)?.[0] ?? "";
+      const cov = /line coverage ([\d.]+%)/.exec(r.out)?.[0] ?? "";
+      const note = [mode, shard ? `shard ${shard.i}/${shard.n}` : "", summary, cov, `${workers} workers`]
+        .filter(Boolean).join(", ");
+      return { ...r, note };
+    });
+  }
 
   const wall = (Date.now() - wallStart) / 1000;
   console.log("\n[gate] leg timings");
