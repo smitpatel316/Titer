@@ -3029,6 +3029,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     pct.report.issues.some((i) => i.message.includes("CLOPPER_PEARSON")) &&
     wil.report.issues.some((i) => i.message.includes("WILSON confidence method")),
     [...pct.report.issues, ...wil.report.issues].map((i) => i.message).join(" | "));
+}
 // Sweep 163 (PRISM + stats): ROC derived columns excluded from
 // every default input list, ROC scores read via parseCell (hex
 // dropped) with positive "1.0" normalized, descriptive/ROC

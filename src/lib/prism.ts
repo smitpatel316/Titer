@@ -556,6 +556,9 @@ interface PrismAnalysisParameters {
       /** ROC (seq963): PERCENTAGE | FRACTION, CI method (WILSON_BROWN). */
       reportResultsAs?: string;
       confidenceMethod?: string;
+      /** Nested t/ANOVA (seq963b): df method + zero-random-effect. */
+      dfMethod?: string;
+      zeroRandomEffect?: string;
     };
     /** Correlation (seq963): ALL_VS_ALL matrix, or CONTROL_VS_ALL
      *  (Spearman specimen: control X against every other dataset). */
@@ -3332,7 +3335,7 @@ export async function convertPrism(
           } else if (mc?.type === "NO_CORRECTION") {
             posthoc = "lsd";
             nodeParams = { posthoc, sets: setNames };
-          } else if (mapped[mc?.statistical?.test ?? ""]) {
+          } else if (mc?.statistical?.test && mapped[mc.statistical.test]) {
             posthoc = mapped[mc.statistical.test];
             nodeParams = { posthoc, sets: setNames };
           } else {
