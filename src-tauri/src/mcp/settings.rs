@@ -1433,7 +1433,7 @@ pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
                 .collect();
             let old_default: HashSet<String> =
                 ALLOWLIST_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
-            let unversioned = matches!(value.get("version"), None)
+            let unversioned = value.get("version").is_none()
                 || matches!(
                     value.get("version").and_then(|v| v.as_u64()),
                     Some(v) if v < ALLOWLIST_VERSION
