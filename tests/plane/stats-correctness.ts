@@ -301,8 +301,9 @@ if (repoReady) {
 // ORACLE: exact rank floors. Mann-Whitney 3v3 separated: smallest
 // two-sided P = 2/C(6,3) = 0.1 (warn); 4v4: 2/C(8,4) = 2/70 < 0.05
 // (no warn). Wilcoxon 5 non-zero differences: 2/2^5 = 0.0625 (warn);
-// 6: 2/2^6 = 0.03125 (no warn). Tied |differences| use R's normal
-// approximation, which can cross 0.05, so no warning there.
+// 6: 2/2^6 = 0.03125 (no warn). Seq 970 superseded the tied case: R 4.6
+// computes the exact conditional P value with tied |differences| too,
+// so five tied same-sign differences (P = 0.0625) warn as well.
 {
   const notes965 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
   const mw33 = await run("compare-two-groups", twoCol([7, 8, 9], [1, 2, 3]), {
@@ -342,8 +343,8 @@ if (repoReady) {
     paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
   } as never);
   check(
-    "965 wilcoxon tied diffs no unreachable warning (normal approx)",
-    !/cannot reach P/.test(notes965(wxTied)),
+    "970 wilcoxon tied diffs warn unreachable (exact conditional)",
+    /cannot reach P < 0\.05/.test(notes965(wxTied)) && /exact conditional/.test(notes965(wxTied)),
     notes965(wxTied),
   );
   const os5 = await run("one-sample-t", col("Y", [1, 2, 3, 4, 5]), {
@@ -358,6 +359,72 @@ if (repoReady) {
     hypotheticalValue: 0, tails: "two-sided", gaussian: false,
   } as never);
   check("965 one-sample wilcoxon n=6 no warning", !/cannot reach P/.test(notes965(os6)), notes965(os6));
+}
+
+// ── Sweep 163: Wilcoxon zero-difference floor, MLR CI overflow,
+// ROC hex score + positive normalization ─────────────────────────
+// FIX: 5 non-zero differences + 1 zero. Seq 970 oracle: R 4.6
+// computes the exact conditional P with zeros dropped (reported
+// P = 0.0625 here, verified against the runner), so the warning
+// quotes the exact floor 0.0625 as the smallest P these sizes
+// allow — never suppressed. Same one-sample.
+{
+  const notes163 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
+  const wxZero = await run("compare-two-groups", twoCol([2, 3, 4, 5, 6, 1], [1, 1, 1, 1, 1, 1]), {
+    paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  check(
+    "163 wilcoxon 5 nonzero + 1 zero warns quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(wxZero)) &&
+      /smallest P value these sample sizes allow is 0\.0625/.test(notes163(wxZero)) &&
+      stat(wxZero, "P value") === 0.0625,
+    notes163(wxZero),
+  );
+  const osZero = await run("one-sample-t", col("Y", [0, 1, 2, 3, 4, 5]), {
+    hypotheticalValue: 0, tails: "two-sided", gaussian: false,
+  } as never);
+  check(
+    "163 one-sample wilcoxon 5 nonzero + 1 zero warns quoting exact floor",
+    /cannot reach P < 0\.05/.test(notes163(osZero)) &&
+      /smallest P value these sample sizes allow is 0\.0625/.test(notes163(osZero)) &&
+      stat(osZero, "Y — P value") === 0.0625,
+    notes163(osZero),
+  );
+  // FIX: ROC hex score dropped (parseCell) and positive "1.0"
+  // normalized to the "1" class. Pairs: neg {0.2}, pos {0.8,0.9}
+  // (the 0x10 row dropped) — AUC 1, N negative 1. Base: positive
+  // "1.0" errored outright.
+  const roc163 = await run(
+    "roc-curve",
+    table(["Title", "Truth", "Score"], [["", "0", "0x10"], ["", "0", "0.2"], ["", "1", "0.8"], ["", "1", "0.9"]]),
+    { truth: "Truth", score: "Score", positive: "1.0" } as never,
+  );
+  near("163 roc hex dropped AUC", stat(roc163, "AUC"), 1, 1e-12);
+  near("163 roc hex dropped N negative", stat(roc163, "N negative"), 1, 1e-12);
+}
+// FIX (package): MLR CI bound at extreme scale. Orthogonal design
+// (965 pattern) with Y0 = 0.6 − 1.2·X1 + e, e = ±sqrt(0.8)
+// orthogonal to X1/X2, scaled by 1e308: X1 estimate −1.2e308,
+// SE 0.8e308, df 5, tcrit 2.5705818366147395. tcrit·SE overflows
+// on the rescaled values, but the upper bound
+// (−1.2 + 2.5705818366147395·0.8)e308 = 0.8564654692917916e308 is
+// representable; the lower bound is not and stays null.
+if (repoReady) {
+  const e163 = Math.sqrt(0.8);
+  const rows163: [number, number, number][] = [
+    [0.6 + e163, 0, 0], [0.6 - e163, 0, 1], [0.6 - 1.2 + e163, 1, 0], [0.6 - 1.2 - e163, 1, 1],
+    [0.6 - e163, 0, 0], [0.6 + e163, 0, 1], [0.6 - 1.2 - e163, 1, 0], [0.6 - 1.2 + e163, 1, 1],
+  ];
+  const o163 = await run(
+    "multiple-regression",
+    table(["Title", "Y", "X1", "X2"], rows163.map(([y, x1, x2]) => ["", y * 1e308, x1, x2])),
+    { dependent: "Y", predictors: ["X1", "X2"] } as never,
+  );
+  const x1_163 = "error" in o163 ? undefined : o163.coefficients?.find((c) => c.term === "X1");
+  near("163 multreg extreme X1 estimate", x1_163?.estimate, -1.2e308, 1e-9);
+  near("163 multreg extreme X1 SE", x1_163?.stdError, 0.8e308, 1e-9);
+  near("163 multreg extreme X1 CI high representable", x1_163?.high, 0.8564654692917916e308, 1e-9);
+  check("163 multreg extreme X1 CI low unrepresentable null", x1_163?.low == null, `(got ${x1_163?.low})`);
 }
 
 console.log(`\nstats-correctness: ${pass} passed, ${fail} failed`);

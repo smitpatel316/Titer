@@ -225,14 +225,20 @@ export async function runMultipleRegression(
   }
   const terms = ["Intercept", ...design.map((d) => d.term)];
   // Seq 965: each coefficient's 95% CI, estimate ± t(0.975, residual
-  // df)·SE on the rescaled estimate/SE (the results view's existing
-  // "95% CI" column renders low/high). A bound that overflows at
-  // extreme scales reads null, never Infinity; a perfect fit's SE of
-  // 0 gives the estimate itself at both ends.
-  const ciBound = (estimate: number | null, stdError: number | null, sign: 1 | -1): number | null => {
-    if (estimate == null || stdError == null || v.tcrit == null) return null;
-    const bound = estimate + sign * v.tcrit * stdError;
-    return Number.isFinite(bound) ? bound : null;
+  // df)·SE (the results view's existing "95% CI" column renders
+  // low/high). Sweep 163: form the bound on the SCALED fit and
+  // rescale it through applyCoef, range-safe like the estimate —
+  // on the rescaled values tcrit·SE can overflow to Infinity
+  // though estimate + tcrit·SE is representable (estimate
+  // −1.2e308, SE 8e307, tcrit 2.57: product overflows, bound
+  // 8.6e307 does not), and the old form read that bound null. A
+  // bound that is itself unrepresentable still reads null, never
+  // Infinity; a perfect fit's SE of 0 gives the estimate itself.
+  const ciBound = (t: number, sign: 1 | -1): number | null => {
+    const b = v[`b${t}`];
+    const se = v[`se${t}`];
+    if (b == null || se == null || v.tcrit == null) return null;
+    return applyCoef(b + sign * v.tcrit * se, t);
   };
   const coefficients: RegressionCoefficient[] = terms.map((term, t) => {
     const estimate = applyCoef(v[`b${t}`], t);
@@ -243,8 +249,8 @@ export async function runMultipleRegression(
       stdError,
       t: v[`t${t}`] ?? null,
       p: v[`pv${t}`] ?? null,
-      low: ciBound(estimate, stdError, -1),
-      high: ciBound(estimate, stdError, 1),
+      low: ciBound(t, -1),
+      high: ciBound(t, 1),
     };
   });
   const vif: VifRow[] = design.map((d, j) => ({ term: d.term, vif: v[`vf${j}`] ?? null }));

@@ -1052,8 +1052,14 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
     const range = rows[at + 1]?.ranges?.[i];
     return [num(rows[at]?.values?.[i]), range ? ci(range[0], range[1]) : ""];
   };
+  // A parameter's coefficient row: plain, "Set — Term" (multi-Y), or
+  // "Term (Set)" (a global fit's per-set parameters).
+  const coefOf = (term: string) =>
+    result.coefficients?.find(
+      (k) => k.term === term || k.term === `${set} — ${term}` || k.term === `${term} (${set})`,
+    );
   const param = (term: string): [string, string] => {
-    const c = result.coefficients?.find((k) => k.term === term || k.term === `${set} — ${term}`);
+    const c = coefOf(term);
     return [num(c?.estimate), c ? ci(c.low, c.high) : ""];
   };
   const [Y, X] = [q(set), q(xName)];
@@ -1065,7 +1071,12 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
       const [top, low] = model === "hyperbola" ? ["Bmax", "Kd"] : ["Vmax", "Km"];
       const [max, maxCi] = param(top);
       const [half, halfCi] = param(low);
-      what = `${Y} rises toward a maximum of ${max} (the ${top}; ${maxCi}), and reaches half of it when ${X} is ${half} (the ${low}; ${halfCi}).`;
+      // Seq 970: a negative Vmax/Bmax is a falling curve — say so.
+      const maxValue = coefOf(top)?.estimate;
+      what =
+        maxValue != null && maxValue < 0
+          ? `${Y} falls toward a minimum of ${max} (the ${top}; ${maxCi}), and reaches half of it when ${X} is ${half} (the ${low}; ${halfCi}).`
+          : `${Y} rises toward a maximum of ${max} (the ${top}; ${maxCi}), and reaches half of it when ${X} is ${half} (the ${low}; ${halfCi}).`;
       break;
     }
     case "exponential-growth": {
@@ -1111,23 +1122,60 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
       what = `A ${model === "quadratic" ? "second" : "third"}-order polynomial describes how ${Y} changes with ${X} (its coefficients below).`;
       break;
     default: {
-      // Dose-response: between two plateaus, halfway at the EC50 or IC50.
-      const mid = row("IC50") >= 0 ? "IC50" : "EC50";
+      // Seq 970: only a single-sigmoid dose-response curve runs between
+      // two plateaus with one midpoint. Every other model that reaches
+      // here (polynomials, Gaussians, decays, two-site/biphasic curves
+      // with two midpoints…) gets a plain naming sentence — the old
+      // default claimed plateaus and an EC50 of "—" for all of them.
+      const sigmoid =
+        /^(sigmoidal-4pl|asymmetric-5pl|agonist-|inhibitor-|absolute-ic50)/.test(model) ||
+        model === "boltzmann-sigmoid";
+      if (!sigmoid) {
+        what = `The ${q(modelLabel(model))} curve describes how ${Y} changes with ${X} (its parameters below).`;
+        break;
+      }
+      // The midpoint: a derived row when the fit reports one, else the
+      // fitted IC50/EC50/V50 parameter itself (the raw-X inhibitor
+      // forms report no derived row).
+      const mid =
+        row("IC50") >= 0
+          ? "IC50"
+          : row("EC50") >= 0
+            ? "EC50"
+            : coefOf("IC50")
+              ? "IC50"
+              : model === "boltzmann-sigmoid"
+                ? "V50"
+                : "EC50";
       const [at, range] = row(mid) >= 0 ? best(mid) : param(mid);
       // An ECF reported too: where the curve has come F % of the way.
       const other = rows.find((r) => /^(EC|IC)\d+$/.test(r.label) && r.label !== mid)?.label;
       const [otherAt, otherRange] = other ? best(other) : ["", ""];
       // A normalized curve's plateaus are 0 and 100 by construction — they
       // are not fitted parameters, so param("Bottom")/param("Top") read "—".
-      const plateau = (term: string, fixed: string) => {
-        const [v] = param(term);
-        return v === "—" && model.includes("normalized") ? fixed : v;
-      };
+      const plateauValue = (term: string, fixed: number): number | undefined =>
+        coefOf(term)?.estimate ?? (model.includes("normalized") ? fixed : undefined);
+      const bottom = plateauValue("Bottom", 0);
+      const top = plateauValue("Top", 100);
+      // Seq 970: name the direction in plain words, from the curve's own
+      // limits. Which plateau the curve starts at depends on the
+      // parameterization: the 4PL/agonist forms start at Bottom when the
+      // Hill slope is positive, the inhibitor forms (written with
+      // (X − LogIC50)) start at Top when it is positive — a positive
+      // Hill slope there is a FALLING curve. Boltzmann's Slope plays
+      // the Hill role. Direction then follows start → end plateau, so
+      // Bottom > Top fits read correctly too. The ECF wording follows
+      // the same direction, not the EC/IC label alone.
+      const hill = coefOf("Hill slope")?.estimate ?? coefOf("Slope")?.estimate;
+      const inhibitor = model.startsWith("inhibitor-");
+      const startsAtBottom = inhibitor ? hill != null && hill < 0 : hill == null || hill > 0;
+      const [start, end] = startsAtBottom ? [bottom, top] : [top, bottom];
+      const falling = start != null && end != null && start !== end ? end < start : inhibitor;
       what =
-        `${Y} runs between two plateaus, ${plateau("Bottom", "0")} and ${plateau("Top", "100")}, and is halfway between them ` +
+        `${Y} ${falling ? "falls" : "rises"} from a plateau of ${num(start)} to a plateau of ${num(end)} as ${X} increases, and is halfway between them ` +
         `${logX ? "at a concentration of" : `when ${X} is`} ${at} (the ${mid}; ${range}).` +
         (other
-          ? ` It has ${other.startsWith("IC") ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} (the ${other}; ${otherRange}).`
+          ? ` It has ${falling ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} (the ${other}; ${otherRange}).`
           : "");
     }
   }

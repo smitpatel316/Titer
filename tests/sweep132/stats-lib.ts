@@ -136,6 +136,7 @@ await check("7 transformSentence rejects prototype kinds", () => {
 
 // 8. flush lock future stamp is expired
 await check("8 flush proceeds past a future-dated lock", async () => {
+  store.set("titer.telemetry.asked", "1"); // notice settled (sweep 163)
   setTelemetryConsent("usage", true);
   const payload = { v: 1, day: "2026-12-15", platform: "macos", arch: "arm64", appVersion: "2.6.2", osMajor: 15, usage: { analysesRunByType: { anova: 1 } } } as TelemetryPayload;
   ok(enqueueTelemetryPayload(payload));

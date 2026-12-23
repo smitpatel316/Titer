@@ -55,7 +55,12 @@
 // titer_delete_table_folder + titer_set_table_folder; 120 since seq 964
 // (2.15.15), which adds titer_update_sheet_metadata + titer_activate_node
 // + titer_move_tab; 123 since seq 964 audit remainder, which adds
-// titer_get_preferences + titer_set_preference + titer_update_status),
+// titer_get_preferences + titer_set_preference + titer_update_status;
+// 130 since the seq 964 remainder completion, which adds
+// titer_list_ai_providers + titer_set_feedback_sharing +
+// titer_list_templates + titer_manage_template_folders +
+// titer_save_as_template + titer_list_gallery +
+// titer_duplicate_gallery_graphs),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -274,7 +279,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 123;
+const EXPECTED_TOOL_COUNT = 130;
 const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -793,36 +798,59 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 123 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (88 tools).",
+    note: "14 groups covering all 130 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (93 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
     item: "964",
-    title: "Preferences (11 scalar keys) + update status MCP tools",
+    title: "Preferences (scalars + object schemas) + update status + AI-provider listing MCP tools",
     status: "covered",
     note:
-      "titer_get_preferences + titer_set_preference cover ONLY the 11 scalar keys in MCP_PREFERENCES " +
-      "(zoom reset, note/default font, measurement unit, title autocomplete, graph alerts, auto-update " +
-      "check, P-value format/digits, auto-create info, extended log); titer_update_status is read-only. " +
-      "The Preferences remainder — autosave, theme, decimalSeparator, categoryAutocomplete, the FlowJo " +
-      "module toggle, feedback sharing, print settings — plus object settings and telemetry consent " +
-      "stay dialog-only and are tracked as open remainder in qa/mcp-parity-audit-2026-12-22.md, not as " +
-      "a gap row here: a gap row reddens this 1.8 gate for seq-964 work outside its scope (sweep161). " +
-      "This row guards the landed surface against regression.",
+      "titer_get_preferences + titer_set_preference cover the Preferences dialog: the scalar keys " +
+      "(autosave, zoom reset, theme, note/default font, measurement unit, decimalSeparator, " +
+      "category/title autocomplete, graph alerts, FlowJo module, auto-update check, P-value " +
+      "format/digits, auto-create info, extended log) and the object settings printSettings, " +
+      "newGraphDefaults, defaultLocations and clipboardOptions as typed partial objects (unknown " +
+      "fields and out-of-range values refuse by name). feedbackSharing is read there and set only " +
+      "via titer_set_feedback_sharing (feedback group, opt-in); telemetry consent stays dialog-only " +
+      "by design. titer_update_status is read-only; titer_list_ai_providers is metadata only " +
+      "(no key material, no keychain read).",
     checks: [
-      { kind: "tools", tools: ["titer_get_preferences", "titer_set_preference", "titer_update_status"] },
+      { kind: "tools", tools: ["titer_get_preferences", "titer_set_preference", "titer_update_status", "titer_list_ai_providers", "titer_set_feedback_sharing"] },
       { kind: "toolGroup", group: "settings", tool: "titer_get_preferences" },
       { kind: "toolGroup", group: "settings", tool: "titer_set_preference" },
       { kind: "toolGroup", group: "settings", tool: "titer_update_status" },
+      { kind: "toolGroup", group: "settings", tool: "titer_list_ai_providers" },
+      { kind: "toolGroup", group: "feedback", tool: "titer_set_feedback_sharing" },
       { kind: "sourceContains", file: "mcpDispatch", text: "executeSetPreference" },
       { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "Object.hasOwn(MCP_PREFERENCES, key)" },
       { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "stale cached manifest" },
-      // Sweep 162: the server instructions / settings-group copy must
-      // not overclaim — set_preference is a second non-project
-      // mutating tool, and only the agent-visible scalar subset is
-      // exposed, not every Preferences-dialog setting.
-      { kind: "sourceContains", file: "mcp.rs", text: "Two mutating tools do not touch the project" },
-      { kind: "sourceContains", file: "mcp.rs", text: "Read and set the agent-visible scalar Preferences-dialog settings" },
+      { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "flowJoModule" },
+      { kind: "sourceContains", file: "src/store/mcp-preferences.ts", text: "printSettings" },
+      { kind: "sourceContains", file: "mcp.rs", text: "Mutating tools that do not touch the project" },
+    ],
+  },
+  {
+    item: "964 templates/gallery",
+    title: "Template + gallery management MCP tools (store-action recount)",
+    status: "covered",
+    note:
+      "titer_list_templates (built-ins + registered folders + shared .pzt), " +
+      "titer_manage_template_folders, titer_save_as_template (export group, opt-in), " +
+      "titer_list_gallery and titer_duplicate_gallery_graphs (one undo step). Applying a " +
+      "built-in/shared template and a method were already covered (create_project template, " +
+      "open_project, apply_method); gallery batch rename/highlight/resize/recolor/export/send " +
+      "compose from per-node tools. Backup restore stays the user's crash-recovery dialog — " +
+      "titer_list_backups tells the agent to have the user reopen the project.",
+    checks: [
+      { kind: "tools", tools: ["titer_list_templates", "titer_manage_template_folders", "titer_save_as_template", "titer_list_gallery", "titer_duplicate_gallery_graphs"] },
+      { kind: "toolGroup", group: "discovery", tool: "titer_list_templates" },
+      { kind: "toolGroup", group: "settings", tool: "titer_manage_template_folders" },
+      { kind: "toolGroup", group: "export", tool: "titer_save_as_template" },
+      { kind: "toolGroup", group: "read", tool: "titer_list_gallery" },
+      { kind: "toolGroup", group: "graphs", tool: "titer_duplicate_gallery_graphs" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeSaveAsTemplate" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeDuplicateGalleryGraphs" },
     ],
   },
   {
@@ -1681,7 +1709,7 @@ const ROWS: Row[] = [
   },
 
   // ── No meaningful MCP operation ──
-  { item: "225", title: "Unified Preferences dialog", status: "na", note: "The dialog as a whole is not an MCP surface: seq 964 exposed 11 scalar keys + update status (row 964); autosave, theme, decimalSeparator, categoryAutocomplete, the FlowJo toggle, feedback sharing, print settings, object settings, telemetry consent and the allowlist toggles stay dialog-only (allowlist toggles are Tauri commands for the Settings UI, by design).", checks: [] },
+  { item: "225", title: "Unified Preferences dialog", status: "na", note: "The dialog as a whole is not an MCP surface: seq 964 exposed its settings as preference keys + object schemas, feedback sharing via the opt-in feedback group, and update status (row 964); telemetry consent and the allowlist toggles stay dialog-only (allowlist toggles are Tauri commands for the Settings UI, by design).", checks: [] },
   { item: "227", title: "Print + Page Setup", status: "na", note: "Local OS dialog; MCP equivalent is export to PDF via titer_export_graph/export_figure.", checks: [] },
   { item: "231", title: "Select Row/Column", status: "na", note: "Transient UI selection state; MCP addresses data by id, not cursor.", checks: [] },
   { item: "239", title: "Manual zoom", status: "na", note: "View state only; no project effect.", checks: [] },

@@ -38,10 +38,21 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.17.0",
+    title: "Titer 2.17.0 \u2014 MCP parity remainder (130 tools, 93 on by default), Prism remaining gaps, stats oracle fixes; sweep-163 fixes",
+    items: [
+      "AI tools: 130 MCP tools now (93 on by default). Preferences are fully readable/settable by an assistant (autosave, theme, decimal separator, print/graph defaults and more, validated before saving), AI providers can be listed without ever exposing keys, and templates/gallery are agent-manageable. Feedback sharing flips only through its opt-in group; telemetry consent and plugin trust stay yours. Existing customised tool selections are kept; the old read-only default migrates to the new default set.",
+      "Prism: descriptive statistics and ROC now work off grouped/XY/nested tables (grouped ROC averages replicates per row, as Prism does), repeated-measures post-tests write and import, and nested t / nested one-way ANOVA round-trip \u2014 proofed against real Prism 11.2 specimens. Method variants Prism offers that Titer does not are named on import instead of silently dropped.",
+      "Statistics: seven oracle-audited fixes \u2014 repeated-measures two-way post-hoc error term, tied rank-test exact P values and warnings, AUC with repeated X, early-ending log-rank pairs named, ROUT on mostly-identical columns, omitted-point reasons in nonlinear fits, and falling-curve summaries that name their direction.",
+      "Telemetry and consent: nothing is sent before the first-run notice is answered, turning telemetry off is verified even when storage fails, and the privacy copy now states plainly that never-asked existing installs were switched on with a one-time notice (declined/off stays off).",
+      "Sweep-163 fixes ride inside: ROC derived columns no longer leak into other analyses, hex scores read as text everywhere, blank cached values no longer render as empty columns, and the release gate/coverage tooling is hardened.",
+    ],
+  },
+  {
     version: "2.16.0",
     title: "Titer 2.16.0 \u2014 AI tools on by default (88 of 123), telemetry on by default with opt-out; sweep-162 fixes",
     items: [
-      "AI tools: most MCP tool groups are now on by default \u2014 88 of the 123 tools, including tables, analyses, graphs, tabs and settings \u2014 so an AI assistant can do real work without setup. Destructive, export, cloud, project, feedback and flow tools stay opt-in in Settings \u2192 AI Connections, and any group you already turned off stays off.",
+      "AI tools: most MCP tool groups are now on by default \u2014 88 of the 123 tools, including tables, analyses, graphs, tabs and settings \u2014 so an AI assistant can do real work without setup. Destructive, export, cloud, project, feedback and flow tools stay opt-in in Settings \u2192 AI Connections. If you had customised your tool groups before, your selection is kept exactly as it was \u2014 only the old read-only default moves to the new default.",
       "Telemetry: anonymous, aggregate app-behaviour counts are now on by default for installs that never answered the old ask, with a one-time notice. Anyone who declined before stays off, and you can turn it off anytime in Preferences \u2192 Privacy. File contents, names, paths and AI prompts are never collected.",
       "Prism: Multiple Variables variable types import back, multiple-regression format guards and contingency-table shapes are corrected. Descriptive-statistics and ROC analyses now import and write, and Spearman, Yates/trend and repeated-measures mappings round-trip (proofed against real Prism specimens).",
       "Statistics: multiple-regression coefficients carry 95% confidence intervals, and rank tests warn when P < 0.05 is unreachable at the sample size.",
@@ -52,7 +63,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.15.18",
     title: "Titer 2.15.18 \u2014 single-variable Prism Multiple Variables tables write natively; sweep-161 fixes",
     items: [
-      "Prism export: single-variable Multiple Variables tables now write as native multivariable tables (variable types included, and they import back), so multiple-regression and correlation-matrix analyses on them round-trip to Prism and back; MV tables whose columns form grouped replicate/summary datasets still flatten to Column, and calculated-variable formulas, categorical level orders and the choice among multiple label variables are not written. Data-set subsets (sets) are honoured by the correlation, chi-square and regression writers and importers.",
+      "Prism export: single-variable Multiple Variables tables now write as native multivariable tables (variable types included), so multiple-regression and correlation-matrix analyses on them round-trip to Prism and back; MV tables whose columns form grouped replicate/summary datasets still flatten to Column, and calculated-variable formulas, categorical level orders and the choice among multiple label variables are not written. Data-set subsets (sets) are honoured by the correlation, chi-square and regression writers and importers.",
       "Reports and CLI: dollar amounts and $math$ in names, notes and statistics stay literal text in Markdown/CSV/JSON exports, fitted curves are named in the omitted-tables notice, and extra cached-result fields are preserved instead of dropped.",
       "Clipboard and folders: drawing paste/cut can no longer land in a different tab than it started in, and a manually folded folder no longer stays folded when you switch folders.",
       "AI tools: invalid preference keys are refused cleanly, set values are visible in the activity log, and update status reports unknown instead of trusting a stale cached manifest.",

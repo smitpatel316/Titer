@@ -22,7 +22,7 @@ TITER_UI_SHARD=1/2 scripts/mac-gate.sh            # …Mac half (or TITER_SKIP_U
 npm run gate:coverage
 npm run gate:coverage -- --shard 1/2   # sharded: raw only, merge + report (below)
 
-npm run gate -- --legs ui    # one leg
+npm run gate -- --release --legs ui   # one leg (targeted ui needs --specs; bare --legs ui fails loud)
 npm run gate -- --no-cache   # ignore receipts
 npm run gate -- --pin-base origin/main   # is a FAIL-on-base pin run needed?
 ```
@@ -37,15 +37,26 @@ full suite still runs whole, plain, at every release cut. CI
 that is signal, not the gate.
 
 Sharded coverage: each shard collects `coverage/raw` only (a shard
-must not ratchet against the whole-suite baseline). Copy both
-shards' raw dirs into one merged dir, then
+must not ratchet against the whole-suite baseline) and KEEPS it —
+raw is deleted only after a whole-suite successful suite+report.
+Copy both shards' raw dirs into one merged dir (absolute `--raw-dir`
+works; per-test raw filenames carry host+pid+uuid, so same-pid
+shards on different hosts cannot overwrite each other in the merge),
+then
 `node scripts/coverage-report.mjs --check --raw-dir <merged>`.
+Raising the baseline additionally requires attesting the raw really
+is the whole suite:
+`node scripts/coverage-report.mjs --update-baseline --whole-suite --raw-dir <merged>`.
 Raw safety: sources are stored once per content hash
 (`tests/ui/coverage-raw.ts`), total raw is capped
 (`TITER_COVERAGE_RAW_CAP_MB`, default 2048 — exceeding it leaves a
 `CAP_EXCEEDED` marker and the report fails loud, never ratchets on
-truncated data), and raw is deleted after a successful report
-(`--keep-raw` retains).
+truncated data; a missing source blob also fails loud). The cap is
+soft under parallel workers: concurrent workers can overshoot by
+roughly workers x one test's raw before the marker lands, so keep
+at least that much disk headroom beyond the cap. Raw is deleted
+after a whole-suite successful report (`--keep-raw` retains;
+shard/subset/failed runs keep it as the merge/debug input).
 
 ## Why
 
@@ -66,7 +77,7 @@ leg and assertion from the old gate still runs:
   the last install in this tree (`node_modules/.gate-lock-hash`).
 - **types / lint / vite-build / suites / cargo** concurrently.
   `suites` expands the `npm test` chain to its leaf commands and runs
-  them in a bounded pool (`--jobs`, default cores/2). `cargo` stays
+  them in a bounded pool (`--jobs`, default max(2, cores-2), deduplicated leaves). `cargo` stays
   serial internally (test → clippy → mcp-bridge): one target dir has
   one cargo lock, and clippy's artifacts differ from test artifacts,
   so a second target dir would be a cold build, not parallelism.
@@ -75,14 +86,21 @@ leg and assertion from the old gate still runs:
   subsumes the old plain-Playwright and headless-batch legs (strict
   subsets). It runs after phase 1 so cargo/suites CPU contention
   cannot starve the browser suite's per-test timeouts.
-- **receipts** — on a clean tree each passing leg is cached in
-  `~/.cache/titer-gate/<fingerprint>/<leg>.json` (fingerprint = HEAD
-  + installed lockfile + node runtime). UI receipts are mode+shard
+- **receipts** — on a clean tree (untracked files count, generated
+  `coverage/`/`test-results/`/`webr-repo/` excluded) each passing leg
+  is cached in `~/.cache/titer-gate/<fingerprint>/<leg>.json`
+  (fingerprint = HEAD + installed lockfile + node/rustc/cargo/
+  Playwright versions + allowlisted env, computed after setup; the
+  setup stamp is re-verified against the lockfile and a receipt must
+  parse and bind its leg+fingerprint). UI receipts are mode+shard
   specific (`ui-targeted-…`, `ui-full`, `ui-coverage`,
   `-shard-i-of-n`): a targeted/plain receipt never satisfies the
   coverage ratchet, one shard never satisfies the other. Dirty tree
   or `--no-cache` disables receipts. Delete the cache dir to
-  invalidate everything.
+  invalidate everything. Unknown flags/legs, missing values,
+  non-positive `--jobs`/`--workers`, conflicting
+  `--specs`/`--release`/`--coverage`, and zero-leg selections fail
+  loud instead of passing running nothing.
 
 ## Warm trees
 
@@ -106,10 +124,11 @@ releases (94 GB observed in the XPS gate tree Dec 22) — prune
 ## Pin runs
 
 FAIL-on-base pin verification only proves something when behavior
-changed. `--pin-base <sha>` classifies the diff: docs-only and
-test/pin-only diffs skip the base run; anything under `src/`,
-`src-tauri/`, `converter/src/`, `scripts/`, or build config still
-needs it.
+changed. `--pin-base <sha>` classifies the diff (an unknown base
+fails loud, never SKIPs): docs-only and test/pin-only diffs skip
+the base run; anything under `src/`, `src-tauri/`, `converter/`,
+`scripts/`, `public/`, `.cargo/`, `index.html`,
+`rust-toolchain.toml`, or build config still needs it.
 
 ## Measured (XPS warm tree, Dec 22)
 

@@ -21,7 +21,7 @@ const job = (args: Record<string, unknown>) =>
 for (const key of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
   let threw = "";
   try {
-    executeSetPreference(job({ key, value: true }));
+    await executeSetPreference(job({ key, value: true }));
   } catch (e) { threw = String(e); }
   check(
     `prototype preference key "${key}" refused (sweep161)`,
@@ -33,7 +33,7 @@ for (const key of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
 for (const key of [42, null, true]) {
   let threw = "";
   try {
-    executeSetPreference(job({ key, value: true }));
+    await executeSetPreference(job({ key, value: true }));
   } catch (e) { threw = String(e); }
   check(
     `non-string preference key ${JSON.stringify(key)} refused (sweep161)`,
@@ -44,7 +44,7 @@ for (const key of [42, null, true]) {
 
 let threw = "";
 try {
-  executeSetPreference(job({ key: "pValueDigits", value: "3" }));
+  await executeSetPreference(job({ key: "pValueDigits", value: "3" }));
 } catch (e) { threw = String(e); }
 check("known key still validates its value", threw.includes("pValueDigits") && threw.includes("integer"), threw);
 

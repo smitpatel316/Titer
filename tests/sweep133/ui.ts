@@ -276,7 +276,7 @@ await test("5/6/13: mock fidelity", () => {
 
 await test("8: batch coverage no ratchet, CI empty-raw guard", () => {
   const runner = read("scripts/run-headless-e2e.mjs");
-  assert.ok(runner.includes('wholeSuite ? ["scripts/coverage-report.mjs", "--check"]'), "ratchet only whole-suite");
+  assert.ok(runner.includes('wholeSuite\n    ? ["scripts/coverage-report.mjs", "--check", "--raw-dir", rawDir]'), "ratchet only whole-suite");
   const ci = read(".github/workflows/ui-smoke.yml");
   assert.ok(ci.includes("hashFiles('coverage/raw/*.json')"), "CI ratchet guarded on raw data");
   assert.ok(read("docs/headless-e2e.md").includes("no ratchet: baseline is whole-suite"));

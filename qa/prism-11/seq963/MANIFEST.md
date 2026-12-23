@@ -100,3 +100,51 @@ variation/P/epsilon). Specimen import + recompute in Titer also
 matches. Unproven: descriptive/ROC off column tables, RM
 post-tests, nonparametric two-way, Kendall (Titer-only), nested
 analysis, ROC confidence methods beyond Wilson/Brown.
+
+## Addendum seq963b — remaining gaps (Dec 22 2026 evening)
+
+Captured same method (synthetic starters, Prism 11.2, Save As;
+autosave overwrites the current file after edits, so each specimen
+was copied aside immediately — one early Clopper-Pearson save was
+overwritten by the later Wilson edit and is preserved instead inside
+`seq963b-descriptive-percentile75-ci90.prism`, whose ROC sheet is
+CLOPPER_PEARSON).
+
+| File | Analysis | Configuration | Prism-displayed result |
+| --- | --- | --- | --- |
+| `seq963b-descriptive-grouped-average.prism` | DESCRIPTIVE_STATISTICS | Grouped Control/Treated x3, rows Low/Mid/High/Peak, handleReplicatesAs AVERAGE | Control mean 16.25 SD 5.058; Treated mean 22.83 SD 8.048 |
+| `seq963b-descriptive-grouped-subcolumns.prism` | DESCRIPTIVE_STATISTICS | Same, SUB_COLUMN (each subcolumn separately) | Per-subcolumn descriptives |
+| `seq963b-descriptive-grouped-pooled.prism` | DESCRIPTIVE_STATISTICS | Same, COLUMN (all values one set) | n=12/group, Control SD 4.654, Treated SD 7.346 |
+| `seq963b-descriptive-grouped-summary.prism` | DESCRIPTIVE_STATISTICS | Grouped y_sd_n summary, AVERAGE | Control mean 6.750, Treated 8.983 — Mean/SD/N treated as replicates |
+| `seq963b-descriptive-xy.prism` | DESCRIPTIVE_STATISTICS | XY Alpha/Beta x2, AVERAGE | Alpha mean 5.150 SD 0.2490; Beta mean 12.28 SD 0.4320 |
+| `seq963b-descriptive-percentile75-ci90.prism` | DESCRIPTIVE_STATISTICS + ROC_CURVE | Column, percentile 75 on, CI mean+median, confidence 90%; ROC CLOPPER_PEARSON | 25%/75% Alpha 4.925/5.375, Beta 11.90/12.80; ROC AUC 0.9306 P=0.0131 |
+| `seq963b-roc-wilson.prism` | ROC_CURVE | Method Wilson (narrower) | confidenceMethod WILSON; AUC display as Wilson/Brown |
+| `seq963b-roc-grouped.prism` | ROC_CURVE (+ descriptive COLUMN, RM rows posthoc) | Grouped Control vs Treated | AUC 0.7500 SE 0.1875 CI 0.3825-1.000 P=0.2482 (row-mean scores) |
+| `seq963b-twoway-rm-posthoc-sidak.prism` | TWO_WAY_ANOVA | RM rows matched, custom factors Treatment/Dose/Animal, cells by columns within rows, Sidak | COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY; Dose x Treatment 3.949% |
+| `seq963b-twoway-rm-posthoc-rows-sidak.prism` | TWO_WAY_ANOVA | RM, within each column compare rows, Sidak | COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS_SEPARATE_FAMILIES, controlID row Low |
+| `seq963b-nested-t.prism` | NESTED_T_TEST | Nested Control/Treated x3, 4 experiments, defaults | P=0.0395, t=3.011 df=4.000, diff 5.500 |
+| `seq963b-nested-anova.prism` | ONE_WAY_NESTED_ANOVA | Nested Control/Low/High x3, Sidak all-vs-all | P=0.0001, F=56.40 df 2,6.000 |
+
+Dialog facts: ROC method popup has exactly Wilson/Brown
+(WILSON_BROWN), Clopper-Pearson (CLOPPER_PEARSON), Wilson narrower
+(WILSON). RM multiple-comparison kinds: No / row means / within each
+column compare rows / each cell vs other in row / cell vs row+column
+others. RM factor defaults Column Factor / Time / Subject.
+Nonparametric two-way does not exist in Prism 11.2: Analyze search
+"nonparametric" lists t, one-way, multiple-t only; "Scheirer" and
+"Friedman" give no matching items. Nested 2-group ANOVA refused
+(not enough data); 3 groups required.
+
+Proof (writer lane, Dec 22 evening): Titer-written
+proof963b-grouped.prism (grouped descriptive, RM Sidak groups +
+rows) and proof963b-xy-nested.prism (XY descriptive, nested ANOVA
+Sidak, nested t) opened in real Prism 11.2 and computed: grouped
+descriptive median 16.50/23.50, RM Time x Column Factor 3.949%
+P=0.0043 GG, XY descriptive mean 5.150/12.28 matching specimen,
+nested ANOVA P=0.0001 F=56.40 matching specimen, nested t
+P=0.0178. HALF: descriptive SUB_COLUMN/COLUMN and summary semantics
+import with named warnings (Titer reports per subcolumn); ROC
+Wilson/Clopper-Pearson import named, writer stays Wilson/Brown;
+percentile/CI variants import named, Titer fixed set; RM
+separate-family groups / single-family rows register unobserved;
+custom factor names import named, writer emits Prism defaults.

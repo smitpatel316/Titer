@@ -2443,10 +2443,10 @@ impl TiterMcpServer {
         }
     }
 
-    /// Read the scalar Preferences-dialog settings an agent may see (fonts, units, P-value format, auto-update check, …). Telemetry consent and object settings are not exposed.
+    /// Read the Preferences-dialog settings an agent may see (autosave, theme, fonts, units, decimal separator, FlowJo module, print settings, new-graph defaults, default folders, clipboard options, …) plus the feedback-sharing choice read-only. Telemetry consent is not exposed.
     #[tool(
         name = "titer_get_preferences",
-        description = "Read the scalar Preferences-dialog settings (zoom reset, note/default font, measurement unit, title autocomplete, graph alerts, auto-update check, P-value format and digits, auto-create info sheet, extended log). Telemetry consent, folder locations and other object settings are not exposed to agents.",
+        description = "Read the Preferences-dialog settings: autosave, zoom reset, theme, note/default font, measurement unit, decimal separator, category/title autocomplete, graph alerts, FlowJo module, auto-update check, P-value format and digits, auto-create info sheet, extended log, and the object settings printSettings, newGraphDefaults, defaultLocations and clipboardOptions, plus feedbackSharing read-only (set it with titer_set_feedback_sharing, feedback group). Telemetry consent is never exposed to agents.",
         annotations(
             title = "Get preferences",
             read_only_hint = true,
@@ -2483,10 +2483,10 @@ impl TiterMcpServer {
         }
     }
 
-    /// Set one scalar preference by key (see titer_get_preferences for the keys and values). Takes effect immediately, like the Preferences dialog.
+    /// Set one preference by key (see titer_get_preferences for the keys and values); object preferences take a partial object naming only the fields to change. Takes effect immediately, like the Preferences dialog.
     #[tool(
         name = "titer_set_preference",
-        description = "Set one scalar preference by key: zoomResetOnSwitch, autocompleteTitles, graphAlerts, autoUpdateCheck, autoCreateInfo, extendedLog (booleans); noteFont (system/arial/times/courier), defaultFont (arial/helvetica/times/courier), measurementUnit (in/cm), pValueFormat (p<0.0001/p<0.001/exact); pValueDigits (integer 0-6). Takes effect immediately. Telemetry consent cannot be changed by an agent.",
+        description = "Set one preference by key: autosave, zoomResetOnSwitch, categoryAutocomplete, autocompleteTitles, graphAlerts, flowJoModule, autoUpdateCheck, autoCreateInfo, extendedLog (booleans); theme (system/light/dark), noteFont (system/arial/times/courier), defaultFont (arial/helvetica/times/courier), measurementUnit (in/cm), decimalSeparator (. or ,), pValueFormat (p<0.0001/p<0.001/exact); pValueDigits (integer 0-6); or an object preference — printSettings, newGraphDefaults, defaultLocations, clipboardOptions — as a partial object naming only the fields to change (unknown fields and out-of-range values refuse by name). Takes effect immediately. Telemetry consent cannot be changed by an agent, and feedbackSharing is set only via titer_set_feedback_sharing (feedback group).",
         annotations(
             title = "Set preference",
             read_only_hint = false,

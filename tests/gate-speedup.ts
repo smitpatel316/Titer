@@ -8,16 +8,18 @@
 // stability; ONE ui/E2E run per mode — targeted per change, full
 // plain at release, full+coverage+ratchet nightly/RC only — with
 // mode/shard-specific receipts; whole-suite ratchet classification;
-// coverage raw dedupe + cap + cleanup (source-text pins, same style
-// as gate-surface).
+// coverage raw dedupe + cap + cleanup; sweep 163 gate/coverage
+// hardening (C1-C11) pinned behaviourally where feasible.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error plain .mjs helper, no types
-import { expandScript, leafArgv, lockHash, parseShard, pinNeeded, uiArgv, uiLegName } from "../scripts/gate.mjs";
+import { expandScript, failingSuitesSummary, fingerprintEnv, gateFingerprint, leafArgv, legReceiptReusable, lockHash, parseGateArgs, parseShard, pinNeeded, receiptValid, RECEIPT_STATUS_ARGS, setupStampValid, uiArgv, uiLegName } from "../scripts/gate.mjs";
 // @ts-expect-error plain .mjs helper, no types
-import { isWholeSuite } from "../scripts/run-headless-e2e.mjs";
+import { coverageEnv, coverageRawDir, isWholeSuite, shouldDeleteRaw } from "../scripts/run-headless-e2e.mjs";
+// @ts-expect-error plain .mjs helper, no types
+import { canUpdateBaseline, resolveRawDir, unresolvedSrcEntries } from "../scripts/coverage-report-lib.mjs";
 import { dedupeEntries, rawCapBytes, writeCoverageRaw } from "./ui/coverage-raw";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,6 +36,10 @@ check("every leaf is a plain argv command", leaves.every((l) => leafArgv(l).leng
 check("checks.ts leaf present", leaves.includes("node --import tsx tests/checks.ts"));
 check("converter leaf present", leaves.some((l) => l.includes("converter")));
 check("no npm-run leaves remain", leaves.every((l) => !l.startsWith("npm run ")));
+// C9: exactly-once is asserted, not just claimed (plane9/gate-surface dup).
+check("every leaf exactly once", new Set(leaves).size === leaves.length,
+  leaves.filter((l, i) => leaves.indexOf(l) !== i).join(","));
+check("gate-surface leaf once", leaves.filter((l) => l.includes("plane9/gate-surface")).length === 1);
 check("gate script wired", pkg.scripts.gate === "node scripts/gate.mjs");
 check("this suite wired into npm test", leaves.includes("node --import tsx tests/gate-speedup.ts"));
 
@@ -44,13 +50,22 @@ check("rust diff needs pin-on-base", pinNeeded(["src-tauri/src/lib.rs"]).needed)
 check("gate script diff needs pin-on-base", pinNeeded(["scripts/gate.mjs"]).needed);
 check("lockfile diff needs pin-on-base", pinNeeded(["package-lock.json"]).needed);
 check("empty diff skips pin-on-base", !pinNeeded([]).needed);
+// C5: behavior set covers entry/public/converter/toolchain/cargo config.
+for (const f of ["index.html", "public/plugin-isolation.js", "converter/package.json",
+  "converter/package-lock.json", "rust-toolchain.toml", ".cargo/config.toml"]) {
+  check(`pin-on-base needed for ${f}`, pinNeeded([f]).needed);
+}
 
 check("lockHash stable", lockHash("abc") === lockHash("abc") && lockHash("abc") !== lockHash("abd"));
 
-const gate = readFileSync(join(ROOT, "scripts/gate.mjs"), "utf8");
-check("ui leg fully-parallel", gate.includes('"--fully-parallel"'));
-check("receipts bound to clean tree", gate.includes('"--untracked-files=no"'));
-check("npm ci gated on lockfile stamp", gate.includes(".gate-lock-hash"));
+// C2/C10 behavioural, not source strings: untracked files dirty the
+// receipt tree; ui argv carries fully-parallel.
+check("receipts count untracked files", RECEIPT_STATUS_ARGS.includes("--untracked-files=all"));
+check("ui leg fully-parallel", (uiArgv({ mode: "release", workers: 2 }) as string[]).includes("--fully-parallel"));
+check("setup stamp needs installed lock + sentinels",
+  setupStampValid({ stamp: "h\n", hash: "h", hasInstalledLock: true, hasSentinels: true }) &&
+  !setupStampValid({ stamp: "h", hash: "h", hasInstalledLock: true, hasSentinels: false }) &&
+  !setupStampValid({ stamp: "old", hash: "h", hasInstalledLock: true, hasSentinels: true }));
 check("release/coverage gate scripts wired",
   pkg.scripts["gate:release"] === "node scripts/gate.mjs --release" &&
   pkg.scripts["gate:coverage"] === "node scripts/gate.mjs --coverage");
@@ -69,6 +84,7 @@ check("release ui is full suite plain (no coverage)",
 const coverage = uiArgv({ mode: "coverage", workers: 4, shard: parseShard("2/2") }) as string[];
 check("coverage ui is full suite + coverage + shard",
   coverage.includes("--all") && coverage.includes("--coverage") && coverage.includes("--shard=2/2"));
+check("sharded coverage keeps raw for merge", coverage.includes("--keep-raw"));
 check("parseShard rejects junk", (() => { try { parseShard("3/2"); return false; } catch { return true; } })());
 check("parseShard null passthrough", parseShard(null) === null);
 
@@ -114,13 +130,107 @@ try {
 } finally {
   rmSync(rawTmp, { recursive: true, force: true });
 }
-const runner = readFileSync(join(ROOT, "scripts/run-headless-e2e.mjs"), "utf8");
-check("raw cleaned after successful report", runner.includes("raw deleted after successful report"));
-const report = readFileSync(join(ROOT, "scripts/coverage-report.mjs"), "utf8");
-check("report fails loud on cap marker", report.includes("CAP_EXCEEDED"));
-check("report resolves sourceRef blobs", report.includes("sourceRef"));
+// C1: raw deleted only on whole-suite suite+report success.
+const del = (o: object) => shouldDeleteRaw({ coverage: true, wholeSuite: true, keepRaw: false, suiteCode: 0, reportCode: 0, ...o });
+check("whole-suite success deletes raw", del({}));
+check("shard/subset keeps raw", !del({ wholeSuite: false }));
+check("suite fail + report pass keeps raw", !del({ suiteCode: 1 }));
+check("report fail keeps raw", !del({ reportCode: 1 }));
+check("--keep-raw retains", !del({ keepRaw: true }));
+// C6: leaked TITER_COVERAGE cannot leak into a plain run.
+check("plain env forces TITER_COVERAGE=0", coverageEnv({ TITER_COVERAGE: "1" }, false).TITER_COVERAGE === "0");
+check("coverage env forces TITER_COVERAGE=1", coverageEnv({ TITER_COVERAGE: "0" }, true).TITER_COVERAGE === "1");
+// C7: absolute raw-dir, unresolved blobs, baseline attestation.
+check("absolute --raw-dir preserved", resolveRawDir("/repo", "/merged/raw") === "/merged/raw");
+check("relative --raw-dir resolves under root", resolveRawDir("/repo", "merged") === "/repo/merged");
+check("update-baseline needs whole-suite attestation",
+  !canUpdateBaseline({ update: true, wholeSuite: false }) &&
+  canUpdateBaseline({ update: true, wholeSuite: true }) &&
+  canUpdateBaseline({ update: false, wholeSuite: false }));
+check("unresolved /src/ sourceRef detected",
+  unresolvedSrcEntries(
+    [{ url: "http://x/src/a.ts", sourceRef: "missing" }, { url: "http://x/src/b.ts", source: "x" },
+     { url: "http://x/node_modules/y.js", sourceRef: "missing" }],
+    (e: { source?: string }) => e.source ?? null).length === 1);
 const macGate = readFileSync(join(ROOT, "scripts/mac-gate.sh"), "utf8");
 check("mac-gate ui shard/skip wired", macGate.includes("TITER_UI_SHARD") && macGate.includes("TITER_SKIP_UI"));
+
+// C3: fingerprint moves with toolchain/env; empty/corrupt receipts miss.
+const fpBase = { head: "h", rustc: "rustc 1", env: fingerprintEnv({ CI: "1", UNRELATED: "x" }) };
+check("fingerprint ignores unrelated env", !("UNRELATED" in fpBase.env) && fpBase.env.CI === "1");
+check("fingerprint changes with rustc", gateFingerprint(fpBase) !== gateFingerprint({ ...fpBase, rustc: "rustc 2" }));
+check("fingerprint changes with RUSTFLAGS",
+  gateFingerprint(fpBase) !== gateFingerprint({ ...fpBase, env: fingerprintEnv({ CI: "1", RUSTFLAGS: "-C x" }) }));
+const fp = gateFingerprint(fpBase) as string;
+check("valid receipt hits", receiptValid(JSON.stringify({ leg: "types", secs: 1, at: "t", fingerprint: fp }), "types", fp));
+check("empty receipt misses", !receiptValid("", "types", fp));
+check("corrupt receipt misses", !receiptValid("{nope", "types", fp));
+check("wrong-leg/fingerprint receipt misses",
+  !receiptValid(JSON.stringify({ leg: "lint", secs: 1, at: "t", fingerprint: fp }), "types", fp) &&
+  !receiptValid(JSON.stringify({ leg: "types", secs: 1, at: "t", fingerprint: "other" }), "types", fp));
+
+// C4: typo shapes throw instead of PASSing running nothing.
+const throws = (args: string[]) => { try { parseGateArgs(args, 8); return false; } catch { return true; } };
+check("unknown flag throws", throws(["--relase"]));
+check("unknown leg throws", throws(["--legs", "uii"]));
+check("bare --legs ui (docs shape) throws", throws(["--legs", "ui"]));
+check("--legs ui with release ok", !throws(["--release", "--legs", "ui"]));
+check("missing value throws", throws(["--jobs"]) && throws(["--pin-base"]) && throws(["--legs"]));
+check("jobs 0/negative/NaN throws", throws(["--jobs", "0"]) && throws(["--jobs", "-1"]) && throws(["--jobs", "abc"]));
+check("workers 0/NaN throws", throws(["--workers", "0"]) && throws(["--workers", "1.5"]));
+check("specs+release conflict throws", throws(["--release", "--specs", "a.spec.ts"]));
+check("specs+coverage conflict throws", throws(["--coverage", "--specs", "a.spec.ts"]));
+check("coverage+release conflict throws", throws(["--coverage", "--release"]));
+check("duplicate flag throws", throws(["--release", "--release"]));
+check("valid targeted parse", (() => {
+  const c = parseGateArgs(["--specs", "a.spec.ts", "--legs", "ui,types", "--jobs", "3"], 8);
+  return c.mode === "targeted" && c.jobs === 3 && c.specs.length === 1;
+})());
+
+// C8: capping one raw dir does not disable another.
+const capA = mkdtempSync(join(tmpdir(), "titer-covcapA-"));
+const capB = mkdtempSync(join(tmpdir(), "titer-covcapB-"));
+try {
+  const entry = [{ url: "http://x/src/a.ts", source: bigSource, functions: [] }];
+  writeCoverageRaw(entry, capA, 1000);
+  check("capped dir A marker", existsSync(join(capA, "CAP_EXCEEDED")));
+  check("dir B still writes after A capped", writeCoverageRaw(entry, capB, 10_000_000) > 0);
+  check("capped dir A stays stopped", writeCoverageRaw(entry, capA, 10_000_000) === 0);
+} finally {
+  rmSync(capA, { recursive: true, force: true });
+  rmSync(capB, { recursive: true, force: true });
+}
+
+// C11: failing suite names surface before truncated tails.
+check("failing suites named", failingSuitesSummary([
+  { leaf: "node a.ts", code: 1 }, { leaf: "node b.ts", code: 0 }, { leaf: "node c.ts", code: 2 },
+]) === "failing suites (2): node a.ts; node c.ts");
+
+// CodeRabbit #513/#510 drain pins: skip vars fingerprint, shard
+// receipts never reused, per-port coverage raw dirs, unique raw names.
+check("fingerprint binds labelled-skip vars",
+  fingerprintEnv({ TITER_ALLOW_MISSING_CORPUS: "1", CHECK: "x" }).TITER_ALLOW_MISSING_CORPUS === "1" &&
+  fingerprintEnv({ TITER_ALLOW_MISSING_CORPUS: "1" }).CHECK === undefined &&
+  fingerprintEnv({ CHECK: "x" }).CHECK === "x");
+check("shard receipts not reusable, plain legs are",
+  !legReceiptReusable("ui-coverage-shard-1-of-2") && legReceiptReusable("ui-coverage") && legReceiptReusable("suites"));
+check("coverage raw dir per port, explicit wins, default unchanged",
+  coverageRawDir({}) === "coverage/raw" &&
+  coverageRawDir({ TITER_E2E_PORT: "4178" }) === "coverage/raw" &&
+  coverageRawDir({ TITER_E2E_PORT: "4187" }) === "coverage/raw-4187" &&
+  coverageRawDir({ TITER_E2E_PORT: "4187", TITER_COVERAGE_RAW_DIR: "/tmp/x" }) === "/tmp/x");
+{
+  const dir = mkdtempSync(join(tmpdir(), "titer-covname-"));
+  try {
+    const entry = [{ url: "http://x/src/a.ts", source: "export const a = 1;", functions: [] }];
+    writeCoverageRaw(entry, dir, 10_000_000);
+    writeCoverageRaw(entry, dir, 10_000_000);
+    const names = readdirSync(dir).filter((n) => n.startsWith("cov-"));
+    check("coverage raw names unique per write (host+pid+seq+uuid)",
+      names.length === 2 && new Set(names).size === 2 && names.every((n) => /^cov-.+-\d+-\d+-[0-9a-f]{8}\.json$/.test(n)),
+      names.join(","));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
 
 if (failures) { console.log(`${failures} gate-speedup checks FAILED`); process.exit(1); }
 console.log("gate-speedup checks passed");

@@ -63,6 +63,11 @@ const state = {
   /** Answers for plugin:dialog|open / |save, FIFO; null = cancelled. */
   pickAnswers: [] as (string | string[] | null)[],
   channelManifest: null as unknown,
+  // Consent records: null = never answered (first-run prompt shows);
+  // the setters must stick or the prompt re-presents forever and
+  // locator handlers loop on it (shell records them in app-data).
+  feedbackConsent: null as boolean | null,
+  errorLogConsent: null as boolean | null,
   updateDownloadPath: "/mock/downloads/Titer-update.zip",
   appliedUpdates: [] as { path: string; version: string }[],
   shownDialogs: [] as { label: string; title: unknown; message: unknown }[],
@@ -436,19 +441,35 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       state.files.set(path, decodeBytes(args));
       return undefined;
     }
+    // Shell fidelity (file_io.rs): each read command has its own
+    // extension allowlist, a refused extension is "Titer can't access
+    // <path>", and a missing file with an allowed extension is
+    // "not found: <path>" — the page tells gone from unreadable by
+    // that prefix (FF-F11), and a directly-opened Prism file gets the
+    // Import/Convert message only because read_text refuses it
+    // (FF-F15). The old mock accepted every extension and invented
+    // its own missing-file wording, so entry-path E2E proved a shell
+    // that does not exist (a .pzfx "opened" as a damaged project).
     case "read_text":
     case "read_data_text":
-    case "read_prism_text": {
-      const bytes = state.files.get(String(a.path));
-      if (!bytes) throw new Error(`mock fs: no such file ${String(a.path)}`);
-      return new TextDecoder().decode(bytes);
-    }
+    case "read_prism_text":
     case "read_data_bytes":
     case "read_prism_bytes":
     case "read_image_bytes": {
-      const bytes = state.files.get(String(a.path));
-      if (!bytes) throw new Error(`mock fs: no such file ${String(a.path)}`);
-      return Array.from(bytes);
+      const allowed: Record<string, string[]> = {
+        read_text: ["hlx", "pzt", "pzm", "wsp"],
+        read_data_text: ["csv", "tsv", "txt", "dat", "prn"],
+        read_prism_text: ["pzfx"],
+        read_data_bytes: ["xlsx", "csv"],
+        read_prism_bytes: ["prism", "pzf", "pzm"],
+        read_image_bytes: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"],
+      };
+      const path = String(a.path);
+      const ext = path.split(".").pop()?.toLowerCase() ?? "";
+      if (!allowed[command].includes(ext)) throw new Error(`Titer can't access ${path}`);
+      const bytes = state.files.get(path);
+      if (!bytes) throw new Error(`not found: ${path}`);
+      return command.endsWith("_bytes") ? Array.from(bytes) : new TextDecoder().decode(bytes);
     }
     case "create_export_dir":
       // The in-memory FS has no directories to create; the call itself is
@@ -746,11 +767,15 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "mcp_allowlist":
       return [];
     case "mcp_set_feedback_consent":
+      state.feedbackConsent = Boolean(a.sharing);
+      return state.feedbackConsent;
     case "mcp_set_error_log_consent":
-      return Boolean(a.sharing);
+      state.errorLogConsent = Boolean(a.sharing);
+      return state.errorLogConsent;
     case "mcp_feedback_consent":
+      return state.feedbackConsent;
     case "mcp_error_log_consent":
-      return null;
+      return state.errorLogConsent;
 
     // ── Backups / palettes / misc bookkeeping ───────────────────────
     case "backup_write":
@@ -785,7 +810,22 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "choose_merge_file":
     case "set_recent_documents":
     case "set_spinner":
-    case "open_projects":
+      return undefined;
+    case "open_projects": {
+      // The shell opens each project into a window; for this mocked
+      // window that is the open-in-tab event (TITER-468). Only seeded
+      // files emit — an unseeded path keeps the old silent success so
+      // menu specs that never seed a project do not sprout alerts.
+      const paths = Array.isArray(a.paths) ? (a.paths as string[]) : [];
+      for (const path of paths) {
+        if (state.files.has(path)) {
+          queueMicrotask(() =>
+            emitEvent("open-in-tab", { path, untitled: path.toLowerCase().endsWith(".pzt") }),
+          );
+        }
+      }
+      return undefined;
+    }
     case "new_project":
     case "open_file":
     case "open_sample":
@@ -897,6 +937,8 @@ export const tauriMock = {
     state.clipboard.pngBytes = 0;
     state.clipboard.pdfBytes = 0;
     state.channelManifest = null;
+    state.feedbackConsent = null;
+    state.errorLogConsent = null;
     state.updateDownloadPath = "/mock/downloads/Titer-update.zip";
     flowSamples.clear();
   },

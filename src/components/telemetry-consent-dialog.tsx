@@ -7,12 +7,16 @@
 // default as an explicit choice for still-unset categories — a
 // category already turned off in Preferences stays off. "Turn off"
 // writes explicit off for both and discards queued data at once.
-// Either way the notice never repeats. Existing installs that settled
+// Either way the notice never repeats once the choice is verified
+// persisted; if persistence fails it is left unsettled and shows
+// again next launch rather than inverting the choice (sweep 163).
+// Existing installs that settled
 // the old opt-in ask never see this: their choice, including a
 // decline, is unchanged. It does not block startup — the app renders
-// and works behind it, and nothing can be sent before it is answered
-// (the daily flush only ever builds yesterday's payload, and a fresh
-// install has none). Changing your mind later is one switch per kind
+// and works behind it, and nothing can be sent before it is answered:
+// the daily flush builds and sends nothing until the notice is
+// settled (sweep 163), so counters collected meanwhile simply wait
+// on-device. Changing your mind later is one switch per kind
 // in Preferences ▸ Privacy, where the exact sample payload is shown.
 import * as React from "react";
 import { Button } from "../ui/controls";

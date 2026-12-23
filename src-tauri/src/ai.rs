@@ -443,6 +443,129 @@ fn stored_connection_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| hosted_connection_path(&dir))
 }
 
+/// The provider catalog `titer_list_ai_providers` reports: id (the
+/// wire name), label (mirrors AI_CHAT_PROVIDERS in
+/// src/lib/ai-providers.ts), and whether it runs on this computer.
+const AI_PROVIDER_CATALOG: [(AiProvider, &str, bool); 11] = [
+    (AiProvider::Ollama, "Ollama", true),
+    (AiProvider::OpenAi, "OpenAI", false),
+    (AiProvider::Anthropic, "Anthropic", false),
+    (AiProvider::Gemini, "Google Gemini", false),
+    (AiProvider::Muse, "Muse (Meta)", false),
+    (AiProvider::OpenRouter, "OpenRouter", false),
+    (AiProvider::DeepSeek, "DeepSeek", false),
+    (AiProvider::Qwen, "Qwen (Alibaba)", false),
+    (AiProvider::Kimi, "Kimi (Moonshot)", false),
+    (AiProvider::Glm, "GLM (Zhipu)", false),
+    (AiProvider::Custom, "Custom (OpenAI-compatible)", false),
+];
+
+/// The read-only AI-provider listing for MCP (seq 964 remainder):
+/// which providers exist and which one is configured, with its model
+/// list and selected model. Metadata only, by construction — the
+/// stored record is parsed as generic JSON and only `provider`,
+/// `models`, `model` and `allow_hosted` are read out of it; the API
+/// key, its fingerprint and the custom endpoint never enter the
+/// result, and the OS keychain is never read (so "configured" means
+/// a metadata record exists, not that a key was verified present).
+/// Configuring a provider — key, endpoint, model, consent — stays in
+/// the AI Connections dialog. Pure over the record text so the
+/// no-key-material rule is unit-pinned.
+pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
+    let mut configured: Option<(AiProvider, Vec<String>, Option<String>, bool)> = None;
+    let mut malformed = false;
+    if let Some(raw) = raw {
+        let parsed = serde_json::from_str::<serde_json::Value>(raw).ok();
+        let record = parsed.as_ref().and_then(|v| v.as_object());
+        let provider = record
+            .and_then(|r| r.get("provider"))
+            .and_then(|v| serde_json::from_value::<AiProvider>(v.clone()).ok())
+            .filter(|provider| *provider != AiProvider::Ollama);
+        match (record, provider) {
+            (Some(record), Some(provider))
+                if record.get("version").and_then(|v| v.as_u64()) == Some(1)
+                    && record.get("allow_hosted").is_some_and(|v| v.is_boolean()) =>
+            {
+                let models: Vec<String> = record
+                    .get("models")
+                    .and_then(|v| v.as_array())
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.as_str())
+                            .filter(|model| provider.is_text_model(model))
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let model = record
+                    .get("model")
+                    .and_then(|v| v.as_str())
+                    .filter(|model| models.iter().any(|listed| listed == model))
+                    .map(str::to_string);
+                let allow_hosted = record
+                    .get("allow_hosted")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                // A record decode_stored_connection would reject (no
+                // usable model left) is malformed here too, never
+                // "configured" (CodeRabbit #517).
+                if models.is_empty() {
+                    malformed = true;
+                } else {
+                    configured = Some((provider, models, model, allow_hosted));
+                }
+            }
+            _ => malformed = true,
+        }
+    }
+    let providers: Vec<serde_json::Value> = AI_PROVIDER_CATALOG
+        .iter()
+        .map(|(provider, label, local)| {
+            let id = serde_json::to_value(provider).unwrap_or(serde_json::Value::Null);
+            let mut entry = serde_json::json!({
+                "id": id,
+                "label": label,
+                "local": local,
+                "configured": false,
+            });
+            if let Some((configured_provider, models, model, allow_hosted)) = &configured {
+                if configured_provider == provider {
+                    entry["configured"] = serde_json::json!(true);
+                    entry["models"] = serde_json::json!(models);
+                    entry["selectedModel"] = serde_json::json!(model);
+                    entry["allowHosted"] = serde_json::json!(allow_hosted);
+                }
+            }
+            entry
+        })
+        .collect();
+    serde_json::json!({
+        "providers": providers,
+        "configuredProvider": configured.as_ref().map(|(provider, _, _, _)| {
+            serde_json::to_value(provider).unwrap_or(serde_json::Value::Null)
+        }),
+        "state": if malformed { "malformed" } else if configured.is_some() { "configured" } else { "none" },
+        "note": "Read-only listing. API keys, key fingerprints and custom endpoints are never exposed over MCP, and the OS keychain is not read; configure providers in Settings → AI Connections.",
+    })
+}
+
+/// `ai_provider_listing_from` over the stored record on disk.
+pub(crate) fn ai_provider_listing(app: &AppHandle) -> serde_json::Value {
+    // Only NotFound is "no record"; an existing-but-unreadable file
+    // is malformed, as ai_restore_hosted classifies it — never
+    // state "none" (CodeRabbit #517).
+    let raw = match stored_connection_path(app) {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return ai_provider_listing_from(Some("")),
+        },
+        None => None,
+    };
+    ai_provider_listing_from(raw.as_deref())
+}
+
 /// The OS-keychain entry holding the hosted API key (one per
 /// installation, like the single stored connection). Same pattern as
 /// the cloud tokens in `cloud.rs`, under this app's own service name.
@@ -694,7 +817,12 @@ pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let temporary = path.with_extension(format!("{}-{stamp}.tmp", std::process::id()));
+    // pid+nanos alone collides when concurrent writers in one process
+    // land in the same clock tick (WSL granularity) — create_new then
+    // fails File exists. A process-wide counter makes every temp unique.
+    static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = path.with_extension(format!("{}-{stamp}-{seq}.tmp", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -2595,5 +2723,53 @@ mod tests {
         let merged = merge_streamed_tool_calls(streamed, &end);
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].call_id, "call_3c4d9eux");
+    }
+
+    /// Seq 964 remainder: the MCP provider listing is metadata only —
+    /// a stored record carrying a legacy key, a fingerprint and a
+    /// custom endpoint lists provider/models/selection and none of
+    /// the secret material, in any field.
+    #[test]
+    fn ai_provider_listing_never_carries_key_material() {
+        let raw = r#"{"version":1,"provider":"custom-openai","api_key":"sk-secret-value","key_fingerprint":"0123456789abcdef","endpoint":"https://example.invalid/v1","models":["vendor/model-a","vendor/embedding-x"],"model":"vendor/model-a","allow_hosted":true}"#;
+        let listing = ai_provider_listing_from(Some(raw));
+        let text = listing.to_string();
+        assert!(!text.contains("sk-secret-value"), "key leaked: {text}");
+        assert!(!text.contains("0123456789abcdef"), "fingerprint leaked: {text}");
+        assert!(!text.contains("example.invalid"), "endpoint leaked: {text}");
+        assert_eq!(listing["state"], "configured");
+        assert_eq!(listing["configuredProvider"], "custom-openai");
+        let providers = listing["providers"].as_array().expect("providers");
+        assert_eq!(providers.len(), 11);
+        let custom = providers.iter().find(|p| p["id"] == "custom-openai").expect("custom listed");
+        assert_eq!(custom["configured"], true);
+        assert_eq!(custom["models"], serde_json::json!(["vendor/model-a"]));
+        assert_eq!(custom["selectedModel"], "vendor/model-a");
+        assert_eq!(custom["allowHosted"], true);
+        let ollama = providers.iter().find(|p| p["id"] == "ollama-local").expect("ollama listed");
+        assert_eq!(ollama["configured"], false);
+        assert_eq!(ollama["local"], true);
+    }
+
+    #[test]
+    fn ai_provider_listing_absent_and_malformed_records() {
+        let none = ai_provider_listing_from(None);
+        assert_eq!(none["state"], "none");
+        assert_eq!(none["configuredProvider"], serde_json::Value::Null);
+        let malformed = ai_provider_listing_from(Some("{not json"));
+        assert_eq!(malformed["state"], "malformed");
+        assert_eq!(malformed["configuredProvider"], serde_json::Value::Null);
+        // CodeRabbit #517: records decode_stored_connection rejects
+        // (newer version, no usable model) are malformed, not
+        // configured.
+        for raw in [
+            r#"{"version":2,"provider":"openrouter","models":["vendor/model-a"],"model":null,"allow_hosted":true}"#,
+            r#"{"version":1,"provider":"openrouter","models":["vendor/embedding-x"],"model":null,"allow_hosted":true}"#,
+            r#"{"version":1,"provider":"openrouter","models":[],"model":null,"allow_hosted":true}"#,
+        ] {
+            let listing = ai_provider_listing_from(Some(raw));
+            assert_eq!(listing["state"], "malformed", "{raw}");
+            assert_eq!(listing["configuredProvider"], serde_json::Value::Null);
+        }
     }
 }

@@ -10,8 +10,8 @@
 // choice, and toggling off stops collection and sends at once.
 import * as consent from "../../src/lib/telemetry-consent";
 import * as schema from "../../src/lib/telemetry-schema";
-import { loadTelemetryUsage as loadUsagePref } from "../../src/lib/preferences";
-import { loadTelemetryReliabilityConsent } from "../../src/lib/telemetry-reliability";
+import { loadTelemetryUsage as loadUsagePref, saveTelemetryUsage as saveUsagePref } from "../../src/lib/preferences";
+import { loadTelemetryReliabilityConsent, saveTelemetryReliabilityConsent } from "../../src/lib/telemetry-reliability";
 import { recordAnalysisRun, readUsageAccumulator } from "../../src/lib/telemetry-usage";
 import { flushTelemetryQueue } from "../../src/lib/telemetry-flush";
 
@@ -175,6 +175,123 @@ await check("broken storage reads OFF (safe direction)", () => {
   } finally {
     Object.assign(globalThis, { localStorage: real });
   }
+});
+
+/** Replace localStorage with one whose setItem throws for the
+ *  given keys (reads/removes still work over the shared store).
+ *  Returns the restore function. */
+function throwingSetItem(keys: string[]): () => void {
+  const real = (globalThis as { localStorage?: unknown }).localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (keys.includes(k)) throw new Error("quota");
+        store.set(k, v);
+      },
+      removeItem: (k: string) => void store.delete(k),
+    },
+  });
+  return () => Object.assign(globalThis, { localStorage: real });
+}
+
+await check("alternate consent writers: throwing setItem still reads OFF, other category untouched", () => {
+  // Sweep 163: the schema/preferences/reliability writers used a
+  // bare setItem("0"); on a never-asked install a throw left the
+  // key absent, which resolves ON — the opt-out inverted. All
+  // writers now go through the verified writer + session override.
+  store.clear();
+  let restore = throwingSetItem(["titer.telemetry-usage", "titer.telemetry-reliability"]);
+  try {
+    schema.saveTelemetryConsent({ usage: false });
+    eq(consent.loadTelemetryUsage(), false, "schema writer opt-out reads off despite throw");
+    eq(consent.loadTelemetryReliability(), true, "other category not flipped");
+    eq(consent.shouldAskTelemetry(), true, "notice not suppressed by the fallback");
+  } finally {
+    restore();
+  }
+  consent.setTelemetryConsent("usage", true); // verified write clears the override
+  store.clear();
+  restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    saveUsagePref(false);
+    eq(loadUsagePref(), false, "preferences writer opt-out reads off despite throw");
+  } finally {
+    restore();
+  }
+  consent.setTelemetryConsent("usage", true);
+  store.clear();
+  restore = throwingSetItem(["titer.telemetry-reliability"]);
+  try {
+    saveTelemetryReliabilityConsent(false);
+    eq(loadTelemetryReliabilityConsent(), false, "reliability writer opt-out reads off despite throw");
+    eq(consent.loadTelemetryUsage(), true, "usage not flipped");
+  } finally {
+    restore();
+  }
+  consent.setTelemetryConsent("reliability", true);
+  store.clear();
+});
+
+await check("saveTelemetryConsent with an undefined category writes nothing for it", () => {
+  store.clear();
+  schema.saveTelemetryConsent({ usage: undefined });
+  eq(store.has("titer.telemetry-usage"), false, "undefined usage not written as 0");
+  eq(consent.loadTelemetryUsage(), true, "usage still resolves by default");
+  schema.saveTelemetryConsent({ reliability: false });
+  eq(store.get("titer.telemetry-reliability"), "0", "boolean category still written");
+  eq(store.has("titer.telemetry-usage"), false, "absent category untouched");
+  store.clear();
+});
+
+await check("keep-on whose category writes fail leaves the notice unsettled", () => {
+  // Sweep 163: previously the marker could succeed while the "1"
+  // writes failed, leaving unset categories resolving OFF forever
+  // — the opposite of keep-on.
+  store.clear();
+  const restore = throwingSetItem(["titer.telemetry-usage", "titer.telemetry-reliability"]);
+  try {
+    eq(consent.settleTelemetryNotice(true), false, "settle reports failure");
+    eq(store.has("titer.telemetry.asked"), false, "marker not written");
+    eq(consent.shouldAskTelemetry(), true, "notice shows again next launch");
+    allReaders(true, true, "keep-on still reads on this run");
+  } finally {
+    restore();
+  }
+  // Persistence recovered: settling now materializes and marks.
+  eq(consent.settleTelemetryNotice(true), true, "settle succeeds once writes land");
+  eq(consent.shouldAskTelemetry(), false, "notice settled");
+  allReaders(true, true, "after recovered keep-on");
+  store.clear();
+});
+
+await check("turn-off whose write fails leaves notice unsettled and flips nothing else", () => {
+  store.clear();
+  let restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    eq(consent.settleTelemetryNotice(false), false, "settle reports failure");
+    eq(store.has("titer.telemetry.asked"), false, "marker not written as a fallback");
+    eq(consent.shouldAskTelemetry(), true, "notice not suppressed");
+    allReaders(false, false, "turn-off reads off this run");
+  } finally {
+    restore();
+  }
+  consent.setTelemetryConsent("usage", true); // clear the session override
+  consent.setTelemetryConsent("reliability", true);
+  store.clear();
+  // A single-category opt-out that cannot persist must not settle
+  // the marker either (that flipped the other category off).
+  restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    consent.setTelemetryConsent("usage", false);
+    eq(consent.loadTelemetryUsage(), false, "opt-out reads off");
+    eq(consent.loadTelemetryReliability(), true, "other category stays on");
+    eq(consent.shouldAskTelemetry(), true, "notice still pending");
+  } finally {
+    restore();
+  }
+  consent.setTelemetryConsent("usage", true);
+  store.clear();
 });
 
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);

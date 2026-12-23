@@ -337,15 +337,14 @@ export function suppressSmallCells<T extends { installs: number }>(cells: readon
   return cells.filter((c) => c.installs >= k);
 }
 
-/** Consent read semantics (attack 5): telemetry categories are ON only
- *  when the stored value is the literal "1". This deliberately mirrors
- *  `loadExtendedLog` (`=== "1"`, default OFF) and NOT `loadAutoUpdateCheck`
- *  (`!== "0"`, default ON) — copying the update-check pattern for a new
- *  telemetry category would silently opt every install in. Missing,
- *  garbage, and "true"/"yes" all read OFF. */
-export function telemetryConsentOn(stored: string | null | undefined): boolean {
-  return stored === "1";
-}
+// Consent read semantics (attack 5) live in
+// telemetry-consent-state.ts, the single tri-state resolver:
+// explicit "1"/"0" wins; unset resolves ON only before the
+// first-run notice has ever been settled (default-on since
+// 2.16), OFF after a settled decline; broken storage reads OFF.
+// The old `=== "1"`-only helper that stood here predated
+// default-on and contradicted the resolver, so it was deleted
+// (sweep 163) rather than left as a second semantics to copy.
 
 /** Send-time jitter (attack 3): bucket a uniform [0,1) draw into whole
  * minutes over a sub-2-hour window, so the telemetry POST never leaves

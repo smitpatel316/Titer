@@ -190,8 +190,18 @@ export function PreferencesDialog() {
         // No record readable — the section says so.
       }
     })();
+    // Re-read feedback consent while open (CodeRabbit #517): an MCP
+    // titer_set_feedback_sharing write must move this switch too.
+    const timer = window.setInterval(() => {
+      void mcpFeedbackConsent()
+        .then((consent) => {
+          if (!cancelled) setFeedbackSharing(consent);
+        })
+        .catch(() => {});
+    }, 2000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, [open ]);
 
@@ -205,7 +215,10 @@ export function PreferencesDialog() {
   }, [open, section]);
 
   const changePrint = (patch: Partial<PrintSettings>) => {
-    const next = { ...print, ...patch };
+    // Merge over a fresh load, not dialog state (CodeRabbit #517):
+    // an MCP set while the dialog is open must not be overwritten
+    // by the next field edit saving a stale whole object.
+    const next = { ...loadPrintSettings(), ...patch };
     setPrint(next);
     savePrintSettings(next);
   };
@@ -232,19 +245,19 @@ export function PreferencesDialog() {
   };
 
   const changeNewGraphDefaults = (patch: Partial<NewGraphDefaults>) => {
-    const next = { ...newGraphDefaults, ...patch };
+    const next = { ...loadNewGraphDefaults(), ...patch };
     setNewGraphDefaults(next);
     saveNewGraphDefaults(next);
   };
 
   const changeClipboardOptions = (patch: Partial<ClipboardOptions>) => {
-    const next = { ...clipboardOptions, ...patch };
+    const next = { ...loadClipboardOptions(), ...patch };
     setClipboardOptions(next);
     saveClipboardOptions(next);
   };
 
   const changeDefaultLocations = (patch: Partial<DefaultLocations>) => {
-    const next = { ...defaultLocations, ...patch };
+    const next = { ...loadDefaultLocations(), ...patch };
     setDefaultLocations(next);
     saveDefaultLocations(next);
   };

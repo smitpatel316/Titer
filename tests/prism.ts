@@ -1126,7 +1126,8 @@ if (corpusDir) {
       descAll.report.issues.some(
         (i) =>
           i.message.includes("harmonic mean") && i.message.includes("quadratic mean") &&
-          i.message.includes("90th percentile") && i.message.includes("CI of the median"),
+          i.message.includes("90th percentile") && i.message.includes("CI of the median") &&
+          i.message.includes("geometric SD factor"),
       ),
     descAll.report.issues.map((i) => i.message).join(" | "),
   );

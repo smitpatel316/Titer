@@ -34,9 +34,12 @@ export function mannWhitneyMinP(n0: number, n1: number, tails: string): number {
 
 /** Smallest exact Wilcoxon signed-rank P for n non-zero differences:
  *  all signs alike is one of the 2^n sign assignments in each tail.
- *  Only meaningful with no tied |differences| — ties move R to the
- *  normal approximation, whose P can cross 0.05 below this floor, so
- *  callers must not warn from it when ties are present. */
+ *  Seq 970: R 4.6's wilcox.test computes the exact conditional
+ *  distribution even with tied |differences| (verified: five tied
+ *  same-sign differences give P = 2/2^5 = 0.0625, below which the
+ *  normal approximation would have crossed 0.05), so the floor binds with ties too — callers
+ *  warn from it regardless. (At n ≥ 50 R switches to the normal
+ *  approximation, where this floor is far below 0.05 anyway.) */
 export function wilcoxonMinP(n: number, tails: string): number {
   if (n < 1) return 1;
   const oneTail = Math.pow(2, -n);
@@ -45,12 +48,15 @@ export function wilcoxonMinP(n: number, tails: string): number {
 
 /** The warning sentence, or "" when P < 0.05 is reachable. `sizes`
  *  names the sample sizes in the user's terms ("3 vs 3 values",
- *  "5 non-zero differences"). */
+ *  "5 non-zero differences"). Zero differences are dropped before
+ *  the exact conditional P is computed (reference golden: 3 non-zero
+ *  + 1 zero gives P = 0.25, the exact floor), so the numeric floor
+ *  always stands. */
 export function unreachablePWarning(minP: number, sizes: string): string {
   if (!(minP > 0.05)) return "";
   return (
-    ` With ${sizes}, this test cannot reach P < 0.05 however separated the data are — ` +
-    `the smallest P value these sample sizes allow is ${formatMinP(minP)}. ` +
+    ` With ${sizes}, this test cannot reach P < 0.05 however separated the data are` +
+    ` — the smallest P value these sample sizes allow is ${formatMinP(minP)}. ` +
     `A non-significant result here is a sample-size limit, not evidence of no difference.`
   );
 }

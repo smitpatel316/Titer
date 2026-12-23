@@ -556,6 +556,9 @@ interface PrismAnalysisParameters {
       /** ROC (seq963): PERCENTAGE | FRACTION, CI method (WILSON_BROWN). */
       reportResultsAs?: string;
       confidenceMethod?: string;
+      /** Nested t/ANOVA (seq963b): df method + zero-random-effect. */
+      dfMethod?: string;
+      zeroRandomEffect?: string;
     };
     /** Correlation (seq963): ALL_VS_ALL matrix, or CONTROL_VS_ALL
      *  (Spearman specimen: control X against every other dataset). */
@@ -567,6 +570,9 @@ interface PrismAnalysisParameters {
       method?: string;
       dfMethod?: string;
       assumeSphericity?: boolean;
+      zeroRandomEffect?: string;
+      useInitialValuesFromGLM?: boolean;
+      removeNonPositiveRandomEffects?: boolean;
     };
     report?: { effectSizes?: boolean };
     postTests?: {
@@ -1903,8 +1909,6 @@ export async function convertPrism(
     // column name's entry is its last dataset's, matching
     // variable-types' ownership.
     let importedVariableTypes: TableData["variableTypes"];
-    let firstLabelVariable: string | undefined;
-    let firstManualLabelVariable: string | undefined;
     if (format === "multivariable") {
       const types: NonNullable<TableData["variableTypes"]> = {};
       layoutSets.forEach((entry, li) => {
@@ -1927,16 +1931,32 @@ export async function convertPrism(
             writable: true,
             configurable: true,
           });
-          if (currentType === "label") {
-            firstLabelVariable ??= name;
-            if (entry.set?.isManual === true) firstManualLabelVariable ??= name;
-          }
         }
       });
       if (Object.keys(types).length > 0) importedVariableTypes = types;
     }
+    // Sweep 163: derive the label variable from the FINAL types
+    // map, in column order (first manual label, else first label).
+    // Tracking first-seen label datasets disagreed with the
+    // last-wins types map on duplicate titles: a label "Dup"
+    // followed by a continuous "Dup" left labelVariable pointing
+    // at the continuous column.
     const importedLabelVariable = importedVariableTypes
-      ? (firstManualLabelVariable ?? firstLabelVariable)
+      ? (() => {
+          const seen = new Set<string>();
+          let firstLabel: string | undefined;
+          for (const c of columns) {
+            if (seen.has(c.name)) continue;
+            seen.add(c.name);
+            const entry = Object.hasOwn(importedVariableTypes, c.name)
+              ? importedVariableTypes[c.name]
+              : undefined;
+            if (entry?.type !== "label") continue;
+            if (entry.manual) return c.name;
+            firstLabel ??= c.name;
+          }
+          return firstLabel;
+        })()
       : undefined;
 
     const data: TableData = {
@@ -2765,21 +2785,66 @@ export async function convertPrism(
         } else if (design === "REPEATED_MEASURES_BY_ROWS") {
           // Seq963 RM specimen: rows matched (each replicate column a
           // subject measured at every row), full model, Geisser–
-          // Greenhouse (assumeSphericity false), no post-tests. Titer's
+          // Greenhouse (assumeSphericity false). Seq963b adds RM
+          // post-tests: cells by columns within rows as one family,
+          // cells by rows within columns as separate families — the
+          // same posthoc mapping as the ordinary design. Titer's
           // repeated-measures two-way is the same split-plot model.
-          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
-            warn("the post-hoc comparisons are not transferred — the repeated-measures two-way ANOVA imports without comparisons (only the no-post-tests shape was captured).");
+          const post = posthocOf("two-way");
+          const meansDesign = content.postTests?.pairwiseTests?.meansDesignType ?? "";
+          let posthocTarget = "groups";
+          let posthocFamily: string | undefined;
+          let mappedPost = post;
+          if (post.posthoc !== "none") {
+            if (meansDesign.includes("BY_COLUMNS_WITHIN_ROWS")) posthocTarget = "groups";
+            else if (meansDesign.includes("BY_ROWS_WITHIN_COLUMNS")) posthocTarget = "rows";
+            else {
+              warn(
+                `the ${meansDesign || "unspecified"} comparison design is not transferred — the ANOVA imports without comparisons.`,
+              );
+              mappedPost = { posthoc: "none" };
+            }
+            if (mappedPost.posthoc !== "none" && meansDesign.includes("SINGLE_FAMILY")) {
+              if (post.posthoc === "tukey" || post.posthoc === "games-howell" || post.posthoc === "dunnett") {
+                warn(
+                  `the single-family ${post.posthoc} comparisons are not transferred — the ANOVA imports without comparisons.`,
+                );
+                mappedPost = { posthoc: "none" };
+              } else posthocFamily = "single";
+            }
+          }
           const rm = content.repeatedMeasures;
           if (rm?.method !== undefined && rm.method !== "OPTIONAL")
             warn(`the repeated-measures method ${rm.method} is not transferred — Titer fits the split-plot model.`);
           if (rm?.dfMethod !== undefined && rm.dfMethod !== "LEGACY")
             warn(`the repeated-measures df method ${rm.dfMethod} is not transferred.`);
+          // Sweep 163: the rest of the RM block + factor names were
+          // dropped silently. Specimen values (seq963, mirrored by
+          // the writer) transfer by construction; anything else is
+          // named.
+          if (rm?.zeroRandomEffect !== undefined && rm.zeroRandomEffect !== "DO_NOT_OMIT_FROM_MODEL")
+            warn(`the repeated-measures zeroRandomEffect ${rm.zeroRandomEffect} is not transferred — Titer does not omit the zero random effect.`);
+          if (rm?.useInitialValuesFromGLM !== undefined && rm.useInitialValuesFromGLM !== true)
+            warn("the repeated-measures useInitialValuesFromGLM setting is not transferred.");
+          if (rm?.removeNonPositiveRandomEffects !== undefined && rm.removeNonPositiveRandomEffects !== false)
+            warn("the repeated-measures removeNonPositiveRandomEffects setting is not transferred.");
+          const factorNames = content.factorNames;
+          if (
+            factorNames &&
+            ((factorNames.colFactor !== undefined && factorNames.colFactor !== "Column Factor") ||
+              (factorNames.rowFactor !== undefined && factorNames.rowFactor !== "Row Factor" && factorNames.rowFactor !== "Time") ||
+              (factorNames.matchedFactor !== undefined && factorNames.matchedFactor !== "Subject"))
+          )
+            warn(
+              `the factor names (${[factorNames.colFactor, factorNames.rowFactor, factorNames.matchedFactor].filter((x) => x !== undefined).join(" / ")}) are not transferred — Titer labels the factors itself.`,
+            );
           [nodeType, nodeParams] = [
             "two-way-anova",
             {
               design: "repeated-measures",
-              posthoc: "none",
-              posthocTarget: "groups",
+              ...mappedPost,
+              posthocTarget,
+              ...(posthocFamily ? { posthocFamily } : {}),
               // Explicit both ways: absent means sphericity assumed in
               // Titer's saved files, Prism's specimen corrects (GG).
               sphericity: rm?.assumeSphericity === true,
@@ -2933,6 +2998,14 @@ export async function convertPrism(
         }
         const trendShape =
           (completeRows >= 3 && dataCols.length === 2) || (completeRows === 2 && dataCols.length >= 3);
+        // Sweep 163: the transposed 2 × k trend orientation was
+        // never observed in Prism (specimen 3 × 2; MANIFEST: trend
+        // requires ≥3 rows). Import keeps it (the runner computes
+        // it), named — writing it back registers instead.
+        if (test === "trend" && completeRows === 2 && dataCols.length >= 3)
+          warn(
+            `the trend test's transposed 2 × ${dataCols.length} orientation was not observed in Prism (the captured shape is 3 or more rows by 2 columns) — it imports, but writing it back to .prism registers it instead of writing that orientation.`,
+          );
         if ((test === "yates" && !is2x2) || (test === "trend" && !trendShape)) {
           report.analysesUnsupported.push(
             `${name} (CONTINGENCY_TABLE ${method} — the effective ${completeRows} × ${dataCols.length} table does not fit the test)`,
@@ -3174,6 +3247,132 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+    } else if (analysisClass === "NESTED_T_TEST" || analysisClass === "ONE_WAY_NESTED_ANOVA") {
+      // Seq963b specimens: nested t (swapDirection true = second −
+      // first, Kenward-Roger, zero random effect restricted) and
+      // nested one-way ANOVA (Šídák all-vs-all) on a nested table.
+      // The table itself imports as Column (Group_1 subcolumns);
+      // the analysis maps with its sets and the convert-back
+      // warning already on the table says how to regroup it.
+      const content = params?.content ?? {};
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        return cols[0].replace(/_\d+$/, "");
+      };
+      const setNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      if (
+        parentEntry?.format !== "nested" ||
+        inputs.length < (analysisClass === "NESTED_T_TEST" ? 2 : 3) ||
+        setNames.some((n) => n === undefined) ||
+        new Set(setNames).size !== setNames.length
+      ) {
+        report.analysesUnsupported.push(
+          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}, not a nested table with ${analysisClass === "NESTED_T_TEST" ? "2" : "3+"} named groups; seq963b shape)`,
+        );
+        continue;
+      }
+      if (content.options?.dfMethod !== undefined && content.options.dfMethod !== "KENWARD_ROGER")
+        warn(`the ${content.options.dfMethod} df method is not transferred — Titer's nested test uses the subcolumn-means model.`);
+      if (
+        content.options?.zeroRandomEffect !== undefined &&
+        content.options.zeroRandomEffect !== "DO_NOT_OMIT_FROM_MODEL"
+      )
+        warn(`zeroRandomEffect ${content.options.zeroRandomEffect} is not transferred.`);
+      warn(
+        "the nested table imported as Column — convert it back with Table ▸ Convert Imported Nested Table… before running this analysis, or Titer cannot see the nesting.",
+      );
+      let nodeType: AnalysisType;
+      let nodeParams: Record<string, unknown>;
+      if (analysisClass === "NESTED_T_TEST") {
+        // swapDirection true (Prism default/specimen): difference is
+        // second − first, Titer's nested t order. False flips it.
+        const ordered =
+          content.options?.swapDirection === false ? [setNames[1], setNames[0]] : setNames;
+        if (content.options?.swapDirection === false)
+          warn("Prism's difference direction (first − second) is kept by reversing the set order.");
+        const level = content.options?.significanceLevel;
+        if (typeof level === "number" && Number.isFinite(level) && Math.abs(level - 0.05) > 1e-12)
+          warn(`Prism's significance level ${level} is not transferred — Titer reports 95% confidence intervals.`);
+        nodeType = "nested-t-test";
+        nodeParams = { sets: ordered };
+      } else {
+        const pt = content.postTests;
+        let posthoc = "none";
+        let control: string | undefined;
+        if (pt && pt.type !== "NO_TESTS" && pt.type !== undefined) {
+          const mc = pt.pairwiseTests?.multipleComparisons;
+          const mapped: Record<string, string> = {
+            TUKEY: "tukey",
+            BONFERRONI: "bonferroni",
+            BONFERRONI_SIDAK: "sidak",
+            SIDAK: "sidak",
+            HOLM_SIDAK: "holm-sidak",
+            DUNNETT: "dunnett",
+            GAMES_HOWELL: "games-howell",
+          };
+          if (mc?.type === "FDR") {
+            const methods: Record<string, string> = {
+              BENJAMINI_HOCHBERG: "bh",
+              BENJAMINI_KRIEGER_YEKUTIELI: "bky",
+              BENJAMINI_YEKUTIELI: "by",
+            };
+            const fdrMethod = methods[mc.fdr?.test ?? ""];
+            const lvl = mc.fdr?.options?.discoveryLevel;
+            const fdrQ = typeof lvl === "number" && Number.isFinite(lvl) ? (lvl <= 1 ? lvl * 100 : lvl) : undefined;
+            if (fdrMethod && fdrQ !== undefined && fdrQ >= 0.01 && fdrQ <= 50) {
+              posthoc = "fdr";
+              nodeParams = { posthoc, fdrMethod, fdrQ, sets: setNames };
+            } else {
+              warn("the FDR approach is not transferred — the nested ANOVA imports without comparisons.");
+              nodeParams = { posthoc: "none", sets: setNames };
+            }
+          } else if (mc?.type === "NO_CORRECTION") {
+            posthoc = "lsd";
+            nodeParams = { posthoc, sets: setNames };
+          } else if (mc?.statistical?.test && mapped[mc.statistical.test]) {
+            posthoc = mapped[mc.statistical.test];
+            nodeParams = { posthoc, sets: setNames };
+          } else {
+            warn(
+              `the ${mc?.statistical?.test || "multiple-comparisons"} post-hoc test is not transferred — the nested ANOVA imports without comparisons.`,
+            );
+            nodeParams = { posthoc: "none", sets: setNames };
+          }
+          const designType = pt.pairwiseTests?.pairwiseDesign?.type;
+          if (posthoc !== "none" && designType === "ALL_VS_CONTROL") {
+            control = setNameOf(pt.pairwiseTests?.pairwiseDesign?.controlID?.col?.uid);
+            if (control && (setNames as string[]).includes(control)) {
+              nodeParams = { ...nodeParams!, comparisonScope: "control", control };
+            } else {
+              warn("the control comparison is not transferred — the nested ANOVA imports without comparisons.");
+              nodeParams = { posthoc: "none", sets: setNames };
+            }
+          } else if (posthoc !== "none" && designType && designType !== "ALL_VS_ALL") {
+            warn("the selected-pairs comparison list is not transferred — the nested ANOVA imports without comparisons.");
+            nodeParams = { posthoc: "none", sets: setNames };
+          }
+        } else {
+          nodeParams = { posthoc: "none", sets: setNames };
+        }
+        nodeType = "nested-anova";
+      }
+      const node: ProjectNode = {
+        id: genId("analysis"),
+        type: "analysis",
+        name,
+        parentId,
+        analysisType: nodeType,
+        analysisParams: nodeParams as AnalysisParams,
+      };
+      nodes[node.id] = node;
+      childOrder[parentId].push(node.id);
+      report.analyses.push(name);
     } else if (analysisClass === "DESCRIPTIVE_STATISTICS" || analysisClass === "ROC_CURVE") {
       // Seq963 specimens (real Prism 11.2, synthetic tables):
       // descriptive statistics on a column table (defaults Mean/SD/
@@ -3197,9 +3396,17 @@ export async function convertPrism(
       };
       const warn = (message: string) =>
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
-      if (parentEntry?.format !== "column") {
+      // Seq963b: descriptive sits on grouped/XY/nested tables too
+      // (same shape, handleReplicatesAs variants); ROC was captured
+      // on a grouped table (replicates averaged per row) as well as
+      // column. Other formats register named.
+      const formatOk963b =
+        analysisClass === "DESCRIPTIVE_STATISTICS"
+          ? ["column", "grouped", "xy", "nested"].includes(parentEntry?.format ?? "")
+          : ["column", "grouped"].includes(parentEntry?.format ?? "");
+      if (!formatOk963b) {
         report.analysesUnsupported.push(
-          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}, not a column table; only the column-table shape was captured)`,
+          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}; captured shapes are ${analysisClass === "DESCRIPTIVE_STATISTICS" ? "column, grouped, XY and nested" : "column and grouped"} tables, seq963b)`,
         );
         continue;
       }
@@ -3211,6 +3418,19 @@ export async function convertPrism(
         const ambiguous = (inputNames as (string | undefined)[]).find(
           (n) => n !== undefined && tableSetNames.filter((m) => m === n).length > 1,
         );
+        // Sweep 163: a replicates/summary input dataset (more
+        // than one subcolumn) is unsupported by name, mirroring
+        // the writer — unguarded, its subcolumns pooled silently
+        // into the descriptive sets.
+        const replicateInput = parentEntry?.format === "column" ? inputs.find(
+          (ds) => (parentEntry?.datasetColumns[inputDatasetUid(ds) ?? ""] ?? []).length > 1,
+        ) : undefined;
+        if (replicateInput) {
+          report.analysesUnsupported.push(
+            `${name} (DESCRIPTIVE_STATISTICS — dataset “${setNameOf(inputDatasetUid(replicateInput)) ?? "unnamed"}” is a replicates/summary dataset with ${(parentEntry?.datasetColumns[inputDatasetUid(replicateInput) ?? ""] ?? []).length} subcolumns — only single-column datasets were captured)`,
+          );
+          continue;
+        }
         if (
           inputs.length < 1 ||
           inputNames.some((n) => n === undefined) ||
@@ -3222,8 +3442,17 @@ export async function convertPrism(
           );
           continue;
         }
-        if (content.data?.handleReplicatesAs !== undefined && content.data.handleReplicatesAs !== "AVERAGE")
-          warn(`handleReplicatesAs ${content.data.handleReplicatesAs} is not transferred — only AVERAGE was captured.`);
+        const handleReplicates = content.data?.handleReplicatesAs;
+        if (handleReplicates !== undefined && !["AVERAGE", "SUB_COLUMN", "COLUMN"].includes(handleReplicates))
+          warn(`handleReplicatesAs ${handleReplicates} is not transferred.`);
+        else if (parentEntry?.format !== "column" && handleReplicates === "AVERAGE")
+          warn(
+            "Prism averaged the replicates in each row before computing descriptives (handleReplicatesAs AVERAGE) — Titer reports each subcolumn separately, so its values can differ from Prism's row-mean descriptives.",
+          );
+        else if (parentEntry?.format !== "column" && handleReplicates === "COLUMN")
+          warn(
+            "Prism pooled every subcolumn value into one set per data set (handleReplicatesAs COLUMN) — Titer reports each subcolumn separately, so its values can differ from Prism's pooled descriptives.",
+          );
         const calc = content.calc ?? {};
         // Titer always reports its full set (N, mean, SD, SEM, median,
         // 95% CI of the mean, min/max/range, quartiles, CV, geometric
@@ -3234,6 +3463,10 @@ export async function convertPrism(
           [calc.medianCI, "the CI of the median"],
           [calc.percentiles, `the ${content.options?.percentileLevel ?? 90}th percentile`],
           [calc.geometricMeanCI, "the CI of the geometric mean"],
+          // Sweep 163: Prism's geometric-mean option also reports
+          // the geometric SD factor; Titer computes neither it nor
+          // the CI — name the factor too.
+          [calc.geometricMean, "the geometric SD factor"],
           [calc.harmonicMean, "the harmonic mean"],
           [calc.harmonicMeanCI, "the CI of the harmonic mean"],
           [calc.quadraticMean, "the quadratic mean"],
@@ -3286,22 +3519,47 @@ export async function convertPrism(
           );
           continue;
         }
+        // Sweep 163: a replicates/summary control or patient
+        // dataset is unsupported by name, mirroring the writer —
+        // unguarded, scoresOf read only subcolumn [0] and dropped
+        // the replicate scores silently.
+        const replicateRoc = parentEntry?.format === "column" ? [controlUid, patientUid].find(
+          (uid) => (parentEntry?.datasetColumns[uid] ?? []).length > 1,
+        ) : undefined;
+        if (replicateRoc) {
+          report.analysesUnsupported.push(
+            `${name} (ROC_CURVE — dataset “${setNameOf(replicateRoc) ?? "unnamed"}” is a replicates/summary dataset with ${(parentEntry?.datasetColumns[replicateRoc] ?? []).length} subcolumns — only single-column score datasets were captured)`,
+          );
+          continue;
+        }
         const parentData = nodes[parentId]?.data;
         const excluded = new Set(parentData?.excluded ?? []);
         const scoresOf = (uid: string): { values: string[]; dropped: number; text: boolean } => {
-          const col = parentEntry?.datasetColumnIndexes?.[uid]?.[0];
+          // Seq963b grouped ROC: Prism averages the replicates in
+          // each row into one score per row (specimen AUC 0.7500 =
+          // row means 10/15/18/22 vs 13/20/27/31). A column dataset
+          // has one subcolumn, so this is the same reading there.
+          const cols = parentEntry?.datasetColumnIndexes?.[uid] ?? [];
           const values: string[] = [];
           let dropped = 0;
           let text = false;
-          if (col === undefined || !parentData) return { values, dropped, text: true };
+          if (cols.length === 0 || !parentData) return { values, dropped, text: true };
           parentData.rows.forEach((row, r) => {
-            const v = row[col + 1];
-            if (v === null || v === undefined || String(v).trim() === "" || excluded.has(`${r},${col + 1}`)) {
-              if (v !== null && v !== undefined && String(v).trim() !== "") dropped++;
-              return;
+            const nums: number[] = [];
+            for (const col of cols) {
+              const v = row[col + 1];
+              if (v === null || v === undefined || String(v).trim() === "" || excluded.has(`${r},${col + 1}`)) {
+                if (v !== null && v !== undefined && String(v).trim() !== "") dropped++;
+                continue;
+              }
+              const parsed = parseCell(String(v));
+              if (parsed === null) text = true;
+              else nums.push(parsed);
             }
-            if (!Number.isFinite(Number(v))) text = true;
-            else values.push(String(v));
+            // parseCell, as the runner reads scores (sweep 163):
+            // Number() also accepts "0x10" as 16, which the runner
+            // drops as text. Grouped replicates row-mean (seq963b).
+            if (nums.length) values.push(String(nums.reduce((a, b) => a + b, 0) / nums.length));
           });
           return { values, dropped, text };
         };
@@ -3321,7 +3579,13 @@ export async function convertPrism(
         // patient dataset's role, or Titer would report 1 − AUC.
         const aucOf = (pos: string[], neg: string[]) =>
           pos.reduce(
-            (sum, p) => sum + neg.reduce((s2, q) => s2 + (Number(p) > Number(q) ? 1 : Number(p) === Number(q) ? 0.5 : 0), 0),
+            (sum, p) =>
+              sum +
+              neg.reduce(
+                (s2, q) =>
+                  s2 + ((parseCell(p) ?? NaN) > (parseCell(q) ?? NaN) ? 1 : parseCell(p) === parseCell(q) ? 0.5 : 0),
+                0,
+              ),
             0,
           ) / (pos.length * neg.length);
         let positiveTitle = patientTitle;
@@ -3361,10 +3625,67 @@ export async function convertPrism(
         const analysesOnTable = analysisSheets.filter(
           (uid) => analysisByUid.get(uid)?.inputSheets?.[0]?.uid === parentEntry?.sheetUid,
         ).length;
+        // Sweep 163: recognize Titer's own written shape — truth/
+        // score columns plus the derived Control/Patient split,
+        // exactly 4 single-column datasets, this ROC the table's
+        // sole analysis, and the truth column partitioning the
+        // score column EXACTLY into the control/patient values.
+        // Then the truth/score columns are redundant by proof and
+        // the re-join replaces the table in place; unrecognized,
+        // every import→write→re-import cycle added one orphan
+        // table (the re-join needed exactly 2 datasets, the
+        // written table has 4).
+        const exactWrittenShape = ((): boolean => {
+          if (analysesOnTable !== 1 || !parentData || !parentEntry) return false;
+          const uids = parentEntry.datasetUids;
+          if (uids.length !== 4) return false;
+          if (uids.some((uid) => (parentEntry.datasetColumns[uid] ?? []).length !== 1)) return false;
+          const others = uids.filter((uid) => uid !== controlUid && uid !== patientUid);
+          if (others.length !== 2) return false;
+          const colOfUid = (uid: string) => parentEntry.datasetColumnIndexes?.[uid]?.[0];
+          const otherCols = others.map(colOfUid);
+          if (otherCols.some((c) => c === undefined)) return false;
+          // Any excluded cell in the four columns bails to the
+          // derived-table path — in-place replacement must not
+          // silently discard exclusion flags.
+          const allCols = uids.map(colOfUid);
+          for (const key of excluded) {
+            const c = Number(key.split(",")[1]) - 1;
+            if (allCols.includes(c)) return false;
+          }
+          const cell = (r: number, c: number) => {
+            const v = parentData.rows[r]?.[c + 1];
+            return v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim();
+          };
+          const sameMultiset = (a: string[], b: string[]) =>
+            a.length === b.length && [...a].sort().join("\u0000") === [...b].sort().join("\u0000");
+          // Either order of the two non-ROC columns may be truth.
+          return [0, 1].some((flip) => {
+            const truthCol = otherCols[flip]!;
+            const scoreCol = otherCols[1 - flip]!;
+            const byLabel = new Map<string, string[]>();
+            for (let r = 0; r < parentData.rows.length; r++) {
+              const label = cell(r, truthCol);
+              const score = cell(r, scoreCol);
+              if (label === null || score === null) {
+                if (label !== null || score !== null) return false;
+                continue;
+              }
+              if (parseCell(score) === null) return false;
+              byLabel.set(label, [...(byLabel.get(label) ?? []), score]);
+            }
+            if (byLabel.size !== 2) return false;
+            const groups = [...byLabel.values()];
+            return (
+              (sameMultiset(groups[0], control.values) && sameMultiset(groups[1], patient.values)) ||
+              (sameMultiset(groups[0], patient.values) && sameMultiset(groups[1], control.values))
+            );
+          });
+        })();
         let rocParentId = parentId;
         if (
           analysesOnTable === 1 &&
-          (parentEntry?.datasetUids.length ?? 0) === 2 &&
+          ((parentEntry?.datasetUids.length ?? 0) === 2 || exactWrittenShape) &&
           parentData
         ) {
           nodes[parentId] = { ...nodes[parentId], data: rejoined };

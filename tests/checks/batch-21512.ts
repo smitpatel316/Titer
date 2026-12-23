@@ -2,7 +2,14 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { CheckRegistrar } from "./types";
-import { groupTablesByFolder, parseTableFolders, uniqueFolderName } from "../../src/lib/table-folders";
+import {
+  groupTablesByFolder,
+  parseTableFolders,
+  toggleManualFold,
+  transitionManualFolds,
+  uniqueFolderName,
+  type ManualFoldState,
+} from "../../src/lib/table-folders";
 import { parseNoteFormat, stripNoteFormat, toggleNoteFormat } from "../../src/lib/note-format";
 import { graphElementSection } from "../../src/views/graphs/graph-element-target";
 import { parseProjectText, serializeProjectFile, type ProjectFilePayload } from "../../src/lib/project-file";
@@ -559,7 +566,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     strictEqual(folded.past.length, 0, "folding a transiently-open folder is not an undo step");
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(
-      sidebar.includes("setFolderCollapsed(activeFolderId, false, true)"),
+      sidebar.includes("setFolderCollapsed(autoUnfoldFolderId, false, true)"),
       "auto-unfold dispatches transient (sweep 160 active-folder form)",
     );
   });
@@ -706,23 +713,85 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     );
   });
 
-  check("sweep 160: transient unfold re-applies when the folder folds under the active sheet (source pin)", () => {
+  check("sweep 160/163: transient unfold re-applies when the folder folds under the active sheet; fold records transition per folder", () => {
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(
       sidebar.includes("}, [activeNodeId, activeFolderId, activeFolderCollapsed]);"),
       "unfold effect keys on the active folder's collapsed state, not only the sheet",
     );
     ok(sidebar.includes("manuallyFoldedRef"), "manual fold is recorded");
+    // Sweep 163: transitions live in the pure helper; the sidebar
+    // only wires it (behaviour pinned below, not by source text).
     ok(
-      sidebar.includes("if (manual.has(activeFolderId)) return;"),
-      "a manual fold is not fought by the auto-unfold",
+      sidebar.includes("transitionManualFolds(") && sidebar.includes("toggleManualFold("),
+      "sidebar delegates fold-record transitions to the pure helper",
     );
-    // Sweep 162: per-folder records — folding a second folder must
-    // not overwrite the first folder's manual-fold record.
     ok(
-      sidebar.includes("useRef<Map<string, string | null>>(new Map())") &&
-        sidebar.includes("manuallyFoldedRef.current.set(folder.id, activeNodeId)"),
+      sidebar.includes("useRef<Map<string, string | null>>(new Map())"),
       "manual folds are recorded per folder",
+    );
+    // Behavioural sequences (sweep 163): fold two folders, switch
+    // sheet, move the table, external unfold/refold.
+    const folded = (id: string) => ({ id, collapsed: true });
+    const open = (id: string) => ({ id, collapsed: false });
+    let state: ManualFoldState = { manual: new Map(), prevActiveFolder: null };
+    // Fold f1 then f2 by hand while sheet s1 (in f1) is active.
+    state = { ...state, manual: toggleManualFold(state.manual, open("f1"), "s1") };
+    state = { ...state, manual: toggleManualFold(state.manual, open("f2"), "s1") };
+    deepStrictEqual([...state.manual], [["f1", "s1"], ["f2", "s1"]], "folding a second folder keeps the first record");
+    // Auto-unfold evaluation for s1 in folded f1: manual fold stands.
+    let step = transitionManualFolds(state, {
+      activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: true,
+      folders: [folded("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, null, "a manual fold is not fought by the auto-unfold");
+    deepStrictEqual([...step.state.manual], [["f1", "s1"], ["f2", "s1"]]);
+    state = step.state;
+    // External unfold of f1 clears only f1's record; refolding it
+    // externally then auto-unfolds (no standing manual intent).
+    step = transitionManualFolds(state, {
+      activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: false,
+      folders: [open("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, null);
+    deepStrictEqual([...step.state.manual], [["f2", "s1"]], "external unfold clears that folder's record only");
+    step = transitionManualFolds(step.state, {
+      activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: true,
+      folders: [folded("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, "f1", "external refold of the active folder auto-unfolds");
+    // Switch sheet: records made for s1 clear, folded f1 auto-unfolds for s2.
+    step = transitionManualFolds(state, {
+      activeNodeId: "s2", activeFolderId: "f1", activeFolderCollapsed: true,
+      folders: [folded("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, "f1", "switching sheet ends the manual fold's stand");
+    deepStrictEqual([...step.state.manual], [], "sheet change clears every record for the old sheet");
+    // Move the table s1 from f1 into folded f2 (same sheet): both
+    // the left and entered folders' records clear, f2 auto-unfolds.
+    step = transitionManualFolds(state, {
+      activeNodeId: "s1", activeFolderId: "f2", activeFolderCollapsed: true,
+      folders: [folded("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, "f2", "moving into a folded folder auto-unfolds it");
+    deepStrictEqual([...step.state.manual], [], "move clears left + entered folder records");
+    // Move s1 out to ungrouped: f1's record clears, f2's stands.
+    step = transitionManualFolds(state, {
+      activeNodeId: "s1", activeFolderId: undefined, activeFolderCollapsed: undefined,
+      folders: [folded("f1"), folded("f2")],
+    });
+    strictEqual(step.autoUnfoldFolderId, null);
+    deepStrictEqual([...step.state.manual], [["f2", "s1"]], "ungrouping clears only the left folder");
+    // Deleted folder's record prunes; hand-unfold clears its own.
+    step = transitionManualFolds(state, {
+      activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: true,
+      folders: [folded("f1")],
+    });
+    deepStrictEqual([...step.state.manual], [["f1", "s1"]], "deleted folder record prunes");
+    deepStrictEqual(
+      [...toggleManualFold(state.manual, folded("f1"), "s1")],
+      [["f2", "s1"]],
+      "hand-unfold clears only that folder",
     );
     // Row click, triangle and arrow keys all record through the helper.
     ok(

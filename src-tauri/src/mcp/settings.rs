@@ -253,26 +253,30 @@ pub(super) fn feedback_sharing_enabled(dir: &std::path::Path) -> bool {
 /// Share, `Some(false)` Don't share, `None` never asked (fresh install or
 /// upgrade — the first-run prompt shows). A malformed record reads as
 /// never asked, so the prompt shows again rather than erroring.
+/// The recorded feedback-sharing choice in one `mcp/` directory, if
+/// made — the shared read behind the dialog command and the MCP
+/// listing in `titer_get_preferences`.
+pub(super) fn read_feedback_consent(dir: &std::path::Path) -> Option<bool> {
+    let text = fs::read_to_string(dir.join(FEEDBACK_CONSENT_FILE)).ok()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("sharing")?.as_bool())
+}
+
 #[tauri::command]
 pub fn mcp_feedback_consent(app: AppHandle, state: State<McpState>) -> Result<Option<bool>, String> {
     let dir = state.ensure_dir(&app)?;
-    let Ok(text) = fs::read_to_string(dir.join(FEEDBACK_CONSENT_FILE)) else {
-        return Ok(None);
-    };
-    if text.trim().is_empty() {
-        return Ok(None);
-    }
-    Ok(serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get("sharing")?.as_bool()))
+    Ok(read_feedback_consent(&dir))
 }
 
-/// Records the user's feedback-sharing choice (first-run prompt, or the
-/// Settings toggle). Overwrites any earlier record; the file is owner-only
-/// (0600) like the token. Returns the choice now in effect.
-#[tauri::command]
-pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing: bool) -> Result<Option<bool>, String> {
-    let dir = state.ensure_dir(&app)?;
+/// Record the feedback-sharing choice in one `mcp/` directory — the
+/// shared write behind the dialog command and
+/// `titer_set_feedback_sharing` (feedback group, opt-in). Owner-only
+/// (0600) like the token.
+pub(super) fn write_feedback_consent(dir: &std::path::Path, sharing: bool) -> Result<(), String> {
     let record = serde_json::json!({ "sharing": sharing, "ts": now_ts() });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
     fs::write(dir.join(FEEDBACK_CONSENT_FILE), text).map_err(|e| e.to_string())?;
@@ -281,6 +285,16 @@ pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing:
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(dir.join(FEEDBACK_CONSENT_FILE), fs::Permissions::from_mode(0o600));
     }
+    Ok(())
+}
+
+/// Records the user's feedback-sharing choice (first-run prompt, or the
+/// Settings toggle). Overwrites any earlier record; the file is owner-only
+/// (0600) like the token. Returns the choice now in effect.
+#[tauri::command]
+pub fn mcp_set_feedback_consent(app: AppHandle, state: State<McpState>, sharing: bool) -> Result<Option<bool>, String> {
+    let dir = state.ensure_dir(&app)?;
+    write_feedback_consent(&dir, sharing)?;
     // Heal a stale Antigravity entry (e.g. pre-seq-540, without
     // `titer_send_feedback`) for an already-connected user.
     reapply_antigravity_entry_if_connected(&app, &state);
@@ -1085,8 +1099,11 @@ pub(crate) struct AllowlistGroup {
 /// default except the external-effect groups — `destructive`,
 /// `export`, `cloud`, `project` and `feedback` stay opt-in, and
 /// `flow` stays opt-in with the FlowJo module toggle. A persisted
-/// allowlist record is honoured exactly as written, so this only
-/// sets the fresh-install / missing-record default. Note: the
+/// allowlist record is honoured exactly as written once it
+/// carries `ALLOWLIST_VERSION`; the one exception is the one-time
+/// migration of a pre-2.16 unversioned record holding exactly the
+/// old `["read"]` default (sweep 163), which gains this set. This
+/// also sets the fresh-install / missing-record default. Note: the
 /// Antigravity entry below derives its `enabledTools` from this
 /// allowlist (seq 540) — there is no separate hardcoded list.
 pub(super) const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &[
@@ -1100,14 +1117,27 @@ pub(super) const ALLOWLIST_DEFAULT_GROUPS: &[&str] = &[
     "settings",
 ];
 
+/// The persisted allowlist record version. Records written before
+/// 2.16 carry no `version`; every write now stamps this, which is
+/// what makes the `["read"]` migration one-time: a version-1
+/// record holding exactly `["read"]` is an explicit choice made
+/// after the migration and is honoured as written.
+pub(super) const ALLOWLIST_VERSION: u64 = 1;
+
+/// The pre-2.16 fresh-install default: the read group only. An
+/// unversioned record holding exactly this never chose anything
+/// beyond what a fresh install started with.
+const ALLOWLIST_OLD_DEFAULT_GROUPS: &[&str] = &["read"];
+
 pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables, plugin analyses and automatic backups; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses, automatic backups and the graph gallery; read summaries, results and graphs.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
+            "titer_list_gallery",
             "titer_read_table_summary",
             "titer_read_results",
             "titer_read_graph",
@@ -1124,14 +1154,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "feedback",
         label: "Send feedback",
-        description: "Report a missing feature or a bug to the Titer team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
-        tools: &["titer_send_feedback"],
+        description: "Report a missing feature or a bug to the Titer team, and set whether feedback is shared with the team. Not a read: the report is always saved on this machine, and sent to the feedback server only when feedback sharing is on.",
+        tools: &["titer_send_feedback", "titer_set_feedback_sharing"],
     },
     AllowlistGroup {
         id: "discovery",
         label: "Discover projects and params",
-        description: "Summarise projects, search nodes by name, and look up an analysis type's valid params before running it.",
-        tools: &["titer_project_summary", "titer_search", "titer_get_analysis_params"],
+        description: "Summarise projects, search nodes by name, list templates, and look up an analysis type's valid params before running it.",
+        tools: &["titer_project_summary", "titer_search", "titer_get_analysis_params", "titer_list_templates"],
     },
     AllowlistGroup {
         id: "project",
@@ -1239,6 +1269,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_list_regenerable_graphs",
             "titer_regenerate_graphs",
             "titer_list_layouts",
+            "titer_duplicate_gallery_graphs",
             "titer_save_layout",
             "titer_apply_layout",
             "titer_rename_layout",
@@ -1249,8 +1280,9 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "export",
         label: "Export",
-        description: "Export graphs, figures and tables to files, and copy graphs and tables to the clipboard.",
+        description: "Export graphs, figures and tables to files, save the project as a template/example/method file, and copy graphs and tables to the clipboard.",
         tools: &[
+            "titer_save_as_template",
             "titer_export_graph",
             "titer_export_figure",
             "titer_export_office",
@@ -1294,8 +1326,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "settings",
         label: "Preferences and update status",
-        description: "Read and set the agent-visible scalar Preferences-dialog settings (fonts, units, P-value format, auto-update check) and read the update status. Telemetry consent and installing updates stay with the user.",
-        tools: &["titer_get_preferences", "titer_set_preference", "titer_update_status"],
+        description: "Read and set the Preferences-dialog settings (autosave, theme, fonts, units, decimal separator, FlowJo module, print settings, new-graph defaults, default folders, clipboard options), manage template folders, list AI providers (metadata only, never keys) and read the update status. Telemetry consent, feedback sharing and installing updates stay with the user unless the feedback group is on.",
+        tools: &[
+            "titer_get_preferences",
+            "titer_set_preference",
+            "titer_update_status",
+            "titer_list_ai_providers",
+            "titer_manage_template_folders",
+        ],
     },
 ];
 
@@ -1320,55 +1358,122 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 /// without a `groups` array enables nothing — a corrupt record must
 /// never widen access to the default-on set. An explicit empty array
 /// is honoured (nothing advertised).
+///
+/// One-time migration (sweep 163): an unversioned (pre-2.16) record
+/// holding exactly the old `["read"]` default gains the default-on
+/// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
+/// installs get the 93 default-on tools instead
+/// of staying read-only forever. Any other unversioned set is an
+/// explicit custom choice: preserved exactly, only stamped. A
+/// versioned record (or one whose `version` is not a number) is
+/// honoured exactly as written and never rewritten, so turning
+/// groups back off after the migration — down to exactly `["read"]`
+/// — is respected. The rewrite is best-effort and rechecked against
+/// the bytes read, so a concurrent Settings save is honoured
+/// instead of clobbered; if the rewrite fails the migrated groups
+/// still apply this read and the next read retries.
 pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
     let default: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
-    let text = match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return default,
-        Err(_) => return HashSet::new(),
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return HashSet::new();
-    };
-    let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
-        return HashSet::new();
-    };
-    groups
-        .iter()
-        .filter_map(|v| v.as_str())
-        .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
-        .map(str::to_string)
-        .collect()
+    // Bounded re-read loop for the migration recheck: another writer
+    // could swap the record between our read and the migration
+    // write. If it did, honour the newer record instead.
+    for _ in 0..3 {
+        let text = match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return default,
+            Err(_) => return HashSet::new(),
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return HashSet::new();
+        };
+        let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
+            return HashSet::new();
+        };
+        let groups: HashSet<String> = groups
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
+            .map(str::to_string)
+            .collect();
+        let needs_migration = match value.get("version") {
+            None => true,
+            Some(version) => matches!(version.as_u64(), Some(v) if v < ALLOWLIST_VERSION),
+        };
+        if !needs_migration {
+            return groups;
+        }
+        let old_default: HashSet<String> =
+            ALLOWLIST_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+        let migrated = if groups == old_default { default.clone() } else { groups };
+        match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
+            Ok(current) if current == text => {
+                let _ = write_allowlist_file(dir, &migrated);
+                return migrated;
+            }
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return default,
+            Err(_) => return migrated,
+        }
+    }
+    // The record kept changing under us: honour the latest read
+    // without stamping it; the next read retries the migration.
+    match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
+        Ok(text) => {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return HashSet::new();
+            };
+            let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
+                return HashSet::new();
+            };
+            let groups: HashSet<String> = groups
+                .iter()
+                .filter_map(|v| v.as_str())
+                .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
+                .map(str::to_string)
+                .collect();
+            let old_default: HashSet<String> =
+                ALLOWLIST_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+            let unversioned = value.get("version").is_none()
+                || matches!(
+                    value.get("version").and_then(|v| v.as_u64()),
+                    Some(v) if v < ALLOWLIST_VERSION
+                );
+            if unversioned && groups == old_default {
+                default
+            } else {
+                groups
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => default,
+        Err(_) => HashSet::new(),
+    }
 }
 
 pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<String>) -> Result<(), String> {
     let mut sorted: Vec<&String> = groups.iter().collect();
     sorted.sort();
-    let record = serde_json::json!({ "groups": sorted, "ts": now_ts() });
+    let record =
+        serde_json::json!({ "groups": sorted, "ts": now_ts(), "version": ALLOWLIST_VERSION });
     let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-    // Atomic temp + rename so a crash mid-write can never leave a
-    // truncated record (which now reads fail-closed as no groups).
-    let tmp = dir.join(format!("{ALLOWLIST_FILE}.tmp-{}", std::process::id()));
-    fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, dir.join(ALLOWLIST_FILE)).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        e.to_string()
-    })?;
-    Ok(())
+    // Atomic temp + rename via `write_private_record` (sweep 163):
+    // a pid+nanos temp name opened `create_new` at mode 0600 and
+    // fsynced before the rename, so concurrent saves cannot share
+    // one pid-only temp path and a crash mid-write can never leave
+    // a truncated record (which reads fail-closed as no groups).
+    crate::ai::write_private_record(&dir.join(ALLOWLIST_FILE), text.as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 /// The tools this server may advertise and run, from the persisted
-/// record. No `mcp/` directory yet (tests, or a server started before
-/// any Settings visit) reads as the default-on set.
+/// record. No `mcp/` directory known yet (`dir` unset) fails closed
+/// with nothing advertised (sweep 163, mirroring the chat side's
+/// sweep-117 rule): only a known directory with a genuinely
+/// missing record is a fresh install earning the default-on set —
+/// an unknown directory must not widen to 93 mutating tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),
-        None => allowed_tools(&ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect()),
+        None => HashSet::new(),
     }
 }
 

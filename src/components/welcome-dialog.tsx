@@ -20,13 +20,12 @@ import { Dialog } from "../ui/dialog";
 import { Button, Checkbox } from "../ui/controls";
 import {
   addTemplateFolder,
-  parseTemplateFolders,
+  loadTemplateFolders,
   removeTemplateFolder,
-  serializeTemplateFolders,
+  saveTemplateFolders,
   sharedTemplatesForFolder,
   templateFolderLabel,
   TEMPLATES,
-  TEMPLATE_FOLDERS_KEY,
   WELCOME_KEY,
   graphPortfolio,
   parseWelcomeSetting,
@@ -111,27 +110,8 @@ function readShowOnStartup(): boolean {
   }
 }
 
-/** The registered template folders, or none when nothing is stored. Never throws. */
-function readTemplateFolders(): TemplateFolder[] {
-  try {
-    if (typeof localStorage === "undefined") return [];
-    return parseTemplateFolders(localStorage.getItem(TEMPLATE_FOLDERS_KEY));
-  } catch {
-    return [];
-  }
-}
-
-/** Persists the registered template folders. Never throws. */
-function writeTemplateFolders(folders: TemplateFolder[]): void {
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(TEMPLATE_FOLDERS_KEY, serializeTemplateFolders(folders));
-    }
-  } catch {
-    // A registry that can't be stored doesn't stick; the folders simply
-    // aren't there next launch. Never throw on save.
-  }
-}
+const readTemplateFolders = loadTemplateFolders;
+const writeTemplateFolders = saveTemplateFolders;
 
 export function WelcomeDialog({
   open,

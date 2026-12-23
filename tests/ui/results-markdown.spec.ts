@@ -391,3 +391,107 @@ test("sweep-162: plugin/blank Type, single-escape string table values", async ()
   expect(report).not.toContain("Type: ``");
   expect(report).not.toContain("Type: `   `");
 });
+
+// Sweep 163: blank-string cached values count as absent — a blank
+// hazardRatio/df/dependency adds no column or log-hazard header, a
+// blank CI renders "—" (never " to " / "[, ]"), a blank ambiguous
+// estimate is "—" (never a bare "~"), and blank group extras add
+// no columns.
+test("sweep-163: blank cached values are absent in results markdown", async () => {
+  const md = formatAnalysisMarkdown("Fit", {
+    testType: "compare-two-groups",
+    stats: [],
+    coefficients: [
+      {
+        term: "Blank",
+        estimate: 1,
+        stdError: 2,
+        t: 3,
+        df: " ",
+        p: 0.5,
+        low: "",
+        high: " ",
+        hazardRatio: "",
+        dependency: " ",
+      },
+      {
+        term: "AmbiguousBlank",
+        estimate: "",
+        stdError: " ",
+        t: 3,
+        df: "",
+        p: 0.5,
+        low: "",
+        high: "",
+        hazardRatio: " ",
+        dependency: "",
+        ambiguous: true,
+      },
+    ],
+    showDependency: true,
+    comparisons: [{ group1: "A", group2: "B", diff: 1, low: "", high: " ", p: 0.5 }],
+    groups: [
+      {
+        name: "G",
+        n: 3,
+        mean: 1,
+        sd: 2,
+        sem: 3,
+        median: 4,
+        sum: "",
+        ciLow: " ",
+        ciHigh: "",
+        cv: "",
+        geoMean: " ",
+        skewness: "",
+        kurtosis: " ",
+        min: "",
+        q1: " ",
+        q3: "",
+        max: " ",
+        range: "",
+      },
+    ],
+    notes: "",
+  } as never);
+  expect(md).toContain("| Term | Estimate | Std. Error | t | P value | 95% CI |");
+  expect(md).not.toContain("Hazard ratio");
+  expect(md).not.toContain("log hazard");
+  expect(md).not.toContain("| DF |");
+  expect(md).not.toContain("Dependency");
+  expect(md).toContain("| Blank | 1 | 2 | 3 | 0.5 | — |");
+  expect(md).toContain("| AmbiguousBlank | — | — | 3 | 0.5 | Very wide |");
+  expect(md).not.toContain("~");
+  // Blank comparison CI: no CI column at all, no "[, ]".
+  expect(md).toContain("| A vs. B | 1 | 0.5 |");
+  expect(md).not.toContain("[, ]");
+  expect(md).not.toContain(" to ");
+  // Blank group extras: original six columns only.
+  expect(md).toContain("| Group | N | Mean | SD | SEM | Median |");
+  expect(md).toContain("| G | 3 | 1 | 2 | 3 | 4 |");
+  expect(md).not.toContain("95% CI of mean");
+
+  // One-sided blanks: the column exists (the other bound is real)
+  // but the blank side renders the whole CI as "—".
+  const oneSided = formatAnalysisMarkdown("Fit", {
+    testType: "compare-two-groups",
+    stats: [],
+    coefficients: [
+      { term: "Half", estimate: 1, stdError: 2, t: 3, p: 0.5, low: "", high: 9 },
+    ],
+    comparisons: [
+      { group1: "A", group2: "B", diff: 1, low: " ", high: 2, p: 0.5 },
+      { group1: "C", group2: "D", diff: 1, low: 0, high: 2, p: 0.5 },
+    ],
+    groups: [
+      { name: "G", n: 3, mean: 1, sd: 2, sem: 3, median: 4, ciLow: "", ciHigh: 9 },
+    ],
+    notes: "",
+  } as never);
+  expect(oneSided).toContain("| Half | 1 | 2 | 3 | 0.5 | — |");
+  expect(oneSided).toContain("| A vs. B | 1 | — | 0.5 |");
+  expect(oneSided).toContain("| C vs. D | 1 | \\[0, 2\\] | 0.5 |");
+  expect(oneSided).toContain("| G | 3 | 1 | 2 | 3 | 4 | — |");
+  expect(oneSided).not.toContain(" to ");
+  expect(oneSided).not.toContain("[, 2]");
+});

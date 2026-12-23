@@ -15,9 +15,17 @@
 // coverage-report fails loud on the marker instead of ratcheting on
 // silently truncated data. A capped run is a failed coverage run,
 // never a smaller-but-green one.
-import { createHash } from "node:crypto";
+//
+// The cap is SOFT under parallel workers (sweep 163 C8): each worker
+// checks dir size then writes, so concurrent workers can overshoot
+// by roughly workers x one test's incoming bytes before the marker
+// lands. Keep disk headroom of at least that much beyond the cap
+// (docs/gate.md). The marker check below stops later writes in every
+// worker once any worker caps.
+import { createHash, randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export interface CoverageEntry {
   url: string;
@@ -63,7 +71,9 @@ function dirBytes(dir: string): number {
 }
 
 let seq = 0;
-let capped = false;
+// Per-directory, not module-global (C8): capping one raw dir must not
+// silently disable writes to another (merged/second run in-process).
+const cappedDirs = new Set<string>();
 
 /** Write one test's coverage, deduped and capped. Returns bytes written. */
 export function writeCoverageRaw(
@@ -71,7 +81,9 @@ export function writeCoverageRaw(
   rawDir: string = join(process.cwd(), "coverage", "raw"),
   capBytes: number = rawCapBytes(),
 ): number {
-  if (entries.length === 0 || capped) return 0;
+  const dirKey = resolve(rawDir);
+  if (entries.length === 0 || cappedDirs.has(dirKey)) return 0;
+  if (existsSync(join(rawDir, "CAP_EXCEEDED"))) { cappedDirs.add(dirKey); return 0; }
   const { slim, blobs } = dedupeEntries(entries);
   const sourcesDir = join(rawDir, "sources");
   mkdirSync(sourcesDir, { recursive: true });
@@ -82,7 +94,7 @@ export function writeCoverageRaw(
     Buffer.byteLength(payload) +
     newBlobs.reduce((n, [, s]) => n + Buffer.byteLength(JSON.stringify(s)), 0);
   if (dirBytes(rawDir) + incoming > capBytes) {
-    capped = true;
+    cappedDirs.add(dirKey);
     writeFileSync(
       join(rawDir, "CAP_EXCEEDED"),
       `coverage raw cap ${capBytes} bytes exceeded; run is invalid, ratchet must not pass\n`,
@@ -98,6 +110,9 @@ export function writeCoverageRaw(
     // same blob write identical bytes; last writer wins harmlessly.
     writeFileSync(join(sourcesDir, `${ref}.json`), JSON.stringify(source));
   }
-  writeFileSync(join(rawDir, `cov-${process.pid}-${seq++}.json`), payload);
+  // Unique across shard hosts too (CodeRabbit #513): pid+seq alone
+  // collides when two hosts merge raw into one dir.
+  const host = hostname().replace(/[^A-Za-z0-9_-]/g, "_");
+  writeFileSync(join(rawDir, `cov-${host}-${process.pid}-${seq++}-${randomUUID().slice(0, 8)}.json`), payload);
   return incoming;
 }

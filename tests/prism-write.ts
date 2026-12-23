@@ -2822,7 +2822,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     rm?.params.content.repeatedMeasures.method === "OPTIONAL" &&
     rm?.sheet.minRequiredVersion.major === 11 && rm?.sheet.minRequiredVersion.minor === 2 &&
     !byTitle.has("RM posthoc") &&
-    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc") && x.includes("no-post-tests")),
+    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc") && x.includes("separate-family group")),
     JSON.stringify([trend?.params.content.calc.method, rm?.params.content.experimentalDesign, written.report.analysesNotWritten]));
   const back = await convertPrism(written.bytes, "w19.prism");
   const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
@@ -2873,6 +2873,380 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   }
   check("W19g every seq963 specimen imports, writes back, re-imports (seq963)",
     specimensOk, specimenResults.join(" | "));
+}
+
+// W20 (seq963b specimens, Dec 22 remaining-gaps capture): descriptive
+// off column tables (grouped replicates/summary, XY), ROC on a grouped
+// table + Wilson/Clopper-Pearson method naming, descriptive percentile/
+// CI variants named on import, RM two-way post-tests (groups single
+// family, rows separate families) + RM factor label "Time", nested
+// t / nested one-way ANOVA write + import. Nonparametric two-way does
+// not exist in Prism 11.2 (Analyze search: no matching items for
+// Scheirer/Friedman) — it registers named, like Kendall.
+{
+  const proj = {
+    nodes: {
+      t_grp: { id: "t_grp", type: "table", name: "Grouped", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+          rows: [["Low", "10", "11", "9", "13", "14", "12"], ["Mid", "15", "16", "14", "20", "21", "19"], ["High", "18", "17", "19", "27", "28", "26"], ["Peak", "22", "23", "21", "31", "33", "30"]] } },
+      a_gdesc: { id: "a_gdesc", type: "analysis", name: "Grouped descriptives", parentId: "t_grp", analysisType: "descriptive-statistics",
+        analysisParams: { sets: ["Control", "Treated"] } },
+      a_rm_groups: { id: "a_rm_groups", type: "analysis", name: "RM posthoc groups", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single", sphericity: false, effectSizes: false } },
+      a_rm_rows: { id: "a_rm_rows", type: "analysis", name: "RM posthoc rows", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "rows", sphericity: false, effectSizes: false } },
+      a_rm_bad: { id: "a_rm_bad", type: "analysis", name: "RM posthoc groups split", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "repeated-measures", posthoc: "sidak", posthocTarget: "groups", sphericity: false } },
+      a_np: { id: "a_np", type: "analysis", name: "Nonparametric two-way", parentId: "t_grp", analysisType: "two-way-anova",
+        analysisParams: { design: "nonparametric", posthoc: "none", posthocTarget: "groups" } },
+      t_xy: { id: "t_xy", type: "table", name: "XY", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Alpha:Y1", "Alpha:Y2", "Beta:Y1", "Beta:Y2"],
+          rows: [["r1", "1", "5.0", "5.2", "12.0", "12.4"], ["r2", "2", "5.4", "5.1", "12.8", "12.2"], ["r3", "3", "4.9", "5.3", "11.9", "12.6"], ["r4", "4", "5.6", "5.0", "13.0", "12.1"]] } },
+      a_xdesc: { id: "a_xdesc", type: "analysis", name: "XY descriptives", parentId: "t_xy", analysisType: "descriptive-statistics",
+        analysisParams: { sets: ["Alpha", "Beta"] } },
+      t_nest: { id: "t_nest", type: "table", name: "Nested", parentId: null, tableType: "nested",
+        data: { columns: ["Title", "Control_1", "Control_2", "Control_3", "Low_1", "Low_2", "Low_3", "High_1", "High_2", "High_3"],
+          rows: [["Exp1", "10", "11", "9", "14", "15", "13", "20", "21", "19"], ["Exp2", "12", "11", "13", "16", "15", "17", "22", "21", "23"], ["Exp3", "9", "10", "11", "13", "14", "15", "19", "20", "21"], ["Exp4", "11", "12", "10", "15", "16", "14", "21", "22", "20"]],
+          groups: 3, subgroups: 3, replicates: 3 } },
+      a_nt: { id: "a_nt", type: "analysis", name: "Nested t", parentId: "t_nest", analysisType: "nested-t-test",
+        analysisParams: { sets: ["Control", "Low"] } },
+      a_na: { id: "a_na", type: "analysis", name: "Nested ANOVA", parentId: "t_nest", analysisType: "nested-anova",
+        analysisParams: { posthoc: "sidak" } },
+      a_na_none: { id: "a_na_none", type: "analysis", name: "Nested ANOVA no posthoc", parentId: "t_nest", analysisType: "nested-anova",
+        analysisParams: { posthoc: "none" } },
+    },
+    rootOrder: ["t_grp", "t_xy", "t_nest"],
+    childOrder: {
+      t_grp: ["a_gdesc", "a_rm_groups", "a_rm_rows", "a_rm_bad", "a_np"],
+      t_xy: ["a_xdesc"], t_nest: ["a_nt", "a_na", "a_na_none"],
+    },
+    activeNodeId: "t_grp",
+  };
+  const written = await writePrism(proj as never, "2.16.0");
+  const z = await JSZip.loadAsync(written.bytes);
+  const byTitle = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z.file(path)!.async("string"));
+    const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle.set(sheet.title, { sheet, params });
+  }
+  const gdesc = byTitle.get("Grouped descriptives");
+  const xdesc = byTitle.get("XY descriptives");
+  check("W20a descriptive writes on grouped + XY tables (seq963b)",
+    gdesc?.sheet.analysisClass === "DESCRIPTIVE_STATISTICS" &&
+    gdesc?.params.content.data.handleReplicatesAs === "AVERAGE" &&
+    JSON.stringify(gdesc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Control", "Treated"]) &&
+    xdesc?.sheet.analysisClass === "DESCRIPTIVE_STATISTICS" &&
+    JSON.stringify(xdesc?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Alpha", "Beta"]),
+    JSON.stringify([gdesc?.sheet.inputDataSets, xdesc?.sheet.inputDataSets, written.report.analysesNotWritten]));
+  const rmg = byTitle.get("RM posthoc groups");
+  const rmr = byTitle.get("RM posthoc rows");
+  check("W20b RM post-tests write observed family shapes + Time factor label (seq963b)",
+    rmg?.params.content.experimentalDesign === "REPEATED_MEASURES_BY_ROWS" &&
+    rmg?.params.content.factorNames.rowFactor === "Time" &&
+    rmg?.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_COLUMNS_WITHIN_ROWS_SINGLE_FAMILY" &&
+    rmg?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "BONFERRONI_SIDAK" &&
+    rmr?.params.content.postTests.pairwiseTests.meansDesignType === "COMPARE_CELLS_BY_ROWS_WITHIN_COLUMNS_SEPARATE_FAMILIES" &&
+    rmr?.params.content.postTests.pairwiseTests.pairwiseDesign.controlID.row.title === "Low" &&
+    !byTitle.has("RM posthoc groups split") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("RM posthoc groups split")) &&
+    !byTitle.has("Nonparametric two-way") &&
+    written.report.analysesNotWritten.some((x) => x.startsWith("Nonparametric two-way") && x.includes("does not exist in Prism")),
+    JSON.stringify([rmg?.params.content.postTests, rmr?.params.content.postTests, written.report.analysesNotWritten]));
+  const nt = byTitle.get("Nested t");
+  const na = byTitle.get("Nested ANOVA");
+  const naNone = byTitle.get("Nested ANOVA no posthoc");
+  check("W20c nested t + nested ANOVA write specimen shapes (seq963b)",
+    nt?.sheet.analysisClass === "NESTED_T_TEST" &&
+    nt?.params.$id === "analyses/nested_t_test/parameters.schema.json" &&
+    nt?.params.content.options.dfMethod === "KENWARD_ROGER" &&
+    nt?.params.content.options.zeroRandomEffect === "DO_NOT_OMIT_FROM_MODEL" &&
+    JSON.stringify(nt?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Control", "Low"]) &&
+    na?.sheet.analysisClass === "ONE_WAY_NESTED_ANOVA" &&
+    na?.params.$id === "analyses/nested_one_way_anova/parameters.schema.json" &&
+    na?.params.content.postTests.pairwiseTests.multipleComparisons.statistical.test === "BONFERRONI_SIDAK" &&
+    naNone?.sheet.analysisClass === "ONE_WAY_NESTED_ANOVA" &&
+    naNone?.params.content.postTests.type === "NO_TESTS",
+    JSON.stringify([nt?.params.content, na?.params.content, written.report.analysesNotWritten]));
+  const back = await convertPrism(written.bytes, "w20.prism");
+  const backNodes = Object.values(back.project.nodes).filter((n) => n.type === "analysis") as any[];
+  const backByName = new Map(backNodes.map((n) => [n.name, n]));
+  check("W20d written grouped/XY descriptive, RM posthoc, nested read back (seq963b)",
+    back.report.analysesUnsupported.length === 0 &&
+    backByName.get("Grouped descriptives")?.analysisType === "descriptive-statistics" &&
+    backByName.get("XY descriptives")?.analysisType === "descriptive-statistics" &&
+    backByName.get("RM posthoc groups")?.analysisParams?.posthoc === "sidak" &&
+    backByName.get("RM posthoc groups")?.analysisParams?.posthocFamily === "single" &&
+    backByName.get("RM posthoc rows")?.analysisParams?.posthocTarget === "rows" &&
+    backByName.get("Nested t")?.analysisType === "nested-t-test" &&
+    backByName.get("Nested ANOVA")?.analysisType === "nested-anova" &&
+    backByName.get("Nested ANOVA")?.analysisParams?.posthoc === "sidak" &&
+    backByName.get("Nested ANOVA no posthoc")?.analysisParams?.posthoc === "none",
+    `${backNodes.map((n) => `${n.name}:${n.analysisType}:${JSON.stringify(n.analysisParams)}`).join(" | ")} unsupported=${back.report.analysesUnsupported.join(";")}`);
+  // Every seq963b specimen imports with its analysis mapped (nothing
+  // unsupported); the ROC method variants and percentile/CI variants
+  // are named in warnings, never silently dropped.
+  const specimenTypes963b: Record<string, string> = {
+    "seq963b-descriptive-grouped-average.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-subcolumns.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-pooled.prism": "descriptive-statistics",
+    "seq963b-descriptive-grouped-summary.prism": "descriptive-statistics",
+    "seq963b-descriptive-xy.prism": "descriptive-statistics",
+    "seq963b-descriptive-percentile75-ci90.prism": "descriptive-statistics",
+    "seq963b-roc-wilson.prism": "roc-curve",
+    "seq963b-roc-grouped.prism": "roc-curve",
+    "seq963b-twoway-rm-posthoc-sidak.prism": "two-way-anova",
+    "seq963b-twoway-rm-posthoc-rows-sidak.prism": "two-way-anova",
+    "seq963b-nested-t.prism": "nested-t-test",
+    "seq963b-nested-anova.prism": "nested-anova",
+  };
+  const results963b: string[] = [];
+  let ok963b = true;
+  for (const [file, type] of Object.entries(specimenTypes963b)) {
+    const bytes = await readFile(join(HERE, "..", "qa", "prism-11", "seq963", file));
+    const imported = await convertPrism(new Uint8Array(bytes), file);
+    const types = (Object.values(imported.project.nodes).filter((n) => n.type === "analysis") as any[])
+      .map((n) => n.analysisType);
+    const ok = imported.report.analysesUnsupported.length === 0 && types.includes(type);
+    ok963b = ok963b && ok;
+    results963b.push(`${file}:${types.join(",")}${ok ? "" : ` UNSUPPORTED=${imported.report.analysesUnsupported.join(";")}`}`);
+  }
+  check("W20e every seq963b specimen imports mapped, nothing unsupported (seq963b)",
+    ok963b, results963b.join(" | "));
+  const pct = await convertPrism(
+    new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963b-descriptive-percentile75-ci90.prism"))),
+    "seq963b-descriptive-percentile75-ci90.prism",
+  );
+  const wil = await convertPrism(
+    new Uint8Array(await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963b-roc-wilson.prism"))),
+    "seq963b-roc-wilson.prism",
+  );
+  check("W20f percentile/CI + ROC method variants named on import (seq963b)",
+    pct.report.issues.some((i) => i.message.includes("75th percentile")) &&
+    pct.report.issues.some((i) => i.message.includes("90% confidence level")) &&
+    pct.report.issues.some((i) => i.message.includes("CLOPPER_PEARSON")) &&
+    wil.report.issues.some((i) => i.message.includes("WILSON confidence method")),
+    [...pct.report.issues, ...wil.report.issues].map((i) => i.message).join(" | "));
+}
+// Sweep 163 (PRISM + stats): ROC derived columns excluded from
+// every default input list, ROC scores read via parseCell (hex
+// dropped) with positive "1.0" normalized, descriptive/ROC
+// replicate-dataset import guard, transposed trend registered on
+// write / named on import, ROC round-trip table count stable,
+// RM non-specimen fields + factor names warned, MV labelVariable
+// from the final types map, geometric SD factor named.
+// Pins are UNRUN in the fix lane (no builds); the gate runs them.
+{
+  const ana163 = (id: string, parentId: string, analysisType: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId, analysisType, analysisParams,
+  });
+  const nodes163: Record<string, unknown> = {
+    t_roc163: { id: "t_roc163", type: "table", name: "Roc163", parentId: null, tableType: "column",
+      data: { columns: ["Title", "Truth", "Score"],
+        rows: [[null, "0", "0x10"], [null, "0", "0.11"], [null, "0", "0.22"], [null, "1", "0.88"], [null, "1", "0.99"]] } },
+    roc163: ana163("roc163", "t_roc163", "roc-curve", { truth: "Truth", score: "Score", positive: "1.0" }),
+    one163: ana163("one163", "t_roc163", "one-sample-t", {}),
+    mtt163: ana163("mtt163", "t_roc163", "multiple-t-tests", {}),
+    anova163: ana163("anova163", "t_roc163", "anova", { posthoc: "none" }),
+    kw163: ana163("kw163", "t_roc163", "kruskal-wallis", { posthoc: "none" }),
+    t_desc163: { id: "t_desc163", type: "table", name: "Desc163", parentId: null, tableType: "column",
+      data: { columns: ["Title", "DescA", "DescB"], rows: [[null, "1", "10"], [null, "2", "20"], [null, "3", "30"]] } },
+    desc163: ana163("desc163", "t_desc163", "descriptive-statistics", { sets: ["DescA", "DescB"] }),
+    t_cont163: { id: "t_cont163", type: "table", name: "Cont163", parentId: null, tableType: "contingency",
+      data: { columns: ["Title", "A", "B", "C"], rows: [["Low", "5", "10", "15"], ["High", "20", "15", "10"]] } },
+    trend163: ana163("trend163", "t_cont163", "chi-square", { test: "trend", trendOrdered: true }),
+    chi163: ana163("chi163", "t_cont163", "chi-square", { test: "chi-square" }),
+    t_grp163: { id: "t_grp163", type: "table", name: "Grp163", parentId: null, tableType: "grouped",
+      data: { columns: ["Title", "Control:Y1", "Control:Y2", "Control:Y3", "Treated:Y1", "Treated:Y2", "Treated:Y3"],
+        rows: [["Low", "10", "11", "9", "13", "14", "12"], ["Mid", "15", "16", "14", "20", "21", "19"], ["High", "18", "17", "19", "27", "28", "26"]] } },
+    rm163: ana163("rm163", "t_grp163", "two-way-anova",
+      { design: "repeated-measures", posthoc: "none", posthocTarget: "groups", sphericity: false, effectSizes: false }),
+    t_mv163: { id: "t_mv163", type: "table", name: "MV163", parentId: null, tableType: "multiple",
+      data: { columns: ["Title", "Dup", "Dup", "Tag"],
+        rows: Array.from({ length: 11 }, (_, i) => [null, `id${i + 1}`, String(i + 1), `tag${i + 1}`]) } },
+  };
+  const proj163 = {
+    nodes: nodes163,
+    rootOrder: ["t_roc163", "t_desc163", "t_cont163", "t_grp163", "t_mv163"],
+    childOrder: {
+      t_roc163: ["roc163", "one163", "mtt163", "anova163", "kw163"],
+      t_desc163: ["desc163"], t_cont163: ["trend163", "chi163"], t_grp163: ["rm163"], t_mv163: [],
+    },
+    activeNodeId: "t_roc163",
+  };
+  const written163 = await writePrism(proj163 as never, "2.16.0");
+  const z163 = await JSZip.loadAsync(written163.bytes);
+  const byTitle163 = new Map<string, { sheet: any; params: any }>();
+  for (const path of Object.keys(z163.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const uid = path.split("/")[1];
+    const sheet = JSON.parse(await z163.file(path)!.async("string"));
+    const params = JSON.parse(await z163.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    byTitle163.set(sheet.title, { sheet, params });
+  }
+  const inputs163 = (name: string) => byTitle163.get(name)?.sheet.inputDataSets.map((i: any) => i.title);
+  // Bug 1: default one-sample / multiple-t-tests / ANOVA / KW inputs
+  // are exactly the user's datasets — never Control/Patient. On the
+  // base, one-sample/ANOVA/KW took all 4 and multiple-t-tests
+  // registered (needs exactly 2, found 4).
+  check("S163a ROC derived columns excluded from all default inputs (one-sample/MTT/ANOVA/KW)",
+    ["one163", "mtt163", "anova163", "kw163"].every(
+      (n) => JSON.stringify(inputs163(n)) === JSON.stringify(["Truth", "Score"]),
+    ) && JSON.stringify(inputs163("roc163")) === JSON.stringify(["Control", "Patient"]),
+    JSON.stringify(["one163", "mtt163", "anova163", "kw163", "roc163"].map((n) => [n, inputs163(n)])) +
+      " || " + written163.report.analysesNotWritten.join(" | "));
+  // Bug 4 (write) + bug 10 (writer geo factor).
+  check("S163b transposed 2x3 trend registers naming unobserved orientation; geo SD factor named",
+    !byTitle163.has("trend163") &&
+    written163.report.analysesNotWritten.some(
+      (x) => x.startsWith("trend163") && x.includes("transposed orientation") && x.includes("not observed in Prism"),
+    ) &&
+    byTitle163.has("chi163") &&
+    written163.report.issues.some((i) => i.message.includes("desc163") && i.message.includes("geometric SD factor")),
+    written163.report.analysesNotWritten.join(" | ") + " || " +
+      written163.report.issues.map((i) => i.message).join(" | "));
+  const back163 = await convertPrism(written163.bytes, "s163.prism");
+  const backNode163 = (back: any, name: string) =>
+    Object.values(back.project.nodes).find((n: any) => n.name === name) as any;
+  // Bug 2 (writer): the hex score row is dropped from the split
+  // (4 re-joined rows, not 5 with 16); positive "1.0" normalized.
+  const rocDerived163 = Object.values(back163.project.nodes).find(
+    (n: any) => n.type === "table" && n.name.includes("(ROC truth/score)"),
+  ) as any;
+  check("S163c ROC hex score dropped by writer split; positive 1.0 normalized",
+    byTitle163.has("roc163") &&
+    rocDerived163?.data?.rows.length === 4 &&
+    !JSON.stringify(rocDerived163?.data?.rows).includes("16") &&
+    backNode163(back163, "roc163")?.analysisParams?.positive === "Patient",
+    JSON.stringify([rocDerived163?.data?.rows, backNode163(back163, "roc163")?.analysisParams]));
+  // Bug 8: duplicate-title MV — final types Dup=continuous,
+  // Tag=label, so labelVariable is Tag (base: first-seen "Dup").
+  const mv163 = backNode163(back163, "MV163");
+  check("S163d MV labelVariable derives from final types map (duplicate titles)",
+    mv163?.data?.variableTypes?.Dup?.type === "continuous" &&
+    mv163?.data?.variableTypes?.Tag?.type === "label" &&
+    mv163?.data?.labelVariable === "Tag",
+    JSON.stringify([mv163?.data?.variableTypes, mv163?.data?.labelVariable]));
+
+  const mutate163 = async (bytes: Uint8Array, fn: (z: JSZip) => Promise<void>) => {
+    const z = await JSZip.loadAsync(bytes);
+    await fn(z);
+    return convertPrism(await z.generateAsync({ type: "uint8array" }), "s163-mut.prism");
+  };
+  const addSubcolumn163 = async (z: JSZip, setTitle: string, tableTitle: string, csvCol: number) => {
+    for (const path of Object.keys(z.files)) {
+      if (path.startsWith("data/sets/") && path.endsWith(".json")) {
+        const set = JSON.parse(await z.file(path)!.async("string"));
+        if (set.title === setTitle) {
+          set.replicates = [...(set.replicates ?? []), { ...(set.replicates?.[0] ?? {}) }];
+          z.file(path, JSON.stringify(set));
+        }
+      } else if (path.startsWith("data/sheets/") && path.endsWith("/sheet.json")) {
+        const sheet = JSON.parse(await z.file(path)!.async("string"));
+        if (sheet.title !== tableTitle) continue;
+        const tableUid = sheet.table.uid;
+        const csvPath = `data/tables/${tableUid}/data.csv`;
+        const csv = await z.file(csvPath)!.async("string");
+        z.file(csvPath, csv.trimEnd().split("\n").map((line) => {
+          const fields = line.split(",");
+          fields.splice(csvCol + 1, 0, "9.9");
+          return fields.join(",");
+        }).join("\n") + "\n");
+        const contentPath = `data/tables/${tableUid}/content.json`;
+        const content = JSON.parse(await z.file(contentPath)!.async("string"));
+        content.numberOfColumns += 1;
+        z.file(contentPath, JSON.stringify(content));
+      }
+    }
+  };
+  // Bug 3: 2-subcolumn descriptive input unsupported by name.
+  const descRep163 = await mutate163(written163.bytes, (z) => addSubcolumn163(z, "DescA", "Desc163", 0));
+  check("S163e descriptive replicate-dataset input unsupported by name",
+    !backNode163(descRep163, "desc163") &&
+    descRep163.report.analysesUnsupported.some(
+      (x) => x.includes("desc163") && x.includes("DESCRIPTIVE_STATISTICS") && x.includes("replicates/summary"),
+    ),
+    descRep163.report.analysesUnsupported.join(" | "));
+  // Bug 7: RM non-specimen fields + factor names warned.
+  const rmMut163 = await mutate163(written163.bytes, async (z) => {
+    for (const path of Object.keys(z.files)) {
+      if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+      const sheet = JSON.parse(await z.file(path)!.async("string"));
+      if (sheet.title !== "rm163") continue;
+      const uid = path.split("/")[1];
+      const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+      params.content.repeatedMeasures.zeroRandomEffect = "OMIT_FROM_MODEL";
+      params.content.repeatedMeasures.useInitialValuesFromGLM = false;
+      params.content.repeatedMeasures.removeNonPositiveRandomEffects = true;
+      params.content.factorNames = { colFactor: "Treatment", rowFactor: "Time", matchedFactor: "Mouse" };
+      z.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+    }
+  });
+  check("S163f RM non-specimen fields + factor names warned on import",
+    backNode163(rmMut163, "rm163")?.analysisType === "two-way-anova" &&
+    ["zeroRandomEffect", "useInitialValuesFromGLM", "removeNonPositiveRandomEffects", "Treatment"]
+      .every((s) => rmMut163.report.issues.some((i) => i.message.includes("rm163") && i.message.includes(s))),
+    rmMut163.report.issues.map((i) => i.message).join(" | "));
+  // Bug 4 (import): transposed trend imports, named.
+  const trendMut163 = await mutate163(written163.bytes, async (z) => {
+    for (const path of Object.keys(z.files)) {
+      if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+      const sheet = JSON.parse(await z.file(path)!.async("string"));
+      if (sheet.title !== "chi163") continue;
+      const uid = path.split("/")[1];
+      const params = JSON.parse(await z.file(`analyses/${uid}/parameters.json`)!.async("string"));
+      params.content.calc.method = "CHI_SQUARE_TEST_FOR_TREND";
+      z.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+    }
+  });
+  check("S163g transposed trend imports with orientation named",
+    backNode163(trendMut163, "chi163")?.analysisParams?.test === "trend" &&
+    trendMut163.report.issues.some((i) => i.message.includes("chi163") && i.message.includes("transposed")),
+    JSON.stringify(backNode163(trendMut163, "chi163")?.analysisParams) + " || " +
+      trendMut163.report.issues.map((i) => i.message).join(" | "));
+
+  // Bugs 5 + 3 (ROC) + 2 (importer): sole-ROC round trip.
+  const mini163 = {
+    nodes: {
+      t_mini163: { id: "t_mini163", type: "table", name: "Mini163", parentId: null, tableType: "column",
+        data: { columns: ["Title", "Truth", "Score"],
+          rows: [[null, "0", "0.11"], [null, "0", "0.22"], [null, "1", "0.88"], [null, "1", "0.99"]] } },
+      roc_mini163: ana163("roc_mini163", "t_mini163", "roc-curve", { truth: "Truth", score: "Score", positive: 1 }),
+    },
+    rootOrder: ["t_mini163"],
+    childOrder: { t_mini163: ["roc_mini163"] },
+    activeNodeId: "t_mini163",
+  };
+  const miniWritten163 = await writePrism(mini163 as never, "2.16.0");
+  const miniBack1 = await convertPrism(miniWritten163.bytes, "mini163.prism");
+  const miniWritten2 = await writePrism(miniBack1.project as never, "2.16.0");
+  const miniBack2 = await convertPrism(miniWritten2.bytes, "mini163-2.prism");
+  const tableCount163 = (back: any) =>
+    Object.values(back.project.nodes).filter((n: any) => n.type === "table").length;
+  check("S163h ROC import-write-reimport table count stable (exact written shape in place)",
+    tableCount163(miniBack1) === 1 && tableCount163(miniBack2) === 1 &&
+    backNode163(miniBack2, "roc_mini163")?.analysisType === "roc-curve",
+    `counts=${tableCount163(miniBack1)},${tableCount163(miniBack2)}`);
+  const rocRep163 = await mutate163(miniWritten163.bytes, (z) => addSubcolumn163(z, "Control", "Mini163", 2));
+  check("S163i ROC replicate control dataset unsupported by name",
+    !backNode163(rocRep163, "roc_mini163") &&
+    rocRep163.report.analysesUnsupported.some(
+      (x) => x.includes("roc_mini163") && x.includes("ROC_CURVE") && x.includes("replicates/summary"),
+    ),
+    rocRep163.report.analysesUnsupported.join(" | "));
+  const rocHex163 = await mutate163(miniWritten163.bytes, async (z) => {
+    for (const path of Object.keys(z.files)) {
+      if (!path.endsWith("/data.csv")) continue;
+      const csv = await z.file(path)!.async("string");
+      if (csv.includes(",0.11,0.88")) z.file(path, csv.replace(",0.11,0.88", ",0x10,0.88"));
+    }
+  });
+  check("S163j ROC hex score is text on import (parseCell, not Number)",
+    !backNode163(rocHex163, "roc_mini163") &&
+    rocHex163.report.analysesUnsupported.some((x) => x.includes("roc_mini163") && x.includes("text")),
+    rocHex163.report.analysesUnsupported.join(" | "));
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

@@ -1702,7 +1702,7 @@ check("ai-connections-copy: detailed permissions and loopback setup stay in thei
   const source = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
   const permissions = source.match(/<Disclosure label="Permissions"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
   const manualSetup = source.match(/<Disclosure label="Manual setup"[\s\S]*?<\/Disclosure>/)?.[0] ?? "";
-  ok(permissions.includes("33 read-only and 90 that"), "permission details belong with the tool groups");
+  ok(permissions.includes("36 read-only and 94 that"), "permission details belong with the tool groups");
   ok(manualSetup.includes("127.0.0.1"), "local-address details belong with the token");
   ok(!source.includes("never sends data anywhere"), "connected apps can read project data");
 });
@@ -2798,8 +2798,8 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   const graphsGroup = mcpAllowlistGroups(mcp).get("graphs") ?? [];
   deepStrictEqual(
     graphsGroup,
-    ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
-    "the graphs allowlist group must hold exactly the 28 graph/figure/info/floating-note tools (incl. the titer_create_graph alias)",
+    ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_duplicate_gallery_graphs", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
+    "the graphs allowlist group must hold exactly the 29 graph/figure/info/floating-note tools (incl. the titer_create_graph alias and gallery duplicate)",
   );
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
     ok(graphsGroup.includes(tool), `the graphs allowlist group must hold ${tool}`);
@@ -16196,7 +16196,7 @@ check("report conclusions and analyzed sets (Round 2 #61)", async () => {
     undefined,
     table({ sets: [{ name: "X", columns: [] }, { name: "Y", columns: [] }] }),
   );
-  ok(norm?.includes("between two plateaus, 0 and 100"), `normalized conclusion: ${norm}`);
+  ok(norm?.includes("rises from a plateau of 0 to a plateau of 100"), `normalized conclusion: ${norm}`);
 
   // Every correlation null: a sentence, never a bare scale.
   const nocorr = conclusionOf(
@@ -27971,6 +27971,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     ["tests/ui/mock-ai-transport.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/tauri-internals-mock.ts", "Playwright helper imported by tests/ui/*.spec.ts"],
     ["tests/ui/headless-helpers.ts", "Playwright helper imported by tests/ui/headless-*.spec.ts"],
+    ["tests/ui/coverage-raw.ts", "coverage raw writer imported by tests/ui/fixtures.ts; no assertions of its own"],
     // tests/linux-smoke.ts is NOT excluded (sweep 134): test:plane runs
     // it first, so it is a gate pin despite the old manual-QA note.
     ["tests/prism-layout-spec.ts", "independent expectation builder imported by tests/prism.ts; no assertions of its own"],
@@ -28037,6 +28038,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane35: "test:plane35",
     plane36: "test:plane36",
     plane37: "test:plane37",
+    helix118: "test:helix118",
     sweep147: "test:sweep147",
     sweep152: "test:sweep152",
     "coverage-diff": "test:coverage-diff",
@@ -72908,7 +72910,7 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
   ok(mcp.includes("titer_apply_flow_compensation"), "mcp.rs must define the titer_apply_flow_compensation tool");
   ok(mcp.includes("ApplyFlowCompensationArgs"), "mcp.rs must define the ApplyFlowCompensationArgs schema");
   ok(mcp.includes("apply-flow-compensation"), "mcp.rs must dispatch the apply-flow-compensation job action");
-  ok(mcp.includes("123 tools"), "mcp.rs header must count 123 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat");
+  ok(mcp.includes("130 tools"), "mcp.rs header must count 130 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat");
   const mcpFlow = readFileSync("src/store/mcp-flow.ts", "utf8");
   ok(mcpFlow.includes("executeApplyFlowCompensation"), "src/store/mcp-flow.ts must execute the apply-flow-compensation job");
   const dispatch = readMcpDispatchSource();
@@ -72919,8 +72921,8 @@ check("flow-f2a: spillover-matrix compensation per sample (seq 447) — inverse 
     "the store must provide an updateFlowSampleCompensation action",
   );
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 123"),
-    "mcp-coverage-180.ts must expect 123 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("EXPECTED_TOOL_COUNT = 130"),
+    "mcp-coverage-180.ts must expect 130 tools after F2a+F2b+F2c+F3+F3-wsp+seq430+FCS-export+seq634+seq633+seq468+seq305+track10+track16+seq763+plane4-laneB+plane5-compat",
   );
 });
 
@@ -73448,17 +73450,17 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // Sweep 157: pin the real-data upgrade paths explicitly — seen the
   // previous release shows only the newest entry; seen one release
   // earlier (skipped one) shows both, newest first. These name the
-  // base 2.16.0 entries: when a newer entry lands on top, the
+  // base 2.17.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.18").map((e) => e.version),
-    ["2.16.0"],
-    "seen 2.15.18: only the 2.16.0 entry shows",
+    visibleWhatsNewEntries("2.16.0").map((e) => e.version),
+    ["2.17.0"],
+    "seen 2.16.0: only the 2.17.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.17").map((e) => e.version),
-    ["2.16.0", "2.15.18"],
-    "seen 2.15.17 (skipped 2.15.18): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.15.18").map((e) => e.version),
+    ["2.17.0", "2.16.0"],
+    "seen 2.15.18 (skipped 2.16.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -73597,50 +73599,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.15.1 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.15.1 sees the three newer entries");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.15.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.16.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.16.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.17.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.17.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.16.0"],
+    ["2.17.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74420,8 +74422,8 @@ check("flow-f2b: real Parks logicle/biex + arcsinh + Hyperlog transforms, on the
   );
   ok(!/ALLOWLIST_DEFAULT_GROUPS: &\[[^]]*"flow"/.test(mcp), "the flow group must not be in the default allowlist");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 123;"),
-    "the MCP coverage pin must expect 123 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 130;"),
+    "the MCP coverage pin must expect 130 tools",
   );
   ok(
     readFileSync("src-tauri/src/flow_transform.rs", "utf8").includes("transform-goldens.json"),
@@ -74645,26 +74647,26 @@ check("flow-117: applyTransform after compensation transforms the compensated co
 });
 
 // ── 2.0.8 item 2: MCP read-only/mutating split — the code annotations and
-// every user-facing count must agree (33 read-only, 90 mutating, 123 tools).
+// every user-facing count must agree (36 read-only, 94 mutating, 130 tools).
 // The code is the authority: a lane that flips a hint, adds a tool, or
 // renames one must update the header comment, the server instructions,
 // the Settings dialog and the README, or this pin fails. (History: the docs claimed 22 read-only / 62 mutating
 // while the code marked 23 — the header had counted refresh-linked-data
 // as read-only and sample-size-power as mutating, both backwards — and
 // the contract's §10 rollup still said 20 / 54 / 74 total.)
-check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhere", () => {
+check("mcp-readonly-split: 36 read-only / 94 mutating / 130 tools agree everywhere", () => {
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 33, `mcp.rs must mark 33 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 90, `mcp.rs must mark 90 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 123, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 36, `mcp.rs must mark 36 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 94, `mcp.rs must mark 94 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 130, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     13,
     "mcp.rs must mark 13 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects, titer_delete_floating_note and, since sweep 159, titer_delete_table_folder)",
   );
-  // The 33 read-only tools — a flip, rename, or new tool fails here
+  // The 36 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing
   // `mcp.rs` into domain submodules doesn't break set equality.)
   const expectedReadOnly = [
@@ -74680,6 +74682,7 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
     "titer_cloud_metadata", "titer_cloud_revisions", "titer_draft_workflow",
     "titer_check_table_compatibility",
     "titer_get_preferences", "titer_update_status",
+    "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery",
   ];
   const found: string[] = [];
   for (const m of mcp.matchAll(/read_only_hint = true/g)) {
@@ -74689,12 +74692,12 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 33 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 36 pinned here");
   // Header comment + server instructions (both in mcp.rs).
-  ok(mcp.includes("123 tools: 33 read-only"), "mcp.rs header must say 123 tools: 33 read-only");
+  ok(mcp.includes("130 tools: 36 read-only"), "mcp.rs header must say 130 tools: 36 read-only");
   ok(
-    mcp.includes("most groups are on by default (88 tools)"),
-    "server instructions must say most groups are on by default (88 tools)",
+    mcp.includes("most groups are on by default (93 tools)"),
+    "server instructions must say most groups are on by default (93 tools)",
   );
   ok(
     mcp.includes("destructive, export, cloud, project,") &&
@@ -74706,8 +74709,8 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
     "server instructions must name the update-status channel fetch as a network exception",
   );
   ok(
-    mcp.includes("33 of the 123 are read-only and 90 are not"),
-    "server instructions must say 33 of the 123 are read-only and 90 are not",
+    mcp.includes("36 of the 130 are read-only and 94 are not"),
+    "server instructions must say 36 of the 130 are read-only and 94 are not",
   );
   const readOnlyAt = mcp.indexOf("Read-only: titer_list_projects");
   const mutatingAt = mcp.indexOf("Mutating tools", readOnlyAt);
@@ -74716,14 +74719,26 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
     ok(instructions.includes(name), `server instructions must list read-only tool ${name}`);
   // Settings dialog + README.
   ok(
-    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("33 read-only and 90 that"),
-    "AI Connections dialog must say 33 read-only and 90 that change your project",
+    readFileSync("src/components/ai-connections-dialog.tsx", "utf8").includes("36 read-only and 94 that"),
+    "AI Connections dialog must say 36 read-only and 94 that change your project",
   );
   // The README advertises the tool inventory. The dialog reads
   // the live permission groups so its counts follow the native server.
+  const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
   ok(
-    readFileSync("README.md", "utf8").includes("33 only read, 90 that can change data or run actions"),
-    "README must say 123 tools: 33 only read, 90 that can change data or run actions",
+    readFileSync("README.md", "utf8").includes("36 only read, 94 that can change data or run actions"),
+    "README must say 130 tools: 36 only read, 94 that can change data or run actions",
+  );
+  // Sweep 163: the README MCP examples (open a project, export a
+  // PNG) need opt-in groups — the section must say 93 tools are
+  // default-on and name the opt-in groups + where to enable them.
+  ok(
+    readme.includes("93 of those tools are on by default") &&
+      readme.includes(
+        "the destructive, export, cloud, project, feedback and flow groups are opt-in in Settings \u2192 AI Connections",
+      ) &&
+      readme.includes("enable the Project and Export groups for the examples above"),
+    "README MCP section must say 93 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
@@ -74735,16 +74750,16 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
     ["read", "read_more", "feedback", "discovery", "project", "tabs", "tables", "analyses", "graphs", "export", "cloud", "destructive", "flow", "settings"],
     "the fourteen allowlist groups must be exactly these, in order",
   );
-  // §6: the fourteen read/discovery tools are the read (7) + read_more (4)
-  // + discovery (3) groups, and every one is annotated read-only,
+  // §6: the sixteen read/discovery tools are the read (8) + read_more (4)
+  // + discovery (4) groups, and every one is annotated read-only,
   // non-destructive, idempotent and closed-world.
-  const readFourteen = [
+  const readSixteen = [
     ...(groups.get("read") ?? []),
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readFourteen.length, 14, `the read/read_more/discovery groups must hold 14 tools, found ${readFourteen.length}`);
-  for (const tool of readFourteen) {
+  strictEqual(readSixteen.length, 16, `the read/read_more/discovery groups must hold 16 tools, found ${readSixteen.length}`);
+  for (const tool of readSixteen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
     ok(ann.includes("destructive_hint = false"), `${tool} must be annotated destructive_hint = false`);
@@ -74760,7 +74775,7 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
       `${tool} must be annotated destructive_hint = true`,
     );
   // §12: the read_more group holds exactly the four read tools, and the
-  // feedback group holds only titer_send_feedback.
+  // feedback group holds titer_send_feedback + titer_set_feedback_sharing.
   deepStrictEqual(
     groups.get("read_more"),
     ["titer_read_figure", "titer_read_info_sheet", "titer_read_activity", "titer_read_error_log"],
@@ -74772,8 +74787,8 @@ check("mcp-readonly-split: 33 read-only / 90 mutating / 123 tools agree everywhe
   );
   deepStrictEqual(
     groups.get("feedback"),
-    ["titer_send_feedback"],
-    "the feedback group must hold only titer_send_feedback",
+    ["titer_send_feedback", "titer_set_feedback_sharing"],
+    "the feedback group must hold titer_send_feedback + titer_set_feedback_sharing",
   );
   ok(
     mcp.includes('id: "feedback"'),
@@ -75326,7 +75341,7 @@ check("flow-f3: rect/polygon/ellipse/quadrant/boolean gates select exactly the o
     mcp.includes('"titer_import_fcs", "titer_apply_flow_compensation", "titer_transform_flow_parameter", "titer_flow_population_stats", "titer_create_flow_gate", "titer_list_flow_gates", "titer_apply_flow_gates", "titer_export_flow_workspace", "titer_export_flow_fcs"'),
     "the flow allowlist group must hold all nine flow tools",
   );
-  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 123;"), "the MCP coverage pin must expect 123 tools");
+  ok(readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 130;"), "the MCP coverage pin must expect 130 tools");
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeCreateFlowGate === "function", "mcp-flow.ts must export executeCreateFlowGate");
   ok(typeof flowMod.executeListFlowGates === "function", "mcp-flow.ts must export executeListFlowGates");
@@ -76660,8 +76675,8 @@ check("flow-fcs-export: gated population → new FCS — writer bytes round-trip
   );
   ok(/nine flow tools/.test(mcp), "the tools/list count comment must say nine flow tools");
   ok(
-    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 123;"),
-    "the MCP coverage pin must expect 123 tools",
+    readFileSync("tests/mcp-coverage-180.ts", "utf8").includes("const EXPECTED_TOOL_COUNT = 130;"),
+    "the MCP coverage pin must expect 130 tools",
   );
   const flowMod = await import("../src/store/mcp-flow");
   ok(typeof flowMod.executeExportFlowFcs === "function", "src/store/mcp-flow.ts must export executeExportFlowFcs");
@@ -82436,10 +82451,11 @@ check("sweep129 linear interpolate-Y Fieller bounds NA at 1e200, fit succeeds", 
   strictEqual(hi?.value, null, `xAtY CI upper NA: ${JSON.stringify(hi)}`);
 });
 
-// Sweep 127: RM two-way with a flat between-subjects stratum (each
-// group's subjects alike on average) omits groups post-hoc at ordinary
-// magnitude; the scaled-mse fallback must not resurrect it at 1e200.
-check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too", async () => {
+// Sweep 127 + seq 970: RM two-way with a flat between-subjects
+// stratum — groups-in-row post-hoc takes the combined subjects-and-
+// within error, so the within component still carries the comparisons
+// at ordinary magnitude and (scaled) at 1e200 alike, same P.
+check("sweep127 RM flat groups stratum post-hoc runs on combined error at extreme magnitude too", async () => {
   const mk = (s: string): TableData => ({
     columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
     rows: [
@@ -82456,7 +82472,8 @@ check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too",
       sphericity: true, effectSizes: false,
     } as AnalysisParams);
     if ("error" in out) throw new Error(out.error);
-    ok(!out.comparisons?.length, `flat RM groups post-hoc omitted (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+    strictEqual(out.comparisons?.length, 3, `flat RM groups post-hoc on combined error (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+    ok(Math.abs((out.comparisons?.[0]?.p ?? NaN) - 0.06016984650357827) < 1e-12, `combined-error P scale-invariant (${s || "ordinary"}): ${out.comparisons?.[0]?.p}`);
   }
 });
 
@@ -87403,6 +87420,35 @@ check("site copy accuracy: README names the external badge, stats page promises 
     "site/stats.html must say no install counts are shown yet",
   );
   ok(!statsPage.includes("Each metric counts participating installs"), "site/stats.html must not restore the replaced install-count definition (Low#146)");
+  // Sweep 163 (D1): telemetry default-on also switched on
+  // existing installs that were never asked (whats-new 2.16.0),
+  // not only new installs — README, site and privacy page must
+  // all say so, with the one-time notice and declined/off
+  // staying off.
+  for (const [name, text] of [
+    ["README.md", readFileSync(join(root, "README.md"), "utf8")],
+    ["site/index.html", readFileSync(join(root, "site/index.html"), "utf8")],
+    ["docs/privacy.md", readFileSync(join(root, "docs/privacy.md"), "utf8")],
+  ] as const) {
+    const flat = text.replace(/\s+/g, " ");
+    ok(
+      flat.includes("never asked") && flat.includes("one-time notice") && flat.includes("stays off"),
+      `${name} telemetry copy must cover never-asked existing installs, the one-time notice, and declined/off staying off`,
+    );
+    ok(
+      !flat.includes("on by default for new installs;") &&
+        !flat.includes("on by default for new installs, with a first-run notice"),
+      `${name} must not understate telemetry default-on as new installs only`,
+    );
+  }
+  // Sweep 163 (D3): MV variable types import back shipped in
+  // 2.16.0 (sweep 162) — the 2.15.18 entry must not claim it
+  // retroactively, while the 2.16.0 entry keeps the claim.
+  const whatsNew = readFileSync(join(root, "src/lib/whats-new.ts"), "utf8");
+  const entry21518 = whatsNew.slice(whatsNew.indexOf('version: "2.15.18"'), whatsNew.indexOf('version: "2.15.17"'));
+  const entry2160 = whatsNew.slice(whatsNew.indexOf('version: "2.16.0"'), whatsNew.indexOf('version: "2.15.18"'));
+  ok(!entry21518.includes("and they import back"), "2.15.18 whats-new must not claim MV types import back");
+  ok(entry2160.includes("variable types import back"), "2.16.0 whats-new keeps the MV import-back claim");
 });
 
 // ── L4 csv/tsv fuzz round-trip (fuzz/csv-tsv-roundtrip) ──────────────────

@@ -291,6 +291,11 @@ pub async fn mcp_connect_antigravity(
     let config_path = antigravity_config_path(&app)?;
     // The entry derives from the allowlist in effect right now (seq 540),
     // so a user who toggled groups on before connecting gets those tools.
+    // Resolve the mcp dir first (sweep 163): an unknown directory now
+    // fails closed in `load_allowlist`, so deriving before
+    // `ensure_dir` would write an empty entry for a fresh install
+    // instead of the default-on set.
+    state.ensure_dir(&app)?;
     let entry = expected_antigravity_entry(&bridge, &load_allowlist(&state));
     let current = read_antigravity_config(&config_path)?;
     if let Some(doc) = &current {

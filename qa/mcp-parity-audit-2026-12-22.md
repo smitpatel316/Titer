@@ -43,3 +43,25 @@ object-preference schemas, read-only AI-provider listing, extension
 surface when 753 unblocks. Each lands
 with registry + dispatch + allowlist + coverage row + count pins, or
 it is not done.
+
+## Remainder completion (Dec 22, after 2.16.0/114)
+
+130 tools (36 read-only / 94 mutating), 14 allowlist groups, 93
+default-on (destructive/export/cloud/project/feedback/flow opt-in).
+Recount is scripted in `tests/plane37/mcp-store-action-diff.ts`:
+100 dispatch cases (78 operation-classified, 20 read-only, 2
+app-level) + 31 Rust-native tools (99 dispatched tools + noop), 91
+store actions (76 covered, 14 internal/UI, 1 named gap).
+
+| Surface | State |
+| --- | --- |
+| Preferences remainder (autosave, theme, decimalSeparator, categoryAutocomplete, FlowJo toggle) | **closed**: validated scalar keys in `titer_get/set_preference` |
+| Print settings + object preferences (new-graph defaults, default folders, clipboard options) | **closed**: typed partial-object schemas in `titer_set_preference`; unknown fields / out-of-range values refuse by name, nothing saved on refusal |
+| Feedback sharing | **closed with the safety split**: read in `titer_get_preferences`, set only via `titer_set_feedback_sharing` in the opt-in feedback group — the default-on settings group cannot flip a sharing consent |
+| AI provider/model listing | **closed read-only**: `titer_list_ai_providers` — metadata only (provider, models, selected model, hosted consent); API key, fingerprint and custom endpoint never exposed, OS keychain never read; config stays dialog-only |
+| Templates | **closed**: `titer_list_templates` (built-ins + folders + shared .pzt), `titer_manage_template_folders`, `titer_save_as_template` (template/example/method, export group). Apply was already covered (create_project template, open_project, apply_method) |
+| Gallery | **closed**: `titer_list_gallery` + `titer_duplicate_gallery_graphs` (batch, one undo step). Batch rename/highlight/resize/recolor/export/send compose from per-node tools; batch print stays File ▸ Print with agent-settable print settings |
+| Backup restore | **deliberately user-only**: `titer_list_backups` lists, the crash-recovery dialog restores — restoring overwrites the live project and asks about unsaved work, so no agent tool |
+| Saved-script CRUD + run-on-open hooks (`setScripts`) | **named gap** (the recount's one gap): destructive-adjacent persistence, needs its own design in the destructive group; `titer_run_script` covers running one |
+| Telemetry consent, MCP safety settings, plugin install/enable/signing | **by design, not exposed** (unchanged) |
+| Extensions (LabForge companion, seq 753) | deferred behind 753 trigger gates (unchanged) |

@@ -2611,9 +2611,66 @@ pub struct SetPreferenceArgs {
     pub project_id: Option<String>,
     /// The preference key, as listed by titer_get_preferences.
     pub key: String,
-    /// The new value: a boolean, an enum string, or the P-value digit
-    /// count, per the key (validated by the dispatcher).
+    /// The new value: a boolean, an enum string, the P-value digit
+    /// count, or — for the object preferences (printSettings,
+    /// newGraphDefaults, defaultLocations, clipboardOptions) — a
+    /// partial object naming only the fields to change (validated by
+    /// the dispatcher).
     pub value: serde_json::Value,
+}
+
+/// `titer_set_feedback_sharing`: the sharing choice itself.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetFeedbackSharingArgs {
+    /// True to share feedback with the Titer team, false to keep it
+    /// on this computer only.
+    pub sharing: bool,
+}
+
+/// `titer_manage_template_folders`: register/unregister one folder.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ManageTemplateFoldersArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// "add" registers the folder, "remove" unregisters it.
+    pub action: String,
+    /// The template folder's local path.
+    pub path: String,
+    /// Add only: whether this is a shared (team) folder.
+    #[serde(default)]
+    pub shared: Option<bool>,
+}
+
+/// `titer_save_as_template`: write the project as template/example/method.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveAsTemplateArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// "template" or "example" (.pzt), or "method" (.pzm).
+    pub kind: String,
+    /// The local file path to write; its extension must match the kind.
+    pub path: String,
+    /// The name shown when the file is opened (metadata, not the file name).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Description shown when the file is opened.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Instructions shown when the file is opened.
+    #[serde(default)]
+    pub instructions: Option<String>,
+}
+
+/// `titer_duplicate_gallery_graphs`: the gallery graphs to duplicate.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DuplicateGalleryGraphsArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Gallery graph ids, as listed by titer_list_gallery.
+    pub graph_ids: Vec<String>,
 }
 
 #[cfg(test)]

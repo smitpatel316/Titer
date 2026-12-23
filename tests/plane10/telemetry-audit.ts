@@ -10,7 +10,8 @@
 // NaN/Infinity counts, homoglyph keys, datetime strings in `day`, and
 // free-form `appVersion` must never validate; small per-type counts must
 // fold to `other` (64-dim + 69-dim vectors are near-unique fingerprints);
-// consent must read OFF for anything except the literal "1".
+// consent must resolve through the shared tri-state resolver
+// (telemetry-consent-state.ts), never a local `=== "1"` copy.
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
 import {
   assertAllowlistedTelemetry,
@@ -21,9 +22,9 @@ import {
   isValidTelemetryDay,
   sendDelayMs,
   suppressSmallCells,
-  telemetryConsentOn,
   type TelemetryPayloadV1,
 } from "../../src/lib/telemetry-audit";
+import { telemetryCategoryOn } from "../../src/lib/telemetry-consent-state";
 
 let n = 0;
 const check = (name: string, fn: () => void) => {
@@ -187,14 +188,36 @@ check("publish suppression drops every cell under k=10 installs", () => {
 
 // --- Attack 5: consent defaults ---------------------------------------------
 
-check("telemetry consent is ON only for the literal stored '1'", () => {
-  ok(telemetryConsentOn("1"));
-  ok(!telemetryConsentOn("0"));
-  ok(!telemetryConsentOn(null));
-  ok(!telemetryConsentOn(undefined));
-  ok(!telemetryConsentOn(""));
-  ok(!telemetryConsentOn("true"));
-  ok(!telemetryConsentOn("yes"));
+check("telemetry consent resolves through the shared tri-state resolver", () => {
+  const store = new Map<string, string>();
+  const real = (globalThis as { localStorage?: unknown }).localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+  });
+  try {
+    // Explicit choice wins, whatever the notice state.
+    store.set("titer.telemetry-usage", "1");
+    ok(telemetryCategoryOn("usage"), "explicit 1 is on");
+    store.set("titer.telemetry-usage", "0");
+    ok(!telemetryCategoryOn("usage"), "explicit 0 is off");
+    // Unset: ON only before the notice was ever settled
+    // (default-on), OFF after a settled decline.
+    store.clear();
+    ok(telemetryCategoryOn("usage"), "unset + never asked defaults on");
+    store.set("titer.telemetry.asked", "1");
+    ok(!telemetryCategoryOn("usage"), "unset + settled decline stays off");
+    // Garbage is unset, never an opt-in of its own.
+    store.set("titer.telemetry-usage", "yes");
+    ok(!telemetryCategoryOn("usage"), "garbage + settled stays off");
+    store.delete("titer.telemetry.asked");
+    ok(telemetryCategoryOn("usage"), "garbage + never asked resolves as unset");
+  } finally {
+    Object.assign(globalThis, { localStorage: real });
+  }
 });
 
 // --- Attack 3: timing/linkage mitigation -------------------------------------

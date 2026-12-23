@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 123 MCP tools to the model and
+// The chat backend offers a subset of the 130 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -69,16 +69,25 @@ pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"];
 const CHAT_CLOUD_WRITE_TOOLS: &[&str] =
     &["titer_cloud_upload_new", "titer_cloud_create_folder", "titer_cloud_move"];
 
+/// File writes and consent flips whose names carry no export_/copy_
+/// prefix for `tier_for` to catch: saving a template writes a file to
+/// disk, and feedback sharing flips a sharing consent — both always
+/// Tier 4, confirmed per call even when their group is enabled.
+const CHAT_TIER4_TOOLS: &[&str] = &["titer_save_as_template", "titer_set_feedback_sharing"];
+
 /// The persisted chat-tool record: which allowlist groups the user
 /// enabled for the chat (Tier 3/4 tools). Lives next to the MCP
 /// allowlist, `{"groups": [...], "ts": ..., "version": ...}` shape.
 /// Records written before the Dec 14 2026 migration carry no
 /// `version` (or version 1); every write now stamps
-/// `CHAT_TOOLS_VERSION`, which is what makes the migration one-time:
-/// a version-2 record is honoured exactly as written, so an opt-out
-/// after the migration is never re-merged away.
+/// `CHAT_TOOLS_VERSION`, which is what makes each migration
+/// one-time: a version-3 record is honoured exactly as written, so
+/// an opt-out after the migration is never re-merged away. Version
+/// 3 (sweep 163) exists because `settings` joined the defaults
+/// while the version was still 2, so version-2 records holding
+/// exactly the previous default never gained it.
 const CHAT_TOOLS_FILE: &str = "chat-tools.json";
-const CHAT_TOOLS_VERSION: u64 = 2;
+const CHAT_TOOLS_VERSION: u64 = 3;
 
 /// The fresh-install defaults before Dec 14 2026. A saved record
 /// holding exactly these groups is an old-default record — the user
@@ -93,6 +102,24 @@ const CHAT_OLD_DEFAULT_GROUPS: &[&str] = &["read", "read_more", "discovery", "an
 /// external-effect groups (destructive, export, cloud, feedback,
 /// project open/save, flow files) are never merged in.
 const CHAT_MIGRATION_GROUPS: &[&str] = &["tables", "graphs", "tabs", "flow", "settings"];
+
+/// The version-2 fresh-install defaults: the current defaults
+/// without `settings`, which joined after version 2 shipped. A
+/// version-2 record holding exactly these groups never chose
+/// anything beyond the then-default, so the version-3 migration
+/// adds `settings` to it; any other version-2 set is an explicit
+/// custom choice (including one with `settings` deliberately off
+/// alongside another change) and is preserved as written.
+const CHAT_V2_DEFAULT_GROUPS: &[&str] = &[
+    "read",
+    "read_more",
+    "discovery",
+    "analyses",
+    "tables",
+    "graphs",
+    "tabs",
+    "flow",
+];
 
 /// The chat-only split of the shared `flow` allowlist group. The
 /// allowlist group bundles `titer_import_fcs` (reads a file from
@@ -209,6 +236,7 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
     } else if destructive
         || CHAT_EXCLUDED_FROM_DEFAULT.contains(&name)
         || CHAT_CLOUD_WRITE_TOOLS.contains(&name)
+        || CHAT_TIER4_TOOLS.contains(&name)
         || name.starts_with("titer_export_")
         || name.starts_with("titer_copy_")
     {
@@ -363,6 +391,27 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         }
         "titer_list_jobs" => "List jobs".to_string(),
         "titer_list_backups" => "List backups".to_string(),
+        "titer_list_ai_providers" => "List AI providers".to_string(),
+        "titer_list_templates" => "List templates".to_string(),
+        "titer_list_gallery" => "List gallery".to_string(),
+        "titer_set_feedback_sharing" => {
+            if args.get("sharing").and_then(|v| v.as_bool()) == Some(true) {
+                "Turn feedback sharing on".to_string()
+            } else {
+                "Turn feedback sharing off".to_string()
+            }
+        }
+        "titer_save_as_template" => format!(
+            "Save as {} {}",
+            arg_str(args, "kind").unwrap_or("template"),
+            arg_str(args, "path").unwrap_or("")
+        ),
+        "titer_manage_template_folders" => format!(
+            "{} template folder {}",
+            if arg_str(args, "action") == Some("remove") { "Remove" } else { "Add" },
+            arg_str(args, "path").unwrap_or("")
+        ),
+        "titer_duplicate_gallery_graphs" => "Duplicate gallery graphs".to_string(),
         "titer_list_layouts" => "List layouts".to_string(),
         "titer_list_table_folders" => "List table folders".to_string(),
         "titer_list_plugin_analyses" => "List plugin analyses".to_string(),
@@ -1020,19 +1069,32 @@ fn pending_confirmations() -> usize {
 
 // ── Chat tool settings (Tier 3/4 enablement) ───────────────────────────
 
-/// The one-time migration of a pre-version-2 record (Dec 14 2026,
-/// Smit-approved). An old-default record — exactly the groups a
-/// fresh install used to start with — gains the in-app
-/// creation/editing groups (`CHAT_MIGRATION_GROUPS`, flow gating
-/// only: the flow file tools stay opt-in under `flow_files`), so an
-/// existing user who once visited Settings gets the same tools a
-/// fresh install now starts with. An explicit custom record is
-/// preserved as written — empty included, and no group is merged
-/// into it — with one exception that preserves rather than widens:
-/// a custom record with `flow` on meant the whole shared flow
+/// The one-time migrations of a pre-version-3 record. A
+/// version-2 record holding exactly the version-2 defaults gains
+/// `settings` (sweep 163); any other version-2 record is custom
+/// and preserved. A pre-version-2 record (Dec 14 2026,
+/// Smit-approved) holding exactly the groups a fresh install used
+/// to start with gains the in-app creation/editing groups
+/// (`CHAT_MIGRATION_GROUPS`, flow gating only: the flow file
+/// tools stay opt-in under `flow_files`), so an existing user who
+/// once visited Settings gets the same tools a fresh install now
+/// starts with. An explicit custom record is preserved as written
+/// — empty included, and no group is merged into it — with one
+/// exception that preserves rather than widens: a pre-version-2
+/// custom record with `flow` on meant the whole shared flow
 /// group, file tools included, so it gains `flow_files` to keep
 /// exactly the tools it already offered under the chat split.
-fn migrate_chat_tool_groups(groups: HashSet<String>) -> HashSet<String> {
+fn migrate_chat_tool_groups(groups: HashSet<String>, version: Option<u64>) -> HashSet<String> {
+    if version == Some(2) {
+        let v2_default: HashSet<String> =
+            CHAT_V2_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+        if groups == v2_default {
+            let mut migrated = groups;
+            migrated.insert("settings".to_string());
+            return migrated;
+        }
+        return groups;
+    }
     let old_default: HashSet<String> =
         CHAT_OLD_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
     if groups == old_default {
@@ -1344,9 +1406,11 @@ impl Drop for ChatToolsFileLock {
 }
 
 /// Parse a persisted record into its enabled groups (unknown ids
-/// dropped) and whether it still needs the one-time migration.
-/// `None` for a malformed record or one without a `groups` array.
-fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool)> {
+/// dropped), whether it still needs a one-time migration, and its
+/// numeric version (`None` when absent or not a number — the
+/// migration flag tells those apart). `None` for a malformed
+/// record or one without a `groups` array.
+fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool, Option<u64>)> {
     let value = serde_json::from_str::<serde_json::Value>(text).ok()?;
     let groups = value.get("groups").and_then(|v| v.as_array())?;
     let groups: HashSet<String> = groups
@@ -1355,22 +1419,23 @@ fn parse_chat_tool_record(text: &str) -> Option<(HashSet<String>, bool)> {
         .filter(|id| is_chat_tool_group(id))
         .map(str::to_string)
         .collect();
+    let version = value.get("version").and_then(|v| v.as_u64());
     let needs_migration = match value.get("version") {
         None => true,
-        Some(version) => matches!(version.as_u64(), Some(v) if v < CHAT_TOOLS_VERSION),
+        Some(_) => matches!(version, Some(v) if v < CHAT_TOOLS_VERSION),
     };
-    Some((groups, needs_migration))
+    Some((groups, needs_migration, version))
 }
 
 /// The enabled groups from the persisted record: the `groups` array,
 /// with unknown ids dropped. No record yet (fresh install, or no
 /// Settings visit) reads as `CHAT_DEFAULT_GROUPS` (seq 719). A
-/// pre-version-2 record goes through the one-time migration above
+/// pre-version-3 record goes through the one-time migration above
 /// and is rewritten stamped with `CHAT_TOOLS_VERSION` (best effort:
 /// if the rewrite fails, the migrated groups still apply this turn
 /// and the next read migrates again — the merge is a set union, and
 /// any Settings write stamps the version, so an opt-out is still
-/// respected). A version-2-or-later record is honoured exactly as
+/// respected). A version-3-or-later record is honoured exactly as
 /// written, empty included — a user who turned a migrated group
 /// back off stays off, and a user who turned every group off stays
 /// off. A record whose `version` is present but not a number is
@@ -1404,7 +1469,7 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
             }
             Err(_) => return HashSet::new(),
         };
-        let Some((groups, needs_migration)) = parse_chat_tool_record(&text) else {
+        let Some((groups, needs_migration, version)) = parse_chat_tool_record(&text) else {
             return HashSet::new();
         };
         if !needs_migration {
@@ -1420,7 +1485,7 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
         // as on the first read), and any other read error applies
         // the migrated groups in memory only, leaving the unverified
         // record untouched for the next read to retry.
-        let migrated = migrate_chat_tool_groups(groups);
+        let migrated = migrate_chat_tool_groups(groups, version);
         match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
             Ok(current) if current == text => {
                 let _ = write_chat_tool_groups(dir, &migrated);
@@ -1439,8 +1504,8 @@ fn read_chat_tool_groups(dir: &Path) -> HashSet<String> {
     // deleted in the meantime is a fresh install, as above.
     match std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)) {
         Ok(text) => match parse_chat_tool_record(&text) {
-            Some((groups, true)) => migrate_chat_tool_groups(groups),
-            Some((groups, false)) => groups,
+            Some((groups, true, version)) => migrate_chat_tool_groups(groups, version),
+            Some((groups, false, _)) => groups,
             None => HashSet::new(),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1612,8 +1677,8 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (2.4.0: titer_draft_workflow joined with the
-        // batch/workflow tools — 36 names below; seq 964 added the two
-        // read-only preference/update-status tools.)
+        // batch/workflow tools — 39 names below; seq 964 added the
+        // read-only preference/update-status/AI-provider/template/gallery tools.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
             names,
@@ -1627,8 +1692,10 @@ mod tests {
                 "titer_draft_workflow",
                 "titer_get_analysis_params",
                 "titer_get_preferences",
+                "titer_list_ai_providers",
                 "titer_list_backups",
                 "titer_list_flow_gates",
+                "titer_list_gallery",
                 "titer_list_jobs",
                 "titer_list_layouts",
                 "titer_list_plugin_analyses",
@@ -1637,6 +1704,7 @@ mod tests {
                 "titer_list_table_folders",
                 "titer_list_tables",
                 "titer_list_tabs",
+                "titer_list_templates",
                 "titer_project_summary",
                 "titer_read_activity",
                 "titer_read_error_log",
@@ -1660,18 +1728,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 123 converts, and every converted schema is
+        // Every one of the 130 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 36, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status)");
+        assert_eq!(tools.len(), 39, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 123, "the router still carries 123 tools");
+        assert_eq!(all.len(), 130, "the router still carries 130 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1746,7 +1814,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 122, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 129, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1776,7 +1844,7 @@ mod tests {
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
         assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 122, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 129, "every other tool is offered with all groups on");
         // And the default set never contains it either.
         assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
     }
@@ -1791,7 +1859,7 @@ mod tests {
         // flow group is split, so `flow` offers the gating tools
         // only and import_fcs plus the flow exports (disk read/write)
         // sit in the opt-in `flow_files` group. An explicit
-        // version-2 record — empty included — is honoured as
+        // version-3 record — empty included — is honoured as
         // written; pre-version records migrate (pinned below).
         let dir = std::env::temp_dir().join(format!("titer-chat-tools-719-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1952,7 +2020,8 @@ mod tests {
     fn old_default_chat_record_migrates_once_custom_records_preserved() {
         // Dec 14 2026 one-time migration: a saved record holding
         // exactly the old fresh-install defaults gains tables,
-        // graphs, tabs and flow gating once, stamped version 2;
+        // graphs, tabs, flow gating and settings once, stamped
+        // version 3;
         // destructive/export/cloud/feedback/project/flow-files stay
         // opt-in, confirmations untouched. An opt-out after the
         // migration is respected (the version marker prevents any
@@ -2085,6 +2154,64 @@ mod tests {
             flow_files.tools,
             CHAT_FLOW_FILE_TOOLS.iter().map(|t| t.to_string()).collect::<Vec<_>>()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2_default_chat_record_gains_settings_custom_v2_preserved() {
+        // Sweep 163: `settings` joined the defaults while the
+        // record version was still 2, so a version-2 record holding
+        // exactly the previous (8-group) default never gained it.
+        // The version-3 migration adds it once and stamps v3; a
+        // custom v2 record (settings absent alongside another
+        // change) is an explicit choice and is preserved; turning
+        // settings back off after the migration is respected.
+        let dir = std::env::temp_dir().join(format!("titer-chat-tools-v3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let record_path = dir.join(CHAT_TOOLS_FILE);
+        let read_version = |dir: &Path| -> Option<u64> {
+            serde_json::from_str::<serde_json::Value>(
+                &std::fs::read_to_string(dir.join(CHAT_TOOLS_FILE)).expect("record"),
+            )
+            .expect("record json")
+            .get("version")
+            .and_then(|v| v.as_u64())
+        };
+
+        std::fs::write(
+            &record_path,
+            r#"{"groups":["read","read_more","discovery","analyses","tables","graphs","tabs","flow"],"ts":1,"version":2}"#,
+        )
+        .expect("v2 default record");
+        let migrated = read_chat_tool_groups(&dir);
+        assert_eq!(
+            migrated,
+            CHAT_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect::<HashSet<_>>(),
+            "v2 previous-default gains settings"
+        );
+        assert_eq!(read_version(&dir), Some(3), "migration stamps version 3");
+        assert_eq!(read_chat_tool_groups(&dir), migrated, "added once, not per read");
+
+        // Post-migration opt-out of settings: respected forever.
+        let mut opted_out = migrated.clone();
+        opted_out.remove("settings");
+        write_chat_tool_groups(&dir, &opted_out).expect("settings opt-out");
+        assert_eq!(read_chat_tool_groups(&dir), opted_out, "post-migration opt-out respected");
+        assert_eq!(read_chat_tool_groups(&dir), opted_out, "and stays respected on re-read");
+
+        // Custom v2: settings absent AND another group off — an
+        // explicit choice, preserved exactly (only stamped v3).
+        let custom: HashSet<String> =
+            ["read", "tables", "flow"].iter().map(|g| g.to_string()).collect();
+        std::fs::write(
+            &record_path,
+            r#"{"groups":["read","tables","flow"],"ts":1,"version":2}"#,
+        )
+        .expect("custom v2 record");
+        assert_eq!(read_chat_tool_groups(&dir), custom, "custom v2 record unchanged");
+        assert_eq!(read_version(&dir), Some(3), "custom v2 stamped version 3");
+        assert_eq!(read_chat_tool_groups(&dir), custom, "custom v2 stays unchanged");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

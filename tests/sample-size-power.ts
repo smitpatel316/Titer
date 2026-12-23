@@ -308,13 +308,13 @@ for (const [params, pattern] of bad) {
   );
   ok(mcp.includes('"sample-size-power"'), "Rust must enqueue the sample-size-power job");
   ok(mcp.includes('"titer_sample_size_power",'), "the analyses allowlist group must include the new tool");
-  ok(mcp.includes("assert_eq!(all.len(), 123,"), "the inventory pin must count 123 tools");
-  ok(mcp.includes("assert_eq!(tools.len(), 123,"), "the tool-count pin must count 123 tools");
+  ok(mcp.includes("assert_eq!(all.len(), 130,"), "the inventory pin must count 130 tools");
+  ok(mcp.includes("assert_eq!(tools.len(), 130,"), "the tool-count pin must count 130 tools");
   ok(mcp.includes("eighteen analysis tools (incl. three job tools)"), "the smoke-test breakdown must count eighteen analysis tools");
   const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "sample-size-power":'), "the dispatcher must route sample-size-power");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");
-  ok(coverage.includes("EXPECTED_TOOL_COUNT = 123"), "the coverage gate must expect 123 tools");
+  ok(coverage.includes("EXPECTED_TOOL_COUNT = 130"), "the coverage gate must expect 130 tools");
   // The contract's two claims are already pinned from code above (the tool
    // is registered in mcp.rs, the 123-tool inventory pins) — the remaining 
   // inventory fact is the tool's group home, read from the allowlist.

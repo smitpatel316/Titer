@@ -191,7 +191,7 @@ import { AiChatProvider } from "../../src/store/use-ai-chat";
 import { AppShell } from "../../src/components/app-shell";
 import { executeJob, type JobDeps } from "../../src/store/mcp-dispatch";
 import { waitForRevision } from "../../src/store/mcp-dispatch-types";
-import { cancelR, readDataBytes, type McpJob } from "../../src/native";
+import { cancelR, readDataBytes, readImageBytes, readPrismBytes, type McpJob } from "../../src/native";
 import { serializeProjectFile, parseProjectText } from "../../src/lib/project-file";
 import { setFlowEnabled } from "../../src/flow/feature-flag";
 import { compensateColumns, invertMatrix, type FlowCompensationState } from "../../src/flow/compensation";
@@ -341,6 +341,17 @@ function Driver() {
       /** Mock-FS file bytes (the .prism ZIP check needs real bytes;
        *  mock.getFile decodes text lossily). */
       async fileBytes(path: string): Promise<number[]> {
+        // Route by extension like production: the shell's read
+        // commands each have their own allowlist (read_data_bytes is
+        // xlsx/csv only), so reading a .prism through it only worked
+        // while the mock accepted every extension.
+        if (/\.(prism|pzf|pzm)$/i.test(path)) return Array.from(await readPrismBytes(path));
+        if (/\.(png|jpe?g|gif|webp|bmp|svg|tiff?)$/i.test(path)) {
+          // Image exports read through read_image_bytes (its own
+          // allowlist), never read_data_bytes (xlsx/csv only).
+          const b64 = await readImageBytes(path, { approvedAbsolute: true });
+          return Array.from(atob(b64), (c) => c.charCodeAt(0));
+        }
         return Array.from(await readDataBytes(path));
       },
       /** Open a .hlx from the mock FS into the store (the headless

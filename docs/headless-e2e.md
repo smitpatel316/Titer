@@ -160,3 +160,73 @@ without `--only`) for Mac-side verification.
 - Hotspots first: dialog/telemetry/flow/stats paths from sweep 131,
   then the report's top-uncovered list. Coverage bought with
   source-string pins does not count — cases must execute the code.
+
+## Effectiveness audit (Dec 22 2026, 411 tests / 102 files)
+
+Policy: targeted tests per change, the full suite once per release —
+so the one full run must catch what users hit. Workflow map at audit
+time (spec files / tests): analyses+numeric 68 migrated pins
+(headless-numeric-a/b) + wizard/state; Prism import/export round-trip
+headless-core (8, via MCP jobs); graphs/figures ~55 files touching
+graph surfaces; MCP jobs headless-core/state/numeric/flow-chain;
+telemetry headless-telemetry + telemetry-consent10; updater
+headless-updater + forced-update; FCS gating→plotting
+headless-flow*/fcs-* (the deepest matrix); extensions
+extension-* + plugin-import; collaboration is extension/companion
+consent only (seq 174 P2P is design-stage, nothing to E2E yet).
+
+Gaps found and closed in this lane:
+
+- **Entry paths for non-FCS types had no E2E.** `.hlx`/`.pzfx`/`.csv`/
+  unknown reached the app only through MCP jobs or internal calls.
+  `headless-entry-paths.spec.ts` (10) drives drag-drop, Open With
+  (open-in-tab), and launch opening per type, incl. multi-file drop
+  naming skipped files, mixed known+unknown drop, tab dedupe, and
+  missing-file wording. Open Recent was already pinned for FCS
+  (headless-flowjo-chain31); Recent for `.hlx` rides the same
+  open-projects → open-in-tab route now pinned here.
+- **Updater flow had no E2E** — only dialog copy via a direct
+  `askToUpdate` call, and the mock's `setChannelManifest` was never
+  called. `headless-updater.spec.ts` now drives `checkForUpdates`
+  through manifest fetch → decide → prompt → download → apply → quit
+  (macOS), Later, up-to-date, and the Windows manual-download path.
+- **Mock shell fidelity:** the mocked bridge accepted every file
+  extension on every read command and invented its own missing-file
+  wording, so a `.pzfx` handed to the project opener "opened" as a
+  damaged project in E2E while the real shell refuses the read and
+  the app points at Import/Convert (FF-F15), and a missing `.hlx`
+  read as damaged instead of couldn't-be-found (FF-F11). The mock now
+  enforces the shell's per-command extension allowlists and error
+  prefixes (`file_io.rs`), and `open_projects` emits `open-in-tab`
+  for seeded files like the shell does. A mock that is kinder than
+  the shell proves a shell that does not exist.
+- **Parallel lanes/shards:** the Vite port was hardcoded (4178), so a
+  second lane's suite on one box died instantly. `TITER_E2E_PORT`
+  overrides it (default unchanged):
+  `TITER_E2E_PORT=4187 npx playwright test … --workers=2`. A
+  non-default port also gets its own failure-diagnostics dir
+  (`test-results-<port>`, or `TITER_E2E_OUTPUT_DIR`) and its own
+  coverage raw dir (`coverage/raw-<port>`, or
+  `TITER_COVERAGE_RAW_DIR`), so parallel runs cannot delete or mix
+  each other's traces or coverage.
+- Fixed sleeps: status-live's 6.5 s auto-dismiss sleep is now a fake
+  clock fast-forward; eyedropper6's 500 ms waits are observable-state
+  polls and its unasserted /tmp screenshots are gone. Most remaining
+  `waitForTimeout` uses are negative-proof windows (cancel imports
+  nothing, stranger frame messages never land) where no observable
+  state exists to poll — keep those bounded and commented. Two are
+  outstanding readiness sleeps, not negative proofs:
+  `terminal.spec.ts` waits 300 ms for a command to start before
+  interrupting it, and `pinned-followups8.spec.ts` waits 2 s after
+  clicking a tab before focusing it (plus a 500 ms settle).
+
+Still open (named, not hidden): Open Recent click-through for
+`.hlx`/`.csv` (route pinned, Welcome click only pinned for FCS);
+`.pzm` method apply and `.pzt` template open entry paths; graph
+export formats (PNG/PDF/TIFF…) through the UI save path (Plotly SVG
+determinism is pinned, format allowlist is node-pinned); MCP
+tools/list surface (cargo-pinned, not Playwright); AI-chat provider
+round-trip with a fake provider. The numeric pins duplicate node
+reference values by design (migration pins) — they prove the job
+path, not the math, and are the first candidates to thin if wall
+time forces it.

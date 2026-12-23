@@ -43,6 +43,8 @@ import {
   modelSpec,
   parseFit,
   prepareFit,
+  addOmitted,
+  NO_OMITTED,
   profileCiStatements,
   withNlsControl,
   type AppliedFitOptions,
@@ -479,12 +481,14 @@ export async function runNonlinearRegression(
     let anyRetried = false;
     let retryMethod: string | undefined;
     let multiRangeExcluded = 0;
+    let multiOmitted = NO_OMITTED;
     // Seq 200: the fitted sets BEFORE ROUT — the cleaned-data table's rows.
     const multiPreRout: { yCol: Column; xs: number[]; ys: number[]; rows: number[]; columns: string[] }[] = [];
     for (const name of params.ys!) {
       let prep = prepareFit(columns, name, model, fixedNames.length, spec, fitRange(params), undefined, replicates);
       if ("error" in prep) return prep;
       multiRangeExcluded += prep.rangeExcluded;
+      multiOmitted = addOmitted(multiOmitted, prep.omitted);
       // Seq 200: 1/Y^K takes its exponent; fitting means takes the set's
       // own columns for the 1/SD² spread (not the whole table's).
       const setCols = datasetColumns(yColsAll, name);
@@ -595,7 +599,7 @@ export async function runNonlinearRegression(
       [],
       [],
       titles,
-      { xs: multiSets[0].xs, ys: multiSets[0].ys, rangeExcluded: multiRangeExcluded },
+      { xs: multiSets[0].xs, ys: multiSets[0].ys, rangeExcluded: multiRangeExcluded, omitted: multiOmitted },
       anyRetried || undefined,
       retryMethod,
       params,
@@ -736,12 +740,14 @@ export async function runNonlinearRegression(
 
   let second: { xs: number[]; ys: number[]; rows: number[]; columns: string[] } | undefined;
   let secondRangeExcluded = 0;
+  let secondOmitted = NO_OMITTED;
   // Seq 200: the second set's pre-ROUT prep — the cleaned-data table's rows.
   let secondPreRout: { yCol: Column; xs: number[]; ys: number[]; rows: number[]; columns: string[] } | undefined;
   if (other) {
     const p = prepareFit(columns, params.compareWith, model, 0, undefined, fitRange(params), undefined, replicates);
     if ("error" in p) return p;
     secondRangeExcluded = p.rangeExcluded;
+    secondOmitted = p.omitted;
     secondPreRout = p;
     // ROUT: the second set's outliers found on its own fit, then left out —
     // a comparison refuses weights/fixed/bounds, so the plain spec fits it.
@@ -902,7 +908,7 @@ export async function runNonlinearRegression(
         [],
         [],
         titles,
-        { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded },
+        { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded, omitted: addOmitted(first.omitted, secondOmitted) },
         undefined,
         undefined,
         params,
@@ -934,7 +940,7 @@ export async function runNonlinearRegression(
       // One R call already ran; reuse its entries by re-reading them out of
       // the same shape — simplest is to keep the parsed fit and build the
       // result from it (no second R call).
-      return assembleResult(model, spec, xCol, pooledY, other, sets, [fitted], [], [], titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, fitted.retried, fitted.retryMethod, params, [], "", false, rout, sets.length > 1, cleanedTable, summarySets);
+      return assembleResult(model, spec, xCol, pooledY, other, sets, [fitted], [], [], titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded, omitted: addOmitted(first.omitted, secondOmitted) }, fitted.retried, fitted.retryMethod, params, [], "", false, rout, sets.length > 1, cleanedTable, summarySets);
     } catch (err) {
       if (isTwoSiteCompetition(model)) return twoSiteError;
       return fitError(err, model);
@@ -1014,6 +1020,6 @@ export async function runNonlinearRegression(
       high: inverted ? null : high,
     };
   });
-  return assembleResult(model, spec, xCol, pooledY, other, sets, parsed, interpolated, v, titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded }, retried, retryMethod, params, [], "", invertedCI, rout, sets.length > 1, cleanedTable, summarySets);
+  return assembleResult(model, spec, xCol, pooledY, other, sets, parsed, interpolated, v, titles, { ...first, rangeExcluded: first.rangeExcluded + secondRangeExcluded, omitted: addOmitted(first.omitted, secondOmitted) }, retried, retryMethod, params, [], "", invertedCI, rout, sets.length > 1, cleanedTable, summarySets);
 }
 

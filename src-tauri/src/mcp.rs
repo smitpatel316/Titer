@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 123 tools: 33 read-only (list/read/job/
-// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the plane4 lane B draft-workflow validator + the seq 328 compatibility preflight + the seq 964 preferences read + update status)
-// and 90 mutating (incl. the plane4 lane B batch-run-analysis + run-workflow tools + the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools + the seq 964 set-preference tool), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 130 tools: 36 read-only (list/read/job/
+// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the plane4 lane B draft-workflow validator + the seq 328 compatibility preflight + the seq 964 preferences read + update status + AI-provider list + template list + gallery list)
+// and 94 mutating (incl. the plane4 lane B batch-run-analysis + run-workflow tools + the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools + the seq 964 set-preference + feedback-sharing + template-folder + save-as-template + duplicate-gallery-graphs tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — short version: rmcp is the official Rust
@@ -40,7 +40,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 123 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 130 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
@@ -127,15 +127,18 @@ const MAX_ERROR_FIELD_CHARS: usize = 200;
 const OPT_IN_FILE: &str = "mcp-opt-in.json";
 
 /// The persisted tool-allowlist record: `{"groups": ["read", "analyses"],
-/// "ts": <unix seconds>}`. Written by `mcp_set_allowlist` every time the
-/// user flips a group toggle in Settings → AI Connections; read live by
-/// every `tools/list` and `tools/call` (seq 540), so a toggle change takes
-/// effect for already-connected sessions too — and
-/// `notifications/tools/list_changed` tells live clients to re-list.
-/// Same shape as the opt-in and feedback-consent records beside it, same
-/// 0700 directory, same owner-only (0600) file. Missing, unreadable, or
-/// malformed reads as the default-on set (every group except
-/// destructive/export/cloud/project/feedback/flow).
+/// "ts": <unix seconds>, "version": 1}`. Written by `mcp_set_allowlist`
+/// every time the user flips a group toggle in Settings → AI
+/// Connections; read live by every `tools/list` and `tools/call`
+/// (seq 540), so a toggle change takes effect for already-connected
+/// sessions too — and `notifications/tools/list_changed` tells live
+/// clients to re-list. Same 0700 directory and owner-only (0600)
+/// file as the records beside it. Only a missing record reads as
+/// the default-on set (every group except
+/// destructive/export/cloud/project/feedback/flow); unreadable or
+/// malformed records fail closed with nothing enabled, and an
+/// unversioned pre-2.16 record holding exactly `["read"]` migrates
+/// once to the default-on set (sweep 163).
 const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
 /// The feedback server: `POST {this}` with one saved entry's JSON, and it
@@ -1263,6 +1266,7 @@ mod settings;
 mod tools_analyses;
 mod tools_graphs;
 mod tools_read;
+mod tools_settings;
 mod tools_tables;
 #[cfg(test)]
 mod tests;
@@ -1376,7 +1380,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 123 tools. Returns the new header value, or `None` when the type is
+/// 130 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -1416,6 +1420,7 @@ impl TiterMcpServer {
             + Self::tools_tables()
             + Self::tools_analyses()
             + Self::tools_graphs()
+            + Self::tools_settings()
     }
 
     /// The router, for in-process dispatch from the AI chat backend:
@@ -1430,9 +1435,10 @@ impl TiterMcpServer {
         // The allowlist (contract §12) is NOT read here: `call_tool` and
         // `list_tools` read it live on every request, so a toggle change
         // in Settings takes effect for already-connected sessions too
-        // (seq 540) — a fresh state with no `mcp/` directory yet reads as
-        // the default-on set (all groups except the opt-in
-        // destructive/export/cloud/project/feedback/flow groups).
+        // (seq 540) — a known `mcp/` directory with no record yet
+        // reads as the default-on set (all groups except the opt-in
+        // destructive/export/cloud/project/feedback/flow groups),
+        // while an unknown directory fails closed (sweep 163).
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
@@ -1857,10 +1863,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 123 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): most groups are on by default (88 tools); destructive, export, cloud, project, \
+                It exposes up to 130 tools, gated by the allowlist in Settings → AI Connections \
+                (contract §12): most groups are on by default (93 tools); destructive, export, cloud, project, \
                 feedback and flow groups are opt-in, and the user can change groups there — a tool that is not listed cannot be called. \
-                33 of the 123 are read-only and 90 are not (they change the project, write files, use the clipboard, or reach the network). \
+                36 of the 130 are read-only and 94 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -1879,14 +1885,16 @@ impl ServerHandler for TiterMcpServer {
                 titer_sample_size_power (sample size & power math — pure computation, no data table), \
                 titer_recommend_tests (guided test advisor — ranked statistical test recommendations with optional table compatibility), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
-                titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the agent-visible scalar Preferences-dialog settings), \
-                and titer_update_status (running vs latest version; never installs). \
+                titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the Preferences-dialog settings, object settings included, plus feedback sharing read-only), \
+                titer_list_ai_providers (configured AI provider and models; never keys), titer_list_templates (built-in and shared templates), \
+                titer_list_gallery (every graph in the project), and titer_update_status (running vs latest version; never installs). \
                 Mutating tools change the project: create/open/save/import/close projects, open/close/switch/reorder tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, organise tables into folders, update sheet metadata (note, tags, highlight), activate a sheet, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
-                graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, batch-run an analysis across tables, \
+                graphs, duplicate gallery graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, batch-run an analysis across tables, \
                 run a workflow recipe, run scripts, \
-                export graphs/figures/tables, and use Box cloud storage. Two mutating tools do not touch the project: \
-                titer_set_preference sets one agent-visible scalar Preferences-dialog setting, and titer_send_feedback \
+                export graphs/figures/tables, save the project as a template/example/method file, and use Box cloud storage. Mutating tools that do not touch the project: \
+                titer_set_preference sets one Preferences-dialog setting (object settings as partial objects), titer_manage_template_folders registers template folders, \
+                titer_set_feedback_sharing sets the feedback-sharing consent (feedback group), and titer_send_feedback \
                 saves the report on this machine for the user to review, and sends it to the Titer team only if the user has turned on \
                 feedback sharing in Settings → AI Connections. \
                 Most mutating tools answer directly (they wait up to 30 seconds, exports 120); \

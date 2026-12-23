@@ -43,7 +43,11 @@ import {
   type TableSizeBucket,
   type TimeBucket,
 } from "./telemetry-constants";
-import { telemetryCategoryOn, TELEMETRY_RELIABILITY_KEY as TELEMETRY_RELIABILITY_CONSENT_KEY } from "./telemetry-consent-state";
+import {
+  telemetryCategoryOn,
+  writeTelemetryCategoryFlag,
+  TELEMETRY_RELIABILITY_KEY as TELEMETRY_RELIABILITY_CONSENT_KEY,
+} from "./telemetry-consent-state";
 
 /** Coarse duration buckets, shared by cold-start and large-open times.
  *  Boundaries: `<1000ms`, `1000–1999`, `2000–4999`, `5000–9999`,
@@ -184,15 +188,14 @@ export function loadTelemetryReliabilityConsent(): boolean {
 
 /** Persist consent. Turning OFF discards every queued rollup and the
  *  pending-session marker at once (the category stops collecting
- *  immediately and keeps nothing). Never throws. */
+ *  immediately and keeps nothing). The write is verified; one that
+ *  cannot be persisted is held as a session override, so turning
+ *  OFF with a throwing store reads OFF this run instead of
+ *  resolving back ON under the never-asked default (sweep 163).
+ *  Never throws. */
 export function saveTelemetryReliabilityConsent(on: boolean): void {
-  try {
-    const s = storageOrNull();
-    if (s) s.setItem(TELEMETRY_RELIABILITY_CONSENT_KEY, on ? "1" : "0");
-    if (!on) clearTelemetryReliabilityData();
-  } catch {
-    // Consent that cannot be stored reads as off — the safe direction.
-  }
+  writeTelemetryCategoryFlag("reliability", on);
+  if (!on) clearTelemetryReliabilityData();
   try {
     if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_RELIABILITY_CHANGED_EVENT));
   } catch {
