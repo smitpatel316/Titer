@@ -30,8 +30,9 @@ Therefore:
   gated on the worker's `UPLOAD_TOKEN` secret, which is rotated per
   publish run and not stored — so between publishes the aggregates
   cannot be read until the next publish sets a known token. That is
-  a known operability gap, not a collection failure: opt-in payloads
-  are accepted and aggregated regardless.
+  a known operability gap, not a collection failure: consented
+  payloads (default-on with opt-out since 2.16) are accepted and
+  aggregated regardless.
 - Never generate or configure production keys for this; the route needs
   no secrets (no auth, no signing — identity is deliberately absent).
 

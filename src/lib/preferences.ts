@@ -12,7 +12,7 @@
 // format.ts can import this module and stay pure.
 
 import { preserveCorruptStoredValue } from "./stored";
-import { telemetryCategoryOn, TELEMETRY_USAGE_KEY } from "./telemetry-consent-state";
+import { telemetryCategoryOn, writeTelemetryCategoryFlag, TELEMETRY_USAGE_KEY } from "./telemetry-consent-state";
 
 // ── Zoom Reset on Switch (L1) ────────────────────────────────────────────
 
@@ -710,12 +710,12 @@ export function loadTelemetryUsage(): boolean {
 
 /** Persist the consent. Turning it off should go through
  *  `setUsageTelemetryConsent` (telemetry-usage.ts), which discards the
- *  accumulated counters at once; this setter only stores the flag. */
+ *  accumulated counters at once; this setter only stores the flag.
+ *  The write is verified; one that cannot be persisted is held as
+ *  a session override, so turning OFF with a throwing store reads
+ *  OFF this run instead of resolving back ON under the
+ *  never-asked default (sweep 163). */
 export function saveTelemetryUsage(on: boolean): void {
-  try {
-    localStorage.setItem(TELEMETRY_USAGE_KEY, on ? "1" : "0");
-  } catch {
-    // Not kept: the stored-state resolution applies next launch.
-  }
+  writeTelemetryCategoryFlag("usage", on);
   if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_USAGE_CHANGED_EVENT));
 }

@@ -6,7 +6,12 @@
 // sends still fail quietly when offline and payloads wait in the
 // inspectable on-device queue (Preferences shows and can delete
 // them); nothing is lost and nothing leaves the machine without
-// consent.
+// consent — and nothing is built or sent at all until the
+// first-run notice has been settled (sweep 163): an unset
+// category resolves ON under the default, so without this gate a
+// day-2 startup flush sent before the notice was ever answered,
+// contradicting the notice's guarantee. Collection may run while
+// the notice is pending; the counters simply wait on-device.
 import {
   buildTelemetryPayload,
   enqueueTelemetryPayload,
@@ -17,6 +22,7 @@ import {
   saveTelemetryQueueState,
 } from "./telemetry-schema";
 import { currentTelemetryContext, loadTelemetryConsent, telemetryToday } from "./telemetry-consent";
+import { telemetryNoticeSettled } from "./telemetry-consent-state";
 import { buildUsageRollup, resetUsageAfterSuccessfulSend } from "./telemetry-usage";
 import { getReliabilityRollup } from "./telemetry-reliability";
 import { postTelemetryJson, sendTelemetryPayload } from "./telemetry-send";
@@ -116,6 +122,12 @@ async function flushTelemetryQueueOnce(deps: TelemetryFlushDeps): Promise<Teleme
     }
   }
   try {
+    // Collect-but-don't-send while the first-run notice is
+    // pending: no payload is built and nothing is posted until
+    // the user has answered it (or settled the old ask).
+    if (!telemetryNoticeSettled()) {
+      return loadTelemetryQueue().length > 0 ? "queued" : "idle";
+    }
     const consent = loadTelemetryConsent();
     if (!consent.usage && !consent.reliability) return "off";
     const today = deps.today ?? telemetryToday();

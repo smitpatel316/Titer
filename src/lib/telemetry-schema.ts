@@ -32,6 +32,7 @@
 import { preserveCorruptStoredValue } from "./stored";
 import {
   telemetryConsentState,
+  writeTelemetryCategoryFlag,
   TELEMETRY_RELIABILITY_KEY,
   TELEMETRY_USAGE_KEY,
 } from "./telemetry-consent-state";
@@ -672,16 +673,17 @@ export function loadTelemetryConsent(): TelemetryConsent {
  * Persists the given categories and dispatches the change event. Saving
  * a category OFF also discards that category's queued payloads at once
  * (stop collection AND drop what is waiting) — the discard is part of
- * saving, not a step Lane D can forget. Never throws.
+ * saving, not a step Lane D can forget. Only an actual boolean is
+ * written: a partial record with an undefined category leaves that
+ * category untouched (sweep 163 — it previously wrote "0"). Writes
+ * go through the verified writer, so a throwing store holds the
+ * choice as a session override instead of resolving back ON under
+ * the never-asked default. Never throws.
  */
 export function saveTelemetryConsent(consent: Partial<TelemetryConsent>): void {
-  try {
-    if ("usage" in consent) localStorage.setItem(TELEMETRY_USAGE_KEY, consent.usage === true ? "1" : "0");
-    if ("reliability" in consent) {
-      localStorage.setItem(TELEMETRY_RELIABILITY_KEY, consent.reliability === true ? "1" : "0");
-    }
-  } catch {
-    // Not kept: the next launch reads the previous choice.
+  if (typeof consent.usage === "boolean") writeTelemetryCategoryFlag("usage", consent.usage);
+  if (typeof consent.reliability === "boolean") {
+    writeTelemetryCategoryFlag("reliability", consent.reliability);
   }
   if (consent.usage === false) discardQueuedTelemetryCategory("usage");
   if (consent.reliability === false) discardQueuedTelemetryCategory("reliability");

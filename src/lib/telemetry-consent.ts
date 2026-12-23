@@ -27,9 +27,12 @@ import {
   type TelemetryPayload,
 } from "./telemetry-schema";
 import {
+  clearTelemetrySessionOverride,
   storedTelemetryChoice,
   telemetryCategoryOn,
   telemetryNoticeSettled,
+  writeTelemetryCategoryFlag,
+  writeTelemetryFlag,
   TELEMETRY_ASKED_KEY,
   TELEMETRY_RELIABILITY_KEY,
   TELEMETRY_USAGE_KEY,
@@ -45,43 +48,6 @@ export { TELEMETRY_ASKED_KEY, TELEMETRY_RELIABILITY_KEY, TELEMETRY_USAGE_KEY };
 
 /** Dispatched after any consent change, so open surfaces re-read. */
 export const TELEMETRY_CONSENT_CHANGED_EVENT = "titer:telemetry-consent-changed";
-
-function writeFlag(key: string, on: boolean): void {
-  if (on) {
-    try {
-      localStorage.setItem(key, "1");
-    } catch {
-      // Not kept: the stored-state resolution applies next launch.
-    }
-    return;
-  }
-  // Sweep 131 + default-on: turning OFF must not silently leave a
-  // stored "1", and merely removing the key is no longer enough —
-  // absent reads ON for a never-asked install. Verify by read-back;
-  // retry the "0" write after a remove; if "0" still cannot be
-  // persisted, settle the notice marker as the last resort so the
-  // absent key resolves OFF (fail-safe: the other category also
-  // reads off rather than this one reviving).
-  try {
-    localStorage.setItem(key, "0");
-  } catch {
-    // Fall through to the read-back/retry below.
-  }
-  try {
-    if (localStorage.getItem(key) !== "0") {
-      localStorage.removeItem(key);
-      localStorage.setItem(key, "0");
-    }
-  } catch {
-    // Fall through to the last-resort check below.
-  }
-  try {
-    if (localStorage.getItem(key) !== "0") localStorage.setItem(TELEMETRY_ASKED_KEY, "1");
-  } catch {
-    // Nothing more can be done through this storage; the purge in
-    // setTelemetryConsent still discards queued data immediately.
-  }
-}
 
 function dispatchChanged(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(TELEMETRY_CONSENT_CHANGED_EVENT));
@@ -106,7 +72,13 @@ export function installTelemetryConsentStorageSync(
   target: Pick<Window, "addEventListener" | "removeEventListener">,
 ): () => void {
   const onStorage = (event: Event) => {
-    if (isTelemetryConsentStorageKey((event as StorageEvent).key)) dispatchChanged();
+    const key = (event as StorageEvent).key;
+    if (isTelemetryConsentStorageKey(key)) {
+      // Another window's persisted choice wins over a session
+      // override whose own persistence failed here.
+      clearTelemetrySessionOverride(key);
+      dispatchChanged();
+    }
   };
   target.addEventListener("storage", onStorage);
   return () => target.removeEventListener("storage", onStorage);
@@ -130,23 +102,24 @@ export function loadTelemetryConsent(): { usage: boolean; reliability: boolean }
   return { usage: loadTelemetryUsage(), reliability: loadTelemetryReliability() };
 }
 
-const KEY_FOR: Record<TelemetryCategory, string> = {
-  usage: TELEMETRY_USAGE_KEY,
-  reliability: TELEMETRY_RELIABILITY_KEY,
-};
-
 /** Set one category's consent. Turning OFF takes effect at once: queued
  *  payloads lose that category (a payload left with neither is removed)
  *  and the on-device rollup for it is discarded. Turning on only records
- *  the choice — collection is lanes B/C's counters, gated on this flag. */
-export function setTelemetryConsent(category: TelemetryCategory, on: boolean): void {
-  writeFlag(KEY_FOR[category], on);
+ *  the choice — collection is lanes B/C's counters, gated on this flag.
+ *  The write is verified by read-back; a choice that cannot be
+ *  persisted is held as a session override (reads as chosen this
+ *  run) and false is returned. It never settles the notice marker
+ *  as a fallback — that flipped the other category and suppressed
+ *  the notice (sweep 163). */
+export function setTelemetryConsent(category: TelemetryCategory, on: boolean): boolean {
+  const persisted = writeTelemetryCategoryFlag(category, on);
   if (!on) {
     discardQueuedTelemetryCategory(category);
     if (category === "usage") discardUsageCounters();
     else clearTelemetryReliabilityData();
   }
   dispatchChanged();
+  return persisted;
 }
 
 /** Turn usage consent on/off (see setTelemetryConsent). */
@@ -165,10 +138,13 @@ export function loadTelemetryAsked(): boolean {
 }
 
 /** Record the first-run notice as settled — forever. Toggling consent
- *  in Preferences never resets this, so the notice cannot nag. */
-export function markTelemetryAsked(): void {
-  writeFlag(TELEMETRY_ASKED_KEY, true);
+ *  in Preferences never resets this, so the notice cannot nag.
+ *  Returns whether the marker persisted (verified by read-back);
+ *  on failure the notice simply shows again next launch. */
+export function markTelemetryAsked(): boolean {
+  const persisted = writeTelemetryFlag(TELEMETRY_ASKED_KEY, true);
   dispatchChanged();
+  return persisted;
 }
 
 /** Whether the first-run notice should show: once, until settled.
@@ -182,18 +158,35 @@ export function shouldAskTelemetry(): boolean {
  *  an explicit "1" for each category that is still unset — a category
  *  the user already turned off explicitly in Preferences before
  *  answering stays off. Turn-off writes explicit "0" for both, which
- *  also discards queued payloads and rollups at once. Either way the
- *  notice is marked settled, so the resolution can never drift. */
-export function settleTelemetryNotice(keepOn: boolean): void {
+ *  also discards queued payloads and rollups at once.
+ *
+ *  The settled marker is written only after every category's
+ *  effective choice is verified persisted (sweep 163): previously a
+ *  keep-on whose "1" writes failed but whose marker succeeded left
+ *  unset categories resolving OFF forever — the opposite of the
+ *  choice — and a turn-off fallback settled the marker, flipping
+ *  the other category and suppressing the notice. On any
+ *  persistence failure the notice is left unsettled (it shows
+ *  again next launch, when persistence is retried), the choice
+ *  still reads as chosen this run via the session override, and
+ *  false is returned. */
+export function settleTelemetryNotice(keepOn: boolean): boolean {
+  let persisted = true;
   if (keepOn) {
     for (const category of ["usage", "reliability"] as const) {
-      if (storedTelemetryChoice(category) === null) setTelemetryConsent(category, true);
+      const choice = storedTelemetryChoice(category);
+      // Materialize whichever effective choice this category has:
+      // unset defaults on; an explicit/session off stays off. Both
+      // must be persisted before the marker can settle, or the
+      // settled resolution would invert them.
+      if (!setTelemetryConsent(category, choice !== false)) persisted = false;
     }
   } else {
-    setTelemetryConsent("usage", false);
-    setTelemetryConsent("reliability", false);
+    if (!setTelemetryConsent("usage", false)) persisted = false;
+    if (!setTelemetryConsent("reliability", false)) persisted = false;
   }
-  markTelemetryAsked();
+  if (!persisted) return false;
+  return markTelemetryAsked();
 }
 
 /** Today's local calendar day, YYYY-MM-DD — the finest timestamp

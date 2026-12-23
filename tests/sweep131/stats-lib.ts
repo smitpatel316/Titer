@@ -61,6 +61,7 @@ await check("1 anova summary dm divides before differencing", () => {
 
 // 2+4. flush: post-send reset dropped; designated window + single-flight
 await check("2 flush keeps counters recorded during POST", async () => {
+  store.set("titer.telemetry.asked", "1"); // notice settled (sweep 163)
   setTelemetryConsent("usage", true);
   recordAnalysisRun("anova");
   const outcome = await flushTelemetryQueue({
@@ -75,6 +76,7 @@ await check("2 flush keeps counters recorded during POST", async () => {
   strictEqual(readUsageAccumulator().analysesRunByType["anova"], undefined, "sent count drained at enqueue");
 });
 await check("4 flush: non-first window does not POST; concurrent calls single-flight", async () => {
+  store.set("titer.telemetry.asked", "1"); // notice settled (sweep 163)
   setTelemetryConsent("usage", true);
   recordAnalysisRun("anova");
   let posts = 0;
@@ -173,12 +175,14 @@ await check("8 graphsShowingDataSet: bubble/CIF/histogram/volcano/ROC pick subse
 });
 
 // 9. consent OFF persist failure leaves OFF
-await check("9 consent OFF write failure removes key (reads OFF)", () => {
+await check("9 consent OFF write failure reads OFF (session override)", () => {
   setTelemetryConsent("usage", true);
   strictEqual(loadTelemetryConsent().usage, true);
   failSetFor = "titer.telemetry-usage";
   setTelemetryConsent("usage", false);
   strictEqual(loadTelemetryConsent().usage, false, "off despite setItem throwing");
+  failSetFor = null;
+  setTelemetryConsent("usage", true); // verified write clears the override
 });
 
 // 10+12. ingest empty + ranked per-key backing

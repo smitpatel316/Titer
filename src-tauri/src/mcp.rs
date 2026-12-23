@@ -127,15 +127,18 @@ const MAX_ERROR_FIELD_CHARS: usize = 200;
 const OPT_IN_FILE: &str = "mcp-opt-in.json";
 
 /// The persisted tool-allowlist record: `{"groups": ["read", "analyses"],
-/// "ts": <unix seconds>}`. Written by `mcp_set_allowlist` every time the
-/// user flips a group toggle in Settings → AI Connections; read live by
-/// every `tools/list` and `tools/call` (seq 540), so a toggle change takes
-/// effect for already-connected sessions too — and
-/// `notifications/tools/list_changed` tells live clients to re-list.
-/// Same shape as the opt-in and feedback-consent records beside it, same
-/// 0700 directory, same owner-only (0600) file. Missing, unreadable, or
-/// malformed reads as the default-on set (every group except
-/// destructive/export/cloud/project/feedback/flow).
+/// "ts": <unix seconds>, "version": 1}`. Written by `mcp_set_allowlist`
+/// every time the user flips a group toggle in Settings → AI
+/// Connections; read live by every `tools/list` and `tools/call`
+/// (seq 540), so a toggle change takes effect for already-connected
+/// sessions too — and `notifications/tools/list_changed` tells live
+/// clients to re-list. Same 0700 directory and owner-only (0600)
+/// file as the records beside it. Only a missing record reads as
+/// the default-on set (every group except
+/// destructive/export/cloud/project/feedback/flow); unreadable or
+/// malformed records fail closed with nothing enabled, and an
+/// unversioned pre-2.16 record holding exactly `["read"]` migrates
+/// once to the default-on set (sweep 163).
 const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
 /// The feedback server: `POST {this}` with one saved entry's JSON, and it
@@ -1432,9 +1435,10 @@ impl TiterMcpServer {
         // The allowlist (contract §12) is NOT read here: `call_tool` and
         // `list_tools` read it live on every request, so a toggle change
         // in Settings takes effect for already-connected sessions too
-        // (seq 540) — a fresh state with no `mcp/` directory yet reads as
-        // the default-on set (all groups except the opt-in
-        // destructive/export/cloud/project/feedback/flow groups).
+        // (seq 540) — a known `mcp/` directory with no record yet
+        // reads as the default-on set (all groups except the opt-in
+        // destructive/export/cloud/project/feedback/flow groups),
+        // while an unknown directory fails closed (sweep 163).
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
