@@ -6,7 +6,11 @@ import { SidePanel, SidebarItem } from "../ui/layout";
 import { alert, popupMenu } from "../native";
 import { useOutline, useProjectActions, useProjectStore, type OutlineNode } from "../store/use-project-store";
 import { familyEntries, familySheetIds } from "../lib/sheet-navigation";
-import { groupTablesByFolder } from "../lib/table-folders";
+import {
+  groupTablesByFolder,
+  toggleManualFold,
+  transitionManualFolds,
+} from "../lib/table-folders";
 import type { TableFolder } from "../store/types";
 import { FLOW_GRAPH_OPTIONS } from "../views/graphs";
 import { isFlowEnabled } from "../flow/feature-flag";
@@ -496,43 +500,22 @@ export function ProjectSidebar({ workspaceItems }: {
   const activeFolderId = activeFolder?.id;
   const activeFolderCollapsed = activeFolder?.collapsed;
   React.useEffect(() => {
-    const manual = manuallyFoldedRef.current;
-    // Active sheet changed: a manual fold stands only for the sheet
-    // that was active when it was made (sweep 160/161).
-    for (const [folderId, foldedActiveNodeId] of manual) {
-      if (foldedActiveNodeId !== activeNodeId) manual.delete(folderId);
-    }
-    // Sweep 161: the manual fold only stands for its own folder —
-    // if the active sheet's folder is now a different one (the table
-    // was moved/ungrouped, its folder deleted, undo, MCP) without
-    // the sheet changing, the stale records for both the folder it
-    // left and the one it entered must not suppress an auto-unfold.
-    const prevActiveFolder = prevActiveFolderRef.current;
-    if (
-      prevActiveFolder &&
-      prevActiveFolder.activeNodeId === activeNodeId &&
-      prevActiveFolder.folderId !== activeFolderId
-    ) {
-      if (prevActiveFolder.folderId) manual.delete(prevActiveFolder.folderId);
-      if (activeFolderId) manual.delete(activeFolderId);
-    }
-    prevActiveFolderRef.current = { activeNodeId, folderId: activeFolderId };
-    // A folder that has been opened again, or deleted, no longer
-    // carries a manual-fold record.
-    for (const folderId of manual.keys()) {
-      const folder = folders.find((candidate) => candidate.id === folderId);
-      if (!folder || !folder.collapsed) manual.delete(folderId);
-    }
-    if (!activeFolderId || !activeFolderCollapsed) return;
-    if (manual.has(activeFolderId)) return;
-    setFolderCollapsed(activeFolderId, false, true);
+    // Sweep 163: the fold-record transitions are the pure
+    // transitionManualFolds helper (lib/table-folders), unit-
+    // tested there; this effect only applies its verdict.
+    const { state, autoUnfoldFolderId } = transitionManualFolds(
+      { manual: manuallyFoldedRef.current, prevActiveFolder: prevActiveFolderRef.current },
+      { activeNodeId, activeFolderId, activeFolderCollapsed, folders },
+    );
+    manuallyFoldedRef.current = state.manual;
+    prevActiveFolderRef.current = state.prevActiveFolder;
+    if (autoUnfoldFolderId) setFolderCollapsed(autoUnfoldFolderId, false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeNodeId, activeFolderId, activeFolderCollapsed]);
   // A folder fold/unfold by hand (row click, triangle, ←/→): record
   // a fold so the effect above does not fight it, clear on unfold.
   const toggleFolderCollapsed = (folder: TableFolder) => {
-    if (!folder.collapsed) manuallyFoldedRef.current.set(folder.id, activeNodeId);
-    else manuallyFoldedRef.current.delete(folder.id);
+    manuallyFoldedRef.current = toggleManualFold(manuallyFoldedRef.current, folder, activeNodeId);
     setFolderCollapsed(folder.id, !folder.collapsed);
   };
 

@@ -142,6 +142,14 @@ function rawNum(value: unknown): string {
   return typeof value === "string" ? value : num(value as number | null | undefined);
 }
 
+/** Sweep 163: a hand-edited cached result can carry a blank string
+ *  where a field is typed number — blank counts as absent, not
+ *  present, so it adds no column/header and no composite (" to ",
+ *  "[, ]", a bare "~"). */
+function present(value: unknown): boolean {
+  return value != null && !(typeof value === "string" && value.trim() === "");
+}
+
 export function mdTable(headers: string[], rows: string[][]): string[] {
   if (!rows.length) return [];
   const head = `| ${headers.map(mdCell).join(" | ")} |`;
@@ -236,26 +244,38 @@ export function formatAnalysisMarkdown(
     // CodeRabbit #460: a Cox coefficient's estimate is the log hazard but
     // its CI bounds are on the hazard-ratio scale — name the scale, and
     // carry the hazard ratio itself like the results view does.
-    const showHr = result.coefficients.some((c) => c.hazardRatio != null);
+    const showHr = result.coefficients.some((c) => present(c.hazardRatio));
     // Sweep 157: mirror the results view's DF / Dependency columns and
     // their predicates (analysis-results-view.tsx showDf /
     // showDependency) and column order — DF after the statistic,
     // Dependency last — instead of silently dropping them.
-    const showDf = result.coefficients.some((c) => c.df != null);
+    const showDf = result.coefficients.some((c) => present(c.df));
     const showDependency =
-      result.showDependency === true && result.coefficients.some((c) => c.dependency != null);
+      result.showDependency === true && result.coefficients.some((c) => present(c.dependency));
     const rows = result.coefficients.map((c) => [
       c.term,
-      c.unstable ? "Unstable" : c.ambiguous ? `~${rawNum(c.estimate)}` : rawCell(c.estimate),
-      c.unstable ? "Unstable" : c.ambiguous ? `~${rawNum(c.stdError)}` : rawCell(c.stdError),
+      c.unstable
+        ? "Unstable"
+        : c.ambiguous
+          ? present(c.estimate)
+            ? `~${rawNum(c.estimate)}`
+            : "—"
+          : rawCell(c.estimate),
+      c.unstable
+        ? "Unstable"
+        : c.ambiguous
+          ? present(c.stdError)
+            ? `~${rawNum(c.stdError)}`
+            : "—"
+          : rawCell(c.stdError),
       c.unstable ? "—" : rawCell(c.t),
       ...(showDf ? [rawCell(c.df)] : []),
       c.unstable ? "—" : rawP(c.p),
       c.unstable || c.ambiguous
         ? "Very wide"
-        : c.low == null && c.high == null
-          ? "—"
-          : `${rawNum(c.low)} to ${rawNum(c.high)}`,
+        : present(c.low) && present(c.high)
+          ? `${rawNum(c.low)} to ${rawNum(c.high)}`
+          : "—",
       ...(showHr ? [c.unstable ? "—" : rawCell(c.hazardRatio)] : []),
       ...(showDependency ? [rawCell(c.dependency)] : []),
     ]);
@@ -275,13 +295,13 @@ export function formatAnalysisMarkdown(
   if (result.comparisons && result.comparisons.length > 0) {
     const effectHeader = result.comparisonsEffect ?? "Diff";
     const pHeader = result.comparisonsQValues ? "q value" : "Adjusted P";
-    const hasCi = result.comparisons.some((c) => c.low !== undefined || c.high !== undefined);
+    const hasCi = result.comparisons.some((c) => present(c.low) || present(c.high));
     const headers = hasCi ? ["Comparison", effectHeader, "95% CI", pHeader] : ["Comparison", effectHeader, pHeader];
     const rows = result.comparisons.map((c) => {
       const pair = `${c.group1} vs. ${c.group2}`;
       if (hasCi) {
         const ci =
-          c.low != null && c.high != null ? `[${rawCell(c.low)}, ${rawCell(c.high)}]` : "—";
+          present(c.low) && present(c.high) ? `[${rawCell(c.low)}, ${rawCell(c.high)}]` : "—";
         return [pair, rawCell(c.diff), ci, rawP(c.p)];
       }
       return [pair, rawCell(c.diff), rawP(c.p)];
@@ -296,21 +316,22 @@ export function formatAnalysisMarkdown(
     // them, instead of silently dropping them from the copy. Groups
     // without extras keep the original six-column table.
     const extras: [string, (g: (typeof result.groups)[number]) => string, (g: (typeof result.groups)[number]) => boolean][] = [
-      ["Sum", (g) => rawCell(g.sum), (g) => g.sum != null],
+      ["Sum", (g) => rawCell(g.sum), (g) => present(g.sum)],
       [
         "95% CI of mean",
-        (g) => (g.ciLow == null && g.ciHigh == null ? "—" : `${rawNum(g.ciLow)} to ${rawNum(g.ciHigh)}`),
-        (g) => g.ciLow != null || g.ciHigh != null,
+        (g) =>
+          present(g.ciLow) && present(g.ciHigh) ? `${rawNum(g.ciLow)} to ${rawNum(g.ciHigh)}` : "—",
+        (g) => present(g.ciLow) || present(g.ciHigh),
       ],
-      ["%CV", (g) => rawCell(g.cv), (g) => g.cv != null],
-      ["Geometric mean", (g) => rawCell(g.geoMean), (g) => g.geoMean != null],
-      ["Skewness", (g) => rawCell(g.skewness), (g) => g.skewness != null],
-      ["Kurtosis", (g) => rawCell(g.kurtosis), (g) => g.kurtosis != null],
-      ["Minimum", (g) => rawCell(g.min), (g) => g.min != null],
-      ["25th percentile", (g) => rawCell(g.q1), (g) => g.q1 != null],
-      ["75th percentile", (g) => rawCell(g.q3), (g) => g.q3 != null],
-      ["Maximum", (g) => rawCell(g.max), (g) => g.max != null],
-      ["Range", (g) => rawCell(g.range), (g) => g.range != null],
+      ["%CV", (g) => rawCell(g.cv), (g) => present(g.cv)],
+      ["Geometric mean", (g) => rawCell(g.geoMean), (g) => present(g.geoMean)],
+      ["Skewness", (g) => rawCell(g.skewness), (g) => present(g.skewness)],
+      ["Kurtosis", (g) => rawCell(g.kurtosis), (g) => present(g.kurtosis)],
+      ["Minimum", (g) => rawCell(g.min), (g) => present(g.min)],
+      ["25th percentile", (g) => rawCell(g.q1), (g) => present(g.q1)],
+      ["75th percentile", (g) => rawCell(g.q3), (g) => present(g.q3)],
+      ["Maximum", (g) => rawCell(g.max), (g) => present(g.max)],
+      ["Range", (g) => rawCell(g.range), (g) => present(g.range)],
     ];
     const shownExtras = extras.filter(([, , present]) => result.groups.some(present));
     const rows = result.groups.map((g) => [

@@ -18,6 +18,7 @@ import { MULTIPLE_WIZARDS } from "../../src/views/analyses/wizards/multiple";
 import { COLUMN_WIZARDS } from "../../src/views/analyses/wizards/column";
 import { answersFromParams } from "../../src/views/analyses/wizards/params-to-answers";
 import type { TableData } from "../../src/store/types";
+import { toggleManualFold, transitionManualFolds } from "../../src/lib/table-folders";
 
 let pass = 0;
 let fail = 0;
@@ -296,11 +297,25 @@ const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 
   // on active-sheet change, on the sheet moving out of / into a
   // folder (or its folder being deleted), and when the folder is
   // opened again or deleted. Folder row/triangle focus the tree.
-  check("sweep162 manual folds are per-folder", sidebar.includes("useRef<Map<string, string | null>>(new Map())") && sidebar.includes("manuallyFoldedRef.current.set(folder.id, activeNodeId)"));
-  check("sweep162 manual fold clears on active sheet change", sidebar.includes("if (foldedActiveNodeId !== activeNodeId) manual.delete(folderId);"));
-  check("sweep162 manual fold clears on move-out/delete", sidebar.includes("manual.delete(prevActiveFolder.folderId)") && sidebar.includes("if (activeFolderId) manual.delete(activeFolderId);"));
-  check("sweep162 manual fold clears when folder opened/deleted", sidebar.includes("if (!folder || !folder.collapsed) manual.delete(folderId);"));
-  check("sweep162 manual fold suppresses auto-unfold for its folder", sidebar.includes("if (manual.has(activeFolderId)) return;"));
+  // Sweep 163: behavioural, via the pure helper the sidebar wires.
+  check("sweep163 sidebar wires fold helper", sidebar.includes("useRef<Map<string, string | null>>(new Map())") && sidebar.includes("transitionManualFolds(") && sidebar.includes("toggleManualFold("));
+  {
+    const folded = (id: string) => ({ id, collapsed: true });
+    let manual = toggleManualFold(new Map(), { id: "f1", collapsed: false }, "s1");
+    manual = toggleManualFold(manual, { id: "f2", collapsed: false }, "s1");
+    check("sweep163 manual folds are per-folder", manual.size === 2 && manual.get("f1") === "s1" && manual.get("f2") === "s1");
+    const base = { manual, prevActiveFolder: { activeNodeId: "s1", folderId: "f1" } };
+    const stands = transitionManualFolds(base, { activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: true, folders: [folded("f1"), folded("f2")] });
+    check("sweep163 manual fold suppresses auto-unfold for its folder", stands.autoUnfoldFolderId === null && stands.state.manual.size === 2);
+    const switched = transitionManualFolds(base, { activeNodeId: "s2", activeFolderId: "f1", activeFolderCollapsed: true, folders: [folded("f1"), folded("f2")] });
+    check("sweep163 manual fold clears on active sheet change", switched.autoUnfoldFolderId === "f1" && switched.state.manual.size === 0);
+    const moved = transitionManualFolds(base, { activeNodeId: "s1", activeFolderId: "f2", activeFolderCollapsed: true, folders: [folded("f1"), folded("f2")] });
+    check("sweep163 manual fold clears on move-out/into", moved.autoUnfoldFolderId === "f2" && moved.state.manual.size === 0);
+    const opened = transitionManualFolds(base, { activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: false, folders: [{ id: "f1", collapsed: false }, folded("f2")] });
+    check("sweep163 manual fold clears when folder opened/deleted", opened.state.manual.size === 1 && opened.state.manual.has("f2"));
+    const refolded = transitionManualFolds(opened.state, { activeNodeId: "s1", activeFolderId: "f1", activeFolderCollapsed: true, folders: [folded("f1"), folded("f2")] });
+    check("sweep163 external refold auto-unfolds", refolded.autoUnfoldFolderId === "f1");
+  }
   check("sweep161 folder row/triangle focus via selectFolder", sidebar.split("selectFolder(folder.id);").length - 1 === 2);
 
   const picker = src("src/components/remote-picker.tsx");

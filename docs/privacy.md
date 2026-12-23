@@ -10,8 +10,9 @@ page says exactly what each of them sends.
 
 Titer has two kinds of anonymous, aggregate telemetry about how the
 app itself behaves: usage counts and reliability counts. Both are
-**on by default** for new installs, each one separately switchable in
-**Preferences ▸ Privacy**, and a one-time first-run notice says so and
+**on by default** for new installs and for existing installs that were
+never asked, each one separately switchable in
+**Preferences ▸ Privacy**, and a one-time notice says so and
 offers a one-click turn-off. If you turned a kind off before — or
 declined it under the old opt-in ask — it stays off; defaults never
 override a choice you already made. Turning one off stops it
