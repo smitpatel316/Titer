@@ -817,7 +817,12 @@ pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let temporary = path.with_extension(format!("{}-{stamp}.tmp", std::process::id()));
+    // pid+nanos alone collides when concurrent writers in one process
+    // land in the same clock tick (WSL granularity) — create_new then
+    // fails File exists. A process-wide counter makes every temp unique.
+    static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = path.with_extension(format!("{}-{stamp}-{seq}.tmp", std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
