@@ -415,11 +415,11 @@ fn allowlist_file_read_defaults_and_ignores_unknown_groups() {
 fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
     // Sweep 163: a pre-2.16 record has no version and the old
     // fresh-install default was exactly ["read"], so honouring it
-    // exactly blocked the 88-tool default-on set forever. It
+    // exactly blocked the 93-tool default-on set forever. It
     // migrates once to the default-on set, stamped; a custom
     // unversioned set is preserved; after the migration, turning
     // back down to exactly ["read"] is an explicit choice and
-    // stays. An unknown directory fails closed (no 88 tools).
+    // stays. An unknown directory fails closed (no 93 tools).
     let dir = allowlist_scratch_dir("migrate-read", &["read"]);
     let default: HashSet<String> =
         ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
@@ -432,7 +432,7 @@ fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
         .and_then(|v| v.as_u64())
     };
     assert_eq!(read_allowlist_groups(&dir), default, "unversioned [read] migrates to default-on");
-    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 88, "88 tools after migration");
+    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 93, "93 tools after migration");
     assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "migration stamps the version");
     assert_eq!(read_allowlist_groups(&dir), default, "migrated once, not per read");
 
@@ -459,7 +459,7 @@ fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
         .expect("empty record");
     assert!(read_allowlist_groups(&dir).is_empty(), "explicit empty stays empty");
 
-    // Unknown directory: fail closed, never the 88-tool default.
+    // Unknown directory: fail closed, never the 93-tool default.
     let stateless = McpState::default();
     assert!(load_allowlist(&stateless).is_empty(), "no directory means no tools");
     let _ = std::fs::remove_dir_all(&dir);

@@ -15,13 +15,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error plain .mjs helper, no types
-import {
-  expandScript, failingSuitesSummary, fingerprintEnv, gateFingerprint, leafArgv, lockHash,
-  parseGateArgs, parseShard, pinNeeded, receiptValid, RECEIPT_STATUS_ARGS, setupStampValid,
-  uiArgv, uiLegName,
-} from "../scripts/gate.mjs";
+import { expandScript, failingSuitesSummary, fingerprintEnv, gateFingerprint, leafArgv, legReceiptReusable, lockHash, parseGateArgs, parseShard, pinNeeded, receiptValid, RECEIPT_STATUS_ARGS, setupStampValid, uiArgv, uiLegName } from "../scripts/gate.mjs";
 // @ts-expect-error plain .mjs helper, no types
-import { coverageEnv, isWholeSuite, shouldDeleteRaw } from "../scripts/run-headless-e2e.mjs";
+import { coverageEnv, coverageRawDir, isWholeSuite, shouldDeleteRaw } from "../scripts/run-headless-e2e.mjs";
 // @ts-expect-error plain .mjs helper, no types
 import { canUpdateBaseline, resolveRawDir, unresolvedSrcEntries } from "../scripts/coverage-report-lib.mjs";
 import { dedupeEntries, rawCapBytes, writeCoverageRaw } from "./ui/coverage-raw";
@@ -209,6 +205,32 @@ try {
 check("failing suites named", failingSuitesSummary([
   { leaf: "node a.ts", code: 1 }, { leaf: "node b.ts", code: 0 }, { leaf: "node c.ts", code: 2 },
 ]) === "failing suites (2): node a.ts; node c.ts");
+
+// CodeRabbit #513/#510 drain pins: skip vars fingerprint, shard
+// receipts never reused, per-port coverage raw dirs, unique raw names.
+check("fingerprint binds labelled-skip vars",
+  fingerprintEnv({ TITER_ALLOW_MISSING_CORPUS: "1", CHECK: "x" }).TITER_ALLOW_MISSING_CORPUS === "1" &&
+  fingerprintEnv({ TITER_ALLOW_MISSING_CORPUS: "1" }).CHECK === undefined &&
+  fingerprintEnv({ CHECK: "x" }).CHECK === "x");
+check("shard receipts not reusable, plain legs are",
+  !legReceiptReusable("ui-coverage-shard-1-of-2") && legReceiptReusable("ui-coverage") && legReceiptReusable("suites"));
+check("coverage raw dir per port, explicit wins, default unchanged",
+  coverageRawDir({}) === "coverage/raw" &&
+  coverageRawDir({ TITER_E2E_PORT: "4178" }) === "coverage/raw" &&
+  coverageRawDir({ TITER_E2E_PORT: "4187" }) === "coverage/raw-4187" &&
+  coverageRawDir({ TITER_E2E_PORT: "4187", TITER_COVERAGE_RAW_DIR: "/tmp/x" }) === "/tmp/x");
+{
+  const dir = mkdtempSync(join(tmpdir(), "titer-covname-"));
+  try {
+    const entry = [{ url: "http://x/src/a.ts", source: "export const a = 1;", functions: [] }];
+    writeCoverageRaw(entry, dir, 10_000_000);
+    writeCoverageRaw(entry, dir, 10_000_000);
+    const names = readdirSync(dir).filter((n) => n.startsWith("cov-"));
+    check("coverage raw names unique per write (host+pid+seq+uuid)",
+      names.length === 2 && new Set(names).size === 2 && names.every((n) => /^cov-.+-\d+-\d+-[0-9a-f]{8}\.json$/.test(n)),
+      names.join(","));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
 
 if (failures) { console.log(`${failures} gate-speedup checks FAILED`); process.exit(1); }
 console.log("gate-speedup checks passed");

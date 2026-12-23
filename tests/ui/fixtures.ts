@@ -47,7 +47,7 @@ export async function registerPageDiagnostics(page: Page): Promise<PageDiagnosti
     stopCoverage: async () => {
       if (!collectCoverage) return;
       const entries = await page.coverage.stopJSCoverage().catch(() => []);
-      writeCoverageRaw(entries);
+      writeCoverageRaw(entries, process.env.TITER_COVERAGE_RAW_DIR || undefined);
     },
   };
 }

@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.17.0",
+    title: "Titer 2.17.0 \u2014 MCP parity remainder (130 tools, 93 on by default), Prism remaining gaps, stats oracle fixes; sweep-163 fixes",
+    items: [
+      "AI tools: 130 MCP tools now (93 on by default). Preferences are fully readable/settable by an assistant (autosave, theme, decimal separator, print/graph defaults and more, validated before saving), AI providers can be listed without ever exposing keys, and templates/gallery are agent-manageable. Feedback sharing flips only through its opt-in group; telemetry consent and plugin trust stay yours. Existing customised tool selections are kept; the old read-only default migrates to the new default set.",
+      "Prism: descriptive statistics and ROC now work off grouped/XY/nested tables (grouped ROC averages replicates per row, as Prism does), repeated-measures post-tests write and import, and nested t / nested one-way ANOVA round-trip \u2014 proofed against real Prism 11.2 specimens. Method variants Prism offers that Titer does not are named on import instead of silently dropped.",
+      "Statistics: seven oracle-audited fixes \u2014 repeated-measures two-way post-hoc error term, tied rank-test exact P values and warnings, AUC with repeated X, early-ending log-rank pairs named, ROUT on mostly-identical columns, omitted-point reasons in nonlinear fits, and falling-curve summaries that name their direction.",
+      "Telemetry and consent: nothing is sent before the first-run notice is answered, turning telemetry off is verified even when storage fails, and the privacy copy now states plainly that never-asked existing installs were switched on with a one-time notice (declined/off stays off).",
+      "Sweep-163 fixes ride inside: ROC derived columns no longer leak into other analyses, hex scores read as text everywhere, blank cached values no longer render as empty columns, and the release gate/coverage tooling is hardened.",
+    ],
+  },
+  {
     version: "2.16.0",
     title: "Titer 2.16.0 \u2014 AI tools on by default (88 of 123), telemetry on by default with opt-out; sweep-162 fixes",
     items: [

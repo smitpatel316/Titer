@@ -169,7 +169,11 @@ export const RECEIPT_STATUS_ARGS = ["status", "--porcelain", "--untracked-files=
 
 /** Env vars that can change a leg's result; part of the fingerprint (C3). */
 export const FINGERPRINT_ENV = ["CI", "RUSTFLAGS", "RUSTDOCFLAGS", "CARGO_BUILD_TARGET",
-  "NODE_OPTIONS", "PLAYWRIGHT_BROWSERS_PATH", "TITER_COVERAGE", "TITER_COVERAGE_RAW_CAP_MB"];
+  "NODE_OPTIONS", "PLAYWRIGHT_BROWSERS_PATH", "TITER_COVERAGE", "TITER_COVERAGE_RAW_CAP_MB",
+  // Labelled-skip / filter vars (CodeRabbit #513): a PASS earned with
+  // a skip flag must never satisfy a later unskipped run.
+  "TITER_ALLOW_MISSING_CORPUS", "TITER_ALLOW_MISSING_WEBR_REPO", "TITER_ALLOW_WEBR_SKIP",
+  "TITER_ALLOW_CHECK_FILTER", "PRISM_TEST_CORPUS_PRISM10", "CHECK"];
 export function fingerprintEnv(env = {}) {
   return Object.fromEntries(FINGERPRINT_ENV.filter((k) => env[k] != null).map((k) => [k, String(env[k])]));
 }
@@ -177,6 +181,12 @@ export function gateFingerprint(parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 /** A receipt counts only if it parses and binds this leg+fingerprint (C3). */
+/** Shard legs never reuse receipts (CodeRabbit #513): the receipt
+ * proves an earlier pass, not that the shard's raw coverage — the
+ * merge input, in a shared dir other runs wipe — still exists. */
+export function legReceiptReusable(leg) {
+  return !leg.includes("-shard-");
+}
 export function receiptValid(contents, leg, fingerprint) {
   try {
     const r = JSON.parse(contents);
@@ -354,7 +364,7 @@ async function main() {
   };
   let receipts = null; // computed after setup (C3)
   const cached = (leg) => {
-    if (!receipts) return false;
+    if (!receipts || !legReceiptReusable(leg)) return false;
     const path = join(receipts.dir, `${leg}.json`);
     return existsSync(path) && receiptValid(readFileSync(path, "utf8"), leg, receipts.fingerprint);
   };

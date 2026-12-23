@@ -13,6 +13,10 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests/ui",
+  // Parallel runs on distinct ports must not share failure
+  // diagnostics: Playwright startup cleanup would delete the other
+  // run's traces/screenshots. Default port keeps test-results/.
+  outputDir: process.env.TITER_E2E_OUTPUT_DIR ?? (port === 4178 ? "test-results" : `test-results-${port}`),
   // The fixture mounts the real panel, whose module graph (stats index +
   // webR) is slow to transform on a cold Vite server on this box.
   timeout: 60000,

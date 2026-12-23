@@ -203,13 +203,22 @@ Gaps found and closed in this lane:
 - **Parallel lanes/shards:** the Vite port was hardcoded (4178), so a
   second lane's suite on one box died instantly. `TITER_E2E_PORT`
   overrides it (default unchanged):
-  `TITER_E2E_PORT=4187 npx playwright test … --workers=2`.
+  `TITER_E2E_PORT=4187 npx playwright test … --workers=2`. A
+  non-default port also gets its own failure-diagnostics dir
+  (`test-results-<port>`, or `TITER_E2E_OUTPUT_DIR`) and its own
+  coverage raw dir (`coverage/raw-<port>`, or
+  `TITER_COVERAGE_RAW_DIR`), so parallel runs cannot delete or mix
+  each other's traces or coverage.
 - Fixed sleeps: status-live's 6.5 s auto-dismiss sleep is now a fake
   clock fast-forward; eyedropper6's 500 ms waits are observable-state
-  polls and its unasserted /tmp screenshots are gone. Remaining
+  polls and its unasserted /tmp screenshots are gone. Most remaining
   `waitForTimeout` uses are negative-proof windows (cancel imports
   nothing, stranger frame messages never land) where no observable
-  state exists to poll — keep those bounded and commented.
+  state exists to poll — keep those bounded and commented. Two are
+  outstanding readiness sleeps, not negative proofs:
+  `terminal.spec.ts` waits 300 ms for a command to start before
+  interrupting it, and `pinned-followups8.spec.ts` waits 2 s after
+  clicking a tab before focusing it (plus a 500 ms settle).
 
 Still open (named, not hidden): Open Recent click-through for
 `.hlx`/`.csv` (route pinned, Welcome click only pinned for FCS);

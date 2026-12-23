@@ -73448,17 +73448,17 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // Sweep 157: pin the real-data upgrade paths explicitly — seen the
   // previous release shows only the newest entry; seen one release
   // earlier (skipped one) shows both, newest first. These name the
-  // base 2.16.0 entries: when a newer entry lands on top, the
+  // base 2.17.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.18").map((e) => e.version),
-    ["2.16.0"],
-    "seen 2.15.18: only the 2.16.0 entry shows",
+    visibleWhatsNewEntries("2.16.0").map((e) => e.version),
+    ["2.17.0"],
+    "seen 2.16.0: only the 2.17.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.15.17").map((e) => e.version),
-    ["2.16.0", "2.15.18"],
-    "seen 2.15.17 (skipped 2.15.18): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.15.18").map((e) => e.version),
+    ["2.17.0", "2.16.0"],
+    "seen 2.15.18 (skipped 2.16.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -73597,50 +73597,50 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.8.1")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 1.8.1 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.1")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.1 sees the three newer entries",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.2")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.0.2 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.6 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.7 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.8 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.9 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.10 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.11 sees the three newer entries");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.0.12 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.6")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.6 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.7")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.7 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.8")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.8 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.9")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.9 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.10")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.10 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.11")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.11 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.0.12")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.0.12 sees the three newer entries");
   // Sweep 122: the every-release updater and one-skip cases on real
   // data — the 2.0.41 roll replaced the prev-release case instead of
   // adding these.
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.16.0", "2.15.18", "2.15.17"], "prev 2.15.1 sees the three newer entries");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.15.1")), ["2.17.0", "2.16.0", "2.15.18"], "prev 2.15.1 sees the three newer entries");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.15.0")),
-    ["2.16.0", "2.15.18", "2.15.17"],
+    ["2.17.0", "2.16.0", "2.15.18"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.16.0")), [], "already on the current version sees nothing");
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.16.0"], "no record sees only the current entry");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.17.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.17.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.16.0"],
+    ["2.17.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
@@ -74728,15 +74728,15 @@ check("mcp-readonly-split: 36 read-only / 94 mutating / 130 tools agree everywhe
     "README must say 130 tools: 36 only read, 94 that can change data or run actions",
   );
   // Sweep 163: the README MCP examples (open a project, export a
-  // PNG) need opt-in groups — the section must say 88 tools are
+  // PNG) need opt-in groups — the section must say 93 tools are
   // default-on and name the opt-in groups + where to enable them.
   ok(
-    readme.includes("88 of those tools are on by default") &&
+    readme.includes("93 of those tools are on by default") &&
       readme.includes(
         "the destructive, export, cloud, project, feedback and flow groups are opt-in in Settings \u2192 AI Connections",
       ) &&
       readme.includes("enable the Project and Export groups for the examples above"),
-    "README MCP section must say 88 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
+    "README MCP section must say 93 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same

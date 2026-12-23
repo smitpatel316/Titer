@@ -49,6 +49,15 @@ export function isWholeSuite(passthrough) {
 export function coverageEnv(env, coverage) {
   return { ...env, TITER_COVERAGE: coverage ? "1" : "0" };
 }
+/** Per-invocation coverage raw dir (CodeRabbit #510): parallel
+ * coverage lanes on distinct ports must not delete or mix each
+ * other's raw. Explicit TITER_COVERAGE_RAW_DIR wins; a non-default
+ * TITER_E2E_PORT gets coverage/raw-<port>; default unchanged. */
+export function coverageRawDir(env = {}) {
+  if (env.TITER_COVERAGE_RAW_DIR) return env.TITER_COVERAGE_RAW_DIR;
+  const port = env.TITER_E2E_PORT;
+  return port && port !== "4178" ? `coverage/raw-${port}` : "coverage/raw";
+}
 /** Delete raw only on whole-suite success (C1), never shard/subset/fail. */
 export function shouldDeleteRaw({ coverage, wholeSuite, keepRaw, suiteCode, reportCode }) {
   return Boolean(coverage && wholeSuite && !keepRaw && suiteCode === 0 && reportCode === 0);
@@ -61,24 +70,27 @@ const all = args.includes("--all");
 const keepRaw = args.includes("--keep-raw");
 const passthrough = args.filter((a) => a !== "--coverage" && a !== "--all" && a !== "--keep-raw");
 
-if (coverage) rmSync("coverage/raw", { recursive: true, force: true });
-const env = coverageEnv(process.env, coverage);
+const rawDir = coverageRawDir(process.env);
+if (coverage) rmSync(rawDir, { recursive: true, force: true });
+const env = { ...coverageEnv(process.env, coverage), TITER_COVERAGE_RAW_DIR: rawDir };
 const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/seq750-print.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-fcs-open.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts", "tests/ui/headless-flow-comp4.spec.ts", "tests/ui/plane23-search.spec.ts", "tests/ui/plane24-frame-provenance.spec.ts", "tests/ui/multi-window.spec.ts", "tests/ui/headless-numeric-a.spec.ts", "tests/ui/headless-numeric-b.spec.ts", "tests/ui/headless-core.spec.ts", "tests/ui/headless-state.spec.ts", "tests/ui/headless-plotly.spec.ts", "tests/ui/headless-flow-chain.spec.ts", "tests/ui/headless-flow-axis-gate.spec.ts", "tests/ui/headless-flowjo-chain31.spec.ts", "tests/ui/headless-fcs-lane-a.spec.ts", "tests/ui/headless-flow-gate-edit.spec.ts", "tests/ui/headless-batch-21512.spec.ts", "tests/ui/headless-prism963.spec.ts", "tests/ui/headless-entry-paths.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
 const run = spawnSync("npx", ["playwright", "test", ...specs], { stdio: "inherit", env, shell: process.platform === "win32" });
 if (!coverage) process.exit(run.status ?? 1);
 if (coverage) {
   const wholeSuite = all && isWholeSuite(passthrough);
-  const reportArgs = wholeSuite ? ["scripts/coverage-report.mjs", "--check"] : ["scripts/coverage-report.mjs"];
+  const reportArgs = wholeSuite
+    ? ["scripts/coverage-report.mjs", "--check", "--raw-dir", rawDir]
+    : ["scripts/coverage-report.mjs", "--raw-dir", rawDir];
   if (!wholeSuite) console.log("coverage: subset/shard report only — ratchet needs the whole suite (--all --coverage unsharded, or merge shard raw and run coverage-report --check)");
   const report = spawnSync(process.execPath, reportArgs, { stdio: "inherit" });
   const code = report.status ?? 1;
   if (shouldDeleteRaw({ coverage, wholeSuite, keepRaw, suiteCode: run.status ?? 1, reportCode: code }) &&
-      existsSync("coverage/raw")) {
-    rmSync("coverage/raw", { recursive: true, force: true });
+      existsSync(rawDir)) {
+    rmSync(rawDir, { recursive: true, force: true });
     console.log("coverage: raw deleted after successful report (--keep-raw to retain)");
-  } else if (existsSync("coverage/raw")) {
-    console.log("coverage: raw KEPT at coverage/raw — shard/subset/failure raw is the merge input. " +
-      "Copy every shard's coverage/raw into one merged dir, then run: " +
+  } else if (existsSync(rawDir)) {
+    console.log(`coverage: raw KEPT at ${rawDir} — shard/subset/failure raw is the merge input. ` +
+      "Copy every shard's raw dir into one merged dir, then run: " +
       "node scripts/coverage-report.mjs --check --raw-dir <merged>");
   }
   // A failing suite must fail the run even when the report passes.

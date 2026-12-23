@@ -1362,7 +1362,7 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 /// One-time migration (sweep 163): an unversioned (pre-2.16) record
 /// holding exactly the old `["read"]` default gains the default-on
 /// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
-/// installs get the 88 tools the 2.16 what's-new promises instead
+/// installs get the 93 default-on tools instead
 /// of staying read-only forever. Any other unversioned set is an
 /// explicit custom choice: preserved exactly, only stamped. A
 /// versioned record (or one whose `version` is not a number) is
@@ -1469,7 +1469,7 @@ pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<Strin
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to 88 mutating tools.
+/// an unknown directory must not widen to 93 mutating tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

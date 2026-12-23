@@ -40,7 +40,9 @@ Sharded coverage: each shard collects `coverage/raw` only (a shard
 must not ratchet against the whole-suite baseline) and KEEPS it —
 raw is deleted only after a whole-suite successful suite+report.
 Copy both shards' raw dirs into one merged dir (absolute `--raw-dir`
-works), then
+works; per-test raw filenames carry host+pid+uuid, so same-pid
+shards on different hosts cannot overwrite each other in the merge),
+then
 `node scripts/coverage-report.mjs --check --raw-dir <merged>`.
 Raising the baseline additionally requires attesting the raw really
 is the whole suite:

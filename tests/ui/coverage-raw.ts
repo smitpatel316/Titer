@@ -22,7 +22,8 @@
 // lands. Keep disk headroom of at least that much beyond the cap
 // (docs/gate.md). The marker check below stops later writes in every
 // worker once any worker caps.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -109,6 +110,9 @@ export function writeCoverageRaw(
     // same blob write identical bytes; last writer wins harmlessly.
     writeFileSync(join(sourcesDir, `${ref}.json`), JSON.stringify(source));
   }
-  writeFileSync(join(rawDir, `cov-${process.pid}-${seq++}.json`), payload);
+  // Unique across shard hosts too (CodeRabbit #513): pid+seq alone
+  // collides when two hosts merge raw into one dir.
+  const host = hostname().replace(/[^A-Za-z0-9_-]/g, "_");
+  writeFileSync(join(rawDir, `cov-${host}-${process.pid}-${seq++}-${randomUUID().slice(0, 8)}.json`), payload);
   return incoming;
 }

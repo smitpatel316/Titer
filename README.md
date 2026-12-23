@@ -93,7 +93,7 @@ The **Open Anyway** button only appears after a blocked launch attempt, and only
 
 This is a first-open step for macOS 13.3 (Ventura) and later, the minimum Titer supports — you may need to repeat it after an update. Only do it for the official download (the releases page or titer.smitpatel.net); never override macOS security for a copy from anywhere else.
 
-The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.16.0/Titer-2.16.0-x64.dmg) is v2.16.0.
+The latest [Intel Mac DMG](https://github.com/smitpatel316/Titer/releases/download/v2.17.0/Titer-2.17.0-x64.dmg) is v2.17.0.
 
 When a new version is out, Titer tells you (Titer › Check for Updates…). On a Mac
 it downloads, verifies and installs the update for you, then relaunches with your
@@ -421,7 +421,7 @@ to a small server that runs only on your machine.
 data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
 reconnect your assistant. It offers 130 tools: 36 only read, 94 that can change data or run actions
 (run an analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
-when it asks first. 88 of those tools are on by default; the destructive, export, cloud, project,
+when it asks first. 93 of those tools are on by default; the destructive, export, cloud, project,
 feedback and flow groups are opt-in in Settings → AI Connections, so enable the Project and Export
 groups for the examples above (open a project, export a PNG). Box cloud tools need a Box account connected in Settings → Connected
 Storage; without one they tell you to connect first.
