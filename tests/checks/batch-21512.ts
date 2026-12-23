@@ -566,7 +566,7 @@ export function registerBatch21512Checks(check: CheckRegistrar): void {
     strictEqual(folded.past.length, 0, "folding a transiently-open folder is not an undo step");
     const sidebar = readFileSync("src/components/project-sidebar.tsx", "utf8");
     ok(
-      sidebar.includes("setFolderCollapsed(activeFolderId, false, true)"),
+      sidebar.includes("setFolderCollapsed(autoUnfoldFolderId, false, true)"),
       "auto-unfold dispatches transient (sweep 160 active-folder form)",
     );
   });

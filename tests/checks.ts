@@ -2776,7 +2776,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   //    set, like titer_list_regenerable_graphs), six executors, six
   //    dispatch branches, and the contract's §8.3 table.
   const mcp = readRustMcpSource();
-  for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
+  for (const tool of ["titer_list_layouts", "titer_duplicate_gallery_graphs", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"]) {
     ok(mcp.includes(`name = "${tool}"`), `mcp.rs must define ${tool}`);
     ok(mcp.includes(`"${tool}",`), `the graphs allowlist group must hold ${tool}`);
   }
@@ -2799,7 +2799,7 @@ check("seq 634: graph menu, graph view and dialog surface the saved layouts; the
   deepStrictEqual(
     graphsGroup,
     ["titer_build_graph", "titer_create_graph", "titer_update_graph", "titer_clone_graph", "titer_unify_graphs", "titer_clone_figure", "titer_freeze_graph", "titer_freeze_figure", "titer_add_drawing_object", "titer_update_drawing_object", "titer_delete_drawing_object", "titer_arrange_drawing_objects", "titer_read_floating_notes", "titer_add_floating_note", "titer_update_floating_note", "titer_delete_floating_note", "titer_create_figure", "titer_update_figure", "titer_create_info_sheet", "titer_update_info_sheet", "titer_list_regenerable_graphs", "titer_regenerate_graphs", "titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"],
-    "the graphs allowlist group must hold exactly the 28 graph/figure/info/floating-note tools (incl. the titer_create_graph alias)",
+    "the graphs allowlist group must hold exactly the 29 graph/figure/info/floating-note tools (incl. the titer_create_graph alias and gallery duplicate)",
   );
   for (const tool of ["titer_list_layouts", "titer_save_layout", "titer_apply_layout", "titer_rename_layout", "titer_update_layout", "titer_delete_layout"])
     ok(graphsGroup.includes(tool), `the graphs allowlist group must hold ${tool}`);
@@ -28037,6 +28037,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     plane35: "test:plane35",
     plane36: "test:plane36",
     plane37: "test:plane37",
+    helix118: "test:helix118",
     sweep147: "test:sweep147",
     sweep152: "test:sweep152",
     "coverage-diff": "test:coverage-diff",
@@ -82449,10 +82450,11 @@ check("sweep129 linear interpolate-Y Fieller bounds NA at 1e200, fit succeeds", 
   strictEqual(hi?.value, null, `xAtY CI upper NA: ${JSON.stringify(hi)}`);
 });
 
-// Sweep 127: RM two-way with a flat between-subjects stratum (each
-// group's subjects alike on average) omits groups post-hoc at ordinary
-// magnitude; the scaled-mse fallback must not resurrect it at 1e200.
-check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too", async () => {
+// Sweep 127 + seq 970: RM two-way with a flat between-subjects
+// stratum — groups-in-row post-hoc takes the combined subjects-and-
+// within error, so the within component still carries the comparisons
+// at ordinary magnitude and (scaled) at 1e200 alike, same P.
+check("sweep127 RM flat groups stratum post-hoc runs on combined error at extreme magnitude too", async () => {
   const mk = (s: string): TableData => ({
     columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"],
     rows: [
@@ -82469,7 +82471,8 @@ check("sweep127 RM flat groups stratum omits post-hoc at extreme magnitude too",
       sphericity: true, effectSizes: false,
     } as AnalysisParams);
     if ("error" in out) throw new Error(out.error);
-    ok(!out.comparisons?.length, `flat RM groups post-hoc omitted (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+    strictEqual(out.comparisons?.length, 3, `flat RM groups post-hoc on combined error (${s || "ordinary"}): ${JSON.stringify(out.comparisons)}`);
+    ok(Math.abs((out.comparisons?.[0]?.p ?? NaN) - 0.06016984650357827) < 1e-12, `combined-error P scale-invariant (${s || "ordinary"}): ${out.comparisons?.[0]?.p}`);
   }
 });
 

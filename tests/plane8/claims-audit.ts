@@ -70,6 +70,7 @@ const MCP_FILES = [
   "src-tauri/src/mcp/tools_tables.rs",
   "src-tauri/src/mcp/tools_analyses.rs",
   "src-tauri/src/mcp/tools_graphs.rs",
+  "src-tauri/src/mcp/tools_settings.rs",
   "src-tauri/src/mcp/readers.rs",
 ];
 const mcpSrc = MCP_FILES.map(read).join("\n");

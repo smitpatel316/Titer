@@ -257,9 +257,6 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
           const warn = unreachablePWarning(
             wilcoxonMinP(absDiffs.length, p.tails),
             `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
-            // Sweep 163: zero differences take R to the normal
-            // approximation, which undercuts the exact floor.
-            !g.values.some((v) => v === p.hypotheticalValue),
           );
           return warn ? ` “${g.name}”:${warn}` : "";
         })
