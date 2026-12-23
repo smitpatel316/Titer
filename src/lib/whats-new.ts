@@ -43,7 +43,8 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     items: [
       "AI tools: most MCP tool groups are now on by default \u2014 88 of the 123 tools, including tables, analyses, graphs, tabs and settings \u2014 so an AI assistant can do real work without setup. Destructive, export, cloud, project, feedback and flow tools stay opt-in in Settings \u2192 AI Connections, and any group you already turned off stays off.",
       "Telemetry: anonymous, aggregate app-behaviour counts are now on by default for installs that never answered the old ask, with a one-time notice. Anyone who declined before stays off, and you can turn it off anytime in Preferences \u2192 Privacy. File contents, names, paths and AI prompts are never collected.",
-      "Prism: Multiple Variables variable types import back, multiple-regression format guards and contingency-table shapes are corrected.",
+      "Prism: Multiple Variables variable types import back, multiple-regression format guards and contingency-table shapes are corrected. Descriptive-statistics and ROC analyses now import and write, and Spearman, Yates/trend and repeated-measures mappings round-trip (proofed against real Prism specimens).",
+      "Statistics: multiple-regression coefficients carry 95% confidence intervals, and rank tests warn when P < 0.05 is unreachable at the sample size.",
       "Reports, folders and plugins: report type and string escaping are fixed, preference confirmation is bounded, manual folder folds are per-folder, and the Linux AppImage staging refuses directory destinations.",
     ],
   },

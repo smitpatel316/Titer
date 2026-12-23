@@ -1,5 +1,16 @@
 # Warm gate
 
+Policy (Smit, Dec 22 2026): targeted tests per change — the specific
+UI/feature test plus relevant unit/pins, fast — and ONE full E2E run
+per release at cut. Fewer, bigger releases. The UI Playwright leg IS
+the E2E suite: exactly one UI/E2E run per gate (no plain +
+headless-batch + coverage duplicates; the warm gate merges UI +
+coverage into that single run). Full coverage instrumentation is
+nightly/RC-grade evidence (ratchet there); plain E2E runs every
+release gate. Coverage raw output is ~19 GB for the whole suite and
+is deleted by the runner after the report — never leave it on a gate
+disk.
+
 One command, from a persistent warm worktree:
 
 ```sh
