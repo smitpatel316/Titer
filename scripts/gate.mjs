@@ -54,9 +54,10 @@
 // tuned against an unloaded box): phase 1 = setup, then
 // {types, lint, suites, cargo, vite-build} concurrently; phase 2 = ui.
 //
-// Receipts: on a clean tree, a passing leg is cached under
-// ~/.cache/titer-gate/<fingerprint>/<leg>.json (fingerprint = HEAD +
-// installed lockfile + node runtime, same binding as scoped-gate) and
+// Receipts: on a clean tree (untracked files count, sweep 163 C2), a
+// passing leg is cached under ~/.cache/titer-gate/<fingerprint>/<leg>.json
+// (fingerprint = HEAD + installed lockfile + node/rustc/cargo/Playwright
+// versions + allowlisted env) and
 // reused verbatim on the same tree — re-running the gate after a
 // publish hiccup costs seconds, not 40 minutes. Dirty tree or
 // --no-cache disables receipts. UI receipts are mode+shard specific
@@ -92,7 +93,9 @@ export function expandScript(scripts, name, seen = new Set()) {
     if (m) leaves.push(...expandScript(scripts, m[1], seen));
     else leaves.push(part);
   }
-  return leaves;
+  // Sweep 163 C9: a leaf reachable via two script chains (plane9 +
+  // test:gate-surface) ran twice concurrently. Dedupe, first wins.
+  return [...new Set(leaves)];
 }
 
 /** Split a leaf command string into argv (no quoting in our scripts). */
@@ -102,9 +105,11 @@ export function leafArgv(leaf) {
 
 /** Does this diff need a FAIL-on-base pin run? */
 export function pinNeeded(changedFiles) {
+  // Sweep 163 C5: index.html, public/**, converter manifests,
+  // rust-toolchain and .cargo/** all change behavior/build.
   const behavior = changedFiles.filter((f) =>
-    /^(src|src-tauri|converter\/src|scripts)\//.test(f) ||
-    /^(package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|tsconfig.*\.json)$/.test(f),
+    /^(src|src-tauri|converter|scripts|public|\.cargo)\//.test(f) ||
+    /^(index\.html|rust-toolchain(\.toml)?|package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|tsconfig.*\.json)$/.test(f),
   );
   return { needed: behavior.length > 0, behavior };
 }
@@ -140,6 +145,8 @@ export function uiArgv({ mode, specs = [], shard = null, workers }) {
     argv.push("--all");
   } else if (mode === "coverage") {
     argv.push("--all", "--coverage");
+    // Shard raw must survive for the merge (C1); runner also keeps it.
+    if (shard) argv.push("--keep-raw");
   } else {
     throw new Error(`unknown ui mode ${mode}`);
   }
@@ -154,6 +161,86 @@ export function uiLegName({ mode, specs = [], shard = null }) {
     ? `ui-targeted-${createHash("sha256").update([...specs].sort().join(",")).digest("hex").slice(0, 12)}`
     : mode === "coverage" ? "ui-coverage" : "ui-full";
   return shard ? `${base}-shard-${shard.i}-of-${shard.n}` : base;
+}
+
+export const GATE_LEGS = ["setup", "types", "lint", "vite-build", "suites", "cargo", "ui"];
+export const RECEIPT_STATUS_ARGS = ["status", "--porcelain", "--untracked-files=all", "--", ".",
+  ":(exclude)webr-repo", ":(exclude)coverage", ":(exclude)test-results"];
+
+/** Env vars that can change a leg's result; part of the fingerprint (C3). */
+export const FINGERPRINT_ENV = ["CI", "RUSTFLAGS", "RUSTDOCFLAGS", "CARGO_BUILD_TARGET",
+  "NODE_OPTIONS", "PLAYWRIGHT_BROWSERS_PATH", "TITER_COVERAGE", "TITER_COVERAGE_RAW_CAP_MB"];
+export function fingerprintEnv(env = {}) {
+  return Object.fromEntries(FINGERPRINT_ENV.filter((k) => env[k] != null).map((k) => [k, String(env[k])]));
+}
+export function gateFingerprint(parts) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+/** A receipt counts only if it parses and binds this leg+fingerprint (C3). */
+export function receiptValid(contents, leg, fingerprint) {
+  try {
+    const r = JSON.parse(contents);
+    return r?.leg === leg && r?.fingerprint === fingerprint &&
+      Number.isFinite(r?.secs) && r.secs >= 0 && typeof r?.at === "string" && r.at.length > 0;
+  } catch { return false; }
+}
+/** Setup stamp is valid only with installed lock + sentinel packages (C3). */
+export function setupStampValid({ stamp, hash, hasInstalledLock, hasSentinels }) {
+  return Boolean(hasInstalledLock && hasSentinels && stamp?.trim() === hash);
+}
+export function failingSuitesSummary(results) {
+  const bad = results.filter((r) => r.code !== 0);
+  return bad.length ? `failing suites (${bad.length}): ${bad.map((r) => r.leaf).join("; ")}` : "";
+}
+
+/**
+ * Validate gate argv (C4). Unknown flags/legs, missing values, bad
+ * jobs/workers, conflicting modes and zero-leg selections all throw —
+ * a typo must never PASS running nothing.
+ */
+export function parseGateArgs(args, cores = 4) {
+  const VALUE = new Set(["--legs", "--jobs", "--workers", "--shard", "--pin-base", "--specs"]);
+  const BOOL = new Set(["--no-cache", "--coverage", "--release"]);
+  const seen = new Map();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (seen.has(a)) throw new Error(`duplicate flag ${a}`);
+    if (BOOL.has(a)) { seen.set(a, true); continue; }
+    if (VALUE.has(a)) {
+      const v = args[i + 1];
+      if (v == null || v === "" || v.startsWith("--")) throw new Error(`${a} needs a value`);
+      seen.set(a, v); i++; continue;
+    }
+    throw new Error(`unknown gate argument ${a} (expected ${[...VALUE, ...BOOL].join(", ")})`);
+  }
+  const posInt = (name, fallback) => {
+    if (!seen.has(name)) return fallback;
+    if (!/^[1-9]\d*$/.test(seen.get(name))) throw new Error(`${name} expects a positive integer, got ${seen.get(name)}`);
+    return Number(seen.get(name));
+  };
+  if (seen.has("--coverage") && seen.has("--release")) throw new Error("--coverage and --release conflict: pick one ui mode");
+  const mode = seen.has("--coverage") ? "coverage" : seen.has("--release") ? "release" : "targeted";
+  const specs = seen.has("--specs") ? seen.get("--specs").split(",").map((x) => x.trim()).filter(Boolean) : [];
+  if (seen.has("--specs") && specs.length === 0) throw new Error("--specs needs at least one spec");
+  if (specs.length && mode !== "targeted") throw new Error(`--specs conflicts with --${mode}: specs are the targeted per-change mode`);
+  const shard = parseShard(seen.get("--shard") ?? null);
+  if (mode === "targeted" && shard) throw new Error("--shard applies to the full suite (--release/--coverage), not targeted specs");
+  if (seen.has("--pin-base") && seen.size > 1) throw new Error("--pin-base runs alone");
+  const only = seen.has("--legs") ? seen.get("--legs").split(",").map((x) => x.trim()).filter(Boolean) : null;
+  if (only) {
+    if (only.length === 0) throw new Error("--legs needs at least one leg");
+    for (const leg of only) if (!GATE_LEGS.includes(leg)) throw new Error(`unknown leg ${leg} (expected ${GATE_LEGS.join(", ")})`);
+    const uiRuns = mode !== "targeted" || specs.length > 0;
+    const selected = only.filter((leg) => leg !== "ui" || uiRuns);
+    if (selected.length === 0) throw new Error("--legs ui with no --specs/--release/--coverage would run nothing");
+  }
+  return {
+    mode, specs, shard, only,
+    jobs: posInt("--jobs", Math.max(2, cores - 2)),
+    workers: posInt("--workers", Math.min(4, Math.max(2, cores - 2))),
+    noCache: seen.has("--no-cache"),
+    pinBase: seen.get("--pin-base") ?? null,
+  };
 }
 
 // --- runner -------------------------------------------------------------
@@ -193,50 +280,70 @@ function gitOut(...args) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+function toolVersion(argv) {
+  const r = spawnSync(argv[0], argv.slice(1), {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${join(homedir(), ".cargo", "bin")}:${process.env.PATH ?? ""}` },
+  });
+  return r.status === 0 ? r.stdout.trim() : `unavailable:${argv[0]}`;
+}
+function playwrightVersion() {
+  // Package version + bundled chromium revision (browser build).
+  try {
+    const pkg = JSON.parse(readFileSync("node_modules/@playwright/test/package.json", "utf8")).version ?? "unknown";
+    let chromium = "unknown";
+    try {
+      const browsers = JSON.parse(readFileSync("node_modules/playwright-core/browsers.json", "utf8")).browsers ?? [];
+      chromium = browsers.find((b) => b.name === "chromium")?.revision ?? "unknown";
+    } catch { /* package version still binds */ }
+    return `${pkg}+chromium-${chromium}`;
+  } catch { return "unavailable:@playwright/test"; }
+}
+const SETUP_SENTINELS = ["node_modules/typescript", "node_modules/vite", "node_modules/@playwright/test"];
+function hasSentinels() { return SETUP_SENTINELS.every((p) => existsSync(p)); }
+
+// Computed AFTER setup (C3): setup may reinstall, changing the tree
+// the fingerprint must describe. Returns {dir, fingerprint} or null.
 function receiptDir(noCache) {
   if (noCache) return null;
-  const status = gitOut("status", "--porcelain", "--untracked-files=no");
+  const status = gitOut(...RECEIPT_STATUS_ARGS);
   const head = gitOut("rev-parse", "HEAD");
-  if (status === null || status !== "" || !head) return null; // dirty: no receipts
+  if (status === null || status !== "" || !head) return null; // dirty incl. untracked: no receipts
   const installedLock = "node_modules/.package-lock.json";
-  if (!existsSync(installedLock)) return null;
-  const fingerprint = createHash("sha256")
-    .update(head)
-    .update(readFileSync(installedLock))
-    .update(JSON.stringify([process.execPath, process.version, process.platform, process.arch]))
-    .digest("hex");
+  if (!existsSync(installedLock) || !existsSync("package-lock.json")) return null;
+  // Verify the setup stamp against the current lockfile on every hit;
+  // a pruned/stale node_modules must not reuse receipts.
+  const stampPath = "node_modules/.gate-lock-hash";
+  const stamp = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
+  if (!setupStampValid({ stamp, hash: lockHash(readFileSync("package-lock.json")), hasInstalledLock: true, hasSentinels: hasSentinels() })) return null;
+  const fingerprint = gateFingerprint({
+    head,
+    installedLock: readFileSync(installedLock, "utf8"),
+    node: [process.execPath, process.version, process.platform, process.arch],
+    rustc: toolVersion(["rustc", "--version"]),
+    cargo: toolVersion(["cargo", "--version"]),
+    playwright: playwrightVersion(),
+    env: fingerprintEnv(process.env),
+  });
   const dir = join(homedir(), ".cache", "titer-gate", fingerprint);
   mkdirSync(dir, { recursive: true });
-  return dir;
+  return { dir, fingerprint };
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  const opt = (name, fallback) => {
-    const i = args.indexOf(name);
-    return i >= 0 ? args[i + 1] : fallback;
-  };
-  if (args.includes("--pin-base")) {
-    const base = opt("--pin-base");
-    const files = (gitOut("diff", "--name-only", `${base}...HEAD`) ?? "").split("\n").filter(Boolean);
+  const cfg = parseGateArgs(process.argv.slice(2), cpus().length);
+  if (cfg.pinBase != null) {
+    const raw = gitOut("diff", "--name-only", `${cfg.pinBase}...HEAD`);
+    if (raw === null) throw new Error(`--pin-base ${cfg.pinBase}: git diff failed (unknown base?) — refusing to SKIP`);
+    const files = raw.split("\n").filter(Boolean);
     const { needed, behavior } = pinNeeded(files);
     console.log(needed
       ? `pin-on-base: NEEDED (behavior files: ${behavior.slice(0, 8).join(", ")}${behavior.length > 8 ? ", …" : ""})`
       : `pin-on-base: SKIP (${files.length} files, docs/pin-only diff)`);
     return;
   }
-  const cores = cpus().length;
-  const jobs = Number(opt("--jobs", String(Math.max(2, cores - 2))));
-  const workers = Number(opt("--workers", String(Math.min(4, Math.max(2, cores - 2))))); // 6w oversubscribed XPS (load ~19); Vite server eats CPU too
-  const only = opt("--legs", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? null;
+  const { jobs, workers, only, mode, specs, shard } = cfg;
   const want = (leg) => !only || only.includes(leg) || (leg.startsWith("ui-") && only.includes("ui"));
-  // Mode: coverage (nightly/RC) > release (full once at cut) >
-  // targeted per-change default. --coverage implies the full suite.
-  const mode = args.includes("--coverage") ? "coverage"
-    : args.includes("--release") ? "release" : "targeted";
-  const specs = opt("--specs", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
-  const shard = parseShard(opt("--shard", null));
-  if (mode === "targeted" && shard) throw new Error("--shard applies to the full suite (--release/--coverage), not targeted specs");
   console.log(`[gate] mode ${mode}${shard ? ` shard ${shard.i}/${shard.n}` : ""}` +
     (mode === "targeted" ? (specs.length ? ` specs ${specs.join(",")}` : " (no --specs: ui leg skipped, full E2E runs once at release cut)") : ""));
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
@@ -245,10 +352,15 @@ async function main() {
     rows.push({ leg, secs, code, note });
     console.log(`[gate] ${leg}: ${code === 0 ? "PASS" : `FAIL(${code})`} ${secs.toFixed(1)}s${note ? ` (${note})` : ""}`);
   };
-  const receipts = receiptDir(args.includes("--no-cache"));
-  const cached = (leg) => receipts && existsSync(join(receipts, `${leg}.json`));
+  let receipts = null; // computed after setup (C3)
+  const cached = (leg) => {
+    if (!receipts) return false;
+    const path = join(receipts.dir, `${leg}.json`);
+    return existsSync(path) && receiptValid(readFileSync(path, "utf8"), leg, receipts.fingerprint);
+  };
   const stamp = (leg, secs) => {
-    if (receipts) writeFileSync(join(receipts, `${leg}.json`), JSON.stringify({ leg, secs, at: new Date().toISOString() }));
+    if (receipts) writeFileSync(join(receipts.dir, `${leg}.json`),
+      JSON.stringify({ leg, secs, at: new Date().toISOString(), fingerprint: receipts.fingerprint }));
   };
   let fail = 0;
   const leg = async (name, fn) => {
@@ -256,23 +368,34 @@ async function main() {
     if (cached(name)) { record(name, 0, 0, "receipt, same tree"); return; }
     const r = await fn();
     record(name, r.secs, r.code, r.note);
-    if (r.code !== 0) { fail = 1; console.log(r.out.split("\n").slice(-40).join("\n")); }
+    if (r.code !== 0) {
+      fail = 1;
+      // C11: head (failing-suite names) + tail, truncation hides neither.
+      const lines = r.out.split("\n");
+      console.log(lines.length > 45 ? [...lines.slice(0, 5), "…", ...lines.slice(-40)].join("\n") : r.out);
+    }
     else stamp(name, r.secs);
   };
 
   const wallStart = Date.now();
   // setup: npm ci only on lockfile change
-  await leg("setup", async () => {
+  // Setup is never receipt-cached: it is the cheap stamp check itself,
+  // and receipts are computed from the post-setup tree (C3).
+  if (want("setup")) {
+    const started = Date.now();
     const hash = lockHash(readFileSync("package-lock.json"));
     const stampPath = "node_modules/.gate-lock-hash";
-    if (existsSync("node_modules/.package-lock.json") && existsSync(stampPath) &&
-        readFileSync(stampPath, "utf8").trim() === hash) {
-      return { code: 0, secs: 0, out: "", note: "lockfile unchanged, npm ci skipped" };
+    const stampContents = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
+    if (setupStampValid({ stamp: stampContents, hash, hasInstalledLock: existsSync("node_modules/.package-lock.json"), hasSentinels: hasSentinels() })) {
+      record("setup", 0, 0, "lockfile unchanged, npm ci skipped");
+    } else {
+      const r = await runCaptured([npm, "ci", "--no-audit", "--no-fund"]);
+      if (r.code === 0) writeFileSync(stampPath, `${hash}\n`);
+      record("setup", (Date.now() - started) / 1000, r.code, "npm ci (lockfile changed or node_modules incomplete)");
+      if (r.code !== 0) { fail = 1; console.log(r.out.split("\n").slice(-40).join("\n")); }
     }
-    const r = await runCaptured([npm, "ci", "--no-audit", "--no-fund"]);
-    if (r.code === 0) writeFileSync(stampPath, `${hash}\n`);
-    return { ...r, note: "npm ci (lockfile changed)" };
-  });
+  }
+  if (!fail) receipts = receiptDir(cfg.noCache);
 
   // phase 1: CPU legs concurrently
   await Promise.all([
@@ -287,7 +410,8 @@ async function main() {
       return {
         code: bad.length ? 1 : 0,
         secs: (Date.now() - started) / 1000,
-        out: bad.map((r) => `--- ${r.leaf}\n${r.out.split("\n").slice(-25).join("\n")}`).join("\n"),
+        out: [failingSuitesSummary(results),
+          ...bad.map((r) => `--- ${r.leaf}\n${r.out.split("\n").slice(-25).join("\n")}`)].filter(Boolean).join("\n"),
         note: `${leaves.length} suites, pool ${jobs}`,
       };
     }),
@@ -322,6 +446,7 @@ async function main() {
     });
   }
 
+  if (rows.length === 0) throw new Error("gate selected zero legs — refusing to PASS running nothing");
   const wall = (Date.now() - wallStart) / 1000;
   console.log("\n[gate] leg timings");
   for (const r of rows) console.log(`[gate]   ${r.leg.padEnd(12)} ${r.secs.toFixed(1).padStart(7)}s  ${r.code === 0 ? "PASS" : "FAIL"}${r.note ? `  ${r.note}` : ""}`);
