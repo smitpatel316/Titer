@@ -266,5 +266,99 @@ if (repoReady) {
   check("772 survival all-censored refused", "error" in none && /No events/.test(none.error), JSON.stringify(none).slice(0, 200));
 }
 
+// ── 965 coefficient CIs + unreachable-P rank warnings ────────────────────
+// ORACLE (package): orthogonal 2-predictor design, Y = 1 + 2·X1 + 3·X2 + e
+// with e orthogonal to both predictors, so estimates are exactly 1/2/3.
+// SSE = 8·0.01 = 0.08 on 5 df, MSE = 0.016; slope SE = sqrt(0.016/2),
+// intercept SE = sqrt(0.016·0.375). 95% CI = estimate ± qt(0.975,5)·SE
+// with qt(0.975,5) = 2.5705818366147395 (R confint's interval).
+if (repoReady) {
+  const rows965 = [
+    [1.1, 0, 0], [3.9, 0, 1], [3.1, 1, 0], [5.9, 1, 1],
+    [0.9, 0, 0], [4.1, 0, 1], [2.9, 1, 0], [6.1, 1, 1],
+  ];
+  const o = await run(
+    "multiple-regression",
+    table(["Title", "Y", "X1", "X2"], rows965.map((r) => ["", ...r])),
+    { dependent: "Y", predictors: ["X1", "X2"] } as never,
+  );
+  const coef965 = (term: string) =>
+    "error" in o ? undefined : o.coefficients?.find((c) => c.term === term);
+  const tcrit5 = 2.5705818366147395;
+  near("965 multreg intercept estimate", coef965("Intercept")?.estimate, 1, 1e-9);
+  near("965 multreg X1 estimate", coef965("X1")?.estimate, 2, 1e-9);
+  near("965 multreg X1 SE", coef965("X1")?.stdError, Math.sqrt(0.008), 1e-9);
+  near("965 multreg X1 CI low", coef965("X1")?.low, 2 - tcrit5 * Math.sqrt(0.008), 1e-9);
+  near("965 multreg X1 CI high", coef965("X1")?.high, 2 + tcrit5 * Math.sqrt(0.008), 1e-9);
+  near(
+    "965 multreg intercept CI low",
+    coef965("Intercept")?.low,
+    1 - tcrit5 * Math.sqrt(0.006),
+    1e-9,
+  );
+  near("965 multreg X2 CI high", coef965("X2")?.high, 3 + tcrit5 * Math.sqrt(0.008), 1e-9);
+}
+// ORACLE: exact rank floors. Mann-Whitney 3v3 separated: smallest
+// two-sided P = 2/C(6,3) = 0.1 (warn); 4v4: 2/C(8,4) = 2/70 < 0.05
+// (no warn). Wilcoxon 5 non-zero differences: 2/2^5 = 0.0625 (warn);
+// 6: 2/2^6 = 0.03125 (no warn). Tied |differences| use R's normal
+// approximation, which can cross 0.05, so no warning there.
+{
+  const notes965 = (o: AnalysisOutcome) => ("error" in o ? "" : o.notes);
+  const mw33 = await run("compare-two-groups", twoCol([7, 8, 9], [1, 2, 3]), {
+    paired: false, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  near("965 MW 3v3 separated P", stat(mw33, "P value"), 0.1, 1e-12);
+  check(
+    "965 MW 3v3 warns unreachable",
+    /cannot reach P < 0\.05/.test(notes965(mw33)) && /smallest P value these sample sizes allow is 0\.1/.test(notes965(mw33)),
+    notes965(mw33),
+  );
+  const mw44 = await run("compare-two-groups", twoCol([5, 6, 7, 8], [1, 2, 3, 4]), {
+    paired: false, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  near("965 MW 4v4 separated P", stat(mw44, "P value"), 2 / 70, 1e-12);
+  check("965 MW 4v4 no warning", !/cannot reach P/.test(notes965(mw44)), notes965(mw44));
+  const mw33one = await run("compare-two-groups", twoCol([7, 8, 9], [1, 2, 3]), {
+    paired: false, gaussian: false, equalVariance: false, ratio: false, tails: "greater",
+  } as never);
+  near("965 MW 3v3 one-sided P", stat(mw33one, "P value"), 0.05, 1e-12);
+  check("965 MW 3v3 one-sided floor 0.05 no warning", !/cannot reach P/.test(notes965(mw33one)), notes965(mw33one));
+  const wx5 = await run("compare-two-groups", twoCol([2, 3, 4, 5, 6], [1, 1, 1, 1, 1]), {
+    paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  near("965 wilcoxon 5 pairs P", stat(wx5, "P value"), 0.0625, 1e-12);
+  check(
+    "965 wilcoxon 5 pairs warns unreachable",
+    /cannot reach P < 0\.05/.test(notes965(wx5)) && /0\.0625/.test(notes965(wx5)),
+    notes965(wx5),
+  );
+  const wx6 = await run("compare-two-groups", twoCol([2, 3, 4, 5, 6, 7], [1, 1, 1, 1, 1, 1]), {
+    paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  near("965 wilcoxon 6 pairs P", stat(wx6, "P value"), 0.03125, 1e-12);
+  check("965 wilcoxon 6 pairs no warning", !/cannot reach P/.test(notes965(wx6)), notes965(wx6));
+  const wxTied = await run("compare-two-groups", twoCol([2, 2, 2, 2, 2], [1, 1, 1, 1, 1]), {
+    paired: true, gaussian: false, equalVariance: false, ratio: false, tails: "two-sided",
+  } as never);
+  check(
+    "965 wilcoxon tied diffs no unreachable warning (normal approx)",
+    !/cannot reach P/.test(notes965(wxTied)),
+    notes965(wxTied),
+  );
+  const os5 = await run("one-sample-t", col("Y", [1, 2, 3, 4, 5]), {
+    hypotheticalValue: 0, tails: "two-sided", gaussian: false,
+  } as never);
+  check(
+    "965 one-sample wilcoxon n=5 warns unreachable",
+    /cannot reach P < 0\.05/.test(notes965(os5)) && /0\.0625/.test(notes965(os5)),
+    notes965(os5),
+  );
+  const os6 = await run("one-sample-t", col("Y", [1, 2, 3, 4, 5, 6]), {
+    hypotheticalValue: 0, tails: "two-sided", gaussian: false,
+  } as never);
+  check("965 one-sample wilcoxon n=6 no warning", !/cannot reach P/.test(notes965(os6)), notes965(os6));
+}
+
 console.log(`\nstats-correctness: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : !repoReady && process.env.TITER_ALLOW_WEBR_SKIP !== "1" ? 2 : 0);

@@ -1181,7 +1181,7 @@
     "n": 4
    }
   ],
-  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.",
+  "notes": "Non-parametric: tests whether each column's median differs from the hypothetical value 12, with no normality assumption. Two-tailed P value. Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution. “Sparse”: With 3 non-zero differences, this test cannot reach P < 0.05 however separated the data are — the smallest P value these sample sizes allow is 0.25. A non-significant result here is a sample-size limit, not evidence of no difference.",
   "analyzed": {
    "sets": [
     {
@@ -55757,35 +55757,43 @@
     "n": 9
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 3 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. “Height” and “Age” and “Dose” are strongly collinear with the other predictor(s) (VIF above 10) — their coefficient is imprecise. Row 8 has a Cook's distance of 2.40 (above 1). Durbin–Watson 2.78 — above 2.5, so the residuals may be negatively autocorrelated in row order. The residuals' size varies with the fitted values (Spearman P < 0.05) — the scatter may not be constant.",
+  "notes": "Ordinary least-squares regression of “Weight” on 3 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. “Height” and “Age” and “Dose” are strongly collinear with the other predictor(s) (VIF above 10) — their coefficient is imprecise. Row 8 has a Cook's distance of 2.40 (above 1). Durbin–Watson 2.78 — above 2.5, so the residuals may be negatively autocorrelated in row order. The residuals' size varies with the fitted values (Spearman P < 0.05) — the scatter may not be constant.",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -83.55523832,
     "stdError": 21.66019095,
     "t": -3.857548555,
-    "p": 0.01190956221
+    "p": 0.01190956221,
+    "low": -139.2345317,
+    "high": -27.87594489
    },
    {
     "term": "Height",
     "estimate": 0.8528435836,
     "stdError": 0.1620901327,
     "t": 5.261539179,
-    "p": 0.003294683329
+    "p": 0.003294683329,
+    "low": 0.4361776328,
+    "high": 1.269509534
    },
    {
     "term": "Age",
     "estimate": -0.07989299586,
     "stdError": 0.2550769974,
     "t": -0.3132112917,
-    "p": 0.7667640417
+    "p": 0.7667640417,
+    "low": -0.7355892921,
+    "high": 0.5758033004
    },
    {
     "term": "Dose",
     "estimate": 7.247267022,
     "stdError": 1.792150905,
     "t": 4.043893292,
-    "p": 0.009884695568
+    "p": 0.009884695568,
+    "low": 2.640396459,
+    "high": 11.85413758
    }
   ],
   "vif": [
@@ -56037,28 +56045,34 @@
     "n": 9
    }
   ],
-  "notes": "Ordinary least-squares regression of “Weight” on 2 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. Row 8 has a Cook's distance of 1.53 (above 1).",
+  "notes": "Ordinary least-squares regression of “Weight” on 2 predictor(s), fit on 9 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. Row 8 has a Cook's distance of 1.53 (above 1).",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -31.69295923,
     "stdError": 32.92924729,
     "t": -0.9624562308,
-    "p": 0.3729884714
+    "p": 0.3729884714,
+    "low": -112.2679247,
+    "high": 48.88200622
    },
    {
     "term": "Height",
     "estimate": 0.4226042284,
     "stdError": 0.2306914311,
     "t": 1.831902582,
-    "p": 0.1166801189
+    "p": 0.1166801189,
+    "low": -0.1418773684,
+    "high": 0.9870858252
    },
    {
     "term": "Age",
     "estimate": 0.856194428,
     "stdError": 0.2021317953,
     "t": 4.235822607,
-    "p": 0.005464896356
+    "p": 0.005464896356,
+    "low": 0.3615957426,
+    "high": 1.350793113
    }
   ],
   "vif": [
@@ -56298,28 +56312,34 @@
     "n": 12
    }
   ],
-  "notes": "Ordinary least-squares regression of “Y” on 2 predictor(s), fit on 12 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed. Row 8 has high leverage (0.520, above 2p/n = 0.500). Row 9 has high leverage (0.668, above 2p/n = 0.500) and a Cook's distance of 2.41 (above 1).",
+  "notes": "Ordinary least-squares regression of “Y” on 2 predictor(s), fit on 12 complete rows. Each coefficient's P value tests whether that predictor's slope differs from zero, holding the others fixed; its 95% CI is the estimate ± t(0.975, residual df)·SE. Row 8 has high leverage (0.520, above 2p/n = 0.500). Row 9 has high leverage (0.668, above 2p/n = 0.500) and a Cook's distance of 2.41 (above 1).",
   "coefficients": [
    {
     "term": "Intercept",
     "estimate": -3460067821000,
     "stdError": 365126632800,
     "t": -9.476350147,
-    "p": 0.000005588496939
+    "p": 0.000005588496939,
+    "low": -4286041649000,
+    "high": -2634093993000
    },
    {
     "term": "X1",
     "estimate": 1.922045928,
     "stdError": 0.02741135516,
     "t": 70.11860294,
-    "p": 1.233451991e-13
+    "p": 1.233451991e-13,
+    "low": 1.860037135,
+    "high": 1.984054722
    },
    {
     "term": "X2",
     "estimate": -1.576039146,
     "stdError": 0.03481964296,
     "t": -45.26293242,
-    "p": 6.271894044e-12
+    "p": 6.271894044e-12,
+    "low": -1.654806651,
+    "high": -1.497271642
    }
   ],
   "vif": [

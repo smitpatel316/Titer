@@ -37,6 +37,7 @@ import {
   type Group,
   type Summarized,
 } from "./base";
+import { mannWhitneyMinP, unreachablePWarning, wilcoxonMinP } from "./rank-min-p";
 
 const DEFAULTS: CompareTwoGroupsParams = {
   paired: false,
@@ -619,9 +620,21 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         const absDiffs = diffs.filter((d) => d !== 0).map(Math.abs);
         const tied = new Set(absDiffs).size !== absDiffs.length;
         const zeros = diffs.some((d) => d === 0);
-        return tied || zeros
-          ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
-          : "";
+        // Seq 965: with no tied |differences| the exact floor applies
+        // (zeros are dropped, so n is the non-zero count); tied, R's
+        // normal approximation can cross 0.05 below that floor, so no
+        // unreachable warning is made then.
+        const unreachable = tied
+          ? ""
+          : unreachablePWarning(
+              wilcoxonMinP(absDiffs.length, p.tails),
+              `${absDiffs.length} non-zero difference${absDiffs.length === 1 ? "" : "s"}`,
+            );
+        return (
+          (tied || zeros
+            ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+            : "") + unreachable
+        );
       }
       // Complete separation (AUC 0 or 1): Hanley–McNeil's standard error
       // collapses to 0 there, so no CI is reported rather than a
@@ -642,6 +655,12 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
         // Only the two compared groups count (sweep 133): a tied or
         // large third column the test ignores must not change the
         // note about the pair actually tested.
+        // Seq 965: the exact floor for these group sizes (ties only
+        // raise it), warned when P < 0.05 is unreachable at all.
+        unreachablePWarning(
+          mannWhitneyMinP(groups[0].values.length, groups[1].values.length, p.tails),
+          `${groups[0].values.length} vs ${groups[1].values.length} values`,
+        ) +
         (pooledTies(groups.slice(0, 2))
           ? groups.slice(0, 2).every((g) => g.values.length < 50)
             ? // Low#196: R's wilcox.test default computes the exact
