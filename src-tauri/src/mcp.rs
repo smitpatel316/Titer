@@ -355,6 +355,26 @@ fn job_seq(job_id: &str) -> u64 {
     job_id.strip_prefix("job-").and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
+/// Activity-log args for an allowlist rejection: the same data
+/// minimization the handlers apply on the allowed path. A rejected
+/// save/run-script call never reaches its handler, so without this
+/// the raw script text would land in the Activity log (and be handed
+/// back by `titer_read_activity`) despite the metadata-only promise.
+fn rejection_log_args(tool: &str, args: serde_json::Value) -> serde_json::Value {
+    let field = match tool {
+        "titer_save_saved_script" => "text",
+        "titer_run_script" => "script",
+        _ => return args,
+    };
+    let mut args = args;
+    if let Some(obj) = args.as_object_mut() {
+        if let Some(serde_json::Value::String(text)) = obj.remove(field) {
+            obj.insert(format!("{field}_chars"), serde_json::json!(text.chars().count()));
+        }
+    }
+    args
+}
+
 struct RunningServer {
     handle: tauri::async_runtime::JoinHandle<()>,
     cancel: CancellationToken,
@@ -1902,7 +1922,7 @@ impl ServerHandler for TiterMcpServer {
                 then read the result with titer_read_results — unless await_result is set, in which case a \
                 run that finishes within await_seconds returns its result inline. A job that times out keeps running: poll it, \
                 never re-run it. Deleting a node, running a script, and saving or deleting a saved script ask first: the first call returns \
-                needs_confirm, repeat with confirm true. Closing a dirty project without save refuses the \
+                needs_confirm, repeat with confirm true (saved-script save/delete also repeat the project_id from that response). Closing a dirty project without save refuses the \
                 same way. Cloud is Box only: the tools never sign in — connect Box in Settings first — \
                 uploads refuse an unsaved project, and a version mismatch is a conflict error, never a \
                 silent overwrite. Exports write files (beside the project file, else Documents/Titer Exports) \
@@ -1954,7 +1974,10 @@ impl ServerHandler for TiterMcpServer {
             let message = allowlist_rejection(name);
             self.state.log_call(
                 name,
-                request.arguments.clone().map(serde_json::Value::Object).unwrap_or(serde_json::Value::Null),
+                rejection_log_args(
+                    name,
+                    request.arguments.clone().map(serde_json::Value::Object).unwrap_or(serde_json::Value::Null),
+                ),
                 false,
                 Some(&message),
             );

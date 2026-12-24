@@ -292,7 +292,7 @@ impl TiterMcpServer {
     /// confirm) returns needs_confirm and changes nothing.
     #[tool(
         name = "titer_save_saved_script",
-        description = "Save a Prism script in the project (File > Run Script's saved-scripts panel), or update a saved one: pass script_id to update that script (a rename onto another script's name refuses), or omit it to save under name — an existing script of that name is updated in place, a new name creates one. text is the Prism script text, as titer_run_script takes. run_on_open / run_on_close make the script run automatically when the project opens or closes; omit a hook to keep its saved value (off for a new script). The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true to save.",
+        description = "Save a Prism script in the project (File > Run Script's saved-scripts panel), or update a saved one: pass script_id to update that script (a rename onto another script's name refuses), or omit it to save under name — an existing script of that name is updated in place, a new name creates one. text is the Prism script text, as titer_run_script takes. run_on_open / run_on_close make the script run automatically when the project opens or closes; omit a hook to keep its saved value (off for a new script). The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true and the project_id from that response to save.",
         annotations(
             title = "Save saved script",
             read_only_hint = false,
@@ -314,6 +314,12 @@ impl TiterMcpServer {
             "confirm": args.confirm,
         });
         let result: Result<serde_json::Value, String> = async {
+            // Confirm binding: the confirmed repeat must name the
+            // project the warning was about, never re-resolve the
+            // most recently published window (it may have changed).
+            if args.confirm && args.project_id.is_none() {
+                return Err("Repeat with confirm: true and the project_id from the needs_confirm response, so the save lands in the project the warning named.".into());
+            }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
             if args.name.trim().is_empty() {
                 return Err("“name” is empty — pass the name to save the script under.".into());
@@ -326,8 +332,10 @@ impl TiterMcpServer {
                     "project_id": project_id,
                     "needs_confirm": true,
                     "warning": format!(
-                        "Saving the script “{}” stores it in the project file, where it travels to whoever opens the project next. If its Run on open or Run on close hook is on, the script then runs by itself when the project opens or closes, replacing project content as titer_run_script does. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true to save it.",
-                        args.name.trim()
+                        "Saving the script “{}” in project {} stores it in the project file, where it travels to whoever opens the project next. If its Run on open or Run on close hook is on, the script then runs by itself when the project opens or closes, replacing project content as titer_run_script does. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true and project_id \"{}\" to save it.",
+                        args.name.trim(),
+                        project_id,
+                        project_id
                     ),
                 }));
             }
@@ -360,7 +368,7 @@ impl TiterMcpServer {
     /// group (opt-in) + confirm; an unknown id refuses.
     #[tool(
         name = "titer_delete_saved_script",
-        description = "Delete one script saved in the project, by script_id (see titer_list_saved_scripts) — the Run Script dialog's Delete. The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true to delete. An unknown id refuses.",
+        description = "Delete one script saved in the project, by script_id (see titer_list_saved_scripts) — the Run Script dialog's Delete. The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true and the project_id from that response to delete. An unknown id refuses.",
         annotations(
             title = "Delete saved script",
             read_only_hint = false,
@@ -377,6 +385,9 @@ impl TiterMcpServer {
             "project_id": args.project_id, "script_id": args.script_id, "confirm": args.confirm,
         });
         let result: Result<serde_json::Value, String> = async {
+            if args.confirm && args.project_id.is_none() {
+                return Err("Repeat with confirm: true and the project_id from the needs_confirm response, so the delete lands in the project the warning named.".into());
+            }
             let project_id = self.state.resolve_project(args.project_id.as_deref())?;
             if args.script_id.trim().is_empty() {
                 return Err("“script_id” is empty — pass a saved script's id (see titer_list_saved_scripts).".into());
@@ -386,7 +397,7 @@ impl TiterMcpServer {
                     "project_id": project_id,
                     "script_id": args.script_id,
                     "needs_confirm": true,
-                    "warning": "Deleting this saved script removes it from the project, including any Run on open/close hook it carries. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true to delete it.",
+                    "warning": format!("Deleting this saved script removes it from project {project_id}, including any Run on open/close hook it carries. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true and project_id \"{project_id}\" to delete it."),
                 }));
             }
             let job_args = serde_json::json!({ "script_id": args.script_id });

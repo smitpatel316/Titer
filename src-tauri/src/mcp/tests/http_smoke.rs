@@ -70,8 +70,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        130,
-        "eight read tools + four read-more tools + four discovery tools + seven project tools + five tab tools + twenty table tools + eighteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + eight export tools + nine cloud tools + two destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
+        133,
+        "nine read tools + four read-more tools + four discovery tools + seven project tools + five tab tools + twenty table tools + eighteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + eight export tools + nine cloud tools + four destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");
@@ -1668,6 +1668,42 @@ async fn mcp_smoke_job_plumbing_over_http() {
     )
     .await;
     assert_eq!(call_text(&deleted_script)["deleted"], true);
+
+    // Confirm binding (CodeRabbit #519): a confirmed repeat that omits
+    // project_id refuses instead of re-resolving the front window.
+    for (id, tool, args) in [
+        (50, "titer_save_saved_script", json!({ "name": "Nightly", "text": "SetInfo 2", "confirm": true })),
+        (51, "titer_delete_saved_script", json!({ "script_id": "s9", "confirm": true })),
+    ] {
+        let (resp, _) = mcp_post(&client, &url, Some(&session), tools_call(id, tool, args)).await;
+        assert_eq!(resp["result"]["isError"], true, "{tool} confirm without project_id refuses");
+        assert!(call_raw_text(&resp).contains("project_id"), "{tool}: {}", call_raw_text(&resp));
+    }
+    assert!(state.take_jobs("project-1").is_empty(), "unbound confirms enqueue nothing");
+
+    // Job-recovery boundary (CodeRabbit #519): a saved-script job's
+    // result (script text) reads only for its own project.
+    let script_job = state
+        .list_jobs(Some("project-1"))
+        .into_iter()
+        .find(|j| j.action == "list-saved-scripts")
+        .expect("list-saved-scripts job retained");
+    for (id, args) in [
+        (52, json!({ "job_id": script_job.job_id })),
+        (53, json!({ "job_id": script_job.job_id, "project_id": "project-2" })),
+    ] {
+        let (resp, _) = mcp_post(&client, &url, Some(&session), tools_call(id, "titer_read_job", args)).await;
+        assert_eq!(resp["result"]["isError"], true, "saved-script job read outside its project refuses");
+        assert!(!call_raw_text(&resp).contains("GoTo D, 1"), "no script text leaks: {}", call_raw_text(&resp));
+    }
+    let (resp, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(54, "titer_read_job", json!({ "job_id": script_job.job_id, "project_id": "project-1" })),
+    )
+    .await;
+    assert!(call_raw_text(&resp).contains("GoTo D, 1"), "own project recovers the result: {}", call_raw_text(&resp));
 
     let resp = client
         .delete(&url)

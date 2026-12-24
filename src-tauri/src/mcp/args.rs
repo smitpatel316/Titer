@@ -785,6 +785,11 @@ pub struct ActivateTabArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct JobArgs {
     pub job_id: String,
+    /// Window label of the project ("project-1"). Required for a
+    /// saved-script job (its result carries script text): the read
+    /// only answers the project the job belongs to.
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

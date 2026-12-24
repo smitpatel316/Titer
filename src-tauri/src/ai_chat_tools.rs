@@ -1822,7 +1822,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 129, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 130, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);

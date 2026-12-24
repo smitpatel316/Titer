@@ -228,11 +228,11 @@ async fn mcp_smoke_allowlist_default_over_http() {
         call_raw_text(&resp)
     );
 
-    // The first session follows the toggle too — it now lists 10, and
+    // The first session follows the toggle too — it now lists 13, and
     // the previously-rejected call passes the gate (seq 540: the
     // allowlist is live per request, not frozen per session).
     let names_again = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names_again.len(), 10, "existing session follows the toggle: {names_again:?}");
+    assert_eq!(names_again.len(), 13, "existing session follows the toggle: {names_again:?}");
     let (resp, _) = mcp_post(
         &client,
         &url,
@@ -702,7 +702,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 8);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 9);
 }
 
 #[test]

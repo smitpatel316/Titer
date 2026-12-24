@@ -1023,3 +1023,22 @@ fn update_figure_description_has_no_over_escaped_quotes() {
     let df_desc = df["description"].as_str().unwrap_or("");
     assert!(!df_desc.contains("listed in the mixed-effects"), "{df_desc}");
 }
+
+#[test]
+fn rejection_log_args_never_carry_script_text() {
+    // CodeRabbit #519: an allowlist rejection never reaches the
+    // handler that replaces script text with its length, so the
+    // rejection path applies the same minimization itself.
+    let save = rejection_log_args(
+        "titer_save_saved_script",
+        json!({ "project_id": "project-1", "name": "Nightly", "text": "SetInfo 1", "confirm": true }),
+    );
+    assert!(save.get("text").is_none(), "no script text in the log args: {save}");
+    assert_eq!(save["text_chars"], 9);
+    assert_eq!(save["name"], "Nightly");
+    let run = rejection_log_args("titer_run_script", json!({ "script": "GoTo 1", "confirm": true }));
+    assert!(run.get("script").is_none(), "no script text in the log args: {run}");
+    assert_eq!(run["script_chars"], 6);
+    let other = rejection_log_args("titer_delete_node", json!({ "node_id": "n1" }));
+    assert_eq!(other["node_id"], "n1", "other tools log as before");
+}

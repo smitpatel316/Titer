@@ -74750,16 +74750,16 @@ check("mcp-readonly-split: 37 read-only / 96 mutating / 133 tools agree everywhe
     ["read", "read_more", "feedback", "discovery", "project", "tabs", "tables", "analyses", "graphs", "export", "cloud", "destructive", "flow", "settings"],
     "the fourteen allowlist groups must be exactly these, in order",
   );
-  // §6: the sixteen read/discovery tools are the read (8) + read_more (4)
+  // §6: the seventeen read/discovery tools are the read (9) + read_more (4)
   // + discovery (4) groups, and every one is annotated read-only,
   // non-destructive, idempotent and closed-world.
-  const readSixteen = [
+  const readSeventeen = [
     ...(groups.get("read") ?? []),
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readSixteen.length, 16, `the read/read_more/discovery groups must hold 16 tools, found ${readSixteen.length}`);
-  for (const tool of readSixteen) {
+  strictEqual(readSeventeen.length, 17, `the read/read_more/discovery groups must hold 17 tools, found ${readSeventeen.length}`);
+  for (const tool of readSeventeen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
     ok(ann.includes("destructive_hint = false"), `${tool} must be annotated destructive_hint = false`);
