@@ -25555,7 +25555,7 @@
     "BL"
    ]
   },
-  "summary": "“AI” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AI” (R²)."
+  "summary": "“AI” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them at a concentration of 1 (the EC50; 95% CI 1 to 1). It reaches 50 in absolute units at a concentration of 0.8 (the absolute IC50). The curve accounts for 100% of the variation in “AI” (R²)."
  },
  "nonlinear-regression specialXB6X {\"y\":\"BPX\",\"model\":\"biphasic-x\"}": {
   "testType": "nonlinear-regression",
@@ -26035,7 +26035,7 @@
     "BLX"
    ]
   },
-  "summary": "“AIX” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). The curve accounts for 100% of the variation in “AIX” (R²)."
+  "summary": "“AIX” rises from a plateau of 10 to a plateau of 100 as “X” increases, and is halfway between them when “X” is 1 (the EC50; 95% CI 1 to 1). It reaches 50 in absolute units when “X” is 0.8 (the absolute IC50). The curve accounts for 100% of the variation in “AIX” (R²)."
  },
  "nonlinear-regression growthB6X {\"y\":\"PD\",\"model\":\"pade-11\"}": {
   "testType": "nonlinear-regression",
