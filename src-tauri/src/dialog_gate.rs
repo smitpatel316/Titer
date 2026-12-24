@@ -34,6 +34,7 @@
 // Every transition logs `[titer/dialog] xwindow …` to stderr, the
 // process-wide continuation of the JS gate's trace (seq 788 class).
 
+use crate::diag::diag_eprintln;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -193,11 +194,11 @@ impl DialogGateState {
     pub(crate) fn begin(&self, window: &str, label: &str) {
         let mut inner = self.lock();
         if inner.forgotten.contains(window) {
-            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
+            diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
             return;
         }
         *inner.busy.entry(window.to_string()).or_insert(0) += 1;
-        eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
+        diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
     }
 
     /// Begin a render/export span, waiting its FIFO turn (sweep 132):
@@ -248,7 +249,7 @@ impl DialogGateState {
         let id = {
             let mut inner = self.lock();
             if inner.forgotten.contains(window) {
-                eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
+                diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window forgotten");
                 return;
             }
             let id = self.fresh_id();
@@ -306,20 +307,20 @@ impl DialogGateState {
                         inner.render_queue.retain(|r| r.id != id);
                     }
                     guard.armed = false;
-                    eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window gone while waiting");
+                    diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) dropped: window gone while waiting");
                     return;
                 }
                 Decision::Wait(why) => {
                     if !logged_wait {
                         logged_wait = true;
-                        eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {why}");
+                        diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {why}");
                     }
                     notified.await;
                     continue;
                 }
                 Decision::Register(note) => {
                     if let Some(note) = note {
-                        eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {note}");
+                        diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}) {note}");
                     }
                     // Re-check + increment atomically so a dialog
                     // cannot grant in the gap after the decision.
@@ -332,7 +333,7 @@ impl DialogGateState {
                         if clear && !inner.forgotten.contains(window) {
                             inner.render_queue.retain(|r| r.id != id);
                             *inner.busy.entry(window.to_string()).or_insert(0) += 1;
-                            eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
+                            diag_eprintln!("[titer/dialog] xwindow render begin \"{label}\" (window={window}, busy={})", total_busy(&inner));
                             true
                         } else { false }
                     };
@@ -358,13 +359,13 @@ impl DialogGateState {
                     inner.busy.remove(window);
                 }
                 None => {
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow render end \"{label}\" (window={window}) without a matching begin; ignoring"
                     );
                     return;
                 }
             }
-            eprintln!(
+            diag_eprintln!(
                 "[titer/dialog] xwindow render end \"{label}\" (window={window}, busy={}, queued={})",
                 total_busy(&inner),
                 inner.queue.len()
@@ -387,12 +388,12 @@ impl DialogGateState {
                 // Late IPC from a destroyed window (sweep 132): queue
                 // nothing — a dead window's dialog at the FIFO head
                 // would block every later dialog forever.
-                eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window forgotten)");
+                diag_eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window forgotten)");
                 return Err(format!("window {window} closed before \"{label}\" was queued"));
             }
             let id = self.fresh_id();
             inner.queue.push_back(Queued::Js { id, window: window.to_string(), label: label.to_string() });
-            eprintln!(
+            diag_eprintln!(
                 "[titer/dialog] xwindow queued \"{label}\" (window={window}, busy={}, showing={}, queue={})",
                 total_busy(&inner),
                 inner
@@ -416,7 +417,7 @@ impl DialogGateState {
                 if is_head_js && inner.showing.is_none() && total_busy(&inner) == 0 && !registerable_parked_render_ahead(&inner, id) {
                     inner.queue.pop_front();
                     inner.showing = Some(Showing { id, window: window.to_string(), label: label.to_string() });
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow granted \"{label}\" (window={window}, queue={})",
                         inner.queue.len()
                     );
@@ -424,7 +425,7 @@ impl DialogGateState {
                 }
                 let still_queued = inner.queue.iter().any(|q| matches!(q, Queued::Js { id: qid, .. } if *qid == id));
                 if !still_queued {
-                    eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window gone while queued)");
+                    diag_eprintln!("[titer/dialog] xwindow refused \"{label}\" (window={window}: window gone while queued)");
                     return Err(format!("window {window} closed while \"{label}\" was queued"));
                 }
             }
@@ -438,14 +439,14 @@ impl DialogGateState {
             let mut inner = self.lock();
             match &inner.showing {
                 Some(s) if s.id == id => {
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow release \"{label}\" (window={window}, queued={})",
                         inner.queue.len()
                     );
                     inner.showing = None;
                 }
                 _ => {
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow release \"{label}\" (window={window}) without holding the slot; ignoring"
                     );
                     return;
@@ -468,14 +469,14 @@ impl DialogGateState {
             let mut inner = self.lock();
             match &inner.showing {
                 Some(s) if s.window == window && s.label == label => {
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow release \"{label}\" (window={window}, queued={})",
                         inner.queue.len()
                     );
                     inner.showing = None;
                 }
                 _ => {
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow release \"{label}\" (window={window}) without holding the slot; ignoring"
                     );
                     return;
@@ -522,12 +523,12 @@ impl DialogGateState {
                 // Late call for a destroyed window (sweep 132): build
                 // no presenter and queue nothing — its panel must
                 // never present, and its slot would never release.
-                eprintln!("[titer/dialog] xwindow refused picker \"{label}\" (window={window}: window forgotten)");
+                diag_eprintln!("[titer/dialog] xwindow refused picker \"{label}\" (window={window}: window forgotten)");
                 return id;
             }
             let present = make_presenter(id);
             inner.queue.push_back(Queued::Picker { id, window: window.to_string(), label: label.to_string(), present });
-            eprintln!(
+            diag_eprintln!(
                 "[titer/dialog] xwindow queued picker \"{label}\" (window={window}, busy={}, showing={}, queue={})",
                 total_busy(&inner),
                 inner
@@ -563,12 +564,12 @@ impl DialogGateState {
                     noted = true;
                     match &queued {
                         Queued::Js { label, .. } => {
-                            eprintln!(
+                            diag_eprintln!(
                                 "[titer/dialog] xwindow forget queued \"{label}\" (window={window}: window gone)"
                             );
                         }
                         Queued::Picker { label, .. } => {
-                            eprintln!(
+                            diag_eprintln!(
                                 "[titer/dialog] xwindow forget queued picker \"{label}\" (window={window}: window gone)"
                             );
                         }
@@ -584,7 +585,7 @@ impl DialogGateState {
             for parked in inner.render_queue.drain(..) {
                 if parked.window == window {
                     noted = true;
-                    eprintln!(
+                    diag_eprintln!(
                         "[titer/dialog] xwindow forget queued render \"{}\" (window={window}: window gone)",
                         parked.label
                     );
@@ -600,16 +601,16 @@ impl DialogGateState {
                     // The slot frees, but an in-flight blocking_show
                     // cannot be cancelled: its sheet may still be on
                     // screen under the next grant (seq 750, 002525).
-                    eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone; in-flight presentation cannot be cancelled and may still be on screen)", s.label);
+                    diag_eprintln!("[titer/dialog] xwindow forget showing \"{}\" (window={window}: window gone; in-flight presentation cannot be cancelled and may still be on screen)", s.label);
                     inner.showing = None;
                     noted = true;
                 }
             }
             if busy > 0 {
-                eprintln!("[titer/dialog] xwindow forget busy={busy} (window={window}: window gone)");
+                diag_eprintln!("[titer/dialog] xwindow forget busy={busy} (window={window}: window gone)");
             }
             if !noted {
-                eprintln!("[titer/dialog] xwindow forget (window={window}: window gone)");
+                diag_eprintln!("[titer/dialog] xwindow forget (window={window}: window gone)");
             }
         }
         // Sweep 131 Med #1: reuse pump() instead of popping the head
@@ -657,7 +658,7 @@ impl DialogGateState {
         };
         self.notify.notify_waiters();
         if let Some((window, label, present)) = presenter {
-            eprintln!("[titer/dialog] xwindow show picker \"{label}\" (window={window})");
+            diag_eprintln!("[titer/dialog] xwindow show picker \"{label}\" (window={window})");
             present();
         }
     }
@@ -746,9 +747,9 @@ pub(crate) async fn dialog_message(
     // above marks the slot, these two lines mark the sheet itself,
     // so a crash log can prove whether a presentation was live —
     // or two overlapped — at the fault.
-    eprintln!("[titer/dialog] xwindow showing \"{label}\" (window={win}, id={id})");
+    diag_eprintln!("[titer/dialog] xwindow showing \"{label}\" (window={win}, id={id})");
     let result = builder.blocking_show_with_result();
-    eprintln!("[titer/dialog] xwindow shown \"{label}\" (window={win}, id={id})");
+    diag_eprintln!("[titer/dialog] xwindow shown \"{label}\" (window={win}, id={id})");
     gate.release_id(id, &win, &label);
     Ok(result)
 }

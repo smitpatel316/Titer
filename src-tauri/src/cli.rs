@@ -41,6 +41,7 @@
 //! output handle allocates a console so the output is not lost. A
 //! plain GUI launch allocates nothing and shows no console window.
 
+use crate::diag::{diag_eprint, diag_eprintln};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -988,31 +989,44 @@ fn write_cli_output_policy(
     Err(format!("could not write \"{out_path}\": temp file name collision"))
 }
 
-/// Exit code for a stdout write (sweep 157): a closed pipe
-/// (`titer report x.hlx | head`) is a quiet success, not a panic;
-/// any other write error is a failure.
-fn stdout_exit_code(result: &std::io::Result<()>) -> i32 {
+/// Exit code for a stdout write (sweep 157, seq 972): a closed pipe
+/// (`titer report x.hlx | head`) is a quiet end of output, not a
+/// panic, and keeps the command's intended code — `validate`/`diff`
+/// still exit 1 for a failed validation or a found difference even
+/// when nobody is left reading. Any other write error is a failure:
+/// it turns an intended 0 into 1 and leaves a nonzero code as is.
+fn stdout_exit_code(result: &std::io::Result<()>, intended: i32) -> i32 {
     match result {
-        Ok(()) => 0,
-        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => 0,
-        Err(_) => 1,
+        Ok(()) => intended,
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => intended,
+        Err(_) if intended == 0 => 1,
+        Err(_) => intended,
     }
 }
 
 /// Write rendered output to stdout without `print!` (which panics on
-/// EPIPE). Returns the process exit code.
-fn print_stdout(rendered: &str) -> i32 {
+/// EPIPE), keeping `intended` as the exit code unless the write fails
+/// for a reason other than a closed pipe. Returns the exit code.
+fn print_stdout_with_code(rendered: &str, intended: i32) -> i32 {
     use std::io::Write as _;
     let stdout = std::io::stdout();
     let mut lock = stdout.lock();
     let result = lock
         .write_all(rendered.as_bytes())
         .and_then(|()| lock.flush());
-    let code = stdout_exit_code(&result);
-    if let (1, Err(err)) = (code, &result) {
-        eprintln!("titer: could not write to stdout: {err}");
+    let code = stdout_exit_code(&result, intended);
+    if let Err(err) = &result {
+        if err.kind() != std::io::ErrorKind::BrokenPipe {
+            diag_eprintln!("titer: could not write to stdout: {err}");
+        }
     }
     code
+}
+
+/// Write rendered output to stdout for a command that succeeds (0)
+/// unless the write itself fails. Returns the process exit code.
+fn print_stdout(rendered: &str) -> i32 {
+    print_stdout_with_code(rendered, 0)
 }
 
 /// Dispatches the command line, from `setup`, before anything GUI runs.
@@ -1022,7 +1036,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
     let matches = match app.cli().matches() {
         Ok(matches) => matches,
         Err(err) => {
-            eprintln!("titer: {err}\nRun `titer --help` for usage.");
+            diag_eprintln!("titer: {err}\nRun `titer --help` for usage.");
             exit_app(app, 2);
             return CliDecision::Exit;
         }
@@ -1031,13 +1045,17 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
     // as a `help` arg holding the full help text, and a bare `version`
     // arg — the plugin never prints them itself, so this is the print.
     if let Some(help) = arg_string(&matches, "help") {
-        print!("{help}");
-        exit_app(app, 0);
+        let code = print_stdout(&help);
+        exit_app(app, code);
         return CliDecision::Exit;
     }
     if matches.args.contains_key("version") {
-        println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
-        exit_app(app, 0);
+        let code = print_stdout(&format!(
+            "{} {}\n",
+            env!("CARGO_PKG_NAME"),
+            env!("CARGO_PKG_VERSION")
+        ));
+        exit_app(app, code);
         return CliDecision::Exit;
     }
     let (subcommand, sub) = match &matches.subcommand {
@@ -1054,7 +1072,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             {
                 Ok(files) => CliDecision::Launch(files),
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 2);
                     CliDecision::Exit
                 }
@@ -1068,12 +1086,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             );
             match convert_project_file(&input, &output) {
                 Ok(()) => {
-                    println!("Converted {input} to {output}");
-                    exit_app(app, 0);
+                    let code = print_stdout(&format!("Converted {input} to {output}\n"));
+                    exit_app(app, code);
                     CliDecision::Exit
                 }
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 1);
                     CliDecision::Exit
                 }
@@ -1093,15 +1111,15 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     out.as_deref(),
                 ) {
                     Ok(paths) => {
-                        println!(
-                            "Exported {} table(s) to {}",
+                        let code = print_stdout(&format!(
+                            "Exported {} table(s) to {}\n",
                             paths.len(),
                             out.as_deref().unwrap_or_default()
-                        );
-                        exit_app(app, 0);
+                        ));
+                        exit_app(app, code);
                     }
                     Err(err) => {
-                        eprintln!("titer: {err}");
+                        diag_eprintln!("titer: {err}");
                         exit_app(app, 1);
                     }
                 }
@@ -1121,22 +1139,24 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                                     CliOutputPolicy::Stream,
                                     text.as_bytes(),
                                 ) {
-                                    eprintln!("titer: {err}");
+                                    diag_eprintln!("titer: {err}");
                                     exit_app(app, 1);
                                 } else {
-                                    println!("Exported table \"{name}\" to {path}");
-                                    exit_app(app, 0);
+                                    let code = print_stdout(&format!(
+                                        "Exported table \"{name}\" to {path}\n"
+                                    ));
+                                    exit_app(app, code);
                                 }
                             }
                             None => {
-                                print!("{text}");
-                                exit_app(app, 0);
+                                let code = print_stdout(&text);
+                                exit_app(app, code);
                             }
                         }
                         CliDecision::Exit
                     }
                     Err(err) => {
-                        eprintln!("titer: {err}");
+                        diag_eprintln!("titer: {err}");
                         exit_app(app, 1);
                         CliDecision::Exit
                     }
@@ -1149,11 +1169,11 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let as_json = arg_bool(sub, "json");
             match inspect_project_file(&project, as_json) {
                 Ok(out) => {
-                    print!("{out}");
-                    exit_app(app, 0);
+                    let code = print_stdout(&out);
+                    exit_app(app, code);
                 }
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 1);
                 }
             }
@@ -1164,12 +1184,14 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let files = arg_strings(sub, "file");
             let as_json = arg_bool(sub, "json");
             let (all_ok, out) = validate_project_files(&files, as_json);
-            if all_ok || as_json {
-                print!("{out}");
+            let intended = if all_ok { 0 } else { 1 };
+            let code = if all_ok || as_json {
+                print_stdout_with_code(&out, intended)
             } else {
-                eprint!("{out}");
-            }
-            exit_app(app, if all_ok { 0 } else { 1 });
+                diag_eprint!("{out}");
+                intended
+            };
+            exit_app(app, code);
             CliDecision::Exit
         }
         Some("diff") => {
@@ -1179,11 +1201,12 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             let as_json = arg_bool(sub, "json");
             match diff_project_files(&left, &right, as_json) {
                 Ok((has_diff, out)) => {
-                    print!("{out}");
-                    exit_app(app, if has_diff { 1 } else { 0 });
+                    let code =
+                        print_stdout_with_code(&out, if has_diff { 1 } else { 0 });
+                    exit_app(app, code);
                 }
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 2);
                 }
             }
@@ -1210,7 +1233,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                         ) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
-                                eprintln!("titer: {err}");
+                                diag_eprintln!("titer: {err}");
                                 exit_app(app, 1);
                             }
                         }
@@ -1220,7 +1243,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     }
                 }
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 1);
                 }
             }
@@ -1245,7 +1268,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                         ) {
                             Ok(()) => exit_app(app, 0),
                             Err(err) => {
-                                eprintln!("titer: {err}");
+                                diag_eprintln!("titer: {err}");
                                 // Sweep 157: 1 like every sibling verb
                                 // (2 is clap/open usage errors).
                                 exit_app(app, 1);
@@ -1257,7 +1280,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
                     }
                 }
                 Err(err) => {
-                    eprintln!("titer: {err}");
+                    diag_eprintln!("titer: {err}");
                     exit_app(app, 1);
                 }
             }
@@ -1267,7 +1290,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
             // Unreachable through the plugin's own config (it only knows
             // open/convert/export), but a stale config must fail loudly
             // instead of launching the GUI behind the user's back.
-            eprintln!("titer: unknown subcommand \"{other}\" — run `titer --help` for usage.");
+            diag_eprintln!("titer: unknown subcommand \"{other}\" — run `titer --help` for usage.");
             exit_app(app, 2);
             CliDecision::Exit
         }
@@ -1281,7 +1304,7 @@ pub fn handle_cli(app: &AppHandle) -> CliDecision {
         {
             Ok(files) => CliDecision::Launch(files),
             Err(err) => {
-                eprintln!("titer: {err}");
+                diag_eprintln!("titer: {err}");
                 exit_app(app, 2);
                 CliDecision::Exit
             }
@@ -3205,19 +3228,17 @@ mod tests {
     fn stdout_broken_pipe_is_quiet_success() {
         // Sweep 157: `| head` closing the pipe exits 0, other stdout
         // errors exit 1 — neither panics like print! on EPIPE.
-        assert_eq!(stdout_exit_code(&Ok(())), 0);
-        assert_eq!(
-            stdout_exit_code(&Err(std::io::Error::from(
-                std::io::ErrorKind::BrokenPipe
-            ))),
-            0
-        );
-        assert_eq!(
-            stdout_exit_code(&Err(std::io::Error::from(
-                std::io::ErrorKind::PermissionDenied
-            ))),
-            1
-        );
+        // Seq 972: the same holds for every stdout verb (help,
+        // version, convert, export, inspect), and a closed pipe keeps
+        // an intended nonzero code — validate/diff still exit 1.
+        let broken_pipe = Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+        let denied = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(stdout_exit_code(&Ok(()), 0), 0);
+        assert_eq!(stdout_exit_code(&Ok(()), 1), 1);
+        assert_eq!(stdout_exit_code(&broken_pipe, 0), 0);
+        assert_eq!(stdout_exit_code(&broken_pipe, 1), 1);
+        assert_eq!(stdout_exit_code(&denied, 0), 1);
+        assert_eq!(stdout_exit_code(&denied, 1), 1);
     }
 
     #[test]

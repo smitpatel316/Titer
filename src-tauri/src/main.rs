@@ -12,6 +12,10 @@
 // macOS-only Objective-C calls live behind #[cfg(target_os = "macos")]; the
 // Linux build (dev/test only — the Mac DMG stays the release) gets no-op or
 // xdg-open equivalents so the same commands keep their signatures.
+// EPIPE-safe diagnostic output (seq 972): diag_eprintln! everywhere
+// the std eprintln! used to panic on a closed stderr pipe.
+mod diag;
+use diag::diag_eprintln;
 mod cloud;
 // App identity + legacy app-data/keychain migration (2.5.0).
 mod identity;
@@ -862,9 +866,9 @@ fn main() {
             // discovery or consent. Copy-missing only, old dir kept.
             if let Ok(dir) = app.handle().path().app_data_dir() {
                 match identity::migrate_app_data(&dir) {
-                    Ok(n) if n > 0 => eprintln!("identity migration: adopted {n} file(s) from the legacy app-data directory"),
+                    Ok(n) if n > 0 => diag_eprintln!("identity migration: adopted {n} file(s) from the legacy app-data directory"),
                     Ok(_) => {}
-                    Err(e) => eprintln!("identity migration failed (legacy data left in place): {e}"),
+                    Err(e) => diag_eprintln!("identity migration failed (legacy data left in place): {e}"),
                 }
             }
             // The `titer` command tool (2.0.22): `--help` / `--version`
@@ -884,7 +888,7 @@ fn main() {
             // over SSH keep working; exits 3 with guidance, before any
             // window opens or session restores.
             if let session_gate::SessionGate::NoGui = session_gate::check_gui_session() {
-                eprintln!("{}", session_gate::NO_GUI_SESSION_MESSAGE);
+                diag_eprintln!("{}", session_gate::NO_GUI_SESSION_MESSAGE);
                 // Seq 788: leave a dated trace in app data before
                 // exiting — a Dock bounce with no window and no log is
                 // undiagnosable from a support report. Marker names
@@ -1173,7 +1177,7 @@ fn main() {
                             }
                             // Titer stays open: the engine window sets the menu bar for no window.
                             if let Err(e) = app.emit_to("engine", "no-windows", ()) {
-                                eprintln!("titer: failed to emit no-windows: {e}");
+                                diag_eprintln!("titer: failed to emit no-windows: {e}");
                             }
                         }
                     } else if advance {
