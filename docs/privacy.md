@@ -90,10 +90,13 @@ built from fewer than 10 installs is never shown or published
 - **Delete queued payloads:** in the same section, expand any queued
   item to see its exact JSON, delete it singly, or choose **Delete all
   queued** to empty the queue.
-- The first-run notice appears once. Keeping telemetry on, turning it
-  off there, or dismissing the notice settles it forever; Titer never
-  shows it again. Installs that already answered the old opt-in ask
-  never see the notice, and their answer stands.
+- The first-run notice appears once your choice is saved. Keeping
+  telemetry on, turning it off there, or dismissing the notice settles
+  it, and Titer does not show it again after that saved choice. If
+  saving your choice fails, Titer leaves the notice unsettled and
+  shows it again next launch, so a failed save never silently settles
+  it. Installs that already answered the old opt-in ask never see the
+  notice, and their answer stands.
 
 ### An honest note on "anonymous"
 

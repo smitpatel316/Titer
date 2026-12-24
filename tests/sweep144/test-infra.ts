@@ -18,10 +18,16 @@ test("coverage-diff reports unpinned Rust surface", () => {
   assert.deepEqual(findUnpinned(["src-tauri/src/backup.rs"], ["readFileSync('src-tauri/src/backup.rs')"]), []);
 });
 
-test("CITATION.cff date matches the 2.17.0 release (2026-12-22)", () => {
+test("CITATION.cff date rolled for 2.17.0 (not 2.16.0's 2026-12-22, >= merge 2026-12-23)", () => {
+  // Sweep 167: 2.17.0 merged 2026-12-23 carrying 2.16.0's date;
+  // renaming the version without rolling the date must fail.
+  // Merge date until the publish-date roll owed at publish.
   const cff = read("CITATION.cff");
   assert.ok(cff.includes("version: 2.17.0"));
-  assert.ok(cff.includes("date-released: 2026-12-22"));
+  const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
+  assert.ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
+  assert.notEqual(cffDate, "2026-12-22", "must not be the previous (2.16.0) release date");
+  assert.ok(cffDate >= "2026-12-23", "must be on/after the 2.17.0 merge date (roll at publish)");
 });
 
 test("plane32 marker-values pin is not vacuous", () => {
