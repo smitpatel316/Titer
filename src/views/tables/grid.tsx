@@ -425,17 +425,16 @@ export function Grid({
     setDismissedCommaState(signature);
   };
   const showCommaBanner = commaCells.length > 0 && dismissedComma !== commaSignature;
-  // Seq 951 (#12 remainder): in the same point-separator mode, Excel
-  // thousands-grouped cells ("10,000" pasted or typed) sit as text and
-  // drop out of analyses — seq 728's detection deliberately leaves them
-  // alone. Detect them here and offer a one-click strip above the grid;
-  // dismissing hides the offer until the detected set changes, exactly
+  // Seq 951 (#12 remainder): Excel thousands-grouped cells ("10,000"
+  // pasted or typed) sit as text and drop out of analyses — seq 728's
+  // detection deliberately leaves them alone. Seq 969 adds the other
+  // spellings ("1 234 567", "1'234", "−5.5"), which read as text in
+  // either separator mode, so this banner shows in both; in comma mode
+  // detection offers only those spellings, never comma grouping.
+  // Dismissing hides the offer until the detected set changes, exactly
   // like the decimal-comma banner above. The readings are disjoint, so
   // the two banners never claim the same cell.
-  const thousandsCells = React.useMemo(
-    () => (separator === "." ? thousandsGroupedCells(data) : []),
-    [data, separator],
-  );
+  const thousandsCells = React.useMemo(() => thousandsGroupedCells(data, separator), [data, separator]);
   const thousandsSignature = React.useMemo(
     () => `${id}:${thousandsCells.map((cell) => `${cell.r},${cell.c}=${cell.value}`).join(";")}`,
     [id, thousandsCells],
@@ -1815,14 +1814,13 @@ export function Grid({
           <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="min-w-0 flex-1 truncate">
             {thousandsCells.length} cell{thousandsCells.length === 1 ? "" : "s"} look
-            {thousandsCells.length === 1 ? "s" : ""} like thousands-grouped numbers (for example “
-            {thousandsCells[0].value}” → “{thousandsCells[0].converted}”), which read as text with a period
-            decimal separator.
+            {thousandsCells.length === 1 ? "s" : ""} like grouped numbers (for example “{thousandsCells[0].value}”
+            → “{thousandsCells[0].converted}”), which read as text, so analyses skip them.
           </span>
           <Button
             size="small"
             disabled={tableFrozen || locked}
-            onClick={() => update(convertThousandsGrouped(data), "Convert Thousands Separators to Numbers")}
+            onClick={() => update(convertThousandsGrouped(data, separator), "Convert Thousands Separators to Numbers")}
           >
             Remove separators
           </Button>
