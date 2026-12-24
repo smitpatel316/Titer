@@ -82,6 +82,14 @@ async function selectedAndFocusedIndex(page: import("./fixtures").Page): Promise
 
 test("783: Alt+Arrow reorders project tabs from the keyboard, focus stays on the moved tab", async ({ page }) => {
   test.setTimeout(300000);
+  // Lane F: this spec is about tab reorder, not launch dialogs. The
+  // Welcome selector (500 ms decision timer) mounts over blank tabs
+  // and intercepts the next New-tab click whenever it lands first —
+  // the original double-click raced it. Seed welcome off (guide /
+  // What's New are seeded seen in fixtures.ts).
+  await page.addInitScript(() => {
+    try { localStorage.setItem("titer.show-welcome", "false"); } catch { /* storage unavailable */ }
+  });
   await page.goto("/tests/ui/undo-routing4.html", { waitUntil: "commit" });
   const newTab = page.getByRole("button", { name: "New tab", exact: true });
   await expect(newTab).toBeVisible({ timeout: 180000 });
@@ -89,14 +97,15 @@ test("783: Alt+Arrow reorders project tabs from the keyboard, focus stays on the
   await newTab.click();
   await expect.poll(() => tabTitles(page), { timeout: 30000 }).toEqual(["Untitled", "Untitled (2)", "Untitled (3)"]);
 
-  // The newest blank tab opens on the Welcome selector, whose modal
-  // focus trap rightly refuses focus outside it — dismiss it through
-  // its own template button, then activate the first tab and focus its
-  // div. Alt+Arrow below never switches projects, so nothing steals
-  // focus back during the reorder assertions.
-  await page.getByRole("button", { name: /Start with an empty Column table/ }).click();
+  // Activate the first tab and focus its div. Alt+Arrow below never
+  // switches projects, so nothing steals focus back during the
+  // reorder assertions.
   await page.locator('[aria-label="Open projects"] [role="tab"]').first().click();
-  await page.waitForTimeout(2000);
+  // Wait for the activation to settle observably — first tab selected
+  // — instead of a readiness sleep (Lane F).
+  await expect
+    .poll(() => selectedAndFocusedIndex(page), { timeout: 10000 })
+    .toEqual([0, expect.any(Number)]);
   await page.locator('[aria-label="Open projects"] [role="tab"]').first().focus();
   await expect.poll(() => focusedText(page), { timeout: 10000 }).toBe("Untitled");
 
@@ -111,7 +120,9 @@ test("783: Alt+Arrow reorders project tabs from the keyboard, focus stays on the
   await expect.poll(() => selectedAndFocusedIndex(page), { timeout: 10000 }).toEqual([2, 2]);
   await expect(page.getByTestId("tabbar-announcer")).toHaveText("Untitled (2) moved to position 3 of 3");
 
-  // At the end Alt+ArrowRight is a no-op (no wrap, no crash).
+  // At the end Alt+ArrowRight is a no-op (no wrap, no crash). The
+  // 500 ms is a negative-proof window — asserting nothing happens
+  // needs a window for the wrong thing to happen in (Lane F).
   await page.keyboard.press("Alt+ArrowRight");
   await page.waitForTimeout(500);
   expect(await selectedAndFocusedIndex(page)).toEqual([2, 2]);

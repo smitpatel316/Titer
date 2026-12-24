@@ -73,8 +73,19 @@ export const test = base.extend<{ zeroErrors: void }>({
       // The first-run telemetry ask (2.6.0) would intercept keyboard
       // input in every app-shell spec; mark it answered by default.
       // The telemetry consent spec clears this in its own seed.
+      // Lane F: same for the queued launch dialogs behind it — the
+      // startup-guide tour and What's New mount on a fresh profile
+      // and intercept clicks/keyboard whenever their queue turn lands
+      // mid-test (pinned-followups8 783 flake). Mark both seen; no
+      // E2E spec asserts either dialog (dialogs-a11y mounts them
+      // directly), and specs that seed whats-new themselves still win
+      // (their init script runs after this one).
       await page.addInitScript(() => {
-        try { localStorage.setItem("titer.telemetry.asked", "1"); } catch { /* storage unavailable */ }
+        try {
+          localStorage.setItem("titer.telemetry.asked", "1");
+          localStorage.setItem("titer.startup-guide-seen", "true");
+          localStorage.setItem("titer.whats-new-seen", "999.0.0");
+        } catch { /* storage unavailable */ }
       });
       const diag = await registerPageDiagnostics(page);
       await use();

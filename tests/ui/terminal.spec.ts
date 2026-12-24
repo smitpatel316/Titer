@@ -61,8 +61,15 @@ test("Ctrl-C interrupts a running command without killing the shell", async ({ p
   await page.getByTestId("terminal-view").click();
   await page.keyboard.type("sleep 30");
   await page.keyboard.press("Enter");
-  // The long command is running: no fresh prompt yet.
-  await page.waitForTimeout(300);
+  // The long command is running: its line is echoed and no fresh
+  // prompt has appeared after it (only the initial prompt is on
+  // screen) — observable state, not a readiness sleep (Lane F).
+  await expect
+    .poll(async () => {
+      const text = await terminalText(page);
+      return text.includes("sleep 30") && (text.match(/\$/g) ?? []).length === 1;
+    })
+    .toBe(true);
   await page.keyboard.press("Control+c");
   await expect.poll(() => terminalText(page)).toContain("^C");
   // The shell survives the interrupt: a fresh prompt, and a new command runs.
