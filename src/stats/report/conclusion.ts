@@ -1162,7 +1162,7 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
         (r) => /^(EC|IC)\d+$/.test(r.label) && r.label !== mid && !(absoluteIc50 && r.label === "IC50"),
       )?.label;
       const [otherAt, otherRange] = other ? best(other) : ["", ""];
-      const [absAt, absRange] = absoluteIc50 && row("IC50") >= 0 ? best("IC50") : ["", ""];
+      const [absAt, absRange] = absoluteIc50 && row("Absolute IC50") >= 0 ? best("Absolute IC50") : ["", ""];
       // A normalized curve's plateaus are 0 and 100 by construction — they
       // are not fitted parameters, so param("Bottom")/param("Top") read "—".
       const plateauValue = (term: string, fixed: number): number | undefined =>

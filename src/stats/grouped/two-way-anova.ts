@@ -820,7 +820,13 @@ async function runRepeatedMeasures(
   // scaled path the same way — `mse == null` alone let Inf/NaN
   // through to runPosthoc.
   const mseScaled =
-    (mse == null || mse === 0 || !Number.isFinite(mse) || (dfResid != null && !Number.isFinite(dfResid))) &&
+    (mse == null ||
+      mse === 0 ||
+      !Number.isFinite(mse) ||
+      // A subnormal mse (sc² itself subnormal at ×1e-160 values)
+      // keeps only a few bits — the scaled mse is exact there.
+      (mse !== 0 && Math.abs(mse) < 2.2250738585072014e-308) ||
+      (dfResid != null && !Number.isFinite(dfResid))) &&
     mseScaledRaw != null &&
     mseScaledRaw > 0 &&
     Number.isFinite(mseScaledRaw)
@@ -834,6 +840,7 @@ async function runRepeatedMeasures(
       : dfResid != null && Number.isFinite(dfResid)
         ? dfResid
         : (groupErrorScaled.df ?? null);
+  console.log("DBG", {mse, dfResid, mseScaledRaw, mseScaled, dfEffective, vscale, groupErrorScaled, e1SSSc: v.e1SSSc, e2SSSc: v.e2SSSc, dfE1, dfE2});
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
         group1,
@@ -1240,7 +1247,7 @@ export async function runTwoWayAnova(
   // shift-invariant and the shift is exact for clustered values, where
   // dividing the raw values first rounds their differences).
   const useScaled =
-    (v.mse == null || v.mse === 0) &&
+    (v.mse == null || v.mse === 0 || (v.mse !== 0 && Math.abs(v.mse) < 2.2250738585072014e-308)) &&
     v.mseS != null &&
     v.mseS > 0 &&
     vscale !== 1 &&
