@@ -60,7 +60,9 @@
 // titer_list_ai_providers + titer_set_feedback_sharing +
 // titer_list_templates + titer_manage_template_folders +
 // titer_save_as_template + titer_list_gallery +
-// titer_duplicate_gallery_graphs),
+// titer_duplicate_gallery_graphs; 133 since the setScripts closure,
+// which adds titer_list_saved_scripts + titer_save_saved_script +
+// titer_delete_saved_script),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -279,7 +281,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 130;
+const EXPECTED_TOOL_COUNT = 133;
 const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -798,7 +800,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 130 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (93 tools).",
+    note: "14 groups covering all 133 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (94 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -1603,10 +1605,16 @@ const ROWS: Row[] = [
     item: "228",
     title: "Scripts saved in project + run on open/close",
     status: "covered",
-    note: "Merged on check/v18: scripts live in the project file (scripts?: ProjectScript[], serialized + parsed back with warnings) and runOnOpen entries run on open. Run itself is titer_run_script; save_project persists the file, so the MCP path composes.",
+    note: "Scripts live in the project file (scripts?: ProjectScript[], serialized + parsed back with warnings) and runOnOpen entries run on open. MCP: titer_list_saved_scripts (read group) lists them with text + hooks; titer_save_saved_script / titer_delete_saved_script (destructive group, opt-in, confirm-first, never offered to the in-app chat) are the dialog's save/delete — a hooked script is deferred code execution. Run itself is titer_run_script; save_project persists the file.",
     checks: [
       { kind: "sourceContains", file: "projectFile", text: "scripts" },
       { kind: "sourceContains", file: "projectFile", text: "runOnOpen" },
+      { kind: "tools", tools: ["titer_list_saved_scripts", "titer_save_saved_script", "titer_delete_saved_script"] },
+      { kind: "toolGroup", group: "read", tool: "titer_list_saved_scripts" },
+      { kind: "toolGroup", group: "destructive", tool: "titer_save_saved_script" },
+      { kind: "toolGroup", group: "destructive", tool: "titer_delete_saved_script" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeSaveSavedScript" },
+      { kind: "sourceContains", file: "mcpDispatch", text: "executeDeleteSavedScript" },
     ],
   },
   {

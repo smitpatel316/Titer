@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 130 MCP tools to the model and
+// The chat backend offers a subset of the 133 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -56,8 +56,14 @@ pub const CHAT_ANALYSIS_TOOLS: &[&str] =
     &["titer_run_analysis", "titer_rerun_analysis", "titer_run_plugin_analysis"];
 
 /// Never offered to the chat, even when its group is enabled: arbitrary
-/// code execution by the model is out of scope.
-pub const CHAT_NEVER_OFFERED: &[&str] = &["titer_run_script"];
+/// code execution by the model is out of scope — running a script now,
+/// or persisting/deleting one saved in the project (a saved script
+/// with a run-on-open/close hook is deferred code execution).
+pub const CHAT_NEVER_OFFERED: &[&str] = &[
+    "titer_run_script",
+    "titer_save_saved_script",
+    "titer_delete_saved_script",
+];
 
 /// Read-only, but an external side effect (it files a Plane issue): never
 /// in the default set. Available only when its group is enabled, and
@@ -275,7 +281,7 @@ pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
 }
 
 /// The tools the chat offers on this turn: the default set plus every
-/// tool in the groups the user enabled, minus `titer_run_script`
+/// tool in the groups the user enabled, minus the script tools
 /// (never offered). Sorted.
 pub fn chat_offered_tool_names(
     server: &TiterMcpServer,
@@ -394,6 +400,7 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_list_ai_providers" => "List AI providers".to_string(),
         "titer_list_templates" => "List templates".to_string(),
         "titer_list_gallery" => "List gallery".to_string(),
+        "titer_list_saved_scripts" => "List saved scripts".to_string(),
         "titer_set_feedback_sharing" => {
             if args.get("sharing").and_then(|v| v.as_bool()) == Some(true) {
                 "Turn feedback sharing on".to_string()
@@ -1677,7 +1684,7 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (2.4.0: titer_draft_workflow joined with the
-        // batch/workflow tools — 39 names below; seq 964 added the
+        // batch/workflow tools — 40 names below; seq 964 added the
         // read-only preference/update-status/AI-provider/template/gallery tools.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
@@ -1701,6 +1708,7 @@ mod tests {
                 "titer_list_plugin_analyses",
                 "titer_list_projects",
                 "titer_list_regenerable_graphs",
+                "titer_list_saved_scripts",
                 "titer_list_table_folders",
                 "titer_list_tables",
                 "titer_list_tabs",
@@ -1728,18 +1736,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 130 converts, and every converted schema is
+        // Every one of the 133 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 39, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
+        assert_eq!(tools.len(), 40, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 130, "the router still carries 130 tools");
+        assert_eq!(all.len(), 133, "the router still carries 133 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1843,10 +1851,11 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
-        assert!(!offered.contains(&"titer_run_script".to_string()), "run_script must never be offered");
-        assert_eq!(offered.len(), 129, "every other tool is offered with all groups on");
-        // And the default set never contains it either.
-        assert!(!chat_default_tool_names(&server()).contains(&"titer_run_script".to_string()));
+        for never in ["titer_run_script", "titer_save_saved_script", "titer_delete_saved_script"] {
+            assert!(!offered.contains(&never.to_string()), "{never} must never be offered");
+            assert!(!chat_default_tool_names(&server()).contains(&never.to_string()));
+        }
+        assert_eq!(offered.len(), 130, "every other tool is offered with all groups on");
     }
 
     #[test]
@@ -1930,6 +1939,8 @@ mod tests {
             "titer_send_feedback",
             "titer_delete_node",
             "titer_run_script",
+            "titer_save_saved_script",
+            "titer_delete_saved_script",
         ] {
             assert!(!offered.contains(&name.to_string()), "{name} must stay opt-in");
         }
@@ -2549,6 +2560,9 @@ mod tests {
         assert_eq!(tiers["titer_delete_drawing_object"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_delete_layout"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_run_script"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_save_saved_script"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_delete_saved_script"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_list_saved_scripts"], ChatToolTier::Read);
         assert_eq!(tiers["titer_cloud_upload"], ChatToolTier::Destructive);
         // Exports and cloud writes are Tier 4 even without the annotation.
         assert_eq!(tiers["titer_export_graph"], ChatToolTier::Destructive);

@@ -221,6 +221,9 @@ export interface JobDeps {
     /** Duplicate gallery graphs as one undo step (seq 964 remainder).
      *  Optional: a harness driving other jobs need not wire it. */
     duplicateGalleryGraphs?: (ids: string[]) => import("../lib/gallery").GalleryBatchDuplicateResult;
+    /** Replace the project's saved scripts (seq 228, surfaced seq 964
+     *  remainder). Optional so older harnesses still typecheck. */
+    setScripts?: (scripts: import("./types").ProjectScript[]) => void;
     /** Table folders (seq 954, surfaced seq 964). Optional so older
      *  harnesses that build `actions` by hand still typecheck. */
     createFolder?: NonNullable<FolderJobDeps["createFolder"]>;

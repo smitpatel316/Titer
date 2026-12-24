@@ -69,6 +69,11 @@ import { executeActivateTab, executeCloseTab, executeListTabs, executeMoveTab, e
 import { executeActivateNode, executeUpdateSheetMetadata } from "./mcp-sheet-meta";
 import { executeGetPreferences, executeSetPreference, executeUpdateStatus } from "./mcp-preferences";
 import {
+  executeDeleteSavedScript,
+  executeListSavedScripts,
+  executeSaveSavedScript,
+} from "./mcp-saved-scripts";
+import {
   executeDuplicateGalleryGraphs,
   executeListGallery,
   executeListTemplates,
@@ -250,6 +255,8 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
   "batch-run-analysis": "run-analysis",
   "run-workflow": "run-analysis",
   "run-script": "update-table",
+  "save-saved-script": "update-table",
+  "delete-saved-script": "update-table",
   "export-graph": "export",
   "export-figure": "export",
   "export-all-graphs": "export",
@@ -288,6 +295,7 @@ export const MCP_READONLY_ACTIONS: readonly string[] = [
   "update-status",
   "list-templates",
   "list-gallery",
+  "list-saved-scripts",
   "draft-workflow",
   "sample-size-power",
   "recommend-tests",
@@ -545,6 +553,18 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeDraftWorkflow(job, deps);
     case "run-script":
       return executeRunScript(job, deps);
+    case "list-saved-scripts":
+      return executeListSavedScripts(job, { getState: deps.getState });
+    case "save-saved-script":
+      return executeSaveSavedScript(job, {
+        getState: deps.getState,
+        setScripts: deps.actions?.setScripts,
+      });
+    case "delete-saved-script":
+      return executeDeleteSavedScript(job, {
+        getState: deps.getState,
+        setScripts: deps.actions?.setScripts,
+      });
     case "export-graph":
       return executeExportGraph(job, toExportDeps(deps));
     case "export-figure":

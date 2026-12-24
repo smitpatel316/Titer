@@ -1170,7 +1170,7 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     const tools = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
     ok(tools.includes("pub const CHAT_TOOL_LOOP_CAP: usize = 5"), "loop cap must be 5");
     ok(tools.includes("pub const CHAT_TOOL_CONFIRM_TIMEOUT_SECS: u64 = 60"), "unanswered confirm must time out at 60 s");
-    ok(tools.includes('pub const CHAT_NEVER_OFFERED: &[&str] = &["titer_run_script"]'), "run_script must be in the never-offered list");
+    ok(tools.includes('"titer_run_script"') && tools.includes('"titer_save_saved_script"') && tools.includes('"titer_delete_saved_script"') && tools.includes("CHAT_NEVER_OFFERED"), "run/save/delete saved-script tools must be in the never-offered list");
     ok(tools.includes("read_only_hint"), "the default set must be computed from the read-only annotations");
     ok(tools.includes('CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"]'), "send_feedback must be excluded from the default set");
     ok(tools.includes('obj.insert("project_id"'), "tool calls must be pinned to the chat window's project");

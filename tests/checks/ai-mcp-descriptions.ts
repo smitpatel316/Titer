@@ -53,7 +53,7 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
 
   check("L6 mcp instructions: 94 not-read-only, all eight table types, no 'this Mac'", () => {
     const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-    ok(mcp.includes("36 of the 130 are read-only and 94 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 94 include exports/clipboard/cloud/feedback, not only project edits");
+    ok(mcp.includes("37 of the 133 are read-only and 96 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 96 include exports/clipboard/cloud/feedback, not only project edits");
     ok(!mcp.includes("90 change the open project"), "90 non-read-only tools do not all change the open project");
     ok(!mcp.includes("28 of the 107"), "the stale 107-tool inventory must not return (sweep 127)");
     ok(!mcp.includes("79 are not"), "the stale 79 not-read-only count must not return (sweep 127)");
