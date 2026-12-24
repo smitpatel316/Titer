@@ -35,30 +35,30 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 const mcp = readRustMcpSource(REPO);
 const tools = [...mcp.matchAll(/name = "(titer_[a-z0-9_]+)"/g)].map((m) => m[1]);
 const uniqueTools = [...new Set(tools)];
-check("130 tools registered, no duplicates", tools.length === 130 && uniqueTools.length === 130, `${tools.length} names, ${uniqueTools.length} unique`);
+check("133 tools registered, no duplicates", tools.length === 133 && uniqueTools.length === 133, `${tools.length} names, ${uniqueTools.length} unique`);
 const readOnly = (mcp.match(/read_only_hint = true/g) ?? []).length;
 const mutating = (mcp.match(/read_only_hint = false/g) ?? []).length;
-check("36 read-only / 94 mutating", readOnly === 36 && mutating === 94, `${readOnly}/${mutating}`);
+check("37 read-only / 96 mutating", readOnly === 37 && mutating === 96, `${readOnly}/${mutating}`);
 
 const settings = read("src-tauri/src/mcp/settings.rs");
 const groupBlocks = [...settings.matchAll(/id: "([a-z_]+)",[\s\S]*?tools: &\[([\s\S]*?)\],\n    \}/g)];
 const grouped = groupBlocks.flatMap(([, , list]) => [...list.matchAll(/"(titer_[a-z0-9_]+)"/g)].map((m) => m[1]));
 check("14 allowlist groups cover every tool exactly once",
-  groupBlocks.length === 14 && grouped.length === 130 && new Set(grouped).size === 130 &&
+  groupBlocks.length === 14 && grouped.length === 133 && new Set(grouped).size === 133 &&
   [...grouped].sort().join() === [...uniqueTools].sort().join(),
   `${groupBlocks.length} groups, ${grouped.length} grouped`);
 const defaultGroups = [...settings.match(/ALLOWLIST_DEFAULT_GROUPS: &\[&str\] = &\[([\s\S]*?)\];/)![1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
 const defaultCount = groupBlocks
   .filter(([, id]) => defaultGroups.includes(id))
   .reduce((sum, [, , list]) => sum + [...list.matchAll(/"titer_/g)].length, 0);
-check("93 default-on tools (opt-in: destructive/export/cloud/project/feedback/flow)",
-  defaultCount === 93 && ["destructive", "export", "cloud", "project", "feedback", "flow"].every((g) => !defaultGroups.includes(g)),
+check("94 default-on tools (opt-in: destructive/export/cloud/project/feedback/flow)",
+  defaultCount === 94 && ["destructive", "export", "cloud", "project", "feedback", "flow"].every((g) => !defaultGroups.includes(g)),
   `${defaultCount} default-on, groups ${defaultGroups.join(",")}`);
 
 // ── 2. Dispatch cases + classification ───────────────────────────────
 const dispatch = read("src/store/mcp-dispatch.ts");
 const cases = [...dispatch.matchAll(/case "([a-z0-9-]+)":/g)].map((m) => m[1]);
-check("100 dispatch cases, no duplicates", cases.length === 100 && new Set(cases).size === 100, `${cases.length} cases`);
+check("103 dispatch cases, no duplicates", cases.length === 103 && new Set(cases).size === 103, `${cases.length} cases`);
 const classified = (pattern: RegExp) => [...dispatch.match(pattern)![1].matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
 const operations = [...dispatch.match(/MCP_ACTION_OPERATIONS[^=]*= \{([\s\S]*?)\n\};/)![1].matchAll(/^  "([a-z0-9-]+)":/gm)].map((m) => m[1]);
 const readonly = classified(/MCP_READONLY_ACTIONS[^=]*= \[([\s\S]*?)\];/);
@@ -81,7 +81,7 @@ const RUST_NATIVE_TOOLS = [
   "titer_cloud_download", "titer_cloud_upload", "titer_cloud_upload_new", "titer_cloud_create_folder",
   "titer_cloud_move", "titer_list_ai_providers", "titer_set_feedback_sharing",
 ];
-check("31 Rust-native tools; the other 99 dispatch to the frontend (100 cases incl. noop)",
+check("31 Rust-native tools; the other 102 dispatch to the frontend (103 cases incl. noop)",
   RUST_NATIVE_TOOLS.length === 31 && RUST_NATIVE_TOOLS.every((t) => uniqueTools.includes(t)) &&
   uniqueTools.length - RUST_NATIVE_TOOLS.length === cases.length - 1,
   `${uniqueTools.length - RUST_NATIVE_TOOLS.length} dispatched vs ${cases.length} cases`);
@@ -149,7 +149,7 @@ const STORE_ACTIONS: Record<string, string> = {
   stylePoints: "covered: titer_update_graph options",
   setNotes: "covered: titer_update_sheet_metadata note",
   setTags: "covered: titer_update_sheet_metadata tags",
-  setScripts: "gap: saved-script CRUD + run-on-open hooks — destructive-adjacent persistence, needs its own design in the destructive group; titer_run_script covers running one",
+  setScripts: "covered: titer_list_saved_scripts (read) + titer_save_saved_script / titer_delete_saved_script (destructive group, confirm-first, never offered to the in-app chat)",
   saveLayout: "covered: titer_save_layout",
   applyLayout: "covered: titer_apply_layout",
   renameLayout: "covered: titer_rename_layout",
@@ -206,7 +206,7 @@ check("91 store actions, every one classified",
   `${actions.length} actions; unclassified: ${actions.filter((a) => !(a in STORE_ACTIONS)).join(",") || "none"}`);
 const gaps = Object.entries(STORE_ACTIONS).filter(([, v]) => v.startsWith("gap:")).map(([k]) => k);
 check("named store-action gaps are exactly the recorded remainder",
-  gaps.join() === "setScripts", gaps.join(",") || "none");
+  gaps.length === 0, gaps.join(",") || "none");
 console.log(
   `recount: ${uniqueTools.length} tools (${readOnly} read-only/${mutating} mutating, ${defaultCount} default-on), ` +
   `${cases.length} dispatch cases + ${RUST_NATIVE_TOOLS.length} Rust-native, ${actions.length} store actions ` +

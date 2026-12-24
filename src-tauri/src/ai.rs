@@ -11,6 +11,7 @@ use crate::ai_provider::{
     service_target, supported_ollama_version, validate_chat, validate_custom_endpoint,
     validate_openrouter_key, AiProvider, ChatMessage, OLLAMA_BASE,
 };
+use crate::diag::diag_eprintln;
 use crate::mcp::{record_backend_error, McpState, TiterMcpServer};
 use futures_util::StreamExt;
 use genai::{
@@ -600,7 +601,7 @@ fn load_api_key_from_keychain() -> Option<String> {
     ) {
         Ok(key) => key,
         Err(e) => {
-            eprintln!("titer: hosted API key keychain read refused: {e}");
+            diag_eprintln!("titer: hosted API key keychain read refused: {e}");
             None
         }
     }
@@ -615,7 +616,7 @@ fn delete_api_key_from_keychain() {
         HOSTED_KEYCHAIN_SERVICE_LEGACY,
         HOSTED_KEYCHAIN_ACCOUNT,
     ) {
-        eprintln!("titer: hosted API key keychain delete refused: {e}");
+        diag_eprintln!("titer: hosted API key keychain delete refused: {e}");
     }
 }
 
@@ -736,7 +737,7 @@ fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> Sto
     let had_legacy_key = !record.api_key.is_empty();
     match classify_stored_connection(Some(record), keychain_key) {
         StoredConnectionRead::KeyMissing(record) => {
-            eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
+            diag_eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
             StoredConnectionRead::KeyMissing(record)
         }
         StoredConnectionRead::Present(resolved) => {
@@ -746,7 +747,7 @@ fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> Sto
                         save_stored_connection_to(path, &resolved);
                     }
                     Err(_) => {
-                        eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
+                        diag_eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
                     }
                 }
             }
@@ -763,7 +764,7 @@ fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
     match decode_stored_connection(&raw) {
         Some(record) => Some(record),
         None => {
-            eprintln!("ai hosted connection: stored file {path:?} is malformed; ignoring it");
+            diag_eprintln!("ai hosted connection: stored file {path:?} is malformed; ignoring it");
             None
         }
     }
@@ -779,11 +780,11 @@ fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
 /// absent, and the key never falls back to plaintext.
 fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> bool {
     if let Err(err) = save_api_key_to_keychain(&record.api_key) {
-        eprintln!("ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted");
+        diag_eprintln!("ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted");
         return false;
     }
     let Some(path) = stored_connection_path(app) else {
-        eprintln!("ai hosted connection: could not resolve the app-data dir; connection not persisted");
+        diag_eprintln!("ai hosted connection: could not resolve the app-data dir; connection not persisted");
         return false;
     };
     save_stored_connection_to(&path, record)
@@ -794,7 +795,7 @@ fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> b
 fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bool {
     if let Some(parent) = path.parent() {
         if let Err(err) = std::fs::create_dir_all(parent) {
-            eprintln!("ai hosted connection: could not create {}: {err}", parent.display());
+            diag_eprintln!("ai hosted connection: could not create {}: {err}", parent.display());
             return false;
         }
     }
@@ -802,7 +803,7 @@ fn save_stored_connection_to(path: &Path, record: &StoredHostedConnection) -> bo
     match write_private_record(path, encoded.as_bytes()) {
         Ok(()) => true,
         Err(err) => {
-            eprintln!("ai hosted connection: could not write {path:?}: {err}");
+            diag_eprintln!("ai hosted connection: could not write {path:?}: {err}");
             false
         }
     }

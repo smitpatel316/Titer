@@ -262,7 +262,7 @@ export function hasCommaDecimalCells(data: TableData): boolean {
   return false;
 }
 
-// ── Excel-thousands detection in point mode (seq 951, #12 remainder) ─────
+// ── Thousands-grouped and alternate-spelling detection (seq 951, seq 969) ─
 //
 // Pasting from Excel formatted with thousands separators ("10,000",
 // "1,234.5") stores text in point mode and silently drops out of every
@@ -273,24 +273,81 @@ export function hasCommaDecimalCells(data: TableData): boolean {
 // disjoint by construction: a single group plus an exponent
 // ("4,096e+007") stays a decimal comma, a leading-zero group ("0,001")
 // stays decimal-comma territory, and European decimal commas/dots
-// ("1.234,5") never match. Comma-separator mode is unchanged: entry
-// already reads a single comma as the decimal point there (seq 728).
+// ("1.234,5") never match the comma-grouping reading.
+//
+// Seq 969 extends the same offer to the other spellings a paste from a
+// PDF, a European sheet or a Swiss export carries: grouping by spaces
+// (regular, no-break, narrow no-break or thin — "1 234 567",
+// "1 234,5") or apostrophes ("1'234", "1’234.5"), and the typographic
+// minus U+2212 ("−5.5", "−1 234", "−1,5"). The grouping guard is the
+// strict thousands shape — a 1–3 digit head that doesn't start with
+// zero, then groups of exactly three — so dates ("2024 01 15",
+// "15 01 2024"), phone numbers and two-number text never match. In
+// comma-separator mode the comma-grouping reading stays off (a single
+// comma is the decimal point there, seq 728) but the alternate
+// spellings still read as text, so they are still offered.
 
-const THOUSANDS_MULTI = /^[+-]?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
-const THOUSANDS_SINGLE = /^[+-]?[1-9]\d{0,2},\d{3}(?:\.\d+(?:[eE][+-]?\d+)?)?$/;
+const THOUSANDS_MULTI = /^(?:[+-]|\u2212)?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const THOUSANDS_SINGLE = /^(?:[+-]|\u2212)?[1-9]\d{0,2},\d{3}(?:\.\d+(?:[eE][+-]?\d+)?)?$/;
 
-/** `value` with its thousands separators stripped, or null when it
- *  isn't a thousands-grouped number (see above for the exclusions). */
-export function thousandsToPlain(value: string): string | null {
-  if (!value.includes(",")) return null;
+// Space/apostrophe grouping: one separator kind per number, strict
+// three-digit groups, an optional point- or comma-fraction.
+const SPACE_GROUPED =
+  /^(?:[+-]|\u2212)?[1-9]\d{0,2}(?:[ \u00A0\u202F\u2009]\d{3})+(?:[.,]\d+)?(?:[eE](?:[+-]|\u2212)?\d+)?$/;
+const APOSTROPHE_GROUPED =
+  /^(?:[+-]|\u2212)?[1-9]\d{0,2}(?:['\u2019]\d{3})+(?:[.,]\d+)?(?:[eE](?:[+-]|\u2212)?\d+)?$/;
+// A typographic minus on an otherwise plain number, point or comma
+// fraction ("−5.5", "−.5", "−1,5", "−4,096e+007").
+const TYPO_MINUS_PLAIN = /^\u2212(?:\d+\.?\d*|\.\d+)(?:[eE](?:[+-]|\u2212)?\d+)?$/;
+const TYPO_MINUS_COMMA = /^\u2212(?:\d+,\d+|,\d+)(?:[eE](?:[+-]|\u2212)?\d+)?$/;
+const TYPO_MINUS_AMBIGUOUS = /^\u2212\d{1,3},\d{3}$/;
+
+/** `value` in an alternate spelling (space/apostrophe grouping or a
+ *  typographic minus, seq 969) as the plain stored number, or null
+ *  when it isn't one. A bare "−1,234" is left to the thousands
+ *  reading, exactly like its ASCII twin. */
+export function altSpellingToPlain(value: string): string | null {
+  // Fast reject: an alternate spelling needs a grouping space or
+  // apostrophe or the typographic minus. Ordinary point numbers and
+  // blanks — most cells — never reach the regexes.
+  if (!/[ \u00A0\u202F\u2009'\u2019\u2212]/.test(value)) return null;
   const t = value.trim();
-  if (!THOUSANDS_MULTI.test(t) && !THOUSANDS_SINGLE.test(t)) return null;
-  const normalized = t.replace(/,/g, "");
+  let normalized: string;
+  if (SPACE_GROUPED.test(t)) {
+    normalized = t.replace(/[ \u00A0\u202F\u2009]/g, "");
+  } else if (APOSTROPHE_GROUPED.test(t)) {
+    normalized = t.replace(/['\u2019]/g, "");
+  } else if (TYPO_MINUS_PLAIN.test(t)) {
+    normalized = t;
+  } else if (TYPO_MINUS_COMMA.test(t) && !TYPO_MINUS_AMBIGUOUS.test(t)) {
+    normalized = t.replace(",", ".");
+  } else {
+    return null;
+  }
+  // A grouped comma fraction ("1 234,5") becomes the canonical point;
+  // a point fraction has no comma left to touch.
+  normalized = normalized.replace(",", ".").replace(/\u2212/g, "-");
   return parseCell(normalized) === null ? null : normalized;
 }
 
-/** One stored cell that reads as a thousands-grouped number, and what
- *  the one-click convert would store instead. */
+/** `value` with its grouping stripped / alternate spelling normalized,
+ *  or null when it isn't a grouped or alternate-spelling number (see
+ *  above for the exclusions). In comma-separator mode only the
+ *  alternate spellings convert: comma grouping there is the decimal
+ *  point's own territory. */
+export function thousandsToPlain(value: string, separator: DecimalSeparator = "."): string | null {
+  const alt = altSpellingToPlain(value);
+  if (alt !== null) return alt;
+  if (separator === "," || !value.includes(",")) return null;
+  const t = value.trim();
+  if (!THOUSANDS_MULTI.test(t) && !THOUSANDS_SINGLE.test(t)) return null;
+  const normalized = t.replace(/,/g, "").replace(/\u2212/g, "-");
+  return parseCell(normalized) === null ? null : normalized;
+}
+
+/** One stored cell that reads as a thousands-grouped or
+ *  alternate-spelling number, and what the one-click convert would
+ *  store instead. */
 export interface ThousandsGroupedCell {
   r: number;
   c: number;
@@ -304,49 +361,58 @@ function thousandsCellAt(
   data: TableData,
   calculated: Set<string>,
   manualLabels: Set<string>,
+  separator: DecimalSeparator,
   r: number,
   c: number,
 ): ThousandsGroupedCell | null {
   if (c === 0 || calculated.has(data.columns[c]) || manualLabels.has(data.columns[c])) return null;
   const cell = data.rows[r][c] ?? null;
   if (cell === null) return null;
-  const converted = thousandsToPlain(cell);
+  const converted = thousandsToPlain(cell, separator);
   return converted === null ? null : { r, c, value: cell, converted };
 }
 
-const thousandsCache = new WeakMap<TableData, ThousandsGroupedCell[]>();
+// One cache per separator: the same table version reads differently in
+// comma mode (alternate spellings only) than in point mode.
+const thousandsCaches: Record<DecimalSeparator, WeakMap<TableData, ThousandsGroupedCell[]>> = {
+  ".": new WeakMap(),
+  ",": new WeakMap(),
+};
 
-/** Every data cell of `data` that reads as a thousands-grouped number.
- *  Cached per table version (the grid memoizes per version too); cells
- *  without a comma fast-reject before either regex runs. */
-export function thousandsGroupedCells(data: TableData): ThousandsGroupedCell[] {
-  const cached = thousandsCache.get(data);
+/** Every data cell of `data` that reads as a thousands-grouped or
+ *  alternate-spelling number under `separator`. Cached per table
+ *  version (the grid memoizes per version too). */
+export function thousandsGroupedCells(data: TableData, separator: DecimalSeparator = "."): ThousandsGroupedCell[] {
+  const cache = thousandsCaches[separator];
+  const cached = cache.get(data);
   if (cached) return cached;
   const calculated = calculatedNames(data);
   const manualLabels = manualLabelNames(data);
   const found: ThousandsGroupedCell[] = [];
   data.rows.forEach((row, r) => {
     row.forEach((_, c) => {
-      const hit = thousandsCellAt(data, calculated, manualLabels, r, c);
+      const hit = thousandsCellAt(data, calculated, manualLabels, separator, r, c);
       if (hit) found.push(hit);
     });
   });
-  thousandsCache.set(data, found);
+  cache.set(data, found);
   return found;
 }
 
-/** Whether any data cell reads as a thousands-grouped number — the
- *  menu's question, answered with an early-exit scan (a completed empty
- *  scan caches as the empty list; a hit caches nothing partial). */
-export function hasThousandsGroupedCells(data: TableData): boolean {
-  const cached = thousandsCache.get(data);
+/** Whether any data cell reads as a thousands-grouped or
+ *  alternate-spelling number under `separator` — the menu's question,
+ *  answered with an early-exit scan (a completed empty scan caches as
+ *  the empty list; a hit caches nothing partial). */
+export function hasThousandsGroupedCells(data: TableData, separator: DecimalSeparator = "."): boolean {
+  const cache = thousandsCaches[separator];
+  const cached = cache.get(data);
   if (cached) return cached.length > 0;
   const calculated = calculatedNames(data);
   const manualLabels = manualLabelNames(data);
   for (let r = 0; r < data.rows.length; r++)
     for (let c = 1; c < data.rows[r].length; c++)
-      if (thousandsCellAt(data, calculated, manualLabels, r, c)) return true;
-  thousandsCache.set(data, []);
+      if (thousandsCellAt(data, calculated, manualLabels, separator, r, c)) return true;
+  cache.set(data, []);
   return false;
 }
 

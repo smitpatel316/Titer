@@ -484,7 +484,7 @@ check(
       `Analyses transferred: 1 — A1\n` +
       `Analyses not transferred: U1; U2\n` +
       `Graphs not transferred: 2 — G1, G2 — re-create in Titer (graph data is stored in a binary format Prism does not document). Regenerate graphs… can rebuild the auto-created one.\n` +
-      `Layouts not transferred: 1 — L1 — re-create with the figure builder.\n` +
+      `Layouts not transferred: 1 — L1 — Regenerate graphs… rebuilds each as a figure over its regenerated graphs.\n` +
       `Info sheets transferred: 2 — I1.\n` +
       `Ignored: 0 orphan sheet(s) and 3 unreferenced table(s) that document.json doesn't list.\n` +
       `Error: boom\nWarning: careful`,
@@ -509,7 +509,7 @@ check(
       `Tables transferred: 0\n` +
       `Analyses transferred: 0\n` +
       `Graphs not transferred: 3 — re-create in Titer (graph data is stored in a binary format Prism does not document). Regenerate graphs… can rebuild the 3 auto-created ones.\n` +
-      `Layouts not transferred: 2 — re-create with the figure builder.\n` +
+      `Layouts not transferred: 2 — Regenerate graphs… rebuilds each as a figure over its regenerated graphs.\n` +
       `Info sheets transferred: 2.\n` +
       `Ignored: 1 orphan sheet(s) and 0 unreferenced table(s) that document.json doesn't list.`,
   formatReport(report({ graphsNotTransferred: 3, regenerableGraphs: 3, layoutsNotTransferred: 2, infoSheets: 2, orphanSheetsIgnored: 1 })),

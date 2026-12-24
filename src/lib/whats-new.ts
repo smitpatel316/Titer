@@ -38,6 +38,17 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.18.0",
+    title: "Titer 2.18.0 \u2014 saved scripts for AI assistants (133 tools, 94 on by default), Prism round-trip matrix, Excel-style table keyboard; sweep-167 fixes",
+    items: [
+      "AI tools: 133 MCP tools now (94 on by default). An assistant can list the scripts saved in a project; saving or deleting one stays in the opt-in destructive group and asks first, bound to the project named in the warning. Script text never lands in the Activity log, even when a call is refused.",
+      "Prism: graph layout reconstruction on import, and an executable round-trip matrix over the specimen captures \u2014 every specimen imports, writes and re-imports with its tables and analyses preserved, checked on every release. Descriptive statistics cover all subcolumns of grouped/XY/nested tables, with a warning when a written average would diverge.",
+      "Tables and figures: Excel-style keyboard navigation in tables, Shift/Escape while dragging, undo back to the saved state clears the modified mark, and space/apostrophe digit grouping with a typographic minus. The sample project groups its tables into folders and adds a Shapiro-Wilk normality demo.",
+      "Statistics: repeated-measures combined-error degrees of freedom stay exact at extreme magnitudes, absolute-IC50 summaries name the EC50 halfway point and the absolute IC50 separately, and survival, ROC and Wilcoxon notes name their real reasons.",
+      "Sweep-167 fixes ride inside: telemetry off can no longer be deleted by a failed re-write, Windows template-folder paths work, the tool allowlist migration cannot overwrite a concurrent Settings save, and diagnostics survive a closed pipe (EPIPE).",
+    ],
+  },
+  {
     version: "2.17.0",
     title: "Titer 2.17.0 \u2014 MCP parity remainder (130 tools, 93 on by default), Prism remaining gaps, stats oracle fixes; sweep-163 fixes",
     items: [

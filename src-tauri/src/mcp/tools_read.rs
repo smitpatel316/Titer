@@ -351,7 +351,7 @@ impl TiterMcpServer {
     /// `AnalysisResult`) or its error when it failed or was cancelled.
     #[tool(
         name = "titer_read_job",
-        description = "Read one dispatch job's state: queued, running, done, error or cancelled, with its result when done or its error when it failed or was cancelled.",
+        description = "Read one dispatch job's state: queued, running, done, error or cancelled, with its result when done or its error when it failed or was cancelled. A saved-script job's result carries script text, so pass its project_id: that read only answers the job's own project.",
         annotations(
             title = "Read job",
             read_only_hint = true,
@@ -361,8 +361,23 @@ impl TiterMcpServer {
         )
     )]
     async fn read_job(&self, Parameters(args): Parameters<JobArgs>) -> Result<Json<serde_json::Value>, String> {
-        let job_args = serde_json::json!({ "job_id": args.job_id });
+        let job_args = serde_json::json!({ "job_id": args.job_id, "project_id": args.project_id });
         match self.state.read_job(&args.job_id) {
+            // Saved-script job results carry script bodies: only the
+            // job's own project may recover them (in-app chat is
+            // pinned to its window, so another project's chat naming
+            // this job id gets the generic miss, never the text).
+            Some(job)
+                if matches!(job.action.as_str(), "list-saved-scripts" | "save-saved-script" | "delete-saved-script")
+                    && args.project_id.as_deref() != Some(job.project_id.as_str()) =>
+            {
+                let e = format!(
+                    "No job with id \u{201c}{}\u{201d} in that project. A saved-script job is read with its own project_id.",
+                    args.job_id
+                );
+                self.state.log_call("titer_read_job", job_args, false, Some(&e));
+                Err(e)
+            }
             Some(job) => {
                 self.state.log_call("titer_read_job", job_args, true, None);
                 // The job's args stay out (they can hold whole tables —

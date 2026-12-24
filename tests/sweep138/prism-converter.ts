@@ -36,11 +36,20 @@ function payload(tableType: string, data: TableData): ProjectFilePayload {
   } as unknown as ProjectFilePayload;
 }
 
-await pin("CITATION.cff names the package version released 2026-12-22", () => {
+await pin("CITATION.cff names the package version with a rolled release date", () => {
   const cff = readFileSync("CITATION.cff", "utf8");
   const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
   ok(cff.includes(`version: ${version}`), "CITATION version must match package.json");
-  ok(cff.includes("date-released: 2026-12-22"), "date-released is the local release day");
+  const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
+  ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
+  // A real calendar date (2026-02-30 must not pass a string compare),
+  // rolled past 2.16.0's 2026-12-22 (sweep 167).
+  const parsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
+  ok(
+    !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === cffDate,
+    "date-released must be a valid calendar date",
+  );
+  ok(cffDate !== undefined && cffDate >= "2026-12-23", "date-released rolled for the current release");
 });
 
 await pin("package-lock @msgpack/msgpack version matches its resolved tarball", () => {

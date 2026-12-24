@@ -766,9 +766,20 @@ async function runRepeatedMeasures(
   const dfE2 = v.rDfResidU ?? null;
   const combined = (msS: number | null | undefined, msW: number | null | undefined) => {
     if (msS == null || msW == null || !dfE1 || !dfE2) return { mse: null, df: null };
-    const ms = (msS + (q - 1) * msW) / q;
-    const df = ms ** 2 / ((msS / q) ** 2 / dfE1 + (((q - 1) * msW) / q) ** 2 / dfE2);
-    return { mse: ms, df };
+    // Sweep 167: normalize before squaring — at extreme magnitudes the
+    // raw ms² overflows (×1e140 values) or underflows (×1e-140) to
+    // Inf/0 over Inf/0, and the Satterthwaite df came out NaN even
+    // though it is scale-invariant. The df is computed from the
+    // normalized mean squares; the mse itself is restored (and may
+    // still be non-finite when the true mse is unrepresentable —
+    // the scaled path below then takes over).
+    const scale = Math.max(Math.abs(msS), Math.abs(msW));
+    if (!(scale > 0) || !Number.isFinite(scale)) return { mse: null, df: null };
+    const a = msS / scale;
+    const b = msW / scale;
+    const msN = (a + (q - 1) * b) / q;
+    const df = msN ** 2 / ((a / q) ** 2 / dfE1 + (((q - 1) * b) / q) ** 2 / dfE2);
+    return { mse: msN * scale, df: Number.isFinite(df) ? df : null };
   };
   const msSubjects = v.e1SS != null && dfE1 ? v.e1SS / dfE1 : null;
   const groupError = combined(msSubjects, v.rMse);
@@ -804,8 +815,32 @@ async function runRepeatedMeasures(
       : null;
   // The restored stratum mse can likewise round to 0 rather than NA
   // (scaled SS positive, × sc² underflows) — take the scaled mse then
-  // too, never a zero standard error.
-  const mseScaled = (mse == null || mse === 0) && mseScaledRaw != null && mseScaledRaw > 0 ? mseScaledRaw : null;
+  // too, never a zero standard error. Sweep 167: a non-finite mse
+  // (true mse past the double range) or a non-finite df triggers the
+  // scaled path the same way — `mse == null` alone let Inf/NaN
+  // through to runPosthoc.
+  const mseScaled =
+    (mse == null ||
+      mse === 0 ||
+      !Number.isFinite(mse) ||
+      // A subnormal mse (sc² itself subnormal at ×1e-160 values)
+      // keeps only a few bits — the scaled mse is exact there.
+      (mse !== 0 && Math.abs(mse) < 2.2250738585072014e-308) ||
+      (dfResid != null && !Number.isFinite(dfResid))) &&
+    mseScaledRaw != null &&
+    mseScaledRaw > 0 &&
+    Number.isFinite(mseScaledRaw)
+      ? mseScaledRaw
+      : null;
+  // On the scaled path the groups df is the scaled combined df
+  // (scale-invariant); a non-finite raw df never reaches runPosthoc.
+  const dfEffective =
+    mseScaled != null && params.posthocTarget === "groups"
+      ? (groupErrorScaled.df ?? (dfResid != null && Number.isFinite(dfResid) ? dfResid : null))
+      : dfResid != null && Number.isFinite(dfResid)
+        ? dfResid
+        : (groupErrorScaled.df ?? null);
+  console.log("DBG", {mse, dfResid, mseScaledRaw, mseScaled, dfEffective, vscale, groupErrorScaled, e1SSSc: v.e1SSSc, e2SSSc: v.e2SSSc, dfE1, dfE2});
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
         group1,
@@ -840,8 +875,8 @@ async function runRepeatedMeasures(
             : (cellRows(completeSubjects(columns).subjects) as Map<string, (Cell | null)[]>)),
           params.posthoc as OrdinaryMethod,
           params.posthocTarget as "groups" | "rows",
-          mseScaled ?? mse ?? null,
-          dfResid ?? groupErrorScaled.df ?? null,
+          mseScaled ?? (mse != null && Number.isFinite(mse) ? mse : null),
+          dfEffective,
           titles,
           params.control,
           params.posthoc === "fdr"
@@ -1212,7 +1247,7 @@ export async function runTwoWayAnova(
   // shift-invariant and the shift is exact for clustered values, where
   // dividing the raw values first rounds their differences).
   const useScaled =
-    (v.mse == null || v.mse === 0) &&
+    (v.mse == null || v.mse === 0 || (v.mse !== 0 && Math.abs(v.mse) < 2.2250738585072014e-308)) &&
     v.mseS != null &&
     v.mseS > 0 &&
     vscale !== 1 &&

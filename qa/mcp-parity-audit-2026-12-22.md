@@ -62,6 +62,15 @@ store actions (76 covered, 14 internal/UI, 1 named gap).
 | Templates | **closed**: `titer_list_templates` (built-ins + folders + shared .pzt), `titer_manage_template_folders`, `titer_save_as_template` (template/example/method, export group). Apply was already covered (create_project template, open_project, apply_method) |
 | Gallery | **closed**: `titer_list_gallery` + `titer_duplicate_gallery_graphs` (batch, one undo step). Batch rename/highlight/resize/recolor/export/send compose from per-node tools; batch print stays File ▸ Print with agent-settable print settings |
 | Backup restore | **deliberately user-only**: `titer_list_backups` lists, the crash-recovery dialog restores — restoring overwrites the live project and asks about unsaved work, so no agent tool |
-| Saved-script CRUD + run-on-open hooks (`setScripts`) | **named gap** (the recount's one gap): destructive-adjacent persistence, needs its own design in the destructive group; `titer_run_script` covers running one |
+| Saved-script CRUD + run-on-open hooks (`setScripts`) | **closed** (lane E, after 2.17.0): `titer_list_saved_scripts` (read group, text + hooks), `titer_save_saved_script` + `titer_delete_saved_script` (destructive group, opt-in, confirm-first like `titer_run_script`, never offered to the in-app chat — a hooked script is deferred code execution). Save mirrors the dialog: by `script_id`, or by name (existing name updates in place); a rename onto another script's name refuses. One undo step; reaches the file on project save |
 | Telemetry consent, MCP safety settings, plugin install/enable/signing | **by design, not exposed** (unchanged) |
 | Extensions (LabForge companion, seq 753) | deferred behind 753 trigger gates (unchanged) |
+
+## setScripts closure (lane E, after 2.17.0)
+
+133 tools (37 read-only / 96 mutating), 14 allowlist groups, 94
+default-on (only the read-only list tool joins the default set;
+save/delete are destructive-group opt-in). 103 dispatch cases
+(80 operation-classified, 21 read-only, 2 app-level) + 31
+Rust-native tools; 91 store actions (77 covered, 14 internal/UI,
+0 gaps). The recount pin now asserts zero named gaps.

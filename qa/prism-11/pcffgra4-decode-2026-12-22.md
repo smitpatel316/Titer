@@ -88,3 +88,40 @@ acceptance inputs (A sheet-json-only, B patched title, C patched
 internal UUID, D transplanted donor blob) from the synthetic
 seq701 captures; open each in Prism 11.2 and record
 open/graph-render/compute outcome before scoping any writer.
+
+## Acceptance verdict (2026-12-23, real Prism 11.2.0 build 337, Mac)
+
+The four `make-962-specimens.py` variants were opened in real Prism
+11.2 (synthetic seq701 source; window-title observation, screen
+locked so no visual graph check):
+
+- **A sheet.json-only: REJECTED.** No project window; Prism shows an
+  error dialog. A graph sheet without `data.bin` is not a writable
+  shape — there is no clean graph write.
+- **B patched title (`Data 1`→`Data 9` in blob): opens** as a project.
+- **C patched internal UUID: opens** as a project.
+- **D transplanted donor blob: opens**, and after Save in Prism the
+  graph `data.bin` is byte-identical to the donor blob (sha256
+  prefix `8ba51857a98f`) — Prism accepts the transplant verbatim and
+  does not regenerate or normalize it.
+
+So a captured-template blob would "work" mechanically, but it stays
+forbidden (seq 289: no fake/template `data.bin` — the transplanted
+serialization carries the donor's axis/series fields, so the graph
+can silently misrepresent the data). **Seq962 graph write verdict:
+not writable honestly; graphs keep being named not-written, and
+regeneration on import remains the round-trip path.** What did ship
+from this lane: layout reconstruction on import — a layout sheet's
+`linkedGraphSheets` (JSON sidecar) rebuilds the layout as a Titer
+figure over its regenerated graphs, partial rebuilds naming the
+missing graph (tests/prism-regen.ts R8, pinned on
+`seq701-layout-linked-table.prism`).
+
+Round-trip matrix (seq963, executable pins): all 34 seq701+seq963
+specimens import → write → re-import with tables and analyses
+preserved (tests/prism-write.ts W21; descriptive-on-XY and nested
+t/ANOVA round-trips fixed in this lane and open+save-proven in real
+Prism 11.2 — computed values not visually read, screen locked).
+Graph regeneration covers 9/27 specimen graphs + 1/1 layouts
+(tests/prism-regen.ts R9); the declined 18 are estimation/profile/
+ROC/MV result graphs whose datasets are analysis results.

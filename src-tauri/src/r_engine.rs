@@ -1,3 +1,4 @@
+use crate::diag::diag_eprintln;
 use std::{
     collections::{HashMap, HashSet},
     sync::Mutex,
@@ -112,7 +113,7 @@ pub(crate) async fn eval_r(
         let id = requests.next_id;
         if requests.ready {
             if let Err(e) = app.emit_to("engine", "r-eval", (id, &code, &vectors)) {
-                eprintln!("titer: failed to emit r-eval: {e}");
+                diag_eprintln!("titer: failed to emit r-eval: {e}");
             }
             requests.sent.insert(id);
         }
@@ -159,7 +160,7 @@ pub(crate) fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, 
         // reaching the engine twice.
         requests.ready = false;
         if let Err(e) = app.emit_to("engine", "r-interrupt", ()) {
-            eprintln!("titer: failed to emit r-interrupt: {e}");
+            diag_eprintln!("titer: failed to emit r-interrupt: {e}");
         }
         return;
     }
@@ -181,7 +182,7 @@ pub(crate) fn cancel_r(app: AppHandle, window: WebviewWindow, engine: State<'_, 
     };
     if !dropped.is_empty() {
         if let Err(e) = app.emit_to("engine", "r-cancel", dropped) {
-            eprintln!("titer: failed to emit r-cancel: {e}");
+            diag_eprintln!("titer: failed to emit r-cancel: {e}");
         }
     }
 }
@@ -228,7 +229,7 @@ pub(crate) fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngi
     // with `there is no package called '…'`. Harmless on the first boot,
     // when no window has installed anything yet.
     if let Err(e) = app.emit("r-reset", ()) {
-        eprintln!("titer: failed to emit r-reset: {e}");
+        diag_eprintln!("titer: failed to emit r-reset: {e}");
     }
     // Only the requests this engine incarnation has never seen: one
     // already sent directly by `eval_r` and executing in the engine is
@@ -236,7 +237,7 @@ pub(crate) fn r_ready(app: AppHandle, window: WebviewWindow, engine: State<REngi
     // incarnation re-sends nothing.
     for (id, code, vectors) in requests.take_unsent() {
         if let Err(e) = app.emit_to("engine", "r-eval", (id, &code, &vectors)) {
-            eprintln!("titer: failed to emit r-eval on r_ready: {e}");
+            diag_eprintln!("titer: failed to emit r-eval on r_ready: {e}");
         }
     }
 }

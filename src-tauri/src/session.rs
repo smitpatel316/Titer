@@ -1,3 +1,4 @@
+use crate::diag::diag_eprintln;
 use crate::{front_window, new_window, open, opening_for, write_atomically, Projects};
 use std::{fs, path::Path};
 use tauri::{AppHandle, Manager};
@@ -72,13 +73,13 @@ pub(crate) fn save_session(app: &AppHandle) {
     if let Some(file) = session_file(app) {
         if let Some(parent) = file.parent() {
             if let Err(e) = fs::create_dir_all(parent) {
-                eprintln!("titer: failed to create session directory: {e}");
+                diag_eprintln!("titer: failed to create session directory: {e}");
             }
         }
         // B-45: atomic write (temp + rename + sync, via `write_atomically`)
         // so a crash/power loss mid-write never truncates the session.
         if let Err(e) = write_atomically(&file, text.as_bytes()) {
-            eprintln!("titer: failed to save session: {e}");
+            diag_eprintln!("titer: failed to save session: {e}");
         }
     }
 }

@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.17.0", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.18.0", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.17.0", "package.json must be bumped to 2.17.0");
+    strictEqual(ver, "2.18.0", "package.json must be bumped to 2.18.0");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -354,8 +354,48 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
-    // 2.13.0 date (2026-12-18) in place.
-    ok(cff.includes("date-released: 2026-12-22"), "CITATION.cff date must match the 2.17.0 release date");
+    // 2.13.0 date (2026-12-18) in place. Sweep 167: the same slip
+    // again — 2.17.0 merged 2026-12-23 still carrying 2.16.0's
+    // 2026-12-22 date. Renaming the version without rolling the
+    // date must fail: the date is not the previous release's and
+    // is on/after the 2.17.0 merge date. (Merge date until the
+    // publish-date roll owed at publish; do not invent one.)
+    const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
+    ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
+    ok(
+      cffDate !== "2026-12-23",
+      "CITATION.cff date must not be the previous (2.17.0) release date",
+    );
+    ok(
+      cffDate !== undefined && cffDate >= "2026-12-24",
+      "CITATION.cff date must be on/after the 2.18.0 publish date",
+    );
+    const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
+    ok(
+      !Number.isNaN(cffParsed) && new Date(cffParsed).toISOString().slice(0, 10) === cffDate,
+      "CITATION.cff date-released must be a valid calendar date",
+    );
+    // Sweep 167 docs-truth: #516 leaves the first-run notice
+    // unsettled when persisting the choice fails, so it shows
+    // again next launch — privacy.md must not promise once/never
+    // again unconditionally.
+    const privacy = readFileSync("docs/privacy.md", "utf8");
+    ok(
+      privacy.includes("If") && privacy.includes("saving your choice fails"),
+      "docs/privacy.md must qualify the notice promise on a failed save",
+    );
+    ok(
+      privacy.includes("shows it again next launch"),
+      "docs/privacy.md must say a failed save re-shows the notice next launch",
+    );
+    ok(
+      !privacy.includes("The first-run notice appears once. Keeping"),
+      "docs/privacy.md must not claim the notice appears once unconditionally",
+    );
+    ok(
+      !privacy.includes("settles it forever; Titer never"),
+      "docs/privacy.md must not claim the notice settles forever unconditionally",
+    );
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
     ok(WHAT_S_NEW.some((entry) => entry.version === "2.17.0"), "WHAT_S_NEW must include 2.17.0 release notes");
     // Sweep 118: the sigPairs fix prunes a surviving graph when its

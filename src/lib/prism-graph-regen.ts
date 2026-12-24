@@ -9,7 +9,12 @@
 // dataset JSON (`data/sets/<uid>.json`, "format") + the parent table's
 // format say exactly which graph to build, on which table, with which
 // error bars. Hand-made graphs cannot be reconstructed; axis min/max /
-// ticks are defaults, not Prism's; layouts stay out of scope.
+// ticks are defaults, not Prism's. Layouts (seq 962): a layout sheet's
+// JSON sidecar names its linked graph sheets in order, so a layout
+// whose graphs were regenerated is rebuilt as a figure holding those
+// graphs in that order — panel geometry/title/background live only in
+// the blob and are Titer defaults, disclosed in the report warning
+// when a linked graph was not rebuilt.
 //
 // This module never reads `data.bin`, never hunts UUIDs, never parses the
 // blob in any encoding. It reads JSON sidecar files only, plus the
@@ -75,6 +80,11 @@ export interface GraphPlan {
   limitNote?: string;
   /** Types the preview offers as Adjust alternatives (design §3 notes). */
   adjustAlternatives?: GraphType[];
+  /** Prism layouts (seq 962) this graph is linked into, from each
+   *  layout sheet's `linkedGraphSheets` — proposal ids in layout
+   *  order. A confirmed graph in a layout rebuilds that layout as a
+   *  figure (see applyRegenDecisions). */
+  layouts?: { layoutUid: string; title: string; graphProposalIds: string[] }[];
 }
 
 // ── The sidecar mapping table (design §3) ───────────────────────────────
@@ -291,10 +301,32 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     for (const uid of table.datasetUids) datasetToTable.set(uid, table);
   }
   const doc = await readZipJson<{
-    sheets?: { graphs?: string[] };
+    sheets?: { graphs?: string[]; layouts?: string[] };
     sheetAttributesMap?: Record<string, { title?: string | { string?: string } }>;
   }>(zip, "document.json");
   const graphUids = doc?.sheets?.graphs ?? [];
+  // Seq 962: layout sidecars name their linked graph sheets in order.
+  // Read them up front so every plan (reconstructible or not) carries
+  // its layout membership — apply needs the not-rebuilt members named.
+  const layoutRefsByGraphUid = new Map<string, { layoutUid: string; title: string; graphProposalIds: string[] }[]>();
+  for (const layoutUid of doc?.sheets?.layouts ?? []) {
+    const layoutSheet = await readZipJson<{
+      title?: string | { string?: string };
+      linkedGraphSheets?: string[];
+    }>(zip, `layouts/${layoutUid}/sheet.json`);
+    const linked = (layoutSheet?.linkedGraphSheets ?? []).filter((u) => typeof u === "string");
+    if (linked.length === 0) continue;
+    const ref = {
+      layoutUid,
+      title: plainTitle(layoutSheet?.title) || plainTitle(doc?.sheetAttributesMap?.[layoutUid]?.title) || "Layout",
+      graphProposalIds: linked.map((u) => `prism:${u}`),
+    };
+    for (const u of linked) {
+      const refs = layoutRefsByGraphUid.get(u) ?? [];
+      refs.push(ref);
+      layoutRefsByGraphUid.set(u, refs);
+    }
+  }
   const titles = doc?.sheetAttributesMap ?? {};
 
   for (const graphUid of graphUids) {
@@ -541,6 +573,10 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       ...(mapping.adjustAlternatives ? { adjustAlternatives: mapping.adjustAlternatives } : {}),
     });
   }
+  for (const plan of plans) {
+    const refs = layoutRefsByGraphUid.get(plan.proposalId.slice("prism:".length));
+    if (refs && refs.length > 0) plan.layouts = refs;
+  }
   return plans;
 }
 
@@ -728,10 +764,16 @@ export interface RegenDeps {
   getState: () => { nodes: Record<string, ProjectNode> };
   createGraph: (parentId: string, graphType: GraphType, graphOptions?: GraphOptions) => string;
   renameNode: (id: string, name: string) => void;
+  /** Seq 962: build a figure from graph ids (layout reconstruction).
+   *  Optional so a harness without figures still regenerates graphs —
+   *  the layout is then named in a warning, never silently dropped. */
+  createFigure?: (graphIds: string[]) => string;
 }
 
 export interface RegenReport {
   created: { graphId: string; graphType: GraphType; name: string; origin: GraphPlanOrigin }[];
+  /** Layouts rebuilt as figures (seq 962), panels in layout order. */
+  figures: { figureId: string; name: string; graphIds: string[] }[];
   skipped: { proposalId: string; prismTitle: string }[];
   notReconstructible: { proposalId: string; prismTitle: string; reason: string }[];
   warnings: string[];
@@ -780,7 +822,7 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
     );
   }
   const state = deps.getState();
-  const report: RegenReport = { created: [], skipped: [], notReconstructible: [], warnings: [] };
+  const report: RegenReport = { created: [], figures: [], skipped: [], notReconstructible: [], warnings: [] };
   // Pass 1 — validate EVERY decision's content before creating anything.
   // A bad decision at index N must not leave index 0..N-1's graphs
   // behind: the caller clears the plans after the run, so a retry would
@@ -869,12 +911,49 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
   // Pass 2 — create exactly what pass 1 validated, in plan order. By
   // here nothing can throw for a bad decision, so a run either creates
   // every confirmed graph or none at all.
+  const createdByProposal = new Map<string, string>();
   for (const plan of plans) {
     const item = resolvedById.get(plan.proposalId);
     if (!item) continue;
     const graphId = deps.createGraph(plan.sourceTableId!, item.graphType, item.options);
     deps.renameNode(graphId, item.name);
+    createdByProposal.set(plan.proposalId, graphId);
     report.created.push({ graphId, graphType: item.graphType, name: item.name, origin: plan.origin });
+  }
+  // Seq 962: rebuild each Prism layout as a figure over the graphs
+  // that were actually created, in the layout's linked order. A
+  // layout with no created graph is not built (nothing to hold); a
+  // partially rebuilt layout names every linked graph left out, and
+  // panel geometry is Titer's default grid — Prism's lives only in
+  // the layout blob, which is never read.
+  const seenLayouts = new Set<string>();
+  for (const plan of plans) {
+    for (const layout of plan.layouts ?? []) {
+      if (seenLayouts.has(layout.layoutUid)) continue;
+      seenLayouts.add(layout.layoutUid);
+      const graphIds = layout.graphProposalIds
+        .map((id) => createdByProposal.get(id))
+        .filter((id): id is string => id !== undefined);
+      if (graphIds.length === 0) continue;
+      if (!deps.createFigure) {
+        report.warnings.push(
+          `Layout “${layout.title}” was not rebuilt as a figure — this surface can't create figures. Its graphs were built; assemble the figure with the figure builder.`,
+        );
+        continue;
+      }
+      const figureId = deps.createFigure(graphIds);
+      deps.renameNode(figureId, layout.title);
+      report.figures.push({ figureId, name: layout.title, graphIds });
+      const missing = layout.graphProposalIds.filter((id) => !createdByProposal.has(id));
+      if (missing.length > 0) {
+        const titles = missing.map(
+          (id) => plans.find((p) => p.proposalId === id)?.prismTitle ?? id,
+        );
+        report.warnings.push(
+          `Layout “${layout.title}” was rebuilt as a figure without ${titles.map((t) => `“${t}”`).join(", ")} — that graph was not regenerated. Panel arrangement is Titer's default grid.`,
+        );
+      }
+    }
   }
   return report;
 }

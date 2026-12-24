@@ -19,6 +19,12 @@
 //       "Source table not imported" reason stays only for genuinely
 //       missing tables; the converter tolerates a bare-string analysis
 //       input too (defensive — real analysis sheets use objects).
+//   R8  seq 962 layouts: a layout sheet's linkedGraphSheets annotate
+//       the plans, confirming rebuilds the layout as a figure over the
+//       created graphs (partial rebuild names the missing graph), a
+//       surface without createFigure warns instead of dropping it, and
+//       the MCP list exposes the layout membership. Pinned on the real
+//       Prism 11.2 synthetic capture seq701-layout-linked-table.prism.
 //   R7  TITER-590: the fitted-line dataset (DS_ATTR_LINE) resolves to the
 //       imported analysis — the "Data 1" graph of the real Prism 11 SLR
 //       fixture becomes the scatter plus linked fit; a line with no
@@ -33,7 +39,7 @@
 // (design §3 open point) — the derivation is disclosed on the row, and if
 // Prism draws something else this row changes, it doesn't ship as fact.
 /// <reference types="node" />
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { convertPrism, formatReport } from "../src/lib/prism";
@@ -1434,6 +1440,119 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     "R7 two fits: a graph plotting several unresolved lines is not proposed",
     !p.reconstructible && (p.reason ?? "").includes("more than one fitted line"),
     p.reason ?? "reconstructible",
+  );
+}
+
+// ── R8 (seq 962): layout reconstruction from the real capture ──────────
+{
+  const bytes = readFileSync(
+    fileURLToPath(new URL("../qa/prism-11/seq701/seq701-layout-linked-table.prism", import.meta.url)),
+  );
+  const converted = await convertPrism(new Uint8Array(bytes), "seq701-layout-linked-table.prism");
+  const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), converted);
+  const inLayout = plans.filter((p) => (p.layouts ?? []).some((l) => l.title === "Layout 1"));
+  check(
+    "R8 layout membership annotated from linkedGraphSheets",
+    inLayout.length === 2 && inLayout.every((p) => p.layouts![0].graphProposalIds.length === 2),
+    `${inLayout.map((p) => p.prismTitle).join(" | ")}`,
+  );
+  const nodes: Record<string, ProjectNode> = { ...converted.project.nodes };
+  let seq = 0;
+  const renames: [string, string][] = [];
+  const report = applyRegenDecisions(
+    plans,
+    plans.map((p) => ({ proposalId: p.proposalId, action: p.reconstructible ? "confirm" : "skip" }) as RegenDecision),
+    {
+      getState: () => ({ nodes }),
+      createGraph: (parentId, graphType) => {
+        const id = `r8-graph-${++seq}`;
+        nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType };
+        return id;
+      },
+      createFigure: (graphIds) => {
+        const id = `r8-figure-${++seq}`;
+        nodes[id] = { id, type: "figure", name: "Figure", parentId: null };
+        (nodes[id] as { panels?: unknown }).panels = graphIds;
+        return id;
+      },
+      renameNode: (id, name) => {
+        renames.push([id, name]);
+        if (nodes[id]) nodes[id].name = name;
+      },
+    },
+  );
+  check(
+    "R8 layout rebuilt as a figure over the created graphs",
+    report.figures.length === 1 &&
+      report.figures[0].name === "Layout 1" &&
+      report.figures[0].graphIds.length === 1 &&
+      nodes[report.figures[0].figureId]?.name === "Layout 1",
+    JSON.stringify(report.figures),
+  );
+  check(
+    "R8 partial layout rebuild names the graph left out",
+    report.warnings.some((w) => w.includes("Layout 1") && w.includes("Estimation Plot")),
+    report.warnings.join(" | ") || "no warnings",
+  );
+  // A surface that cannot create figures names the layout, never drops it.
+  const nodes2: Record<string, ProjectNode> = { ...converted.project.nodes };
+  const report2 = applyRegenDecisions(
+    plans,
+    plans.map((p) => ({ proposalId: p.proposalId, action: p.reconstructible ? "confirm" : "skip" }) as RegenDecision),
+    {
+      getState: () => ({ nodes: nodes2 }),
+      createGraph: (parentId, graphType) => {
+        const id = `r8b-graph-${++seq}`;
+        nodes2[id] = { id, type: "graph", name: "Graph", parentId, graphType };
+        return id;
+      },
+      renameNode: () => {},
+    },
+  );
+  check(
+    "R8 no-createFigure surface warns instead of silently dropping the layout",
+    report2.figures.length === 0 && report2.warnings.some((w) => w.includes("Layout 1") && w.includes("not rebuilt")),
+    report2.warnings.join(" | ") || "no warnings",
+  );
+  // MCP list exposes layout membership through the tool entry path.
+  setRegenPlans("project-1", plans);
+  const out = executeListRegenerableGraphs(mcpJob("list-regenerable-graphs", {}), mcpDeps().deps);
+  const proposals = (out.result as { proposals: { layouts?: { title: string }[] }[] }).proposals;
+  check(
+    "R8 MCP list exposes layout membership",
+    proposals.some((p) => (p.layouts ?? []).some((l) => l.title === "Layout 1")),
+    JSON.stringify(proposals.map((p) => p.layouts ?? null)),
+  );
+  clearRegenPlans();
+}
+
+// ── R9 (seq962/963 matrix): graph regeneration coverage over every
+// synthetic Prism 11.2 capture — pinned counts, so a planner change
+// that silently stops rebuilding a family fails by number. Declined
+// graphs are estimation/profile/ROC/MV result graphs whose datasets
+// are analysis results, not source tables.
+{
+  let total = 0;
+  let rebuildable = 0;
+  let layouts = 0;
+  for (const dir of ["../qa/prism-11/seq701", "../qa/prism-11/seq963"]) {
+    const abs = fileURLToPath(new URL(dir + "/", import.meta.url));
+    for (const f of readdirSync(abs).filter((x) => x.endsWith(".prism")).sort()) {
+      const bytes = new Uint8Array(readFileSync(`${abs}${f}`));
+      const conv = await convertPrism(bytes, f);
+      const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), conv);
+      total += plans.length;
+      rebuildable += plans.filter((p) => p.reconstructible).length;
+      layouts += new Set(plans.flatMap((p) => (p.layouts ?? []).map((l) => l.layoutUid))).size;
+      for (const p of plans) {
+        if (!p.reconstructible && !p.reason) throw new Error(`${f}: declined graph “${p.prismTitle}” has no reason`);
+      }
+    }
+  }
+  check(
+    "R9 specimen graph-regeneration matrix counts",
+    total === 27 && rebuildable === 9 && layouts === 1,
+    `${rebuildable}/${total} graphs rebuildable, ${layouts} layout(s) across seq701+seq963 captures`,
   );
 }
 

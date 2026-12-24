@@ -2608,6 +2608,9 @@ export function executeListRegenerableGraphs(job: McpJob, deps: GraphJobDeps): G
         ...(p.reason ? { reason_if_not: p.reason } : {}),
         ...(p.derivedError ? { derived_error: p.derivedError } : {}),
         ...(p.limitNote ? { limit_note: p.limitNote } : {}),
+        ...(p.layouts?.length
+          ? { layouts: p.layouts.map((l) => ({ title: l.title, graph_proposal_ids: l.graphProposalIds })) }
+          : {}),
       })),
     },
   };
@@ -2684,6 +2687,9 @@ export function executeRegenerateGraphs(job: McpJob, deps: GraphJobDeps): GraphJ
   const report = applyRegenDecisions(plans, decisions, {
     getState: deps.getState,
     createGraph: need(job, deps.createGraph, "create a graph"),
+    // Seq 962: layouts rebuild as figures when the surface can create
+    // them; without it the report names the layout instead.
+    createFigure: deps.createFigure,
     renameNode: need(job, deps.renameNode, "rename a graph"),
   });
   clearRegenPlans();
@@ -2697,8 +2703,14 @@ export function executeRegenerateGraphs(job: McpJob, deps: GraphJobDeps): GraphJ
         origin: c.origin,
       })),
       skipped: report.skipped.map((s) => ({ proposal_id: s.proposalId, prism_title: s.prismTitle })),
+      ...(report.figures.length
+        ? { figures: report.figures.map((f) => ({ figure_id: f.figureId, name: f.name, graph_ids: f.graphIds })) }
+        : {}),
       ...(report.warnings.length ? { warnings: report.warnings } : {}),
     },
-    created: { graph_ids: report.created.map((c) => c.graphId) },
+    created: {
+      graph_ids: report.created.map((c) => c.graphId),
+      ...(report.figures.length ? { figure_ids: report.figures.map((f) => f.figureId) } : {}),
+    },
   };
 }

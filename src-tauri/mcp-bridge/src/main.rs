@@ -64,6 +64,28 @@ use std::{
     time::Duration,
 };
 
+/// Best-effort diagnostic line to stderr (seq 972): the std
+/// `eprintln!` panics when the write fails, so a client that closes
+/// the bridge's stderr pipe would crash it on the next diagnostic.
+/// Diagnostics are droppable; JSON-RPC stdout already goes through
+/// `write_line`, which exits quietly on a closed pipe.
+fn diag_eprintln_write(args: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stderr().lock(), "{args}");
+}
+
+macro_rules! diag_eprintln {
+    ($($arg:tt)*) => {
+        diag_eprintln_write(format_args!($($arg)*))
+    };
+}
+
+/// Best-effort human-facing line to stdout (`--help`/`--version`/
+/// `--check`): a closed pipe (`--help | head`) ends quietly instead
+/// of panicking like `println!`. Never used for JSON-RPC.
+fn print_stdout_line(args: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stdout().lock(), "{args}");
+}
+
 /// Titer's Tauri bundle identifier — the app-data directory is derived from
 /// it, exactly as the app's own `app.path().app_data_dir()` does.
 const APP_IDENTIFIER: &str = "net.smitpatel.titer";
@@ -429,7 +451,7 @@ fn forward_post_error(e: &reqwest::Error, request_id: &Value, is_notification: b
         format!("Could not reach Titer's MCP server: {e}. {SERVER_OFF_MESSAGE}")
     };
     if is_notification {
-        eprintln!("titer-stdio-bridge: notification failed: {message}");
+        diag_eprintln!("titer-stdio-bridge: notification failed: {message}");
         return ForwardOutcome::NoResponse;
     }
     ForwardOutcome::Failed(jsonrpc_error(request_id, -32000, &message))
@@ -538,7 +560,7 @@ fn reload_config_if_changed(cfg: &mut BridgeConfig) -> bool {
 /// silence (plus a stderr note) for notifications.
 fn token_changed_outcome(request_id: &Value, is_notification: bool) -> ForwardOutcome {
     if is_notification {
-        eprintln!("titer-stdio-bridge: notification failed: {TOKEN_CHANGED_MESSAGE}");
+        diag_eprintln!("titer-stdio-bridge: notification failed: {TOKEN_CHANGED_MESSAGE}");
         return ForwardOutcome::NoResponse;
     }
     ForwardOutcome::Failed(jsonrpc_error(request_id, -32000, TOKEN_CHANGED_MESSAGE))
@@ -704,7 +726,7 @@ fn write_line(out: &mut impl Write, line: &str) -> bool {
         Ok(()) => out.flush().is_ok(),
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
         Err(e) => {
-            eprintln!("titer-stdio-bridge: failed to write to stdout: {e}");
+            diag_eprintln!("titer-stdio-bridge: failed to write to stdout: {e}");
             false
         }
     }
@@ -830,7 +852,7 @@ fn probe(client: &Client, cfg: &mut BridgeConfig) -> i32 {
                 .iter()
                 .any(|m| serde_json::from_str::<Value>(m).map(|v| v.get("result").is_some()).unwrap_or(false));
             if !ok {
-                eprintln!("titer-stdio-bridge: server refused the initialize handshake.");
+                diag_eprintln!("titer-stdio-bridge: server refused the initialize handshake.");
                 return 1;
             }
             // Ping on the established session: proves the session id the
@@ -844,7 +866,7 @@ fn probe(client: &Client, cfg: &mut BridgeConfig) -> i32 {
             match forward(client, cfg, &mut session_id, DEFAULT_PROTOCOL_VERSION, &ping_line, &Value::Null, false) {
                 ForwardOutcome::Messages(_) => {}
                 ForwardOutcome::NoResponse => {
-                    eprintln!("titer-stdio-bridge: server accepted ping but returned no response.");
+                    diag_eprintln!("titer-stdio-bridge: server accepted ping but returned no response.");
                     if let Some(sid) = session_id.as_deref() {
                         close_session(client, cfg, DEFAULT_PROTOCOL_VERSION, sid);
                     }
@@ -855,7 +877,7 @@ fn probe(client: &Client, cfg: &mut BridgeConfig) -> i32 {
                         .ok()
                         .and_then(|v| v.get("error")?.get("message")?.as_str().map(str::to_string))
                         .unwrap_or(err);
-                    eprintln!("titer-stdio-bridge: {message}");
+                    diag_eprintln!("titer-stdio-bridge: {message}");
                     if let Some(sid) = session_id.as_deref() {
                         close_session(client, cfg, DEFAULT_PROTOCOL_VERSION, sid);
                     }
@@ -865,15 +887,15 @@ fn probe(client: &Client, cfg: &mut BridgeConfig) -> i32 {
             if let Some(sid) = session_id.as_deref() {
                 close_session(client, cfg, DEFAULT_PROTOCOL_VERSION, sid);
             }
-            println!(
+            print_stdout_line(format_args!(
                 "ok: Titer MCP server reachable at {}{}",
                 cfg.url,
                 cfg.protocol_version.as_deref().map(|v| format!(" (protocol {v})")).unwrap_or_default()
-            );
+            ));
             0
         }
         ForwardOutcome::NoResponse => {
-            eprintln!("titer-stdio-bridge: server accepted initialize but returned no response.");
+            diag_eprintln!("titer-stdio-bridge: server accepted initialize but returned no response.");
             1
         }
         ForwardOutcome::Failed(err) => {
@@ -881,14 +903,14 @@ fn probe(client: &Client, cfg: &mut BridgeConfig) -> i32 {
                 .ok()
                 .and_then(|v| v.get("error")?.get("message")?.as_str().map(str::to_string))
                 .unwrap_or(err);
-            eprintln!("titer-stdio-bridge: {message}");
+            diag_eprintln!("titer-stdio-bridge: {message}");
             1
         }
     }
 }
 
 fn print_usage() {
-    println!(
+    print_stdout_line(format_args!(
         "titer-stdio-bridge {VERSION}\n\
          \n\
          stdio-to-HTTP bridge for Titer's in-app MCP server. The AI client\n\
@@ -914,7 +936,7 @@ fn print_usage() {
          The server URL and token normally come from <app-data>/mcp/discovery.json, written\n\
          by Titer when AI connections are enabled in Settings. If that file is\n\
          missing, the bridge exits 2 with instructions instead of hanging."
-    );
+    ));
 }
 
 fn main() -> ExitCode {
@@ -929,7 +951,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(0);
             }
             "--version" | "-V" => {
-                println!("titer-stdio-bridge {VERSION}");
+                print_stdout_line(format_args!("titer-stdio-bridge {VERSION}"));
                 return ExitCode::from(0);
             }
             "--check" => check = true,
@@ -938,14 +960,14 @@ fn main() -> ExitCode {
                 match args.get(i) {
                     Some(p) => explicit_discovery = Some(PathBuf::from(p)),
                     None => {
-                        eprintln!("titer-stdio-bridge: --discovery needs a path.");
+                        diag_eprintln!("titer-stdio-bridge: --discovery needs a path.");
                         return ExitCode::from(2);
                     }
                 }
             }
             other => {
-                eprintln!("titer-stdio-bridge: unknown argument: {other}");
-                eprintln!("Run with --help for usage.");
+                diag_eprintln!("titer-stdio-bridge: unknown argument: {other}");
+                diag_eprintln!("Run with --help for usage.");
                 return ExitCode::from(2);
             }
         }
@@ -955,14 +977,14 @@ fn main() -> ExitCode {
     let mut cfg = match load_config(explicit_discovery.as_deref()) {
         Ok(c) => c,
         Err(message) => {
-            eprintln!("titer-stdio-bridge: {message}");
+            diag_eprintln!("titer-stdio-bridge: {message}");
             return ExitCode::from(2);
         }
     };
     let client = match Client::builder().timeout(REQUEST_TIMEOUT).build() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("titer-stdio-bridge: could not create HTTP client: {e}");
+            diag_eprintln!("titer-stdio-bridge: could not create HTTP client: {e}");
             return ExitCode::from(1);
         }
     };

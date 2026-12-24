@@ -7,7 +7,7 @@ import type { TableMove } from "../../store/references";
 import { alert, type MenuItems } from "../../native";
 import { isGrouped, isNested, leadOf } from "../../lib/dataset";
 import { pointKeyOf } from "../../lib/columns";
-import { decimalsSupported, setDecimalPlaces } from "../../lib/decimal-format";
+import { decimalsSupported, loadDecimalSeparator, setDecimalPlaces } from "../../lib/decimal-format";
 import {
   CELL_BACKGROUND_COLORS,
   CELL_BACKGROUND_LABELS,
@@ -438,9 +438,17 @@ export function gridMenu({ data, type, zone, range, update, rename, renameGroup,
     const text = "Convert Decimal Commas to Points";
     items.push(SEPARATOR, { text, enabled: !tableFrozen, action: () => update(convertCommaDecimals(data), text) });
   }
-  if (hasThousandsGrouped(data)) {
+  // Seq 969: alternate spellings ("1 234", "1'234", "−5.5") are offered
+  // in either separator mode; comma grouping only in point mode, where
+  // a comma can't be the decimal point.
+  const separator = loadDecimalSeparator();
+  if (hasThousandsGrouped(data, separator)) {
     const text = "Convert Thousands Separators to Numbers";
-    items.push(SEPARATOR, { text, enabled: !tableFrozen, action: () => update(convertThousandsGrouped(data), text) });
+    items.push(SEPARATOR, {
+      text,
+      enabled: !tableFrozen,
+      action: () => update(convertThousandsGrouped(data, separator), text),
+    });
   }
   // Flip the whole table in place (parity/table-transpose): rows become
   // columns and back, exclusions and backgrounds following their cells.

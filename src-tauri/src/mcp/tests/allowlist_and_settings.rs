@@ -157,7 +157,7 @@ async fn mcp_606_params_table_aware_and_import_table_type() {
 async fn mcp_smoke_allowlist_default_over_http() {
     // A known `mcp/` directory with no allowlist record yet (fresh
     // install): the default-on allowlist — every group except
-    // destructive/export/cloud/project/feedback/flow (93 of 130
+    // destructive/export/cloud/project/feedback/flow (94 of 133
     // tools). The opt-in tools must not be advertised to a fresh
     // client. (An unknown directory fails closed instead — sweep
     // 163, pinned below.)
@@ -171,17 +171,17 @@ async fn mcp_smoke_allowlist_default_over_http() {
     let session = mcp_initialize(&client, &url).await;
 
     let names = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names.len(), 93, "default tools/list is the 93 default-on tools: {names:?}");
-    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs", "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery", "titer_manage_template_folders", "titer_duplicate_gallery_graphs"] {
+    assert_eq!(names.len(), 94, "default tools/list is the 94 default-on tools: {names:?}");
+    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs", "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery", "titer_list_saved_scripts", "titer_manage_template_folders", "titer_duplicate_gallery_graphs"] {
         assert!(names.contains(&on.to_string()), "{on} on by default: {names:?}");
     }
-    for off in ["titer_delete_node", "titer_run_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_set_feedback_sharing", "titer_save_as_template", "titer_import_fcs"] {
+    for off in ["titer_delete_node", "titer_run_script", "titer_save_saved_script", "titer_delete_saved_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_set_feedback_sharing", "titer_save_as_template", "titer_import_fcs"] {
         assert!(!names.contains(&off.to_string()), "{off} opt-in, not advertised: {names:?}");
     }
 
     // A disallowed call is rejected server-side with a message naming
     // the tool and the toggle — not run, not "tool not found".
-    for tool in ["titer_delete_node", "titer_run_script"] {
+    for tool in ["titer_delete_node", "titer_run_script", "titer_save_saved_script", "titer_delete_saved_script"] {
         let (resp, _) =
             mcp_post(&client, &url, Some(&session), tools_call(3, tool, json!({ "project_id": "project-1" })))
                 .await;
@@ -207,7 +207,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     state.lock().dir = Some(dir.clone());
     let session2 = mcp_initialize(&client, &url).await;
     let names2 = mcp_list_tool_names(&client, &url, &session2).await;
-    assert_eq!(names2.len(), 10, "eight reads + two destructive tools: {names2:?}");
+    assert_eq!(names2.len(), 13, "nine reads + four destructive tools: {names2:?}");
     assert!(names2.contains(&"titer_delete_node".to_string()), "delete appears: {names2:?}");
     assert!(names2.contains(&"titer_run_script".to_string()), "script appears: {names2:?}");
 
@@ -228,11 +228,11 @@ async fn mcp_smoke_allowlist_default_over_http() {
         call_raw_text(&resp)
     );
 
-    // The first session follows the toggle too — it now lists 10, and
+    // The first session follows the toggle too — it now lists 13, and
     // the previously-rejected call passes the gate (seq 540: the
     // allowlist is live per request, not frozen per session).
     let names_again = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names_again.len(), 10, "existing session follows the toggle: {names_again:?}");
+    assert_eq!(names_again.len(), 13, "existing session follows the toggle: {names_again:?}");
     let (resp, _) = mcp_post(
         &client,
         &url,
@@ -325,7 +325,7 @@ fn allowlist_groups_cover_all_tools_once() {
     // the part that actually catches it.
     let mut all: Vec<&str> = ALLOWLIST_GROUPS.iter().flat_map(|g| g.tools.iter().copied()).collect();
     all.sort_unstable();
-    assert_eq!(all.len(), 130, "tool inventory changed — assign the new tool a group: {all:?}");
+    assert_eq!(all.len(), 133, "tool inventory changed — assign the new tool a group: {all:?}");
     let mut deduped = all.clone();
     deduped.dedup();
     assert_eq!(deduped, all, "a tool is in two groups: {all:?}");
@@ -375,7 +375,7 @@ fn allowlist_default_is_default_on_except_opt_in_groups() {
         assert!(!groups.contains(off), "{off} stays opt-in");
     }
     let tools = allowed_tools(&groups);
-    assert_eq!(tools.len(), 93, "93 default-on tools: {tools:?}");
+    assert_eq!(tools.len(), 94, "94 default-on tools: {tools:?}");
     assert!(tools.contains("titer_create_table"));
     assert!(!tools.contains("titer_delete_node"));
     // Every group is either default-on or named opt-in — no group
@@ -415,11 +415,11 @@ fn allowlist_file_read_defaults_and_ignores_unknown_groups() {
 fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
     // Sweep 163: a pre-2.16 record has no version and the old
     // fresh-install default was exactly ["read"], so honouring it
-    // exactly blocked the 93-tool default-on set forever. It
+    // exactly blocked the 94-tool default-on set forever. It
     // migrates once to the default-on set, stamped; a custom
     // unversioned set is preserved; after the migration, turning
     // back down to exactly ["read"] is an explicit choice and
-    // stays. An unknown directory fails closed (no 93 tools).
+    // stays. An unknown directory fails closed (no 94 tools).
     let dir = allowlist_scratch_dir("migrate-read", &["read"]);
     let default: HashSet<String> =
         ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
@@ -432,7 +432,7 @@ fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
         .and_then(|v| v.as_u64())
     };
     assert_eq!(read_allowlist_groups(&dir), default, "unversioned [read] migrates to default-on");
-    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 93, "93 tools after migration");
+    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 94, "94 tools after migration");
     assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "migration stamps the version");
     assert_eq!(read_allowlist_groups(&dir), default, "migrated once, not per read");
 
@@ -527,6 +527,63 @@ fn allowlist_concurrent_writes_never_share_a_temp_or_tear_the_record() {
 }
 
 #[test]
+fn allowlist_migration_and_settings_save_share_the_record_lock() {
+    // Sweep 167: the migration read rechecked the record bytes and
+    // then wrote, with nothing excluding a Settings save landing
+    // between the recheck and the write — the save was overwritten
+    // by the migrated defaults. Read-migrate-write and the save now
+    // share `ALLOWLIST_LOCK` plus its lockfile companion (the chat
+    // record pattern). Pin both halves: the lockfile excludes a
+    // second holder and releases on drop, and a migrating read
+    // racing an explicit save always ends on the explicit choice,
+    // whichever runs first.
+    let dir = allowlist_scratch_dir("lock167", &["read"]);
+    let lock_path = dir.join(format!("{ALLOWLIST_FILE}.lock"));
+    let first = acquire_allowlist_file_lock(&dir, Duration::from_millis(50));
+    assert!(first.held, "first holder takes the lockfile");
+    assert!(lock_path.exists(), "lockfile present while held");
+    let second = acquire_allowlist_file_lock(&dir, Duration::ZERO);
+    assert!(!second.held, "second holder is excluded while the lock is held");
+    drop(second);
+    assert!(lock_path.exists(), "an unheld acquisition never removes another holder's lockfile");
+    drop(first);
+    assert!(!lock_path.exists(), "drop releases the lockfile");
+
+    let read_only: HashSet<String> = ["read".to_string()].into_iter().collect();
+    for _ in 0..50 {
+        // Reset to the unversioned pre-2.16 record each round.
+        std::fs::write(dir.join(ALLOWLIST_FILE), "{\"groups\":[\"read\"],\"ts\":0}")
+            .expect("unversioned record");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let reader = {
+            let dir = dir.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                read_allowlist_groups(&dir)
+            })
+        };
+        let writer = {
+            let dir = dir.clone();
+            let read_only = read_only.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                write_allowlist_file(&dir, &read_only).expect("settings save");
+            })
+        };
+        let _ = reader.join().expect("reader thread");
+        writer.join().expect("writer thread");
+        assert_eq!(
+            read_allowlist_groups(&dir),
+            read_only,
+            "the explicit save is never overwritten by the migration"
+        );
+        assert!(!lock_path.exists(), "read/save leave no lockfile behind");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn allowlist_rejection_names_tool_group_and_toggle() {
     let message = allowlist_rejection("titer_delete_node");
     assert!(message.contains("titer_delete_node"), "names the tool: {message}");
@@ -593,7 +650,7 @@ fn all_tools_output_schema_is_typed_object() {
     // that (and the tool count) at the choke point.
     let server = TiterMcpServer::new(job_state());
     let tools = server.tool_router.list_all();
-    assert_eq!(tools.len(), 130, "tool count changed — update this pin");
+    assert_eq!(tools.len(), 133, "tool count changed — update this pin");
     for t in &tools {
         let schema = t
             .output_schema
@@ -617,7 +674,7 @@ fn allowed_for(groups: &[&str]) -> HashSet<String> {
 #[test]
 fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-    // Read group only (the pre-2.16 default): exactly the eight
+    // Read group only (the pre-2.16 default): exactly the nine
     // read tools — no titer_send_feedback, because the server does
     // not advertise it either.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
@@ -629,6 +686,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
             "titer_list_gallery",
             "titer_list_plugin_analyses",
             "titer_list_projects",
+            "titer_list_saved_scripts",
             "titer_list_tables",
             "titer_read_graph",
             "titer_read_results",
@@ -648,7 +706,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(!tools.contains(&"titer_send_feedback"), "feedback is not a read tool: {tools:?}");
-    assert_eq!(tools.len(), 12, "eight read + four read-more: {tools:?}");
+    assert_eq!(tools.len(), 13, "nine read + four read-more: {tools:?}");
     // feedback group on: the entry gains the two feedback tools.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "feedback"]));
     let tools: Vec<&str> = entry["enabledTools"]
@@ -659,9 +717,9 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .collect();
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
     assert!(tools.contains(&"titer_set_feedback_sharing"), "feedback sharing is in the entry: {tools:?}");
-    assert_eq!(tools.len(), 10, "eight read + two feedback: {tools:?}");
+    assert_eq!(tools.len(), 11, "nine read + two feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
-    // all 130 tools, including the destructive ones (seq 540: the
+    // all 133 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
     let all_groups: Vec<&str> = ALLOWLIST_GROUPS.iter().map(|g| g.id).collect();
     let entry = expected_antigravity_entry(bridge, &allowed_for(&all_groups));
@@ -671,7 +729,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert_eq!(tools.len(), 130, "all groups on means all tools: {tools:?}");
+    assert_eq!(tools.len(), 133, "all groups on means all tools: {tools:?}");
     assert!(tools.contains(&"titer_delete_node"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_run_script"), "destructive tools included: {tools:?}");
     assert!(tools.contains(&"titer_send_feedback"), "feedback included: {tools:?}");
@@ -701,7 +759,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 8);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 9);
 }
 
 #[test]
@@ -722,6 +780,7 @@ fn antigravity_entry_needs_reapply_only_for_a_stale_titer_entry() {
         "command": "/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge",
         "enabledTools": [
             "titer_list_projects",
+            "titer_list_saved_scripts",
             "titer_list_tables",
             "titer_read_table_summary",
             "titer_read_results",

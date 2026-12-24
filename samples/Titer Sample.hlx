@@ -1,7 +1,7 @@
 {
   "app": "titer",
   "schemaVersion": 1,
-  "savedAt": "2026-12-05T03:59:26.992Z",
+  "savedAt": "2026-12-23T23:41:53.468Z",
   "project": {
     "nodes": {
       "t-viab": {
@@ -27,7 +27,8 @@
           ],
           "groups": 2,
           "replicates": 3
-        }
+        },
+        "folderId": "folder-cells"
       },
       "a-viab-fit": {
         "id": "a-viab-fit",
@@ -144,7 +145,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -195,7 +195,8 @@
           "replicates": 3,
           "summary": "sd"
         },
-        "notes": "The partner lab sent each dose's mean, SD and N only."
+        "notes": "The partner lab sent each dose's mean, SD and N only.",
+        "folderId": "folder-cells"
       },
       "a-panc": {
         "id": "a-panc",
@@ -297,7 +298,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -336,7 +336,8 @@
             [null,"20","63.1"],
             [null,"50","70.4"]
           ]
-        }
+        },
+        "folderId": "folder-cells"
       },
       "a-kinase": {
         "id": "a-kinase",
@@ -439,7 +440,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -479,7 +479,8 @@
             [null,"24","899","598","377"],
             [null,"28","1333","810","460"]
           ]
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-growth-exp": {
         "id": "a-growth-exp",
@@ -592,7 +593,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -685,7 +685,8 @@
           ],
           "excluded": ["3,2"]
         },
-        "notes": "Mouse 4's 86 mm³ (HLX-101 10 mg/kg) is excluded: its tumor ulcerated on day 18 and was measured after resection. Mouse 7 (vehicle) is the outlier ROUT finds; it stays in the analysis."
+        "notes": "Mouse 4's 86 mm³ (HLX-101 10 mg/kg) is excluded: its tumor ulcerated on day 18 and was measured after resection. Mouse 7 (vehicle) is the outlier ROUT finds; it stays in the analysis.",
+        "folderId": "folder-mice"
       },
       "a-volume-desc": {
         "id": "a-volume-desc",
@@ -693,6 +694,16 @@
         "name": "Descriptive statistics",
         "parentId": "t-volume",
         "analysisType": "descriptive-statistics"
+      },
+      "a-volume-normality": {
+        "id": "a-volume-normality",
+        "type": "analysis",
+        "name": "Normality tests (Shapiro-Wilk)",
+        "parentId": "t-volume",
+        "analysisType": "shapiro-wilk",
+        "analysisParams": {
+          "test": "shapiro-wilk"
+        }
       },
       "a-volume": {
         "id": "a-volume",
@@ -807,7 +818,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -941,7 +951,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1069,7 +1078,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1191,7 +1199,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1313,7 +1320,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1369,7 +1375,8 @@
           "from": "t-volume",
           "kind": "percent-of-control",
           "control": "Vehicle"
-        }
+        },
+        "folderId": "folder-mice"
       },
       "g-volume-pct": {
         "id": "g-volume-pct",
@@ -1461,7 +1468,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1511,7 +1517,8 @@
             [null,"8","10.8","9.6"],
             [null,"12","10.1","9.8"]
           ]
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-pk": {
         "id": "a-pk",
@@ -1615,7 +1622,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1658,7 +1664,8 @@
             [null,"8","10.8","66"],
             [null,"12","10.1","44"]
           ]
-        }
+        },
+        "folderId": "folder-mice"
       },
       "g-pkpd": {
         "id": "g-pkpd",
@@ -1750,7 +1757,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -1794,7 +1800,8 @@
           ],
           "groups": 3,
           "replicates": 3
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-il6": {
         "id": "a-il6",
@@ -1899,7 +1906,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -2018,7 +2024,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -2064,7 +2069,8 @@
           ],
           "groups": 5,
           "replicates": 4
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-immune": {
         "id": "a-immune",
@@ -2168,7 +2174,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -2255,7 +2260,8 @@
             [null,"60",null,null,"0"],
             [null,"12",null,null,"1"]
           ]
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-surv": {
         "id": "a-surv",
@@ -2369,7 +2375,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -2411,7 +2416,8 @@
           "groups": 2,
           "subgroups": 3,
           "replicates": 3
-        }
+        },
+        "folderId": "folder-mice"
       },
       "a-nested-t": {
         "id": "a-nested-t",
@@ -2510,7 +2516,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -12538,7 +12543,8 @@
           ],
           "groups": 2,
           "replicates": 4
-        }
+        },
+        "folderId": "folder-omics"
       },
       "g-rnaseq": {
         "id": "g-rnaseq",
@@ -12630,7 +12636,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -12741,7 +12746,8 @@
             ["TNFRSF10B","-1.05","-0.57","-1.03","0.94","0.87","0.82"],
             ["RRM2B","-1.16","-0.55","-0.52","0.91","1.36","1.53"]
           ]
-        }
+        },
+        "folderId": "folder-omics"
       },
       "g-genes": {
         "id": "g-genes",
@@ -12833,7 +12839,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -13861,7 +13866,8 @@
             [null,"GENE00999","-0.185","6.60e-2","4.13e-1"],
             [null,"GENE01000","0.216","9.40e-1","9.98e-1"]
           ]
-        }
+        },
+        "folderId": "folder-omics"
       },
       "g-deseq": {
         "id": "g-deseq",
@@ -13953,7 +13959,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -13996,6 +14001,7 @@
           ]
         },
         "notes": "Patients 05 and 10 missed the week 8 biopsy (progression); their other biopsies count.",
+        "folderId": "folder-patients",
         "tags": ["yellow"]
       },
       "a-ki67": {
@@ -14100,7 +14106,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14151,7 +14156,8 @@
             ["Patient 3",null,"1.127",null],
             ["Patient 4",null,"2.31",null]
           ]
-        }
+        },
+        "folderId": "folder-patients"
       },
       "a-elisa": {
         "id": "a-elisa",
@@ -14255,7 +14261,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14330,7 +14335,8 @@
             ["P39","63","229","6.0","44.4","32.4"],
             ["P40","70","322","6.6","22.0","36.2"]
           ]
-        }
+        },
+        "folderId": "folder-patients"
       },
       "a-markers-cor": {
         "id": "a-markers-cor",
@@ -14455,7 +14461,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14569,7 +14574,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14606,7 +14610,8 @@
             ["HLX-101","19","31"],
             ["Placebo","7","43"]
           ]
-        }
+        },
+        "folderId": "folder-patients"
       },
       "a-response": {
         "id": "a-response",
@@ -14706,7 +14711,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14792,7 +14796,8 @@
             ["P49","25.6","0"],
             ["P50","53.4","0"]
           ]
-        }
+        },
+        "folderId": "folder-patients"
       },
       "a-exposure": {
         "id": "a-exposure",
@@ -14891,7 +14896,6 @@
           "lineDash": "solid",
           "xTitleGap": 12,
           "yTitleGap": 2,
-          "y2TitleGap": 2,
           "errorWidth": 1.5,
           "errorCaps": 6,
           "fitWidth": 1.5,
@@ -14965,7 +14969,7 @@
       "t-panc": ["a-panc","g-panc"],
       "t-kinase": ["a-kinase","g-kinase"],
       "t-growth": ["a-growth-exp","a-growth-auc","g-growth"],
-      "t-volume": ["a-volume-desc","a-volume","a-volume-rout","g-volume-dots","g-volume-bars","g-volume-violin","g-volume-box","g-volume-qq"],
+      "t-volume": ["a-volume-desc","a-volume-normality","a-volume","a-volume-rout","g-volume-dots","g-volume-bars","g-volume-violin","g-volume-box","g-volume-qq"],
       "t-volume-pct": ["g-volume-pct"],
       "t-pk": ["a-pk","g-pk"],
       "t-pkpd": ["g-pkpd"],
@@ -14983,6 +14987,28 @@
       "t-exposure": ["a-exposure","g-exposure"],
       "f-main": []
     },
-    "activeNodeId": "g-volume-dots"
+    "activeNodeId": "g-volume-dots",
+    "tableFolders": [
+      {
+        "id": "folder-cells",
+        "name": "Cells",
+        "color": "blue"
+      },
+      {
+        "id": "folder-mice",
+        "name": "Mice",
+        "color": "green"
+      },
+      {
+        "id": "folder-omics",
+        "name": "Omics",
+        "color": "purple"
+      },
+      {
+        "id": "folder-patients",
+        "name": "Patients",
+        "color": "orange"
+      }
+    ]
   }
 }

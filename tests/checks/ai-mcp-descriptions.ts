@@ -53,7 +53,7 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
 
   check("L6 mcp instructions: 94 not-read-only, all eight table types, no 'this Mac'", () => {
     const mcp = readFileSync("src-tauri/src/mcp.rs", "utf8");
-    ok(mcp.includes("36 of the 130 are read-only and 94 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 94 include exports/clipboard/cloud/feedback, not only project edits");
+    ok(mcp.includes("37 of the 133 are read-only and 96 are not (they change the project, write files, use the clipboard, or reach the network)"), "the 96 include exports/clipboard/cloud/feedback, not only project edits");
     ok(!mcp.includes("90 change the open project"), "90 non-read-only tools do not all change the open project");
     ok(!mcp.includes("28 of the 107"), "the stale 107-tool inventory must not return (sweep 127)");
     ok(!mcp.includes("79 are not"), "the stale 79 not-read-only count must not return (sweep 127)");
@@ -66,7 +66,7 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
 
   check("L6 allowlist copy: read group names plugin analyses, read_more drops job status, export names the clipboard", () => {
     const src = readFileSync("src-tauri/src/mcp/settings.rs", "utf8");
-    ok(src.includes("List projects, tables, plugin analyses, automatic backups and the graph gallery"), "the default read group also lists plugin analyses and the gallery");
+    ok(src.includes("List projects, tables, plugin analyses, automatic backups, the graph gallery and the scripts saved in the project"), "the default read group also lists plugin analyses, the gallery and saved scripts");
     ok(src.includes("Figures, info sheets, and the activity and error logs."), "read_more holds no job-status tool (those live in analyses)");
     ok(!src.includes("the activity and error logs, and job status"), "job status is not in read_more");
     ok(src.includes("copy graphs and tables to the clipboard"), "the export group also copies to the clipboard");

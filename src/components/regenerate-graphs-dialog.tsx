@@ -88,7 +88,7 @@ export function RegenerateGraphsDialog({
   /** Done (after a run): close — the offer is consumed. */
   onDone: () => void;
 }) {
-  const { nodes, createGraph, renameNode, get } = useProjectStore();
+  const { nodes, createGraph, createFigure, renameNode, get } = useProjectStore();
   const [plans, setPlans] = React.useState<GraphPlan[]>([]);
   const [rows, setRows] = React.useState<RowEdit[]>([]);
   const [applyError, setApplyError] = React.useState<string | null>(null);
@@ -143,7 +143,7 @@ export function RegenerateGraphsDialog({
       };
     });
     try {
-      const result = applyRegenDecisions(plans, decisions, { getState: get, createGraph, renameNode });
+      const result = applyRegenDecisions(plans, decisions, { getState: get, createGraph, createFigure, renameNode });
       setReport(result);
     } catch (err) {
       setApplyError(err instanceof Error ? err.message : "The graphs couldn't be built.");
@@ -172,6 +172,16 @@ export function RegenerateGraphsDialog({
             {report.created.map((c) => (
               <p key={c.graphId} className="text-regular">
                 • “{c.name}” — {graphLabel(c.graphType)}
+              </p>
+            ))}
+          </div>
+        )}
+        {report.figures.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <p className="text-regular">Layouts rebuilt as figures ({report.figures.length}):</p>
+            {report.figures.map((f) => (
+              <p key={f.figureId} className="text-regular">
+                • “{f.name}” — {f.graphIds.length} panel{f.graphIds.length === 1 ? "" : "s"}
               </p>
             ))}
           </div>
@@ -268,6 +278,11 @@ export function RegenerateGraphsDialog({
                   : ""}
                 {linkedName ? `, linked to “${linkedName}”` : ""}
               </p>
+              {(plan.layouts ?? []).map((l) => (
+                <p key={l.layoutUid} className="text-small text-secondary">
+                  • In Prism layout “{l.title}” — confirming rebuilds it as a figure.
+                </p>
+              ))}
               {plan.derivedError && <p className="text-small text-secondary">• {plan.derivedError}</p>}
               {plan.limitNote && <p className="text-small text-secondary">• {plan.limitNote}</p>}
               {!plan.reconstructible && (

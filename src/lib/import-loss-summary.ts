@@ -149,10 +149,10 @@ export function prismLossReport(report: PrismReportLike, source: string, output?
   const layoutNames = report.layoutNamesNotTransferred ?? [];
   if (layoutNames.length > 0) {
     for (const name of layoutNames) {
-      dropped.push(`layout “${name}” not transferred — re-create with the figure builder`);
+      dropped.push(`layout “${name}” not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs`);
     }
   } else if (report.layoutsNotTransferred > 0) {
-    dropped.push(`${report.layoutsNotTransferred} layout sheet(s) not transferred — re-create with the figure builder`);
+    dropped.push(`${report.layoutsNotTransferred} layout sheet(s) not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs`);
   }
   for (const unsupported of report.analysesUnsupported) {
     dropped.push(`not transferred: ${unsupported}`);

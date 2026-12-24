@@ -32,6 +32,7 @@
 //! every legitimate update; the manifest hash is the verification that
 //! applies here.
 
+use crate::diag::diag_eprintln;
 use std::path::PathBuf;
 use std::path::Path;
 use std::process::Command;
@@ -1145,7 +1146,7 @@ pub fn disarm_armed_update() {
     if let Some(marker) = marker {
         if let Err(e) = std::fs::remove_file(&marker) {
             if e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("titer: couldn't disarm the update helper ({marker:?}): {e}");
+                diag_eprintln!("titer: couldn't disarm the update helper ({marker:?}): {e}");
             }
         }
     }
@@ -1719,7 +1720,7 @@ fn note_pending_launch(bundle: &Path) -> u32 {
     }
     let next = read_pending_state(bundle).crashes.saturating_add(1);
     if let Err(e) = std::fs::write(crash_counter_path(bundle), next.to_string()) {
-        eprintln!("titer: couldn't record the post-update launch count ({:?}): {e}", bundle);
+        diag_eprintln!("titer: couldn't record the post-update launch count ({:?}): {e}", bundle);
     }
     next
 }
@@ -1736,7 +1737,7 @@ pub fn note_launch_for_update_rollback() {
             let state = read_pending_state(&bundle);
             if state.pending {
                 let count = note_pending_launch(&bundle);
-                eprintln!(
+                diag_eprintln!(
                     "titer: post-update launch #{count} awaiting clean confirmation (version {})",
                     state.version.as_deref().unwrap_or("unknown")
                 );
