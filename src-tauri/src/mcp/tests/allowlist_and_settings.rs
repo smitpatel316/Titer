@@ -527,6 +527,63 @@ fn allowlist_concurrent_writes_never_share_a_temp_or_tear_the_record() {
 }
 
 #[test]
+fn allowlist_migration_and_settings_save_share_the_record_lock() {
+    // Sweep 167: the migration read rechecked the record bytes and
+    // then wrote, with nothing excluding a Settings save landing
+    // between the recheck and the write — the save was overwritten
+    // by the migrated defaults. Read-migrate-write and the save now
+    // share `ALLOWLIST_LOCK` plus its lockfile companion (the chat
+    // record pattern). Pin both halves: the lockfile excludes a
+    // second holder and releases on drop, and a migrating read
+    // racing an explicit save always ends on the explicit choice,
+    // whichever runs first.
+    let dir = allowlist_scratch_dir("lock167", &["read"]);
+    let lock_path = dir.join(format!("{ALLOWLIST_FILE}.lock"));
+    let first = acquire_allowlist_file_lock(&dir, Duration::from_millis(50));
+    assert!(first.held, "first holder takes the lockfile");
+    assert!(lock_path.exists(), "lockfile present while held");
+    let second = acquire_allowlist_file_lock(&dir, Duration::ZERO);
+    assert!(!second.held, "second holder is excluded while the lock is held");
+    drop(second);
+    assert!(lock_path.exists(), "an unheld acquisition never removes another holder's lockfile");
+    drop(first);
+    assert!(!lock_path.exists(), "drop releases the lockfile");
+
+    let read_only: HashSet<String> = ["read".to_string()].into_iter().collect();
+    for _ in 0..50 {
+        // Reset to the unversioned pre-2.16 record each round.
+        std::fs::write(dir.join(ALLOWLIST_FILE), "{\"groups\":[\"read\"],\"ts\":0}")
+            .expect("unversioned record");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let reader = {
+            let dir = dir.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                read_allowlist_groups(&dir)
+            })
+        };
+        let writer = {
+            let dir = dir.clone();
+            let read_only = read_only.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                write_allowlist_file(&dir, &read_only).expect("settings save");
+            })
+        };
+        let _ = reader.join().expect("reader thread");
+        writer.join().expect("writer thread");
+        assert_eq!(
+            read_allowlist_groups(&dir),
+            read_only,
+            "the explicit save is never overwritten by the migration"
+        );
+        assert!(!lock_path.exists(), "read/save leave no lockfile behind");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn allowlist_rejection_names_tool_group_and_toggle() {
     let message = allowlist_rejection("titer_delete_node");
     assert!(message.contains("titer_delete_node"), "names the tool: {message}");

@@ -1351,6 +1351,300 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
         .collect()
 }
 
+/// Serialises every allowlist record read-modify-write in this
+/// process (sweep 167): the migration inside `read_allowlist_groups`
+/// and the Settings save through `write_allowlist_file` hold it, so
+/// a migrating read can never overwrite a Settings choice saved at
+/// the same moment (and vice versa). The byte-recheck loop alone
+/// left that window open between the recheck and the write. Same
+/// pattern as the chat record lock in `ai_chat_tools.rs`.
+static ALLOWLIST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(super) fn allowlist_guard() -> std::sync::MutexGuard<'static, ()> {
+    // A poisoned lock only means some holder panicked; the record on
+    // disk is still the authority, so keep going rather than wedging
+    // every later tools/list and Settings read.
+    ALLOWLIST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Cross-process companion to `ALLOWLIST_LOCK`: a lockfile beside
+/// the record, created with `create_new` (atomic on the filesystems
+/// the app profile lives on), held across the migration's
+/// recheck-and-write and across a Settings save, so a second app
+/// instance on the same profile cannot swap the record between the
+/// recheck and the write and have its choice overwritten by the
+/// migrated defaults (sweep 167, mirroring the chat record lock).
+/// Best-effort by design: if the lock cannot be taken within the
+/// wait — contention past any plausible critical section, or a
+/// stale lockfile from a crashed instance younger than the stale
+/// bound — the caller proceeds unlocked (exactly the recheck-loop
+/// behaviour) rather than wedging every tools/list; a lockfile
+/// older than the stale bound is stolen (removed and re-created),
+/// since no live holder keeps one that long. The critical section
+/// is a few small file reads/writes, so the bounds are generous.
+pub(super) struct AllowlistFileLock {
+    path: std::path::PathBuf,
+    pub(super) held: bool,
+    /// Ownership token written into the lockfile on create: `Drop` claims the file by rename and removes it only
+    /// while the claimed copy still carries this token (chat-lock lesson),
+    /// so a holder stolen from after the stale bound cannot delete
+    /// the stealer's fresh lockfile and admit a third holder.
+    /// Empty when unheld.
+    token: String,
+}
+
+const ALLOWLIST_FILE_LOCK_WAIT: Duration = Duration::from_millis(500);
+const ALLOWLIST_FILE_LOCK_STALE: Duration = Duration::from_secs(10);
+
+/// A token no other holder mints: pid + a process counter + the
+/// wall-clock nanosecond. Uniqueness is all that matters — it is
+/// compared, never parsed.
+fn allowlist_lock_token() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed),
+        nanos
+    )
+}
+
+fn allowlist_lock_is_stale(path: &std::path::Path, stale_after: Duration) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map(|modified| modified.elapsed().is_ok_and(|age| age > stale_after))
+        .unwrap_or(false)
+}
+
+pub(super) fn acquire_allowlist_file_lock(dir: &std::path::Path, max_wait: Duration) -> AllowlistFileLock {
+    acquire_allowlist_file_lock_with_stale(dir, max_wait, ALLOWLIST_FILE_LOCK_STALE)
+}
+
+/// The claim name a lockfile is renamed to while its ownership is
+/// checked (steal / release): unique per attempt via the attempter's
+/// token, beside the lockfile so the rename stays on one filesystem.
+fn allowlist_lock_claim_path(path: &std::path::Path, kind: &str, token: &str) -> std::path::PathBuf {
+    let mut claim = path.as_os_str().to_owned();
+    claim.push(format!(".{kind}-{token}"));
+    std::path::PathBuf::from(claim)
+}
+
+/// Remove a claim file, retrying briefly (a just-renamed file can be
+/// momentarily busy on Windows). Every claim path ends here or in
+/// `restore_allowlist_lock_claim`, so claim files never leak on a
+/// completed steal/release (chat-lock lesson).
+fn remove_allowlist_lock_claim(claim: &std::path::Path) {
+    for attempt in 0..20 {
+        match std::fs::remove_file(claim) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if attempt < 19 => std::thread::sleep(Duration::from_millis(5)),
+            Err(_) => return,
+        }
+    }
+}
+
+/// Put a claimed lockfile back at `path` without overwriting
+/// anything newer, then remove the claim copy (chat-lock lesson). The
+/// hard-link fails while the path is taken — a third holder may
+/// have created its lockfile in the gap between our claim-by-rename
+/// and this restore (the steal-restore gap: removing
+/// the claim copy anyway, deleting the fresh holder's lockfile
+/// from under it and admitting the third holder alongside it).
+/// Retry briefly instead: the third holder's critical section is a
+/// few small file writes, so it releases and the claimed file goes
+/// back before its owner's `Drop` looks for it. The claim copy is
+/// removed on every exit — restored, un-restorable, or timed out —
+/// so no claim file leaks.
+fn restore_allowlist_lock_claim(claim: &std::path::Path, path: &std::path::Path) {
+    for attempt in 0..100 {
+        match std::fs::hard_link(claim, path) {
+            Ok(()) => {
+                remove_allowlist_lock_claim(claim);
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 99 => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => break,
+        }
+    }
+    // Hard-link unavailable (or the path stayed taken past the
+    // bound): restore by copying through a `create_new` file, which
+    // is atomic no-overwrite — the old exists-check-then-rename
+    // fallback (chat-lock lesson) could overwrite a third holder that
+    // created its lockfile between the check and the rename, the
+    // exact gap this restore exists to close. If the path is taken
+    // (or the copy fails) the claim copy is removed rather than
+    // leaked, and whatever holds the path is left untouched.
+    let _ = restore_allowlist_lock_claim_by_copy(claim, path);
+    remove_allowlist_lock_claim(claim);
+}
+
+/// The copy fallback of `restore_allowlist_lock_claim`, split out
+/// so its mtime preservation is unit-testable without forcing a
+/// hard-link failure. Returns true when the claim's contents are
+/// back at `path`.
+///
+/// the copy is a NEW inode, unlike the hard-link — a
+/// holder that created the lockfile but has not yet written its
+/// token writes into the renamed claim inode, leaving an empty
+/// lockfile at `path` no Drop can prove ownership of (waiters
+/// proceed unlocked after their bound; the stale bound reclaims
+/// it — the documented best-effort). What the copy must not do is
+/// also reset the stale clock: the claim's mtime is restored on
+/// the new file, so a lock already near/past the stale bound is
+/// stealable on its original schedule, not a full bound later.
+fn restore_allowlist_lock_claim_by_copy(claim: &std::path::Path, path: &std::path::Path) -> bool {
+    use std::io::Write as _;
+    let Ok(contents) = std::fs::read(claim) else {
+        return false;
+    };
+    let claim_modified = std::fs::metadata(claim).and_then(|m| m.modified()).ok();
+    let Ok(mut restored) = std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+    else {
+        return false;
+    };
+    if restored.write_all(&contents).is_err() {
+        // A failed copy leaves at most a partial-token file at the
+        // path; removing it here could delete a replacement
+        // holder's lockfile, so the stale bound reclaims it.
+        return false;
+    }
+    if let Some(modified) = claim_modified {
+        // Best-effort: the contents are restored either way; a
+        // filesystem that refuses the timestamp keeps the fresh
+        // mtime and the stale bound still reclaims the lock.
+        let _ = restored.set_modified(modified);
+    }
+    true
+}
+
+/// Release the lockfile at `path` if it is still `token`'s, by
+/// claiming it first (chat-lock lesson): rename to a unique claim
+/// name, verify the token on the CLAIMED copy, then remove it — or
+/// restore it untouched when it belongs to someone else. The old
+/// read-compare-remove `Drop` had a TOCTOU window between the read
+/// and the remove in which a stealer could replace the file and
+/// have its fresh lockfile deleted by the stolen-from holder. The
+/// rename is atomic, so exactly the file verified is the file
+/// removed/restored. `allow_unwritten` is for the create path whose
+/// token write just failed: an empty/partial prefix of our token is
+/// our own just-created file, not a stealer's.
+fn release_allowlist_lockfile(path: &std::path::Path, token: &str, allow_unwritten: bool) {
+    if token.is_empty() {
+        return;
+    }
+    let claim = allowlist_lock_claim_path(path, "release", token);
+    if std::fs::rename(path, &claim).is_err() {
+        // Already gone (stolen and released, or never created):
+        // nothing claimed, no claim file created.
+        return;
+    }
+    let contents = std::fs::read_to_string(&claim).unwrap_or_default();
+    let contents = contents.trim();
+    // Sweep 134: an EMPTY claimed file is not proof of ownership on
+    // the unwritten path — a foreign holder's just-created lockfile
+    // (created, token not yet written) is empty too, and deleting it
+    // would admit a second holder beside it. Only a non-empty
+    // proper prefix of our token reads as our partial write; an
+    // empty file is restored and the stale bound reclaims it if it
+    // really was ours.
+    if contents == token
+        || (allow_unwritten && !contents.is_empty() && token.starts_with(contents))
+    {
+        remove_allowlist_lock_claim(&claim);
+    } else {
+        restore_allowlist_lock_claim(&claim, path);
+    }
+}
+
+fn acquire_allowlist_file_lock_with_stale(
+    dir: &std::path::Path,
+    max_wait: Duration,
+    stale_after: Duration,
+) -> AllowlistFileLock {
+    use std::io::Write as _;
+    let path = dir.join(format!("{ALLOWLIST_FILE}.lock"));
+    let token = allowlist_lock_token();
+    let deadline = std::time::Instant::now() + max_wait;
+    // Steals are bounded as well as waited (chat-lock lesson): a stale
+    // lockfile that cannot be claimed must not spin the loop at
+    // 100% CPU holding `ALLOWLIST_LOCK` — the documented contract
+    // is to proceed unlocked rather than wedge.
+    let mut steals = 0u32;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                if file.write_all(token.as_bytes()).is_err() {
+                    // Our own just-created file: remove it rather
+                    // than leave a tokenless lockfile no Drop can
+                    // prove ownership of, and proceed unlocked.
+                    // Claim-by-rename (chat-lock lesson), so a stealer's
+                    // replacement in the meantime is restored, not
+                    // deleted.
+                    drop(file);
+                    release_allowlist_lockfile(&path, &token, true);
+                    return AllowlistFileLock { path, held: false, token: String::new() };
+                }
+                return AllowlistFileLock { path, held: true, token };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if steals < 3 && allowlist_lock_is_stale(&path, stale_after) {
+                    steals += 1;
+                    // Claim the stale file by renaming it to a name
+                    // only this attempt uses (chat-lock lesson): the rename
+                    // is atomic, so of two waiters judging the lock
+                    // stale exactly one claims the file at the path,
+                    // and the other's rename fails (or claims a
+                    // later file, caught by the age re-check) instead
+                    // of blindly deleting the winner's fresh
+                    // lockfile. A failed rename (read-only profile
+                    // dir, sharing violation) falls through to the
+                    // deadline/sleep below — never a spin.
+                    let claim = allowlist_lock_claim_path(&path, "steal", &token);
+                    if std::fs::rename(&path, &claim).is_ok() {
+                        if allowlist_lock_is_stale(&claim, stale_after) {
+                            remove_allowlist_lock_claim(&claim);
+                        } else {
+                            // The file claimed is fresh — it was
+                            // re-created after our stale check and
+                            // belongs to a live holder. Put it back
+                            // (chat-lock lesson).
+                            restore_allowlist_lock_claim(&claim, &path);
+                        }
+                        continue;
+                    }
+                }
+                if std::time::Instant::now() >= deadline {
+                    return AllowlistFileLock { path, held: false, token: String::new() };
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // Any other failure (missing dir, permissions): proceed
+            // unlocked — the record read/write surfaces it as before.
+            Err(_) => return AllowlistFileLock { path, held: false, token: String::new() },
+        }
+    }
+}
+
+impl Drop for AllowlistFileLock {
+    fn drop(&mut self) {
+        // Remove only our own lockfile, claimed by rename first
+        // (chat-lock lesson): if this holder
+        // outlived the stale bound and was stolen from, the file at
+        // the path is the stealer's and is restored untouched.
+        if self.held {
+            release_allowlist_lockfile(&self.path, &self.token, false);
+        }
+    }
+}
+
 /// The enabled groups from the persisted record: the `groups` array, with
 /// unknown ids dropped. Only a missing file (never visited Settings)
 /// reads as the default-on set (`ALLOWLIST_DEFAULT_GROUPS`). Fail
@@ -1371,11 +1665,18 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 /// — is respected. The rewrite is best-effort and rechecked against
 /// the bytes read, so a concurrent Settings save is honoured
 /// instead of clobbered; if the rewrite fails the migrated groups
-/// still apply this read and the next read retries.
+/// still apply this read and the next read retries. The whole
+/// read-migrate-write holds `ALLOWLIST_LOCK` plus its lockfile
+/// companion (sweep 167), shared with the Settings save, so the
+/// recheck-to-write window cannot be raced in this process (and,
+/// best-effort, not by a second instance either).
 pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
+    let _guard = allowlist_guard();
+    let _file_lock = acquire_allowlist_file_lock(dir, ALLOWLIST_FILE_LOCK_WAIT);
     let default: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
-    // Bounded re-read loop for the migration recheck: another writer
-    // could swap the record between our read and the migration
+    // Bounded re-read loop for the migration recheck: a writer that
+    // does not take the lock (or a lock wait that timed out) could
+    // still swap the record between our read and the migration
     // write. If it did, honour the newer record instead.
     for _ in 0..3 {
         let text = match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
@@ -1407,7 +1708,7 @@ pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
         let migrated = if groups == old_default { default.clone() } else { groups };
         match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
             Ok(current) if current == text => {
-                let _ = write_allowlist_file(dir, &migrated);
+                let _ = write_allowlist_file_locked(dir, &migrated);
                 return migrated;
             }
             Ok(_) => continue,
@@ -1449,7 +1750,20 @@ pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
     }
 }
 
+/// Record a Settings choice (`mcp_set_allowlist`) under the same
+/// `ALLOWLIST_LOCK` + lockfile the migration read holds (sweep
+/// 167), so a save can never land between a migrating read's
+/// recheck and its write and be overwritten by the migrated
+/// defaults.
 pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<String>) -> Result<(), String> {
+    let _guard = allowlist_guard();
+    let _file_lock = acquire_allowlist_file_lock(dir, ALLOWLIST_FILE_LOCK_WAIT);
+    write_allowlist_file_locked(dir, groups)
+}
+
+/// The allowlist write itself. Callers hold `ALLOWLIST_LOCK` (the
+/// migration read above, and `write_allowlist_file`).
+fn write_allowlist_file_locked(dir: &std::path::Path, groups: &HashSet<String>) -> Result<(), String> {
     let mut sorted: Vec<&String> = groups.iter().collect();
     sorted.sort();
     let record =
@@ -1469,7 +1783,7 @@ pub(super) fn write_allowlist_file(dir: &std::path::Path, groups: &HashSet<Strin
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to 93 mutating tools.
+/// an unknown directory must not widen to the 93 default-on tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

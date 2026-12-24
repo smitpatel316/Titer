@@ -356,13 +356,36 @@ export interface TemplateFolder {
   shared: boolean;
 }
 
-/** A folder path, trimmed with trailing slashes dropped ("/" stays "/",
- *  and an empty path stays empty). */
+/** A folder path, trimmed with trailing separators dropped ("/" stays
+ *  "/", and an empty path stays empty). Windows separators normalize
+ *  to "/" and repeated separators collapse (sweep 167), so
+ *  `C:\Team`, `C:/Team` and `C://Team` are one folder for dedupe,
+ *  labels and file matching; a UNC path keeps its leading "//" so
+ *  its root stays recognisable. */
 function normalizeTemplateFolderPath(path: string): string {
-  const trimmed = path.trim();
+  const trimmed = path.trim().replace(/\\/g, "/");
   if (trimmed === "") return "";
-  const stripped = trimmed.replace(/\/+$/, "");
+  if (trimmed.startsWith("//")) {
+    const rest = trimmed.slice(2).replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+    return rest === "" ? "//" : `//${rest}`;
+  }
+  const stripped = trimmed.replace(/\/{2,}/g, "/").replace(/\/+$/, "");
   return stripped === "" ? "/" : stripped;
+}
+
+/** Whether a normalized path is a whole root — "/", a drive root
+ *  (`C:` after trailing-separator stripping, from `C:\` or `C:/`), or
+ *  a UNC root (`//server/share` or shallower) — never a template
+ *  folder: it would list every .pzt under it (sweep 167; the old
+ *  check knew only "/", so `C:\` registered as a folder). */
+function isTemplateFolderRoot(normalized: string): boolean {
+  if (normalized === "/" || /^[A-Za-z]:$/.test(normalized)) return true;
+  return normalized.startsWith("//") && normalized.split("/").filter(Boolean).length <= 2;
+}
+
+/** The dedupe/match key for a folder path: normalized, case-folded. */
+function templateFolderKey(path: string): string {
+  return normalizeTemplateFolderPath(path).toLowerCase();
 }
 
 /** The registry, forgivingly: garbage reads as no folders, rows without a
@@ -385,9 +408,9 @@ export function parseTemplateFolders(value: unknown): TemplateFolder[] {
     const rawPath = (row as { path?: unknown }).path;
     if (typeof rawPath !== "string") continue;
     const path = normalizeTemplateFolderPath(rawPath);
-    // Empty, or the whole drive — never a template folder ("/" would list
-    // every .pzt on the disk).
-    if (path === "" || path === "/") continue;
+    // Empty, or a whole root ("/", a drive root, a UNC share root) —
+    // never a template folder (it would list every .pzt under it).
+    if (path === "" || isTemplateFolderRoot(path)) continue;
     const key = path.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -429,24 +452,26 @@ export function saveTemplateFolders(folders: TemplateFolder[]): void {
  *  full registry stays full — the new folder is not added past the cap. */
 export function addTemplateFolder(folders: TemplateFolder[], folder: TemplateFolder): TemplateFolder[] {
   const path = normalizeTemplateFolderPath(folder.path);
-  if (path === "" || path === "/") return folders;
-  if (folders.some((f) => f.path.toLowerCase() === path.toLowerCase())) return folders;
+  if (path === "" || isTemplateFolderRoot(path)) return folders;
+  if (folders.some((f) => templateFolderKey(f.path) === path.toLowerCase())) return folders;
   if (folders.length >= MAX_TEMPLATE_FOLDERS) return folders;
   return [...folders, { path, shared: folder.shared === true }];
 }
 
 /** Unregister a folder, by path (after normalizing). Unknown paths are a no-op. */
 export function removeTemplateFolder(folders: TemplateFolder[], path: string): TemplateFolder[] {
-  const key = normalizeTemplateFolderPath(path).toLowerCase();
-  return folders.filter((f) => f.path.toLowerCase() !== key);
+  const key = templateFolderKey(path);
+  return folders.filter((f) => templateFolderKey(f.path) !== key);
 }
 
-/** A folder's display label: its last segment ("/" and "" stay as they are). */
+/** A folder's display label: its last segment, splitting on either
+ *  separator (`C:\Team` labels "Team", sweep 167; "/" and "" stay
+ *  as they are). */
 export function templateFolderLabel(path: string): string {
   if (path === "") return "";
-  const stripped = path.replace(/\/+$/, "");
+  const stripped = path.replace(/[\\/]+$/, "");
   if (stripped === "") return "/";
-  const base = stripped.slice(stripped.lastIndexOf("/") + 1);
+  const base = stripped.split(/[\\/]/).pop() ?? stripped;
   return base === "" ? stripped : base;
 }
 
@@ -461,7 +486,7 @@ export function sharedTemplateId(path: string): string {
 export function sharedTemplateName(path: string, metadata?: { name?: string }): string {
   const named = metadata?.name?.trim();
   if (named) return named;
-  const base = path.split("/").pop() ?? path;
+  const base = path.split(/[\\/]/).pop() ?? path;
   return base.replace(/\.pzt$/i, "");
 }
 
@@ -485,11 +510,18 @@ export function sharedTemplatesForFolder(
   metadata: Record<string, { name?: string; description?: string } | undefined>,
 ): SharedTemplateEntry[] {
   const folderPath = normalizeTemplateFolderPath(folder.path);
+  // Windows paths match case-insensitively; POSIX paths stay exact.
+  const windowsPath = /^[A-Za-z]:/.test(folderPath) || folderPath.startsWith("//");
+  const folderKey = windowsPath ? folderPath.toLowerCase() : folderPath;
   const entries: SharedTemplateEntry[] = [];
   for (const path of filePaths) {
     if (!/\.pzt$/i.test(path)) continue;
-    const dir = path.slice(0, Math.max(path.lastIndexOf("/"), 0)) || "/";
-    if (normalizeTemplateFolderPath(dir) !== folderPath) continue;
+    // Split on either separator (sweep 167): a `C:\Shared\a.pzt`
+    // file belongs to the `C:\Shared` (or `C:/Shared`) folder.
+    const sep = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    const dir = sep > 0 ? path.slice(0, sep) : sep === 0 ? "/" : "";
+    const dirPath = normalizeTemplateFolderPath(dir);
+    if ((windowsPath ? dirPath.toLowerCase() : dirPath) !== folderKey) continue;
     const meta = metadata[path];
     const entry: SharedTemplateEntry = {
       id: sharedTemplateId(path),

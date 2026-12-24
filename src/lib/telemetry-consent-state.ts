@@ -93,21 +93,28 @@ export function clearTelemetrySessionOverride(key: string | null): void {
 
 /** Write one flag and verify it by read-back (an OFF write
  *  retries once after a remove). Returns true only when the persisted value is the
- *  intended one. Never throws. */
+ *  intended one. Never throws. A value already persisted as intended
+ *  is verified as-is (sweep 167): re-writing it through a throwing
+ *  `setItem` must not fall into the OFF retry's remove, which deleted
+ *  an explicit "0" and let the never-asked default flip it back on. */
 export function writeTelemetryFlag(key: string, on: boolean): boolean {
   const want = on ? "1" : "0";
+  if (readRaw(key) === want) return true;
   const attempt = (): boolean => {
     try {
       const s = (globalThis as { localStorage?: Storage }).localStorage;
-      if (!s || typeof s.setItem !== "function") return false;
+      if (!s || typeof s.setItem !== "function") return readRaw(key) === want;
       s.setItem(key, want);
     } catch {
-      return false;
+      // A throw after the value landed (or over an equal value a
+      // concurrent writer just persisted) is still verified.
+      return readRaw(key) === want;
     }
     return readRaw(key) === want;
   };
   if (attempt()) return true;
   if (on) return false; // never remove a prior explicit "0" on a failed "1"
+  if (readRaw(key) === want) return true; // never remove an equal value
   try {
     (globalThis as { localStorage?: Storage }).localStorage?.removeItem(key);
   } catch {
