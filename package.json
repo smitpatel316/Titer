@@ -1,7 +1,7 @@
 {
   "name": "titer",
-  "version": "2.18.0",
-  "description": "Scientific data analysis, simplified \u2014 an open-source alternative to GraphPad Prism.",
+  "version": "2.19.0",
+  "description": "Scientific data analysis, simplified — an open-source alternative to GraphPad Prism.",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
