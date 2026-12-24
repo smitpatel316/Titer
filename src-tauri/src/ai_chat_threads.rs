@@ -12,6 +12,7 @@
 // (the most recent messages survive a trim).
 
 use crate::ai::write_private_record;
+use crate::diag::diag_eprintln;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -92,7 +93,7 @@ pub fn ai_chat_list_threads(app: AppHandle, project_key: String, provider: Strin
 #[tauri::command]
 pub fn ai_chat_save_thread(app: AppHandle, thread: StoredThread) -> bool {
     let Some(path) = threads_path(&app) else {
-        eprintln!("ai chat threads: could not resolve the app-data dir; thread not persisted");
+        diag_eprintln!("ai chat threads: could not resolve the app-data dir; thread not persisted");
         return false;
     };
     let mut threads = read_threads_from(&path);
@@ -106,7 +107,7 @@ pub fn ai_chat_save_thread(app: AppHandle, thread: StoredThread) -> bool {
 #[tauri::command]
 pub fn ai_chat_delete_thread(app: AppHandle, id: String) -> bool {
     let Some(path) = threads_path(&app) else {
-        eprintln!("ai chat threads: could not resolve the app-data dir; thread not deleted");
+        diag_eprintln!("ai chat threads: could not resolve the app-data dir; thread not deleted");
         return false;
     };
     let mut threads = read_threads_from(&path);
@@ -126,7 +127,7 @@ fn read_threads_from(path: &Path) -> Vec<StoredThread> {
         return Vec::new();
     };
     let Ok(values) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) else {
-        eprintln!("ai chat threads: stored file {path:?} is malformed; ignoring it");
+        diag_eprintln!("ai chat threads: stored file {path:?} is malformed; ignoring it");
         return Vec::new();
     };
     let mut threads: Vec<StoredThread> = values
@@ -176,7 +177,7 @@ fn trim_messages(messages: Vec<StoredChatMessage>) -> Vec<StoredChatMessage> {
 fn save_threads_to(path: &Path, threads: &[StoredThread]) -> bool {
     if let Some(parent) = path.parent() {
         if let Err(err) = std::fs::create_dir_all(parent) {
-            eprintln!("ai chat threads: could not create {}: {err}", parent.display());
+            diag_eprintln!("ai chat threads: could not create {}: {err}", parent.display());
             return false;
         }
     }
@@ -194,7 +195,7 @@ fn save_threads_to(path: &Path, threads: &[StoredThread]) -> bool {
     match write_private_record(path, encoded.as_bytes()) {
         Ok(()) => true,
         Err(err) => {
-            eprintln!("ai chat threads: could not write {path:?}: {err}");
+            diag_eprintln!("ai chat threads: could not write {path:?}: {err}");
             false
         }
     }

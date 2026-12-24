@@ -43,6 +43,7 @@
 // Code (initialize 2025-11-25, tools/list, tools/call on all 123 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
+use crate::diag::diag_eprintln;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine as _};
 use rmcp::{
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Json},
@@ -390,7 +391,7 @@ impl McpState {
         {
             use std::os::unix::fs::PermissionsExt;
             if let Err(e) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
-                eprintln!("titer-mcp: failed to set directory permissions on {}: {e}", dir.display());
+                diag_eprintln!("titer-mcp: failed to set directory permissions on {}: {e}", dir.display());
             }
         }
         inner.dir = Some(dir.clone());
@@ -425,7 +426,7 @@ impl McpState {
         {
             use std::os::unix::fs::PermissionsExt;
             if let Err(e) = fs::set_permissions(&path, fs::Permissions::from_mode(0o600)) {
-                eprintln!("titer-mcp: failed to set file permissions on {}: {e}", path.display());
+                diag_eprintln!("titer-mcp: failed to set file permissions on {}: {e}", path.display());
             }
         }
         inner.token = Some(token.clone());
@@ -462,10 +463,10 @@ impl McpState {
         match fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
             Ok(mut file) => {
                 if let Err(e) = writeln!(file, "{line}") {
-                    eprintln!("titer-mcp: failed to write activity log: {e}");
+                    diag_eprintln!("titer-mcp: failed to write activity log: {e}");
                 }
             }
-            Err(e) => eprintln!("titer-mcp: failed to open activity log: {e}"),
+            Err(e) => diag_eprintln!("titer-mcp: failed to open activity log: {e}"),
         }
     }
 
@@ -536,10 +537,10 @@ impl McpState {
         match fs::OpenOptions::new().create(true).append(true).open(dir.join(ACTIVITY_FILE)) {
             Ok(mut file) => {
                 if let Err(e) = writeln!(file, "{line}") {
-                    eprintln!("titer-mcp: failed to write activity log: {e}");
+                    diag_eprintln!("titer-mcp: failed to write activity log: {e}");
                 }
             }
-            Err(e) => eprintln!("titer-mcp: failed to open activity log: {e}"),
+            Err(e) => diag_eprintln!("titer-mcp: failed to open activity log: {e}"),
         }
     }
 

@@ -9,6 +9,7 @@
 // the downgrade path. Keychain entries get the same treatment per
 // service: read the legacy service on a miss, re-store under the new
 // service, leave the legacy entry in place.
+use crate::diag::diag_eprintln;
 use std::path::{Path, PathBuf};
 
 pub const APP_IDENTIFIER: &str = "net.smitpatel.titer";
@@ -130,7 +131,7 @@ fn copy_missing_inner(from: &Path, to: &Path, root: &Path) -> std::io::Result<us
                     Err(e) => note_error(e, &mut first_error),
                 },
                 None => {
-                    eprintln!(
+                    diag_eprintln!(
                         "titer: identity migration skipping symlink {} (target outside the legacy directory or not a file)",
                         src.display()
                     );
@@ -192,7 +193,7 @@ pub fn migrate_app_data(app_data_dir: &Path) -> std::io::Result<usize> {
     // next launch (which copies nothing), never a failed migration.
     let marker = app_data_dir.join(MIGRATION_DONE_MARKER);
     if let Err(e) = std::fs::write(&marker, b"") {
-        eprintln!("titer: identity migration done-marker write failed ({}): {e}", marker.display());
+        diag_eprintln!("titer: identity migration done-marker write failed ({}): {e}", marker.display());
     }
     Ok(copied)
 }
