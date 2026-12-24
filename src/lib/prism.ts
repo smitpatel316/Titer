@@ -3268,12 +3268,15 @@ export async function convertPrism(
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
       if (
         parentEntry?.format !== "nested" ||
-        inputs.length < (analysisClass === "NESTED_T_TEST" ? 2 : 3) ||
+        // Sweep 167: a nested t test is exactly two groups — `< 2`
+        // let a 3-group sheet import with all three sets on a
+        // two-group test.
+        (analysisClass === "NESTED_T_TEST" ? inputs.length !== 2 : inputs.length < 3) ||
         setNames.some((n) => n === undefined) ||
         new Set(setNames).size !== setNames.length
       ) {
         report.analysesUnsupported.push(
-          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}, not a nested table with ${analysisClass === "NESTED_T_TEST" ? "2" : "3+"} named groups; seq963b shape)`,
+          `${name} (${analysisClass} — the source table is ${parentEntry?.format ?? "unknown"}, not a nested table with ${analysisClass === "NESTED_T_TEST" ? "exactly 2" : "3+"} named groups; seq963b shape)`,
         );
         continue;
       }
@@ -3411,12 +3414,33 @@ export async function convertPrism(
         continue;
       }
       if (analysisClass === "DESCRIPTIVE_STATISTICS") {
-        const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
-        const tableSetNames = (parentEntry?.datasetUids ?? [])
-          .map((uid) => setNameOf(uid))
-          .filter((n): n is string => n !== undefined);
+        // Sweep 167: on XY/nested tables a replicate dataset's
+        // subcolumns are separate Titer columns (Alpha_1, Alpha_2)
+        // and separate data sets — naming only the first subcolumn
+        // (setNameOf) dropped every other replicate from the
+        // descriptives. Expand an input dataset to ALL its
+        // subcolumns there. Grouped already names the group (which
+        // covers every subcolumn), a summary dataset names its
+        // summarized set (Alpha from Alpha_MEAN/SD/N), and a column
+        // dataset is itself.
+        const expandedNamesOf = (uid: string | undefined): string[] | undefined => {
+          if (!uid || !parentEntry) return undefined;
+          const cols = parentEntry.datasetColumns[uid];
+          if (!cols?.length) return undefined;
+          if (parentEntry.format === "grouped") return [cols[0].split(":")[0]];
+          if (cols.length > 1 && cols[0].endsWith("_MEAN")) return [cols[0].replace(/_MEAN$/, "")];
+          return [...cols];
+        };
+        const inputExpanded = inputs.map((ds) => expandedNamesOf(inputDatasetUid(ds)));
+        const inputNames = inputExpanded.flatMap((names) => names ?? [undefined]);
+        const inputUids = new Set(inputs.map((ds) => inputDatasetUid(ds)));
+        const otherNames = new Set(
+          (parentEntry?.datasetUids ?? [])
+            .filter((uid) => !inputUids.has(uid))
+            .flatMap((uid) => expandedNamesOf(uid) ?? []),
+        );
         const ambiguous = (inputNames as (string | undefined)[]).find(
-          (n) => n !== undefined && tableSetNames.filter((m) => m === n).length > 1,
+          (n) => n !== undefined && otherNames.has(n),
         );
         // Sweep 163: a replicates/summary input dataset (more
         // than one subcolumn) is unsupported by name, mirroring
@@ -3657,8 +3681,19 @@ export async function convertPrism(
             const v = parentData.rows[r]?.[c + 1];
             return v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim();
           };
-          const sameMultiset = (a: string[], b: string[]) =>
-            a.length === b.length && [...a].sort().join("\u0000") === [...b].sort().join("\u0000");
+          // Sweep 167: compare scores as NUMBERS, not strings —
+          // the written truth/score table may spell a score "1.0"
+          // or "0.50" where the re-joined control/patient values
+          // read "1"/"0.5", and the string multiset missed the
+          // exact written shape (an orphan table per cycle).
+          const sameMultiset = (a: string[], b: string[]) => {
+            if (a.length !== b.length) return false;
+            const numeric = (xs: string[]) =>
+              xs.map((x) => parseCell(x)).sort((p, q) => (p ?? NaN) - (q ?? NaN));
+            const na = numeric(a);
+            const nb = numeric(b);
+            return na.every((x, i) => x !== null && x === nb[i]);
+          };
           // Either order of the two non-ROC columns may be truth.
           return [0, 1].some((flip) => {
             const truthCol = otherCols[flip]!;
@@ -3672,7 +3707,12 @@ export async function convertPrism(
                 continue;
               }
               if (parseCell(score) === null) return false;
-              byLabel.set(label, [...(byLabel.get(label) ?? []), score]);
+              // Sweep 167: normalize the truth label the same way —
+              // "1.0" and "1" (or padded spellings, already trimmed
+              // by cell()) are one class, not two.
+              const parsedLabel = parseCell(label);
+              const key = parsedLabel === null ? label : String(parsedLabel);
+              byLabel.set(key, [...(byLabel.get(key) ?? []), score]);
             }
             if (byLabel.size !== 2) return false;
             const groups = [...byLabel.values()];

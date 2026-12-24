@@ -66,13 +66,21 @@ writer must emit verbatim. Starter tables were disposable; only the
 
 ## Not captured / still owed
 
+(Sweep 167: the first and third bullets below were superseded by
+the seq963b addendum at the end of this file — descriptive on
+grouped/XY/nested, ROC variants and nested analyses WERE captured
+there. They are kept as the capture-time record, not current
+state; the addendum and its HALF list govern.)
+
 - Descriptive on grouped/XY tables, ROC confidence-method variants
   beyond Wilson/Brown, descriptive percentile/CI level variants:
   unobserved — register named-not-written, do not guess.
+  [Superseded by seq963b addendum.]
 - Mixed project has no graph/layout sheet (ROC specimen carries the
   auto-graph; seq701 carries layout). Exclusions / calculated
   variables in a mixed project not captured.
 - Nested analysis (nested t / nested ANOVA) shape: table marker only.
+  [Superseded by seq963b addendum.]
 - Writer proof owed before any row closes: Titer-written file opens +
   computes in real Prism 11.2 with matching values, and these
   specimens import + recompute in Titer. Specimen existing = HALF.
@@ -84,6 +92,8 @@ Import check at b2d4e91c (2026-12-22): every specimen imports its
 table(s) cleanly; the descriptive / ROC / Spearman / Yates / trend /
 RM analyses are silently dropped (no unsupported-issue raised) —
 the importer half of seq963 must also name these until mapped.
+[Superseded: those analyses now import mapped (writer-lane addendum
+below and seq963b); this paragraph is the b2d4e91c record only.]
 Mixed project: 8/8 tables import (nested as Column with the
 convert-back warning, survival with its coding warning).
 
@@ -97,9 +107,14 @@ specimens above (descriptive exact incl. adjusted G1/G2
 skewness/kurtosis, ROC AUC 0.9306 SE 0.07338, Spearman r/P,
 Yates chi2 3.610 P 0.0574, trend chi2 15.02 P 0.0001, RM
 variation/P/epsilon). Specimen import + recompute in Titer also
-matches. Unproven: descriptive/ROC off column tables, RM
-post-tests, nonparametric two-way, Kendall (Titer-only), nested
-analysis, ROC confidence methods beyond Wilson/Brown.
+matches. Unproven at that point: descriptive/ROC off column
+tables, RM post-tests, nonparametric two-way, Kendall
+(Titer-only), nested analysis, ROC confidence methods beyond
+Wilson/Brown. [Superseded in part by the seq963b addendum below:
+descriptive grouped/XY/nested, ROC grouped + Wilson/Clopper-
+Pearson import naming, RM post-tests and nested t/ANOVA were
+captured and proofed there; nonparametric two-way and Kendall do
+not exist in Prism 11.2.]
 
 ## Addendum seq963b — remaining gaps (Dec 22 2026 evening)
 
@@ -142,7 +157,15 @@ Sidak, nested t) opened in real Prism 11.2 and computed: grouped
 descriptive median 16.50/23.50, RM Time x Column Factor 3.949%
 P=0.0043 GG, XY descriptive mean 5.150/12.28 matching specimen,
 nested ANOVA P=0.0001 F=56.40 matching specimen, nested t
-P=0.0178. HALF: descriptive SUB_COLUMN/COLUMN and summary semantics
+P=0.0178. NOTE (sweep 167): that nested-t P does NOT match the
+specimen above (seq963b-nested-t.prism / results-text/seq963b.txt:
+P=0.0395, t=3.011, df=4.000, diff 5.500 on inputs/nested-t-963b.tsv),
+and the proof file/data behind P=0.0178 were not retained in this
+directory, so the discrepancy cannot be explained from specimen
+evidence — it is not evidence that the written nested t matches
+Prism on the specimen data. Owed: a live Prism read-back of a
+Titer-written nested t on inputs/nested-t-963b.tsv expecting
+P=0.0395. HALF: descriptive SUB_COLUMN/COLUMN and summary semantics
 import with named warnings (Titer reports per subcolumn); ROC
 Wilson/Clopper-Pearson import named, writer stays Wilson/Brown;
 percentile/CI variants import named, Titer fixed set; RM

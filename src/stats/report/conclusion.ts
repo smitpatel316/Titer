@@ -1136,9 +1136,15 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
       }
       // The midpoint: a derived row when the fit reports one, else the
       // fitted IC50/EC50/V50 parameter itself (the raw-X inhibitor
-      // forms report no derived row).
-      const mid =
-        row("IC50") >= 0
+      // forms report no derived row). Sweep 167: an absolute-IC50
+      // fit reports BOTH — its EC50 is the halfway point between
+      // the plateaus, its IC50 is where Y = 50 in absolute units,
+      // which is halfway only when the plateaus are 0 and 100.
+      // The halfway sentence must name the EC50 there.
+      const absoluteIc50 = model.startsWith("absolute-ic50");
+      const mid = absoluteIc50
+        ? "EC50"
+        : row("IC50") >= 0
           ? "IC50"
           : row("EC50") >= 0
             ? "EC50"
@@ -1149,8 +1155,14 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
                 : "EC50";
       const [at, range] = row(mid) >= 0 ? best(mid) : param(mid);
       // An ECF reported too: where the curve has come F % of the way.
-      const other = rows.find((r) => /^(EC|IC)\d+$/.test(r.label) && r.label !== mid)?.label;
+      // The absolute IC50 is not an ECF — Y = 50 is not 50% of the
+      // way between plateaus that are not 0/100 — so it gets its
+      // own sentence below, never the "% of the way" one.
+      const other = rows.find(
+        (r) => /^(EC|IC)\d+$/.test(r.label) && r.label !== mid && !(absoluteIc50 && r.label === "IC50"),
+      )?.label;
       const [otherAt, otherRange] = other ? best(other) : ["", ""];
+      const [absAt, absRange] = absoluteIc50 && row("IC50") >= 0 ? best("IC50") : ["", ""];
       // A normalized curve's plateaus are 0 and 100 by construction — they
       // are not fitted parameters, so param("Bottom")/param("Top") read "—".
       const plateauValue = (term: string, fixed: number): number | undefined =>
@@ -1176,6 +1188,9 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
         `${logX ? "at a concentration of" : `when ${X} is`} ${at} (the ${mid}; ${range}).` +
         (other
           ? ` It has ${falling ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} (the ${other}; ${otherRange}).`
+          : "") +
+        (absAt && absAt !== "—"
+          ? ` It reaches 50 in absolute units ${logX ? "at a concentration of" : `when ${X} is`} ${absAt} (the absolute IC50; ${absRange}).`
           : "");
     }
   }
