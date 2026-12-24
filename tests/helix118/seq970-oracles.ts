@@ -375,7 +375,7 @@ if (repoReady) {
   );
   check(
     "167 absolute-IC50 absolute sentence, no 50%-of-way IC50",
-    /reaches 50 in absolute units .*\(the absolute IC50;/.test(summary(abs)) &&
+    /reaches 50 in absolute units .*\(the absolute IC50[;)]/.test(summary(abs)) && !summary(abs).includes("; )") &&
       !/50% of the way .*IC50/.test(summary(abs)),
     summary(abs),
   );

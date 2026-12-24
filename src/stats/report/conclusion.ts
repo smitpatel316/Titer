@@ -1190,7 +1190,7 @@ function curveSentence(set: string, i: number, model: string, result: AnalysisRe
           ? ` It has ${falling ? "fallen" : "come"} ${other.slice(2)}% of the way at ${otherAt} (the ${other}; ${otherRange}).`
           : "") +
         (absAt && absAt !== "—"
-          ? ` It reaches 50 in absolute units ${logX ? "at a concentration of" : `when ${X} is`} ${absAt} (the absolute IC50; ${absRange}).`
+          ? ` It reaches 50 in absolute units ${logX ? "at a concentration of" : `when ${X} is`} ${absAt} (the absolute IC50${absRange ? `; ${absRange}` : ""}).`
           : "");
     }
   }
