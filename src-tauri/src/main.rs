@@ -1074,6 +1074,7 @@ fn main() {
             ai::ai_connect_hosted,
             ai::ai_disconnect_hosted,
             ai::ai_restore_hosted,
+            ai::ai_import_legacy_keychain_key,
             ai::ai_set_hosted_consent,
             ai::ai_set_hosted_model,
             ai::ai_chat_start,

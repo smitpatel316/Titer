@@ -761,7 +761,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.18 — AI Chat redesign and OpenRouter (launch preview)",
     items: [
       "AI Chat redesign: a compact sidebar and composer, with Send and Stop in one toolbar.",
-      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; your key is kept in the OS keychain and removed on disconnect — if the keychain refuses it, the connection lasts for that window only.",
+      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; your key is kept in auth.json in the app data folder (owner-only, like OpenCode/Codex) and removed on disconnect — no keychain prompt on launch.",
       "Result preview: add an AI result to your next message explicitly, with the exact text and destination shown.",
       "Keyboard focus: Tab moves through the chat in a predictable order.",
     ],

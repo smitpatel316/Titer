@@ -318,17 +318,23 @@ pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) {
 }
 
 // One hosted connection per installation, persisted in application data.
-const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
+// Credential file, following the OpenCode/Codex norm: a plaintext
+// auth.json in the app-data dir, owner-only (0600 on Unix via
+// write_private_record). Smit Dec 24: the macOS keychain prompt on
+// every app open scares users away, so the hosted AI key no longer
+// touches the keychain on launch/restore/disconnect. The legacy
+// metadata file is read only to offer an explicit, user-clicked
+// keychain import (ai_import_legacy_keychain_key).
+const HOSTED_CONNECTION_FILE: &str = "auth.json";
+const LEGACY_HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct StoredHostedConnection {
     version: u32,
     provider: AiProvider,
-    /// The hosted API key. `skip_serializing`: the on-disk record
-    /// never carries it (B-44) — the key lives in the OS keychain
-    /// (see `save_api_key_to_keychain`). Still deserialized so a
-    /// legacy file written before the keychain move migrates on read.
-    #[serde(default, skip_serializing)]
+    /// The hosted API key, stored in auth.json (0600) like
+    /// OpenCode/Codex. Empty only in a legacy keychain-era record.
+    #[serde(default)]
     api_key: String,
     /// Seq 703: fingerprint of the key this metadata was saved with
     /// (first 16 hex chars of its SHA-256). The key and the metadata
@@ -547,7 +553,7 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
             serde_json::to_value(provider).unwrap_or(serde_json::Value::Null)
         }),
         "state": if malformed { "malformed" } else if configured.is_some() { "configured" } else { "none" },
-        "note": "Read-only listing. API keys, key fingerprints and custom endpoints are never exposed over MCP, and the OS keychain is not read; configure providers in Settings → AI Connections.",
+        "note": "Read-only listing. API keys, key fingerprints and custom endpoints are never exposed over MCP, and no credential store is read; configure providers in Settings → AI Connections.",
     })
 }
 
@@ -573,17 +579,6 @@ pub(crate) fn ai_provider_listing(app: &AppHandle) -> serde_json::Value {
 const HOSTED_KEYCHAIN_SERVICE: &str = "net.smitpatel.titer.ai-hosted";
 const HOSTED_KEYCHAIN_SERVICE_LEGACY: &str = "net.smitpatel.helix.ai-hosted";
 const HOSTED_KEYCHAIN_ACCOUNT: &str = "api-key";
-
-fn hosted_keychain_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(HOSTED_KEYCHAIN_SERVICE, HOSTED_KEYCHAIN_ACCOUNT)
-        .map_err(|_| "the OS keychain refused".to_string())
-}
-
-/// Store the hosted API key in the OS keychain. The key never goes to
-/// disk in any other form (B-44).
-fn save_api_key_to_keychain(api_key: &str) -> Result<(), String> {
-    hosted_keychain_entry()?.set_password(api_key).map_err(|_| "the OS keychain refused".to_string())
-}
 
 /// The hosted API key from the OS keychain. `None` when nothing is
 /// stored there or the keychain refused — the caller treats both as
@@ -713,7 +708,45 @@ fn classify_stored_connection(
 
 fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
     let Some(path) = stored_connection_path(app) else { return StoredConnectionRead::Absent };
-    stored_connection_read_from(&path, load_api_key_from_keychain())
+    if path.exists() {
+        return stored_connection_read_from(&path, None);
+    }
+    // Legacy keychain-era metadata: if it still carries a key
+    // (pre-keychain file) migrate it into auth.json silently; a
+    // keyless record is KeyMissing and the keychain is NOT read
+    // here — importing it is an explicit user action
+    // (ai_import_legacy_keychain_key), so launch never prompts.
+    let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
+    if legacy.exists() {
+        if let StoredConnectionRead::Present(record) = stored_connection_read_from(&legacy, None) {
+            save_stored_connection_to(&path, &record);
+            let _ = std::fs::remove_file(&legacy);
+            return StoredConnectionRead::Present(record);
+        }
+        return stored_connection_read_from(&legacy, None);
+    }
+    StoredConnectionRead::Absent
+}
+
+/// Explicit, user-clicked migration of a keychain-era key into
+/// auth.json. This is the ONLY hosted-key keychain read left, and
+/// it runs only from the Settings/panel button — never on launch,
+/// so the macOS prompt appears only when the user asked for it.
+/// Returns true when a key was imported (and the keychain entry
+/// and legacy file removed).
+#[tauri::command]
+pub fn ai_import_legacy_keychain_key(window: WebviewWindow) -> bool {
+    let Some(path) = stored_connection_path(window.app_handle()) else { return false };
+    if path.exists() { return false; }
+    let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
+    let Some(record) = read_stored_connection_from(&legacy) else { return false };
+    if !record.api_key.is_empty() { return false; }
+    let Some(key) = load_api_key_from_keychain() else { return false };
+    let Some(resolved) = resolve_stored_key(record, Some(key)) else { return false };
+    if !save_stored_connection_to(&path, &resolved) { return false; }
+    let _ = std::fs::remove_file(&legacy);
+    delete_api_key_from_keychain();
+    true
 }
 
 /// Classify the stored-connection file at `path` against a keychain key.
@@ -734,24 +767,10 @@ fn stored_connection_read_from(path: &Path, keychain_key: Option<String>) -> Sto
             StoredConnectionRead::Absent
         };
     };
-    let had_legacy_key = !record.api_key.is_empty();
     match classify_stored_connection(Some(record), keychain_key) {
         StoredConnectionRead::KeyMissing(record) => {
-            diag_eprintln!("ai hosted connection: stored record exists but its API key could not be read from the OS keychain");
+            diag_eprintln!("ai hosted connection: stored record exists but carries no API key (legacy keychain record; import is explicit)");
             StoredConnectionRead::KeyMissing(record)
-        }
-        StoredConnectionRead::Present(resolved) => {
-            if had_legacy_key {
-                match save_api_key_to_keychain(&resolved.api_key) {
-                    Ok(()) => {
-                        save_stored_connection_to(path, &resolved);
-                    }
-                    Err(_) => {
-                        diag_eprintln!("ai hosted connection: could not move the stored API key into the OS keychain; leaving the legacy file in place");
-                    }
-                }
-            }
-            StoredConnectionRead::Present(resolved)
         }
         other => other,
     }
@@ -779,15 +798,18 @@ fn read_stored_connection_from(path: &Path) -> Option<StoredHostedConnection> {
 /// persisting the metadata without its key would only restore as
 /// absent, and the key never falls back to plaintext.
 fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> bool {
-    if let Err(err) = save_api_key_to_keychain(&record.api_key) {
-        diag_eprintln!("ai hosted connection: could not save the API key to the OS keychain ({err}); connection not persisted");
-        return false;
-    }
     let Some(path) = stored_connection_path(app) else {
         diag_eprintln!("ai hosted connection: could not resolve the app-data dir; connection not persisted");
         return false;
     };
-    save_stored_connection_to(&path, record)
+    let saved = save_stored_connection_to(&path, record);
+    if saved {
+        // auth.json supersedes the legacy metadata file.
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_file(parent.join(LEGACY_HOSTED_CONNECTION_FILE));
+        }
+    }
+    saved
 }
 
 /// Write a stored connection to a file path. Pure over the path, so the
@@ -841,10 +863,15 @@ pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result
 /// Delete the stored connection: the metadata file and the keychain
 /// entry. Best-effort.
 fn delete_stored_connection(app: &AppHandle) {
+    // No keychain delete: disconnect must never prompt. A legacy
+    // keychain entry, if any, is orphaned harmlessly and removed
+    // only by the explicit import path.
     if let Some(path) = stored_connection_path(app) {
         delete_stored_connection_file(&path);
+        if let Some(parent) = path.parent() {
+            delete_stored_connection_file(&parent.join(LEGACY_HOSTED_CONNECTION_FILE));
+        }
     }
-    delete_api_key_from_keychain();
 }
 
 /// Delete a stored-connection file. Best-effort.
@@ -2266,23 +2293,20 @@ mod tests {
 
     #[test]
     fn stored_connection_persists_to_a_file_and_restores() {
-        // The file store must round-trip the metadata — write at
-        // connect, read at restore — and the file must exist and
-        // parse. The API key is never in the file (B-44); it round-
-        // trips through the OS keychain instead.
+        // auth.json round-trips the whole record including the key
+        // (OpenCode/Codex norm, 0600), write at connect, read at restore.
         let path = temp_hosted_connection_path("round-trip");
         let record = stored_openrouter();
         assert!(save_stored_connection_to(&path, &record));
         assert!(path.exists(), "the file must exist after save");
         let raw = std::fs::read_to_string(&path).expect("file reads");
-        assert!(!raw.contains("test-only-key"), "the file must never hold the API key");
+        assert!(raw.contains("test-only-key"), "auth.json holds the API key (0600 file norm)");
         let parsed: serde_json::Value = serde_json::from_str(&raw).expect("file parses");
         assert_eq!(parsed["provider"], "openrouter");
         assert_eq!(parsed["model"], "openrouter/free");
         assert!(parsed["allow_hosted"].as_bool().unwrap());
         let restored = read_stored_connection_from(&path).expect("read restores the record");
         let mut expected = stored_openrouter();
-        expected.api_key = String::new();
         // Seq 703: the saved metadata carries the key's fingerprint.
         expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(restored == expected);
@@ -2340,10 +2364,18 @@ mod tests {
 
         // A valid metadata-only record with no keychain key stays
         // KeyMissing (the pre-existing loud path), unchanged.
-        std::fs::write(&path, encode_stored_connection(&stored_openrouter())).expect("scratch file");
+        let mut keyless = stored_openrouter();
+        keyless.api_key = String::new();
+        std::fs::write(&path, encode_stored_connection(&keyless)).expect("scratch file");
         assert!(
             matches!(stored_connection_read_from(&path, None), StoredConnectionRead::KeyMissing(_)),
-            "a valid keyless record is still KeyMissing"
+            "a valid keyless (legacy keychain-era) record is still KeyMissing, no keychain read"
+        );
+        // And a record carrying its key restores with no keychain at all.
+        std::fs::write(&path, encode_stored_connection(&stored_openrouter())).expect("scratch file");
+        assert!(
+            matches!(stored_connection_read_from(&path, None), StoredConnectionRead::Present(_)),
+            "auth.json record restores from the file alone"
         );
         let _ = std::fs::remove_dir_all(&parent);
     }

@@ -1294,6 +1294,10 @@ export class TauriAiTransport implements AiChatTransport {
     };
   }
 
+  importLegacyKeychainKey(): Promise<boolean> {
+    return invoke<boolean>("ai_import_legacy_keychain_key");
+  }
+
   setHostedConsent(allowed: boolean): Promise<void> {
     return invoke<void>("ai_set_hosted_consent", { allowHosted: allowed });
   }
