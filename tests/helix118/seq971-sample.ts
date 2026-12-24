@@ -85,7 +85,10 @@ if (!("error" in opened)) {
       reopened.updated === false &&
       JSON.stringify(reopened.project.tableFolders) === JSON.stringify(tableFolders) &&
       tables.every((t) => reopened.project.nodes[t.id]?.folderId === t.folderId) &&
-      reopened.project.nodes["a-volume-normality"]?.analysisType === "shapiro-wilk",
+      reopened.project.nodes["a-volume-normality"]?.analysisType === normality.analysisType &&
+      reopened.project.nodes["a-volume-normality"]?.parentId === normality.parentId &&
+      JSON.stringify(reopened.project.nodes["a-volume-normality"]?.analysisParams) ===
+        JSON.stringify(normality.analysisParams),
   );
 }
 const size = statSync(new URL("../../samples/Titer Sample.hlx", import.meta.url)).size;
