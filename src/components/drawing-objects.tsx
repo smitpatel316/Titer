@@ -250,15 +250,35 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
         // dominant axis.
         const raw = { dx: ev.clientX - startX, dy: ev.clientY - startY };
         const constrained = ev.shiftKey ? constrainToAxis(raw.dx, raw.dy) : raw;
-        if (ev.shiftKey) constrainedAxis = Math.abs(raw.dx) >= Math.abs(raw.dy) ? "x" : "y";
+        constrainedAxis = ev.shiftKey ? (Math.abs(raw.dx) >= Math.abs(raw.dy) ? "x" : "y") : null;
         moved.dx = constrained.dx;
         moved.dy = constrained.dy;
       }
       setDrag({ ...moved });
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
+    // Seq 967: Escape mid-drag restores the pre-drag position (the
+    // preview is local state, so dropping it is the restore) and ends
+    // the drag with nothing committed — no undo step. Capture phase,
+    // so the sheet's own Escape (clear selection/tool) never also
+    // fires. A system pointercancel cancels the same way.
+    const onCancel = () => {
+      cleanup();
+      setDrag(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    };
+    const onUp = () => {
+      cleanup();
       setDrag(null);
       if (resize) {
         for (const id of moved.ids) {
@@ -326,6 +346,8 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
   };
 
   // Marquee (seq 421): a press on the empty layer drags a rectangle; on

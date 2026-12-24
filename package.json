@@ -103,7 +103,7 @@
     "test:plane36": "node --import tsx tests/plane36/prism-equations.ts",
     "test:sweep152": "node --import tsx tests/sweep152/fcs-dismiss.ts",
     "validation:report": "node scripts/validation-report.mjs",
-    "test:helix118": "node --import tsx tests/helix118/seq970-oracles.ts && node --import tsx tests/helix118/seq971-sample.ts && node --import tsx tests/helix118/seq968-969.ts"
+    "test:helix118": "node --import tsx tests/helix118/seq970-oracles.ts && node --import tsx tests/helix118/seq971-sample.ts && node --import tsx tests/helix118/seq968-969.ts && node --import tsx tests/helix118/seq966-967.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.38",

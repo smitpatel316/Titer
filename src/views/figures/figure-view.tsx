@@ -61,6 +61,7 @@ import {
 } from "../../lib/figure-drag";
 import type { FigureMenuItem } from "../../lib/figure";
 import { linkedRefFor, pathBasename } from "../../lib/linked-image";
+import { constrainToAxis } from "../../lib/layout-objects";
 import { loadLinkedImageDataUrl } from "./linked-panel-image";
 import { confirmReplace, pickImageFile, popupMenu } from "../../native";
 import { useProjectStore } from "../../store/use-project-store";
@@ -238,7 +239,16 @@ export function FigureView({ node }: { node: ProjectNode }) {
         beginFigureDrag({ kind: "panel", panel });
         document.body.style.cursor = "grabbing";
       }
-      setFigureDragTarget(figureDropTargetFromPoint(ev.clientX, ev.clientY));
+      // Seq 967: Shift locks the drag to its dominant axis from the
+      // drag start, so the drop target can only move along the
+      // panel's row or its column, never diagonally.
+      const at = ev.shiftKey
+        ? (() => {
+            const d = constrainToAxis(ev.clientX - dragState.startX, ev.clientY - dragState.startY);
+            return { x: dragState.startX + d.dx, y: dragState.startY + d.dy };
+          })()
+        : { x: ev.clientX, y: ev.clientY };
+      setFigureDragTarget(figureDropTargetFromPoint(at.x, at.y));
     };
     const onUp = () => {
       dragState.cleanup?.();
@@ -249,15 +259,33 @@ export function FigureView({ node }: { node: ProjectNode }) {
       if (fig.source && fig.target) void getFigureDropHandler()?.(fig.source, fig.target);
       endFigureDrag();
     };
+    // Seq 967: Escape mid-drag cancels the drop — the panel stays
+    // where it was and no undo step is recorded. Capture phase so no
+    // other Escape handler also fires. A system pointercancel is a
+    // cancel too, not a drop.
+    const onCancel = () => {
+      dragState.cleanup?.();
+      panelDragRef.current = null;
+      document.body.style.cursor = "";
+      if (dragState.started) endFigureDrag();
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || !dragState.started) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    };
     dragState.cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
       dragState.cleanup = null;
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
   };
 
   // The grid's empty cells, as drop targets while a drag runs (a graph

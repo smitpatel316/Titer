@@ -354,6 +354,11 @@ export function Grid({
   const [series, setSeries] = React.useState<{ c: number; r: number; count: number } | null>(null);
   // Mirrors `editing` for finishEdit, which runs twice when saving also blurs the editor.
   const editingRef = React.useRef(editing);
+  // Seq 966: the Tab run being entered across a row (Excel's Return
+  // rule) — the column the run started in and the last column a Tab
+  // committed from. Return then lands under the start column, one row
+  // down, instead of under the last edited cell.
+  const tabRunRef = React.useRef<{ r: number; start: number; last: number } | null>(null);
   const setEditing = (next: Editing | null) => {
     // A frozen table opens no editor: its values can't change until unfrozen
     // (seq 165). Closing still runs — the editor never opens, so there is
@@ -627,8 +632,9 @@ export function Grid({
     setEditing({ kind: "group", key, value: key });
   };
 
-  /** Ends editing, saving unless `cancel`, then moves the selection by (dr, dc). */
-  const finishEdit = (cancel: boolean, dr = 0, dc = 0) => {
+  /** Ends editing, saving unless `cancel`, then moves the selection by
+   *  (dr, dc) — or to `to` when given (seq 966's Return-after-Tab). */
+  const finishEdit = (cancel: boolean, dr = 0, dc = 0, to?: Point) => {
     const ed = editingRef.current;
     if (!ed) return;
     const value = ed.value.trim();
@@ -648,7 +654,7 @@ export function Grid({
         if ("data" in res) {
           editingRef.current = null;
           update(res.data, existing ? "Edit Calculated Variable" : "Add Calculated Variable");
-          move(dr, dc, false, { r: ed.r, c: ed.c });
+          move(to ? to.r - ed.r : dr, to ? to.c - ed.c : dc, false, { r: ed.r, c: ed.c });
           setEditing(null);
           focusGrid();
           return;
@@ -678,7 +684,7 @@ export function Grid({
       if ("data" in res) {
         editingRef.current = null;
         update(res.data, "Set Cell Formula");
-        move(dr, dc, false, { r: ed.r, c: ed.c });
+        move(to ? to.r - ed.r : dr, to ? to.c - ed.c : dc, false, { r: ed.r, c: ed.c });
         setEditing(null);
         focusGrid();
         return;
@@ -712,7 +718,7 @@ export function Grid({
       // only a `=` formula above rewrites it.
       if (!isCalculatedColumn(data, data.columns[ed.c]) && value !== (data.rows[ed.r]?.[ed.c] ?? ""))
         write(ed.r, ed.c, [[value || null]], "Typing");
-      move(dr, dc, false, { r: ed.r, c: ed.c });
+      move(to ? to.r - ed.r : dr, to ? to.c - ed.c : dc, false, { r: ed.r, c: ed.c });
     }
     if (!cancel && ed.kind === "column") {
       update(renameColumn(data, ed.c, value), "Rename Column", { renamed: { [data.columns[ed.c]]: value } });
@@ -777,16 +783,42 @@ export function Grid({
           return;
         }
       }
-      if (e.key === "Enter") finishEdit(false, e.shiftKey ? -1 : 1);
-      else if (e.key === "Tab") finishEdit(false, 0, e.shiftKey ? -1 : 1);
-      else if (e.key === "Escape") finishEdit(true);
-      else if (editing.kind === "cell" && editing.typed && arrows[e.key]) finishEdit(false, ...arrows[e.key]);
+      if (e.key === "Enter" && editing.kind === "cell") {
+        // Seq 966: Return after entering across a row with Tab lands
+        // under the run's first column, one row down (Excel). A plain
+        // Return, or Shift+Return, keeps the straight move.
+        const run = tabRunRef.current;
+        tabRunRef.current = null;
+        if (!e.shiftKey && run && run.r === editing.r && editing.c > run.start)
+          finishEdit(false, 0, 0, { r: editing.r + 1, c: run.start });
+        else finishEdit(false, e.shiftKey ? -1 : 1);
+      } else if (e.key === "Enter") finishEdit(false, e.shiftKey ? -1 : 1);
+      else if (e.key === "Tab" && editing.kind === "cell" && !e.shiftKey) {
+        // Seq 966: a forward Tab that commits an edit starts (or
+        // continues, from the next column over) the Tab run.
+        const run = tabRunRef.current;
+        tabRunRef.current =
+          run && run.r === editing.r && editing.c === run.last + 1
+            ? { ...run, last: editing.c }
+            : { r: editing.r, start: editing.c, last: editing.c };
+        finishEdit(false, 0, 1);
+      } else if (e.key === "Tab") {
+        tabRunRef.current = null;
+        finishEdit(false, 0, e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        tabRunRef.current = null;
+        finishEdit(true);
+      } else if (editing.kind === "cell" && editing.typed && arrows[e.key]) {
+        tabRunRef.current = null;
+        finishEdit(false, ...arrows[e.key]);
+      }
       else return;
       e.preventDefault();
       return;
     }
     const extend = e.shiftKey && e.key.startsWith("Arrow");
     if (arrows[e.key] && e.metaKey) {
+      tabRunRef.current = null;
       // ⌘+arrow jumps along the data as in Excel; ⌘⇧+arrow selects up to there.
       const from = extend ? sel.focus : active;
       const to = dataEdge(data, from.r, from.c, ...arrows[e.key]);
@@ -802,8 +834,42 @@ export function Grid({
       Enter: [e.shiftKey ? -1 : 1, 0],
       Tab: [0, e.shiftKey ? -1 : 1],
     };
-    if (steps[e.key]) move(...steps[e.key], extend);
-    else if (e.key === "Backspace" || e.key === "Delete") clear(range);
+    if (e.key === "Home" || e.key === "End") {
+      // Seq 966: Home/End go to the row's ends (first / last stored
+      // column — the empty fresh columns past the data are not a row
+      // end worth landing on); Cmd/Ctrl takes them to the table's
+      // ends. Shift extends the selection there, as Shift+arrow does.
+      // While editing, Home/End stay the text cursor's (the branch
+      // above never reaches here).
+      tabRunRef.current = null;
+      const firstC = data.hideRowTitles ? 1 : 0;
+      const tableEnd = e.metaKey || e.ctrlKey;
+      const target: Point =
+        e.key === "Home"
+          ? { r: tableEnd ? 0 : active.r, c: firstC }
+          : {
+              r: tableEnd ? Math.max(0, data.rows.length - 1) : active.r,
+              c: Math.max(firstC, data.columns.length - 1),
+            };
+      const from = e.shiftKey ? sel.focus : active;
+      move(target.r - from.r, target.c - from.c, e.shiftKey, from);
+    } else if (e.key === "Enter" && !e.shiftKey && tabRunRef.current) {
+      // Seq 966: Return pressed on the cell a Tab run landed on (no
+      // edit in flight) still returns under the run's first column.
+      const run = tabRunRef.current;
+      tabRunRef.current = null;
+      if (run.r === active.r && active.c > run.start)
+        move(1, run.start - active.c, false, active);
+      else move(1, 0, false, active);
+    } else if (steps[e.key]) {
+      // Plain Tab navigation keeps a Tab run alive (the next edit may
+      // continue it); every other step ends it.
+      if (e.key !== "Tab") tabRunRef.current = null;
+      move(...steps[e.key], extend);
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      tabRunRef.current = null;
+      clear(range);
+    }
     // Seq 779: Shift+F2 renames the active column's header (the keyboard
     // path to what double-click / the context menu do with the mouse).
     // Enter commits, Escape cancels, and finishEdit returns focus to the
@@ -1343,6 +1409,7 @@ export function Grid({
   /** Starts a drag selection: `at` maps the pointer to the selection's focus point. */
   const dragSelect = (e: React.PointerEvent, anchor: Point, at: (e: PointerEvent) => Point, first: Point) => {
     if (e.button !== 0) return;
+    tabRunRef.current = null; // seq 966: a mouse selection ends any Tab run
     if (editing) finishEdit(false);
     const start = e.shiftKey ? sel.anchor : anchor;
     setSel({ anchor: start, focus: first });
@@ -1540,28 +1607,85 @@ export function Grid({
 
   const EDITOR = "absolute z-20 bg-surface px-1.5 text-regular outline-2 -outline-offset-1 outline-accent";
 
+  /** Identity of a header editor, so its blur commits only itself —
+   *  seq 966's Tab chaining opens the neighbour before the old
+   *  editor's blur lands, and that blur must not commit the neighbour. */
+  const headerKey = (ed: Editing): string =>
+    ed.kind === "column" || ed.kind === "subcolumn"
+      ? `${ed.kind}:${ed.c}`
+      : ed.kind === "group"
+        ? `group:${ed.key}`
+        : ed.kind === "subgroup"
+          ? `subgroup:${ed.group}:${ed.key}`
+          : "cell";
+
+  /** Seq 966: after a header Tab commits, open the neighbouring name
+   *  in the same header row (column, subcolumn, group or subgroup).
+   *  Past either end there is no neighbour and focus stays on the grid. */
+  const openNeighbourHeader = (ed: Editing, dir: 1 | -1) => {
+    if (ed.kind === "column") {
+      const next = ed.c + dir;
+      if (next >= 0 && next < data.columns.length) startRename(next);
+    } else if (ed.kind === "subcolumn") {
+      const next = ed.c + dir;
+      if (next >= 0 && next < data.columns.length)
+        if (next >= lead) startRenameSubcolumn(next);
+        else startRename(next);
+    } else if (ed.kind === "group") {
+      const keys = [...new Set(data.columns.slice(lead).map((name) => seriesKeyOf(name)))];
+      const next = keys[keys.indexOf(ed.key) + dir];
+      if (next !== undefined) setEditing({ kind: "group", key: next, value: next });
+    } else if (ed.kind === "subgroup") {
+      const pairs = [
+        ...new Map(
+          data.columns.slice(lead).map((name) => {
+            const parts = name.split(":");
+            return [`${parts[0]}:${parts[1]}`, { group: parts[0], key: parts[1] }] as const;
+          }),
+        ).values(),
+      ];
+      const idx = pairs.findIndex((p) => p.group === ed.group && p.key === ed.key);
+      const next = pairs[idx + dir];
+      if (next) setEditing({ kind: "subgroup", group: next.group, key: next.key, value: next.key });
+    }
+  };
+
   /** Header editor (renaming a column or group), opened with the name selected. */
-  const headerEditor = (value: string, style: React.CSSProperties) => (
-    // Seq 336: Shift+Enter breaks a title over two lines (Prism);
-    // Enter/Tab still commit.
-    <textarea
-      autoFocus
-      rows={Math.min(4, value.split("\n").length)}
-      onFocus={(e) => e.target.select()}
-      value={value}
-      style={{ ...style, height: "auto", minHeight: style.height }}
-      className={EDITOR}
-      onChange={(e) => editing && setEditing({ ...editing, value: e.target.value })}
-      onBlur={() => finishEdit(false)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && e.shiftKey) return;
-        if (e.key === "Enter" || e.key === "Tab") finishEdit(false);
-        else if (e.key === "Escape") finishEdit(true);
-        else return;
-        e.preventDefault();
-      }}
-    />
-  );
+  const headerEditor = (value: string, style: React.CSSProperties) => {
+    const forKey = editing ? headerKey(editing) : "";
+    return (
+      // Seq 336: Shift+Enter breaks a title over two lines (Prism);
+      // Enter still commits. Seq 966: Tab/Shift-Tab commit and open
+      // the neighbouring column name.
+      <textarea
+        // Keyed by editor identity: Tab chaining to a neighbour is a
+        // new editor, so it remounts and autoFocus/select fire again
+        // instead of reusing the committed editor's DOM node unfocused.
+        key={forKey}
+        autoFocus
+        rows={Math.min(4, value.split("\n").length)}
+        onFocus={(e) => e.target.select()}
+        value={value}
+        style={{ ...style, height: "auto", minHeight: style.height }}
+        className={EDITOR}
+        onChange={(e) => editing && setEditing({ ...editing, value: e.target.value })}
+        onBlur={() => {
+          if (editingRef.current && headerKey(editingRef.current) === forKey) finishEdit(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.shiftKey) return;
+          if (e.key === "Tab") {
+            const ed = editingRef.current;
+            finishEdit(false);
+            if (ed) openNeighbourHeader(ed, e.shiftKey ? -1 : 1);
+          } else if (e.key === "Enter") finishEdit(false);
+          else if (e.key === "Escape") finishEdit(true);
+          else return;
+          e.preventDefault();
+        }}
+      />
+    );
+  };
   const cellEditing = editing?.kind === "cell" ? editing : null;
   const inputAt = cellEditing ?? active;
   // The active cell's accessible name, for the input that holds the
