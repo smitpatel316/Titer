@@ -633,10 +633,14 @@ export function Grid({
   };
 
   /** Ends editing, saving unless `cancel`, then moves the selection by
-   *  (dr, dc) — or to `to` when given (seq 966's Return-after-Tab). */
-  const finishEdit = (cancel: boolean, dr = 0, dc = 0, to?: Point) => {
+   *  (dr, dc) — or to `to` when given (seq 966's Return-after-Tab).
+   *  Returns whether the edit ended: a refused commit (invalid
+   *  formula, hidden row title, non-integer) leaves the editor open
+   *  and returns false, so callers must not consume state — the Tab
+   *  run above all — for a commit that never happened (sweep 170). */
+  const finishEdit = (cancel: boolean, dr = 0, dc = 0, to?: Point): boolean => {
     const ed = editingRef.current;
-    if (!ed) return;
+    if (!ed) return false;
     const value = ed.value.trim();
     if (!cancel && ed.kind === "cell" && type === "multiple" && isFormulaText(value)) {
       // Prism's `=` gesture: a formula typed into a Multiple Variables table
@@ -657,10 +661,10 @@ export function Grid({
           move(to ? to.r - ed.r : dr, to ? to.c - ed.c : dc, false, { r: ed.r, c: ed.c });
           setEditing(null);
           focusGrid();
-          return;
+          return true;
         }
         void alert("That formula could not be used", res.error, "error");
-        return;
+        return false;
       }
     }
     if (
@@ -687,16 +691,16 @@ export function Grid({
         move(to ? to.r - ed.r : dr, to ? to.c - ed.c : dc, false, { r: ed.r, c: ed.c });
         setEditing(null);
         focusGrid();
-        return;
+        return true;
       }
       void alert("That formula could not be used", res.error, "error");
-      return;
+      return false;
     }
     // Hidden row titles (seq 338) take no typed edit: the editor would be
     // invisible (zero width), so refuse loudly instead of writing blind.
     if (!cancel && ed.kind === "cell" && ed.c === 0 && data.hideRowTitles && value !== (data.rows[ed.r]?.[0] ?? "")) {
       void alert("Row Titles Are Hidden", "Show the row-title column to edit it (right-click a row number — Show Row Titles).", "error");
-      return;
+      return false;
     }
     // Integer-only columns (seq 337): a non-integer entry is refused
     // loudly and the editor stays open with the typed text — never
@@ -709,7 +713,7 @@ export function Grid({
       integerEntryProblem(data, ed.c, value || null) !== null
     ) {
       void alert("Not an Integer", integerEntryProblem(data, ed.c, value)!, "error");
-      return;
+      return false;
     }
     editingRef.current = null;
     if (!cancel && ed.kind === "cell") {
@@ -743,6 +747,7 @@ export function Grid({
     }
     setEditing(null);
     focusGrid();
+    return true;
   };
 
   /** Moves the active cell (or, extending, the selection's far corner) by (dr, dc). */
@@ -786,31 +791,36 @@ export function Grid({
       if (e.key === "Enter" && editing.kind === "cell") {
         // Seq 966: Return after entering across a row with Tab lands
         // under the run's first column, one row down (Excel). A plain
-        // Return, or Shift+Return, keeps the straight move.
+        // Return, or Shift+Return, keeps the straight move. Sweep
+        // 170: the run is consumed only when the commit lands — a
+        // refused edit (non-integer, invalid formula) keeps the
+        // editor and the run, so fixing the value and pressing
+        // Return still lands under the run's first column.
         const run = tabRunRef.current;
-        tabRunRef.current = null;
-        if (!e.shiftKey && run && run.r === editing.r && editing.c > run.start)
-          finishEdit(false, 0, 0, { r: editing.r + 1, c: run.start });
-        else finishEdit(false, e.shiftKey ? -1 : 1);
+        const committed =
+          !e.shiftKey && run && run.r === editing.r && editing.c > run.start
+            ? finishEdit(false, 0, 0, { r: editing.r + 1, c: run.start })
+            : finishEdit(false, e.shiftKey ? -1 : 1);
+        if (committed) tabRunRef.current = null;
       } else if (e.key === "Enter") finishEdit(false, e.shiftKey ? -1 : 1);
       else if (e.key === "Tab" && editing.kind === "cell" && !e.shiftKey) {
         // Seq 966: a forward Tab that commits an edit starts (or
-        // continues, from the next column over) the Tab run.
+        // continues, from the next column over) the Tab run. Sweep
+        // 170: a refused commit must not extend the run — the retry
+        // Tab after fixing the value is the one that continues it,
+        // from the original first column.
         const run = tabRunRef.current;
-        tabRunRef.current =
+        const nextRun =
           run && run.r === editing.r && editing.c === run.last + 1
             ? { ...run, last: editing.c }
             : { r: editing.r, start: editing.c, last: editing.c };
-        finishEdit(false, 0, 1);
+        if (finishEdit(false, 0, 1)) tabRunRef.current = nextRun;
       } else if (e.key === "Tab") {
-        tabRunRef.current = null;
-        finishEdit(false, 0, e.shiftKey ? -1 : 1);
+        if (finishEdit(false, 0, e.shiftKey ? -1 : 1)) tabRunRef.current = null;
       } else if (e.key === "Escape") {
-        tabRunRef.current = null;
-        finishEdit(true);
+        if (finishEdit(true)) tabRunRef.current = null;
       } else if (editing.kind === "cell" && editing.typed && arrows[e.key]) {
-        tabRunRef.current = null;
-        finishEdit(false, ...arrows[e.key]);
+        if (finishEdit(false, ...arrows[e.key])) tabRunRef.current = null;
       }
       else return;
       e.preventDefault();
@@ -1676,8 +1686,7 @@ export function Grid({
           if (e.key === "Enter" && e.shiftKey) return;
           if (e.key === "Tab") {
             const ed = editingRef.current;
-            finishEdit(false);
-            if (ed) openNeighbourHeader(ed, e.shiftKey ? -1 : 1);
+            if (ed && finishEdit(false)) openNeighbourHeader(ed, e.shiftKey ? -1 : 1);
           } else if (e.key === "Enter") finishEdit(false);
           else if (e.key === "Escape") finishEdit(true);
           else return;

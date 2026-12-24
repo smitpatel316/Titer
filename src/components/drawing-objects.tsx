@@ -371,9 +371,29 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       box.width = p.x - start.x;
       box.height = p.y - start.y;
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
+    // Sweep 170: Escape / pointercancel cancel the marquee like an
+    // object drag (seq 967) — the rectangle drops and the selection
+    // is left exactly as it was, instead of the release selecting
+    // whatever the cancelled drag happened to cover. Capture phase,
+    // so the sheet's own Escape never also fires.
+    const onCancel = () => {
+      cleanup();
+      setMarquee(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    };
+    const onUp = () => {
+      cleanup();
       setMarquee(null);
       // A marquee hit selects the object's whole group, like a click —
       // moving one member alone would tear the group apart.
@@ -390,6 +410,8 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
   };
 
   // Ruler guides (seq 420): press on a ruler (or drag a guide line) to
@@ -419,9 +441,29 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
       const preview = previewAt(p);
       if (preview) setGuidePreview(preview);
     };
-    const onUp = (ev: PointerEvent) => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
+    // Sweep 170: Escape / pointercancel cancel the guide drag like
+    // an object drag (seq 967) — the preview drops and nothing
+    // commits (a new guide never lands, a moved guide stays put, a
+    // guide dragged off-sheet is not removed). Capture phase, so
+    // the sheet's own Escape never also fires.
+    const onCancel = () => {
+      cleanup();
+      setGuidePreview(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    };
+    const onUp = (ev: PointerEvent) => {
+      cleanup();
       setGuidePreview(null);
       const p = at(ev);
       // Past the sheet's edge a dragged guide goes; a guide still being
@@ -440,6 +482,8 @@ export function DrawingObjectsLayer({ node, zoom }: { node: ProjectNode; zoom: n
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
   };
 
   // Keyboard move/copy/paste on a selected object (seq 415/421): arrows

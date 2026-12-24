@@ -262,7 +262,10 @@ export function FigureView({ node }: { node: ProjectNode }) {
     // Seq 967: Escape mid-drag cancels the drop — the panel stays
     // where it was and no undo step is recorded. Capture phase so no
     // other Escape handler also fires. A system pointercancel is a
-    // cancel too, not a drop.
+    // cancel too, not a drop. Sweep 170: Escape also cancels before
+    // the 4px drag threshold — the press is still a pending drag, and
+    // ignoring the key let the later move + release drop the panel
+    // anyway. endFigureDrag only runs once a drag actually began.
     const onCancel = () => {
       dragState.cleanup?.();
       panelDragRef.current = null;
@@ -270,7 +273,7 @@ export function FigureView({ node }: { node: ProjectNode }) {
       if (dragState.started) endFigureDrag();
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape" || !dragState.started) return;
+      if (ev.key !== "Escape") return;
       ev.preventDefault();
       ev.stopPropagation();
       onCancel();

@@ -90,59 +90,366 @@ mod tests {
         assert_eq!(bare, b"titer: hello");
     }
 
+    /// The end (exclusive) of the char literal opening at `start`, or
+    /// None when the quote opens a lifetime/label instead (`'a`, `'a:`,
+    /// `'_` — a single character not followed by a closing quote).
+    fn char_literal_end(chars: &[char], start: usize) -> Option<usize> {
+        let mut j = start + 1;
+        match chars.get(j).copied()? {
+            '\\' => {
+                j += 1;
+                match chars.get(j).copied()? {
+                    'x' => {
+                        j += 1;
+                        while chars.get(j).is_some_and(|c| c.is_ascii_hexdigit()) {
+                            j += 1;
+                        }
+                    }
+                    'u' if chars.get(j + 1) == Some(&'{') => {
+                        while j < chars.len() && chars[j] != '}' {
+                            j += 1;
+                        }
+                        j += 1;
+                    }
+                    _ => j += 1,
+                }
+            }
+            '\'' | '\n' => return None,
+            _ => j += 1,
+        }
+        if chars.get(j) == Some(&'\'') { Some(j + 1) } else { None }
+    }
+
+    /// The end (exclusive) of the raw string opening at `start`
+    /// (`r"…"`, `r#"…"#`, `br#"…"#`), or None when `start` is not one
+    /// (a raw identifier `r#name` has no quote after the hashes).
+    fn raw_string_end(chars: &[char], start: usize) -> Option<usize> {
+        let mut j = start;
+        if chars[j] == 'b' {
+            j += 1;
+        }
+        if chars.get(j) != Some(&'r') {
+            return None;
+        }
+        j += 1;
+        let hashes_start = j;
+        while chars.get(j) == Some(&'#') {
+            j += 1;
+        }
+        let hashes = j - hashes_start;
+        if chars.get(j) != Some(&'"') {
+            return None;
+        }
+        j += 1;
+        while j < chars.len() {
+            if chars[j] == '"' && (0..hashes).all(|k| chars.get(j + 1 + k) == Some(&'#')) {
+                return Some(j + 1 + hashes);
+            }
+            j += 1;
+        }
+        Some(chars.len())
+    }
+
+    /// `text` with comments and string/char literals blanked to spaces
+    /// (newlines kept, so line numbers survive): the matcher below
+    /// then sees only code, and a macro named in a comment, a format
+    /// string or a test sample is not an offender.
+    fn blank_comments_and_literals(text: &str) -> Vec<char> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out = chars.clone();
+        let blank = |out: &mut Vec<char>, from: usize, to: usize| {
+            for slot in &mut out[from..to] {
+                if *slot != '\n' {
+                    *slot = ' ';
+                }
+            }
+        };
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            let next = chars.get(i + 1).copied();
+            if c == '/' && next == Some('/') {
+                let mut j = i;
+                while j < chars.len() && chars[j] != '\n' {
+                    j += 1;
+                }
+                blank(&mut out, i, j);
+                i = j;
+            } else if c == '/' && next == Some('*') {
+                // Block comments nest in Rust.
+                let mut depth = 0usize;
+                let mut j = i;
+                while j < chars.len() {
+                    if chars[j] == '/' && chars.get(j + 1) == Some(&'*') {
+                        depth += 1;
+                        j += 2;
+                    } else if chars[j] == '*' && chars.get(j + 1) == Some(&'/') {
+                        depth -= 1;
+                        j += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        j += 1;
+                    }
+                }
+                blank(&mut out, i, j);
+                i = j;
+            } else if let Some(end) = raw_string_end(&chars, i) {
+                blank(&mut out, i, end);
+                i = end;
+            } else if c == '"' || (c == 'b' && next == Some('"')) {
+                let mut j = if c == 'b' { i + 2 } else { i + 1 };
+                while j < chars.len() {
+                    match chars[j] {
+                        '\\' => j = (j + 2).min(chars.len()),
+                        '"' => {
+                            j += 1;
+                            break;
+                        }
+                        _ => j += 1,
+                    }
+                }
+                blank(&mut out, i, j);
+                i = j;
+            } else if c == '\'' || (c == 'b' && next == Some('\'')) {
+                let start = if c == 'b' { i + 1 } else { i };
+                if let Some(end) = char_literal_end(&chars, start) {
+                    blank(&mut out, i, end);
+                    i = end;
+                } else {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    fn skip_ws(chars: &[char], mut i: usize) -> usize {
+        while chars.get(i).is_some_and(|c| c.is_whitespace()) {
+            i += 1;
+        }
+        i
+    }
+
+    /// The identifier starting at `start`: its end and text.
+    fn ident_at(chars: &[char], start: usize) -> Option<(usize, String)> {
+        let first = *chars.get(start)?;
+        if !(first.is_alphabetic() || first == '_') {
+            return None;
+        }
+        let mut end = start + 1;
+        while chars.get(end).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+            end += 1;
+        }
+        Some((end, chars[start..end].iter().collect()))
+    }
+
+    /// Whether the `write!`/`writeln!` whose delimiter opens at `open`
+    /// writes to stdout/stderr and unwraps/expects the result — the
+    /// same EPIPE panic as the print macros, spelled out. A write to a
+    /// file or a String, or one whose error is handled (`let _ =`,
+    /// `match`, `map_err`), is not an offender.
+    fn write_to_stdio_unwraps(chars: &[char], open: usize, delim: char) -> bool {
+        let close_delim = match delim {
+            '(' => ')',
+            '[' => ']',
+            _ => '}',
+        };
+        let mut depth = 0usize;
+        let mut close = open;
+        loop {
+            if close >= chars.len() {
+                return false;
+            }
+            if chars[close] == delim {
+                depth += 1;
+            } else if chars[close] == close_delim {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            close += 1;
+        }
+        // The first argument: up to the first top-level comma.
+        let mut arg_end = open + 1;
+        let mut nested = 0usize;
+        while arg_end < close {
+            match chars[arg_end] {
+                '(' | '[' | '{' => nested += 1,
+                ')' | ']' | '}' => nested = nested.saturating_sub(1),
+                ',' if nested == 0 => break,
+                _ => {}
+            }
+            arg_end += 1;
+        }
+        let mut m = open + 1;
+        let mut to_stdio = false;
+        while m < arg_end {
+            match ident_at(chars, m) {
+                Some((end, name)) => {
+                    to_stdio |= name == "stderr" || name == "stdout";
+                    m = end;
+                }
+                None => m += 1,
+            }
+        }
+        if !to_stdio {
+            return false;
+        }
+        let dot = skip_ws(chars, close + 1);
+        if chars.get(dot) != Some(&'.') {
+            return false;
+        }
+        let Some((end, name)) = ident_at(chars, skip_ws(chars, dot + 1)) else {
+            return false;
+        };
+        (name == "unwrap" || name == "expect") && chars.get(skip_ws(chars, end)) == Some(&'(')
+    }
+
+    /// Every bare print/dbg macro invocation in `text`, and every
+    /// `write!`/`writeln!` to stdout/stderr that unwraps: (line,
+    /// trimmed source line). Sweep 170: the old line-substring pin
+    /// missed `dbg!(`, spaced `eprintln !(`, a macro split across
+    /// lines, and `writeln!(stderr, …).unwrap()`. Identifiers match
+    /// whole, so `diag_eprintln!`/`my_println!` never count, and
+    /// `println != x` is a comparison, not a macro (no delimiter
+    /// after the `!`).
+    fn bare_print_offenders(text: &str) -> Vec<(usize, String)> {
+        let chars = blank_comments_and_literals(text);
+        let lines: Vec<&str> = text.lines().collect();
+        let mut offenders = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let Some((end, name)) = ident_at(&chars, i) else {
+                i += 1;
+                continue;
+            };
+            let is_print = matches!(name.as_str(), "println" | "eprintln" | "print" | "eprint" | "dbg");
+            let is_write = matches!(name.as_str(), "write" | "writeln");
+            if is_print || is_write {
+                let bang = skip_ws(&chars, end);
+                if chars.get(bang) == Some(&'!') {
+                    let open = skip_ws(&chars, bang + 1);
+                    if let Some(&delim) = chars.get(open) {
+                        if matches!(delim, '(' | '[' | '{')
+                            && (is_print || write_to_stdio_unwraps(&chars, open, delim))
+                        {
+                            let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
+                            offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
+                        }
+                    }
+                }
+            }
+            i = end;
+        }
+        offenders
+    }
+
+    #[test]
+    fn bare_print_matcher_catches_evasions_and_ignores_mentions() {
+        let cases: &[(&str, usize)] = &[
+            // Evasions the old substring pin missed.
+            (r##"dbg!(x);"##, 1),
+            (r##"std::dbg!(x);"##, 1),
+            (r##"eprintln ! ("x");"##, 1),
+            ("eprintln\n!\n(\"x\");", 1),
+            (r##"eprintln!["x"];"##, 1),
+            (r##"writeln!(io::stderr(), "x").unwrap();"##, 1),
+            (r##"writeln!(stderr, "x").unwrap();"##, 1),
+            ("writeln!(io::stderr(), \"x\")\n    .unwrap();", 1),
+            (r##"write!(std::io::stdout().lock(), "x").expect("write");"##, 1),
+            (r##"writeln!(&mut io::stderr(), "x").unwrap();"##, 1),
+            (r##"println!("a"); eprintln!("b");"##, 2),
+            // Mentions and handled writes are not offenders.
+            (r##"diag_eprintln!("x"); diag_eprint!("y");"##, 0),
+            (r##"my_println!("x"); println2!("x");"##, 0),
+            (r##"let println = 1; if println != 2 { diag_eprintln!("ok"); }"##, 0),
+            (r##"// println!("x")"##, 0),
+            (r##"let x = 1; // eprintln!("x")"##, 0),
+            (r##"/* outer /* inner */ println!("x"); */ diag_eprintln!("ok");"##, 0),
+            (r##"let s = "println!(\"x\")";"##, 0),
+            (r###"let s = r#"eprintln!("x")"#;"###, 0),
+            (r##"let s = format!("dbg!({x})");"##, 0),
+            (r##"let _ = writeln!(io::stderr().lock(), "{args}");"##, 0),
+            (r##"writeln!(file, "{line}").unwrap();"##, 0),
+            (r##"writeln!(s, "x").unwrap();"##, 0),
+            (r##"writeln!(io::stderr(), "x").unwrap_or_default();"##, 0),
+            (r##"fn f<'a>(x: &'a str) { diag_eprintln!("{x}"); }"##, 0),
+            // A quote char literal must not swallow the code after it.
+            (r##"let q = '"'; println!("x");"##, 1),
+            (r##"let q = '"'; diag_eprintln!("ok");"##, 0),
+        ];
+        for (sample, expected) in cases {
+            assert_eq!(
+                bare_print_offenders(sample).len(),
+                *expected,
+                "sample: {sample:?} -> {:?}",
+                bare_print_offenders(sample)
+            );
+        }
+        // Line numbers survive blanking.
+        assert_eq!(bare_print_offenders("let a = 1;\n\nprintln!(\"x\");")[0].0, 3);
+    }
+
     #[test]
     fn no_bare_print_macros_in_shell_or_bridge_sources() {
         // Pin for seq 972: every diagnostic/output write in the shell
         // and the MCP stdio bridge goes through the EPIPE-safe helpers
         // (diag_eprintln!/diag_eprint! here, cli::print_stdout for CLI
         // stdout, the bridge's write_line for JSON-RPC). A bare std
-        // print macro anywhere else reintroduces the panic. diag.rs
-        // itself is the implementation, so it is exempt; comment lines
-        // may name the macros.
+        // print/dbg macro — or a write!/writeln! to stdout/stderr that
+        // unwraps — anywhere else reintroduces the panic. Sweep 170:
+        // both source trees are scanned recursively (bridge modules
+        // beyond main.rs included) and diag.rs itself is scanned too,
+        // tests and all — the matcher blanks comments and literals,
+        // so its own samples and doc mentions do not self-flag and no
+        // blanket exemption is needed. build.rs is not scanned: its
+        // println! lines are cargo's build-script protocol, not app
+        // diagnostics.
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut files = vec![manifest.join("mcp-bridge/src/main.rs")];
-        let mut stack = vec![manifest.join("src")];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).expect("read shell source dir") {
-                let path = entry.expect("source dir entry").path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().is_some_and(|ext| ext == "rs")
-                    && path.file_name().is_some_and(|name| name != "diag.rs")
-                {
-                    files.push(path);
-                }
-            }
-        }
-        assert!(files.len() > 20, "source scan found suspiciously few files");
-        let needles = ["eprintln!(", "println!(", "eprint!(", "print!("];
-        let mut offenders = Vec::new();
-        for file in &files {
-            let text = std::fs::read_to_string(file).expect("read source file");
-            for (index, line) in text.lines().enumerate() {
-                if line.trim_start().starts_with("//") {
-                    continue;
-                }
-                for needle in needles {
-                    // diag_eprintln!( contains eprintln!( as a suffix;
-                    // only a bare macro (not preceded by an identifier
-                    // character) is an offender.
-                    let mut from = 0;
-                    while let Some(at) = line[from..].find(needle) {
-                        let at = from + at;
-                        let bare =
-                            at == 0 || !line[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
-                        if bare {
-                            offenders.push(format!("{}:{}: {}", file.display(), index + 1, line.trim()));
+        let mut files = Vec::new();
+        let mut bridge_files = 0;
+        for (root, is_bridge) in [(manifest.join("src"), false), (manifest.join("mcp-bridge/src"), true)] {
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                for entry in std::fs::read_dir(&dir).expect("read source dir") {
+                    let path = entry.expect("source dir entry").path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else if path.extension().is_some_and(|ext| ext == "rs") {
+                        if is_bridge {
+                            bridge_files += 1;
                         }
-                        from = at + needle.len();
+                        files.push(path);
                     }
                 }
             }
         }
+        files.sort();
+        assert!(files.len() > 20, "source scan found suspiciously few files");
+        assert!(bridge_files >= 1, "bridge source scan found no files");
+        assert!(
+            files.iter().any(|f| f.file_name().is_some_and(|name| name == "diag.rs")),
+            "diag.rs itself must be scanned (no blanket exemption)"
+        );
+        assert!(
+            !files.iter().any(|f| f.file_name().is_some_and(|name| name == "build.rs")),
+            "build.rs cargo directives are not app diagnostics"
+        );
+        let mut offenders = Vec::new();
+        for file in &files {
+            let text = std::fs::read_to_string(file).expect("read source file");
+            for (line, snippet) in bare_print_offenders(&text) {
+                offenders.push(format!("{}:{}: {}", file.display(), line, snippet));
+            }
+        }
         assert!(
             offenders.is_empty(),
-            "bare print macros panic on a closed pipe (seq 972); use \
+            "bare print/dbg macros and unwrapped stdio writes panic on a closed pipe (seq 972); use \
              diag_eprintln!/diag_eprint!/print_stdout instead:\n{}",
             offenders.join("\n")
         );
