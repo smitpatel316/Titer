@@ -19,7 +19,7 @@
 //! and treats a closed pipe as a quiet end of output.
 
 use std::fmt;
-use std::io::{self, Write as _};
+use std::io;
 
 /// Write formatted text to `writer`, ignoring every error. Split out
 /// from the stderr entry points so tests can drive it with a writer
