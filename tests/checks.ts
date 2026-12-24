@@ -56138,6 +56138,58 @@ check("seq 167 remainder M6: a folder's .pzt files resolve to gallery entries in
   deepStrictEqual(sharedTemplatesForFolder(folder, [], {}), []);
 });
 
+// Sweep 167: template folders on Windows paths — backslash paths
+// never matched their files, `C:\` registered as a folder (the root
+// check knew only "/"), labels showed the whole path, and slash
+// variants of one folder registered twice.
+check("sweep 167: template folders handle Windows paths, roots, labels and slash-variant duplicates", () => {
+  // A Windows shared folder lists its .pzt files (either separator
+  // spelling on either side), named from the filename.
+  const winFolder: TemplateFolder = { path: "C:\\Shared", shared: true };
+  deepStrictEqual(
+    sharedTemplatesForFolder(winFolder, ["C:\\Shared\\b.pzt", "C:/Shared/a.pzt", "C:\\Shared\\sub\\c.pzt", "C:\\Other\\d.pzt"], {}).map(
+      (e) => e.name,
+    ),
+    ["a", "b"],
+    "C:\\Shared files list under the folder, subfolder/other files do not",
+  );
+  strictEqual(sharedTemplateName("C:\\Shared\\My Template.pzt", undefined), "My Template");
+  // Drive and UNC roots are refused, like "/" already was.
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "C:\\", shared: true }])), [], "C:\\ refused");
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "C:/", shared: true }])), [], "C:/ refused");
+  deepStrictEqual(
+    parseTemplateFolders(JSON.stringify([{ path: "\\\\server\\share", shared: true }])),
+    [],
+    "UNC share root refused",
+  );
+  deepStrictEqual(addTemplateFolder([], { path: "C:\\", shared: true }), [], "adding C:\\ is a no-op");
+  // A folder under a drive/UNC root is fine and normalizes to "/".
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "C:\\Team\\", shared: true }])), [
+    { path: "C:/Team", shared: true },
+  ]);
+  deepStrictEqual(parseTemplateFolders(JSON.stringify([{ path: "\\\\server\\share\\Team", shared: true }])), [
+    { path: "//server/share/Team", shared: true },
+  ]);
+  // Labels split on backslashes too.
+  strictEqual(templateFolderLabel("C:\\Team"), "Team");
+  strictEqual(templateFolderLabel("C:\\Shared\\Team Templates\\"), "Team Templates");
+  // Slash variants of one folder are duplicates, in parse, add and remove.
+  deepStrictEqual(
+    parseTemplateFolders(
+      JSON.stringify([
+        { path: "C:\\T", shared: true },
+        { path: "C:/T", shared: false },
+        { path: "C://T/", shared: false },
+      ]),
+    ),
+    [{ path: "C:/T", shared: true }],
+    "C:\\T vs C:/T duplicate keeps the first",
+  );
+  const registered = addTemplateFolder([], { path: "C:\\T", shared: true });
+  deepStrictEqual(addTemplateFolder(registered, { path: "C:/T", shared: false }), registered, "slash-variant add is a no-op");
+  deepStrictEqual(removeTemplateFolder(registered, "C:/T"), [], "slash-variant remove unregisters");
+});
+
 // seq 167 B1 (Cmd+N window stamp): a window made by Cmd+N / New Window
 // shows Welcome exactly like a first window — the shell stamps it, and the
 // auto-show decision reads the stamp. Any other fresh window (MCP, a second

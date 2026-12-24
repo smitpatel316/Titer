@@ -294,5 +294,44 @@ await check("turn-off whose write fails leaves notice unsettled and flips nothin
   store.clear();
 });
 
+await check("keep-on with an explicit off and a throwing setItem keeps the off persisted", () => {
+  // Sweep 167: usage already holds an explicit "0"; keep-on
+  // re-writes that same "0", setItem throws, and the OFF retry's
+  // remove deleted the explicit off — unset + never-asked then
+  // resolved ON. An already-equal persisted value is verified
+  // as-is, so the settle persists and the off stands.
+  store.clear();
+  store.set("titer.telemetry-usage", "0");
+  const restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    eq(consent.settleTelemetryNotice(true), true, "settle persists despite the throwing re-write");
+    eq(store.get("titer.telemetry-usage"), "0", "explicit off stays persisted");
+    eq(store.get("titer.telemetry.asked"), "1", "marker settled");
+    allReaders(false, true, "keep-on with prior explicit off, throwing setItem");
+  } finally {
+    restore();
+  }
+  store.clear();
+});
+
+await check("keep-on with usage already on and a throwing setItem settles with the marker", () => {
+  // Sweep 167 companion: an already-persisted "1" is verified
+  // as-is too — a throwing re-write must not leave the notice
+  // unsettled (or the marker unwritten) over a choice already
+  // on disk.
+  store.clear();
+  store.set("titer.telemetry-usage", "1");
+  const restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    eq(consent.settleTelemetryNotice(true), true, "settle persists despite the throwing re-write");
+    eq(store.get("titer.telemetry-usage"), "1", "explicit on stays persisted");
+    eq(store.get("titer.telemetry.asked"), "1", "marker settled");
+    allReaders(true, true, "keep-on with prior explicit on, throwing setItem");
+  } finally {
+    restore();
+  }
+  store.clear();
+});
+
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);
 if (failures.length > 0) process.exit(1);
