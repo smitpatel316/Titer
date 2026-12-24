@@ -27,3 +27,19 @@ export function unresolvedSrcEntries(entries, resolveSource) {
   }
   return bad;
 }
+
+/** A sourceRef is the 32-hex content hash coverage-raw.ts writes
+ *  (sweep 167 C6). Anything else — "../" traversal above all — must
+ *  never be joined into a blob path: a crafted raw entry could
+ *  otherwise make the report read arbitrary .json outside raw. */
+export function isValidSourceRef(ref) {
+  return typeof ref === "string" && /^[0-9a-f]{32}$/.test(ref);
+}
+
+/** Ratchet floors must both exist and be finite (sweep 167 C5).
+ *  The old check `continue`d past a missing floor, so a baseline
+ *  of {} (or a typo'd key) PASSed the ratchet checking nothing. */
+export function baselineFloorsOk(baseline) {
+  return ["servedLinePct", "overallLinePct"].every(
+    (key) => Number.isFinite(baseline?.ts?.[key]));
+}

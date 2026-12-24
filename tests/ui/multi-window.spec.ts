@@ -118,6 +118,7 @@ test("cross-window FIFO: dialog and render spans serialize in arrival order acro
   await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
+  expect(diagB.coverageErrors).toEqual([]);
 });
 
 test("destroyed window's queued dialog does not wedge survivors (forget trigger simulated)", async ({ page }) => {
@@ -137,6 +138,7 @@ test("destroyed window's queued dialog does not wedge survivors (forget trigger 
   await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
+  expect(diagB.coverageErrors).toEqual([]);
   await pageB.close();
   await mwCall(page, "forget", "project-2");
   await expect
@@ -179,6 +181,7 @@ test("storage sync: consent toggled in window A re-reads in window B without rel
   await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
+  expect(diagB.coverageErrors).toEqual([]);
 });
 
 test("launch dialog queue in-window: pending higher priority blocks, withdraw unblocks", async ({ page }) => {
@@ -212,4 +215,5 @@ test("launch dialog queue in-window: pending higher priority blocks, withdraw un
   await diagB.stopCoverage();
   expect(diagB.pageErrors).toEqual([]);
   expect(diagB.consoleErrors).toEqual([]);
+  expect(diagB.coverageErrors).toEqual([]);
 });

@@ -24,7 +24,11 @@ export default defineConfig({
   // fixture load pays the slow transform once, up front, instead of inside
   // a spec's expect timeout under full-suite load.
   globalSetup: "./tests/ui/global-setup.ts",
-  forbidOnly: !!process.env.CI,
+  // Sweep 167 C2: was CI-only, so a local gate (the gate that
+  // actually ships releases) PASSed on a test.only subset while
+  // reporting the whole suite. A focused test is never a gate pass,
+  // locally or in CI; run it by name/grep instead.
+  forbidOnly: true,
   retries: 0,
   use: {
     baseURL,

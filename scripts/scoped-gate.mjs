@@ -63,6 +63,7 @@ const legs = new Map([
   ["sweep146", [npm, "run", "test:sweep146"]],
   ["sweep147", [npm, "run", "test:sweep147"]],
   ["sweep152", [npm, "run", "test:sweep152"]],
+  ["sweep167", [npm, "run", "test:sweep167"]],
   ["plane16", [npm, "run", "test:plane16"]],
   ["plane16b", [npm, "run", "test:plane16b"]],
   ["plane17", [npm, "run", "test:plane17"]],
@@ -132,7 +133,9 @@ function cacheFor(names) {
 }
 
 function gate(requested) {
-  if (!requested.length || requested.includes("--list")) {
+  // Sweep 167: --list anywhere used to list-and-PASS, swallowing
+  // unknown legs beside it and running nothing. Alone or never.
+  if (!requested.length || (requested.length === 1 && requested[0] === "--list")) {
     console.log("npm run gate:scope -- <leg> [<leg> …]");
     console.log([...legs.keys()].join(", "));
     return;
