@@ -1078,8 +1078,10 @@ pub async fn mcp_autostart_if_opted_in(app: AppHandle) {
 // Groups, not one checkbox per tool: every tool belongs to exactly one group
 // (the unit test `allowlist_groups_cover_all_tools_once` pins the
 // inventory), so the enabled groups fully determine the advertised set.
-// The `destructive` group holds the two tools that delete a whole node
-// or run arbitrary scripts (`titer_delete_node`, `titer_run_script`);
+// The `destructive` group holds the tools that delete a whole node,
+// run arbitrary scripts, or persist one with a run-on-open/close hook
+// (`titer_delete_node`, `titer_run_script`, `titer_save_saved_script`,
+// `titer_delete_saved_script`);
 // deleting and overwriting also live elsewhere — `titer_delete_layout`,
 // `titer_delete_drawing_object` and `titer_delete_floating_note` in
 // `graphs`, closing in `project`
@@ -1133,11 +1135,12 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables, plugin analyses, automatic backups and the graph gallery; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses, automatic backups, the graph gallery and the scripts saved in the project; read summaries, results and graphs.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
             "titer_list_gallery",
+            "titer_list_saved_scripts",
             "titer_read_table_summary",
             "titer_read_results",
             "titer_read_graph",
@@ -1311,10 +1314,12 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "destructive",
         label: "Destructive actions",
-        description: "Delete nodes and run scripts.",
+        description: "Delete nodes, run scripts, and save or delete scripts stored in the project (a saved script can run automatically when the project opens or closes).",
         tools: &[
             "titer_delete_node",
             "titer_run_script",
+            "titer_save_saved_script",
+            "titer_delete_saved_script",
         ],
     },
     AllowlistGroup {
@@ -1362,7 +1367,7 @@ pub(super) fn allowed_tools(groups: &HashSet<String>) -> HashSet<String> {
 /// One-time migration (sweep 163): an unversioned (pre-2.16) record
 /// holding exactly the old `["read"]` default gains the default-on
 /// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
-/// installs get the 93 default-on tools instead
+/// installs get the 94 default-on tools instead
 /// of staying read-only forever. Any other unversioned set is an
 /// explicit custom choice: preserved exactly, only stamped. A
 /// versioned record (or one whose `version` is not a number) is

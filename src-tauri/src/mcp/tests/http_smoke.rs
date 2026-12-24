@@ -17,7 +17,7 @@ use super::*;
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 130 tools, so it enables every group first.
+    // this test drives all 133 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -189,6 +189,9 @@ async fn mcp_smoke_job_plumbing_over_http() {
         "titer_apply_method",
         "titer_apply_wand",
         "titer_run_script",
+        "titer_list_saved_scripts",
+        "titer_save_saved_script",
+        "titer_delete_saved_script",
     ] {
         assert!(names.contains(&name), "{name} missing from tools/list: {names:?}");
     }
@@ -1531,6 +1534,140 @@ async fn mcp_smoke_job_plumbing_over_http() {
     .await;
     assert_eq!(empty_script["result"]["isError"], true);
     assert!(call_raw_text(&empty_script).contains("empty"), "empty script: {}", call_raw_text(&empty_script));
+
+    // Saved scripts (seq 964 setScripts closure): list dispatches to
+    // the frontend; save/delete ask first (needs_confirm, nothing
+    // enqueued), then the confirmed calls enqueue their jobs.
+    let script_lister = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for job in script_lister.take_jobs("project-1") {
+            if job.action != "list-saved-scripts" {
+                continue;
+            }
+            let _ = script_lister.complete_job(
+                "project-1",
+                &job.job_id,
+                JobStatus::Done,
+                Some(json!({ "scripts": [{ "id": "s1", "name": "On open", "text": "GoTo D, 1", "runOnOpen": true, "runOnClose": false }] })),
+                None,
+                None,
+            );
+        }
+    });
+    let (saved_list, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(44, "titer_list_saved_scripts", json!({ "project_id": "project-1" })),
+    )
+    .await;
+    assert_eq!(call_text(&saved_list)["scripts"][0]["name"], "On open");
+    assert_eq!(call_text(&saved_list)["scripts"][0]["runOnOpen"], true);
+
+    let (save_unconfirmed, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            45,
+            "titer_save_saved_script",
+            json!({ "project_id": "project-1", "name": "Nightly", "text": "SetInfo 1", "run_on_close": true }),
+        ),
+    )
+    .await;
+    assert_eq!(call_text(&save_unconfirmed)["needs_confirm"], true);
+    assert!(
+        call_raw_text(&save_unconfirmed).contains("runs by itself"),
+        "save warning names the hook consequence: {}",
+        call_raw_text(&save_unconfirmed)
+    );
+    assert!(state.take_jobs("project-1").is_empty(), "unconfirmed save enqueues nothing");
+
+    let script_saver = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for job in script_saver.take_jobs("project-1") {
+            if job.action != "save-saved-script" {
+                continue;
+            }
+            assert_eq!(job.args["name"], "Nightly");
+            assert_eq!(job.args["run_on_close"], true);
+            let _ = script_saver.complete_job(
+                "project-1",
+                &job.job_id,
+                JobStatus::Done,
+                Some(json!({ "script": { "id": "s9", "name": "Nightly", "text": "SetInfo 1", "runOnOpen": false, "runOnClose": true }, "created": true, "count": 2 })),
+                None,
+                None,
+            );
+        }
+    });
+    let (saved_script, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            46,
+            "titer_save_saved_script",
+            json!({ "project_id": "project-1", "name": "Nightly", "text": "SetInfo 1", "run_on_close": true, "confirm": true }),
+        ),
+    )
+    .await;
+    assert_eq!(call_text(&saved_script)["created"], true);
+    assert_eq!(call_text(&saved_script)["script"]["id"], "s9");
+
+    // Empty name/text refuse before the confirm warning.
+    let (save_empty, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(47, "titer_save_saved_script", json!({ "project_id": "project-1", "name": " ", "text": "SetInfo 1" })),
+    )
+    .await;
+    assert_eq!(save_empty["result"]["isError"], true);
+    assert!(call_raw_text(&save_empty).contains("empty"), "empty name: {}", call_raw_text(&save_empty));
+
+    let (delete_unconfirmed, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(48, "titer_delete_saved_script", json!({ "project_id": "project-1", "script_id": "s9" })),
+    )
+    .await;
+    assert_eq!(call_text(&delete_unconfirmed)["needs_confirm"], true);
+    assert!(state.take_jobs("project-1").is_empty(), "unconfirmed delete enqueues nothing");
+
+    let script_deleter = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        for job in script_deleter.take_jobs("project-1") {
+            if job.action != "delete-saved-script" {
+                continue;
+            }
+            assert_eq!(job.args["script_id"], "s9");
+            let _ = script_deleter.complete_job(
+                "project-1",
+                &job.job_id,
+                JobStatus::Done,
+                Some(json!({ "script_id": "s9", "name": "Nightly", "deleted": true, "count": 1 })),
+                None,
+                None,
+            );
+        }
+    });
+    let (deleted_script, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(
+            49,
+            "titer_delete_saved_script",
+            json!({ "project_id": "project-1", "script_id": "s9", "confirm": true }),
+        ),
+    )
+    .await;
+    assert_eq!(call_text(&deleted_script)["deleted"], true);
 
     let resp = client
         .delete(&url)

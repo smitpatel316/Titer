@@ -255,4 +255,159 @@ impl TiterMcpServer {
         )
         .await
     }
+
+    /// List the scripts saved in the project (the Run Script dialog's
+    /// saved-scripts panel), with each script's text and its
+    /// run-on-open/close hooks. Read-only.
+    #[tool(
+        name = "titer_list_saved_scripts",
+        description = "List the scripts saved in the project (File > Run Script's saved-scripts panel): each script's id, name, text, and whether it runs automatically when the project opens (runOnOpen) or closes (runOnClose). Read-only. Save or update one with titer_save_saved_script, remove one with titer_delete_saved_script (both destructive group, opt-in), run text now with titer_run_script.",
+        annotations(
+            title = "List saved scripts",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn list_saved_scripts(
+        &self,
+        Parameters(args): Parameters<GetPreferencesArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        self.run_settings_job(
+            "titer_list_saved_scripts",
+            args.project_id.clone(),
+            "list-saved-scripts",
+            serde_json::json!({}),
+            serde_json::json!({ "project_id": args.project_id }),
+        )
+        .await
+    }
+
+    /// Save a script in the project, or update a saved one (by
+    /// script_id, or by saving under its existing name as the dialog
+    /// does). Destructive group (opt-in) + confirm: a script with a
+    /// run-on-open/close hook executes automatically, and saved
+    /// scripts travel with the project file. The first call (without
+    /// confirm) returns needs_confirm and changes nothing.
+    #[tool(
+        name = "titer_save_saved_script",
+        description = "Save a Prism script in the project (File > Run Script's saved-scripts panel), or update a saved one: pass script_id to update that script (a rename onto another script's name refuses), or omit it to save under name — an existing script of that name is updated in place, a new name creates one. text is the Prism script text, as titer_run_script takes. run_on_open / run_on_close make the script run automatically when the project opens or closes; omit a hook to keep its saved value (off for a new script). The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true to save.",
+        annotations(
+            title = "Save saved script",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn save_saved_script(
+        &self,
+        Parameters(args): Parameters<SaveSavedScriptArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        // The log carries ids, the name, hook choices and the text's
+        // length, never the script text itself.
+        let call_args = serde_json::json!({
+            "project_id": args.project_id, "script_id": args.script_id, "name": args.name,
+            "text_chars": args.text.chars().count(),
+            "run_on_open": args.run_on_open, "run_on_close": args.run_on_close,
+            "confirm": args.confirm,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            if args.name.trim().is_empty() {
+                return Err("“name” is empty — pass the name to save the script under.".into());
+            }
+            if args.text.trim().is_empty() {
+                return Err("“text” is empty — pass the Prism script text to save.".into());
+            }
+            if !args.confirm {
+                return Ok(serde_json::json!({
+                    "project_id": project_id,
+                    "needs_confirm": true,
+                    "warning": format!(
+                        "Saving the script “{}” stores it in the project file, where it travels to whoever opens the project next. If its Run on open or Run on close hook is on, the script then runs by itself when the project opens or closes, replacing project content as titer_run_script does. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true to save it.",
+                        args.name.trim()
+                    ),
+                }));
+            }
+            let job_args = serde_json::json!({
+                "script_id": args.script_id, "name": args.name, "text": args.text,
+                "run_on_open": args.run_on_open, "run_on_close": args.run_on_close,
+            });
+            let job = self.state.enqueue_job(&project_id, "save-saved-script", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_save_saved_script", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_save_saved_script", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Delete one script saved in the project, by id. Destructive
+    /// group (opt-in) + confirm; an unknown id refuses.
+    #[tool(
+        name = "titer_delete_saved_script",
+        description = "Delete one script saved in the project, by script_id (see titer_list_saved_scripts) — the Run Script dialog's Delete. The change is one undo step and reaches the project file when the project is saved. Destructive group (opt-in): the first call (without confirm) returns needs_confirm with a warning and changes nothing; repeat with confirm true to delete. An unknown id refuses.",
+        annotations(
+            title = "Delete saved script",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn delete_saved_script(
+        &self,
+        Parameters(args): Parameters<DeleteSavedScriptArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({
+            "project_id": args.project_id, "script_id": args.script_id, "confirm": args.confirm,
+        });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            if args.script_id.trim().is_empty() {
+                return Err("“script_id” is empty — pass a saved script's id (see titer_list_saved_scripts).".into());
+            }
+            if !args.confirm {
+                return Ok(serde_json::json!({
+                    "project_id": project_id,
+                    "script_id": args.script_id,
+                    "needs_confirm": true,
+                    "warning": "Deleting this saved script removes it from the project, including any Run on open/close hook it carries. The change is one Undo step in Titer, but nothing is written to disk until the project is saved. Repeat with confirm: true to delete it.",
+                }));
+            }
+            let job_args = serde_json::json!({ "script_id": args.script_id });
+            let job = self.state.enqueue_job(&project_id, "delete-saved-script", job_args, serde_json::json!({}))?;
+            let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
+            if done.status == JobStatus::Done {
+                done.result.ok_or_else(|| "The job finished without reporting a result.".to_string())
+            } else {
+                Err(done.error.unwrap_or_else(|| "The job failed.".to_string()))
+            }
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_delete_saved_script", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_delete_saved_script", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
 }

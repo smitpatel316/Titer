@@ -2663,6 +2663,48 @@ pub struct SaveAsTemplateArgs {
     pub instructions: Option<String>,
 }
 
+/// `titer_save_saved_script`: create or update a script saved in the
+/// project (the Run Script dialog's saved-scripts panel).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveSavedScriptArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The saved script to update, by id (see titer_list_saved_scripts).
+    /// Omit to save under `name`: an existing script of that name is
+    /// updated in place, a new name creates a script.
+    #[serde(default)]
+    pub script_id: Option<String>,
+    /// The script's name, as shown in the Run Script dialog.
+    pub name: String,
+    /// The Prism script text (one command per line, as titer_run_script takes).
+    pub text: String,
+    /// Run this script automatically when the project opens. Omit to
+    /// keep the saved value (off for a new script).
+    #[serde(default)]
+    pub run_on_open: Option<bool>,
+    /// Run this script automatically when the project closes. Omit to
+    /// keep the saved value (off for a new script).
+    #[serde(default)]
+    pub run_on_close: Option<bool>,
+    /// Pass true to carry out a save the first call warned about.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// `titer_delete_saved_script`: remove one saved script by id.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteSavedScriptArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The saved script to delete, by id (see titer_list_saved_scripts).
+    pub script_id: String,
+    /// Pass true to carry out a delete the first call warned about.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
 /// `titer_duplicate_gallery_graphs`: the gallery graphs to duplicate.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct DuplicateGalleryGraphsArgs {
