@@ -82,3 +82,50 @@ test("seq963 ROC specimen re-joins to Truth/Score and round-trips in the app", a
   expect(result.writeIssues.some((m: string) => m.includes("derived score columns"))).toBe(true);
   expect(result.backTypes).toEqual(["roc-curve"]);
 });
+
+test("seq962 layout specimen rebuilds as a figure over its regenerated graph in the app", async ({ page }) => {
+  const b64 = readFileSync(
+    join(process.cwd(), "qa", "prism-11", "seq701", "seq701-layout-linked-table.prism"),
+  ).toString("base64");
+  const result = await e2e(page, async (app, arg) => {
+    const bytes = Uint8Array.from(atob(arg), (c) => c.charCodeAt(0));
+    const imported = await app.prism.convertPrism(bytes, "seq701-layout-linked-table.prism");
+    const plans = await app.prism.planGraphRegeneration(await app.prism.loadZip(bytes), imported);
+    const nodes = { ...imported.project.nodes };
+    let seq = 0;
+    const report = app.prism.applyRegenDecisions(
+      plans,
+      plans.map((p: { proposalId: string; reconstructible: boolean }) => ({
+        proposalId: p.proposalId,
+        action: p.reconstructible ? "confirm" : "skip",
+      })),
+      {
+        getState: () => ({ nodes }),
+        createGraph: (parentId: string, graphType: string) => {
+          const id = `e2e-graph-${++seq}`;
+          nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType };
+          return id;
+        },
+        createFigure: (graphIds: string[]) => {
+          const id = `e2e-figure-${++seq}`;
+          nodes[id] = { id, type: "figure", name: "Figure", parentId: null, panels: graphIds };
+          return id;
+        },
+        renameNode: (id: string, name: string) => {
+          if (nodes[id]) nodes[id].name = name;
+        },
+      },
+    );
+    return {
+      layouts: plans.flatMap((p: { layouts?: { title: string }[] }) => (p.layouts ?? []).map((l) => l.title)),
+      figures: report.figures,
+      figureName: report.figures[0] ? nodes[report.figures[0].figureId]?.name : null,
+      warnings: report.warnings,
+    };
+  }, b64);
+  expect(result.layouts).toEqual(["Layout 1", "Layout 1"]);
+  expect(result.figures).toHaveLength(1);
+  expect(result.figures[0].graphIds).toHaveLength(1);
+  expect(result.figureName).toBe("Layout 1");
+  expect(result.warnings.some((w: string) => w.includes("Estimation Plot"))).toBe(true);
+});

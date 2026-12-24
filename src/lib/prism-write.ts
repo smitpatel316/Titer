@@ -1080,6 +1080,35 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
       } else {
         format = "column";
         dataFormat = uniform ? sets[0].dataFormat : "y_single";
+        // Seq 963 round-trip: a Prism nested table imports as Column
+        // (convert-back is a user step), so its nested t / nested
+        // ANOVA child would have no writable shape and register
+        // not-written forever. When such an analysis sits on a
+        // column table whose datasets already form uniform
+        // y_replicates groups — exactly the imported nested shape —
+        // write the table in Prism's nested format (the seq963b
+        // specimen shape) so the analysis writes with it. Named in
+        // the report, never silent; a column table without a nested
+        // analysis is untouched.
+        const hasNestedAnalysis = Object.values(project.nodes).some(
+          (n) =>
+            n.type === "analysis" &&
+            n.parentId === table.id &&
+            (n.analysisType === "nested-t-test" || n.analysisType === "nested-anova"),
+        );
+        const nestedShape =
+          sets.length >= 2 &&
+          sets.every((set) => set.dataFormat === "y_replicates" && set.columns.length >= 2) &&
+          sets.every((set) => set.columns.length === sets[0].columns.length);
+        if (tableType === "column" && hasNestedAnalysis && nestedShape) {
+          format = "nested";
+          dataFormat = "y_replicates";
+          replicatesCount = sets[0].columns.length;
+          issues.push({
+            severity: "warning",
+            message: `${displayName} is a Column table carrying a nested analysis — its uniform replicate groups were written in Prism's nested table format so the nested analysis writes with it (the imported-nested-table shape, seq963b).`,
+          });
+        }
       }
     }
 
@@ -2423,7 +2452,16 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         const reasons: string[] = [];
         const resolveSet = (title: string): number => {
           const exact = info.datasetTitles.indexOf(title);
-          return exact >= 0 ? exact : info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+          if (exact >= 0) return exact;
+          const prefixed = info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
+          if (prefixed >= 0) return prefixed;
+          // Seq 963 round-trip: an imported descriptive analysis names
+          // its inputs by first subcolumn ("Alpha_1") while the written
+          // dataset is the replicate group ("Alpha"). Resolve the
+          // subcolumn name to its dataset — the duplicate check in
+          // resolveInputs963 still refuses two subcolumns of one set.
+          const sub = /^(.*)_\d+$/.exec(title);
+          return sub ? info.datasetTitles.indexOf(sub[1]) : -1;
         };
         const inputOf = (pos: number): { uid: string; title: string; idx: string; pos: number } => ({
           uid: info.datasetUids[pos] ?? "",
@@ -3140,9 +3178,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // (Šídák all-vs-all captured; NO_TESTS by the corpus
           // postTests shape) on a nested table, one y_replicates
           // dataset per group.
-          if (table.tableType !== "nested")
-            reasons.push(`its table “${table.name}” is not a nested table`);
-          else if (info.format !== "nested")
+          if (info.format !== "nested")
             reasons.push(
               `its table “${table.name}” was written as a ${info.format} table, not nested — its columns do not form uniform replicate groups, so a nested analysis sheet has no verified shape on it`,
             );

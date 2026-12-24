@@ -354,7 +354,7 @@ export function importWarnings(report: ConvertReport): string[] {
   }
   if (report.layoutsNotTransferred) {
     warnings.push(
-      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — Regenerate graphs… rebuilds each as a figure over its regenerated graphs.`,
     );
   }
   if (report.orphanSheetsIgnored || report.unreferencedTablesIgnored) {
