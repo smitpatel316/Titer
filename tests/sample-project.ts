@@ -1,7 +1,9 @@
 /// <reference types="node" />
 // The sample project: HLX-101, a made-up compound against pancreatic cancer, told as a
 // paper's figures are, in the sidebar's order: cells, then mice, then omics, then
-// patients. Seven of the eight table types, each with the test its data call for and graphs drawn as
+// patients — the tables grouped into a named folder per stage (seq 971). Seven of the eight table
+// types, each with the test its data call for (the day-21 volumes get a Shapiro-Wilk normality
+// check before their ANOVA) and graphs drawn as
 // they would be published (one color per treatment arm throughout), on realistic data
 // drawn from a fixed seed. Every variant of every test is checked by the reference tests,
 // not here. `npm run sample` writes it to `samples/Titer Sample.hlx`; `npm test` checks
@@ -15,6 +17,7 @@ import {
   type GraphType,
   type ProjectNode,
   type TableData,
+  type TableFolder,
   type TableType,
   type TagColor,
   type Transform,
@@ -296,6 +299,10 @@ const arms = (...names: string[]) => ({
     excluded: ["3,2"],
   });
   analysis("t-volume", "a-volume-desc", "Descriptive statistics", "descriptive-statistics");
+  // Before the ANOVA, whether each arm's volumes look normal (seq 971).
+  analysis("t-volume", "a-volume-normality", "Normality tests (Shapiro-Wilk)", "shapiro-wilk", {
+    test: "shapiro-wilk",
+  });
   // Each treatment against the vehicle: Dunnett's test, not every pair.
   analysis("t-volume", "a-volume", "One-way ANOVA + Dunnett (vs. vehicle)", "anova", {
     posthoc: "dunnett",
@@ -773,6 +780,26 @@ const TOP_GENES = ["CDKN1A", "GADD45A", "BAX", "PMAIP1", "TP53I3", "MYC", "CCND1
   });
 }
 
+// ── Folders (seq 971) ────────────────────────────────────────────────────
+
+// One folder per stage of the story, in the sidebar's order. Every table
+// sits in exactly one; the nested-replicates table is a mouse experiment,
+// so it groups with the mice even though it is defined after them.
+const tableFolders: TableFolder[] = [
+  { id: "folder-cells", name: "Cells", color: "blue" },
+  { id: "folder-mice", name: "Mice", color: "green" },
+  { id: "folder-omics", name: "Omics", color: "purple" },
+  { id: "folder-patients", name: "Patients", color: "orange" },
+];
+const FOLDER_TABLES: Record<string, string[]> = {
+  "folder-cells": ["t-viab", "t-panc", "t-kinase"],
+  "folder-mice": ["t-growth", "t-volume", "t-volume-pct", "t-pk", "t-pkpd", "t-il6", "t-immune", "t-surv", "t-nested"],
+  "folder-omics": ["t-rnaseq", "t-genes", "t-deseq"],
+  "folder-patients": ["t-ki67", "t-elisa", "t-markers", "t-response", "t-exposure"],
+};
+for (const [folderId, tableIds] of Object.entries(FOLDER_TABLES))
+  for (const tableId of tableIds) nodes[tableId].folderId = folderId;
+
 // ── Tags ─────────────────────────────────────────────────────────────────
 
 // As a lab would: red, the key results; green, the paper's figures; blue, the supplementary
@@ -820,7 +847,13 @@ tag("g-exposure", "purple");
   childOrder["f-main"] = [];
 }
 
-export const sampleProject: ProjectFilePayload = { nodes, rootOrder, childOrder, activeNodeId: "g-volume-dots" };
+export const sampleProject: ProjectFilePayload = {
+  nodes,
+  rootOrder,
+  childOrder,
+  activeNodeId: "g-volume-dots",
+  tableFolders,
+};
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const folder = new URL("../samples/", import.meta.url);
@@ -828,6 +861,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(new URL("Titer Sample.hlx", folder), serializeProjectFile(sampleProject));
   const count = (type: string) => Object.values(nodes).filter((n) => n.type === type).length;
   console.log(
-    `samples/Titer Sample.hlx: ${count("table")} tables, ${count("analysis")} analyses, ${count("graph")} graphs, ${count("figure")} figures.`,
+    `samples/Titer Sample.hlx: ${count("table")} tables in ${tableFolders.length} folders, ${count("analysis")} analyses, ${count("graph")} graphs, ${count("figure")} figures.`,
   );
 }
