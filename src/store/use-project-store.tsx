@@ -197,6 +197,15 @@ export interface ProjectState extends Content {
   filePath: string | null;
   /** True if there are changes since the last save. Drives the close-button dot. */
   isDirty: boolean;
+  /** The content as last saved (or as loaded / as a fresh project
+   *  started), by reference identity (seq 968): undo/redo snapshots
+   *  share the immutable field references, so landing exactly on this
+   *  content clears `isDirty` and any divergence re-dirties. Null when
+   *  no saved state is known — a load that arrived edited, or a save
+   *  an edit raced (the written content is then no longer at hand) —
+   *  and undo then stays dirty, as before. Not content itself: never
+   *  saved, never in an undo snapshot. */
+  savedContent?: Content | null;
   /** Monotonic content-revision counter, bumped on every mutating action. A save
    *  snapshots it before writing and only clears `isDirty` if it hasn't changed
    *  by the time the (async) write resolves — so an edit made mid-save is never
@@ -229,6 +238,39 @@ export interface ProjectState extends Content {
 }
 
 export type Step = { label: string; content: Content };
+
+/** A state's content fields as one identity (seq 968). The optional
+ *  keys are present even when unset, matching the undo snapshots, so
+ *  a change that added scripts/layouts/folders can't compare equal
+ *  to a saved state that lacked them. */
+function contentOf(state: Content): Content {
+  return {
+    nodes: state.nodes,
+    rootOrder: state.rootOrder,
+    childOrder: state.childOrder,
+    projectName: state.projectName,
+    scripts: state.scripts,
+    savedLayouts: state.savedLayouts,
+    tableFolders: state.tableFolders,
+  };
+}
+
+/** Whether `content` is exactly the saved content, field by field.
+ *  Identity, not deep equality: snapshots share references with the
+ *  state they were taken from, so only a true return to the saved
+ *  state matches — retyping the same values by hand stays dirty. */
+function isSavedContent(content: Content, saved: Content | null | undefined): boolean {
+  return (
+    saved != null &&
+    content.nodes === saved.nodes &&
+    content.rootOrder === saved.rootOrder &&
+    content.childOrder === saved.childOrder &&
+    content.projectName === saved.projectName &&
+    content.scripts === saved.scripts &&
+    content.savedLayouts === saved.savedLayouts &&
+    content.tableFolders === saved.tableFolders
+  );
+}
 
 /** Undo depth: at most this many steps, and (below) at most a bounded
  *  amount of retained table data — whichever bites first. */
@@ -908,15 +950,21 @@ export function makeInitialState(): ProjectState {
     tableType: "column",
     data: TABLES.column.defaultData(),
   };
+  const nodes = { [first.id]: first };
+  const rootOrder = [first.id];
+  const childOrder = { [first.id]: [] };
   return {
-    nodes: { [first.id]: first },
-    rootOrder: [first.id],
-    childOrder: { [first.id]: [] },
+    nodes,
+    rootOrder,
+    childOrder,
     activeNodeId: first.id,
     recentNodeIds: [first.id],
     selector: null,
     filePath: null,
     isDirty: false,
+    // A fresh project starts clean, so undoing back to this exact
+    // content clears the dirty mark again (seq 968).
+    savedContent: { nodes, rootOrder, childOrder },
     revision: 0,
     openError: null,
     undoNotice: null,
@@ -2822,7 +2870,10 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         ...history,
         activeNodeId,
         lastChange: null,
-        isDirty: true,
+        // Seq 968: landing exactly on the saved content is clean —
+        // undoing every change since the save drops the unsaved dot
+        // and the close prompt; redoing away from it re-dirties.
+        isDirty: !isSavedContent(restored.content, state.savedContent),
         // Sweep 159: the display unfold survives undo only for a
         // folder the restored content still holds.
         transientUnfoldedFolderIds: (state.transientUnfoldedFolderIds ?? []).filter((id) =>
@@ -2846,6 +2897,19 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
         selector: null,
         filePath: action.filePath,
         isDirty: action.edited ?? false,
+        // Seq 968: a clean load's content is the saved state; an
+        // edited load (repaired / older file) has none at hand.
+        savedContent: action.edited
+          ? null
+          : contentOf({
+              nodes: action.nodes,
+              rootOrder: action.rootOrder,
+              childOrder: action.childOrder,
+              projectName: action.projectName,
+              scripts: action.scripts?.length ? action.scripts : undefined,
+              savedLayouts: action.savedLayouts?.length ? action.savedLayouts : undefined,
+              tableFolders: action.tableFolders?.length ? action.tableFolders : undefined,
+            }),
         revision: state.revision, // bumped by the reducer wrapper (load is a MUTATING action)
         past: [],
         future: [],
@@ -2870,15 +2934,24 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // after Undo (labels and order unchanged).
       const filePath = action.filePath ? normalizePath(action.filePath) : action.filePath;
       const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
-      const past = rebaseHistorySteps(state.past, state.filePath, filePath);
-      const future = rebaseHistorySteps(state.future, state.filePath, filePath);
+      // Share the rebased identity with any history snapshot holding
+      // the same nodes, so undoing back to the saved state still
+      // compares identical after a Save As rebase (seq 968).
+      const rebased = new Map([[state.nodes, nodes]]);
+      const past = rebaseHistorySteps(state.past, state.filePath, filePath, rebased);
+      const future = rebaseHistorySteps(state.future, state.filePath, filePath, rebased);
+      const raced = state.revision !== action.savedRevision;
       return {
         ...state,
         nodes,
         filePath,
         past,
         future,
-        isDirty: state.revision !== action.savedRevision,
+        isDirty: raced,
+        // Seq 968: the written content is the saved state — unless an
+        // edit raced the write, when the written content is no longer
+        // at hand and undo conservatively stays dirty until next save.
+        savedContent: raced ? null : contentOf({ ...state, nodes }),
       };
     }
     case "relocate": {
@@ -2888,7 +2961,10 @@ const rootOrder = insertTableAndInfo(state.rootOrder, state.nodes, tableId, info
       // changes stay unsaved; a rebase that changed a ref marks the
       // project dirty, because the moved file still holds the old
       // spellings until the next save rewrites them. History snapshots
-      // rebase with the live nodes, as markSaved does.
+      // rebase with the live nodes, as markSaved does. The saved
+      // content (seq 968) keeps the old spellings — that is what the
+      // moved file holds — so undoing to a rebased snapshot stays
+      // dirty until a save rewrites the refs.
       const filePath = normalizePath(action.filePath);
       const nodes = rebaseLinkedImageNodes(state.nodes, state.filePath, filePath);
       const past = rebaseHistorySteps(state.past, state.filePath, filePath);
@@ -3118,11 +3194,18 @@ function rebaseHistorySteps(
   steps: Step[],
   oldProjectPath: string | null,
   newProjectPath: string | null,
+  known?: Map<Record<string, ProjectNode>, Record<string, ProjectNode>>,
 ): Step[] {
   if (!oldProjectPath || !newProjectPath || oldProjectPath === newProjectPath) return steps;
   let next: Step[] | null = null;
   steps.forEach((step, i) => {
-    const nodes = rebaseLinkedImageNodes(step.content.nodes, oldProjectPath, newProjectPath);
+    // A snapshot holding nodes already rebased for the live state
+    // reuses that exact result, keeping saved-state identity (seq 968).
+    let nodes = known?.get(step.content.nodes);
+    if (!nodes) {
+      nodes = rebaseLinkedImageNodes(step.content.nodes, oldProjectPath, newProjectPath);
+      known?.set(step.content.nodes, nodes);
+    }
     if (nodes === step.content.nodes) return;
     next ??= [...steps];
     next[i] = { ...step, content: { ...step.content, nodes } };

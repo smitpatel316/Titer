@@ -319,7 +319,8 @@ check("#12: non-thousands strings are left alone", () => {
     "1,234,56",
     "1,234.5.6",
     "hello, world",
-    "1 234",
+    // "1 234" was a negative here until seq 969 made space grouping
+    // a convert offer; its pins live in tests/helix118/seq968-969.ts.
     ",500",
     "1234",
     "1.5",
