@@ -370,6 +370,11 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       cffDate !== undefined && cffDate >= "2026-12-23",
       "CITATION.cff date must be on/after the 2.17.0 merge date (roll at publish)",
     );
+    const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
+    ok(
+      !Number.isNaN(cffParsed) && new Date(cffParsed).toISOString().slice(0, 10) === cffDate,
+      "CITATION.cff date-released must be a valid calendar date",
+    );
     // Sweep 167 docs-truth: #516 leaves the first-run notice
     // unsettled when persisting the choice fails, so it shows
     // again next launch — privacy.md must not promise once/never
