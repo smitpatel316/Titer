@@ -199,7 +199,13 @@ Gaps found and closed in this lane:
   enforces the shell's per-command extension allowlists and error
   prefixes (`file_io.rs`), and `open_projects` emits `open-in-tab`
   for seeded files like the shell does. A mock that is kinder than
-  the shell proves a shell that does not exist.
+  the shell proves a shell that does not exist. Sweep 167 closed
+  the remaining gaps: `open_projects` rejects `{kind:"gone"}` for
+  an unseeded path (opening nothing), `read_*_bytes` return base64
+  with the shell's caps and `read_image_bytes` containment, and
+  text reads mirror the strict-UTF-8 / data-decode split.
+  `test.only` is forbidden locally too, not just in CI — a local
+  gate must never PASS on a focused subset.
 - **Parallel lanes/shards:** the Vite port was hardcoded (4178), so a
   second lane's suite on one box died instantly. `TITER_E2E_PORT`
   overrides it (default unchanged):
@@ -208,7 +214,10 @@ Gaps found and closed in this lane:
   (`test-results-<port>`, or `TITER_E2E_OUTPUT_DIR`) and its own
   coverage raw dir (`coverage/raw-<port>`, or
   `TITER_COVERAGE_RAW_DIR`), so parallel runs cannot delete or mix
-  each other's traces or coverage.
+  each other's traces or coverage. The runner only ever
+  recursively deletes `coverage/raw` / `coverage/raw-<port>` under
+  the repo (no symlink components) — a traversal-shaped raw dir or
+  port is refused before anything is deleted (sweep 167).
 - Fixed sleeps: status-live's 6.5 s auto-dismiss sleep is now a fake
   clock fast-forward; eyedropper6's 500 ms waits are observable-state
   polls and its unasserted /tmp screenshots are gone. Most remaining

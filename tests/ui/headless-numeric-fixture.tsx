@@ -13,28 +13,13 @@
 // titer_list_tables / titer_read_table_summary / titer_read_results.
 import { tauriMock, setTauriInvokeHandler, TAURI_MOCK_FALLTHROUGH } from "./tauri-internals-mock";
 
-// The real read_*_bytes commands return base64 (src/native.ts wraps
-// them with atob), but the mock answers number[] — fixture-side wrap
-// converts the mock's array to the base64 the app expects, leaving
-// every other command untouched. (Integrator: fold into the mock's
-// read_*_bytes cases at drain; this lane must not edit the mock.)
+// Sweep 167 C4: the mock's read_*_bytes now return base64 like the
+// shell, so the fixture-side number[]->base64 wrap is gone (it would
+// double-convert). mockInvoke is the mock's own invoke, kept for
+// raw flow-column reads below.
 type InvokeFn = (command: string, args?: unknown, options?: unknown) => Promise<unknown>;
-let mockInvoke: InvokeFn;
-{
-  const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: InvokeFn } }).__TAURI_INTERNALS__;
-  const origInvoke = internals.invoke;
-  mockInvoke = origInvoke;
-  internals.invoke = async (command: string, args?: unknown, options?: unknown) => {
-    if (command === "read_prism_bytes" || command === "read_data_bytes" || command === "read_image_bytes") {
-      const arr = (await origInvoke(command, args, options)) as number[];
-      const u8 = Uint8Array.from(arr);
-      let bin = "";
-      for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
-      return btoa(bin);
-    }
-    return origInvoke(command, args, options);
-  };
-}
+const mockInvoke: InvokeFn =
+  (window as unknown as { __TAURI_INTERNALS__: { invoke: InvokeFn } }).__TAURI_INTERNALS__.invoke;
 
 // Fixture-side bridge extensions via the mock's own bespoke-handler
 // hook (this lane must not edit the shared mock; integrator: fold
