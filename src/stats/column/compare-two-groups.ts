@@ -611,8 +611,10 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
     const p = withDefaults(params);
     const rows = p.paired ? ` ${matchedRowsNote(dataGroups(columns).slice(0, 2))}` : "";
     // Rank tests state their own approximation honestly: ties (or zero
-    // paired differences) take R off the exact distribution, and the
-    // AUC interval is Hanley–McNeil's closed form, not a bootstrap.
+    // paired differences) keep R 4.6 on the exact conditional
+    // distribution below its size thresholds and take it to the
+    // normal approximation above them, and the AUC interval is
+    // Hanley–McNeil's closed form, not a bootstrap.
     const rankNote = (() => {
       if (p.gaussian) return "";
       if (p.paired) {
@@ -667,8 +669,10 @@ export const compareTwoGroupsSpec: ColumnTestSpec<CompareTwoGroupsParams> = {
               // fewer than 50 finite values (sweep 132: the threshold is
               // per-group, not total n — a tied 30+30 is exact); the
               // normal approximation takes over once either group is 50+.
-              // (Paired/one-sample exactness does require no ties, so
-              // the paired note above stands.)
+              // (Paired/one-sample likewise: R 4.6 computes the
+              // exact conditional P with tied |differences| below
+              // 50 non-zero differences — see the paired note
+              // above; sweep 167 removed the stale no-ties claim.)
               ` Tied values present — the P value uses the exact conditional distribution, not the normal approximation.`
             : ` Tied values present — the P value uses the normal approximation with tie correction, not the exact distribution.`
           : "")

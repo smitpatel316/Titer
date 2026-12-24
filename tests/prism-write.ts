@@ -3249,5 +3249,109 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     rocHex163.report.analysesUnsupported.join(" | "));
 }
 
+// Sweep 167 pins (UNRUN in the fix lane; gate owed): descriptive
+// XY/nested import covers every subcolumn, writer AVERAGE divergence
+// warning (grouped/XY + summary variant), ROC rejoin numeric
+// multiset + normalized labels, nested import exactly-2 / dropped
+// empty warned / selected+Dunnett registered.
+{
+  const xyBytes = await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963b-descriptive-xy.prism"));
+  const xyImported = await convertPrism(new Uint8Array(xyBytes), "seq963b-descriptive-xy.prism");
+  const xyDesc = (Object.values(xyImported.project.nodes).filter((n: any) => n.type === "analysis") as any[])
+    .find((n) => n.analysisType === "descriptive-statistics");
+  check("S167a descriptive XY import sets cover all subcolumns",
+    JSON.stringify(xyDesc?.analysisParams?.sets) === JSON.stringify(["Alpha_1", "Alpha_2", "Beta_1", "Beta_2"]),
+    JSON.stringify(xyDesc?.analysisParams));
+
+  const ana167 = (id: string, parentId: string, analysisType: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId, analysisType, analysisParams,
+  });
+  const proj167: any = {
+    nodes: {
+      t_grp167: { id: "t_grp167", type: "table", name: "Grouped167", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Y1", "Control:Y2", "Treated:Y1", "Treated:Y2"], groups: 2, replicates: 2,
+          rows: [["Low", "10", "11", "13", "14"], ["High", "18", "19", "27", "28"]] } },
+      desc_grp167: ana167("desc_grp167", "t_grp167", "descriptive-statistics", { sets: ["Control", "Treated"] }),
+      t_xy167: { id: "t_xy167", type: "table", name: "XY167", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Alpha:Y1", "Alpha:Y2", "Beta:Y1", "Beta:Y2"],
+          rows: [["r1", "1", "5.0", "5.2", "12.0", "12.4"], ["r2", "2", "5.4", "5.1", "12.8", "12.2"]] } },
+      desc_xy167: ana167("desc_xy167", "t_xy167", "descriptive-statistics", { sets: ["Alpha", "Beta"] }),
+      t_sum167: { id: "t_sum167", type: "table", name: "Summary167", parentId: null, tableType: "grouped",
+        data: { columns: ["Title", "Control:Mean", "Control:SD", "Control:N", "Treated:Mean", "Treated:SD", "Treated:N"],
+          groups: 2, replicates: 3, summaryFormat: "mean-sd-n",
+          rows: [["Low", "10", "1", "3", "13", "1", "3"], ["High", "18", "2", "3", "27", "2", "3"]] } },
+      desc_sum167: ana167("desc_sum167", "t_sum167", "descriptive-statistics", { sets: ["Control", "Treated"] }),
+      t_nest167: { id: "t_nest167", type: "table", name: "Nested167", parentId: null, tableType: "nested",
+        data: { columns: ["Title", "Control_1", "Control_2", "Control_3", "Low_1", "Low_2", "Low_3", "High_1", "High_2", "High_3", "Empty_1", "Empty_2", "Empty_3"],
+          groups: 4, subgroups: 3, replicates: 3,
+          rows: [["Exp1", "10", "11", "9", "14", "15", "13", "20", "21", "19", null, null, null],
+                 ["Exp2", "12", "11", "13", "16", "15", "17", "22", "21", "23", null, null, null],
+                 ["Exp3", "9", "10", "11", "13", "14", "15", "19", "20", "21", null, null, null],
+                 ["Exp4", "11", "12", "10", "15", "16", "14", "21", "22", "20", null, null, null]] } },
+      desc_nest167: ana167("desc_nest167", "t_nest167", "descriptive-statistics", { sets: ["Control", "Low"] }),
+      na167: ana167("na167", "t_nest167", "nested-anova", { posthoc: "sidak", sets: ["Control", "Low", "High", "Empty"] }),
+      na_sel167: ana167("na_sel167", "t_nest167", "nested-anova",
+        { posthoc: "dunnett", comparisonScope: "selected", control: "Control", compared: [], sets: ["Control", "Low", "High"] }),
+      t_roc167: { id: "t_roc167", type: "table", name: "Roc167", parentId: null, tableType: "column",
+        data: { columns: ["Title", "Truth", "Score"],
+          rows: [[null, "0.0", "0.10"], [null, "0.0", "0.50"], [null, "1.0", "0.90"], [null, "1.0", "1.0"]] } },
+      roc167: ana167("roc167", "t_roc167", "roc-curve", { truth: "Truth", score: "Score", positive: "1.0" }),
+    },
+    rootOrder: ["t_grp167", "t_xy167", "t_sum167", "t_nest167", "t_roc167"],
+    childOrder: { t_grp167: ["desc_grp167"], t_xy167: ["desc_xy167"], t_sum167: ["desc_sum167"],
+      t_nest167: ["desc_nest167", "na167", "na_sel167"], t_roc167: ["roc167"] },
+    activeNodeId: "t_grp167",
+  };
+  const written167 = await writePrism(proj167 as never, "2.17.0");
+  const issues167 = written167.report.issues.map((i) => i.message);
+  check("S167b writer descriptive AVERAGE divergence warned (grouped + XY)",
+    issues167.some((m) => m.includes("desc_grp167") && m.includes("handleReplicatesAs AVERAGE")) &&
+    issues167.some((m) => m.includes("desc_xy167") && m.includes("handleReplicatesAs AVERAGE")),
+    issues167.join(" | "));
+  check("S167c writer descriptive summary variant named",
+    issues167.some((m) => m.includes("desc_sum167") && m.includes("summary subcolumns") && m.includes("Mean/SD/N")),
+    issues167.join(" | "));
+  check("S167d nested writer warns dropped empty group",
+    issues167.some((m) => m.includes("na167") && m.includes("written without") && m.includes("Empty")),
+    issues167.join(" | "));
+  check("S167e nested selected+Dunnett registered, not written",
+    written167.report.analysesNotWritten.some((x) => x.startsWith("na_sel167") && x.includes("selected")),
+    written167.report.analysesNotWritten.join(" | "));
+
+  const back167 = await convertPrism(written167.bytes, "s167.prism");
+  const backNodes167 = Object.values(back167.project.nodes) as any[];
+  const nestDesc167 = backNodes167.find((n) => n.name === "desc_nest167");
+  check("S167f descriptive nested import sets cover all subcolumns",
+    JSON.stringify(nestDesc167?.analysisParams?.sets) ===
+      JSON.stringify(["Control_1", "Control_2", "Control_3", "Low_1", "Low_2", "Low_3"]),
+    JSON.stringify(nestDesc167?.analysisParams));
+  // ROC scores spelled 1.0/0.50 and truth labels 1.0/0.0: the exact
+  // written shape is recognized numerically, so no orphan table.
+  const rocTables167 = backNodes167.filter((n) => n.type === "table" && /Roc167/.test(n.name));
+  check("S167g ROC rejoin numeric multiset + normalized labels (no orphan)",
+    rocTables167.length === 1 && backNodes167.some((n) => n.analysisType === "roc-curve"),
+    rocTables167.map((n) => n.name).join(" | "));
+
+  // Nested t import with three input datasets registers (exactly 2):
+  // mutate the written nested ANOVA sheet's class to NESTED_T_TEST.
+  const z167 = await JSZip.loadAsync(written167.bytes);
+  for (const path of Object.keys(z167.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const sheet = JSON.parse(await z167.file(path)!.async("string"));
+    if (sheet.title !== "na167") continue;
+    sheet.analysisClass = "NESTED_T_TEST";
+    z167.file(path, JSON.stringify(sheet));
+    const paramsPath = path.replace("/sheet.json", "/parameters.json");
+    const params = JSON.parse(await z167.file(paramsPath)!.async("string"));
+    params.analysisClass = "NESTED_T_TEST";
+    z167.file(paramsPath, JSON.stringify(params));
+  }
+  const mutated167 = await convertPrism(await z167.generateAsync({ type: "uint8array" }), "s167-nested-t3.prism");
+  check("S167h nested t import requires exactly 2 groups",
+    mutated167.report.analysesUnsupported.some((x) => x.includes("na167") && x.includes("exactly 2")),
+    mutated167.report.analysesUnsupported.join(" | "));
+}
+
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

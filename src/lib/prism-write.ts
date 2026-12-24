@@ -2413,11 +2413,14 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // qa/prism-11/seq701 and qa/prism-11/seq963 (descriptive
         // defaults + all-options, ROC control/patient + swapped/
         // fraction, Spearman control-vs-all, Yates, trend, RM
-        // two-way rows-matched). Anything with no observed corpus
+        // two-way rows-matched; seq963b addendum: descriptive on
+        // grouped/XY/nested, ROC on grouped, RM post-tests, nested
+        // t / nested ANOVA). Anything with no observed corpus
         // value (nonparametric two-way, Kendall — which does not
         // exist in Prism 11.2 — categorical predictors, cells/
         // marginal-mean post-hoc targets, selected-pairs two-way
-        // comparisons, descriptive/ROC off a column table)
+        // or nested comparisons, descriptive SUB_COLUMN/COLUMN
+        // semantics, ROC Wilson/Clopper-Pearson writing)
         // registers, never guesses.
         const kind = node.analysisType;
         const reasons: string[] = [];
@@ -3041,7 +3044,33 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             reasons.push(
               `its table “${table.name}” was written as a ${info.format} table — a descriptive-statistics sheet needs a column, grouped, XY or nested shape (seq963b)`,
             );
-          const resolvedDesc963 = resolveInputs963(setsParam963() ?? defaultTitles963);
+          // Sweep 167: an imported XY/nested descriptive names every
+          // subcolumn (Alpha_1, Alpha_2) — those collapse back to
+          // their one written dataset here, instead of registering
+          // as unresolved/duplicate. A repeated identical title
+          // still registers.
+          const descTitles963 = setsParam963() ?? defaultTitles963;
+          const resolvedDesc963: Input963[] = [];
+          {
+            const seenTitles = new Set<string>();
+            const seenPos = new Set<number>();
+            for (const title of descTitles963) {
+              if (seenTitles.has(title)) {
+                reasons.push("two of its data sets resolve to the same dataset");
+                continue;
+              }
+              seenTitles.add(title);
+              let pos = resolveSet(title);
+              if (pos < 0) pos = resolveSet(title.replace(/(_\d+|:Y\d+|_MEAN)$/, ""));
+              if (pos < 0) {
+                reasons.push(`dataset “${title}” is not in table “${table.name}”`);
+                continue;
+              }
+              if (seenPos.has(pos)) continue;
+              seenPos.add(pos);
+              resolvedDesc963.push(inputOf(pos));
+            }
+          }
           const inputs = resolvedDesc963.filter((i) => datasetHasNumeric963(i.pos));
           const excludedDesc963 = resolvedDesc963.filter((i) => !inputs.includes(i));
           if (inputs.length < 1)
@@ -3093,6 +3122,31 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             severity: "warning",
             message: `“${node.name}” was written with the geometric mean calculated — Prism also reports the geometric SD factor, which Titer does not compute, so that factor appears in Prism with no Titer counterpart.`,
           });
+          // Sweep 167: handleReplicatesAs AVERAGE diverges from
+          // Titer whenever an input dataset holds more than one
+          // subcolumn (grouped/XY/nested replicates, or summary
+          // subcolumns) — Prism descriptives run on the per-row
+          // mean of the subcolumns, Titer reports each subcolumn
+          // separately. The comment above claimed this was named;
+          // no warning was actually emitted.
+          const multiDesc963 = inputs.filter((i) => (info.datasetColumns[i.pos] ?? []).length > 1);
+          if (multiDesc963.length) {
+            const summaryDesc963 =
+              (table.data !== undefined && summaryFormatOf(table.data) !== "replicates") ||
+              multiDesc963.some((i) =>
+                (info.datasetColumns[i.pos] ?? []).some((c) =>
+                  /(_MEAN|:Mean)$/.test(table.data?.columns[c + 1] ?? ""),
+                ),
+              );
+            issues.push({
+              severity: "warning",
+              message:
+                `“${node.name}” was written with handleReplicatesAs AVERAGE over ${multiDesc963.map((i) => `“${i.title}”`).join(", ")} — Prism averages the subcolumns in each row before computing descriptives, while Titer reports each subcolumn separately, so Prism's row-mean descriptives can differ from Titer's per-subcolumn values.` +
+                (summaryDesc963
+                  ? " These are summary subcolumns (Mean/SD/N-style): Prism treats them as replicates and averages them too, so its descriptives are of the averaged Mean/SD/N values, not of the underlying data."
+                  : ""),
+            });
+          }
         } else if (kind === "roc-curve") {
           // Seq963 specimens: ROC_CURVE over Control/Patient score
           // columns (defaults Percentage, Wilson/Brown, 95%). The
@@ -3148,6 +3202,17 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             );
           const resolvedNested963 = resolveInputs963(setsParam963() ?? defaultTitles963);
           const inputs = resolvedNested963.filter((i) => datasetHasNumeric963(i.pos));
+          // Sweep 167: an empty (no-numbers) group dropped from the
+          // inputs is named, as descriptive already did — silently
+          // writing a 3-group ANOVA for a 4-group analysis hid it.
+          const droppedNested963 = resolvedNested963.filter((i) => !inputs.includes(i));
+          const warnDroppedNested963 = () => {
+            if (!droppedNested963.length) return;
+            issues.push({
+              severity: "warning",
+              message: `“${node.name}” was written without ${droppedNested963.map((i) => `“${i.title}”`).join(", ")} — ${droppedNested963.length === 1 ? "it holds" : "they hold"} no numbers, so the nested analysis does not read ${droppedNested963.length === 1 ? "it" : "them"}.`,
+            });
+          };
           if (kind === "nested-t-test" && inputs.length !== 2)
             reasons.push(`needs exactly 2 input datasets, found ${inputs.length}`);
           if (kind === "nested-anova" && inputs.length < 3)
@@ -3165,7 +3230,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               "games-howell": "GAMES_HOWELL",
             };
             const scope = typeof params.comparisonScope === "string" ? params.comparisonScope : "all";
-            if (scope !== "all" && posthoc !== "dunnett")
+            // Sweep 167: selected-pairs registers whatever the
+            // post-hoc — `posthoc !== "dunnett"` let selected +
+            // Dunnett (with no compared list) write ALL_VS_CONTROL,
+            // silently converting the chosen pairs to a control
+            // design. Only all-vs-all, and control scope with
+            // Dunnett, were captured.
+            if (scope === "selected" || (scope !== "all" && !(scope === "control" && posthoc === "dunnett")))
               reasons.push(`its ${scope} comparison scope — only all-vs-all nested comparisons were captured (seq963b)`);
             if (
               params.compared !== undefined &&
@@ -3200,6 +3271,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
               continue;
             }
+            warnDroppedNested963();
             emit963(
               "ONE_WAY_NESTED_ANOVA",
               "analyses/nested_one_way_anova/parameters.schema.json",
@@ -3233,6 +3305,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
               report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
               continue;
             }
+            warnDroppedNested963();
             emit963(
               "NESTED_T_TEST",
               "analyses/nested_t_test/parameters.schema.json",

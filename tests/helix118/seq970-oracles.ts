@@ -336,5 +336,81 @@ if (repoReady) {
   );
 }
 
+// ── Sweep 167 pins (UNRUN in the fix lane; gate owed) ────────────────────
+{
+  // RM combined-error Satterthwaite df at extremes: leg1 data scaled
+  // by 1e160 / 1e-160 — groups LSD P equals the unscaled P and the CI
+  // scales exactly (base: df NaN from ms² overflow/underflow).
+  const baseRows = [
+    [1, 2, 3, 4, 5, 6, 7, 9],
+    [4, 5, 6, 8, 8, 9, 11, 12],
+    [7, 9, 10, 11, 12, 13, 15, 16],
+  ];
+  for (const scale of [1e160, 1e-160, 1e140, 1e-140]) {
+    const rm = table(
+      ["Title", "A:Y1", "A:Y2", "A:Y3", "A:Y4", "B:Y1", "B:Y2", "B:Y3", "B:Y4"],
+      baseRows.map((r, i) => [`r${i + 1}`, ...r.map((x) => x * scale)]),
+      { groups: 2, replicates: 4 },
+    );
+    const o = await run("two-way-anova", rm, {
+      design: "repeated-measures", posthoc: "lsd", posthocTarget: "groups", sphericity: true,
+    } as never);
+    const c = "error" in o ? undefined : o.comparisons?.[0];
+    near(`167 RM groups LSD P at x${scale}`, c?.p, 0.010897238442273319, 1e-6);
+    near(`167 RM groups LSD CI low at x${scale}`, c?.low != null ? c.low / scale : c?.low, -7.133809359878367, 1e-6);
+    near(`167 RM groups LSD CI high at x${scale}`, c?.high != null ? c.high / scale : c?.high, -1.3661906401216326, 1e-6);
+  }
+  // Absolute IC50 conclusion: Bottom 20, Top 100, EC50 2 — halfway is
+  // Y=60 at X=2 (the EC50); Y=50 absolute is at X=10/3 (the IC50),
+  // which is not "50% of the way".
+  const abs = await run(
+    "nonlinear-regression",
+    xy([0.1, 0.5, 1, 2, 4, 10, 20].map((x) => [x, 20 + 80 / (1 + x / 2)])),
+    { model: "absolute-ic50-x" } as never,
+  );
+  check(
+    "167 absolute-IC50 halfway sentence names EC50",
+    /halfway between them when “X” is .*\(the EC50;/.test(summary(abs)),
+    summary(abs),
+  );
+  check(
+    "167 absolute-IC50 absolute sentence, no 50%-of-way IC50",
+    /reaches 50 in absolute units .*\(the absolute IC50;/.test(summary(abs)) &&
+      !/50% of the way .*IC50/.test(summary(abs)),
+    summary(abs),
+  );
+  // Wilcoxon one-sample note aggregation: tied small A (exact) beside
+  // tied large B (normal approximation) — each named with its own.
+  const mixed = await run(
+    "one-sample-t",
+    table(["Title", "A", "B"], [
+      ...[1, 1, 2, 3].map((a, i) => ["", a, i < 2 ? 1 : 2]),
+      ...Array.from({ length: 56 }, (_, i) => ["", null, i < 28 ? 1 : 2]),
+    ]),
+    { hypotheticalValue: 0, tails: "two-sided", gaussian: false } as never,
+  );
+  check(
+    "167 one-sample wilcoxon note per-column aggregation",
+    /“A” uses the exact conditional distribution/.test(notes(mixed)) &&
+      /“B” uses the normal approximation/.test(notes(mixed)),
+    notes(mixed),
+  );
+  // Survival pairwise note: 3 groups all tied at one event time —
+  // risk sets overlap, so no disjointness claim; generic reason.
+  if (repoReady) {
+    const tied = await run(
+      "survival",
+      subjects([[[5, 1], [5, 1]], [[5, 1], [5, 1]], [[5, 1], [5, 1]]]),
+      { curveTest: "logrank", correction: "none" } as never,
+    );
+    check(
+      "167 survival tied pairwise note is not disjointness",
+      !/risk sets do not overlap/.test(notes(tied)) && /variance of the comparison is zero/.test(notes(tied)),
+      notes(tied),
+    );
+  }
+}
+
+
 console.log(`\nseq970-oracles: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : !repoReady && process.env.TITER_ALLOW_WEBR_SKIP !== "1" ? 2 : 0);

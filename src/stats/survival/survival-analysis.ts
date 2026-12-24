@@ -154,6 +154,30 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
     p: r[`p_${i}_${j}`] ?? null,
   }));
 
+  // Sweep 167: a null pairwise P is not always disjoint risk sets —
+  // three groups all tied at one event time overlap completely, yet
+  // the pairwise variance is zero. Only claim disjointness when it
+  // is: one group has ended (its last time, event or censored)
+  // before the other's first event, or vice versa. Every other
+  // null pair gets the generic zero-variance reason.
+  const pairDisjoint = (i: number, j: number): boolean => {
+    const firstEvent = (g: (typeof groups)[number]) => {
+      const events = g.x.filter((_, t) => g.y[t] === 1);
+      return events.length ? Math.min(...events) : undefined;
+    };
+    const lastTime = (g: (typeof groups)[number]) => Math.max(...g.x);
+    const ei = firstEvent(groups[i]);
+    const ej = firstEvent(groups[j]);
+    return (
+      (ej !== undefined && lastTime(groups[i]) < ej) || (ei !== undefined && lastTime(groups[j]) < ei)
+    );
+  };
+  const nullPairs = pairs.filter((_, idx) => comparisons[idx]?.p == null);
+  const disjointPairs = nullPairs.filter(([i, j]) => pairDisjoint(i, j));
+  const otherNullPairs = nullPairs.filter(([i, j]) => !pairDisjoint(i, j));
+  const pairNames = (ps: [number, number][]) =>
+    ps.map(([i, j]) => `“${groups[i].name}” vs. “${groups[j].name}”`).join(", ");
+
   const summaries: SurvivalGroupRow[] = groups.map((g, i) => ({
     group: g.name,
     subjects: r[`sub_${i}`] ?? 0,
@@ -176,7 +200,11 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
       "Kaplan-Meier curves (R's survival package). A median survival is the time the curve falls to 50%; " +
       "its 95% interval (log-log) is open (—) where the band never reaches 50%. " +
       (test === "trend" ? "The test for trend takes the groups in their table order as equally spaced. " : "") +
-      (r.derr === 1
+      (r.derr === 1 ||
+      (disjoint &&
+        // Sweep 167: zero variance is not proof of disjointness
+        // (all subjects tied at one event time overlap completely).
+        !(k === 2 ? pairDisjoint(0, 1) : pairs.length > 0 && pairs.every(([i, j]) => pairDisjoint(i, j))))
         ? "The comparison could not be computed — the variance of the comparison is zero at the event times (for example, every subject at risk had an event at the same time), so only the per-group medians above are meaningful. "
         : disjoint
           ? `The ${k === 2 ? "two groups'" : "groups'"} risk sets do not overlap — no subject from one group was at risk when the other group's events occurred — so the comparison and the hazard ratios cannot be computed; only the per-group medians above are meaningful. `
@@ -187,12 +215,15 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
         : "") +
       // Seq 970: a pair whose risk sets never overlap (one group ends
       // before the other's first event) has no comparison — name it,
-      // rather than leaving a bare "—" P value unexplained.
-      (comparisons.some((c) => c.p == null)
-        ? `No comparison is possible for ${comparisons
-            .filter((c) => c.p == null)
-            .map((c) => `“${c.group1}” vs. “${c.group2}”`)
-            .join(", ")}: those groups' risk sets do not overlap (one group ends before the other's first event), so their hazard ratio and P value cannot be computed.`
+      // rather than leaving a bare "—" P value unexplained. Sweep
+      // 167: only pairs that ARE disjoint get that reason; the rest
+      // (e.g. every subject tied at one event time) get the generic
+      // zero-variance reason, never a false disjointness claim.
+      (disjointPairs.length
+        ? `No comparison is possible for ${pairNames(disjointPairs)}: those groups' risk sets do not overlap (one group ends before the other's first event), so their hazard ratio and P value cannot be computed.`
+        : "") +
+      (otherNullPairs.length
+        ? `${disjointPairs.length ? " " : ""}No comparison is possible for ${pairNames(otherNullPairs)}: the variance of the comparison is zero at the event times (for example, every subject at risk had an event at the same time), so their hazard ratio and P value cannot be computed.`
         : ""),
   };
 }

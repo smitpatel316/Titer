@@ -238,13 +238,31 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
     const p = { ...DEFAULTS, ...params };
     const tail = p.tails === "two-sided" ? "Two-tailed P value." : "One-tailed P value.";
     if (!p.gaussian) {
-      const tied = groups.some((g) => {
-        const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
-        return d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue);
-      });
-      const exactTied = groups.every(
-        (g) => g.values.filter((v) => v !== p.hypotheticalValue).length < 50,
-      );
+      // Sweep 167: aggregate per column, not across columns — a
+      // tied small column (exact conditional) beside a tied large
+      // one (normal approximation) was described by whichever
+      // single sentence the cross-column `every` picked, which is
+      // wrong for one of them either way.
+      const tiedGroups = groups
+        .map((g) => {
+          const d = g.values.map((v) => Math.abs(v - p.hypotheticalValue)).filter((v) => v !== 0);
+          return {
+            name: g.name,
+            tied: d.length !== new Set(d).size || g.values.some((v) => v === p.hypotheticalValue),
+            exact: d.length < 50,
+          };
+        })
+        .filter((g) => g.tied);
+      const tiedExact = tiedGroups.filter((g) => g.exact);
+      const tiedApprox = tiedGroups.filter((g) => !g.exact);
+      const tiedNote =
+        tiedExact.length && tiedApprox.length
+          ? ` Tied or zero differences present — ${tiedExact.map((g) => `“${g.name}”`).join(", ")} ${tiedExact.length === 1 ? "uses" : "use"} the exact conditional distribution (zero differences dropped), while ${tiedApprox.map((g) => `“${g.name}”`).join(", ")} ${tiedApprox.length === 1 ? "uses" : "use"} the normal approximation (tie-corrected, zero differences dropped).`
+          : tiedExact.length
+            ? ` Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation.`
+            : tiedApprox.length
+              ? ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
+              : "";
       // Seq 965/970: per column, warn when the exact floor for its
       // non-zero differences sits above 0.05 — tied |differences|
       // included, since R 4.6's exact conditional P value respects
@@ -263,11 +281,7 @@ export const oneSampleTSpec: ColumnTestSpec<OneSampleTParams> = {
         .join("");
       return (
         `Non-parametric: tests whether each column's median differs from the hypothetical value ${p.hypotheticalValue}, with no normality assumption. ${tail}` +
-        (tied
-          ? exactTied
-            ? ` Tied or zero differences present — the P value uses the exact conditional distribution (zero differences dropped), not the normal approximation.`
-            : ` Tied or zero differences present — the P value uses the normal approximation (tie-corrected, zero differences dropped), not the exact distribution.`
-          : "") +
+        tiedNote +
         unreachable
       );
     }
