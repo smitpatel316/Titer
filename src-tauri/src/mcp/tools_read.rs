@@ -362,7 +362,9 @@ impl TiterMcpServer {
     )]
     async fn read_job(&self, Parameters(args): Parameters<JobArgs>) -> Result<Json<serde_json::Value>, String> {
         let job_args = serde_json::json!({ "job_id": args.job_id, "project_id": args.project_id });
-        match self.state.read_job(&args.job_id) {
+        // Peek (no retention mark) until the boundary below passes:
+        // a refused read must not start the eviction clock (sweep 170).
+        match self.state.peek_job(&args.job_id) {
             // Saved-script job results carry script bodies: only the
             // job's own project may recover them (in-app chat is
             // pinned to its window, so another project's chat naming
@@ -379,6 +381,8 @@ impl TiterMcpServer {
                 Err(e)
             }
             Some(job) => {
+                // Allowed: now mark a terminal job read (retention).
+                let job = self.state.read_job(&args.job_id).unwrap_or(job);
                 self.state.log_call("titer_read_job", job_args, true, None);
                 // The job's args stay out (they can hold whole tables —
                 // `job_read_payload`); the frontend got them with
@@ -447,7 +451,7 @@ impl TiterMcpServer {
     /// upload — runs to completion and its effects still land.
     #[tool(
         name = "titer_cancel_job",
-        description = "Cancel a dispatch job. A job already done reports done instead of erroring; a running analysis is interrupted in its window, but any other running job (an export, a table write, a script, a cloud upload) runs to completion and its effects still land.",
+        description = "Cancel a dispatch job. A job already done reports done instead of erroring; a running analysis is interrupted in its window, but any other running job (an export, a table write, a script, a cloud upload) runs to completion and its effects still land. Pass project_id to bind the cancel to that project: a job belonging to another project refuses, and a saved-script job only cancels for its own project.",
         annotations(
             title = "Cancel job",
             read_only_hint = false,
@@ -457,7 +461,30 @@ impl TiterMcpServer {
         )
     )]
     async fn cancel_job(&self, Parameters(args): Parameters<JobArgs>) -> Result<Json<serde_json::Value>, String> {
-        let job_args = serde_json::json!({ "job_id": args.job_id });
+        let job_args = serde_json::json!({ "job_id": args.job_id, "project_id": args.project_id });
+        // Sweep 170: JobArgs gained project_id for the saved-script
+        // read boundary, but cancel ignored it — a caller pinned to
+        // one project (in-app chat) could cancel another project's
+        // job by id. A named project must own the job, and a
+        // saved-script job requires its own project_id, mirroring
+        // titer_read_job. Omitting project_id for an ordinary job
+        // keeps the pre-existing unbound cancel.
+        if let Some(job) = self.state.peek_job(&args.job_id) {
+            let saved_script = matches!(
+                job.action.as_str(),
+                "list-saved-scripts" | "save-saved-script" | "delete-saved-script"
+            );
+            if (saved_script || args.project_id.is_some())
+                && args.project_id.as_deref() != Some(job.project_id.as_str())
+            {
+                let e = format!(
+                    "No job with id \u{201c}{}\u{201d} in that project. Cancel a job with its own project_id.",
+                    args.job_id
+                );
+                self.state.log_call("titer_cancel_job", job_args, false, Some(&e));
+                return Err(e);
+            }
+        }
         match self.state.cancel_job(&args.job_id) {
             Ok((job, _sent)) => {
                 self.state.log_call("titer_cancel_job", job_args, true, None);

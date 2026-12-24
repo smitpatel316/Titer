@@ -1705,6 +1705,27 @@ async fn mcp_smoke_job_plumbing_over_http() {
     .await;
     assert!(call_raw_text(&resp).contains("GoTo D, 1"), "own project recovers the result: {}", call_raw_text(&resp));
 
+    // Sweep 170: cancel honours project_id too — a saved-script job
+    // cancels only for its own project, and a named project that
+    // does not own an ordinary job refuses instead of cancelling
+    // across projects. The job is terminal (done), so an allowed
+    // cancel reports done rather than erroring.
+    for (id, args) in [
+        (55, json!({ "job_id": script_job.job_id })),
+        (56, json!({ "job_id": script_job.job_id, "project_id": "project-2" })),
+    ] {
+        let (resp, _) = mcp_post(&client, &url, Some(&session), tools_call(id, "titer_cancel_job", args)).await;
+        assert_eq!(resp["result"]["isError"], true, "saved-script cancel outside its project refuses");
+    }
+    let (resp, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(57, "titer_cancel_job", json!({ "job_id": script_job.job_id, "project_id": "project-1" })),
+    )
+    .await;
+    assert_ne!(resp["result"]["isError"], true, "own project cancels (reports done): {}", call_raw_text(&resp));
+
     let resp = client
         .delete(&url)
         .header("Mcp-Session-Id", &session)
