@@ -386,6 +386,9 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     let mixedTables = false;
     const resolved: { uid: string; table: PrismTableIndexEntry; set: PrismDataSetJson }[] = [];
     const lineUids: string[] = [];
+    // Lane D: ROC-curve result datasets resolve to the imported ROC
+    // analysis + its truth/score table (index.rocGraphByResultDatasetUid).
+    const rocRefs: { tableNodeId: string; analysisNodeId: string }[] = [];
     for (const input of inputs) {
       const uid = inputDatasetUid(input);
       const table = uid ? datasetToTable.get(uid) : undefined;
@@ -397,6 +400,8 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       if (table) {
         if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
         resolved.push({ uid, table, set });
+      } else if (index.rocGraphByResultDatasetUid?.[uid]) {
+        rocRefs.push(index.rocGraphByResultDatasetUid[uid]);
       } else if (isFittedLineDataset(set)) {
         lineUids.push(uid);
       } else {
@@ -413,6 +418,45 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         first?.table.nodeId ?? null,
         first?.table.name ?? null,
       );
+      continue;
+    }
+    if (!first && rocRefs.length > 0 && lineUids.length === 0) {
+      // Lane D: the graph plots only an ROC analysis's curve result
+      // dataset. Rebuild Titer's roc-curve graph on the imported
+      // truth/score table, linked to the imported ROC analysis —
+      // drawn from the imported scores, never Prism's derived curve
+      // values. Two different ROC analyses in one graph decline.
+      const roc = rocRefs[0];
+      if (rocRefs.some((r) => r.analysisNodeId !== roc.analysisNodeId)) {
+        pushUnreconstructible(
+          "The graph plots ROC curves from more than one analysis — Titer can't draw them from a single ROC analysis.",
+          null,
+          null,
+        );
+        continue;
+      }
+      const rocTable = converted.project.nodes[roc.tableNodeId];
+      const rocAnalysis = converted.project.nodes[roc.analysisNodeId];
+      if (!rocTable || !rocAnalysis) {
+        pushUnreconstructible(
+          "Source table not imported — the graph's table didn't come across.",
+          null,
+          null,
+        );
+        continue;
+      }
+      plans.push({
+        proposalId,
+        prismTitle: title,
+        sourceTableId: roc.tableNodeId,
+        sourceTableName: rocTable.name,
+        graphType: "roc-curve",
+        error: "none",
+        linkedAnalysisId: roc.analysisNodeId,
+        linkedAnalysisName: rocAnalysis.name,
+        origin: "sidecar",
+        reconstructible: true,
+      });
       continue;
     }
     if (!first) {
@@ -528,6 +572,14 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       }
     } else {
       linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
+    }
+    if (rocRefs.length > 0) {
+      pushUnreconstructible(
+        "Plots datasets from more than one table — no single source table to build from.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
     }
     const mapping = mapSidecarGraph({
       tableFormat: first.table.format,
@@ -877,9 +929,9 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
         : plan.linkedAnalysisId;
     let regAnalysisId: string | undefined;
     if (linkedId !== undefined && linkedId !== null) {
-      if (graphType !== "xy-scatter" && graphType !== "logistic-curve") {
+      if (graphType !== "xy-scatter" && graphType !== "logistic-curve" && graphType !== "roc-curve") {
         throw new Error(
-          `A linked analysis only applies to an XY scatter graph (regAnalysisId) — not to “${graphType}”.`,
+          `A linked analysis only applies to an XY scatter or ROC curve graph (regAnalysisId) — not to “${graphType}”.`,
         );
       }
       const analysis = state.nodes[linkedId];

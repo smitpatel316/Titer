@@ -146,6 +146,16 @@ export interface PrismIndex {
    *  and whose raw dataset is listed here is ambiguous — the planner
    *  reports it instead of trusting the last writer. */
   multiFitDatasetUids: string[];
+  /** Lane D (seq962 successor): ROC-curve result dataset uid -> the
+   *  imported truth/score table + ROC analysis node. Prism's auto ROC
+   *  graph plots the analysis's "ROC curve" result dataset, not a
+   *  source table, so the regen planner resolves it through here and
+   *  rebuilds Titer's roc-curve graph on the truth/score table. Only
+   *  datasets of a result view named "ROC curve" with a graph
+   *  (graphId >= 0) are recorded — Area / Sensitivity & Specificity
+   *  result datasets never map. A dataset claimed by two ROC analyses
+   *  is removed (ambiguous), never re-pointed. */
+  rocGraphByResultDatasetUid?: Record<string, { tableNodeId: string; analysisNodeId: string }>;
 }
 
 export interface ConvertResult {
@@ -470,6 +480,10 @@ interface PrismAnalysisSheet {
  *  line dataset(s) for the analysis. */
 interface PrismAnalysisView {
   dataSheet?: string;
+  /** Result view name ("ROC curve", "Area", "Line", …). */
+  name?: string;
+  /** >= 0 when Prism auto-created a graph for this result view. */
+  graphId?: number;
 }
 
 interface PrismFitModel {
@@ -1267,6 +1281,43 @@ export async function convertPrism(
           continue;
         }
         prismIndex.analysisNodeByLineDatasetUid[lineUid] = owner;
+      }
+    }
+  };
+  // Lane D: record an imported ROC analysis's "ROC curve" result
+  // datasets for the regen planner (see PrismIndex). Same result-sheet
+  // walk as the fitted-line linker, restricted to the graphed ROC
+  // curve view so no other result dataset can be mistaken for it.
+  const rocGraphByResultDatasetUid: Record<string, { tableNodeId: string; analysisNodeId: string }> =
+    Object.create(null);
+  prismIndex.rocGraphByResultDatasetUid = rocGraphByResultDatasetUid;
+  const ambiguousRocResultUids = new Set<string>();
+  const linkRocResultDatasets = async (
+    sheet: PrismAnalysisSheet,
+    analysisUid: string,
+    tableNodeId: string,
+    analysisNodeId: string,
+  ): Promise<void> => {
+    for (const result of sheet?.resultSheets ?? []) {
+      if (!result.uid) continue;
+      const view = await readJson<PrismAnalysisView>(
+        `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
+      );
+      if (!view?.dataSheet || view.name !== "ROC curve" || (view.graphId ?? -1) < 0) continue;
+      const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
+      const uids = Array.isArray(dataSheet?.table?.dataSets)
+        ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
+        : [];
+      for (const uid of uids) {
+        const existing = rocGraphByResultDatasetUid[uid];
+        if (existing && existing.analysisNodeId !== analysisNodeId) {
+          delete rocGraphByResultDatasetUid[uid];
+          ambiguousRocResultUids.add(uid);
+          continue;
+        }
+        if (!ambiguousRocResultUids.has(uid)) {
+          rocGraphByResultDatasetUid[uid] = { tableNodeId, analysisNodeId };
+        }
       }
     }
   };
@@ -3760,6 +3811,7 @@ export async function convertPrism(
         nodes[node.id] = node;
         childOrder[rocParentId].push(node.id);
         report.analyses.push(name);
+        await linkRocResultDatasets(sheet, analysisUid, rocParentId, node.id);
       }
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);

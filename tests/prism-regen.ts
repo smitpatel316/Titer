@@ -1529,8 +1529,10 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
 // ── R9 (seq962/963 matrix): graph regeneration coverage over every
 // synthetic Prism 11.2 capture — pinned counts, so a planner change
 // that silently stops rebuilding a family fails by number. Declined
-// graphs are estimation/profile/ROC/MV result graphs whose datasets
-// are analysis results, not source tables.
+// graphs are estimation/profile/MV result graphs whose datasets are
+// analysis results, not source tables. Lane D: the 5 ROC-curve result
+// graphs rebuild as roc-curve on the imported truth/score table
+// (9/27 -> 14/27, pinned by R10 below).
 {
   let total = 0;
   let rebuildable = 0;
@@ -1551,9 +1553,65 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
   }
   check(
     "R9 specimen graph-regeneration matrix counts",
-    total === 27 && rebuildable === 9 && layouts === 1,
+    total === 27 && rebuildable === 14 && layouts === 1,
     `${rebuildable}/${total} graphs rebuildable, ${layouts} layout(s) across seq701+seq963 captures`,
   );
+}
+
+
+// ── R10 (Lane D): ROC-curve graph regeneration from the real captures.
+// Prism's auto ROC graph plots the analysis's "ROC curve" result
+// dataset; the planner resolves it to the imported ROC analysis +
+// truth/score table and proposes Titer's roc-curve graph, linked.
+{
+  for (const f of [
+    "seq963-roc-default.prism",
+    "seq963-roc-swapped-fraction.prism",
+    "seq963b-roc-wilson.prism",
+    "seq963b-roc-grouped.prism",
+    "seq963b-descriptive-percentile75-ci90.prism",
+  ]) {
+    const bytes = readFileSync(fileURLToPath(new URL(`../qa/prism-11/seq963/${f}`, import.meta.url)));
+    const converted = await convertPrism(new Uint8Array(bytes), f);
+    const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), converted);
+    const roc = plans.find((p) => p.prismTitle.startsWith("ROC curve"));
+    check(
+      `R10 ${f} ROC graph rebuildable as roc-curve`,
+      !!roc && roc.reconstructible && roc.graphType === "roc-curve" && roc.error === "none",
+      JSON.stringify(roc),
+    );
+    const table = roc?.sourceTableId ? converted.project.nodes[roc.sourceTableId] : undefined;
+    const analysis = roc?.linkedAnalysisId ? converted.project.nodes[roc.linkedAnalysisId] : undefined;
+    check(
+      `R10 ${f} source is the truth/score table, link is the ROC analysis`,
+      !!table && table.type === "table" && !!analysis && analysis.type === "analysis" &&
+        analysis.parentId === table.id,
+      `${table?.name} / ${analysis?.name}`,
+    );
+    // Confirming creates the graph through applyRegenDecisions.
+    const nodes: Record<string, ProjectNode> = { ...converted.project.nodes };
+    let seq = 0;
+    const report = applyRegenDecisions(
+      plans,
+      plans.map((p) => ({ proposalId: p.proposalId, action: p.reconstructible ? "confirm" : "skip" }) as RegenDecision),
+      {
+        getState: () => ({ nodes }),
+        createGraph: (parentId, graphType, graphOptions) => {
+          const id = `r10-graph-${++seq}`;
+          nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType, graphOptions };
+          return id;
+        },
+        renameNode: (id, name) => { if (nodes[id]) nodes[id].name = name; },
+      },
+    );
+    const created = report.created.find((c) => c.graphType === "roc-curve");
+    check(
+      `R10 ${f} confirm creates roc-curve graph linked to the analysis`,
+      !!created && nodes[created.graphId]?.parentId === table?.id &&
+        nodes[created.graphId]?.graphOptions?.regAnalysisId === analysis?.id,
+      JSON.stringify(report.created),
+    );
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
