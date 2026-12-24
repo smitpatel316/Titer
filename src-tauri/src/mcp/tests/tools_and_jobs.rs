@@ -1041,4 +1041,38 @@ fn rejection_log_args_never_carry_script_text() {
     assert_eq!(run["script_chars"], 6);
     let other = rejection_log_args("titer_delete_node", json!({ "node_id": "n1" }));
     assert_eq!(other["node_id"], "n1", "other tools log as before");
+    // Sweep 170: a non-string text/script (object/array carrying
+    // the script) is removed too, never logged verbatim.
+    let obj = rejection_log_args(
+        "titer_save_saved_script",
+        json!({ "name": "Nightly", "text": { "body": "SetInfo 1" } }),
+    );
+    assert!(obj.get("text").is_none(), "object text removed: {obj}");
+    assert!(obj["text_chars"].is_null(), "no count for a non-string: {obj}");
+    let arr = rejection_log_args("titer_run_script", json!({ "script": ["GoTo 1"] }));
+    assert!(arr.get("script").is_none(), "array script removed: {arr}");
+}
+
+#[test]
+fn peek_job_does_not_start_the_retention_clock() {
+    // Sweep 170: the saved-script boundary peeks before refusing a
+    // cross-project read/cancel; peeking a terminal job must not
+    // mark it read (that starts retention eviction), while the
+    // allowed read_job still does.
+    let state = job_state();
+    let job = state.enqueue_job("project-1", "list-saved-scripts", json!({}), json!({})).expect("enqueue");
+    state.take_jobs("project-1");
+    state
+        .complete_job("project-1", &job.job_id, JobStatus::Done, Some(json!({ "scripts": [] })), None, None)
+        .expect("complete");
+    assert!(state.peek_job(&job.job_id).is_some(), "peek sees the job");
+    assert!(
+        !state.lock().jobs_read_after_terminal.contains_key(&job.job_id),
+        "peek does not mark the job read"
+    );
+    assert!(state.read_job(&job.job_id).is_some(), "read sees the job");
+    assert!(
+        state.lock().jobs_read_after_terminal.contains_key(&job.job_id),
+        "the allowed read marks it read"
+    );
 }

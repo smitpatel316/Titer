@@ -26,7 +26,13 @@ impl TiterMcpServer {
             let job = self.state.enqueue_job(&project_id, action, job_args, serde_json::json!({}))?;
             let done = self.state.await_job(&job.job_id, Duration::from_secs(30)).await?;
             if done.status == JobStatus::Done {
-                done.result.ok_or_else(|| "The job finished without reporting a result.".to_string())
+                // Sweep 170: cap like every other read — a saved-
+                // script list carries every script's full text and
+                // was returned unbounded, unlike titer_read_job's
+                // capped payload for the same result.
+                let mut out = done.result.ok_or_else(|| "The job finished without reporting a result.".to_string())?;
+                cap_tool_payload(&mut out);
+                Ok(out)
             } else {
                 Err(done.error.unwrap_or_else(|| "The job failed.".to_string()))
             }

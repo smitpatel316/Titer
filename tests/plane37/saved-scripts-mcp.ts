@@ -113,5 +113,24 @@ check("delete removes by id and names it", deleted.deleted === true && deleted.n
 const after = await run("list-saved-scripts");
 check("list after delete", after.scripts.map((s: any) => s.name).join() === "Startup,Nightly", JSON.stringify(after));
 
+// ── Sweep 170: duplicate names + padded ids ─────────────────────────
+// A project file can hold duplicate names (ids are deduped on
+// parse, names are not): those entries stay editable — save by
+// name updates the first match (dialog semantics), update by id
+// under its own name proceeds, only a rename onto another entry's
+// name refuses. Padded script_ids trim like names.
+scripts = [
+  { id: "d1", name: "Twin", text: "SetInfo 1", runOnOpen: false, runOnClose: false },
+  { id: "d2", name: "Twin", text: "SetInfo 2", runOnOpen: false, runOnClose: false },
+];
+const twinByName = await run("save-saved-script", { name: "Twin", text: "SetInfo 3" });
+check("duplicate names: save by name updates the first", twinByName.script.id === "d1" && scripts[0].text === "SetInfo 3" && scripts[1].text === "SetInfo 2", JSON.stringify(twinByName));
+const twinById = await run("save-saved-script", { script_id: " d2 ", name: "Twin", text: "SetInfo 4" });
+check("duplicate names: update by padded id under its own name", twinById.script.id === "d2" && scripts[1].text === "SetInfo 4", JSON.stringify(twinById));
+scripts.push({ id: "d3", name: "Other", text: "SetInfo 5", runOnOpen: false, runOnClose: false });
+check("rename onto another script's name refuses with duplicates present", (await refuses("save-saved-script", { script_id: "d3", name: "Twin", text: "x" })).includes("already named"));
+const twinDeleted = await run("delete-saved-script", { script_id: " d1 " });
+check("delete by padded id", twinDeleted.deleted === true && twinDeleted.script_id === "d1" && scripts.length === 2, JSON.stringify(twinDeleted));
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

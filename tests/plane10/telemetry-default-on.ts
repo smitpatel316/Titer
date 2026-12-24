@@ -9,6 +9,7 @@
 // resolve identically, settling the first-run notice materializes the
 // choice, and toggling off stops collection and sends at once.
 import * as consent from "../../src/lib/telemetry-consent";
+import { clearTelemetrySessionOverride } from "../../src/lib/telemetry-consent-state";
 import * as schema from "../../src/lib/telemetry-schema";
 import { loadTelemetryUsage as loadUsagePref, saveTelemetryUsage as saveUsagePref } from "../../src/lib/preferences";
 import { loadTelemetryReliabilityConsent, saveTelemetryReliabilityConsent } from "../../src/lib/telemetry-reliability";
@@ -330,6 +331,52 @@ await check("keep-on with usage already on and a throwing setItem settles with t
   } finally {
     restore();
   }
+  store.clear();
+});
+
+await check("sweep170: turn-off under throwing storage survives storage recovering absent", () => {
+  // The override is recorded while reads throw (rawAtFailure
+  // undefined); storage then recovers with the key absent (null).
+  // That is not a persisted choice moving underneath — the
+  // session off must stand, not resolve back ON (never-asked).
+  store.clear();
+  const real = (globalThis as { localStorage?: unknown }).localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("denied"); },
+      removeItem: () => { throw new Error("denied"); },
+    },
+  });
+  try {
+    consent.saveTelemetryUsage(false);
+  } finally {
+    Object.assign(globalThis, { localStorage: real });
+  }
+  eq(store.get("titer.telemetry-usage"), undefined, "nothing persisted");
+  eq(consent.loadTelemetryUsage(), false, "session off survives recovery to absent");
+  // A persisted choice from another window still wins over it.
+  store.set("titer.telemetry-usage", "1");
+  eq(consent.loadTelemetryUsage(), true, "persisted on wins over the override");
+  store.clear();
+});
+
+await check("sweep170: whole-storage clear elsewhere does not drop a session turn-off", () => {
+  store.clear();
+  const restore = throwingSetItem(["titer.telemetry-usage"]);
+  try {
+    consent.saveTelemetryUsage(false);
+    eq(consent.loadTelemetryUsage(), false, "session off held");
+    // Another window clears storage: the storage event key is
+    // null. The override is the only record of this choice.
+    clearTelemetrySessionOverride(null);
+    eq(consent.loadTelemetryUsage(), false, "session off survives a whole-storage clear");
+  } finally {
+    restore();
+  }
+  store.clear();
+  // Reset the override for any later reader: a verified write clears it.
+  consent.saveTelemetryUsage(true);
   store.clear();
 });
 
