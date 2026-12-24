@@ -13,6 +13,7 @@
 // are never test material).
 /// <reference types="node" />
 import { readFile } from "node:fs/promises";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -3247,6 +3248,50 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     !backNode163(rocHex163, "roc_mini163") &&
     rocHex163.report.analysesUnsupported.some((x) => x.includes("roc_mini163") && x.includes("text")),
     rocHex163.report.analysesUnsupported.join(" | "));
+}
+
+// ── W21 (seq963 round-trip matrix): every synthetic Prism 11.2 capture
+// in qa/prism-11/seq701 + seq963 imports, writes, and re-imports with
+// its tables and analyses preserved. This is the executable matrix —
+// a specimen that starts losing a table or analysis on the round trip
+// fails here by name instead of in a dated inventory. (Graph/layout
+// regeneration counts are pinned in tests/prism-regen.ts R9; graphs
+// are never written — seq962 verdict in
+// qa/prism-11/pcffgra4-decode-2026-12-22.md.)
+{
+  const dirs = ["../qa/prism-11/seq701", "../qa/prism-11/seq963"];
+  let files = 0;
+  const losses: string[] = [];
+  for (const dir of dirs) {
+    const abs = fileURLToPath(new URL(dir + "/", import.meta.url));
+    for (const f of readdirSync(abs).filter((x) => x.endsWith(".prism")).sort()) {
+      files++;
+      const bytes = new Uint8Array(readFileSync(join(abs, f)));
+      const conv = await convertPrism(bytes, f);
+      const tablesIn = Object.values(conv.project.nodes).filter((n) => n.type === "table").length;
+      const analysesIn = Object.values(conv.project.nodes)
+        .filter((n) => n.type === "analysis")
+        .map((n) => n.analysisType)
+        .sort();
+      const written = await writePrism(conv.project, "2.17.0");
+      const back = await convertPrism(written.bytes, "round-trip.prism");
+      const tablesBack = Object.values(back.project.nodes).filter((n) => n.type === "table").length;
+      const analysesBack = Object.values(back.project.nodes)
+        .filter((n) => n.type === "analysis")
+        .map((n) => n.analysisType)
+        .sort();
+      if (tablesBack !== tablesIn || JSON.stringify(analysesBack) !== JSON.stringify(analysesIn)) {
+        losses.push(
+          `${f}: tables ${tablesIn}->${tablesBack}, analyses [${analysesIn.join(",")}]->[${analysesBack.join(",")}], notWritten [${written.report.analysesNotWritten.join("; ")}]`,
+        );
+      }
+    }
+  }
+  check(
+    "W21 seq701+seq963 specimen matrix round-trips tables+analyses",
+    files === 34 && losses.length === 0,
+    losses.length ? losses.join(" | ") : `${files} specimens, no table/analysis loss`,
+  );
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

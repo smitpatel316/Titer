@@ -24,6 +24,8 @@ import { DialogGate, SharedProcessGate, dialogGate } from "../../src/lib/dialog-
 import { serializeProjectFile, parseProjectText } from "../../src/lib/project-file";
 import { convertPrism } from "../../src/lib/prism";
 import { writePrism } from "../../src/lib/prism-write";
+import { applyRegenDecisions, planGraphRegeneration } from "../../src/lib/prism-graph-regen";
+import JSZip from "jszip";
 import {
   loadTelemetryConsent,
   setTelemetryConsent,
@@ -123,7 +125,7 @@ window.__TITER_E2E_APP__ = {
   DialogGate,
   SharedProcessGate,
   projectFile: { serializeProjectFile, parseProjectText },
-  prism: { convertPrism, writePrism },
+  prism: { convertPrism, writePrism, planGraphRegeneration, applyRegenDecisions, loadZip: (b: Uint8Array) => JSZip.loadAsync(b) },
   telemetry: {
     loadTelemetryConsent,
     setTelemetryConsent,

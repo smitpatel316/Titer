@@ -3795,7 +3795,7 @@ export function formatReport(report: ConvertReport): string {
   }
   if (report.layoutsNotTransferred) {
     lines.push(
-      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — re-create with the figure builder.`,
+      `Layouts not transferred: ${report.layoutsNotTransferred}${report.layoutNamesNotTransferred?.length ? ` — ${report.layoutNamesNotTransferred.join(", ")}` : ""} — Regenerate graphs… rebuilds each as a figure over its regenerated graphs.`,
     );
   }
   if (report.infoSheets)

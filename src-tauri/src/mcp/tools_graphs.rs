@@ -72,7 +72,7 @@ impl TiterMcpServer {
     /// a regenerate run). In the graphs allowlist group.
     #[tool(
         name = "titer_list_regenerable_graphs",
-        description = "List the graphs a Prism import can regenerate: the import-time proposals for this project (proposal_id, Prism title, source table, proposed graph type, error bars, linked analysis, origin sidecar/heuristic, whether reconstructible and why not). Read-only; errors when the project has no import-time plans (not a Prism import, or already consumed by a regenerate run).",
+        description = "List the graphs a Prism import can regenerate: the import-time proposals for this project (proposal_id, Prism title, source table, proposed graph type, error bars, linked analysis, origin sidecar/heuristic, Prism layouts the graph is linked into, whether reconstructible and why not). Read-only; errors when the project has no import-time plans (not a Prism import, or already consumed by a regenerate run).",
         annotations(
             title = "List regenerable graphs",
             read_only_hint = true,
@@ -115,7 +115,7 @@ impl TiterMcpServer {
     /// pure TS. In the graphs allowlist group (write tool).
     #[tool(
         name = "titer_regenerate_graphs",
-        description = "Regenerate the graphs a Prism import can rebuild: decisions is one { proposal_id, action confirm|skip, overrides? } per proposal from titer_list_regenerable_graphs — no create-all, no undecided proposal, unknown ids rejected. overrides changes the proposal's graph_type, error, name or linked_analysis_id (null clears the link). Synchronous. A completed run consumes the plans.",
+        description = "Regenerate the graphs a Prism import can rebuild: decisions is one { proposal_id, action confirm|skip, overrides? } per proposal from titer_list_regenerable_graphs — no create-all, no undecided proposal, unknown ids rejected. overrides changes the proposal's graph_type, error, name or linked_analysis_id (null clears the link). Prism layouts whose graphs are confirmed rebuild as figures (returned under figures). Synchronous. A completed run consumes the plans.",
         annotations(
             title = "Regenerate graphs",
             read_only_hint = false,

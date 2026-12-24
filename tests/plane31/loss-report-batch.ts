@@ -124,7 +124,7 @@ const PZFX_TEXT = `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile Pris
     regenerated: [],
     dropped: [
       "graph “graph sheet A0000099” not transferred — Prism stores graphs in an undocumented binary blob; re-create in Titer",
-      "layout “layout sheet A0000098” not transferred — re-create with the figure builder",
+      "layout “layout sheet A0000098” not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs",
       "not transferred: One-way ANOVA (ONE_WAY_ANOVA — no input datasets in the archive)",
     ],
     warnings: [],
@@ -258,7 +258,7 @@ const PZFX_TEXT = `<?xml version="1.0" encoding="UTF-8"?><GraphPadPrismFile Pris
       r: [],
       d: [
         "graph “graph sheet A0000099” not transferred — Prism stores graphs in an undocumented binary blob; re-create in Titer",
-        "layout “layout sheet A0000098” not transferred — re-create with the figure builder",
+        "layout “layout sheet A0000098” not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs",
         "not transferred: One-way ANOVA (ONE_WAY_ANOVA — no input datasets in the archive)",
       ],
     });
