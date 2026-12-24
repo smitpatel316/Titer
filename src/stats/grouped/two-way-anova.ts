@@ -840,7 +840,6 @@ async function runRepeatedMeasures(
       : dfResid != null && Number.isFinite(dfResid)
         ? dfResid
         : (groupErrorScaled.df ?? null);
-  console.log("DBG", {mse, dfResid, mseScaledRaw, mseScaled, dfEffective, vscale, groupErrorScaled, e1SSSc: v.e1SSSc, e2SSSc: v.e2SSSc, dfE1, dfE2});
   const comparisons = posthoc
     ? posthoc.labels.map(([group1, group2], k): ComparisonRow => ({
         group1,
@@ -1246,8 +1245,15 @@ export async function runTwoWayAnova(
   // before dividing (the fit centers by the grand mean; differences are
   // shift-invariant and the shift is exact for clustered values, where
   // dividing the raw values first rounds their differences).
+  // Sweep 170: a non-finite restored mse (mseS finite but mseS x sc2
+  // overflowed, e.g. cells at ~1e154) takes the scaled path too, as
+  // the repeated-measures path already did — `v.mse == null` alone
+  // let Infinity through to runPosthoc's R interpolation.
   const useScaled =
-    (v.mse == null || v.mse === 0 || (v.mse !== 0 && Math.abs(v.mse) < 2.2250738585072014e-308)) &&
+    (v.mse == null ||
+      v.mse === 0 ||
+      !Number.isFinite(v.mse) ||
+      (v.mse !== 0 && Math.abs(v.mse) < 2.2250738585072014e-308)) &&
     v.mseS != null &&
     v.mseS > 0 &&
     vscale !== 1 &&
@@ -1267,7 +1273,11 @@ export async function runTwoWayAnova(
           posthocCells,
           params.posthoc as OrdinaryMethod,
           params.posthocTarget,
-          useScaled ? v.mseS : v.mse,
+          // Summary cells cannot scale (above): a non-finite mse
+          // there passes null, like the RM path, so runPosthoc
+          // returns no comparisons instead of interpolating
+          // Infinity into R (sweep 170).
+          useScaled ? v.mseS : v.mse != null && Number.isFinite(v.mse) ? v.mse : null,
           v.dfResid,
           titles,
           params.control,

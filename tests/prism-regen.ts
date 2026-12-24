@@ -1532,17 +1532,26 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
 // graphs are estimation/profile/MV result graphs whose datasets are
 // analysis results, not source tables. Lane D: the 5 ROC-curve result
 // graphs rebuild as roc-curve on the imported truth/score table
-// (9/27 -> 14/27, pinned by R10 below).
+// (9/27 -> 14/27, pinned by R10 below). Sweep 170: the graph and
+// layout totals are counted from each specimen's document.json, not
+// from the plans — a planner that stopped listing a graph or a
+// layout would otherwise shrink both sides of the comparison.
 {
   let total = 0;
   let rebuildable = 0;
   let layouts = 0;
+  let graphsIn = 0;
+  let layoutsIn = 0;
   for (const dir of ["../qa/prism-11/seq701", "../qa/prism-11/seq963"]) {
     const abs = fileURLToPath(new URL(dir + "/", import.meta.url));
     for (const f of readdirSync(abs).filter((x) => x.endsWith(".prism")).sort()) {
       const bytes = new Uint8Array(readFileSync(`${abs}${f}`));
       const conv = await convertPrism(bytes, f);
-      const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), conv);
+      const zip = await JSZip.loadAsync(bytes);
+      const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+      graphsIn += Array.isArray(doc.sheets?.graphs) ? doc.sheets.graphs.length : 0;
+      layoutsIn += Array.isArray(doc.sheets?.layouts) ? doc.sheets.layouts.length : 0;
+      const plans = await planGraphRegeneration(zip, conv);
       total += plans.length;
       rebuildable += plans.filter((p) => p.reconstructible).length;
       layouts += new Set(plans.flatMap((p) => (p.layouts ?? []).map((l) => l.layoutUid))).size;
@@ -1552,12 +1561,11 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     }
   }
   check(
-    "R9 specimen graph-regeneration matrix counts",
-    total === 27 && rebuildable === 14 && layouts === 1,
-    `${rebuildable}/${total} graphs rebuildable, ${layouts} layout(s) across seq701+seq963 captures`,
+    "R9 specimen graph-regeneration matrix counts (totals from document.json)",
+    graphsIn === 27 && layoutsIn === 1 && total === graphsIn && rebuildable === 14 && layouts === layoutsIn,
+    `${rebuildable}/${total} graphs rebuildable of ${graphsIn} in document.json, ${layouts}/${layoutsIn} layout(s) across seq701+seq963 captures`,
   );
 }
-
 
 // ── R10 (Lane D): ROC-curve graph regeneration from the real captures.
 // Prism's auto ROC graph plots the analysis's "ROC curve" result
@@ -1612,6 +1620,112 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
       JSON.stringify(report.created),
     );
   }
+}
+
+// Sweep 170 pins (UNRUN in the fix lane; gate owed): malformed
+// layouts/linkedGraphSheets never crash the planner; a layout with
+// zero regenerated graphs warns by name (graph titles from
+// sheetAttributesMap, never prism:<uid>); layout copy says "can
+// rebuild … when its graphs regenerate", not "rebuilds each".
+{
+  const bytes = readFileSync(
+    fileURLToPath(new URL("../qa/prism-11/seq701/seq701-layout-linked-table.prism", import.meta.url)),
+  );
+  const converted = await convertPrism(new Uint8Array(bytes), "seq701-layout-linked-table.prism");
+  const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), converted);
+
+  const mutateZip170 = async (fn: (z: JSZip, doc: any) => void | Promise<void>) => {
+    const z = await JSZip.loadAsync(bytes);
+    const doc = JSON.parse(await z.file("document.json")!.async("string"));
+    await fn(z, doc);
+    z.file("document.json", JSON.stringify(doc));
+    return JSZip.loadAsync(await z.generateAsync({ type: "uint8array" }));
+  };
+  // layouts as a string, not a list.
+  const badLayouts = await planGraphRegeneration(
+    await mutateZip170((_z, doc) => { doc.sheets.layouts = "Layout 1"; }),
+    converted,
+  );
+  check("S170e non-array sheets.layouts does not crash planner",
+    badLayouts.length === plans.length && badLayouts.every((p) => !p.layouts?.length),
+    `${badLayouts.length} plans`);
+  // linkedGraphSheets as an object, not a list.
+  const badLinked = await planGraphRegeneration(
+    await mutateZip170(async (z, doc) => {
+      const layoutUid = doc.sheets.layouts[0];
+      const sheet = JSON.parse(await z.file(`layouts/${layoutUid}/sheet.json`)!.async("string"));
+      sheet.linkedGraphSheets = { first: sheet.linkedGraphSheets[0] };
+      z.file(`layouts/${layoutUid}/sheet.json`, JSON.stringify(sheet));
+    }),
+    converted,
+  );
+  check("S170f non-array linkedGraphSheets does not crash planner",
+    badLinked.length === plans.length && badLinked.every((p) => !p.layouts?.length),
+    `${badLinked.length} plans`);
+
+  // Skip everything: the layout rebuilds nothing and must warn by
+  // name instead of vanishing.
+  const nodes170: Record<string, ProjectNode> = { ...converted.project.nodes };
+  const skipReport = applyRegenDecisions(
+    plans,
+    plans.map((p) => ({ proposalId: p.proposalId, action: "skip" }) as RegenDecision),
+    {
+      getState: () => ({ nodes: nodes170 }),
+      createGraph: () => { throw new Error("no graph should be created"); },
+      createFigure: () => { throw new Error("no figure should be created"); },
+      renameNode: () => {},
+    },
+  );
+  check("S170g zero-graph layout warns by name, no prism:<uid>",
+    skipReport.figures.length === 0 &&
+      skipReport.warnings.some(
+        (w) => w.includes("Layout 1") && w.includes("not rebuilt") && w.includes("none of its graphs") && !w.includes("prism:"),
+      ),
+    skipReport.warnings.join(" | ") || "no warnings");
+
+  // A linked graph with no plan is named from sheetAttributesMap
+  // (graphTitles), never by its prism:<uid>.
+  const ghostPlans = structuredClone(plans);
+  for (const p of ghostPlans)
+    for (const l of p.layouts ?? []) {
+      l.graphProposalIds.push("prism:GHOST170");
+      l.graphTitles = { ...(l.graphTitles ?? {}), "prism:GHOST170": "Ghost Graph" };
+    }
+  const ghostNodes: Record<string, ProjectNode> = { ...converted.project.nodes };
+  let ghostSeq = 0;
+  const ghostReport = applyRegenDecisions(
+    ghostPlans,
+    ghostPlans.map((p) => ({ proposalId: p.proposalId, action: p.reconstructible ? "confirm" : "skip" }) as RegenDecision),
+    {
+      getState: () => ({ nodes: ghostNodes }),
+      createGraph: (parentId, graphType) => {
+        const id = `s170-graph-${++ghostSeq}`;
+        ghostNodes[id] = { id, type: "graph", name: "Graph", parentId, graphType };
+        return id;
+      },
+      createFigure: (graphIds) => {
+        const id = `s170-figure-${++ghostSeq}`;
+        ghostNodes[id] = { id, type: "figure", name: "Figure", parentId: null };
+        (ghostNodes[id] as { panels?: unknown }).panels = graphIds;
+        return id;
+      },
+      renameNode: (id, name) => { if (ghostNodes[id]) ghostNodes[id].name = name; },
+    },
+  );
+  check("S170h unplanned linked graph named from sheetAttributesMap",
+    ghostReport.warnings.some((w) => w.includes("Ghost Graph")) &&
+      !ghostReport.warnings.some((w) => w.includes("prism:GHOST170")),
+    ghostReport.warnings.join(" | ") || "no warnings");
+
+  const layoutCopy = formatReport({
+    ...converted.report,
+    layoutsNotTransferred: 2,
+    layoutNamesNotTransferred: undefined,
+  });
+  check("S170i layout copy is conditional, not a rebuild promise",
+    layoutCopy.includes("can rebuild each as a figure when its graphs regenerate") &&
+      !layoutCopy.includes("rebuilds each"),
+    layoutCopy.split("\n").find((l) => l.startsWith("Layouts")) ?? layoutCopy);
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

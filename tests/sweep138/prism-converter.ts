@@ -43,13 +43,18 @@ await pin("CITATION.cff names the package version with a rolled release date", (
   const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
   ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
   // A real calendar date (2026-02-30 must not pass a string compare),
-  // rolled past 2.16.0's 2026-12-22 (sweep 167).
+  // rolled for the current release: 2.18.0's roll is 2026-12-24,
+  // past 2.17.0's 2026-12-23 (sweep 170 — bump this floor with
+  // every release roll, or the pin goes stale-weak again).
   const parsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
   ok(
     !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === cffDate,
     "date-released must be a valid calendar date",
   );
-  ok(cffDate !== undefined && cffDate >= "2026-12-23", "date-released rolled for the current release");
+  ok(
+    cffDate !== undefined && cffDate >= "2026-12-24" && cffDate !== "2026-12-23",
+    "date-released rolled for the current (2.18.0) release, not the prior one",
+  );
 });
 
 await pin("package-lock @msgpack/msgpack version matches its resolved tarball", () => {

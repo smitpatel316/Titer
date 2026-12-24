@@ -128,7 +128,7 @@ const TEMPLATE_WARNING = {
     regenerated: [],
     dropped: [
       "graph “graph sheet A0000099” not transferred — Prism stores graphs in an undocumented binary blob; re-create in Titer",
-      "layout “layout sheet A0000098” not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs",
+      "layout “layout sheet A0000098” not transferred — Regenerate graphs… can rebuild it as a figure when its graphs regenerate",
       "not transferred: One-way ANOVA (ONE_WAY_ANOVA — no input datasets in the archive)",
     ],
     warnings: [],
@@ -309,7 +309,7 @@ const BAD_ERROR =
           regenerated: [],
           dropped: [
             "graph “graph sheet A0000099” not transferred — Prism stores graphs in an undocumented binary blob; re-create in Titer",
-            "layout “layout sheet A0000098” not transferred — Regenerate graphs… rebuilds it as a figure over its regenerated graphs",
+            "layout “layout sheet A0000098” not transferred — Regenerate graphs… can rebuild it as a figure when its graphs regenerate",
             "not transferred: One-way ANOVA (ONE_WAY_ANOVA — no input datasets in the archive)",
           ],
           warnings: [],
