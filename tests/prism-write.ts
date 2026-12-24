@@ -3252,7 +3252,16 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
 
 // ── W21 (seq963 round-trip matrix): every synthetic Prism 11.2 capture
 // in qa/prism-11/seq701 + seq963 imports, writes, and re-imports with
-// its tables and analyses preserved. This is the executable matrix —
+// its table names, analysis name/type pairs, and every original
+// numeric cell value preserved (sweep 170: names + values, not just
+// counts and a type multiset — a renamed table, a swapped analysis,
+// or a dropped value now fails by specimen). Parameter-by-parameter
+// identity is deliberately NOT pinned: defaults materialize and
+// descriptive sets collapse subcolumns on the round trip, so exact
+// params equality would pin normalization, not preservation (the
+// decode doc says exactly this). Values are a multiset containment,
+// not equality: the ROC split legitimately appends derived score
+// columns duplicating values. This is the executable matrix —
 // a specimen that starts losing a table or analysis on the round trip
 // fails here by name instead of in a dated inventory. (Graph/layout
 // regeneration counts are pinned in tests/prism-regen.ts R9; graphs
@@ -3262,35 +3271,59 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const dirs = ["../qa/prism-11/seq701", "../qa/prism-11/seq963"];
   let files = 0;
   const losses: string[] = [];
+  const tableNames = (proj: any) =>
+    Object.values(proj.nodes).filter((n: any) => n.type === "table").map((n: any) => n.name).sort();
+  const analysisPairs = (proj: any) =>
+    Object.values(proj.nodes)
+      .filter((n: any) => n.type === "analysis")
+      .map((n: any) => `${n.name}:${n.analysisType}`)
+      .sort();
+  const numericCounts = (proj: any) => {
+    const counts = new Map<number, number>();
+    for (const n of Object.values(proj.nodes) as any[]) {
+      if (n.type !== "table") continue;
+      for (const row of n.data?.rows ?? [])
+        for (const v of row) {
+          if (v === null || String(v).trim() === "") continue;
+          const num = Number(v);
+          if (Number.isFinite(num)) counts.set(num, (counts.get(num) ?? 0) + 1);
+        }
+    }
+    return counts;
+  };
   for (const dir of dirs) {
     const abs = fileURLToPath(new URL(dir + "/", import.meta.url));
     for (const f of readdirSync(abs).filter((x) => x.endsWith(".prism")).sort()) {
       files++;
       const bytes = new Uint8Array(readFileSync(join(abs, f)));
       const conv = await convertPrism(bytes, f);
-      const tablesIn = Object.values(conv.project.nodes).filter((n) => n.type === "table").length;
-      const analysesIn = Object.values(conv.project.nodes)
-        .filter((n) => n.type === "analysis")
-        .map((n) => n.analysisType)
-        .sort();
       const written = await writePrism(conv.project, "2.17.0");
       const back = await convertPrism(written.bytes, "round-trip.prism");
-      const tablesBack = Object.values(back.project.nodes).filter((n) => n.type === "table").length;
-      const analysesBack = Object.values(back.project.nodes)
-        .filter((n) => n.type === "analysis")
-        .map((n) => n.analysisType)
-        .sort();
-      if (tablesBack !== tablesIn || JSON.stringify(analysesBack) !== JSON.stringify(analysesIn)) {
+      const problems: string[] = [];
+      if (JSON.stringify(tableNames(back.project)) !== JSON.stringify(tableNames(conv.project)))
+        problems.push(
+          `tables [${tableNames(conv.project).join(",")}]->[${tableNames(back.project).join(",")}]`,
+        );
+      if (JSON.stringify(analysisPairs(back.project)) !== JSON.stringify(analysisPairs(conv.project)))
+        problems.push(
+          `analyses [${analysisPairs(conv.project).join(",")}]->[${analysisPairs(back.project).join(",")}]`,
+        );
+      const backCounts = numericCounts(back.project);
+      const missingValues: number[] = [];
+      for (const [num, count] of numericCounts(conv.project))
+        if ((backCounts.get(num) ?? 0) < count) missingValues.push(num);
+      if (missingValues.length) problems.push(`numeric values lost [${missingValues.join(",")}]`);
+      if (problems.length) {
         losses.push(
-          `${f}: tables ${tablesIn}->${tablesBack}, analyses [${analysesIn.join(",")}]->[${analysesBack.join(",")}], notWritten [${written.report.analysesNotWritten.join("; ")}]`,
+          `${f}: ${problems.join("; ")}, notWritten [${written.report.analysesNotWritten.join("; ")}]`,
         );
       }
     }
   }
   check(
-    "W21 seq701+seq963 specimen matrix round-trips tables+analyses",
+    "W21 seq701+seq963 specimen matrix round-trips table/analysis names+values",
     files === 34 && losses.length === 0,
-    losses.length ? losses.join(" | ") : `${files} specimens, no table/analysis loss`,
+    losses.length ? losses.join(" | ") : `${files} specimens, no table/analysis/value loss`,
   );
 }
 
@@ -3397,6 +3430,86 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     mutated167.report.analysesUnsupported.join(" | "));
 }
 
+// Sweep 170 pins (UNRUN in the fix lane; gate owed): subcolumn set
+// names register instead of widening (descriptive collapse still
+// works); column->nested conversion only when the nested analysis
+// would write, naming the correlation-matrix it registers.
+{
+  const ana170 = (id: string, parentId: string, analysisType: string, analysisParams: unknown) => ({
+    id, type: "analysis", name: id, parentId, analysisType, analysisParams,
+  });
+  const repCols170 = ["Title", "Alpha_1", "Alpha_2", "Beta_1", "Beta_2", "Gamma_1", "Gamma_2"];
+  const repRows170 = [
+    ["r1", "1", "2", "3", "4", "5", "6"],
+    ["r2", "2", "3", "4", "5", "6", "7"],
+    ["r3", "3", "5", "5", "7", "7", "9"],
+  ];
+  const proj170 = (children: Record<string, unknown>) => ({
+    nodes: {
+      t170: { id: "t170", type: "table", name: "Rep170", parentId: null, tableType: "column",
+        data: { columns: repCols170, rows: repRows170 } },
+      ...children,
+    },
+    rootOrder: ["t170"],
+    childOrder: { t170: Object.keys(children) },
+    activeNodeId: "t170",
+  });
+
+  // Correlation naming subcolumns Alpha_1/Beta_1 must register
+  // not-written (no silent widening to the Alpha/Beta datasets),
+  // while descriptive naming every subcolumn still collapses and
+  // writes.
+  const subWritten170 = await writePrism(
+    proj170({
+      corr_sub170: ana170("corr_sub170", "t170", "correlation-matrix", { method: "pearson", sets: ["Alpha_1", "Beta_1"] }),
+      desc_sub170: ana170("desc_sub170", "t170", "descriptive-statistics", {
+        sets: ["Alpha_1", "Alpha_2", "Beta_1", "Beta_2"],
+      }),
+    }) as never,
+    "2.18.0",
+  );
+  check("S170a correlation Alpha_1/Beta_1 registers, not widened",
+    subWritten170.report.analysesNotWritten.some(
+      (x) => x.startsWith("corr_sub170") && x.includes("Alpha_1"),
+    ) && !subWritten170.report.analyses.includes("corr_sub170"),
+    subWritten170.report.analysesNotWritten.join(" | "));
+  check("S170b descriptive subcolumn collapse still writes",
+    subWritten170.report.analyses.includes("desc_sub170") &&
+      !subWritten170.report.analysesNotWritten.some((x) => x.startsWith("desc_sub170")),
+    subWritten170.report.analysesNotWritten.join(" | "));
+
+  // Nested ANOVA with selected scope registers anyway: the table
+  // must stay column so the correlation-matrix writes.
+  const selWritten170 = await writePrism(
+    proj170({
+      na_sel170: ana170("na_sel170", "t170", "nested-anova", { posthoc: "sidak", comparisonScope: "selected" }),
+      corr170: ana170("corr170", "t170", "correlation-matrix", { method: "pearson", sets: ["Alpha", "Beta"] }),
+    }) as never,
+    "2.18.0",
+  );
+  check("S170c unwritable nested does not convert table; correlation-matrix writes",
+    selWritten170.report.analyses.includes("corr170") &&
+      selWritten170.report.analysesNotWritten.some((x) => x.startsWith("na_sel170") && x.includes("selected")) &&
+      !selWritten170.report.issues.some((i) => i.message.includes("nested table format")),
+    `${selWritten170.report.analyses.join(",")} || ${selWritten170.report.analysesNotWritten.join(" | ")} || ${selWritten170.report.issues.map((i) => i.message).join(" | ")}`);
+
+  // Writable nested converts, and the conversion warning names the
+  // correlation-matrix the format change registers.
+  const convWritten170 = await writePrism(
+    proj170({
+      na170: ana170("na170", "t170", "nested-anova", { posthoc: "sidak" }),
+      corr170: ana170("corr170", "t170", "correlation-matrix", { method: "pearson", sets: ["Alpha", "Beta"] }),
+    }) as never,
+    "2.18.0",
+  );
+  check("S170d writable nested converts; warning names registered correlation-matrix",
+    convWritten170.report.analyses.includes("na170") &&
+      convWritten170.report.analysesNotWritten.some((x) => x.startsWith("corr170")) &&
+      convWritten170.report.issues.some(
+        (i) => i.message.includes("nested table format") && i.message.includes("corr170") && i.message.includes("correlation-matrix"),
+      ),
+    `${convWritten170.report.analyses.join(",")} || ${convWritten170.report.analysesNotWritten.join(" | ")} || ${convWritten170.report.issues.map((i) => i.message).join(" | ")}`);
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

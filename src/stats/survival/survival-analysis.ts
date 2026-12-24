@@ -160,16 +160,24 @@ ${groups.map((_, i) => `sub_${i}=sum(g==${i + 1}),ev_${i}=sum(s[g==${i + 1}])`).
   // is: one group has ended (its last time, event or censored)
   // before the other's first event, or vice versa. Every other
   // null pair gets the generic zero-variance reason.
+  // Sweep 170: one loop per group, memoized — Math.min/max spread
+  // over a ~200k-subject group throws RangeError (argument limit),
+  // and pairDisjoint re-ran the spread for every pair.
+  const groupBounds = groups.map((g) => {
+    let firstEvent: number | undefined;
+    let lastTime = -Infinity;
+    for (let t = 0; t < g.x.length; t++) {
+      if (g.x[t] > lastTime) lastTime = g.x[t];
+      if (g.y[t] === 1 && (firstEvent === undefined || g.x[t] < firstEvent)) firstEvent = g.x[t];
+    }
+    return { firstEvent, lastTime };
+  });
   const pairDisjoint = (i: number, j: number): boolean => {
-    const firstEvent = (g: (typeof groups)[number]) => {
-      const events = g.x.filter((_, t) => g.y[t] === 1);
-      return events.length ? Math.min(...events) : undefined;
-    };
-    const lastTime = (g: (typeof groups)[number]) => Math.max(...g.x);
-    const ei = firstEvent(groups[i]);
-    const ej = firstEvent(groups[j]);
+    const ei = groupBounds[i].firstEvent;
+    const ej = groupBounds[j].firstEvent;
     return (
-      (ej !== undefined && lastTime(groups[i]) < ej) || (ei !== undefined && lastTime(groups[j]) < ei)
+      (ej !== undefined && groupBounds[i].lastTime < ej) ||
+      (ei !== undefined && groupBounds[j].lastTime < ei)
     );
   };
   const nullPairs = pairs.filter((_, idx) => comparisons[idx]?.p == null);

@@ -84,7 +84,15 @@ export interface GraphPlan {
    *  layout sheet's `linkedGraphSheets` — proposal ids in layout
    *  order. A confirmed graph in a layout rebuilds that layout as a
    *  figure (see applyRegenDecisions). */
-  layouts?: { layoutUid: string; title: string; graphProposalIds: string[] }[];
+  layouts?: {
+    layoutUid: string;
+    title: string;
+    graphProposalIds: string[];
+    /** Linked graph titles from document.json's sheetAttributesMap,
+     *  by proposal id — naming a linked graph that has no plan
+     *  (sweep 170: never the raw prism:<uid>). */
+    graphTitles?: Record<string, string>;
+  }[];
 }
 
 // ── The sidecar mapping table (design §3) ───────────────────────────────
@@ -304,22 +312,36 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     sheets?: { graphs?: string[]; layouts?: string[] };
     sheetAttributesMap?: Record<string, { title?: string | { string?: string } }>;
   }>(zip, "document.json");
-  const graphUids = doc?.sheets?.graphs ?? [];
+  // Sweep 170: document.json is file data — a non-array sheet list
+  // or linkedGraphSheets crashed the planner (mirrors convertPrism's
+  // sheetUids guard in prism.ts: non-arrays are left out, non-string
+  // entries dropped).
+  const uidList = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const graphUids = uidList(doc?.sheets?.graphs);
   // Seq 962: layout sidecars name their linked graph sheets in order.
   // Read them up front so every plan (reconstructible or not) carries
   // its layout membership — apply needs the not-rebuilt members named.
-  const layoutRefsByGraphUid = new Map<string, { layoutUid: string; title: string; graphProposalIds: string[] }[]>();
-  for (const layoutUid of doc?.sheets?.layouts ?? []) {
+  const layoutRefsByGraphUid = new Map<
+    string,
+    { layoutUid: string; title: string; graphProposalIds: string[]; graphTitles: Record<string, string> }[]
+  >();
+  for (const layoutUid of uidList(doc?.sheets?.layouts)) {
     const layoutSheet = await readZipJson<{
       title?: string | { string?: string };
       linkedGraphSheets?: string[];
     }>(zip, `layouts/${layoutUid}/sheet.json`);
-    const linked = (layoutSheet?.linkedGraphSheets ?? []).filter((u) => typeof u === "string");
+    const linked = uidList(layoutSheet?.linkedGraphSheets);
     if (linked.length === 0) continue;
     const ref = {
       layoutUid,
       title: plainTitle(layoutSheet?.title) || plainTitle(doc?.sheetAttributesMap?.[layoutUid]?.title) || "Layout",
       graphProposalIds: linked.map((u) => `prism:${u}`),
+      graphTitles: Object.fromEntries(
+        linked
+          .map((u) => [`prism:${u}`, plainTitle(doc?.sheetAttributesMap?.[u]?.title)] as const)
+          .filter(([, t]) => t !== ""),
+      ),
     };
     for (const u of linked) {
       const refs = layoutRefsByGraphUid.get(u) ?? [];
@@ -934,7 +956,19 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       const graphIds = layout.graphProposalIds
         .map((id) => createdByProposal.get(id))
         .filter((id): id is string => id !== undefined);
-      if (graphIds.length === 0) continue;
+      if (graphIds.length === 0) {
+        // Sweep 170: a layout whose graphs none regenerated vanished
+        // unnamed — warn, naming it and its linked graphs (title
+        // from the plan, else sheetAttributesMap via graphTitles,
+        // never the raw prism:<uid>).
+        const titles = layout.graphProposalIds.map(
+          (id) => plans.find((p) => p.proposalId === id)?.prismTitle ?? layout.graphTitles?.[id] ?? "Untitled graph",
+        );
+        report.warnings.push(
+          `Layout “${layout.title}” was not rebuilt as a figure — none of its graphs were regenerated (${titles.map((t) => `“${t}”`).join(", ")}).`,
+        );
+        continue;
+      }
       if (!deps.createFigure) {
         report.warnings.push(
           `Layout “${layout.title}” was not rebuilt as a figure — this surface can't create figures. Its graphs were built; assemble the figure with the figure builder.`,
@@ -947,7 +981,8 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       const missing = layout.graphProposalIds.filter((id) => !createdByProposal.has(id));
       if (missing.length > 0) {
         const titles = missing.map(
-          (id) => plans.find((p) => p.proposalId === id)?.prismTitle ?? id,
+          (id) =>
+            plans.find((p) => p.proposalId === id)?.prismTitle ?? layout.graphTitles?.[id] ?? "Untitled graph",
         );
         report.warnings.push(
           `Layout “${layout.title}” was rebuilt as a figure without ${titles.map((t) => `“${t}”`).join(", ")} — that graph was not regenerated. Panel arrangement is Titer's default grid.`,

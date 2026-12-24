@@ -8,7 +8,7 @@
 // as in tests/plane/stats-correctness.ts; without it the file exits 2
 // (UNTESTABLE) after the pure pins unless TITER_ALLOW_WEBR_SKIP=1.
 import { createServer } from "node:http";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAnalysis } from "../../src/stats";
@@ -411,6 +411,82 @@ if (repoReady) {
   }
 }
 
+
+// ── Sweep 170 pins (UNRUN in the fix lane; gate owed) ───────────────────
+{
+  // No debug logging left in the stats tree (runRepeatedMeasures
+  // carried an unconditional console.log("DBG", …)).
+  const statsDir = fileURLToPath(new URL("../../src/stats/", import.meta.url));
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(`${dir}${e.name}/`) : e.name.endsWith(".ts") ? [`${dir}${e.name}`] : [],
+    );
+  const dbg = walk(statsDir).filter((f) => readFileSync(f, "utf8").includes('console.log("DBG"'));
+  check("170 no console.log(\"DBG\") in src/stats", dbg.length === 0, dbg.join(", "));
+
+  // Ordinary two-way post-hoc at ~1e154: the restored mse overflows
+  // to Infinity (mseS finite, mseS x sc2 not) — the scaled path
+  // must take over, as RM already did, instead of interpolating
+  // Infinity into R. Comparisons come back finite.
+  const huge = table(
+    ["Title", "A:Y1", "A:Y2", "B:Y1", "B:Y2"],
+    [
+      ["r1", 1e154, -1e154, 1e154, -0.9e154],
+      ["r2", 1.1e154, -0.9e154, 0.9e154, -1e154],
+    ],
+    { groups: 2, replicates: 2 },
+  );
+  const hugeOut = await run("two-way-anova", huge, {
+    design: "ordinary", posthoc: "lsd", posthocTarget: "groups",
+  } as never);
+  const hugeComps = "error" in hugeOut ? undefined : hugeOut.comparisons;
+  check(
+    "170 ordinary two-way 1e154 post-hoc finite (scaled mse)",
+    !!hugeComps?.length &&
+      hugeComps.every(
+        (c) =>
+          c.p != null && Number.isFinite(c.p) && c.p >= 0 && c.p <= 1 &&
+          c.diff != null && Number.isFinite(c.diff),
+      ),
+    "error" in hugeOut ? hugeOut.error : JSON.stringify(hugeComps),
+  );
+  // Summary cells cannot scale: a non-finite mse there must pass
+  // null to runPosthoc (no comparisons), never interpolate
+  // Infinity into R — pinned at the source, as no summary shape
+  // reaches a non-finite mse with a finite scaled mse (the scaled
+  // mse is a weighted average of var/sc2 <= 1 there).
+  const twoWaySrc = readFileSync(
+    fileURLToPath(new URL("../../src/stats/grouped/two-way-anova.ts", import.meta.url)),
+    "utf8",
+  );
+  check(
+    "170 summary-cell non-finite mse passes null, not Infinity",
+    twoWaySrc.includes("useScaled ? v.mseS : v.mse != null && Number.isFinite(v.mse) ? v.mse : null") &&
+      twoWaySrc.includes("!Number.isFinite(v.mse)"),
+    "posthoc mse argument guard",
+  );
+
+  // Survival disjointness at 200k subjects in one group: the
+  // Math.min/max spread threw RangeError; the memoized loop must
+  // return the disjoint note instead. (Group 2 is censored before
+  // group 1's first event, so no event time has both at risk and
+  // the comparison variance is zero.)
+  if (repoReady) {
+    const big = await run(
+      "survival",
+      subjects([
+        Array.from({ length: 200_000 }, (): [number, number] => [1, 1]),
+        [[0.5, 0], [0.5, 0]],
+      ]),
+      { curveTest: "logrank", correction: "none" } as never,
+    );
+    check(
+      "170 survival 200k-subject group disjoint, no RangeError",
+      /risk sets do not overlap/.test(notes(big)),
+      notes(big),
+    );
+  }
+}
 
 console.log(`\nseq970-oracles: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : !repoReady && process.env.TITER_ALLOW_WEBR_SKIP !== "1" ? 2 : 0);

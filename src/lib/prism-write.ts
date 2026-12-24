@@ -1090,7 +1090,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // specimen shape) so the analysis writes with it. Named in
         // the report, never silent; a column table without a nested
         // analysis is untouched.
-        const hasNestedAnalysis = Object.values(project.nodes).some(
+        const nestedChildren = Object.values(project.nodes).filter(
           (n) =>
             n.type === "analysis" &&
             n.parentId === table.id &&
@@ -1100,13 +1100,94 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           sets.length >= 2 &&
           sets.every((set) => set.dataFormat === "y_replicates" && set.columns.length >= 2) &&
           sets.every((set) => set.columns.length === sets[0].columns.length);
-        if (tableType === "column" && hasNestedAnalysis && nestedShape) {
+        // Sweep 170: convert only when a nested analysis would
+        // actually write on the nested shape. Converting for one
+        // that registers anyway (selected comparison scope, chosen
+        // pairs, unresolved/duplicate sets, wrong group count,
+        // uncaptured post-hoc/FDR/Dunnett control) changed the
+        // table format for nothing and broke the column shape a
+        // correlation-matrix on the same table needs. This mirrors
+        // the nested writer's register reasons below, minus the
+        // format reason the conversion itself satisfies; keep the
+        // two in step.
+        const nestedWouldWrite = (child: (typeof nestedChildren)[number]): boolean => {
+          const params = (child.analysisParams ?? {}) as Record<string, unknown>;
+          if (
+            params.sets !== undefined &&
+            !(Array.isArray(params.sets) && params.sets.every((x) => typeof x === "string"))
+          )
+            return false;
+          const titles = sets.map((set) => set.title);
+          const wanted =
+            (params.sets as string[] | undefined) ??
+            titles.filter((t) => !rocDerivedTitles.includes(t));
+          const positions: number[] = [];
+          for (const title of wanted) {
+            const exact = titles.indexOf(title);
+            const pos = exact >= 0 ? exact : titles.findIndex((t) => t.startsWith(title + ":"));
+            if (pos < 0) return false;
+            positions.push(pos);
+          }
+          if (new Set(positions).size !== positions.length) return false;
+          const excludedCells = new Set(data.excluded ?? []);
+          const numeric = positions.filter((pos) =>
+            sets[pos].columns.some((c) =>
+              (yColumns[c]?.values ?? []).some(
+                (v, r) => !excludedCells.has(`${r},${c + 1}`) && parseCell(v) !== null,
+              ),
+            ),
+          );
+          if (child.analysisType === "nested-t-test") return numeric.length === 2;
+          if (numeric.length < 3) return false;
+          if (params.posthoc !== undefined && typeof params.posthoc !== "string") return false;
+          const posthoc = typeof params.posthoc === "string" ? params.posthoc : "none";
+          const scope = typeof params.comparisonScope === "string" ? params.comparisonScope : "all";
+          if (scope === "selected" || (scope !== "all" && !(scope === "control" && posthoc === "dunnett")))
+            return false;
+          if (
+            params.compared !== undefined &&
+            !(Array.isArray(params.compared) && params.compared.every((x) => typeof x === "string"))
+          )
+            return false;
+          if (Array.isArray(params.compared) && params.compared.length) return false;
+          if (posthoc === "dunnett") {
+            const controlTitle = typeof params.control === "string" ? params.control : undefined;
+            if (!numeric.some((pos) => titles[pos] === controlTitle)) return false;
+          }
+          const fdrMethod = typeof params.fdrMethod === "string" ? params.fdrMethod : "bh";
+          const fdrQ = typeof params.fdrQ === "number" ? params.fdrQ : 5;
+          if (
+            posthoc === "fdr" &&
+            (!["bh", "bky", "by"].includes(fdrMethod) || !Number.isFinite(fdrQ) || fdrQ < 0.01 || fdrQ > 50)
+          )
+            return false;
+          if (
+            posthoc !== "none" &&
+            posthoc !== "lsd" &&
+            posthoc !== "fdr" &&
+            !["tukey", "bonferroni", "sidak", "holm-sidak", "dunnett", "games-howell"].includes(posthoc)
+          )
+            return false;
+          return true;
+        };
+        if (tableType === "column" && nestedShape && nestedChildren.some(nestedWouldWrite)) {
           format = "nested";
           dataFormat = "y_replicates";
           replicatesCount = sets[0].columns.length;
+          // Sweep 170: name the other analyses the format change
+          // registers — a correlation-matrix on this table needs
+          // the column shape and will not write on the nested one.
+          const brokenByFormat = Object.values(project.nodes).filter(
+            (n) =>
+              n.type === "analysis" && n.parentId === table.id && n.analysisType === "correlation-matrix",
+          );
           issues.push({
             severity: "warning",
-            message: `${displayName} is a Column table carrying a nested analysis — its uniform replicate groups were written in Prism's nested table format so the nested analysis writes with it (the imported-nested-table shape, seq963b).`,
+            message:
+              `${displayName} is a Column table carrying a nested analysis — its uniform replicate groups were written in Prism's nested table format so the nested analysis writes with it (the imported-nested-table shape, seq963b).` +
+              (brokenByFormat.length
+                ? ` ${brokenByFormat.map((n) => `“${n.name}”`).join(", ")} (correlation-matrix) needs the column shape and will not write on the nested shape — registered not-written.`
+                : ""),
           });
         }
       }
@@ -2458,13 +2539,15 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           if (exact >= 0) return exact;
           const prefixed = info.datasetTitles.findIndex((t) => t.startsWith(title + ":"));
           if (prefixed >= 0) return prefixed;
-          // Seq 963 round-trip: an imported descriptive analysis names
-          // its inputs by first subcolumn ("Alpha_1") while the written
-          // dataset is the replicate group ("Alpha"). Resolve the
-          // subcolumn name to its dataset — the duplicate check in
-          // resolveInputs963 still refuses two subcolumns of one set.
-          const sub = /^(.*)_\d+$/.exec(title);
-          return sub ? info.datasetTitles.indexOf(sub[1]) : -1;
+          // Sweep 170: no subcolumn fallback here. "Alpha_1" naming a
+          // replicate group "Alpha" silently widened correlation /
+          // two-way / contingency / nested / multiple-regression
+          // inputs from one subcolumn to the whole dataset. The one
+          // legitimate collapse — descriptive statistics, whose
+          // imported sets name every subcolumn — strips the suffix
+          // itself below before resolving, so it still works; every
+          // other kind registers the subcolumn name not-written.
+          return -1;
         };
         const inputOf = (pos: number): { uid: string; title: string; idx: string; pos: number } => ({
           uid: info.datasetUids[pos] ?? "",
@@ -3234,7 +3317,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // dataset per group.
           if (info.format !== "nested")
             reasons.push(
-              `its table “${table.name}” was written as a ${info.format} table, not nested — its columns do not form uniform replicate groups, so a nested analysis sheet has no verified shape on it`,
+              `its table “${table.name}” was written as a ${info.format} table, not nested, so a nested analysis sheet has no verified shape on it`,
             );
           const resolvedNested963 = resolveInputs963(setsParam963() ?? defaultTitles963);
           const inputs = resolvedNested963.filter((i) => datasetHasNumeric963(i.pos));

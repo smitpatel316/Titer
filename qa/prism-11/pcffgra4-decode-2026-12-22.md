@@ -118,10 +118,16 @@ missing graph (tests/prism-regen.ts R8, pinned on
 `seq701-layout-linked-table.prism`).
 
 Round-trip matrix (seq963, executable pins): all 34 seq701+seq963
-specimens import → write → re-import with tables and analyses
-preserved (tests/prism-write.ts W21; descriptive-on-XY and nested
+specimens import → write → re-import with table names, analysis
+name/type pairs, and every original numeric cell value preserved
+(tests/prism-write.ts W21 — parameter-by-parameter identity is not
+pinned there; defaults materialize and descriptive sets collapse
+subcolumns on the round trip, so exact params equality would pin
+normalization, not preservation. Descriptive-on-XY and nested
 t/ANOVA round-trips fixed in this lane and open+save-proven in real
 Prism 11.2 — computed values not visually read, screen locked).
-Graph regeneration covers 9/27 specimen graphs + 1/1 layouts
+Graph regeneration plans cover 9/27 specimen graphs (27 counted
+from each specimen's document.json, not from the plans) and the
+1 layout document.json lists across the captures
 (tests/prism-regen.ts R9); the declined 18 are estimation/profile/
 ROC/MV result graphs whose datasets are analysis results.
