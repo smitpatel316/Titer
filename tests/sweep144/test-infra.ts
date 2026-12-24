@@ -18,17 +18,18 @@ test("coverage-diff reports unpinned Rust surface", () => {
   assert.deepEqual(findUnpinned(["src-tauri/src/backup.rs"], ["readFileSync('src-tauri/src/backup.rs')"]), []);
 });
 
-test("CITATION.cff date rolled (not 2.16.0's 2026-12-22, >= 2026-12-23, valid calendar date)", () => {
+test("CITATION.cff date rolled (not 2.17.0's 2026-12-23, >= 2026-12-24, valid calendar date)", () => {
   // Sweep 167: 2.17.0 merged 2026-12-23 carrying 2.16.0's date;
   // renaming the version without rolling the date must fail.
-  // Merge date until the publish-date roll owed at publish.
+  // Sweep 170: rolled to match track9 for 2.18.0 — this duplicate
+  // was weaker (it still allowed 2026-12-23).
   const cff = read("CITATION.cff");
   const version = (JSON.parse(read("package.json")) as { version: string }).version;
   assert.ok(cff.includes(`version: ${version}`), "CITATION version must match package.json");
   const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
   assert.ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
-  assert.notEqual(cffDate, "2026-12-22", "must not be the previous (2.16.0) release date");
-  assert.ok(cffDate >= "2026-12-23", "must be on/after the 2.17.0 merge date (roll at publish)");
+  assert.notEqual(cffDate, "2026-12-23", "must not be the previous (2.17.0) release date");
+  assert.ok(cffDate >= "2026-12-24", "must be on/after the 2.18.0 publish date");
   const parsed = Date.parse(`${cffDate}T00:00:00Z`);
   assert.ok(
     !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === cffDate,
