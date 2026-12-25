@@ -111,12 +111,66 @@ export async function runNestedAnova(
   if (allSingle) {
     // No within-subcolumn replication (N == total): exact limit is one-way
     // ANOVA on the single value per subcolumn.
+    // Sweep 173: apply the same extremeScale guard as the REML branch
+    // (values ~1e308 overflowed mean(v) here), and return the REML
+    // branch's zero-variance NA result instead of letting aov/etaCI
+    // throw on constant data.
+    const allMeans = asGroups.flatMap((g) => g.values);
+    if (allMeans.every((value) => value === allMeans[0])) {
+      const { groups: described, diff } = await describe(asGroups, pairs);
+      const comparisons: ComparisonRow[] | undefined = label
+        ? pairs.map(([i, j]) => ({
+            group1: described[i].name,
+            group2: described[j].name,
+            diff: diff(i, j),
+            p: null,
+          }))
+        : undefined;
+      return {
+        testType: "nested-anova",
+        effectSizes:
+          params?.effectSizes === false
+            ? undefined
+            : [
+                effectSizeRow("Between groups", null, null, null, null, null, {
+                  dfEffect: dfn,
+                  dfError: dfd,
+                  totalEqualsPartial: true,
+                }),
+              ],
+        stats: [
+          { label: "F", value: null },
+          { label: "DFn", value: dfn },
+          { label: "DFd", value: dfd },
+          pRow("P value", null),
+          { label: "SS between groups", value: 0 },
+          { label: "SS within groups", value: 0 },
+          { label: "Grand mean", value: allMeans[0] ?? null },
+          { label: "Subcolumns", value: total },
+          { label: "Groups", value: k },
+        ],
+        groups: described,
+        notes:
+          remlStatement(groups, false, true) +
+          droppedStatement(dropped) +
+          ` All values are identical, so there is no variation to test.` +
+          (label ? ` Followed by ${label}.` : ""),
+        comparisons,
+        comparisonsLabel: label,
+        ...(method === "fdr" ? { comparisonsQValues: true } : {}),
+      };
+    }
+    const ext = extremeScale(allMeans);
+    const scaledGroups =
+      ext === 1 ? asGroups : asGroups.map((g) => ({ name: g.name, values: g.values.map((y) => y / ext) }));
+    const restoreSsSingle = (name: string) =>
+      `{tmp_<-(${name}*sc)*sc;tmp_<-(tmp_*${ext})*${ext};if(${name}==0)0 else if(is.finite(tmp_)&&tmp_!=0)tmp_ else NA_real_}`;
     const setup =
-      `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
+      `${R_EFFECT_CI};${groupsSetup(scaledGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
       `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]];ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],length(v))`;
     const mainNames =
       `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
-      `ssb=if(a$"Sum Sq"[1]==0)0 else if(is.finite(a$"Sum Sq"[1]*sc*sc)&&a$"Sum Sq"[1]*sc*sc!=0)a$"Sum Sq"[1]*sc*sc else NA,ssw=if(a$"Sum Sq"[2]==0)0 else if(is.finite(a$"Sum Sq"[2]*sc*sc)&&a$"Sum Sq"[2]*sc*sc!=0)a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
+      `ssb=${restoreSsSingle('a$"Sum Sq"[1]')},ssw=${restoreSsSingle('a$"Sum Sq"[2]')},ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
     let code: string;
     if (method === "none") {
       code = `${setup};c(${mainNames})`;
@@ -177,7 +231,7 @@ export async function runNestedAnova(
         pRow("P value", v.p),
         { label: "SS between groups", value: v.ssb },
         { label: "SS within groups", value: v.ssw },
-        { label: "Grand mean", value: v.grand },
+        { label: "Grand mean", value: restoreLinear(v.grand, ext) },
         { label: "Subcolumns", value: total },
         { label: "Groups", value: k },
       ],
@@ -248,7 +302,7 @@ export async function runNestedAnova(
   // both non-singular and singular regimes. Unequal subcolumn sizes fit
   // lme4::lmer with tight optimizer tolerance.
   const fitBlock = equalMode
-    ? `m0<-${subSize};` +
+    ? `warnOther<-0;warnConv<-0;m0<-${subSize};` +
       `sm_c<-unname(tapply(ysc,sub_r,mean));sg_r<-unname(tapply(as.integer(gr_r),sub_r,function(z)z[1]));` +
       `mgs<-tabulate(sg_r,nbins=${k});gmeans<-unname(tapply(sm_c,factor(sg_r,levels=1:${k}),mean));` +
       `sm_gm<-mean(sm_c);` +
@@ -264,7 +318,8 @@ export async function runNestedAnova(
       `sm_gm<-mean(sm_c);` +
       `ssb_raw<-sum(mgs*(gmeans-sm_gm)^2);` +
       `ssw_raw<-sum((sm_c-gmeans[sg_r])^2);` +
-      `m<-withCallingHandlers(lme4::lmer(ysc~gr_r+(1|sub_r),REML=TRUE,control=lme4::lmerControl(optCtrl=list(xtol_abs=1e-12,ftol_abs=1e-12))),warning=function(w)invokeRestart("muffleWarning"));` +
+      `warnOther<-0;warnConv<-0;` +
+      `m<-withCallingHandlers(lme4::lmer(ysc~gr_r+(1|sub_r),REML=TRUE,control=lme4::lmerControl(optCtrl=list(xtol_abs=1e-12,ftol_abs=1e-12))),warning=function(w){msg<-conditionMessage(w);if(!grepl("singular",msg)){warnOther<<-warnOther+1;if(grepl("failed to converge|unable to evaluate|degenerate Hessian|nearly unidentifiable|Model failed",msg))warnConv<<-1};invokeRestart("muffleWarning")});` +
       `fe<-lme4::fixef(m);V<-as.matrix(stats::vcov(m));` +
       `b<-fe[-1];Vb<-V[-1,-1,drop=FALSE];` +
       `F_val<-tryCatch(as.numeric(t(b)%*%solve(Vb,b))/${dfn},error=function(e)NA_real_);` +
@@ -279,7 +334,7 @@ export async function runNestedAnova(
     `sub_r<-factor(c(${subIdx.join(",")}));mu0<-mean(y);yc<-y-mu0;sc<-max(abs(yc));` +
     `if(!(sc>0)){` +
     `c(F=NA_real_,dfn=${dfn},dfd=${dfd},p=NA_real_,ssb=0,ssw=0,ssbSc=0,sswSc=0,` +
-    `grand=mu0,pLo=NA_real_,pHi=NA_real_,sdSub=0,sdRes=0,singular=0` +
+    `grand=mu0,pLo=NA_real_,pHi=NA_real_,sdSub=0,sdRes=0,singular=0,warnOther=0,warnConv=0` +
     `${activePairs.length ? "," + activePairs.map(([i, j]) => `d_${i}_${j}=0,p_${i}_${j}=NA_real_`).join(",") : ""})}` +
     `else{if(!(sc>1e100||sc<1e-100||(abs(mu0)>0&&abs(mu0)>1e8*sc)))sc<-1;` +
     `ysc<-yc/sc;` +
@@ -291,7 +346,7 @@ export async function runNestedAnova(
     `${activePairs.length ? pairRSetup + ";" : ""}` +
     `c(F=F_val,dfn=${dfn},dfd=${dfd},p=p_val,ssb=ssb_out,ssw=ssw_out,ssbSc=ssb_raw,sswSc=ssw_raw,` +
     `grand=grand_out,pLo=ec[1],pHi=ec[2],sdSub=sqrt(vsub)*sc,sdRes=sqrt(vres)*sc,` +
-    `singular=singular${pairRAssign ? "," + pairRAssign : ""})}`;
+    `singular=singular,warnOther=warnOther,warnConv=warnConv${pairRAssign ? "," + pairRAssign : ""})}`;
 
   const v = await evalNamedVector(code);
   const singular = v.singular === 1;
@@ -321,15 +376,23 @@ export async function runNestedAnova(
       comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));
     }
   }
+  // Sweep 173: SS between/within are on the subcolumn-means scale,
+  // while F/P (and the eta² CI) come from the REML fit — in singular
+  // or unequal-size regimes F != (SSB/DFn)/(SSW/DFd), so eta²/omega²
+  // derived from the means SS disagreed with both. Derive them from
+  // F instead (synthetic SS with MSE = 1: SSB = F·DFn, SSW = DFd),
+  // which coincides with the SS formulas whenever F is the means
+  // ANOVA F. The SS rows stay, labelled by the note below.
+  const fVal = v.F;
   const effectSizes =
     params?.effectSizes === false
       ? undefined
       : [
           effectSizeRow(
             "Between groups",
-            v.ssbSc ?? v.ssb,
-            v.sswSc ?? v.ssw,
-            (v.ssbSc ?? v.ssb ?? 0) + (v.sswSc ?? v.ssw ?? 0),
+            fVal != null && Number.isFinite(fVal) && fVal >= 0 ? fVal * dfn : null,
+            fVal != null && Number.isFinite(fVal) && fVal >= 0 ? dfd : null,
+            fVal != null && Number.isFinite(fVal) && fVal >= 0 ? fVal * dfn + dfd : null,
             v.pLo,
             v.pHi,
             { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
@@ -356,6 +419,12 @@ export async function runNestedAnova(
     notes:
       remlStatement(groups, singular, false) +
       droppedStatement(dropped) +
+      ` SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal.` +
+      (v.warnOther
+        ? v.warnConv
+          ? ` The mixed-model fit reported convergence warnings; interpret the result with caution.`
+          : ` The mixed-model fit reported ${v.warnOther} warning(s) other than a singular/boundary fit; interpret the result with caution.`
+        : "") +
       (label ? ` Followed by ${label}.` : ""),
     comparisons,
     comparisonsLabel: label,

@@ -2,7 +2,7 @@
 // S2-5 regression tests: Meta-Analysis (FE, DL, REML, Egger) & Funnel plot.
 // Benchmark: Colditz et al. (1994) BCG vaccine 13-trial dataset (metafor::dat.bcg).
 // Run: node --import tsx tests/meta-analysis.ts
-import { ok, strictEqual } from "node:assert/strict";
+import { ok, strictEqual, throws } from "node:assert/strict";
 import {
   binary2x2ToLogOr,
   binary2x2ToLogRr,
@@ -140,6 +140,81 @@ check("runMetaAnalysis refuses < 2 studies or non-positive SE", () => {
     { name: "A", effect: 0, se: 0 },
     { name: "B", effect: 1, se: 0.2 },
   ]));
+});
+
+// ── Sweep 173 pins ──────────────────────────────────────────────────
+
+check("sweep173 A4: REML tau2 > 0 even when Q <= df with unequal variances", () => {
+  const studies: MetaStudy[] = [
+    { name: "Precise", effect: 0, se: 0.1 },
+    { name: "B", effect: 0.9, se: 1 },
+    { name: "C", effect: 0.9, se: 1 },
+  ];
+  const reml = runMetaAnalysis(studies, { method: "reml" });
+  ok(!("error" in reml));
+  close(reml.q, 1.588235294117647, 1e-9, "Q < df");
+  ok(reml.q < reml.df);
+  close(reml.tau2, 0.05320207938983897, 1e-9, "REML tau2 > 0 despite Q <= df");
+});
+
+check("sweep173 A4: 1e6-rescaled BCG REML is the rescaled REML, not DL", () => {
+  const scaled = bcgRr.map((s) => ({ name: s.name, effect: s.effect * 1e6, se: s.se * 1e6 }));
+  const reml = runMetaAnalysis(scaled, { method: "reml" });
+  const dl = runMetaAnalysis(scaled, { method: "dl" });
+  ok(!("error" in reml) && !("error" in dl));
+  close(reml.tau2 / 1e12, 0.313243, 1e-4, "rescaled REML tau2");
+  close(reml.estimate / 1e6, -0.714532, 1e-4, "rescaled REML estimate");
+  ok(Math.abs(reml.tau2 - dl.tau2) / 1e12 > 0.001, "REML must not collapse to DL under rescaling");
+});
+
+check("sweep173 A5: REML I2/H2 are tau2-based (metafor), fixed stays Q-based", () => {
+  const reml = runMetaAnalysis(bcgRr, { method: "reml" });
+  const fe = runMetaAnalysis(bcgRr, { method: "fixed" });
+  ok(!("error" in reml) && !("error" in fe));
+  close(reml.i2, 92.2214, 1e-2, "REML I2 (tau2/(tau2+s2))");
+  close(reml.h2, 12.8557, 1e-2, "REML H2 = 1/(1-I2)");
+  close(fe.i2, 92.1173, 1e-2, "FE I2 (Q-based)");
+  close(fe.h2, fe.q / fe.df, 1e-9, "FE H2 = Q/df");
+});
+
+check("sweep173 A6: alpha validation, extreme SEs, Egger perfect fit, 2x2 validation", () => {
+  ok("error" in runMetaAnalysis(bcgRr, { alpha: 0 }));
+  ok("error" in runMetaAnalysis(bcgRr, { alpha: 1 }));
+  ok("error" in runMetaAnalysis(bcgRr, { alpha: Number.NaN }));
+  ok("error" in runMetaAnalysis(bcgRr, { alpha: -0.05 }));
+  // Extreme SE magnitudes pool without NaN.
+  for (const se of [1e-200, 1e200]) {
+    const res = runMetaAnalysis(
+      [
+        { name: "A", effect: 0, se },
+        { name: "B", effect: se, se },
+        { name: "C", effect: 2 * se, se },
+      ],
+      { method: "reml" },
+    );
+    ok(!("error" in res), `se=${se}`);
+    ok(Number.isFinite(res.estimate) && Number.isFinite(res.se) && Number.isFinite(res.z));
+    close(res.estimate / se, 1, 1e-9, `estimate at se=${se}`);
+  }
+  // Egger perfect fit with nonzero intercept: t = +Inf, P = 0.
+  const perfect = runMetaAnalysis([
+    { name: "A", effect: 1.2, se: 0.1 },
+    { name: "B", effect: 1.4, se: 0.2 },
+    { name: "C", effect: 2.0, se: 0.5 },
+  ]);
+  ok(!("error" in perfect));
+  ok(perfect.egger !== null);
+  close(perfect.egger!.intercept, 2, 1e-9, "Egger intercept (perfect fit)");
+  ok(perfect.egger!.t === Infinity || perfect.egger!.t > 1e6, `Egger t=${perfect.egger!.t}`);
+  ok(perfect.egger!.pValue < 1e-6, `Egger p=${perfect.egger!.pValue}`);
+  // 2x2 converters refuse impossible counts.
+  const bad = (patch: Partial<Binary2x2Study>): Binary2x2Study[] => [
+    { name: "X", eventsTreat: 1, nTreat: 10, eventsCtrl: 1, nCtrl: 10, ...patch },
+  ];
+  throws(() => binary2x2ToLogOr(bad({ eventsTreat: 11 })));
+  throws(() => binary2x2ToLogRr(bad({ nTreat: 0, eventsTreat: 0 })));
+  throws(() => binary2x2ToLogOr(bad({ eventsCtrl: -1 })));
+  throws(() => binary2x2ToLogRr(bad({ eventsTreat: 1.5 })));
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -113,7 +113,7 @@ export async function runNestedTTest(columns: Column[], params: AnalysisParams |
   // subcolumn sizes vary, fit lme4::lmer with tight optimizer tolerance.
   const fitBlock =
     equalSubSizes && subSize >= 2
-      ? `m0<-${subSize};` +
+      ? `warnOther<-0;warnConv<-0;m0<-${subSize};` +
         `sm<-tapply(ysc,sub,mean);sg<-tapply(as.integer(gr),sub,function(z)z[1]);` +
         `mg1<-sum(sg==1);mg2<-sum(sg==2);` +
         `m1_sc<-mean(sm[sg==1]);m2_sc<-mean(sm[sg==2]);` +
@@ -124,7 +124,8 @@ export async function runNestedTTest(columns: Column[], params: AnalysisParams |
         `if(ms_sub>ms_res){singular<-0;vres<-ms_res;vsub<-(ms_sub-ms_res)/m0;mse_eff<-ms_sub/m0}` +
         `else{singular<-1;vsub<-0;vres<-(ss_sub+ss_res)/${obs.length - 2};mse_eff<-vres/m0};` +
         `fe1<-m1_sc;diff_sc<-m2_sc-m1_sc;se_sc<-sqrt(mse_eff*(1/mg1+1/mg2));`
-      : `m<-withCallingHandlers(lme4::lmer(ysc~gr+(1|sub),REML=TRUE,control=lme4::lmerControl(optCtrl=list(xtol_abs=1e-12,ftol_abs=1e-12))),warning=function(w)invokeRestart("muffleWarning"));` +
+      : `warnOther<-0;warnConv<-0;` +
+        `m<-withCallingHandlers(lme4::lmer(ysc~gr+(1|sub),REML=TRUE,control=lme4::lmerControl(optCtrl=list(xtol_abs=1e-12,ftol_abs=1e-12))),warning=function(w){msg<-conditionMessage(w);if(!grepl("singular",msg)){warnOther<<-warnOther+1;if(grepl("failed to converge|unable to evaluate|degenerate Hessian|nearly unidentifiable|Model failed",msg))warnConv<<-1};invokeRestart("muffleWarning")});` +
         `fe<-lme4::fixef(m);V<-as.matrix(stats::vcov(m));` +
         `fe1<-unname(fe[1]);diff_sc<-unname(fe[2]);se_sc<-sqrt(V[2,2]);` +
         `vc<-as.data.frame(lme4::VarCorr(m));` +
@@ -135,7 +136,7 @@ export async function runNestedTTest(columns: Column[], params: AnalysisParams |
     `y<-${rVec(yExt)};gr<-factor(c(${gIdx.join(",")}),levels=1:2,labels=c("G1","G2"));` +
     `sub<-factor(c(${subIdx.join(",")}));mu0<-mean(y);yc<-y-mu0;sc<-max(abs(yc));` +
     `if(!(sc>0)){c(t=NA_real_,df=${df},p=NA_real_,m1=mu0,m2=mu0,diff=0,lo=0,hi=0,` +
-    `sdSub=0,sdRes=0,icc=NA_real_,singular=0,sc=1)}` +
+    `sdSub=0,sdRes=0,icc=NA_real_,singular=0,sc=1,warnOther=0,warnConv=0)}` +
     `else{if(!(sc>1e100||sc<1e-100||(abs(mu0)>0&&abs(mu0)>1e8*sc)))sc<-1;` +
     `ysc<-yc/sc;` +
     fitBlock +
@@ -147,7 +148,7 @@ export async function runNestedTTest(columns: Column[], params: AnalysisParams |
     `m1=mu0+fe1*sc,m2=mu0+(fe1+diff_sc)*sc,` +
     `diff=diff_sc*sc,lo=(diff_sc-tcrit*se_sc)*sc,hi=(diff_sc+tcrit*se_sc)*sc,` +
     `sdSub=sqrt(vsub)*sc,sdRes=sqrt(vres)*sc,` +
-    `icc=if(vt>0)vsub/vt else NA_real_,singular=singular,sc=sc)}`;
+    `icc=if(vt>0)vsub/vt else NA_real_,singular=singular,sc=sc,warnOther=warnOther,warnConv=warnConv)}`;
   const v = await evalNamedVector(code);
   const singular = v.singular === 1;
   const stats: StatRow[] = [
@@ -172,6 +173,11 @@ export async function runNestedTTest(columns: Column[], params: AnalysisParams |
     notes:
       remlStatement(groups, singular, false) +
       droppedStatement(dropped) +
+      (v.warnOther
+        ? v.warnConv
+          ? ` The mixed-model fit reported convergence warnings; interpret the result with caution.`
+          : ` The mixed-model fit reported ${v.warnOther} warning(s) other than a singular/boundary fit; interpret the result with caution.`
+        : "") +
       ` Comparing “${g0.name}” with “${g1.name}” (df = ${df}).`,
   };
 }

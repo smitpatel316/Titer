@@ -126,8 +126,8 @@ subcolumns on the round trip, so exact params equality would pin
 normalization, not preservation. Descriptive-on-XY and nested
 t/ANOVA round-trips fixed in this lane and open+save-proven in real
 Prism 11.2 — computed values not visually read, screen locked).
-Graph regeneration plans cover 14/27 specimen graphs (27 counted
+Graph regeneration plans cover 27/27 specimen graphs (27 counted
 from each specimen's document.json, not from the plans) and the
 1 layout document.json lists across the captures
-(tests/prism-regen.ts R9); the declined 13 are estimation/profile/
-MV result graphs whose datasets are analysis results.
+(tests/prism-regen.ts R9); the formerly declined estimation/profile/
+MV result graphs now rebuild from their imported analyses.

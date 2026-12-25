@@ -651,7 +651,8 @@ export async function fitModelSpec(
       const wSpec = appliedW!.spec;
       // Warm-start each IRLS refit from the previous round's coefficients
       // (see warmStartFit) — cold starts stall under the IRLS weights.
-      const weightedFit = warmStartFit(j === 0 ? wSpec.fit : wSpec.retryFits![j - 1].fit);
+      const weightedTemplate = j === 0 ? wSpec.fit : wSpec.retryFits![j - 1].fit;
+      const weightedFit = warmStartFit(weightedTemplate);
       const initialFit = attempt?.fit ?? eff.fit;
       // R² and the sum of squares are computed on the fitted scale: a
       // log-Y model's residuals are log-scale, so its SST is log-scale
@@ -661,6 +662,12 @@ export async function fitModelSpec(
         `x<-${rVec(xs)};y<-${rVec(ys)};${extra}${initialFit};` +
         canonicalizeSigmoidFit(eff, initialFit.startsWith("m<-nls(") ? initialFit : eff.fit) +
         irlsLoop(weightedFit, initialFit, method, options?.weights ? "wb<-w" : "wb<-rep(1,length(x))", eff.logY) +
+        // Sweep 173: re-canonicalise after the IRLS refits — they can
+        // land on the swapped Bottom > Top parameterisation even when
+        // the initial fit was canonical. The template is the weighted
+        // fit (reads the final IRLS weights in `w`), so the refit
+        // stays on the robust/Poisson optimum, not least squares.
+        canonicalizeSigmoidFit(eff, weightedTemplate) +
         fitSummaryStatements(eff, false) +
         // Same R² denominator and constant-Y guard as
         // fitSummaryStatements (uncentered for no-intercept, sweep

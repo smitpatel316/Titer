@@ -98,7 +98,7 @@ function trapSegment(
     if (lnRatio > 1e-12) {
       const dAuc = ((c1 - c2) / lnRatio) * dt;
       const dAumc =
-        ((t1 * c1 - t2 * c2) / lnRatio) * dt - ((c1 - c2) / (lnRatio * lnRatio)) * dt * dt;
+        ((t1 * c1 - t2 * c2) / lnRatio) * dt + ((c1 - c2) / (lnRatio * lnRatio)) * dt * dt;
       return { dAuc, dAumc };
     }
   }
@@ -124,10 +124,43 @@ export function runNcaPk(
   const route = opts?.route ?? "extravascular";
   const aucMethod = opts?.aucMethod ?? "linear-up-log-down";
   const blqHandling = opts?.blqHandling ?? "zero";
+  if (route !== "extravascular" && route !== "iv-bolus") {
+    return { error: `Unknown route "${String(route)}".` };
+  }
+  if (aucMethod !== "linear-up-log-down" && aucMethod !== "linear") {
+    return { error: `Unknown aucMethod "${String(aucMethod)}".` };
+  }
+  if (blqHandling !== "zero" && blqHandling !== "omit") {
+    return { error: `Unknown blqHandling "${String(blqHandling)}".` };
+  }
+  if (
+    opts?.terminalPoints !== undefined &&
+    (!Number.isFinite(opts.terminalPoints) || !Number.isInteger(opts.terminalPoints))
+  ) {
+    return { error: "terminalPoints must be a finite integer." };
+  }
+  if (opts?.dose !== undefined && (!Number.isFinite(opts.dose) || opts.dose <= 0)) {
+    return { error: "dose must be finite and > 0 when provided." };
+  }
   const notes: string[] = [];
 
+  // Position-aware BLQ handling (sweep 173): a zero before the first
+  // positive concentration is a pre-dose/baseline zero and is kept as
+  // zero even under "omit" (dropping it shifted the AUC start); a zero
+  // after the last positive is trailing BLQ and is dropped under
+  // "omit"; an embedded zero between positives is dropped under
+  // "omit" only with a note, because the trapezoid then bridges it.
+  let firstPos = -1;
+  let lastPosRaw = -1;
+  for (let i = 0; i < concs.length; i++) {
+    if (Number.isFinite(concs[i]!) && concs[i]! > 0) {
+      if (firstPos < 0) firstPos = i;
+      lastPosRaw = i;
+    }
+  }
   const t: number[] = [];
   const c: number[] = [];
+  let embeddedBlq = 0;
   for (let i = 0; i < times.length; i++) {
     const ti = times[i]!;
     const ci = concs[i]!;
@@ -140,9 +173,22 @@ export function runNcaPk(
     if (i > 0 && ti <= times[i - 1]!) {
       return { error: "Times must be strictly increasing." };
     }
-    if (blqHandling === "omit" && ci === 0) continue;
+    if (blqHandling === "omit" && ci === 0 && firstPos >= 0 && i > firstPos) {
+      if (i < lastPosRaw) embeddedBlq++;
+      continue;
+    }
+    if (ci === 0 && firstPos >= 0 && i > firstPos && i < lastPosRaw && blqHandling === "zero") {
+      embeddedBlq++;
+    }
     t.push(ti);
     c.push(ci);
+  }
+  if (embeddedBlq > 0) {
+    notes.push(
+      blqHandling === "omit"
+        ? `${embeddedBlq} embedded BLQ zero(s) between positive concentrations were omitted; the trapezoid bridges across them.`
+        : `${embeddedBlq} embedded BLQ zero(s) between positive concentrations were treated as zero.`,
+    );
   }
 
   if (t.length < 3) {
@@ -181,7 +227,7 @@ export function runNcaPk(
 
   let bestFit: { fit: OlsFit; k: number } | null = null;
   if (opts?.terminalPoints !== undefined) {
-    const k = Math.floor(opts.terminalPoints);
+    const k = opts.terminalPoints;
     if (k < 3 || k > termIndices.length) {
       return { error: `terminalPoints (${k}) must be between 3 and ${termIndices.length}.` };
     }
@@ -195,6 +241,11 @@ export function runNcaPk(
     }
     bestFit = { fit, k };
   } else {
+    // Sweep 173: track the maximum adjusted R² first, then choose the
+    // largest k within 1e-4 OF THAT MAXIMUM. Comparing each candidate
+    // to the running pick let a slow drift (each step < 1e-4) walk the
+    // selection arbitrarily far below the maximum.
+    const candidates: { fit: OlsFit; k: number }[] = [];
     for (let k = 3; k <= termIndices.length; k++) {
       const subset = termIndices.slice(-k);
       const fit = fitOls(
@@ -202,13 +253,13 @@ export function runNcaPk(
         subset.map((i) => Math.log(c[i]!)),
       );
       if (!fit || fit.slope >= 0) continue;
-      if (
-        !bestFit ||
-        fit.adjR2 > bestFit.fit.adjR2 + 1e-4 ||
-        (Math.abs(fit.adjR2 - bestFit.fit.adjR2) <= 1e-4 && k > bestFit.k)
-      ) {
-        bestFit = { fit, k };
-      }
+      candidates.push({ fit, k });
+    }
+    if (candidates.length > 0) {
+      const maxAdjR2 = Math.max(...candidates.map((cand) => cand.fit.adjR2));
+      bestFit = candidates
+        .filter((cand) => cand.fit.adjR2 >= maxAdjR2 - 1e-4)
+        .reduce((a, b) => (b.k > a.k ? b : a));
     }
   }
 
@@ -224,20 +275,35 @@ export function runNcaPk(
   let c0: number | undefined;
   let aucLast = 0;
   let aumcLast = 0;
+  // First positive index (leading pre-dose zeros may precede it).
+  let firstPosIdx = 0;
+  while (firstPosIdx < c.length && c[firstPosIdx]! <= 0) firstPosIdx++;
   if (route === "iv-bolus") {
-    if (t[0]! === 0) {
-      c0 = c[0]!;
+    if (t[firstPosIdx]! === 0) {
+      c0 = c[firstPosIdx]!;
     } else {
-      const slope0 = (Math.log(c[1]!) - Math.log(c[0]!)) / (t[1]! - t[0]!);
-      c0 = slope0 < 0 ? Math.exp(Math.log(c[0]!) - slope0 * t[0]!) : Math.exp(bestFit.fit.intercept);
-      const seg0 = trapSegment(0, c0, t[0]!, c[0]!, aucMethod);
+      // Back-extrapolate from the first two POSITIVE points only:
+      // log(0) on a leading/embedded zero gave NaN C0/AUC (sweep 173).
+      const posIdx = c.map((ci, i) => (ci > 0 ? i : -1)).filter((i) => i >= 0);
+      const i0 = posIdx[0]!;
+      const i1 = posIdx[1];
+      const slope0 =
+        i1 !== undefined ? (Math.log(c[i1]!) - Math.log(c[i0]!)) / (t[i1]! - t[i0]!) : -lambdaZ;
+      c0 =
+        slope0 < 0
+          ? Math.exp(Math.log(c[i0]!) - slope0 * t[i0]!)
+          : Math.exp(bestFit.fit.intercept);
+      if (!Number.isFinite(c0) || c0 <= 0) {
+        return { error: "IV bolus C0 back-extrapolation did not produce a finite positive C0." };
+      }
+      const seg0 = trapSegment(0, c0, t[i0]!, c[i0]!, aucMethod);
       aucLast += seg0.dAuc;
       aumcLast += seg0.dAumc;
       notes.push("IV bolus C0 back-extrapolated to t = 0.");
     }
   }
 
-  for (let i = 0; i < lastPosIdx; i++) {
+  for (let i = route === "iv-bolus" ? firstPosIdx : 0; i < lastPosIdx; i++) {
     const seg = trapSegment(t[i]!, c[i]!, t[i + 1]!, c[i + 1]!, aucMethod);
     aucLast += seg.dAuc;
     aumcLast += seg.dAumc;
@@ -275,7 +341,7 @@ export function runNcaPk(
     notes,
   };
 
-  if (opts?.dose !== undefined && Number.isFinite(opts.dose) && opts.dose > 0 && aucInfObs > 0) {
+  if (opts?.dose !== undefined && aucInfObs > 0) {
     const clObs = opts.dose / aucInfObs;
     const vzObs = clObs / lambdaZ;
     result.clObs = clObs;

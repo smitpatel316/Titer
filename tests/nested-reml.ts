@@ -113,6 +113,16 @@ try {
     close(compP("Control", "High"), 0.000137, 5e-5, "seq963b nested-anova Sidak Control-High ≈ 0.0001");
     close(compP("Low", "High"), 0.00126, 1e-4, "seq963b nested-anova Sidak Low-High ≈ 0.0013");
     close(stat(out, "SD (subcolumns)"), 0, 1e-6, "seq963b nested-anova SD(subcolumns) clamped to 0");
+    // Sweep 173 A12: effect sizes derive from the REML F (singular
+    // fit), not the subcolumn-means SS; SS scale is disclosed.
+    const f = stat(out, "F")!;
+    const eta2 = (out as { effectSizes?: { eta2: number | null }[] }).effectSizes?.[0]?.eta2 ?? null;
+    close(eta2, (f * 2) / (f * 2 + 6), 1e-9, "sweep173 nested-anova eta2 consistent with REML F");
+    check(
+      "sweep173 nested-anova notes disclose subcolumn-means SS scale",
+      out.notes.includes("subcolumn-means scale"),
+      out.notes,
+    );
   }
 
   // 3. Balanced table with positive between-subcolumn variance (matches subcolumn means)
@@ -206,6 +216,36 @@ try {
     close(stat(out, "P value"), expected.p, 1e-12, "nestedBig REML P matches mpmath exact pin");
     close(stat(out, "SS between groups"), expected.ssB, 1e-11, "nestedBig ssB preserved");
     close(stat(out, "SS within groups"), expected.ssE, 1e-11, "nestedBig ssE preserved");
+  }
+
+  // Sweep 173 A13: all-single zero variance returns NA (not a throw),
+  // and extreme magnitudes are scaled before R.
+  {
+    const constant: TableData = {
+      columns: ["Title", "A:S1:R1", "A:S2:R1", "B:S1:R1", "B:S2:R1", "C:S1:R1", "C:S2:R1"],
+      rows: [["", "5", "5", "5", "5", "5", "5"]],
+      groups: 3,
+      subgroups: 2,
+      replicates: 1,
+    };
+    const out = await runAnalysis("nested-anova", constant, {});
+    if ("error" in out) throw new Error(out.error);
+    check("sweep173 all-single constant F is NA", stat(out, "F") === null, `${stat(out, "F")}`);
+    check("sweep173 all-single constant P is NA", stat(out, "P value") === null);
+    close(stat(out, "Grand mean"), 5, 0, "sweep173 all-single constant grand mean");
+  }
+  {
+    const huge: TableData = {
+      columns: ["Title", "A:S1:R1", "A:S2:R1", "B:S1:R1", "B:S2:R1", "C:S1:R1", "C:S2:R1"],
+      rows: [["", "1e308", "1.1e308", "-1e308", "-1.1e308", "0", "1e300"]],
+      groups: 3,
+      subgroups: 2,
+      replicates: 1,
+    };
+    const out = await runAnalysis("nested-anova", huge, {});
+    if ("error" in out) throw new Error(out.error);
+    const f = stat(out, "F");
+    check("sweep173 all-single huge F finite", f !== null && Number.isFinite(f), `F=${f}`);
   }
 
   console.log(`\n${checks - failures}/${checks} checks passed.`);

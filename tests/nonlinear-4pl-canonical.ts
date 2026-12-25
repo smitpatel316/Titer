@@ -80,5 +80,21 @@ async function fit(model: string, xs: number[], ys: number[]) {
   near("noisy rising EC50 near truth", f.EC50, EC, 0.15);
 }
 
+// Sweep 173 A15: robust (IRLS) refits re-canonicalise — a rising 4PL
+// fitted robustly keeps Bottom < Top and a positive Hill slope.
+{
+  const ys = conc.map((x, i) => resp(x) * (1 + ((i * 37) % 5 - 2) * 0.02));
+  const o = await runAnalysis(
+    "nonlinear-regression",
+    mk(conc, ys) as never,
+    { y: "Y1", model: "sigmoidal-4pl-x", fitMethod: "robust" } as never,
+  );
+  if ("error" in o) throw new Error(`robust 4pl-x fit failed: ${o.error}`);
+  const coef = (term: string) => o.coefficients?.find((c) => c.term === term)?.estimate;
+  check("sweep173 robust rising Bottom < Top", (coef("Bottom") ?? 0) < (coef("Top") ?? 0), JSON.stringify(o.coefficients));
+  check("sweep173 robust rising Hill slope positive", (coef("Hill slope") ?? 0) > 0, JSON.stringify(o.coefficients));
+  near("sweep173 robust rising EC50 near truth", coef("EC50"), EC, 0.15);
+}
+
 console.log(`\nnonlinear-4pl-canonical: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

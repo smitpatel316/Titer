@@ -126,4 +126,88 @@ check("viability responseType matches inhibition mode identically", () => {
   close(rVia.hsa.meanScore, rInh.hsa.meanScore, 1e-9, "viability == inhibition hsa");
 });
 
+// ── Sweep 173 pins ──────────────────────────────────────────────────
+
+check("sweep173 A1: log-down AUMC sign — aumcLast/MRTinf/Vss on exact IV fixture", () => {
+  const times = [0, 0.5, 1, 2, 4, 6, 8, 12];
+  const concs = times.map((t) => 100 * Math.exp(-0.2 * t));
+  const res = runNcaPk(times, concs, { dose: 1000, route: "iv-bolus" });
+  ok(!("error" in res));
+  // Analytic: AUMC(0..12) = (100/0.2²)(1 − e^-2.4(1+2.4)); MRTinf = 1/0.2; Vss = CL·MRTinf.
+  close(res.aumcLast, 1728.8973970399936, 1e-6, "aumcLast");
+  close(res.mrtInf, 5, 1e-9, "mrtInf");
+  close(res.vssObs, 10, 1e-9, "vssObs");
+});
+
+check("sweep173 A2: lambda_z tie-break does not drift below max adjR2", () => {
+  // adjR2 declines slowly as k grows (each step < 1e-4, cumulative
+  // > 1e-4): max at k=3, largest k within 1e-4 of max is 10; the old
+  // running-pick comparison drifted to k=21.
+  const times = Array.from({ length: 21 }, (_, t) => t);
+  const concs = times.map((t) => 100 * Math.exp(-0.3 * t + 0.001 * t * t));
+  const res = runNcaPk(times, concs, { route: "iv-bolus" });
+  ok(!("error" in res));
+  strictEqual(res.terminalCount, 10);
+});
+
+check("sweep173 A3: position-aware BLQ, IV C0 guard, option validation", () => {
+  // Pre-dose zero kept under omit (AUC starts at t=0).
+  const oral = runNcaPk([0, 1, 2, 4, 8, 12], [0, 10, 20, 10, 5, 2.5], {
+    blqHandling: "omit",
+  });
+  ok(!("error" in oral));
+  ok(oral.aucLast > 0 && oral.tmax === 2);
+  // Embedded zero bridged only with a note.
+  const embedded = runNcaPk([0, 1, 2, 3, 4, 5, 6], [0, 10, 20, 0, 5, 2.5, 1.25], {
+    blqHandling: "omit",
+  });
+  ok(!("error" in embedded));
+  ok(embedded.notes.some((n) => n.includes("embedded BLQ")), embedded.notes.join(" | "));
+  // IV bolus with a leading pre-dose zero: no log(0) NaN; C0 = 100.
+  const iv = runNcaPk(
+    [0, 1, 2, 4, 8],
+    [0, 100 * Math.exp(-0.2), 100 * Math.exp(-0.4), 100 * Math.exp(-0.8), 100 * Math.exp(-1.6)],
+    { dose: 1000, route: "iv-bolus", blqHandling: "omit" },
+  );
+  ok(!("error" in iv));
+  close(iv.c0, 100, 1e-6, "iv c0 with leading zero");
+  close(iv.aucInfObs, 500, 1e-6, "iv aucInfObs with leading zero");
+  // Invalid options refuse instead of silently dropping CL/Vz etc.
+  ok("error" in runNcaPk([0, 1, 2, 4], [10, 5, 2.5, 0.625], { dose: -5 }));
+  ok("error" in runNcaPk([0, 1, 2, 4], [10, 5, 2.5, 0.625], { dose: Number.NaN }));
+  ok("error" in runNcaPk([0, 1, 2, 4], [10, 5, 2.5, 0.625], { terminalPoints: 3.5 }));
+  ok("error" in runNcaPk([0, 1, 2, 4], [10, 5, 2.5, 0.625], { terminalPoints: Number.NaN }));
+});
+
+check("sweep173 A7: synergy range/control validation and Loewe/ZIP identifiability", () => {
+  const doses = [0, 1, 10];
+  // Out of [0, 100].
+  ok("error" in computeDrugSynergy({ dosesA: doses, dosesB: doses, matrix: [[0, 20, 120], [20, 55, 85], [50, 85, 96]] }));
+  ok("error" in computeDrugSynergy({ dosesA: doses, dosesB: doses, matrix: [[0, 20, 50], [20, -5, 85], [50, 85, 96]] }));
+  // Nonzero no-drug control refused (double-counted by Bliss/ZIP).
+  ok("error" in computeDrugSynergy({ dosesA: doses, dosesB: doses, matrix: [[10, 20, 50], [20, 55, 85], [50, 85, 96]] }));
+  // 2 positive doses: Loewe/ZIP flagged unidentifiable, Bliss/HSA not.
+  const two = computeDrugSynergy({
+    dosesA: doses,
+    dosesB: doses,
+    matrix: [[0, 20, 50], [20, 55, 85], [50, 85, 96]],
+  });
+  ok(!("error" in two));
+  strictEqual(two.loewe.unidentifiable, true);
+  strictEqual(two.zip.unidentifiable, true);
+  strictEqual(two.bliss.unidentifiable, undefined);
+  ok(two.notes.some((n) => n.includes("unidentifiable")));
+  // 3 positive doses: identifiable.
+  const doses4 = [0, 1, 10, 100];
+  const mono = [0, 20, 50, 80];
+  const three = computeDrugSynergy({
+    dosesA: doses4,
+    dosesB: doses4,
+    matrix: mono.map((a) => mono.map((b) => a + b - (a * b) / 100)),
+  });
+  ok(!("error" in three));
+  strictEqual(three.loewe.unidentifiable, undefined);
+  strictEqual(three.zip.unidentifiable, undefined);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);
