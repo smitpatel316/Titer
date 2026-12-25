@@ -140,7 +140,10 @@ export function correlationOf(
     sxx += a * a;
     syy += b * b;
   }
-  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+  if (sxx === 0 || syy === 0) return null;
+  const r = sxy / Math.sqrt(sxx * syy);
+  // Never hand the renderer a non-finite cell (sweep 173 C4).
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null;
 }
 
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
@@ -154,7 +157,9 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
   const z: (number | null)[][] = [];
   if (correlation) {
     for (const rowCol of columns)
-      z.push(columns.map((col) => (col === rowCol ? 1 : correlationOf(rowCol, col, correlation))));
+      // Diagonal through correlationOf too (sweep 173 C4): a constant
+      // column has no defined self-correlation.
+      z.push(columns.map((col) => correlationOf(rowCol, col, correlation)));
   } else {
     for (let r = 0; r < rows; r++) {
       z.push(columns.map((c) => c.byRow[r] ?? null));
