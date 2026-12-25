@@ -19,7 +19,7 @@ import {
   type ProjectNode,
   type SeriesStyle,
 } from "../../store/types";
-import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, MultipleLogisticRegressionParams, DemingRegressionParams } from "../../stats/types";
+import type { BindingKineticsParams, BindingSaturationParams, DoseResponseSpecialParams, EnzymeInhibitionParams, LinearRegressionParams, SimpleLogisticRegressionParams, NonlinearRegressionParams, CoxPHParams, PoissonRegressionParams, MultipleLogisticRegressionParams, MultipleRegressionParams, DemingRegressionParams } from "../../stats/types";
 import { rocPairs } from "../../stats/column/roc-curve";
 import { useProjectStore } from "../../store/use-project-store";
 import { useFound } from "../../store/use-search";
@@ -138,7 +138,8 @@ import { DrawingObjectsLayer } from "../../components/drawing-objects";
 import { graphDrawingObjectsExport } from "../../lib/drawing-object-export";
 import { addRegression } from "./regression-overlay";
 import { addDeming } from "./deming-overlay";
-import { addObservedFitted, addObservedFittedLogistic } from "./observed-fitted";
+import { addObservedFitted, addObservedFittedLinear, addObservedFittedLogistic } from "./observed-fitted";
+import { addMlrResiduals } from "./residuals";
 import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addPcaBiplot } from "./pca-biplot";
@@ -1022,6 +1023,19 @@ export function GraphView({ node }: { node: ProjectNode }) {
     regNode?.analysisParams,
   );
   const curveFit = curveOutcome && !("error" in curveOutcome) ? curveOutcome : null;
+  // A second fitted curve on the same scatter (regAnalysisId2 — Prism
+  // plots two fits on one data graph): same cached run, dashed.
+  const regNode2 = options.regAnalysisId2 ? nodes[options.regAnalysisId2] : undefined;
+  const curveParams2 =
+    regNode2?.analysisType === "nonlinear-regression"
+      ? (regNode2.analysisParams as NonlinearRegressionParams)
+      : undefined;
+  const curveOutcome2 = useAnalysis(
+    type === "xy-scatter" && curveParams2 ? regNode2!.analysisType : undefined,
+    data,
+    regNode2?.analysisParams,
+  );
+  const curveFit2 = curveOutcome2 && !("error" in curveOutcome2) ? curveOutcome2 : null;
   const demingParams = (options.demingAnalysisId ? nodes[options.demingAnalysisId]?.analysisParams : undefined) as
     DemingRegressionParams | undefined;
   // An XY scatter also draws a sibling binding analysis's fitted curve
@@ -1142,13 +1156,17 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // panel says to run the analysis first — exactly like the forest plot.
   const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
   const mlrOutcome = useAnalysis(
-    type === "covariance-heatmap" && mlrAnalysis?.analysisType === "multiple-regression"
+    (type === "covariance-heatmap" || type === "observed-fitted" || type === "residuals") &&
+      mlrAnalysis?.analysisType === "multiple-regression"
       ? "multiple-regression"
       : undefined,
     data,
     mlrAnalysis?.analysisParams,
   );
   const mlrResult = mlrOutcome && !("error" in mlrOutcome) ? mlrOutcome : null;
+  const mlrParams = (mlrAnalysis?.analysisParams ?? undefined) as
+    | MultipleRegressionParams
+    | undefined;
   // A scree plot or scores biplot draws a sibling Principal component
   // analysis's variance/loadings/scores — the same cached runAnalysis result
   // (no extra R call). Without one it draws only its axes, and the Format
@@ -1508,6 +1526,13 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (curveFit && x && y && curOptions.regShowLine)
           addAnalysisLogisticCurve(fig, x, y, ys, curveFit, curOptions.regShowEquation, curOptions, paint);
       } else if (type === "xy-scatter" && curRegNode) addRegression(fig, curColumns, curOptions, regParams, paint);
+      if (type === "xy-scatter" && curveParams2 && curveFit2 && curOptions.regShowLine) {
+        const { x, ys } = splitXY(curColumns);
+        const fitted2 = curveParams2.ys ?? [curveParams2.y ?? ys[0]?.name ?? ""];
+        const y2 = ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ?? ys[0];
+        if (x && y2)
+          addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...curOptions, fitDash: curOptions.fitDash ?? "dash" }, paint);
+      }
       if (type === "xy-scatter" && curOptions.demingAnalysisId) addDeming(fig, curColumns, curOptions, curDemingParams, paint);
       if (bindingFit && bindingParams) addBindingCurve(fig, curColumns, curOptions, bindingFit, bindingParams, paint);
       if (inhibitionFit && inhibitionParams)
@@ -1562,11 +1587,18 @@ export function GraphView({ node }: { node: ProjectNode }) {
         if (poissonResult) addObservedFitted(fig, sourceColumns, poissonResult, poissonParams, paint, curOptions);
         else if (multiLogisticResult)
           addObservedFittedLogistic(fig, sourceColumns, multiLogisticResult, multiLogisticParams, paint, curOptions);
+        else if (curMlrResult)
+          addObservedFittedLinear(fig, sourceColumns, curMlrResult, mlrParams, paint, curOptions);
         else unlinked("observed-fitted");
       }
       if (type === "covariance-heatmap") {
         if (curMlrResult) addCovarianceHeatmap(fig, curMlrResult, curOptions);
         else unlinked("covariance-heatmap");
+      }
+      if (type === "residuals" && curParent?.tableType === "multiple") {
+        const sourceColumns = curDataset ? curDataset.columns : curColumns;
+        if (curMlrResult) addMlrResiduals(fig, sourceColumns, curMlrResult, mlrParams, paint, curOptions);
+        else unlinked("residuals");
       }
       if (type === "scree-plot") {
         if (pcaResult) addScreePlot(fig, pcaResult, paint, curOptions);
@@ -1781,6 +1813,9 @@ export function GraphView({ node }: { node: ProjectNode }) {
     regParams,
     curveParams,
     curveFit,
+    curveParams2,
+    curveFit2,
+    mlrParams,
     bindingFit,
     bindingParams,
     inhibitionFit,

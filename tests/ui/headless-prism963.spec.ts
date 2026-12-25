@@ -125,7 +125,59 @@ test("seq962 layout specimen rebuilds as a figure over its regenerated graph in 
   }, b64);
   expect(result.layouts).toEqual(["Layout 1", "Layout 1"]);
   expect(result.figures).toHaveLength(1);
-  expect(result.figures[0].graphIds).toHaveLength(1);
+  expect(result.figures[0].graphIds).toHaveLength(2);
   expect(result.figureName).toBe("Layout 1");
-  expect(result.warnings.some((w: string) => w.includes("Estimation Plot"))).toBe(true);
+  // Lane A: the estimation plot rebuilds too — complete figure, no warning.
+  expect(result.warnings).toEqual([]);
+});
+
+test("Lane A MLR specimen result graphs rebuild linked in the app", async ({ page }) => {
+  const b64 = readFileSync(
+    join(process.cwd(), "qa", "prism-11", "seq701", "seq701-multiple-regression.prism"),
+  ).toString("base64");
+  const result = await e2e(page, async (app, arg) => {
+    const bytes = Uint8Array.from(atob(arg), (c) => c.charCodeAt(0));
+    const imported = await app.prism.convertPrism(bytes, "seq701-multiple-regression.prism");
+    const plans = await app.prism.planGraphRegeneration(await app.prism.loadZip(bytes), imported);
+    const nodes = { ...imported.project.nodes };
+    let seq = 0;
+    const report = app.prism.applyRegenDecisions(
+      plans,
+      plans.map((p: { proposalId: string }) => ({ proposalId: p.proposalId, action: "confirm" })),
+      {
+        getState: () => ({ nodes }),
+        createGraph: (parentId: string, graphType: string, graphOptions: unknown) => {
+          const id = `e2e-graph-${++seq}`;
+          nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType, graphOptions };
+          return id;
+        },
+        renameNode: (id: string, name: string) => {
+          if (nodes[id]) nodes[id].name = name;
+        },
+      },
+    );
+    return {
+      plans: plans.map((p: { prismTitle: string; graphType: string; reconstructible: boolean }) => [
+        p.prismTitle.split(":")[0],
+        p.graphType,
+        p.reconstructible,
+      ]),
+      created: report.created.map((c: { graphId: string; graphType: string }) => [
+        c.graphType,
+        nodes[c.graphId]?.graphOptions?.mlrAnalysisId ? "mlr" : nodes[c.graphId]?.graphOptions?.heatmapCorrelation ?? "",
+      ]),
+    };
+  }, b64);
+  expect(result.plans).toEqual([
+    ["Actual vs Predicted plot", "observed-fitted", true],
+    ["Residual plot", "residuals", true],
+    ["Parameter covariance", "covariance-heatmap", true],
+    ["Pearson r", "heatmap", true],
+  ]);
+  expect(result.created).toEqual([
+    ["observed-fitted", "mlr"],
+    ["residuals", "mlr"],
+    ["covariance-heatmap", "mlr"],
+    ["heatmap", "pearson"],
+  ]);
 });

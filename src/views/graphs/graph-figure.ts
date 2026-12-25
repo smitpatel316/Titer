@@ -71,6 +71,7 @@ import type {
   NonlinearRegressionParams,
   PoissonRegressionParams,
   MultipleLogisticRegressionParams,
+  MultipleRegressionParams,
   SimpleLogisticRegressionParams,
 } from "../../stats/types";
 import {
@@ -95,7 +96,8 @@ import { addSmoothCurve } from "./smooth-curve";
 import { addLogisticCurve, logisticCurveNote } from "./logistic-curve";
 import { addForestPlot } from "./forest-plot";
 import { addEstimationPlot } from "./estimation-plot";
-import { addObservedFitted, addObservedFittedLogistic } from "./observed-fitted";
+import { addObservedFitted, addObservedFittedLinear, addObservedFittedLogistic } from "./observed-fitted";
+import { addMlrResiduals } from "./residuals";
 import { addCovarianceHeatmap } from "./covariance-heatmap";
 import { addScreePlot } from "./scree-plot";
 import { addMonteCarloHistogram } from "./monte-carlo-histogram";
@@ -556,6 +558,12 @@ export async function buildGraphFigure(
 
   const needSig = stars && sigAnalyses.length > 0;
   const needCurve = type === "xy-scatter" && (curveParams !== undefined || logistic);
+  const regNode2 = options.regAnalysisId2 ? nodes[options.regAnalysisId2] : undefined;
+  const curveParams2 =
+    regNode2?.analysisType === "nonlinear-regression"
+      ? (regNode2.analysisParams as NonlinearRegressionParams)
+      : undefined;
+  const needCurve2 = type === "xy-scatter" && curveParams2 !== undefined;
   const needCox = type === "forest-plot" || (type === "survival" && parent.tableType === "multiple");
   const needPca = type === "scree-plot" || type === "pca-biplot";
   const needKmeans = type === "kmeans-scatter";
@@ -565,6 +573,7 @@ export async function buildGraphFigure(
 
   const [
     curveResolved,
+    curve2Resolved,
     bindingResolved,
     inhibitionResolved,
     specialResolved,
@@ -582,6 +591,7 @@ export async function buildGraphFigure(
     logisticOwnResolved,
   ] = await Promise.all([
     needCurve ? resolveOutcome(regNode, regNode!.analysisType, data, sheets, run) : Promise.resolve(noOutcome),
+    needCurve2 ? resolveOutcome(regNode2, regNode2!.analysisType, data, sheets, run) : Promise.resolve(noOutcome),
     type === "xy-scatter"
       ? resolveOutcome(sibling("binding-saturation") ?? sibling("binding-kinetics"), undefined, data, sheets, run)
       : Promise.resolve(noOutcome),
@@ -604,7 +614,7 @@ export async function buildGraphFigure(
     type === "observed-fitted"
       ? resolveOutcome(multiLogisticAnalysis, "multiple-logistic-regression", data, sheets, run)
       : Promise.resolve(noOutcome),
-    type === "covariance-heatmap"
+    type === "covariance-heatmap" || type === "observed-fitted" || type === "residuals"
       ? resolveOutcome(mlrAnalysis, "multiple-regression", data, sheets, run)
       : Promise.resolve(noOutcome),
     needPca
@@ -646,6 +656,7 @@ export async function buildGraphFigure(
     deriveComparisons(resultOf(sigResolved[sigAnalyses.indexOf(a)]), a.id),
   );
   const curveFit = resultOf(curveResolved);
+  const curveFit2 = resultOf(curve2Resolved);
   const bindingFit = resultOf(bindingResolved);
   const bindingParams = (sibling("binding-saturation") ?? sibling("binding-kinetics"))?.analysisParams as
     | BindingSaturationParams
@@ -777,6 +788,22 @@ export async function buildGraphFigure(
   } else if (type === "xy-scatter" && regNode) {
     apply("regression", () => addRegression(fig, columns, buildOptions, regParams, paint), "The regression has no points to fit.");
   }
+  if (type === "xy-scatter" && curveParams2) {
+    if (curve2Resolved.error) record("fitted-curve-2", "error", curve2Resolved.error);
+    else {
+      const { x, ys } = splitXY(columns);
+      const fitted2 = curveParams2.ys ?? [curveParams2.y ?? ys[0]?.name ?? ""];
+      const y2 = ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ?? ys[0];
+      apply(
+        "fitted-curve-2",
+        () => {
+          if (curveFit2 && x && y2 && options.regShowLine)
+            addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...buildOptions, fitDash: buildOptions.fitDash ?? "dash" }, paint);
+        },
+        "The second fitted curve has no coefficients to draw, or its line is turned off.",
+      );
+    }
+  }
   if (type === "xy-scatter" && options.demingAnalysisId) {
     apply("deming", () => addDeming(fig, columns, buildOptions, demingParams, paint), "The Deming fit has no points to fit.");
   }
@@ -886,6 +913,20 @@ export async function buildGraphFigure(
           addObservedFittedLogistic(fig, dataset.columns, multiLogisticResult, multiLogisticParams, paint, buildOptions),
         "The logistic fit has no fitted probabilities to draw.",
       );
+    } else if (mlrResult) {
+      apply(
+        "observed-fitted",
+        () =>
+          addObservedFittedLinear(
+            fig,
+            dataset.columns,
+            mlrResult,
+            mlrAnalysis?.analysisParams as MultipleRegressionParams | undefined,
+            paint,
+            buildOptions,
+          ),
+        "The Multiple regression has no predicted values to draw.",
+      );
     } else if (poissonResolved.error) {
       record("observed-fitted", "error", poissonResolved.error);
     } else if (multiLogisticResolved.error) {
@@ -907,6 +948,27 @@ export async function buildGraphFigure(
       record("covariance-heatmap", "error", mlrResolved.error);
     } else {
       unlinked("covariance-heatmap");
+    }
+  }
+  if (type === "residuals" && parent.tableType === "multiple") {
+    if (mlrResult) {
+      apply(
+        "residuals",
+        () =>
+          addMlrResiduals(
+            fig,
+            dataset.columns,
+            mlrResult,
+            mlrAnalysis?.analysisParams as MultipleRegressionParams | undefined,
+            paint,
+            buildOptions,
+          ),
+        "The Multiple regression has no residuals to draw.",
+      );
+    } else if (mlrResolved.error) {
+      record("residuals", "error", mlrResolved.error);
+    } else {
+      unlinked("residuals");
     }
   }
   if (type === "scree-plot") {

@@ -59,6 +59,7 @@ export type CloneSource =
 export const GRAPH_ANALYSIS_LINKS = [
   "sigAnalysisId",
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",

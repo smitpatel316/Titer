@@ -68,6 +68,19 @@ export interface GraphPlan {
   /** The imported analysis the graph draws on (nonlinear fit on an XY graph), when one was imported. */
   linkedAnalysisId?: string;
   linkedAnalysisName?: string;
+  /** Which graph option the linked analysis rides in (Lane A):
+   *  regAnalysisId for a fit/ROC curve (the default when absent),
+   *  ttestAnalysisId for an estimation plot, mlrAnalysisId for the
+   *  multiple-regression result graphs, "none" when the analysis is
+   *  provenance only (a correlation XY-data scatter draws the table). */
+  linkOption?: "regAnalysisId" | "ttestAnalysisId" | "mlrAnalysisId" | "none";
+  /** Extra graph options the plan carries (a correlation heatmap's
+   *  heatmapCorrelation + shown values). */
+  extraOptions?: Partial<GraphOptions>;
+  /** A second fitted curve's analysis (Lane A: Prism plots two
+   *  nonlinear fits on one data graph) — rides in regAnalysisId2. */
+  secondLinkedAnalysisId?: string;
+  secondLinkedAnalysisName?: string;
   origin: GraphPlanOrigin;
   /** Which heuristic rule produced this row (H1–H6, heuristic origin only). */
   heuristicRule?: "H1" | "H2" | "H3" | "H4" | "H5" | "H6";
@@ -274,7 +287,13 @@ interface PrismDataSetJson {
  *  Titer draws the fit from the linked analysis (regAnalysisId), never
  *  from Prism's derived values. */
 const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
-  (set.attributes ?? []).includes("DS_ATTR_LINE");
+  (set.attributes ?? []).includes("DS_ATTR_LINE") ||
+  // Lane A: a nonlinear fit's "Curve" result datasets (the fitted
+  // curve and its band, plotted on the data graph) carry
+  // DS_ATTR_NO_SYM without DS_ATTR_LINE in the profile specimens —
+  // derived curve values with no source table, resolving to the
+  // owning fit exactly like a fitted line.
+  (set.attributes ?? []).includes("DS_ATTR_NO_SYM");
 
 /** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON.
  *  Sweep 105: the cap refusal is NOT swallowed here — readZipTextCapped
@@ -419,6 +438,9 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     // Lane D: ROC-curve result datasets resolve to the imported ROC
     // analysis + its truth/score table (index.rocGraphByResultDatasetUid).
     const rocRefs: { tableNodeId: string; analysisNodeId: string }[] = [];
+    // Lane A: graphed result-view datasets (estimation / MLR /
+    // correlation / survival proportions).
+    const resultRefs: { tableNodeId: string; analysisNodeId: string; viewName: string }[] = [];
     for (const input of inputs) {
       const uid = inputDatasetUid(input);
       const table = uid ? datasetToTable.get(uid) : undefined;
@@ -432,6 +454,8 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         resolved.push({ uid, table, set });
       } else if (index.rocGraphByResultDatasetUid?.[uid]) {
         rocRefs.push(index.rocGraphByResultDatasetUid[uid]);
+      } else if (index.resultGraphByDatasetUid?.[uid]) {
+        resultRefs.push(index.resultGraphByDatasetUid[uid]);
       } else if (isFittedLineDataset(set)) {
         lineUids.push(uid);
       } else {
@@ -446,12 +470,105 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         // result, not a generic multi-table / missing-table reason.
         rocRefs.length > 0
           ? "The graph plots an ROC curve result together with other datasets — Titer can't rebuild a mixed ROC graph from a single ROC analysis."
-          : mixedTables
+          : resultRefs.length > 0
+            ? `The graph plots a “${resultRefs[0].viewName}” result together with other datasets — Titer can't rebuild a mixed result graph from a single analysis.`
+            : mixedTables
             ? "Plots datasets from more than one table — no single source table to build from."
             : "Source table not imported — the graph's table didn't come across.",
         first?.table.nodeId ?? null,
         first?.table.name ?? null,
       );
+      continue;
+    }
+    if (resultRefs.length > 0) {
+      // Lane A: the graph plots only an analysis's graphed result-view
+      // datasets. Rebuild the matching Titer graph on the imported
+      // source table, linked to the imported analysis — drawn from the
+      // table + recomputed analysis, never Prism's derived values.
+      // Mixed with raw/line/ROC datasets, or spanning two analyses or
+      // two views, it declines by name.
+      const ref = resultRefs[0];
+      if (first || lineUids.length > 0 || rocRefs.length > 0) {
+        pushUnreconstructible(
+          `The graph plots a “${ref.viewName}” result together with other datasets — Titer can't rebuild a mixed result graph from a single analysis.`,
+          first?.table.nodeId ?? null,
+          first?.table.name ?? null,
+        );
+        continue;
+      }
+      if (
+        resultRefs.some(
+          (r) => r.analysisNodeId !== ref.analysisNodeId || r.viewName !== ref.viewName,
+        )
+      ) {
+        pushUnreconstructible(
+          "The graph plots results from more than one analysis or view — Titer can't draw them from a single analysis.",
+          null,
+          null,
+        );
+        continue;
+      }
+      const mapped: Record<
+        string,
+        {
+          graphType: GraphType;
+          linkOption: NonNullable<GraphPlan["linkOption"]>;
+          extraOptions?: Partial<GraphOptions>;
+        }
+      > = {
+        "Estimation Plot": { graphType: "estimation-plot", linkOption: "ttestAnalysisId" },
+        "Actual vs Predicted plot": { graphType: "observed-fitted", linkOption: "mlrAnalysisId" },
+        "Residual plot": { graphType: "residuals", linkOption: "mlrAnalysisId" },
+        "Parameter covariance": { graphType: "covariance-heatmap", linkOption: "mlrAnalysisId" },
+        "Pearson r": {
+          graphType: "heatmap",
+          linkOption: "none",
+          extraOptions: { heatmapCorrelation: "pearson", heatmapShowValues: true },
+        },
+        "Spearman r": {
+          graphType: "heatmap",
+          linkOption: "none",
+          extraOptions: { heatmapCorrelation: "spearman", heatmapShowValues: true },
+        },
+        "XY data": { graphType: "xy-scatter", linkOption: "none" },
+        "Survival proportions": { graphType: "survival", linkOption: "none" },
+      };
+      const target = mapped[ref.viewName];
+      const sourceTable = converted.project.nodes[ref.tableNodeId];
+      const analysis = converted.project.nodes[ref.analysisNodeId];
+      if (!target || !sourceTable || !analysis) {
+        pushUnreconstructible(
+          "Source table not imported — the graph's table didn't come across.",
+          null,
+          null,
+        );
+        continue;
+      }
+      const offered = GRAPH_OPTIONS_BY_TABLE[sourceTable.tableType ?? "column"].map(
+        (o) => o.value,
+      );
+      if (!(offered as readonly string[]).includes(target.graphType)) {
+        pushUnreconstructible(
+          `The “${ref.viewName}” graph isn't one Titer offers for a ${sourceTable.tableType ?? "column"} table.`,
+          ref.tableNodeId,
+          sourceTable.name,
+        );
+        continue;
+      }
+      plans.push({
+        proposalId,
+        prismTitle: title,
+        sourceTableId: ref.tableNodeId,
+        sourceTableName: sourceTable.name,
+        graphType: target.graphType,
+        error: "none",
+        linkedAnalysisId: ref.analysisNodeId,
+        linkedAnalysisName: analysis.name,
+        linkOption: target.linkOption,
+        ...(target.extraOptions ? { extraOptions: target.extraOptions } : {}),
+        origin: "sidecar",
+        reconstructible: true,
+      });
       continue;
     }
     if (!first && rocRefs.length > 0 && lineUids.length === 0) {
@@ -515,6 +632,7 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     // vs forced-origin). The line's owner wins over the raw-dataset
     // link whenever it is known.
     let lineOwner: string | undefined;
+    let secondLineOwner: string | undefined;
     let multiOwner = false;
     let ambiguousLine = false;
     // A line with no proved owner (TITER-590 round 2): it must not be
@@ -529,7 +647,8 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       const owner = index.analysisNodeByLineDatasetUid?.[lineUid];
       if (owner) {
         if (lineOwner === undefined) lineOwner = owner;
-        else if (lineOwner !== owner) {
+        else if (lineOwner !== owner && secondLineOwner === undefined) secondLineOwner = owner;
+        else if (lineOwner !== owner && secondLineOwner !== owner) {
           multiOwner = true;
           break;
         }
@@ -545,7 +664,16 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       );
       continue;
     }
-    if (multiOwner) {
+    // Lane A: two proved owners reconstruct when both are nonlinear
+    // fits — the second curve rides in regAnalysisId2 (Prism's profile
+    // specimens plot both fits on one data graph). Any other pairing
+    // (or a third owner) still declines: Titer draws one regression
+    // line, not two.
+    const secondIsNonlinear =
+      secondLineOwner !== undefined &&
+      converted.project.nodes[lineOwner!]?.analysisType === "nonlinear-regression" &&
+      converted.project.nodes[secondLineOwner]?.analysisType === "nonlinear-regression";
+    if (multiOwner || (secondLineOwner !== undefined && !secondIsNonlinear)) {
       pushUnreconstructible(
         "The graph plots fitted lines from more than one analysis — Titer can't draw them from a single fit.",
         first.table.nodeId,
@@ -657,6 +785,12 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       graphType: mapping.graphType,
       error: mapping.error,
       ...(linkedId ? { linkedAnalysisId: linkedId, linkedAnalysisName: linkedNode?.name } : {}),
+      ...(secondLineOwner && mapping.graphType === "xy-scatter"
+        ? {
+            secondLinkedAnalysisId: secondLineOwner,
+            secondLinkedAnalysisName: converted.project.nodes[secondLineOwner]?.name,
+          }
+        : {}),
       origin: "sidecar",
       reconstructible: true,
       ...(mapping.derivedError ? { derivedError: mapping.derivedError } : {}),
@@ -980,17 +1114,26 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       throw new Error(`The graph name for “${plan.prismTitle}” must not be empty.`);
     }
     // The linked analysis: the proposal's, unless the decision clears or
-    // replaces it. It must exist and belong to this table, and only an XY
-    // scatter (or logistic curve) draws a regression on it.
+    // replaces it. It must exist and belong to this table, and it rides
+    // in the option the plan names (Lane A: regAnalysisId for a fit/ROC
+    // curve, ttestAnalysisId for an estimation plot, mlrAnalysisId for
+    // the multiple-regression result graphs; "none" is provenance only
+    // — the graph draws the table, so no link option is set).
     const linkedId =
       decision.overrides && "linkedAnalysisId" in decision.overrides
         ? decision.overrides.linkedAnalysisId
         : plan.linkedAnalysisId;
-    let regAnalysisId: string | undefined;
-    if (linkedId !== undefined && linkedId !== null) {
-      if (graphType !== "xy-scatter" && graphType !== "logistic-curve" && graphType !== "roc-curve") {
+    const linkOption = plan.linkOption ?? "regAnalysisId";
+    const linkGraphTypes: Record<string, GraphType[]> = {
+      regAnalysisId: ["xy-scatter", "logistic-curve", "roc-curve"],
+      ttestAnalysisId: ["estimation-plot"],
+      mlrAnalysisId: ["observed-fitted", "residuals", "covariance-heatmap"],
+    };
+    let linkId: string | undefined;
+    if (linkedId !== undefined && linkedId !== null && linkOption !== "none") {
+      if (!linkGraphTypes[linkOption]?.includes(graphType)) {
         throw new Error(
-          `A linked analysis only applies to an XY scatter or ROC curve graph (regAnalysisId) — not to “${graphType}”.`,
+          `A linked analysis (${linkOption}) does not apply to a “${graphType}” graph — it applies to: ${(linkGraphTypes[linkOption] ?? []).join(", ")}.`,
         );
       }
       const analysis = state.nodes[linkedId];
@@ -1000,21 +1143,39 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       if (analysis.parentId !== tableId) {
         throw new Error(`Analysis “${analysis.name}” belongs to another table, not “${table.name}”.`);
       }
-      regAnalysisId = linkedId;
+      linkId = linkedId;
+    }
+    let secondLinkId: string | undefined;
+    if (plan.secondLinkedAnalysisId && graphType === plan.graphType) {
+      if (graphType !== "xy-scatter") {
+        throw new Error(`A second fitted curve only applies to an XY scatter graph — not to “${graphType}”.`);
+      }
+      const second = state.nodes[plan.secondLinkedAnalysisId];
+      if (!second || second.type !== "analysis" || second.parentId !== tableId) {
+        throw new Error(`The second fitted curve's analysis for “${plan.prismTitle}” is gone or belongs to another table.`);
+      }
+      secondLinkId = plan.secondLinkedAnalysisId;
     }
     const tableError: TableErrorFormat | undefined = error === "sd" || error === "sem" ? error : undefined;
     const options: GraphOptions = {
       ...newGraphOptions(graphType, tableError),
+      // The plan's extra options (a correlation heatmap's mode) stand
+      // only for the graph type they were planned for.
+      ...(graphType === plan.graphType ? plan.extraOptions : undefined),
       error,
       title: name,
-      ...(regAnalysisId ? { regAnalysisId } : {}),
+      ...(linkId && linkOption !== "none" ? { [linkOption]: linkId } : {}),
+      ...(secondLinkId ? { regAnalysisId2: secondLinkId } : {}),
     };
     // The link rides the same remap the method-file apply path uses: an
     // identity map, so a link whose analysis vanished since the import is
     // dropped (and warned about) instead of pointing at nothing.
-    const idMap: Record<string, string> = regAnalysisId ? { [regAnalysisId]: regAnalysisId } : {};
+    const idMap: Record<string, string> = {
+      ...(linkId ? { [linkId]: linkId } : {}),
+      ...(secondLinkId ? { [secondLinkId]: secondLinkId } : {}),
+    };
     const { options: remapped, dropped } = remapGraphOptions(options, idMap);
-    if (dropped.includes("regAnalysisId")) {
+    if (linkOption !== "none" && dropped.includes(linkOption)) {
       report.warnings.push(`“${name}”: the linked analysis is gone, so the graph was built without it.`);
     }
     resolvedById.set(plan.proposalId, { plan, graphType, options: remapped ?? options, name });

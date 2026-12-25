@@ -156,6 +156,19 @@ export interface PrismIndex {
    *  result datasets never map. A dataset claimed by two ROC analyses
    *  is removed (ambiguous), never re-pointed. */
   rocGraphByResultDatasetUid?: Record<string, { tableNodeId: string; analysisNodeId: string }>;
+  /** Lane A (graph regen 14/27 -> 27/27): result-view dataset uid ->
+   *  the imported source table + analysis node + Prism result view
+   *  name, for the auto graphs Prism draws from an analysis's result
+   *  datasets rather than a source table (estimation plot, MLR
+   *  actual-vs-predicted / residual / parameter covariance,
+   *  correlation Pearson r / XY data, survival proportions). Only
+   *  whitelisted graphed views are recorded (see
+   *  linkResultGraphDatasets); a dataset claimed by two analyses or
+   *  two views is removed (ambiguous), never re-pointed. */
+  resultGraphByDatasetUid?: Record<
+    string,
+    { tableNodeId: string; analysisNodeId: string; viewName: string }
+  >;
 }
 
 export interface ConvertResult {
@@ -1332,6 +1345,70 @@ export async function convertPrism(
       }
     }
   };
+  // Lane A: record an imported analysis's graphed result-view
+  // datasets for the regen planner (see PrismIndex). Same result-sheet
+  // walk as the ROC linker, restricted to the views Titer can rebuild
+  // as a graph on the source table, linked to the analysis — drawn
+  // from the imported table + recomputed analysis, never Prism's
+  // derived values. "Survival proportions" carries graphId -1 in the
+  // specimens (it is plotted on the data graph, not a graph of its
+  // own), so it is whitelisted by name; every other view must also
+  // carry a real non-negative graphId.
+  const RESULT_GRAPH_VIEWS = new Set([
+    "Estimation Plot",
+    "Actual vs Predicted plot",
+    "Residual plot",
+    "Parameter covariance",
+    "Pearson r",
+    "Spearman r",
+    "XY data",
+    "Survival proportions",
+  ]);
+  const resultGraphByDatasetUid: Record<
+    string,
+    { tableNodeId: string; analysisNodeId: string; viewName: string }
+  > = Object.create(null);
+  prismIndex.resultGraphByDatasetUid = resultGraphByDatasetUid;
+  const ambiguousResultGraphUids = new Set<string>();
+  const linkResultGraphDatasets = async (
+    sheet: PrismAnalysisSheet,
+    analysisUid: string,
+    tableNodeId: string,
+    analysisNodeId: string,
+  ): Promise<void> => {
+    for (const result of Array.isArray(sheet?.resultSheets) ? sheet.resultSheets : []) {
+      if (typeof result?.uid !== "string") continue;
+      const view = await readJson<PrismAnalysisView>(
+        `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
+      );
+      if (
+        typeof view?.dataSheet !== "string" ||
+        typeof view.name !== "string" ||
+        !RESULT_GRAPH_VIEWS.has(view.name) ||
+        (view.name !== "Survival proportions" &&
+          (typeof view.graphId !== "number" || !(view.graphId >= 0)))
+      )
+        continue;
+      const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
+      const uids = Array.isArray(dataSheet?.table?.dataSets)
+        ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
+        : [];
+      for (const uid of uids) {
+        const existing = resultGraphByDatasetUid[uid];
+        if (
+          existing &&
+          (existing.analysisNodeId !== analysisNodeId || existing.viewName !== view.name)
+        ) {
+          delete resultGraphByDatasetUid[uid];
+          ambiguousResultGraphUids.add(uid);
+          continue;
+        }
+        if (!ambiguousResultGraphUids.has(uid)) {
+          resultGraphByDatasetUid[uid] = { tableNodeId, analysisNodeId, viewName: view.name };
+        }
+      }
+    }
+  };
   const report: ConvertReport = {
     source: sourceName,
     prismVersion: doc.createdBy?.version ?? "unknown",
@@ -2381,6 +2458,7 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+      await linkResultGraphDatasets(sheet, analysisUid, parentId, node.id);
       if (
         params?.content?.calc?.twoGroupsGehanBreslowWilcoxonTest === true &&
         params?.content?.calc?.twoGroupsLogrankTest === true
@@ -2933,6 +3011,7 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+      await linkResultGraphDatasets(sheet, analysisUid, parentId, node.id);
     } else if (
       analysisClass === "CONTINGENCY_TABLE" ||
       analysisClass === "CORRELATION" ||
@@ -3309,6 +3388,7 @@ export async function convertPrism(
       nodes[node.id] = node;
       childOrder[parentId].push(node.id);
       report.analyses.push(name);
+      await linkResultGraphDatasets(sheet, analysisUid, parentId, node.id);
     } else if (analysisClass === "NESTED_T_TEST" || analysisClass === "ONE_WAY_NESTED_ANOVA") {
       // Seq963b specimens: nested t (swapDirection true = second −
       // first, Kenward-Roger, zero random effect restricted) and

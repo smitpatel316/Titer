@@ -1057,6 +1057,12 @@ function RegressionControls({
         value={options.regAnalysisId}
         onChange={(regAnalysisId) => set({ regAnalysisId })}
       />
+      <AnalysisRow
+        label="Second fitted curve"
+        analyses={analyses.filter((a) => a.analysisType === "nonlinear-regression")}
+        value={options.regAnalysisId2}
+        onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
+      />
       {chosen ? (
         <>
           <Toggle

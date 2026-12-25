@@ -288,7 +288,7 @@ type OptionalOption = Exclude<
 const OPTIONAL_OPTIONS = {
   yMin: "number", yMax: "number", yStep: "number", xMin: "number", xMax: "number", xStep: "number", y2Min: "number", y2Max: "number", y2Step: "number", binWidth: "number",
   yMinConstant: "text", yMaxConstant: "text", xMinConstant: "text", xMaxConstant: "text",
-  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", multiLogisticAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", crTimeVariable: "text", crStatusVariable: "text", crGroupVariable: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
+  sigAnalysisId: "text", sigAnalysisIds: "texts", sigPairs: "texts", sigSize: "number", sigGap: "number", regAnalysisId: "text", regAnalysisId2: "text", demingAnalysisId: "text", coxAnalysisId: "text", ttestAnalysisId: "text", poissonAnalysisId: "text", multiLogisticAnalysisId: "text", mlrAnalysisId: "text", smoothAnalysisId: "text", pcaAnalysisId: "text", kmeansAnalysisId: "text", hclustAnalysisId: "text", monteCarloAnalysisId: "text", crTimeVariable: "text", crStatusVariable: "text", crGroupVariable: "text", xVariable: "text", yVariable: "text", bubbleSizeVariable: "text", bubbleColorVariable: "text",
   volcanoX: "text", volcanoY: "text", volcanoLabel: "text", volcanoGroupA: "text", volcanoGroupB: "text", rightYDataset: "text", y2Label: "text", rocPositive: "text",
   flowSampleId: "text", flowXParam: "text", flowYParam: "text", flowBins: "number", flowDownsampleCap: "number", densityBandwidth: "number", ridgelineOverlap: "number",
   flowPopulationId: "text", flowPopulationIds: "texts",
@@ -341,6 +341,7 @@ const OPTIONAL_OPTIONS = {
   // Seq 357: heatmap formatting completion.
   heatmapGap: "number", heatmapZMin: "number", heatmapZMax: "number",
   heatmapCellSize: "number", heatmapDecimals: "number", heatmapColorbarTitle: "text",
+  heatmapCorrelation: "heatmapCorrelation",
   // Plane 3 lane B: bar labels/baseline, plotting order, grand lines, nudges.
   barLabels: "barLabels", barBaseline: "number", plotOrder: "plotOrder",
   grandMean: "boolean", grandMedian: "boolean", pointOffsets: "places",
@@ -353,6 +354,7 @@ const OPTIONAL_OPTIONS = {
 const GRAPH_ANALYSIS_LINKS = [
   "sigAnalysisId",
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",
@@ -725,6 +727,7 @@ const READ_OPTION = {
   censorSymbol: (v: unknown) => oneOf(GRAPH_CHOICES.censorSymbol, lower(v)),
   barLabels: (v: unknown) => oneOf(GRAPH_CHOICES.barLabels, lower(v)),
   plotOrder: (v: unknown) => oneOf(GRAPH_CHOICES.plotOrder, lower(v)),
+  heatmapCorrelation: (v: unknown) => oneOf(GRAPH_CHOICES.heatmapCorrelation, lower(v)),
   legendKeyShape: (v: unknown) => oneOf(GRAPH_CHOICES.legendKeyShape, lower(v)),
   // Edited legend text (seq 355): string entries only, capped.
   textsRecord: (v: unknown) => {
