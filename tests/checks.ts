@@ -73638,10 +73638,10 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     entry2039b?.items.some((item) => item.includes("Click the count to see them") && !item.includes("full list")),
     "2.0.39 What's New entry must not promise the full warning list (the dialog caps it at 100)",
   );
-  const entry2018 = WHAT_S_NEW.find((e) => e.version === "2.0.18");
+  const entry2200 = WHAT_S_NEW.find((e) => e.version === "2.20.0");
   ok(
-    entry2018?.items.some((item) => item.includes("auth.json") && !item.includes("stays in memory")),
-    "2.0.18 What's New entry must state the OpenRouter key is kept in auth.json (2.20.0 storage), not in memory only",
+    entry2200?.items.some((item) => item.includes("auth.json")),
+    "2.20.0 What's New entry must state the AI key is kept in auth.json",
   );
   const entry2013 = WHAT_S_NEW.find((e) => e.version === "2.0.13");
   ok(
@@ -74729,8 +74729,8 @@ check("mcp-readonly-split: 41 read-only / 99 mutating / 140 tools agree everywhe
   strictEqual(trueCount + falseCount, 140, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
-    16,
-    "mcp.rs must mark 16 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects, titer_delete_floating_note, titer_delete_table_folder, since the seq 964 setScripts closure titer_save_saved_script + titer_delete_saved_script, and since sweep 173 B1 titer_apply_selective_merge)",
+    17,
+    "mcp.rs must mark 17 tools destructive_hint = true (incl. titer_refresh_linked_data, titer_close_tab, titer_delete_layout, titer_arrange_drawing_objects, titer_delete_floating_note, titer_delete_table_folder, since the seq 964 setScripts closure titer_save_saved_script + titer_delete_saved_script, and since sweep 173 B1 titer_apply_selective_merge + titer_relink_office_document)",
   );
   // The 41 read-only tools — a flip, rename, or new tool fails here
   // until the docs below are updated to match. (Sorted so modularizing

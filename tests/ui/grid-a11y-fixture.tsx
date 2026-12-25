@@ -5,7 +5,8 @@
 import { setTauriInvokeHandler } from "./tauri-internals-mock";
 // Seq 700: derive the mocked app version from package.json so the
 // fixture cannot drift from the release it verifies.
-import { version } from "../../package.json";
+import pkg from "../../package.json" with { type: "json" };
+const version = pkg.version;
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { ProjectProvider, useProjectStore } from "../../src/store/use-project-store";
