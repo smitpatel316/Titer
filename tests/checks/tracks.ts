@@ -365,11 +365,11 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
     ok(
       cffDate !== "2026-12-24",
-      "CITATION.cff date must not be the 2.19.0 release date (2.21.0 ships 2026-12-25, same day as 2.20.0)",
+      "CITATION.cff date must not be the 2.19.0 release date (2.22.0 ships 2026-12-25, same day as 2.20.0/2.21.0)",
     );
     ok(
       cffDate !== undefined && cffDate >= "2026-12-25",
-      "CITATION.cff date must be on/after the 2.21.0 publish date",
+      "CITATION.cff date must be on/after the 2.22.0 publish date",
     );
     const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
     ok(

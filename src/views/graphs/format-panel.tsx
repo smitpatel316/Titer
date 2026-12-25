@@ -483,7 +483,11 @@ export function FormatPanel(props: Props) {
             value=""
             onChange={(id) => {
               const preset = BUILTIN_STYLE_PRESETS.find((p) => p.id === id);
-              if (preset) set(applyStylePresetToOptions(options, preset));
+              // A new palette drops hand-picked series colors (as
+              // PaletteRow does) or the preset palette never shows
+              // on customized series (sweep 174).
+              if (preset)
+                set({ ...applyStylePresetToOptions(options, preset), series: withoutColors(options.series) });
             }}
             items={[
               { value: "", label: "Choose a preset…" },

@@ -83,7 +83,10 @@ function linearPredictorPoints(
   const dep =
     params?.dependent !== undefined
       ? columns.find((c) => c.name === params.dependent)
-      : columns.find((c) => c.variableType !== "label");
+      : // Runner default is dataGroups()[0] non-label (sweep 174): a
+        // leading empty/categorical-text column has no values and is
+        // never the dependent — picking it drew nothing.
+        columns.find((c) => c.variableType !== "label" && c.values.length > 0);
   if (!dep) return null;
   const preds = predNames.map((name) => predictorByRow(columns, name, params?.predictors));
   if (preds.some((c) => !c)) return null;

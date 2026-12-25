@@ -57,7 +57,10 @@ function analysisSelectedSets(
   if (!Array.isArray(sets) || sets.length === 0 || !sets.every((s) => typeof s === "string")) return undefined;
   const all = [...new Set((table?.data?.columns ?? []).slice(1))];
   if (all.length > 0 && all.every((name) => (sets as string[]).includes(name))) return undefined;
-  return sets as string[];
+  // Drop duplicates and names the table no longer holds (sweep 174):
+  // a stale name in options.sets draws an empty/missing series.
+  const kept = [...new Set(sets as string[])].filter((name) => all.length === 0 || all.includes(name));
+  return kept.length ? kept : undefined;
 }
 
 /** A plan's provenance: read from Prism's sidecar, or guessed from the table. */
@@ -1242,11 +1245,19 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       graphType === plan.graphType && (graphType === "heatmap" || graphType === "estimation-plot")
         ? analysisSelectedSets(setsAnalysisId ? state.nodes[setsAnalysisId] : undefined, table)
         : undefined;
+    // Sweep 174: when Adjust replaced the linked analysis with one
+    // that selected no subset, the plan's extraOptions.sets (derived
+    // from the ORIGINAL analysis) must not survive onto the new link.
+    const planExtra =
+      graphType === plan.graphType && plan.extraOptions
+        ? { ...plan.extraOptions }
+        : undefined;
+    if (planExtra && setsAnalysisId && !selectedSets) delete planExtra.sets;
     const options: GraphOptions = {
       ...newGraphOptions(graphType, tableError),
       // The plan's extra options (a correlation heatmap's mode) stand
       // only for the graph type they were planned for.
-      ...(graphType === plan.graphType ? plan.extraOptions : undefined),
+      ...(planExtra ?? {}),
       ...(selectedSets ? { sets: selectedSets } : {}),
       error,
       title: name,

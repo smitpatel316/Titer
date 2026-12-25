@@ -2103,5 +2103,75 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
   }
 }
 
+// ── Sweep 174 pins: 1e308 Pearson, default-dependent with a leading
+// text column, stale sets on linked-analysis replace.
+{
+  const col = (name: string, byRow: (number | null)[]) =>
+    ({ name, byRow, values: byRow.filter((v): v is number => v != null), cells: [] }) as never;
+  const huge = [1e308, 1.2e308, 1.4e308, 1.6e308];
+  check(
+    "S174 Pearson at 1e308 scale is 1, not NaN",
+    correlationOf(col("a", huge), col("b", huge.map((v) => v / 2)), "pearson") === 1,
+    "",
+  );
+  const fittedTextFirst = fittedLinear(
+    [
+      { name: "Group", byRow: [null, null], values: [], cells: ["a", "b"], variableType: "categorical" },
+      col("Y", [3, 5]),
+      col("X1", [1, 2]),
+    ] as never,
+    { coefficients: [{ term: "Intercept", estimate: 1 }, { term: "X1", estimate: 2 }] } as never,
+    undefined,
+  );
+  check(
+    "S174 fittedLinear default dependent skips leading text column",
+    JSON.stringify(fittedTextFirst) ===
+      JSON.stringify([
+        { observed: 3, fitted: 3, row: 1 },
+        { observed: 5, fitted: 5, row: 2 },
+      ]),
+    JSON.stringify(fittedTextFirst),
+  );
+  const nodes174: Record<string, ProjectNode> = {
+    tbl2: {
+      id: "tbl2", type: "table", name: "Vars", parentId: null, tableType: "multiple",
+      data: { columns: ["Title", "A", "B", "C"], rows: [] },
+    } as ProjectNode,
+    corr: {
+      id: "corr", type: "analysis", name: "Corr", parentId: "tbl2", analysisType: "correlation",
+      analysisParams: { sets: ["B", "C"] },
+    } as ProjectNode,
+    corrAll: {
+      id: "corrAll", type: "analysis", name: "CorrAll", parentId: "tbl2", analysisType: "correlation",
+      analysisParams: {},
+    } as ProjectNode,
+  };
+  const created174: { graphType: string; options: Record<string, unknown> }[] = [];
+  applyRegenDecisions(
+    [{
+      proposalId: "s174", prismTitle: "G", sourceTableId: "tbl2", sourceTableName: "Vars",
+      graphType: "heatmap", error: "none", origin: "sidecar", reconstructible: true,
+      linkedAnalysisId: "corr", linkOption: "none",
+      extraOptions: { heatmapCorrelation: "pearson", sets: ["B", "C"] },
+    } as never],
+    [{ proposalId: "s174", action: "confirm", overrides: { linkedAnalysisId: "corrAll" } }],
+    {
+      getState: () => ({ nodes: nodes174 }),
+      createGraph: (parentId: string, graphType: GraphType, options?: unknown) => {
+        const id = `s174-graph-${created174.length + 1}`;
+        created174.push({ graphType, options: options as Record<string, unknown> });
+        nodes174[id] = { id, type: "graph", name: "Graph", parentId, graphType, graphOptions: options as never };
+        return id;
+      },
+      renameNode: (id: string, name: string) => { if (nodes174[id]) nodes174[id].name = name; },
+    },
+  );
+  check(
+    "S174 replacing linked analysis drops stale plan sets",
+    created174[0]?.options.sets === undefined,
+    JSON.stringify(created174[0]?.options),
+  );
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
