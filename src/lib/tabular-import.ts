@@ -949,12 +949,32 @@ export async function parseXlsxSheets(
   skipped: string[];
   notes: string[];
 }> {
+  // An empty selection is a caller error, not an empty success (sweep 173 B5).
+  if (selectedNames !== undefined && selectedNames.length === 0) {
+    throw new Error("No sheets were selected to parse.");
+  }
   const ctx = await loadXlsxWorkbook(bytes, true);
   const available = new Set(ctx.sheets.map((s) => s.name));
   const wanted = selectedNames ? new Set(selectedNames) : available;
-  const skipped = selectedNames ? selectedNames.filter((n) => !available.has(n)) : [];
+  const skipped = selectedNames
+    ? [...new Set(selectedNames.filter((n) => !available.has(n)))]
+    : [];
   const sheets: XlsxSheet[] = [];
   const notes: string[] = [];
+  const dupSelected = selectedNames
+    ? [...new Set(selectedNames.filter((n, i) => selectedNames.indexOf(n) !== i))]
+    : [];
+  if (dupSelected.length > 0)
+    notes.push(`Sheet name(s) selected more than once, parsed once: ${dupSelected.join(", ")}.`);
+  const dupWorkbook = [...available].filter(
+    (n) => ctx.sheets.filter((sh) => sh.name === n).length > 1,
+  );
+  if (dupWorkbook.length > 0)
+    notes.push(
+      `Workbook holds duplicate sheet name(s) (${dupWorkbook.join(", ")}); every sheet with a selected name was parsed.`,
+    );
+  if (selectedNames && skipped.length > 0)
+    notes.push(`Selected sheet(s) not in this workbook: ${skipped.join(", ")}.`);
 
   for (let i = 0; i < ctx.sheets.length; i++) {
     const name = ctx.sheets[i]!.name;
@@ -962,6 +982,11 @@ export async function parseXlsxSheets(
     const res = await readXlsxWorksheet(ctx, i, i === 0 ? "first sheet" : undefined);
     sheets.push(res.sheet);
     for (const note of res.notes) notes.push(`[${name}] ${note}`);
+  }
+  if (selectedNames && sheets.length === 0) {
+    throw new Error(
+      `None of the selected sheets (${[...wanted].join(", ")}) exist in this workbook. Available sheets: ${ctx.sheets.map((sh) => sh.name).join(", ")}.`,
+    );
   }
   return { sheets, skipped, notes };
 }

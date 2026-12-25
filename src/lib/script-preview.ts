@@ -3,6 +3,7 @@
 // Runs `runScript` on a deep clone of `ScriptDoc` so the live project store is
 // never mutated, and reports every created, modified, and deleted node plus all
 // pending side effects (exports, file writes, saves) before user confirmation.
+import { escapeMarkdown, stableEq } from "./project-diff";
 import { runScript, type ScriptDoc, type ScriptEffect } from "./prism-script";
 import type { ProjectNode } from "../store/types";
 
@@ -26,21 +27,39 @@ export interface ScriptDryRunPreview {
   effects: ScriptEffect[];
   log: string[];
   summary: string;
-  previewDoc: ScriptDoc;
+  /** The would-be document — null when the script failed, so a caller can
+   *  never apply a preview that did not run (sweep 173 B20). */
+  previewDoc: ScriptDoc | null;
 }
 
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const stableEq = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const clone = <T>(v: T): T => structuredClone(v);
 
 function describeNodeDiff(before: ProjectNode, after: ProjectNode): string[] {
   const details: string[] = [];
   if (before.name !== after.name) details.push(`renamed "${before.name}" → "${after.name}"`);
-  if (before.type === "table" && after.type === "table") {
-    const bRows = before.data?.rows.length ?? 0;
-    const aRows = after.data?.rows.length ?? 0;
-    if (bRows !== aRows) details.push(`rows ${bRows} → ${aRows}`);
+  if (before.type !== after.type) details.push(`type ${before.type} → ${after.type}`);
+  if (before.data !== undefined || after.data !== undefined) {
+    const bRows = before.data?.rows ?? [];
+    const aRows = after.data?.rows ?? [];
+    if (bRows.length !== aRows.length) details.push(`rows ${bRows.length} → ${aRows.length}`);
     if (!stableEq(before.data?.columns, after.data?.columns)) details.push("columns changed");
-    else if (!stableEq(before.data?.rows, after.data?.rows)) details.push("cell values changed");
+    // Counted independently of the column change — the old else-if let a
+    // column rename mask every cell edit under it (sweep 173 B20).
+    let cellChanges = 0;
+    const maxRows = Math.max(bRows.length, aRows.length);
+    for (let r = 0; r < maxRows; r++) {
+      const br = bRows[r] ?? [];
+      const ar = aRows[r] ?? [];
+      const maxCols = Math.max(br.length, ar.length);
+      for (let c = 0; c < maxCols; c++) if ((br[c] ?? null) !== (ar[c] ?? null)) cellChanges++;
+    }
+    if (cellChanges > 0) details.push(`${cellChanges} cell value(s) changed`);
+    const bData = (before.data ?? {}) as unknown as Record<string, unknown>;
+    const aData = (after.data ?? {}) as unknown as Record<string, unknown>;
+    for (const k of [...new Set([...Object.keys(bData), ...Object.keys(aData)])].sort()) {
+      if (k === "rows" || k === "columns") continue;
+      if (!stableEq(bData[k], aData[k])) details.push(`data.${k} changed`);
+    }
   }
   const bRec = before as unknown as Record<string, unknown>;
   const aRec = after as unknown as Record<string, unknown>;
@@ -75,7 +94,7 @@ export function previewScriptExecution(
       effects: [],
       log: res.log,
       summary: `Script failed${match ? ` at line ${match[1]}` : ""}: no changes will be applied.`,
-      previewDoc: clone(doc),
+      previewDoc: null,
     };
   }
 
@@ -143,7 +162,7 @@ export function formatScriptPreviewMarkdown(preview: ScriptDryRunPreview): strin
       "",
       preview.summary,
       "",
-      preview.errorMessage ? `> ${preview.errorMessage}` : "",
+      preview.errorMessage ? `> ${escapeMarkdown(preview.errorMessage)}` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -154,8 +173,12 @@ export function formatScriptPreviewMarkdown(preview: ScriptDryRunPreview): strin
     if (items.length === 0) return;
     lines.push("", `## ${title}`, "");
     for (const item of items) {
-      const extra = item.details.length ? ` — ${item.details.join("; ")}` : "";
-      lines.push(`- \`${item.nodeType}\` **${item.name}** (\`${item.id}\`)${extra}`);
+      const extra = item.details.length
+        ? ` — ${item.details.map(escapeMarkdown).join("; ")}`
+        : "";
+      lines.push(
+        `- \`${escapeMarkdown(item.nodeType)}\` **${escapeMarkdown(item.name)}** (\`${escapeMarkdown(item.id)}\`)${extra}`,
+      );
     }
   };
 
@@ -166,8 +189,8 @@ export function formatScriptPreviewMarkdown(preview: ScriptDryRunPreview): strin
   if (preview.effects.length > 0) {
     lines.push("", "## Pending Effects", "");
     for (const ef of preview.effects) {
-      const target = "path" in ef ? ` → \`${ef.path}\`` : "";
-      lines.push(`- \`${ef.type}\`${target}`);
+      const target = "path" in ef ? ` → \`${escapeMarkdown(String(ef.path))}\`` : "";
+      lines.push(`- \`${escapeMarkdown(ef.type)}\`${target}`);
     }
   }
   return lines.join("\n");

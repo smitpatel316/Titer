@@ -40,6 +40,8 @@ export interface NodeDiff {
 
 export interface ProjectDiffReport {
   nodes: NodeDiff[];
+  /** rootOrder/childOrder sequence changed for nodes present on both sides. */
+  orderChanged: boolean;
   summary: {
     added: number;
     removed: number;
@@ -54,22 +56,60 @@ export interface SelectiveMergeResult {
   merged: ProjectDiffInput;
   appliedIds: string[];
   rejectedIds: string[];
+  /** Nodes whose parent was absent after the merge, reparented to the root
+   *  (visibly, never left dangling/invisible). */
+  reparentedIds: string[];
   previousSnapshot: ProjectDiffInput;
 }
 
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const stableEq = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+// structuredClone, not JSON: undefined/Set/Map survive, BigInt and circular
+// structures clone instead of throwing or silently dropping (sweep 173 B19).
+const clone = <T>(v: T): T => structuredClone(v);
 
-const IGNORED_META_KEYS = new Set(["id", "type", "name", "data", "floatingNotes"]);
+/** Deep equality insensitive to object key order; NaN equals NaN, Infinity
+ *  does not equal null, and an undefined-valued key differs from an absent
+ *  one — all cases JSON.stringify comparison got wrong (sweep 173 B18). */
+export function stableEq(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (typeof a !== "object") return false;
+  if (a instanceof Set && b instanceof Set) {
+    return a.size === b.size && [...a].every((v) => (b as Set<unknown>).has(v));
+  }
+  if (a instanceof Map && b instanceof Map) {
+    return (
+      a.size === b.size &&
+      [...a].every(([k, v]) => (b as Map<unknown, unknown>).has(k) && stableEq(v, (b as Map<unknown, unknown>).get(k)))
+    );
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((v, i) => stableEq(v, (b as unknown[])[i]))
+    );
+  }
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRec);
+  const bKeys = Object.keys(bRec);
+  return (
+    aKeys.length === bKeys.length &&
+    aKeys.every((k) => Object.prototype.hasOwnProperty.call(bRec, k) && stableEq(aRec[k], bRec[k]))
+  );
+}
+
+const IGNORED_META_KEYS = new Set(["id", "name", "data", "floatingNotes"]);
 
 function diffFloatingNotes(beforeNode: ProjectNode, afterNode: ProjectNode): number {
   const bNotes = ((beforeNode as { floatingNotes?: unknown[] }).floatingNotes ?? []) as { id?: string }[];
   const aNotes = ((afterNode as { floatingNotes?: unknown[] }).floatingNotes ?? []) as { id?: string }[];
-  const bMap = new Map(bNotes.map((n, i) => [n.id ?? String(i), JSON.stringify(n)]));
-  const aMap = new Map(aNotes.map((n, i) => [n.id ?? String(i), JSON.stringify(n)]));
+  const bMap = new Map(bNotes.map((n, i) => [n.id ?? String(i), n]));
+  const aMap = new Map(aNotes.map((n, i) => [n.id ?? String(i), n]));
   let changes = 0;
   for (const [k, v] of aMap) {
-    if (!bMap.has(k) || bMap.get(k) !== v) changes++;
+    if (!bMap.has(k) || !stableEq(bMap.get(k), v)) changes++;
   }
   for (const k of bMap.keys()) {
     if (!aMap.has(k)) changes++;
@@ -80,18 +120,53 @@ function diffFloatingNotes(beforeNode: ProjectNode, afterNode: ProjectNode): num
 function diffTableData(
   beforeNode: ProjectNode,
   afterNode: ProjectNode,
-): Pick<NodeDiff, "cellDiffs" | "truncatedCells" | "addedColumns" | "removedColumns"> {
+): Pick<NodeDiff, "cellDiffs" | "truncatedCells" | "addedColumns" | "removedColumns"> & {
+  dataChangedKeys: string[];
+} {
   const bCols = beforeNode.data?.columns ?? [];
   const aCols = afterNode.data?.columns ?? [];
-  const bSet = new Set(bCols);
-  const aSet = new Set(aCols);
-  const addedColumns = aCols.filter((c) => !bSet.has(c));
-  const removedColumns = bCols.filter((c) => !aSet.has(c));
+  // Multiset difference: adding a second column with an existing name (or
+  // removing one of two) is a change a Set comparison missed (B18).
+  const multisetDiff = (from: string[], against: string[]): string[] => {
+    const counts = new Map<string, number>();
+    for (const c of against) counts.set(c, (counts.get(c) ?? 0) + 1);
+    const out: string[] = [];
+    for (const c of from) {
+      const left = counts.get(c) ?? 0;
+      if (left > 0) counts.set(c, left - 1);
+      else out.push(c);
+    }
+    return out;
+  };
+  const addedColumns = multisetDiff(aCols, bCols);
+  const removedColumns = multisetDiff(bCols, aCols);
+
+  // Every other TableData field — groups/replicates/subgroups, exclusions,
+  // cell formulas, summary format… — diffed by name (B18).
+  const dataChangedKeys: string[] = [];
+  const bData = (beforeNode.data ?? {}) as unknown as Record<string, unknown>;
+  const aData = (afterNode.data ?? {}) as unknown as Record<string, unknown>;
+  for (const k of [...new Set([...Object.keys(bData), ...Object.keys(aData)])].sort()) {
+    if (k === "rows") continue;
+    if (k === "columns") {
+      if (!stableEq(bCols, aCols) && addedColumns.length === 0 && removedColumns.length === 0)
+        dataChangedKeys.push("data.columns (reordered)");
+      continue;
+    }
+    if (!stableEq(bData[k], aData[k])) dataChangedKeys.push(`data.${k}`);
+  }
 
   const bRows = beforeNode.data?.rows ?? [];
   const aRows = afterNode.data?.rows ?? [];
   const maxRows = Math.max(bRows.length, aRows.length);
-  const maxCols = Math.max(bCols.length, aCols.length);
+  // Ragged rows: cells past the column list still diff (B18).
+  const maxCols = Math.max(
+    bCols.length,
+    aCols.length,
+    ...bRows.map((r) => r.length),
+    ...aRows.map((r) => r.length),
+    0,
+  );
 
   const cellDiffs: CellDiff[] = [];
   let truncatedCells = 0;
@@ -122,6 +197,7 @@ function diffTableData(
     ...(truncatedCells > 0 ? { truncatedCells } : {}),
     ...(addedColumns.length > 0 ? { addedColumns } : {}),
     ...(removedColumns.length > 0 ? { removedColumns } : {}),
+    dataChangedKeys,
   };
 }
 
@@ -149,24 +225,28 @@ export function diffProjects(base: ProjectDiffInput, incoming: ProjectDiffInput)
     }
     if (!b || !a) continue;
 
-    const renamedFrom = b.name !== a.name ? b.name : undefined;
-    const tableDiff =
-      b.type === "table" && a.type === "table"
+    // Rename detection by inequality, not truthiness: renaming to or from
+    // "" is still a rename (sweep 173 B18).
+    const renamed = b.name !== a.name;
+    const { dataChangedKeys, ...tableDiff } =
+      b.data !== undefined || a.data !== undefined
         ? diffTableData(b, a)
-        : {};
+        : { dataChangedKeys: [] as string[] };
     const noteChanges = diffFloatingNotes(b, a);
 
     const bRec = b as unknown as Record<string, unknown>;
     const aRec = a as unknown as Record<string, unknown>;
     const keySet = new Set([...Object.keys(bRec), ...Object.keys(aRec)]);
-    const changedKeys: string[] = [];
+    const changedKeys: string[] = [...dataChangedKeys];
     for (const k of [...keySet].sort()) {
       if (IGNORED_META_KEYS.has(k)) continue;
+      // "type" is diffed like any other key: a node that changed kind is
+      // modified, never invisible.
       if (!stableEq(bRec[k], aRec[k])) changedKeys.push(k);
     }
 
     const isMod =
-      Boolean(renamedFrom) ||
+      renamed ||
       Boolean(tableDiff.cellDiffs?.length) ||
       Boolean(tableDiff.truncatedCells) ||
       Boolean(tableDiff.addedColumns?.length) ||
@@ -181,7 +261,7 @@ export function diffProjects(base: ProjectDiffInput, incoming: ProjectDiffInput)
         kind: "modified",
         nodeType: a.type,
         name: a.name,
-        ...(renamedFrom ? { renamedFrom } : {}),
+        ...(renamed ? { renamedFrom: b.name } : {}),
         ...tableDiff,
         ...(changedKeys.length > 0 ? { changedKeys } : {}),
         ...(noteChanges > 0 ? { noteChanges } : {}),
@@ -192,7 +272,17 @@ export function diffProjects(base: ProjectDiffInput, incoming: ProjectDiffInput)
     }
   }
 
-  return { nodes, summary: { added, removed, modified, unchanged } };
+  const common = new Set(
+    Object.keys(base.nodes).filter((id) => id in incoming.nodes),
+  );
+  const seq = (order: string[]) => order.filter((id) => common.has(id));
+  const orderChanged =
+    !stableEq(seq(base.rootOrder), seq(incoming.rootOrder)) ||
+    [...common].some(
+      (id) => !stableEq(seq(base.childOrder[id] ?? []), seq(incoming.childOrder[id] ?? [])),
+    );
+
+  return { nodes, orderChanged, summary: { added, removed, modified, unchanged } };
 }
 
 function removeFromOrders(state: ProjectDiffInput, id: string): void {
@@ -203,14 +293,45 @@ function removeFromOrders(state: ProjectDiffInput, id: string): void {
   }
 }
 
-function insertIntoOrders(state: ProjectDiffInput, node: ProjectNode): void {
+function insertIntoOrders(
+  state: ProjectDiffInput,
+  node: ProjectNode,
+  incoming?: ProjectDiffInput,
+): void {
   const parentId = node.parentId ?? null;
-  if (parentId && state.nodes[parentId]) {
-    const list = state.childOrder[parentId] ?? [];
-    if (!list.includes(node.id)) state.childOrder[parentId] = [...list, node.id];
-  } else {
-    if (!state.rootOrder.includes(node.id)) state.rootOrder = [...state.rootOrder, node.id];
+  const underParent = Boolean(parentId && state.nodes[parentId]);
+  const list = underParent ? (state.childOrder[parentId!] ?? []) : state.rootOrder;
+  if (list.includes(node.id)) return;
+  // Preserve the incoming position relative to siblings already present,
+  // instead of always appending at the end (sweep 173 B19).
+  const incomingList = incoming
+    ? underParent
+      ? (incoming.childOrder[parentId!] ?? [])
+      : incoming.rootOrder
+    : [];
+  const at = incomingList.indexOf(node.id);
+  let insertAt = list.length;
+  if (at >= 0) {
+    for (let i = at - 1; i >= 0; i--) {
+      const prev = list.indexOf(incomingList[i]!);
+      if (prev >= 0) {
+        insertAt = prev + 1;
+        break;
+      }
+    }
+    if (insertAt === list.length) {
+      for (let i = at + 1; i < incomingList.length; i++) {
+        const next = list.indexOf(incomingList[i]!);
+        if (next >= 0) {
+          insertAt = next;
+          break;
+        }
+      }
+    }
   }
+  const nextList = [...list.slice(0, insertAt), node.id, ...list.slice(insertAt)];
+  if (underParent) state.childOrder[parentId!] = nextList;
+  else state.rootOrder = nextList;
 }
 
 /** Selectively apply accepted diff decisions onto a deep copy of `base`. */
@@ -237,7 +358,7 @@ export function applySelectiveMerge(
     if (diff.kind === "added") {
       const node = clone(incoming.nodes[diff.id]!);
       merged.nodes[diff.id] = node;
-      insertIntoOrders(merged, node);
+      insertIntoOrders(merged, node, incoming);
     } else if (diff.kind === "removed") {
       delete merged.nodes[diff.id];
       removeFromOrders(merged, diff.id);
@@ -248,13 +369,43 @@ export function applySelectiveMerge(
       merged.nodes[diff.id] = node;
       if (oldParent !== newParent) {
         removeFromOrders(merged, diff.id);
-        insertIntoOrders(merged, node);
+        insertIntoOrders(merged, node, incoming);
       }
     }
   }
 
-  return { merged, appliedIds, rejectedIds, previousSnapshot };
+  // Orphan repair (sweep 173 B19): a kept child of a removed/rejected
+  // parent used to dangle — invisible in the outline, or stranded in
+  // rootOrder with a parentId pointing nowhere. Reparent to the root
+  // visibly and report it. Orders are also scrubbed of missing ids, and
+  // every surviving node is guaranteed a place in some order list.
+  const reparentedIds: string[] = [];
+  for (const node of Object.values(merged.nodes)) {
+    if (node.parentId && !merged.nodes[node.parentId]) {
+      node.parentId = null;
+      reparentedIds.push(node.id);
+    }
+  }
+  merged.rootOrder = merged.rootOrder.filter((id) => merged.nodes[id]);
+  for (const parentId of Object.keys(merged.childOrder)) {
+    if (!merged.nodes[parentId]) {
+      delete merged.childOrder[parentId];
+    } else {
+      merged.childOrder[parentId] = (merged.childOrder[parentId] ?? []).filter(
+        (id) => merged.nodes[id] && merged.nodes[id]!.parentId === parentId,
+      );
+    }
+  }
+  for (const node of Object.values(merged.nodes)) {
+    insertIntoOrders(merged, node, incoming);
+  }
+
+  return { merged, appliedIds, rejectedIds, reparentedIds, previousSnapshot };
 }
+
+/** Escape user text for Markdown: names/ids must not inject markup. */
+export const escapeMarkdown = (s: string): string =>
+  s.replace(/\\/g, "\\\\").replace(/([`*_[\]<>|])/g, "\\$1").replace(/[\r\n]+/g, " ");
 
 /** Format a human-readable Markdown summary of a project diff. */
 export function formatProjectDiffMarkdown(report: ProjectDiffReport): string {
@@ -267,6 +418,7 @@ export function formatProjectDiffMarkdown(report: ProjectDiffReport): string {
     `- **Modified:** ${modified}`,
     `- **Unchanged:** ${unchanged}`,
   ];
+  if (report.orderChanged) lines.push("- **Order:** node order changed");
   const changed = report.nodes.filter((n) => n.kind !== "unchanged");
   if (changed.length === 0) {
     lines.push("", "_No differences found._");
@@ -275,15 +427,17 @@ export function formatProjectDiffMarkdown(report: ProjectDiffReport): string {
   lines.push("", "## Changes", "");
   for (const n of changed) {
     const bits: string[] = [];
-    if (n.renamedFrom) bits.push(`renamed from "${n.renamedFrom}"`);
+    if (n.renamedFrom !== undefined) bits.push(`renamed from "${escapeMarkdown(n.renamedFrom)}"`);
     if (n.addedColumns?.length) bits.push(`+${n.addedColumns.length} col(s)`);
     if (n.removedColumns?.length) bits.push(`-${n.removedColumns.length} col(s)`);
     const cellTotal = (n.cellDiffs?.length ?? 0) + (n.truncatedCells ?? 0);
     if (cellTotal > 0) bits.push(`${cellTotal} cell change(s)`);
-    if (n.changedKeys?.length) bits.push(`keys: ${n.changedKeys.join(", ")}`);
+    if (n.changedKeys?.length) bits.push(`keys: ${n.changedKeys.map(escapeMarkdown).join(", ")}`);
     if (n.noteChanges) bits.push(`${n.noteChanges} note change(s)`);
     const suffix = bits.length ? ` — ${bits.join("; ")}` : "";
-    lines.push(`- **${n.kind.toUpperCase()}** \`${n.nodeType}\` **${n.name}** (\`${n.id}\`)${suffix}`);
+    lines.push(
+      `- **${n.kind.toUpperCase()}** \`${escapeMarkdown(n.nodeType)}\` **${escapeMarkdown(n.name)}** (\`${escapeMarkdown(n.id)}\`)${suffix}`,
+    );
   }
   return lines.join("\n");
 }
