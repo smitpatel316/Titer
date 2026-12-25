@@ -282,7 +282,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 135;
+const EXPECTED_TOOL_COUNT = 140;
 const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -801,7 +801,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 135 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (95 tools).",
+    note: "14 groups covering all 140 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (97 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {
@@ -1730,6 +1730,31 @@ const ROWS: Row[] = [
 
   // ── Licence wall ──
   { item: "209", title: "MV graph shapes", status: "licence-wall", note: "9 Pro-gated MV graph kinds (Prism 11.1 additions). The 11.0.0-scope MV kinds Titer has are exposed via titer_build_graph. Not counted as a gap.", checks: [] },
+  {
+    // Sweep 173 B1 lane 2: the reproducibility libraries wired —
+    // provenance read + script dry-run preview default-on (read
+    // group), RO-Crate export opt-in (export), project diff opt-in
+    // (project, reads a file), selective merge opt-in destructive
+    // confirm-first. File-menu twins: Export RO-Crate Archive… /
+    // Export Provenance Manifest… / Compare with Project File… and
+    // the Run Script dialog's Preview button.
+    item: "sweep173-b1-lane2",
+    title: "reproducibility wiring: provenance, RO-Crate, project diff/merge, script preview",
+    status: "covered",
+    checks: [
+      { kind: "toolGroup", tool: "titer_read_provenance", group: "read" },
+      { kind: "toolGroup", tool: "titer_preview_script", group: "read" },
+      { kind: "toolGroup", tool: "titer_export_ro_crate", group: "export" },
+      { kind: "toolGroup", tool: "titer_diff_project", group: "project" },
+      { kind: "toolGroup", tool: "titer_apply_selective_merge", group: "destructive" },
+      { kind: "sourceContains", file: "src/app-menu.ts", text: "Compare with Project File" },
+      { kind: "sourceContains", file: "src/app-menu.ts", text: "Export RO-Crate Archive" },
+      { kind: "sourceContains", file: "src/app-menu.ts", text: "Export Provenance Manifest" },
+      { kind: "sourceContains", file: "src/components/script-dialog.tsx", text: "Preview (Dry Run)" },
+      { kind: "sourceContains", file: "src/store/mcp-repro.ts", text: "executeApplySelectiveMerge" },
+    ],
+    note: "five tools, one per safety tier: provenance + preview read-only default-on, archive export opt-in, diff opt-in (disk read), selective merge destructive confirm-first bound to the warned project.",
+  },
 ];
 
 // ── Run ──────────────────────────────────────────────────────────────────

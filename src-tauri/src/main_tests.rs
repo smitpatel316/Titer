@@ -37,7 +37,7 @@ fn write_file_accepts_every_export_format() {
     // graph/figure/office exports write png/svg/pdf/docx/pptx — the
     // write gate must accept all of them (v1.6 BUG D: xlsx was missing
     // from the inline list, so every xlsx export failed at the gate).
-    for ext in ["csv", "xlsx", "txt", "xml", "png", "svg", "pdf", "docx", "pptx", "hlx", "pzfx"] {
+    for ext in ["csv", "xlsx", "txt", "xml", "png", "svg", "pdf", "docx", "pptx", "hlx", "pzfx", "zip", "json"] {
         assert!(
             check_extension(&format!("/tmp/x.{ext}"), WRITE_FILE_EXTENSIONS).is_ok(),
             "{ext} should be writable"

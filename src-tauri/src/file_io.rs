@@ -444,7 +444,7 @@ pub(crate) async fn read_data_bytes(path: String) -> Result<String, String> {
 /// writer runs (v1.6 BUG D: xlsx was missing, so every xlsx export failed).
 pub(crate) const WRITE_FILE_EXTENSIONS: &[&str] = &[
     "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf", "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx",
-    "xml", "docx", "pptx", "wsp", "fcs", "r",
+    "xml", "docx", "pptx", "wsp", "fcs", "r", "zip", "json",
 ];
 
 /// Create an export folder (and its parents) for a bulk export batch:

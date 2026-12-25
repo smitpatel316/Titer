@@ -1135,7 +1135,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "read",
         label: "Read project data",
-        description: "List projects, tables, plugin analyses, automatic backups, the graph gallery and the scripts saved in the project; read summaries, results and graphs.",
+        description: "List projects, tables, plugin analyses, automatic backups, the graph gallery and the scripts saved in the project; read summaries, results, graphs and the provenance manifest; dry-run preview a script without applying it.",
         tools: &[
             "titer_list_projects",
             "titer_list_tables",
@@ -1147,6 +1147,8 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_list_backups",
             "titer_list_plugin_analyses",
             "titer_inspect_office_document",
+            "titer_read_provenance",
+            "titer_preview_script",
         ],
     },
     AllowlistGroup {
@@ -1170,7 +1172,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "project",
         label: "Open and save projects",
-        description: "Create, open, save, close, import and merge projects.",
+        description: "Create, open, save, close, import and merge projects; diff this project against another .hlx file.",
         tools: &[
             "titer_create_project",
             "titer_open_project",
@@ -1179,6 +1181,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_import_prism",
             "titer_import_data_file",
             "titer_merge_project",
+            "titer_diff_project",
         ],
     },
     AllowlistGroup {
@@ -1284,7 +1287,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "export",
         label: "Export",
-        description: "Export graphs, figures and tables to files, save the project as a template/example/method file, and copy graphs and tables to the clipboard.",
+        description: "Export graphs, figures and tables to files, export a FAIR RO-Crate archive, save the project as a template/example/method file, and copy graphs and tables to the clipboard.",
         tools: &[
             "titer_save_as_template",
             "titer_export_graph",
@@ -1294,6 +1297,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_export_all_graphs",
             "titer_copy_graph_image",
             "titer_copy_table",
+            "titer_export_ro_crate",
         ],
     },
     AllowlistGroup {
@@ -1315,13 +1319,14 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "destructive",
         label: "Destructive actions",
-        description: "Delete nodes, run scripts, save or delete scripts stored in the project (a saved script can run automatically when the project opens or closes), and update graph pictures inside Word/PowerPoint documents in place.",
+        description: "Delete nodes, run scripts, save or delete scripts stored in the project (a saved script can run automatically when the project opens or closes), update graph pictures inside Word/PowerPoint documents in place, and apply a selective merge from another project file.",
         tools: &[
             "titer_relink_office_document",
             "titer_delete_node",
             "titer_run_script",
             "titer_save_saved_script",
             "titer_delete_saved_script",
+            "titer_apply_selective_merge",
         ],
     },
     AllowlistGroup {
@@ -1663,7 +1668,7 @@ impl Drop for AllowlistFileLock {
 /// One-time migration (sweep 163): an unversioned (pre-2.16) record
 /// holding exactly the old `["read"]` default gains the default-on
 /// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
-/// installs get the 95 default-on tools instead
+/// installs get the 97 default-on tools instead
 /// of staying read-only forever. Any other unversioned set is an
 /// explicit custom choice: preserved exactly, only stamped. A
 /// versioned record (or one whose `version` is not a number) is
@@ -1835,7 +1840,7 @@ fn write_allowlist_file_locked(dir: &std::path::Path, groups: &HashSet<String>) 
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to the 95 default-on tools.
+/// an unknown directory must not widen to the 97 default-on tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

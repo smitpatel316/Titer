@@ -22,6 +22,9 @@ const ExportAllDataDialog = React.lazy(() =>
 const TableDataExportDialog = React.lazy(() =>
   import("./table-data-export-dialog").then((m) => ({ default: m.TableDataExportDialog })),
 );
+const ProjectDiffDialog = React.lazy(() =>
+  import("./project-diff-dialog").then((m) => ({ default: m.ProjectDiffDialog })),
+);
 const AiConnectionsDialog = React.lazy(() =>
   import("./ai-connections-dialog").then((m) => ({ default: m.AiConnectionsDialog })),
 );
@@ -142,6 +145,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "export-all-graphs",
   "export-all-data",
   "export-table-data",
+  "project-diff",
   "ai-connections",
   "marketplace",
   "plugin-panel",
@@ -687,6 +691,7 @@ export function AppShell() {
         {keepMounted(selector?.kind === "export-all-graphs", "export-all-graphs") && <ExportAllDialog />}
         {keepMounted(selector?.kind === "export-all-data", "export-all-data") && <ExportAllDataDialog />}
         {keepMounted(selector?.kind === "export-table-data", "export-table-data") && <TableDataExportDialog />}
+        {keepMounted(selector?.kind === "project-diff", "project-diff") && <ProjectDiffDialog />}
         {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
         {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}
         {keepMounted(selector?.kind === "plugin-panel", "plugin-panel") && <PluginPanelDialog />}

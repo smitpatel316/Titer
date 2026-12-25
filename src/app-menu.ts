@@ -35,6 +35,7 @@ import {
 import { canRevertToSaved } from "./lib/revert";
 import { copyTextToClipboard } from "./lib/clipboard-text";
 import { formatProjectReportMarkdown } from "./lib/project-report";
+import { exportProvenanceWithPanel, exportRoCrateWithPanel } from "./lib/repro-export";
 import { applyResimulation, simulateTableData } from "./stats/simulation/simulate";
 
 /** Text-editing commands go to a focused text field natively, everything else to the
@@ -584,6 +585,12 @@ export function useAppMenu(doc: DocumentActions) {
           { text: "Update Graphs in Word/PowerPoint…", action: () => void latest.current.doc.updateOfficeGraphs() },
           { text: "Merge…", action: () => void latest.current.doc.mergeProject() },
           {
+            // Sweep 173 B1: diff against another .hlx sheet by sheet
+            // and selectively merge the chosen changes (one undo step).
+            text: "Compare with Project File…",
+            action: () => latest.current.store.openSelector({ kind: "project-diff" }),
+          },
+          {
             text: "Convert…",
             action: () => latest.current.store.openSelector({ kind: "converter" }),
           },
@@ -719,6 +726,38 @@ export function useAppMenu(doc: DocumentActions) {
                 } else {
                   void alert("Couldn't Copy Report", "Clipboard access was denied.", "error");
                 }
+              });
+            },
+          },
+          {
+            // Sweep 173 B1: the FAIR RO-Crate archive (project +
+            // provenance + report + table CSVs, checksummed).
+            text: "Export RO-Crate Archive…",
+            enabled: Object.keys(nodes).length > 0,
+            action: () => {
+              const s = latest.current.store;
+              void exportRoCrateWithPanel({
+                nodes: s.nodes,
+                rootOrder: s.rootOrder,
+                childOrder: s.childOrder,
+                filePath: s.filePath,
+                projectName: s.projectName,
+              });
+            },
+          },
+          {
+            // Sweep 173 B1: the provenance manifest on its own —
+            // versions, table SHA-256 digests, analysis parameters.
+            text: "Export Provenance Manifest…",
+            enabled: Object.keys(nodes).length > 0,
+            action: () => {
+              const s = latest.current.store;
+              void exportProvenanceWithPanel({
+                nodes: s.nodes,
+                rootOrder: s.rootOrder,
+                childOrder: s.childOrder,
+                filePath: s.filePath,
+                projectName: s.projectName,
               });
             },
           },

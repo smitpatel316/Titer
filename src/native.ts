@@ -329,7 +329,7 @@ export async function pickSavePath(
 const WRITABLE_EXTENSIONS = new Set([
   "hlx", "prism", "pzt", "pzm", "pzfx", "png", "jpg", "jpeg", "svg", "pdf",
   "tif", "tiff", "bmp", "eps", "csv", "txt", "xlsx", "xml", "docx", "pptx", "wsp",
-  "fcs", "r",
+  "fcs", "r", "zip", "json",
 ]);
 
 /** The path a save dialog returned, with the format extension ensured: an
@@ -446,6 +446,22 @@ export async function pickOfficeFile(title: string) {
       title,
       multiple: false,
       filters: [{ name: "Word / PowerPoint", extensions: ["docx", "pptx"] }],
+    }),
+  );
+  return typeof path === "string" ? path : null;
+}
+
+/** A project-file picker for Compare with Project File… (sweep 173
+ *  B1): the native dialog, filtered to `.hlx` — the only format that
+ *  diffs sheet by sheet. Null when the user cancels (or on the web,
+ *  where there is no path to read). */
+export async function pickProjectFile(title: string) {
+  if (!isNative) return null;
+  const path = await dialogGate.runDialog("pickProjectFile", () =>
+    open({
+      title,
+      multiple: false,
+      filters: [{ name: "Titer Project", extensions: ["hlx"] }],
     }),
   );
   return typeof path === "string" ? path : null;

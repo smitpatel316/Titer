@@ -11,7 +11,7 @@
 // (src-tauri/src/mcp/settings.rs ALLOWLIST_GROUPS +
 // ALLOWLIST_DEFAULT_GROUPS) in the test process, not hand-copied: if a
 // tool/group/default changes in Rust, this spec's expectations move
-// with it, and the pinned totals (135 tools, 95 default-on) fail until
+// with it, and the pinned totals (140 tools, 97 default-on) fail until
 // the dialog copy and this pin are updated together.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "./fixtures";
@@ -107,7 +107,7 @@ async function setCalls(page: Page): Promise<string[][]> {
   );
 }
 
-test("MCP tools/list surface: Permissions lists the real registry, 94 of 133 on by default", async ({ page }) => {
+test("MCP tools/list surface: Permissions lists the real registry, 96 of 138 on by default", async ({ page }) => {
   const { groups, defaults } = parseRegistry();
   const allTools = groups.flatMap((g) => g.tools);
   // Registry invariants the advertised tools/list relies on: every tool
@@ -121,8 +121,8 @@ test("MCP tools/list surface: Permissions lists the real registry, 94 of 133 on 
   }
 
   const dialog = await openPermissions(page, groups);
-  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("95 tools enabled");
-  await expect(dialog.getByText(/Most groups are on by default \(95 tools\)/)).toBeVisible();
+  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("97 tools enabled");
+  await expect(dialog.getByText(/Most groups are on by default \(96 tools\)/)).toBeVisible();
 
   for (const group of groups) {
     const toggle = dialog.getByRole("switch", { name: group.label, exact: true });

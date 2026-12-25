@@ -153,7 +153,10 @@ type Selector =
   // Table-data export (seq 164 remainder): the Export dialog for one
   // table, opened from File ▸ Export Table Data with the format the
   // menu item chose.
-  | { kind: "export-table-data"; tableId: string; format: TableDataFormat };
+  | { kind: "export-table-data"; tableId: string; format: TableDataFormat }
+  // Compare with Project File (sweep 173 B1): diff against another
+  // .hlx and selectively merge, opened from the File menu.
+  | { kind: "project-diff" };
 
 /** An analysis made for a graph's stars: of the data sets it shows (its wizard's data set
  *  questions answered with them), then chosen for it, the graph staying in front. */

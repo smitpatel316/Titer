@@ -76,6 +76,14 @@ import {
   executeSaveSavedScript,
 } from "./mcp-saved-scripts";
 import {
+  executeApplySelectiveMerge,
+  executeDiffProject,
+  executeExportRoCrate,
+  executePreviewScript,
+  executeReadProvenance,
+  type ReproDeps,
+} from "./mcp-repro";
+import {
   executeDuplicateGalleryGraphs,
   executeListGallery,
   executeListTemplates,
@@ -274,6 +282,8 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
   "update-sheet-metadata": "update-table",
   "save-as-template": "export",
   "duplicate-gallery-graphs": "create-graph",
+  "export-ro-crate": "export",
+  "apply-selective-merge": "update-table",
 };
 
 /** Actions that mutate nothing (pure reads/drafts) plus the tab
@@ -303,6 +313,9 @@ export const MCP_READONLY_ACTIONS: readonly string[] = [
   "draft-workflow",
   "sample-size-power",
   "recommend-tests",
+  "read-provenance",
+  "diff-project",
+  "preview-script",
 ];
 
 /** Actions that mutate app-level settings, not the project: no
@@ -316,6 +329,19 @@ export const MCP_APP_LEVEL_ACTIONS: readonly string[] = [
   "set-preference",
   "manage-template-folders",
 ];
+
+/** The reproducibility jobs' deps, from the job deps — state, the
+ *  document IO (read the other .hlx, write the archive) and the merge
+ *  action for a selective merge. */
+function toReproDeps(deps: JobDeps): ReproDeps {
+  return {
+    getState: deps.getState,
+    readText: deps.io?.readText,
+    writeFile: deps.exportIo?.writeFile ?? deps.io?.writeFile,
+    mergeProject: deps.mergeProject ?? deps.actions?.mergeProject,
+    flush: deps.flush,
+  };
+}
 
 /** Execute one job. Throws with a plain-language message when the job
  *  cannot run — the dispatcher reports that as the job's error. */
@@ -591,6 +617,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeSampleSizePower(job);
     case "recommend-tests":
       return executeRecommendTests(job, deps.getState);
+    case "read-provenance":
+      return executeReadProvenance(job, toReproDeps(deps));
+    case "export-ro-crate":
+      return executeExportRoCrate(job, toReproDeps(deps));
+    case "diff-project":
+      return executeDiffProject(job, toReproDeps(deps));
+    case "apply-selective-merge":
+      return executeApplySelectiveMerge(job, toReproDeps(deps));
+    case "preview-script":
+      return executePreviewScript(job, toReproDeps(deps));
     default:
       throw new Error(`Unknown job action “${job.action}”.`);
   }

@@ -13,7 +13,12 @@ import { Button } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
 import { readText } from "../native";
-import { runScript, scriptImportFiles } from "../lib/prism-script";
+import { runScript, scriptImportFiles, type ScriptDoc } from "../lib/prism-script";
+import {
+  formatScriptPreviewMarkdown,
+  previewScriptExecution,
+  type ScriptDryRunPreview,
+} from "../lib/script-preview";
 import { executeEffect } from "../lib/script-effects";
 import { SavedScriptsPanel } from "./script-dialog-saved";
 
@@ -59,34 +64,66 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
   const [script, setScript] = React.useState(SAMPLE_SCRIPT);
   const [log, setLog] = React.useState<string[]>([]);
   const [running, setRunning] = React.useState(false);
+  // Sweep 173 B1: the dry-run preview of the script as typed — what a
+  // run would create, modify and delete, and the effects it would
+  // pending, before anything is applied. Editing the script clears
+  // it, so a stale preview never stands for the current text.
+  const [preview, setPreview] = React.useState<ScriptDryRunPreview | null>(null);
   const [title, setTitle] = React.useState("Run Script");
 
   if (selector?.kind !== "script") return null;
+
+  /** The live project as a script doc, plus every Import file's text
+   *  (read up front so the engine stays pure). Null when an Import
+   *  file couldn't be read — the log says which. */
+  const loadDocAndFiles = async (): Promise<{
+    doc: ScriptDoc;
+    files: Record<string, string>;
+  } | null> => {
+    const state = get();
+    const doc: ScriptDoc = {
+      nodes: state.nodes,
+      rootOrder: state.rootOrder,
+      childOrder: state.childOrder,
+      activeNodeId: state.activeNodeId,
+      projectName: state.projectName,
+      filePath: state.filePath,
+    };
+    const files: Record<string, string> = {};
+    for (const file of scriptImportFiles(script)) {
+      try {
+        files[file] = await readText(file);
+      } catch {
+        setLog([`Couldn't read "${file}".`]);
+        return null;
+      }
+    }
+    return { doc, files };
+  };
+
+  /** Dry-run the script on a clone and show the diff. Applies
+   *  nothing, executes no effects, and leaves the project untouched. */
+  const previewRun = async () => {
+    if (running) return;
+    setRunning(true);
+    setLog([]);
+    try {
+      const loaded = await loadDocAndFiles();
+      if (!loaded) return;
+      setPreview(previewScriptExecution(loaded.doc, script, loaded.files));
+    } finally {
+      setRunning(false);
+    }
+  };
 
   const run = async () => {
     if (running) return;
     setRunning(true);
     setLog([]);
     try {
-      const state = get();
-      const doc = {
-        nodes: state.nodes,
-        rootOrder: state.rootOrder,
-        childOrder: state.childOrder,
-        activeNodeId: state.activeNodeId,
-        projectName: state.projectName,
-        filePath: state.filePath,
-      };
-      // Pre-flight: read every file an Import names, so the engine stays pure.
-      const files: Record<string, string> = {};
-      for (const file of scriptImportFiles(script)) {
-        try {
-          files[file] = await readText(file);
-        } catch {
-          setLog([`Couldn't read "${file}".`]);
-          return;
-        }
-      }
+      const loaded = await loadDocAndFiles();
+      if (!loaded) return;
+      const { doc, files } = loaded;
       const result = runScript(doc, script, files);
       const lines = [...result.log];
       if (result.dialogTitle !== undefined) setTitle(result.dialogTitle || "Run Script");
@@ -127,16 +164,20 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
       onClose={running ? undefined : closeSelector}
       onReturn={!running ? () => void run() : undefined}
       title={title}
-      description="A Prism script runs against this project. A run that hits an error changes nothing; a good run is one undo step."
+      description="A Prism script runs against this project. Preview shows what a run would change without applying anything; a run that hits an error changes nothing, and a good run is one undo step."
       footer={
         <>
           <Button
             onClick={() => {
               setScript(SAMPLE_SCRIPT);
               setLog([]);
+              setPreview(null);
             }}
           >
             Load sample
+          </Button>
+          <Button disabled={running} onClick={() => void previewRun()}>
+            Preview (Dry Run)
           </Button>
           <Button variant="accent" disabled={running} onClick={() => void run()}>
             {running ? "Running…" : "Run Script"}
@@ -147,7 +188,10 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
       <div className="flex flex-col gap-3">
         <textarea
           value={script}
-          onChange={(e) => setScript(e.target.value)}
+          onChange={(e) => {
+            setScript(e.target.value);
+            setPreview(null);
+          }}
           spellCheck={false}
           rows={12}
           className="w-full rounded border border-default bg-surface p-2 font-mono text-small"
@@ -159,11 +203,27 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
         </details>
         <SavedScriptsPanel
           script={script}
-          setScript={setScript}
+          setScript={(text) => {
+            setScript(text);
+            setPreview(null);
+          }}
           setLog={setLog}
           saved={saved}
           setScripts={setScripts}
         />
+        {preview && (
+          <div className="flex flex-col gap-1">
+            <p role="status" className="text-regular">
+              Dry-run preview: {preview.summary}{" "}
+              {preview.ok
+                ? "Nothing has been applied — Run Script applies exactly this."
+                : "Fix the script and preview again."}
+            </p>
+            <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-small">
+              {formatScriptPreviewMarkdown(preview)}
+            </pre>
+          </div>
+        )}
         {log.length > 0 && (
           <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-small">
             {log.join("\n")}

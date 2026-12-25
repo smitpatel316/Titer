@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 135 MCP tools to the model and
+// The chat backend offers a subset of the 140 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -57,18 +57,23 @@ pub const CHAT_ANALYSIS_TOOLS: &[&str] =
 
 /// Never offered to the chat, even when its group is enabled: arbitrary
 /// code execution by the model is out of scope — running a script now,
-/// or persisting/deleting one saved in the project (a saved script
-/// with a run-on-open/close hook is deferred code execution).
+/// persisting/deleting one saved in the project (a saved script
+/// with a run-on-open/close hook is deferred code execution), or even
+/// dry-run previewing one (sweep 173 B1: a preview still executes the
+/// script engine on a clone, so it stays with the script tools).
 pub const CHAT_NEVER_OFFERED: &[&str] = &[
     "titer_run_script",
     "titer_save_saved_script",
     "titer_delete_saved_script",
+    "titer_preview_script",
 ];
 
-/// Read-only, but an external side effect (it files a Plane issue): never
-/// in the default set. Available only when its group is enabled, and
-/// still confirmed per call.
-pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback"];
+/// Read-only, but an external side effect: never in the default set.
+/// Available only when its group is enabled, and still confirmed per
+/// call. `titer_send_feedback` files a Plane issue;
+/// `titer_diff_project` (sweep 173 B1) reads another project file
+/// from a path the model names.
+pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback", "titer_diff_project"];
 
 /// Cloud writes leave the machine; always Tier 4 even when not
 /// annotated destructive.
@@ -401,6 +406,16 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         "titer_list_templates" => "List templates".to_string(),
         "titer_list_gallery" => "List gallery".to_string(),
         "titer_list_saved_scripts" => "List saved scripts".to_string(),
+        "titer_read_provenance" => "Read provenance manifest".to_string(),
+        "titer_diff_project" => {
+            format!("Diff against {}", arg_str(args, "path").unwrap_or("another project file"))
+        }
+        "titer_apply_selective_merge" => {
+            format!("Apply selective merge from {}", arg_str(args, "path").unwrap_or("another project file"))
+        }
+        "titer_export_ro_crate" => {
+            format!("Export RO-Crate archive {}", arg_str(args, "path").unwrap_or(""))
+        }
         "titer_set_feedback_sharing" => {
             if args.get("sharing").and_then(|v| v.as_bool()) == Some(true) {
                 "Turn feedback sharing on".to_string()
@@ -1721,6 +1736,7 @@ mod tests {
                 "titer_read_graph",
                 "titer_read_info_sheet",
                 "titer_read_job",
+                "titer_read_provenance",
                 "titer_read_results",
                 "titer_read_table_summary",
                 "titer_recommend_tests",
@@ -1736,7 +1752,7 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 135 converts, and every converted schema is
+        // Every one of the 138 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
@@ -1747,7 +1763,7 @@ mod tests {
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 135, "the router still carries 135 tools");
+        assert_eq!(all.len(), 140, "the router still carries 140 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1851,11 +1867,11 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let offered = chat_offered_tool_names(&server(), &all_groups);
-        for never in ["titer_run_script", "titer_save_saved_script", "titer_delete_saved_script"] {
+        for never in ["titer_run_script", "titer_save_saved_script", "titer_delete_saved_script", "titer_preview_script"] {
             assert!(!offered.contains(&never.to_string()), "{never} must never be offered");
             assert!(!chat_default_tool_names(&server()).contains(&never.to_string()));
         }
-        assert_eq!(offered.len(), 132, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 136, "every other tool is offered with all groups on");
     }
 
     #[test]
@@ -1937,6 +1953,9 @@ mod tests {
             "titer_merge_project",
             "titer_import_fcs",
             "titer_send_feedback",
+            "titer_export_ro_crate",
+            "titer_diff_project",
+            "titer_apply_selective_merge",
             "titer_delete_node",
             "titer_relink_office_document",
             "titer_run_script",
@@ -2564,6 +2583,13 @@ mod tests {
         assert_eq!(tiers["titer_save_saved_script"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_delete_saved_script"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_list_saved_scripts"], ChatToolTier::Read);
+        assert_eq!(tiers["titer_read_provenance"], ChatToolTier::Read);
+        // Sweep 173 B1: the diff reads a file from disk (excluded
+        // from the default set, confirmed per call), the selective
+        // merge can delete sheets, the RO-Crate export writes a file.
+        assert_eq!(tiers["titer_diff_project"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_apply_selective_merge"], ChatToolTier::Destructive);
+        assert_eq!(tiers["titer_export_ro_crate"], ChatToolTier::Destructive);
         assert_eq!(tiers["titer_cloud_upload"], ChatToolTier::Destructive);
         // Exports and cloud writes are Tier 4 even without the annotation.
         assert_eq!(tiers["titer_export_graph"], ChatToolTier::Destructive);

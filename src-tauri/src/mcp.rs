@@ -2,9 +2,9 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 135 tools: 38 read-only (list/read/job/
-// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the plane4 lane B draft-workflow validator + the seq 328 compatibility preflight + the seq 964 preferences read + update status + AI-provider list  + template list + gallery list + saved-script list)
-// and 97 mutating (incl. the plane4 lane B batch-run-analysis + run-workflow tools + the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools + the seq 964 set-preference + feedback-sharing + template-folder + save-as-template + duplicate-gallery-graphs tools + the seq 964 saved-script save/delete tools), via the L0 Rust→frontend dispatch + job queue —
+// Settings → AI connections. 140 tools: 41 read-only (list/read/job/
+// activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the plane4 lane B draft-workflow validator + the seq 328 compatibility preflight + the seq 964 preferences read + update status + AI-provider list  + template list + gallery list  + saved-script list + provenance manifest + script dry-run preview + project diff)
+// and 99 mutating (incl. the plane4 lane B batch-run-analysis + run-workflow tools + the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools + the seq 964 set-preference + feedback-sharing + template-folder + save-as-template + duplicate-gallery-graphs tools + the seq 964 saved-script save/delete tools + the sweep-173 RO-Crate export and selective-merge tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
 //
 // Why rmcp, not tauri-plugin-mcp-commands — short version: rmcp is the official Rust
@@ -40,7 +40,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 135 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 140 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use crate::diag::diag_eprintln;
@@ -1321,6 +1321,7 @@ mod settings;
 mod tools_analyses;
 mod tools_graphs;
 mod tools_read;
+mod tools_repro;
 mod tools_settings;
 mod tools_tables;
 #[cfg(test)]
@@ -1435,7 +1436,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 135 tools. Returns the new header value, or `None` when the type is
+/// 140 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -1476,6 +1477,7 @@ impl TiterMcpServer {
             + Self::tools_analyses()
             + Self::tools_graphs()
             + Self::tools_settings()
+            + Self::tools_repro()
     }
 
     /// The router, for in-process dispatch from the AI chat backend:
@@ -1497,8 +1499,8 @@ impl TiterMcpServer {
         // Inspector 2.13.0 discards tools whose outputSchema has no `type`
         // field: rmcp emits a bare `{"$schema": ...}` for the `Json<Value>`
         // returns, so `tools/list` prints `{"tools": []}` even though the
-        // server returns all 95. Every tool returns a JSON object, so stamp
-        // `type: "object"` on all 95 output schemas here — the single choke
+        // server returns all of them. Every tool returns a JSON object, so stamp
+        // `type: "object"` on every output schema here — the single choke
         // point — instead of touching each tool. `Arc::make_mut`
         // clone-on-writes: rmcp caches the `Value` schema in a thread-local
         // cache shared by all tools, so the cached Arc must never be
@@ -1918,10 +1920,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 135 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): most groups are on by default (95 tools); destructive, export, cloud, project, \
+                It exposes up to 140 tools, gated by the allowlist in Settings → AI Connections \
+                (contract §12): most groups are on by default (97 tools); destructive, export, cloud, project, \
                 feedback and flow groups are opt-in, and the user can change groups there — a tool that is not listed cannot be called. \
-                38 of the 135 are read-only and 97 are not (they change the project, write files, use the clipboard, or reach the network). \
+                41 of the 140 are read-only and 99 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -1948,6 +1950,7 @@ impl ServerHandler for TiterMcpServer {
                 graphs, duplicate gallery graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, batch-run an analysis across tables, \
                 run a workflow recipe, run scripts, save and delete scripts stored in the project (destructive group; a saved script can run automatically on open/close), \
                 export graphs/figures/tables, update the Titer graphs inside a Word/PowerPoint file in place (titer_relink_office_document, destructive group), save the project as a template/example/method file, and use Box cloud storage. Mutating tools that do not touch the project: \
+    "titer_read_provenance", "titer_preview_script", "titer_diff_project",
                 titer_set_preference sets one Preferences-dialog setting (object settings as partial objects), titer_manage_template_folders registers template folders, \
                 titer_set_feedback_sharing sets the feedback-sharing consent (feedback group), and titer_send_feedback \
                 saves the report on this machine for the user to review, and sends it to the Titer team only if the user has turned on \
@@ -1956,8 +1959,8 @@ impl ServerHandler for TiterMcpServer {
                 titer_run_analysis returns immediately with a job_id — poll titer_read_job until it is done, \
                 then read the result with titer_read_results — unless await_result is set, in which case a \
                 run that finishes within await_seconds returns its result inline. A job that times out keeps running: poll it, \
-                never re-run it. Deleting a node, running a script, and saving or deleting a saved script ask first: the first call returns \
-                needs_confirm, repeat with confirm true (saved-script save/delete also repeat the project_id from that response). Closing a dirty project without save refuses the \
+                never re-run it. Deleting a node, running a script, saving or deleting a saved script, and applying a selective merge ask first: the first call returns \
+                needs_confirm, repeat with confirm true (saved-script save/delete and selective merge also repeat the project_id from that response). Closing a dirty project without save refuses the \
                 same way. Cloud is Box only: the tools never sign in — connect Box in Settings first — \
                 uploads refuse an unsaved project, and a version mismatch is a conflict error, never a \
                 silent overwrite. Exports write files (beside the project file, else Documents/Titer Exports) \

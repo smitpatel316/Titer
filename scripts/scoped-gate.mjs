@@ -117,6 +117,7 @@ const legs = new Map([
   ["marketplace-index-fetch", [node, "--import", "tsx", "tests/marketplace-index-fetch.ts"]],
   ["nonlinear-4pl-canonical", [node, "--import", "tsx", "tests/nonlinear-4pl-canonical.ts"]],
   ["prism-4pl-settings-roundtrip", [node, "--import", "tsx", "tests/prism-4pl-settings-roundtrip.ts"]],
+  ["b1-lane2", [npm, "run", "test:b1-lane2"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
   ["cargo-test", ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml"]],

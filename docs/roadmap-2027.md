@@ -107,7 +107,7 @@ Capture clean-room synthetic `.prism` files + exported results text (`qa/prism-1
 
 ## 5. AI & MCP (Lab Automation Moat)
 
-**Current baseline:** **133 MCP tools** (**94** default-on, **14** allowlist groups, 0 store-action gaps per [qa/mcp-parity-audit-2026-12-22.md](../qa/mcp-parity-audit-2026-12-22.md)), stdio bridge (`src-tauri/mcp-bridge`), `mcpb/` bundle, in-app AI chat (`src/components/ai-chat-panel.tsx`) supporting 11 providers (`Ollama`, `OpenAI`, `Anthropic`, `Gemini`, `Muse`, `OpenRouter`, `DeepSeek`, `Qwen`, `Kimi`, `GLM`, `Custom`), API key moving to `auth.json` (`0600`) in open PR #536.
+**Current baseline:** **140 MCP tools** (**97** default-on, **14** allowlist groups, 0 store-action gaps per [qa/mcp-parity-audit-2026-12-22.md](../qa/mcp-parity-audit-2026-12-22.md)), stdio bridge (`src-tauri/mcp-bridge`), `mcpb/` bundle, in-app AI chat (`src/components/ai-chat-panel.tsx`) supporting 11 providers (`Ollama`, `OpenAI`, `Anthropic`, `Gemini`, `Muse`, `OpenRouter`, `DeepSeek`, `Qwen`, `Kimi`, `GLM`, `Custom`), API key moving to `auth.json` (`0600`) in open PR #536.
 
 | ID | Item | User Value & Evidence | Effort | Deps | Parallel Lane (Disjoint Files) | Acceptance Test | Explicitly NOT Do |
 |---|---|---|---|---|---|---|---|

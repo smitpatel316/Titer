@@ -2794,6 +2794,68 @@ pub struct DuplicateGalleryGraphsArgs {
     pub graph_ids: Vec<String>,
 }
 
+/// `titer_export_ro_crate`: write the FAIR RO-Crate archive.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportRoCrateArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The local .zip path to write. Omit for beside the project file,
+    /// else <Documents>/Titer Exports (a taken name gets " (2)", …).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The archive's title (the Dataset name in ro-crate-metadata.json).
+    /// Omit for the project name.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// A description recorded in the archive metadata.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// `titer_diff_project`: compare against another .hlx file.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DiffProjectArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The other project file's local path (.hlx only). Never a URL.
+    pub path: String,
+}
+
+/// `titer_apply_selective_merge`: apply chosen diff decisions.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ApplySelectiveMergeArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    /// The confirmed repeat must repeat the project_id from the
+    /// needs_confirm response.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The other project file's local path (.hlx only, as diffed).
+    pub path: String,
+    /// Sheet id -> "accept" | "reject", from titer_diff_project's
+    /// changed sheets. Sheets not named are rejected.
+    pub decisions: BTreeMap<String, String>,
+    /// Pass true to carry out a merge the first call warned about.
+    #[serde(default)]
+    pub confirm: bool,
+}
+
+/// `titer_preview_script`: dry-run a Prism script.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PreviewScriptArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// The Prism script text (one command per line, as titer_run_script takes).
+    pub script: String,
+    /// Import file contents inline, name -> text. The preview never
+    /// reads the disk; a script Importing a file not supplied here
+    /// previews as stopped, naming the file.
+    #[serde(default)]
+    pub files: Option<BTreeMap<String, String>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
