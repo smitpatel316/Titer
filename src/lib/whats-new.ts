@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.23.0",
+    title: "Titer 2.23.0 \u2014 reproducibility wired up, plate/Excel/Office import, sweep 173 fixes",
+    items: [
+      "Reproducibility, wired up: File \u25b8 Export RO-Crate Archive writes a FAIR archive (project, provenance manifest with per-table checksums, report and table CSVs) and File \u25b8 Export Provenance Manifest writes the manifest alone; File \u25b8 Compare with Project File diffs another .hlx sheet by sheet and cell by cell and applies only the changes you accept, as one Undo step; and the Run Script dialog gains a Preview (dry run) that shows what a script would create, change and delete before it runs. AI assistants get the same five tools (140 MCP tools now, 97 on by default; the archive export, the file diff and applying a selective merge stay opt-in, and the merge asks first).",
+      "Import, wired up: multi-grid plate-reader files and plate maps merge into one table, multi-sheet Excel workbooks get a sheet picker, and File \u25b8 Update Graphs in Word/PowerPoint updates embedded graph pictures in place (with hash checks before anything is overwritten). AI assistants get inspect/relink tools for the same.",
+      "Reference plugins: qPCR \u0394\u0394Ct and ELISA plate-QC examples ship with an SDK guide; dense-scatter SVG export gains a hybrid vector composer; large tables use a columnar cache; and a redacted diagnostic bundle can be built for support without exposing project data.",
+      "Sweep 173: a full correctness pass over statistics/Prism regeneration, UI/graphs, MCP/auth/publish and import/repro libraries \u2014 including REML/Egger edge cases, correlation overflow, second-curve handling, and publish fail-loud guards so a broken channel can never reset the build number or force-update floor.",
+    ],
+  },
+  {
     version: "2.22.0",
     title: "Titer 2.22.0 \u2014 graph style presets, Prism regeneration edge cases fixed",
     items: [
@@ -54,7 +64,6 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "Cite Titer: a new Help menu dialog gives APA, Nature / Methods, BibTeX and RIS citation formats (version, DOI and R engine included), and an offline Prism migration guide ships in the docs.",
       "Reproducibility: supported analysis results gain a Copy R script button that emits a standalone, runnable R script reproducing the analysis; where an analysis has no R script yet, the results say why instead of offering a button that cannot work.",
       "Prism: importing a .prism file now rebuilds all 27 of the 27 specimen graphs (was 14), including correlation heatmaps and dual-fit XY graphs.",
-      "Reproducibility, wired up: File \u25b8 Export RO-Crate Archive writes a FAIR archive (project, provenance manifest with per-table checksums, report and table CSVs) and File \u25b8 Export Provenance Manifest writes the manifest alone; File \u25b8 Compare with Project File diffs another .hlx sheet by sheet and cell by cell and applies only the changes you accept, as one Undo step; and the Run Script dialog gains a Preview (dry run) that shows what a script would create, change and delete before it runs. AI assistants get the same five tools (140 MCP tools now, 97 on by default; the archive export, the file diff and applying a selective merge stay opt-in, and the merge asks first).",
       "Under the hood, honestly: a batch of new engines lands as tested libraries not yet wired into menus \u2014 graph screen-reader summaries, Multiple Variables role adapters, flow single-stain spillover solving, meta-analysis, NCA PK and drug-synergy, journal figure presets, graph style presets, multi-grid plate-reader, plate-map merge and multi-sheet Excel readers, and DOCX/PPTX graph relinking (including embedded-project export). They are pinned by tests now; user-facing entry points follow in later releases.",
     ],
   },
