@@ -10,6 +10,7 @@ import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, Gro
 import { methodsSentence } from "../../lib/copy-methods";
 import { copyTextToClipboard } from "../../lib/clipboard-text";
 import { formatAnalysisMarkdown } from "../../lib/results-markdown";
+import { formatAnalysisRScript } from "../../lib/r-script-export";
 import { isCheckInRTestType } from "../../lib/checkin-r";
 import { CheckInRPanel } from "./checkin-r-panel";
 import { KMEANS_CONSENSUS_LABELS } from "../../stats/multiple/kmeans-consensus";
@@ -275,6 +276,38 @@ function CopyMarkdownButton({
   return (
     <Button data-testid="copy-results-markdown" onClick={() => void copy()}>
       {copied ? "Copied Markdown" : "Copy Markdown"}
+    </Button>
+  );
+}
+
+function CopyRScriptButton({
+  result,
+  data,
+  params,
+}: {
+  result: AnyAnalysisResult;
+  data: TableData;
+  params?: AnalysisParams;
+}) {
+  const title = result.subtitle || result.testType;
+  const exported = formatAnalysisRScript({
+    analysisType: result.testType as AnalysisType,
+    title,
+    data,
+    params,
+  });
+  const [copied, setCopied] = useState(false);
+  const script = exported.supported ? exported.script : "";
+  useEffect(() => {
+    setCopied(false);
+  }, [script]);
+  if (!exported.supported) return null;
+  const copy = async () => {
+    if (await copyTextToClipboard(exported.script)) setCopied(true);
+  };
+  return (
+    <Button data-testid="copy-r-script" onClick={() => void copy()}>
+      {copied ? "Copied R script" : "Copy R script"}
     </Button>
   );
 }
@@ -644,6 +677,9 @@ export function AnalysisResultsView({
 
       <div className="flex flex-wrap items-center gap-2">
         <CopyMarkdownButton result={result} params={params} />
+        {checkInR?.data && (
+          <CopyRScriptButton result={result} data={checkInR.data} params={params} />
+        )}
       </div>
 
       <CopyMethods type={result.testType as AnalysisType} params={params} result={result as AnalysisResult} />
