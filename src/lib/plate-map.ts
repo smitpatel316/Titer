@@ -14,6 +14,7 @@ import {
   detectAllPlateGrids,
   type PlateGridBlock,
   plateColumnCount,
+  plateRowLabel,
 } from "./plate-reader";
 
 export type WellRole = "blank" | "standard" | "sample" | "control" | "empty";
@@ -61,16 +62,18 @@ const parseNumericToken = (raw: string): number | null => {
 function parseMapToken(well: string, raw: string): WellAssignment {
   const t = raw.trim();
   if (!t || t === "-" || /^empty$/i.test(t)) return { well, role: "empty" };
-  if (/^(blank|blk)$/i.test(t)) return { well, role: "blank", group: "Blank" };
+  if (/^(blank|blk|b)$/i.test(t)) return { well, role: "blank", group: "Blank" };
   const sepMatch = /^([^:=]+)[:=]\s*(.+)$/.exec(t);
   if (sepMatch) {
     const group = sepMatch[1].trim();
     const num = parseNumericToken(sepMatch[2]);
-    const role: WellRole = /^(std|standard)/i.test(group)
+    // Anchored word-boundary alternations (sweep 173 B3): "Study:10" is a
+    // sample, not a standard; "DrugBlk"/"Blanket" are not blanks.
+    const role: WellRole = /^(std|standard)([\s_-]|$)/i.test(group)
       ? "standard"
-      : /^(ctrl|control|veh|vehicle)/i.test(group)
+      : /^(ctrl|control|veh|vehicle)([\s_-]|$)/i.test(group)
         ? "control"
-        : /^blank|blk/i.test(group)
+        : /^(blank|blk|b)([\s_-]|$)/i.test(group)
           ? "blank"
           : "sample";
     if (num !== null) {
@@ -79,6 +82,7 @@ function parseMapToken(well: string, raw: string): WellAssignment {
     return { well, role, group, label: sepMatch[2].trim() };
   }
   if (/^(ctrl|control|veh|vehicle)$/i.test(t)) return { well, role: "control", group: t };
+  if (/^(std|standard)$/i.test(t)) return { well, role: "standard", group: t };
   return { well, role: "sample", group: t, label: t };
 }
 
@@ -122,6 +126,14 @@ export function parsePlateMapGrid(rows: string[][], concRows?: string[][]): Plat
   const wells: Record<string, WellAssignment> = {};
 
   const concHeader = concRows ? findMapHeader(concRows) : null;
+  if (concRows && !concHeader) {
+    throw new Error("Could not find a plate column header (consecutive integers 1..N) in the concentration grid.");
+  }
+  if (concHeader && concHeader.count !== header.count) {
+    throw new Error(
+      `Concentration grid has ${concHeader.count} columns but the plate map has ${header.count}; the geometries must match.`,
+    );
+  }
   const concValueStart = concHeader ? (concHeader.startCol === 0 ? 0 : concHeader.startCol - 1) + 1 : 0;
 
   let r = header.headerRow + 1;
@@ -129,16 +141,36 @@ export function parsePlateMapGrid(rows: string[][], concRows?: string[][]): Plat
     const cells = rows[r] ?? [];
     if (cells.every((c) => c.trim() === "")) break;
     const letter = (cells[letterCol] ?? "").trim().toUpperCase();
-    const expected = String.fromCharCode(65 + rowLetters.length);
-    if (letter !== expected) break;
+    const expected = plateRowLabel(rowLetters.length);
+    if (letter !== expected) {
+      // A row-label-shaped line that is not the next row truncates the map
+      // loudly instead of silently (sweep 173 B21).
+      if (/^[A-Z]{1,2}$/.test(letter)) {
+        throw new Error(`Plate map row "${letter}" is out of sequence (expected "${expected}"); refusing a truncated map.`);
+      }
+      break;
+    }
     rowLetters.push(letter);
     for (let ci = 0; ci < header.count; ci++) {
       const well = `${letter}${ci + 1}`;
       const assignment = parseMapToken(well, cells[valueStart + ci] ?? "");
       if (concHeader && concRows) {
         const cr = concRows[concHeader.headerRow + rowLetters.length];
-        const concVal = parseNumericToken(cr?.[concValueStart + ci] ?? "");
-        if (concVal !== null) assignment.concentration = concVal;
+        const concLetter = (cr?.[concValueStart - 1] ?? "").trim().toUpperCase();
+        if (concLetter !== letter) {
+          throw new Error(
+            `Concentration grid row ${rowLetters.length} is "${concLetter || "(blank)"}" but the plate map row is "${letter}"; the geometries must match.`,
+          );
+        }
+        const concRaw = (cr?.[concValueStart + ci] ?? "").trim();
+        const concVal = parseNumericToken(concRaw);
+        if (concRaw !== "" && concVal === null) {
+          throw new Error(`Concentration grid cell ${well} ("${concRaw}") is not a number.`);
+        }
+        // A concentration never turns a blank/empty well into a dosed one.
+        if (concVal !== null && assignment.role !== "blank" && assignment.role !== "empty") {
+          assignment.concentration = concVal;
+        }
       }
       wells[well] = assignment;
     }
@@ -229,6 +261,20 @@ export function mergePlateWithMap(
     }
   }
 
+  // Geometry must match exactly: a 96-well map read against a 384-well
+  // grid (or the reverse) silently reads the wrong wells (sweep 173 B4).
+  const geometry = (rows: number, cols: number) => `${rows} rows × ${cols} columns`;
+  if (map.rowLetters.length !== mainGrid.rowLetters.length || map.columns.length !== mainGrid.columns.length) {
+    throw new Error(
+      `Plate map geometry (${geometry(map.rowLetters.length, map.columns.length)}) does not match the reader grid (${geometry(mainGrid.rowLetters.length, mainGrid.columns.length)}).`,
+    );
+  }
+  if (refGrid && (refGrid.rowLetters.length !== mainGrid.rowLetters.length || refGrid.columns.length !== mainGrid.columns.length)) {
+    throw new Error(
+      `Reference grid geometry (${geometry(refGrid.rowLetters.length, refGrid.columns.length)}) does not match the reader grid (${geometry(mainGrid.rowLetters.length, mainGrid.columns.length)}).`,
+    );
+  }
+
   const rawValues = readWellValues(plateRows, mainGrid, refGrid);
   const notes: string[] = [];
   if (refGrid) {
@@ -265,21 +311,42 @@ export function mergePlateWithMap(
   }
 
   const entries: { group: string; conc: number | null; label: string; value: number }[] = [];
+  const droppedWells: string[] = [];
   for (const [well, assignment] of Object.entries(map.wells)) {
     if (assignment.role === "empty" || assignment.role === "blank") continue;
     const v = corrected.get(well);
-    if (v === undefined) continue;
+    if (v === undefined) {
+      droppedWells.push(well);
+      continue;
+    }
     const group = assignment.group ?? (assignment.role === "standard" ? "Standard" : "Sample");
     const conc = assignment.concentration ?? null;
     const label = assignment.label ?? (conc !== null ? fmtNum(conc) : group);
     entries.push({ group, conc, label, value: v });
   }
 
+  if (droppedWells.length > 0) {
+    notes.push(
+      `${droppedWells.length} mapped well(s) had no numeric reading and were dropped: ${droppedWells.slice(0, 12).join(", ")}${droppedWells.length > 12 ? ", …" : ""}.`,
+    );
+  }
+  const unmapped = [...rawValues.keys()].filter((w) => !(w in map.wells) || map.wells[w]!.role === "empty");
+  if (unmapped.length > 0) {
+    notes.push(`${unmapped.length} reader well(s) with readings are unmapped/empty in the plate map and were not used.`);
+  }
+  if (entries.length === 0) {
+    throw new Error("No mapped wells have numeric readings; nothing to pivot.");
+  }
   const hasConc = entries.some((e) => e.conc !== null);
   const outputType: "xy" | "grouped" = options.outputType ?? (hasConc ? "xy" : "grouped");
 
   if (outputType === "xy") {
     const withConc = entries.filter((e) => e.conc !== null);
+    if (withConc.length < entries.length) {
+      notes.push(
+        `${entries.length - withConc.length} well(s) without a concentration were dropped from the XY table.`,
+      );
+    }
     if (withConc.length === 0) {
       throw new Error("XY output requires numeric concentrations in the plate map.");
     }

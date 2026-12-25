@@ -1,7 +1,7 @@
 // Deterministic project provenance manifest (Roadmap D4-4b).
 //
 // Captures Titer version, pinned R/webR/package versions, table SHA-256 digests
-// over canonical RFC 4180 CSV text, excluded-cell counts, analysis parameters,
+// over the full canonical TableData, excluded-cell counts, analysis parameters,
 // and graph metadata. Uses Web Crypto `crypto.subtle` so it runs identically in
 // Node and Chromium. (21 CFR Part 11 e-signatures are explicitly out of scope.)
 import { version as APP_VERSION } from "../../package.json";
@@ -95,12 +95,34 @@ export async function sha256HexText(text: string): Promise<string> {
 }
 
 function excludedCellCount(node: ProjectNode): number {
-  const ex = (node as { excluded?: unknown }).excluded;
-  if (!ex) return 0;
-  if (Array.isArray(ex)) return ex.length;
-  if (ex instanceof Set) return ex.size;
-  if (typeof ex === "object") return Object.keys(ex as Record<string, unknown>).length;
-  return 0;
+  // Exclusions live on the table data (`data.excluded`, "row,col" keys) —
+  // reading `node.excluded` always counted 0 (sweep 173 B15).
+  return node.data?.excluded?.length ?? 0;
+}
+
+/** Canonical JSON for hashing: sorted keys, undefined-valued keys kept
+ *  distinct from absent ones, NaN/Infinity tagged instead of collapsing
+ *  to null the way JSON.stringify does. */
+export function canonicalJson(value: unknown): string {
+  if (value === undefined) return '"\u0000undefined"';
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) return '"\u0000NaN"';
+    if (!Number.isFinite(value)) return value > 0 ? '"\u0000Infinity"' : '"\u0000-Infinity"';
+    return JSON.stringify(value);
+  }
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? '""';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+}
+
+/** SHA-256 over the FULL canonical TableData — columns, ragged rows as
+ *  stored, groups/replicates/subgroups, exclusions, cell formulas — not
+ *  just the rectangular CSV projection, which was blind to all of those
+ *  (sweep 173 B15). */
+export async function tableDataSha256(data: TableData): Promise<string> {
+  return sha256HexText(canonicalJson(data));
 }
 
 /** Order project nodes deterministically in outline order, then leftover IDs sorted. */
@@ -136,7 +158,6 @@ export async function buildProjectProvenance(
 
   for (const node of nodes) {
     if (node.type === "table" && node.data) {
-      const csv = tableDataToCanonicalCsv(node.data);
       tables.push({
         id: node.id,
         name: node.name,
@@ -144,7 +165,7 @@ export async function buildProjectProvenance(
         rows: node.data.rows.length,
         columns: node.data.columns.length,
         excludedCells: excludedCellCount(node),
-        sha256: await sha256HexText(csv),
+        sha256: await tableDataSha256(node.data),
       });
     } else if (node.type === "analysis") {
       analyses.push({
@@ -165,9 +186,13 @@ export async function buildProjectProvenance(
     }
   }
 
+  const generatedAt = opts?.generatedAt ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(generatedAt))) {
+    throw new Error(`Invalid generatedAt timestamp: ${generatedAt}`);
+  }
   return {
     schemaVersion: PROVENANCE_SCHEMA_VERSION,
-    generatedAt: opts?.generatedAt ?? new Date().toISOString(),
+    generatedAt,
     app: {
       name: "Titer",
       version: opts?.appVersion ?? APP_VERSION,

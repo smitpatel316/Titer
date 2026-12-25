@@ -2,9 +2,11 @@
 //
 // Bundles project.hlx, provenance.json, report.md, canonical table CSVs, and
 // optional figures/scripts into a ZIP archive with `ro-crate-metadata.json`
-// carrying SHA-256 checksums for every bundled file. Works identically in Node
+// carrying a SHA-256 checksum for every bundled file except the metadata
+// file itself (a file cannot checksum itself). Works identically in Node
 // and Chromium via JSZip + Web Crypto.
 import JSZip from "jszip";
+import { serializeProjectFile } from "./project-file";
 import { formatProjectReportMarkdown } from "./project-report";
 import {
   buildProjectProvenance,
@@ -19,6 +21,7 @@ import {
 export const RO_CRATE_CONTEXT = "https://w3id.org/ro/crate/1.1/context" as const;
 export const RO_CRATE_SPEC = "https://w3id.org/ro/crate/1.1" as const;
 export const RO_CRATE_METADATA_FILE = "ro-crate-metadata.json" as const;
+const LICENSE_ID = "https://spdx.org/licenses/GPL-3.0-or-later.html";
 
 export interface RoCrateExtraFile {
   /** Path inside archive, e.g. "figures/plot.svg" or "scripts/fit.R". */
@@ -55,20 +58,33 @@ export interface RoCrateInspectionResult {
   errors: string[];
 }
 
-/** Sanitize a table/file name into a safe single path segment (no traversal). */
-export function safeArchiveSegment(name: string, fallback = "item"): string {
-  const cleaned = name
+const cleanSegment = (name: string): string =>
+  name
     .replace(/\0/g, "")
     .replace(/[/\\]+/g, "_")
     .replace(/\.\.+/g, "_")
     .replace(/[^a-zA-Z0-9._-]+/g, "_")
     .replace(/^[_.-]+|[_.-]+$/g, "")
     .slice(0, 80);
-  return cleaned || fallback;
+
+/** Windows reserved device names: a segment that is one of these cannot be
+ *  extracted on Windows, so it is prefixed. */
+const RESERVED_SEGMENT = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/** Sanitize a table/file name into a safe single path segment (no traversal).
+ *  The fallback is sanitized too — an unsanitized node.id fallback was a
+ *  traversal vector ("../../evil", sweep 173 B16). */
+export function safeArchiveSegment(name: string, fallback = "item"): string {
+  const cleaned = cleanSegment(name) || cleanSegment(fallback) || "item";
+  return RESERVED_SEGMENT.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 /** Validate an extra archive path stays strictly relative with no `..` segments. */
 function sanitizeExtraPath(rawPath: string): string {
+  // Absolute paths are rejected, not silently relativized (sweep 173 B16).
+  if (/^(\/|\\|[A-Za-z]:)/.test(rawPath)) {
+    throw new Error(`Unsafe archive path rejected: ${rawPath}`);
+  }
   const parts = rawPath
     .replace(/\\/g, "/")
     .split("/")
@@ -80,9 +96,12 @@ function sanitizeExtraPath(rawPath: string): string {
 }
 
 function uniquePath(base: string, ext: string, used: Set<string>): string {
+  // Case-insensitive: "Tables/A.csv" and "tables/a.csv" collide on
+  // case-insensitive filesystems (sweep 173 B16).
+  const taken = new Set([...used].map((u) => u.toLowerCase()));
   let candidate = `${base}${ext}`;
   let n = 2;
-  while (used.has(candidate)) {
+  while (taken.has(candidate.toLowerCase())) {
     candidate = `${base}_${n++}${ext}`;
   }
   used.add(candidate);
@@ -106,22 +125,28 @@ export async function buildRoCrateArchive(
 ): Promise<RoCrateBuildResult> {
   const encoder = new TextEncoder();
   const generatedAt = opts?.generatedAt ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(generatedAt))) {
+    throw new Error(`Invalid generatedAt timestamp: ${generatedAt}`);
+  }
+  // Fixed ZIP entry dates from generatedAt: with a fixed generatedAt the
+  // archive is byte-reproducible (sweep 173 B17).
+  const zipDate = new Date(generatedAt);
   const provenance = await buildProjectProvenance(project, {
     generatedAt,
     appVersion: opts?.appVersion,
   });
   const title = opts?.title?.trim() || "Titer Reproducible Archive";
   const report = formatProjectReportMarkdown(project, { title });
-  const projectJson = JSON.stringify(
-    {
-      filePath: project.filePath ?? null,
-      nodes: project.nodes,
-      rootOrder: project.rootOrder,
-      childOrder: project.childOrder,
-    },
-    null,
-    2,
-  );
+  // A real .hlx (the {app, schemaVersion, project} envelope
+  // parseProjectFile reads), never a bespoke snapshot — and never the
+  // absolute source filePath, which leaked the author's filesystem layout
+  // into a shareable archive (sweep 173 B14).
+  const projectJson = serializeProjectFile({
+    nodes: project.nodes,
+    rootOrder: project.rootOrder,
+    childOrder: project.childOrder,
+    activeNodeId: null,
+  });
 
   const zip = new JSZip();
   const usedPaths = new Set<string>([RO_CRATE_METADATA_FILE]);
@@ -135,14 +160,14 @@ export async function buildRoCrateArchive(
     description?: string,
   ) => {
     const sha256 = await sha256HexBytes(bytes);
-    zip.file(path, bytes);
+    zip.file(path, bytes, { date: zipDate });
     files.push(path);
     fileEntities.push({
       "@id": path,
       "@type": "File",
       name: path.split("/").pop() ?? path,
       encodingFormat,
-      contentSize: bytes.byteLength,
+      contentSize: String(bytes.byteLength),
       sha256,
       ...(description ? { description } : {}),
     });
@@ -187,7 +212,7 @@ export async function buildRoCrateArchive(
 
   for (const extra of opts?.extraFiles ?? []) {
     const safePath = sanitizeExtraPath(extra.path);
-    if (usedPaths.has(safePath)) {
+    if ([...usedPaths].some((u) => u.toLowerCase() === safePath.toLowerCase())) {
       throw new Error(`Duplicate archive path: ${safePath}`);
     }
     usedPaths.add(safePath);
@@ -209,7 +234,7 @@ export async function buildRoCrateArchive(
         name: title,
         ...(opts?.description ? { description: opts.description } : {}),
         datePublished: generatedAt,
-        license: TITER_LICENSE,
+        license: { "@id": LICENSE_ID },
         hasPart: fileEntities.map((e) => ({ "@id": e["@id"] })),
         mentions: [{ "@id": "#titer" }],
       },
@@ -218,15 +243,20 @@ export async function buildRoCrateArchive(
         "@type": "SoftwareApplication",
         name: provenance.app.name,
         version: provenance.app.version,
-        license: provenance.app.license,
+        license: { "@id": LICENSE_ID },
         identifier: `https://doi.org/${TITER_DOI}`,
         softwareRequirements: `R ${provenance.engine.rVersion} (webR ${provenance.engine.webrVersion})`,
+      },
+      {
+        "@id": LICENSE_ID,
+        "@type": "CreativeWork",
+        name: TITER_LICENSE,
       },
       ...fileEntities,
     ],
   };
 
-  zip.file(RO_CRATE_METADATA_FILE, JSON.stringify(manifest, null, 2));
+  zip.file(RO_CRATE_METADATA_FILE, JSON.stringify(manifest, null, 2), { date: zipDate });
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   return { bytes, manifest, files: [RO_CRATE_METADATA_FILE, ...files] };
 }
@@ -281,18 +311,41 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     };
   }
 
-  const contextOk = manifest["@context"] === RO_CRATE_CONTEXT;
-  if (!contextOk) errors.push(`Unexpected @context: ${String(manifest["@context"])}`);
+  // @context may be the string, an array containing it, or an object
+  // mapping terms (JSON-LD forms) — only the bare string was accepted
+  // before (sweep 173 B16).
+  const rawContext = manifest["@context"];
+  const contextOk =
+    rawContext === RO_CRATE_CONTEXT ||
+    (Array.isArray(rawContext) && rawContext.includes(RO_CRATE_CONTEXT)) ||
+    (rawContext !== null &&
+      typeof rawContext === "object" &&
+      Object.values(rawContext as Record<string, unknown>).includes(RO_CRATE_CONTEXT));
+  if (!contextOk) errors.push(`Unexpected @context: ${JSON.stringify(rawContext)}`);
 
-  const graph = Array.isArray(manifest["@graph"]) ? (manifest["@graph"] as RoCrateEntity[]) : [];
-  if (!graph.some((e) => e["@id"] === "./" && e["@type"] === "Dataset")) {
+  const rawGraph = Array.isArray(manifest["@graph"]) ? manifest["@graph"] : [];
+  const graph: RoCrateEntity[] = [];
+  for (const [i, entity] of rawGraph.entries()) {
+    if (!entity || typeof entity !== "object" || Array.isArray(entity)) {
+      errors.push(`@graph[${i}] is not an entity object.`);
+      continue;
+    }
+    graph.push(entity as RoCrateEntity);
+  }
+  const typesOf = (e: RoCrateEntity): string[] =>
+    Array.isArray(e["@type"]) ? e["@type"].map(String) : [String(e["@type"])];
+  const rootDataset = graph.find((e) => e["@id"] === "./" && typesOf(e).includes("Dataset"));
+  if (!rootDataset) {
     errors.push("Missing root Dataset entity './' in @graph.");
   }
 
-  for (const entity of graph) {
-    if (entity["@type"] !== "File") continue;
+  const fileEntities = graph.filter((e) => typesOf(e).includes("File"));
+  const declaredPaths = new Set<string>();
+  for (const entity of fileEntities) {
     const path = String(entity["@id"]);
-    if (path.includes("..") || path.startsWith("/")) {
+    if (declaredPaths.has(path)) errors.push(`Duplicate File @id in manifest: ${path}`);
+    declaredPaths.add(path);
+    if (path.includes("..") || path.startsWith("/") || path.includes("\\")) {
       errors.push(`Unsafe File @id in manifest: ${path}`);
       continue;
     }
@@ -307,6 +360,36 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     const expectedHash = typeof entity.sha256 === "string" ? entity.sha256 : "";
     if (!expectedHash || actualHash !== expectedHash) {
       mismatchedFiles.push({ path, expected: expectedHash, actual: actualHash });
+    }
+    if (entity.contentSize !== undefined && Number(entity.contentSize) !== actualBytes.byteLength) {
+      errors.push(
+        `contentSize mismatch for ${path}: manifest ${String(entity.contentSize)}, actual ${actualBytes.byteLength}.`,
+      );
+    }
+  }
+
+  // hasPart must name exactly the declared files, and the ZIP must hold
+  // nothing undeclared (besides the metadata file itself).
+  if (rootDataset) {
+    const hasPart = Array.isArray(rootDataset.hasPart) ? rootDataset.hasPart : [];
+    const partIds = new Set(
+      hasPart
+        .map((part) =>
+          part && typeof part === "object" ? String((part as Record<string, unknown>)["@id"]) : String(part),
+        )
+        .filter(Boolean),
+    );
+    for (const id of partIds) {
+      if (!declaredPaths.has(id)) errors.push(`hasPart names undeclared file: ${id}`);
+    }
+    for (const path of declaredPaths) {
+      if (!partIds.has(path)) errors.push(`File entity missing from hasPart: ${path}`);
+    }
+  }
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir) continue;
+    if (entry.name !== RO_CRATE_METADATA_FILE && !declaredPaths.has(entry.name)) {
+      errors.push(`Undeclared file in archive: ${entry.name}`);
     }
   }
 

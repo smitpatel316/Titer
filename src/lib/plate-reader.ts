@@ -156,9 +156,32 @@ function plateHeaderAt(row: string[]): { count: number; start: number } | null {
   return null;
 }
 
+/** Plate row label by 0-based index: A..Z, then AA, AB, … AF (a 1536-well
+ *  plate is 32 rows, A–AF). Spreadsheet-style, so no row is ever silently
+ *  dropped at the Z boundary (sweep 173 B21). */
+export function plateRowLabel(index: number): string {
+  let n = index + 1;
+  let label = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    label = String.fromCharCode(65 + rem) + label;
+    n = Math.floor((n - 1) / 26);
+  }
+  return label;
+}
+
+/** Inverse of plateRowLabel, or -1 when `label` is not a row label. */
+export function plateRowIndex(label: string): number {
+  const t = label.trim().toUpperCase();
+  if (!/^[A-Z]{1,2}$/.test(t)) return -1;
+  let n = 0;
+  for (const ch of t) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
 const rowLetterAt = (cell: string): string | null => {
   const t = cell.trim().toUpperCase();
-  return /^[A-Z]$/.test(t) ? t : null;
+  return /^[A-Z]{1,2}$/.test(t) ? t : null;
 };
 
 /** Does these parsed rows hold a microplate result grid? The header row
@@ -182,7 +205,7 @@ export function detectPlateGrid(rows: string[][]): PlateDetection {
       const row = rows[r] ?? [];
       const cells = row.map((c) => c.trim());
       if (cells.every((c) => c === "")) break;
-      const expected = String.fromCharCode(65 + letters.length);
+      const expected = plateRowLabel(letters.length);
       if (rowLetterAt(cells[letterAt] ?? "") !== expected) break;
       const values = cells.slice(valueStart, valueStart + count);
       if (!values.every((c) => c === "" || isNumericCell(c))) break;
@@ -207,7 +230,7 @@ export function detectPlateGrid(rows: string[][]): PlateDetection {
       while (
         run < MIN_PLATE_ROWS &&
         rowLetterAt(((rows[j + 1 + run] ?? [])[letterAt2] ?? "").trim()) ===
-          String.fromCharCode(65 + run)
+          plateRowLabel(run)
       ) run++;
       if (run >= MIN_PLATE_ROWS) extraGrids++;
     }
@@ -321,7 +344,7 @@ function readGridBody(
   while (r < rows.length) {
     const cells = (rows[r] ?? []).map((c) => c.trim());
     if (cells.every((c) => c === "")) break;
-    const expected = String.fromCharCode(65 + rowLetters.length);
+    const expected = plateRowLabel(rowLetters.length);
     if (rowLetterAt(cells[letterCol] ?? "") !== expected) break;
     const values = cells.slice(valueStart, valueStart + header.count);
     if (!values.every((c) => c === "" || isNumericCell(c))) break;
@@ -349,6 +372,11 @@ export function detectAllPlateGrids(rows: string[][]): PlateGridBlock[] {
   let cursor = 0;
   let preambleStart = 0;
   while (cursor < rows.length) {
+    // Same bound detectPlateGrid applies: the FIRST grid's header must sit
+    // within MAX_HEADER_SEARCH rows, so the two detectors never disagree
+    // about whether a file is a plate export (sweep 173 B21). Later grids
+    // follow the previous grid's body, wherever that ends.
+    if (blocks.length === 0 && cursor >= MAX_HEADER_SEARCH) break;
     const header = plateHeaderAt(rows[cursor] ?? []);
     if (!header) {
       cursor++;
@@ -397,13 +425,16 @@ export function applyMultiGridPlateToRows(
   const grids = detectAllPlateGrids(rows);
   if (grids.length === 0) return { rows, grids: [], notes: [] };
 
-  // Deduplicate column headers cleanly if multiple reads share the same label.
-  const seen = new Map<string, number>();
+  // Deduplicate column headers against the FINAL label set: counting per
+  // base label alone let reads labelled X, "X (2)", X collide on "X (2)"
+  // (sweep 173 B2).
+  const usedLabels = new Set<string>();
   const labels = grids.map((g) => {
-    const base = g.label;
-    const count = (seen.get(base) ?? 0) + 1;
-    seen.set(base, count);
-    return count === 1 ? base : `${base} (${count})`;
+    let candidate = g.label;
+    let n = 2;
+    while (usedLabels.has(candidate)) candidate = `${g.label} (${n++})`;
+    usedLabels.add(candidate);
+    return candidate;
   });
 
   // Collect ordered union of well IDs across all grids (row-major by plate letter/col).
@@ -420,12 +451,15 @@ export function applyMultiGridPlateToRows(
     return m;
   });
 
-  const wells: string[] = [];
-  for (let li = 0; li < first.rowLetters.length; li++) {
-    for (let ci = 0; ci < first.columns.length; ci++) {
-      wells.push(`${first.rowLetters[li]}${first.columns[ci]}`);
-    }
-  }
+  // Union of wells across ALL grids, row-major — grids[0] alone silently
+  // dropped rows I–P when a 384-well grid followed a 96-well one (B2).
+  const wellSet = new Set<string>();
+  for (const m of wellMaps) for (const w of m.keys()) wellSet.add(w);
+  const wells = [...wellSet].sort((a, b) => {
+    const pa = /^([A-Z]+)(\d+)$/.exec(a)!;
+    const pb = /^([A-Z]+)(\d+)$/.exec(b)!;
+    return plateRowIndex(pa[1]!) - plateRowIndex(pb[1]!) || Number(pa[2]) - Number(pb[2]);
+  });
 
   const refIdx = options.subtractGridIndex;
   const hasRef = refIdx !== undefined && refIdx >= 0 && refIdx < grids.length && grids.length >= 2;
@@ -461,6 +495,18 @@ export function applyMultiGridPlateToRows(
   const notes: string[] = [
     `Detected ${grids.length} microplate grid${grids.length === 1 ? "" : "s"} (${first.rowLetters.length} rows × ${first.columns.length} columns, ${wells.length} wells).`,
   ];
+  const geometries = new Set(grids.map((g) => `${g.rowLetters.length}×${g.columns.length}`));
+  if (geometries.size > 1)
+    notes.push(
+      `Grids differ in size (${[...geometries].join(", ")}); the table holds the union of all wells, blank where a grid has no such well.`,
+    );
+  for (const g of grids) {
+    const nextRow = rows[g.endRow] ?? [];
+    if (rowLetterAt(nextRow[g.letterCol] ?? "") === plateRowLabel(g.rowLetters.length))
+      notes.push(
+        `Grid ${g.index + 1} stopped before row ${plateRowLabel(g.rowLetters.length)}: that row did not parse as plate readings, so it and anything after it in that grid were not imported.`,
+      );
+  }
   if (hasRef) {
     notes.push(`Computed reference-subtracted net values using “${labels[refIdx]}”.`);
   }
@@ -499,6 +545,11 @@ export function applyPlateToRows(rows: string[][]): {
     `Detected a microplate grid (${detection.rowLetters.length} plate rows × ${detection.columns.length} columns, wells ${first}–${last}). Imported one row per well, with the well id as the row title.`,
   ];
   if (blanks > 0) notes.push(`${blanks} of ${wells} wells were blank in the file and imported blank.`);
+  const truncRow = rows[detection.endRow] ?? [];
+  if (rowLetterAt(truncRow[valueStart - 1] ?? "") === plateRowLabel(detection.rowLetters.length))
+    notes.push(
+      `The grid stopped before row ${plateRowLabel(detection.rowLetters.length)}: that row did not parse as plate readings, so it was not imported.`,
+    );
   const trailing = rows.slice(detection.endRow).filter((r) => r.some((c) => c.trim() !== ""));
   if (trailing.length > 0 && detection.extraGrids === 0)
     notes.push(`Ignored ${trailing.length} line${trailing.length === 1 ? "" : "s"} after the plate grid.`);

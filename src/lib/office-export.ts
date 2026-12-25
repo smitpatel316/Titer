@@ -18,6 +18,8 @@
 // execution); `buildKeynoteScript` below remains as the suite-pinned
 // shape reference for the exact script the shell builds.
 import JSZip from "jszip";
+import { version as APP_VERSION } from "../../package.json";
+import { sha256Hex, TITER_MANIFEST_FILE, TITER_PROJECT_FILE } from "./office-relink";
 import { sanitizeFileStem } from "./paths";
 import type { ColorMode } from "./vector-export";
 
@@ -286,42 +288,69 @@ async function collectOfficeEmbeddings(
   images: OfficeImage[],
   format: "docx" | "pptx",
 ): Promise<OfficeEmbeddedFile[]> {
+  const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+    a.length === b.length && a.every((v, i) => v === b[i]);
   const embeddedByName = new Map<string, OfficeEmbeddedFile>();
   for (const image of images) {
     for (const f of image.embeddedData ?? []) {
-      if (!embeddedByName.has(f.name)) embeddedByName.set(f.name, f);
+      const prior = embeddedByName.get(f.name);
+      // Same name, different bytes: first-wins silently embedded the wrong
+      // data (sweep 173 B8). Identical bytes dedupe, as before.
+      if (prior && !sameBytes(prior.bytes, f.bytes)) {
+        throw new Error(`Two different embedded files are both named "${f.name}"; refusing to pick one silently.`);
+      }
+      if (!prior) embeddedByName.set(f.name, f);
     }
   }
   const hasEmbedMeta = images.some(
     (img) => img.insert === "embed" && (img.projectBytes !== undefined || img.graphId !== undefined),
   );
   if (hasEmbedMeta) {
-    const projectImage = images.find((img) => img.insert === "embed" && img.projectBytes !== undefined);
-    const projectFile = projectImage ? "titer-project.hlx" : undefined;
-    if (projectImage?.projectBytes && !embeddedByName.has("titer-project.hlx")) {
-      embeddedByName.set("titer-project.hlx", { name: "titer-project.hlx", bytes: projectImage.projectBytes });
+    // A caller-supplied titer-project.hlx / titer-manifest.json would win
+    // the embeddings slot while the generated manifest claimed it (B8).
+    for (const reserved of [TITER_PROJECT_FILE, TITER_MANIFEST_FILE]) {
+      if (embeddedByName.has(reserved)) {
+        throw new Error(
+          `Embedded data already contains "${reserved}", which the generated Titer manifest owns; refusing to overwrite or be overwritten.`,
+        );
+      }
+    }
+    const projectImages = images.filter(
+      (img) => img.insert === "embed" && img.projectBytes !== undefined,
+    );
+    const projectBytes = projectImages[0]?.projectBytes;
+    for (const img of projectImages) {
+      if (projectBytes && img.projectBytes && !sameBytes(projectBytes, img.projectBytes)) {
+        throw new Error("Embed images carry different project snapshots; refusing to embed only the first silently.");
+      }
+    }
+    const projectFile = projectBytes ? TITER_PROJECT_FILE : undefined;
+    if (projectBytes) {
+      embeddedByName.set(TITER_PROJECT_FILE, { name: TITER_PROJECT_FILE, bytes: projectBytes });
     }
     const root = format === "docx" ? "word" : "ppt";
+    const graphs = [];
+    for (const [i, img] of images.entries()) {
+      if (img.insert !== "embed") continue;
+      graphs.push({
+        imageIndex: i + 1,
+        mediaPath: `${root}/media/image${i + 1}.png`,
+        ...(img.graphId ? { graphId: img.graphId } : {}),
+        title: img.title,
+        ...(projectFile ? { projectFile } : {}),
+        imageSha256: await sha256Hex(img.png),
+      });
+    }
     const manifest = {
       schema: 1 as const,
+      titerVersion: APP_VERSION,
       format,
       ...(projectFile ? { projectFile } : {}),
-      graphs: images
-        .map((img, i) =>
-          img.insert === "embed"
-            ? {
-                imageIndex: i + 1,
-                mediaPath: `${root}/media/image${i + 1}.png`,
-                ...(img.graphId ? { graphId: img.graphId } : {}),
-                title: img.title,
-                ...(projectFile ? { projectFile } : {}),
-              }
-            : null,
-        )
-        .filter((x) => x !== null),
+      ...(projectBytes ? { projectSha256: await sha256Hex(projectBytes) } : {}),
+      graphs,
     };
-    embeddedByName.set("titer-manifest.json", {
-      name: "titer-manifest.json",
+    embeddedByName.set(TITER_MANIFEST_FILE, {
+      name: TITER_MANIFEST_FILE,
       bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)),
     });
   }

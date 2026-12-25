@@ -44,7 +44,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
       "Cite Titer: a new Help menu dialog gives APA and Nature citation formats (version, DOI and R engine included), and an offline Prism migration guide ships in the docs.",
       "Reproducibility: analysis results gain a Copy R script button that emits a standalone, runnable R script reproducing the analysis.",
       "Prism: importing a .prism file now rebuilds all 27 of the 27 specimen graphs (was 14), including correlation heatmaps and dual-fit XY graphs.",
-      "Under the hood, honestly: a batch of new engines lands as tested libraries not yet wired into menus \u2014 graph screen-reader summaries, script dry-run preview, Multiple Variables role adapters, async project diff/merge, flow single-stain spillover solving, meta-analysis, provenance/RO-Crate archives, NCA PK and drug-synergy, journal figure presets, graph style presets, multi-grid plate-reader and multi-sheet Excel readers, and DOCX/PPTX graph relinking. They are pinned by tests now; user-facing entry points follow in later releases.",
+      "Under the hood, honestly: a batch of new engines lands as tested libraries not yet wired into menus \u2014 graph screen-reader summaries, script dry-run preview, Multiple Variables role adapters, async project diff/merge, flow single-stain spillover solving, meta-analysis, provenance/RO-Crate archives, NCA PK and drug-synergy, journal figure presets, graph style presets, multi-grid plate-reader, plate-map merge and multi-sheet Excel readers, and DOCX/PPTX graph relinking (including embedded-project export). They are pinned by tests now; user-facing entry points follow in later releases.",
     ],
   },
   {
