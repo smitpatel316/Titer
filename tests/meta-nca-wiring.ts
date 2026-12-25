@@ -27,8 +27,9 @@ await check("meta-analysis registered, offered on column tables, wizard + answer
   ok(ANALYSES["meta-analysis"]);
   ok(analysisOptions("column").some((o) => o.value === "meta-analysis"));
   ok(WIZARDS["meta-analysis"]);
-  const answers = answersFromParams("meta-analysis", { sets: ["Effect", "SE"], method: "dl" });
-  strictEqual(answers.method, "dl");
+  const ds = { titles: [], columns: [], numeric: [], sets: [] } as never;
+  const answers = answersFromParams("meta-analysis", { sets: ["Effect", "SE"], method: "dl" }, ds, "column");
+  strictEqual(answers?.method, "dl");
   const r = await ANALYSES["meta-analysis"].run(
     [col("Effect", [-0.5, -0.8, -0.2]), col("SE", [0.2, 0.3, 0.25])],
     { method: "fixed" },
@@ -50,8 +51,9 @@ await check("nca-pk registered, offered on XY tables, wizard + answers round-tri
   ok(ANALYSES["nca-pk"]);
   ok(analysisOptions("xy").some((o) => o.value === "nca-pk"));
   ok(WIZARDS["nca-pk"]);
-  const answers = answersFromParams("nca-pk", { dose: 100, route: "iv-bolus", aucMethod: "linear" });
-  strictEqual(answers.dose, 100);
+  const ds = { titles: [], columns: [], numeric: [], sets: [] } as never;
+  const answers = answersFromParams("nca-pk", { dose: 100, route: "iv-bolus", aucMethod: "linear" }, ds, "xy");
+  strictEqual(answers?.dose, 100);
   const r = await ANALYSES["nca-pk"].run(
     [col("Time", [0, 1, 2, 4, 8, 12]), col("Conc", [0, 10, 8, 5, 2, 0.8])],
     { dose: 100 },
