@@ -1,8 +1,14 @@
-// Nested one-way ANOVA — compares three or more groups by running a one-way
-// ANOVA on the subcolumn means (one value per animal/subject), as Prism does.
-// Post-hoc comparisons reuse the ANOVA computations on those subgroup means.
+// Nested one-way ANOVA — compares three or more groups using a nested
+// mixed-effects model fitted by REML (`y ~ group + (1 | subcolumn)` via
+// lme4::lmer), matching GraphPad Prism 11.2. Denominator df is
+// `total_subcolumns - k`. On balanced designs with positive between-subcolumn
+// variance, this matches one-way ANOVA on subcolumn means exactly; when
+// within-subcolumn variance dominates (singular fit), REML clamps
+// σ²_subcolumn = 0 and pools variance instead of discarding it. When every
+// subcolumn has only a single observation, it falls back cleanly to one-way
+// ANOVA on those values.
 import { FDR_METHODS, NESTED_ANOVA_POSTHOCS, fdrQError } from "../types";
-import type { AnalysisOutcome, Column, ComparisonRow, NestedAnovaParams } from "../types";
+import type { AnalysisOutcome, Column, ComparisonRow, NestedAnovaParams, StatRow } from "../types";
 import {
   adjustBkyQValues,
   adjustComparisonRows,
@@ -10,18 +16,26 @@ import {
   comparedPairs,
   describe,
   effectSizeRow,
+  extremeScale,
   groupsSetup,
   pairIndices,
   pairwisePosthocStatements,
   posthocOf,
   pRow,
   R_EFFECT_CI,
+  rVec,
   tukeyPosthocStatements,
 } from "../column/base";
 import { evalNamedVector } from "../webr";
-import { droppedStatement, meansStatement, nestedMeans } from "./base";
+import { droppedStatement, nestedObservations, remlStatement } from "./base";
 
 const DEFAULTS: NestedAnovaParams = { posthoc: "none" };
+
+const restoreLinear = (x: number | null | undefined, factor: number): number | null => {
+  if (x == null || !Number.isFinite(x)) return null;
+  const out = x * factor;
+  return Number.isFinite(out) ? out : null;
+};
 
 /** The nested ANOVA's BKY q-values: the shared two-stage inversion
  *  (`adjustBkyQValues` in `../column/base`) — null P values pass through,
@@ -49,7 +63,7 @@ export async function runNestedAnova(
     const error = fdrQError(fdrQ);
     if (error) return { error };
   }
-  const { groups, dropped } = nestedMeans(columns);
+  const { obs, groups, dropped, subCount, allSingle, equalSubSizes, subSize } = nestedObservations(columns);
   if (groups.length < 3) {
     return {
       error: `Nested one-way ANOVA needs three or more groups — this table has ${groups.length}.`,
@@ -61,7 +75,7 @@ export async function runNestedAnova(
       error: `Group “${empty[0].name}” has no subcolumns with values. Enter data into at least one subcolumn and try again.`,
     };
   }
-  const total = groups.reduce((sum, g) => sum + g.means.length, 0);
+  const total = subCount;
   if (total <= groups.length) {
     return {
       error:
@@ -83,61 +97,211 @@ export async function runNestedAnova(
       return { error: "Each selected comparison must identify a distinct pair of included groups." };
     }
   }
-  // Centered first: aov's QR on values alike in their first digits (1000000000000.4…)
-  // loses the differences between groups — at 1e13 scale the uncentered F reads
-  // 69.119 against the exact 68.981. The centered fit is the same ANOVA
-  // (translation-invariant sums of squares); `grand` stays the plain mean,
-  // which is exact to 1e-16 relative at this scale. Same pattern as the
-  // one-way ANOVA's aov(I(v-mean(v))~gr).
-  // Extreme magnitudes only: the centered subcolumn means are divided by
-  // their max magnitude (sc=1 at ordinary magnitudes) so aov's sums of
-  // squares neither overflow nor underflow; ssb/ssw below are multiplied
-  // back, and F/P are unchanged by the scaling.
-  // The effect-size CI (etaCI, N = total subcolumn means) rides along with
-  // the table, as in the sibling ANOVAs; the scaled SS copies keep the
-  // effect-size ratios finite where sc² itself is unrepresentable.
-  const setup =
-    `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
-    `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]];ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],length(v))`;
-  // Low#117: restore SS by (ss*sc)*sc sequentially — sc² alone overflows
-  // (sc ~1e154) while the restored SS (~1e306) is representable; blank
-  // (NA) only when the restored SS itself is not finite.
-  const mainNames =
-    `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
-    `ssb=if(a$"Sum Sq"[1]==0)0 else if(is.finite(a$"Sum Sq"[1]*sc*sc)&&a$"Sum Sq"[1]*sc*sc!=0)a$"Sum Sq"[1]*sc*sc else NA,ssw=if(a$"Sum Sq"[2]==0)0 else if(is.finite(a$"Sum Sq"[2]*sc*sc)&&a$"Sum Sq"[2]*sc*sc!=0)a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
-  let code: string;
-  if (method === "none") {
-    code = `${setup};c(${mainNames})`;
-  } else {
-    // The post-hocs run on the centered values too: TukeyHSD refits its own
-    // aov (its group differences and MSE are translation-invariant), and the
-    // pairwise t tests' mean differences are exact on centered values — on
-    // the raw ~1e13 values the two ~1e13 means each carry ~1e-3 of rounding
-    // and the Tukey p-values come out up to 5.9e-3 off.
-    const ph =
-      method === "tukey"
-        ? tukeyPosthocStatements(groups.length, "aov(I((v-mean(v))/sc)~gr)")
-        : pairwisePosthocStatements(groups.length, `pairwise.t.test(I((v-mean(v))/sc),gr,p.adjust.method="none")$p.value`);
-    code = `${setup};${ph.setup};c(${mainNames},${ph.assign})`;
-  }
-  const v = await evalNamedVector(code);
-  // The post-hoc diffs take the centered difference too: the raw
-  // `mean(A) - mean(B)` loses the difference past the 13th digit at 1e13
-  // scale (~6.5e-4 off on nestedBig), while describe()'s diff(i, j) —
-  // the difference of the grand-mean-centered means — is exact
-  // (BUG-REPORT #114).
-  const { groups: described, diff } = await describe(asGroups, pairs);
+  const k = groups.length;
+  const dfn = k - 1;
+  const dfd = total - k;
+
   const fdrNames = {
     bh: "Benjamini-Hochberg",
     bky: "Benjamini-Krieger-Yekutieli (two-stage)",
     by: "Benjamini-Yekutieli",
   };
   const label = method === "fdr" ? `FDR approach (${fdrNames[fdrMethod]}, Q = ${fdrQ}%)` : posthocOf({ posthoc: method });
+
+  if (allSingle) {
+    // No within-subcolumn replication (N == total): exact limit is one-way
+    // ANOVA on the single value per subcolumn.
+    const setup =
+      `${R_EFFECT_CI};${groupsSetup(asGroups)};sc<-max(abs(v-mean(v)));if(!(sc>1e100||(sc>0&&sc<1e-100)))sc<-1;` +
+      `a<-summary(aov(I((v-mean(v))/sc)~gr))[[1]];ec<-etaCI(a$"F value"[1],a$Df[1],a$Df[2],length(v))`;
+    const mainNames =
+      `F=a$"F value"[1],dfn=a$Df[1],dfd=a$Df[2],p=a$"Pr(>F)"[1],` +
+      `ssb=if(a$"Sum Sq"[1]==0)0 else if(is.finite(a$"Sum Sq"[1]*sc*sc)&&a$"Sum Sq"[1]*sc*sc!=0)a$"Sum Sq"[1]*sc*sc else NA,ssw=if(a$"Sum Sq"[2]==0)0 else if(is.finite(a$"Sum Sq"[2]*sc*sc)&&a$"Sum Sq"[2]*sc*sc!=0)a$"Sum Sq"[2]*sc*sc else NA,ssbSc=a$"Sum Sq"[1],sswSc=a$"Sum Sq"[2],grand=mean(v),pLo=ec[1],pHi=ec[2]`;
+    let code: string;
+    if (method === "none") {
+      code = `${setup};c(${mainNames})`;
+    } else {
+      const ph =
+        method === "tukey"
+          ? tukeyPosthocStatements(k, "aov(I((v-mean(v))/sc)~gr)")
+          : pairwisePosthocStatements(k, `pairwise.t.test(I((v-mean(v))/sc),gr,p.adjust.method="none")$p.value`);
+      code = `${setup};${ph.setup};c(${mainNames},${ph.assign})`;
+    }
+    const v = await evalNamedVector(code);
+    const { groups: described, diff } = await describe(asGroups, pairs);
+    let comparisons: ComparisonRow[] | undefined = label
+      ? pairs.map(([i, j]) => ({
+          group1: described[i].name,
+          group2: described[j].name,
+          diff: diff(i, j),
+          p: v[`p_${i}_${j}`] ?? null,
+        }))
+      : undefined;
+    if (comparisons) {
+      if (method === "sidak" || method === "holm-sidak") comparisons = adjustComparisonRows(comparisons, method);
+      if (method === "fdr") {
+        const raw = comparisons;
+        const corrected = fdrMethod === "bky" ? adjustNestedBky(raw) : adjustFdrComparisonRows(raw, fdrMethod);
+        comparisons = corrected.map((row, index) => ({
+          ...row,
+          rawP: raw[index].p,
+          significant: row.p !== null && row.p < fdrQ / 100,
+        }));
+      }
+      if (method === "bonferroni") {
+        const count = comparisons.filter(({ p }) => p !== null).length;
+        comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));
+      }
+    }
+    const effectSizes =
+      params?.effectSizes === false
+        ? undefined
+        : [
+            effectSizeRow(
+              "Between groups",
+              v.ssbSc ?? v.ssb,
+              v.sswSc ?? v.ssw,
+              (v.ssbSc ?? v.ssb ?? 0) + (v.sswSc ?? v.ssw ?? 0),
+              v.pLo,
+              v.pHi,
+              { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
+            ),
+          ];
+    return {
+      testType: "nested-anova",
+      effectSizes,
+      stats: [
+        { label: "F", value: v.F },
+        { label: "DFn", value: v.dfn },
+        { label: "DFd", value: v.dfd },
+        pRow("P value", v.p),
+        { label: "SS between groups", value: v.ssb },
+        { label: "SS within groups", value: v.ssw },
+        { label: "Grand mean", value: v.grand },
+        { label: "Subcolumns", value: total },
+        { label: "Groups", value: k },
+      ],
+      groups: described,
+      notes:
+        remlStatement(groups, false, true) +
+        droppedStatement(dropped) +
+        ` One-way ANOVA assuming normal distributions with equal variances` +
+        (label ? `, followed by ${label}.` : `.`),
+      comparisons,
+      comparisonsLabel: label,
+      ...(method === "fdr" ? { comparisonsQValues: true } : {}),
+    };
+  }
+
+  // REML nested mixed-effects fit on raw observations. Scale first in TS by
+  // an exact power of 2 at extreme magnitudes (1e±140..1e±308), then center
+  // and condition in R so offset data (e.g. ~1e13 with small spread) keeps
+  // full double precision. SS between/within groups stay on the subcolumn-
+  // means scale so existing balanced/precision pins and blank-on-overflow
+  // behavior remain intact.
+  const rawY = obs.map((o) => o.y);
+  const ext = extremeScale(rawY);
+  const yExt = ext === 1 ? rawY : rawY.map((y) => y / ext);
+  const gIdx = obs.map((o) => o.group);
+  const subIdx = obs.map((o) => o.subcolumn);
+
+  // Pairwise contrast statements matching `describe()` sign convention:
+  // diff(i, j) = mean(G_i) - mean(G_j).
+  const activePairs = method !== "none" ? pairs : [];
+  const equalMode = equalSubSizes && subSize >= 2;
+  const pairRSetup = activePairs
+    .map(([i, j]) => {
+      const pExpr =
+        method === "tukey"
+          ? `if(is.finite(t_ij))ptukey(abs(t_ij)*sqrt(2),${k},${dfd},lower.tail=FALSE) else NA_real_`
+          : `if(is.finite(t_ij))2*stats::pt(-abs(t_ij),${dfd}) else NA_real_`;
+      if (equalMode) {
+        return (
+          `d_${i}_${j}<-(gmeans[${i + 1}]-gmeans[${j + 1}])*sc;` +
+          `se_ij<-sqrt(max(0,mse_eff*(1/mgs[${i + 1}]+1/mgs[${j + 1}])));` +
+          `t_ij<-if(se_ij>0)(gmeans[${i + 1}]-gmeans[${j + 1}])/se_ij else NA_real_;` +
+          `p_${i}_${j}<-${pExpr}`
+        );
+      }
+      const cTerms: string[] = [];
+      if (i > 0) cTerms.push(`cc[${i + 1}]<-1`);
+      if (j > 0) cTerms.push(`cc[${j + 1}]<--1`);
+      return (
+        `cc<-rep(0,${k});${cTerms.join(";")};` +
+        `d_${i}_${j}<-sum(cc*fe)*sc;` +
+        `se_ij<-sqrt(max(0,as.numeric(t(cc)%*%V%*%cc)));` +
+        `t_ij<-if(se_ij>0)sum(cc*fe)/se_ij else NA_real_;` +
+        `p_${i}_${j}<-${pExpr}`
+      );
+    })
+    .join(";");
+  const pairRAssign = activePairs.map(([i, j]) => `d_${i}_${j}=unname(d_${i}_${j}),p_${i}_${j}=unname(p_${i}_${j})`).join(",");
+
+  // Scale-restoration helper for SS: restore sequentially through sc and ext
+  // so extreme magnitudes (nestedTiny ~1e-308, nestedHuge ~1e307) return NA
+  // instead of silent 0 or Inf, while 1e13-offset data restores exactly.
+  const restoreSs = (name: string) =>
+    `{tmp_<-(${name}*sc)*sc;tmp_<-(tmp_*${ext})*${ext};if(${name}==0)0 else if(is.finite(tmp_)&&tmp_!=0)tmp_ else NA_real_}`;
+
+  // Equal subcolumn replicate count m0 >= 2 has an exact closed-form REML
+  // solution (15 sig figs, zero optimizer noise), matching Prism 11.2 in
+  // both non-singular and singular regimes. Unequal subcolumn sizes fit
+  // lme4::lmer with tight optimizer tolerance.
+  const fitBlock = equalMode
+    ? `m0<-${subSize};` +
+      `sm_c<-unname(tapply(ysc,sub_r,mean));sg_r<-unname(tapply(as.integer(gr_r),sub_r,function(z)z[1]));` +
+      `mgs<-tabulate(sg_r,nbins=${k});gmeans<-unname(tapply(sm_c,factor(sg_r,levels=1:${k}),mean));` +
+      `sm_gm<-mean(sm_c);` +
+      `ssb_raw<-sum(mgs*(gmeans-sm_gm)^2);` +
+      `ssw_raw<-sum((sm_c-gmeans[sg_r])^2);` +
+      `ss_sub<-m0*ssw_raw;ms_sub<-ss_sub/${dfd};` +
+      `ss_res<-sum((ysc-sm_c[as.integer(sub_r)])^2);ms_res<-ss_res/${obs.length - subCount};` +
+      `if(ms_sub>ms_res){singular<-0;vres<-ms_res;vsub<-(ms_sub-ms_res)/m0;mse_eff<-ms_sub/m0}` +
+      `else{singular<-1;vsub<-0;vres<-(ss_sub+ss_res)/${obs.length - k};mse_eff<-vres/m0};` +
+      `F_val<-if(mse_eff>0)(ssb_raw/${dfn})/mse_eff else NA_real_;`
+    : `sm_c<-unname(tapply(ysc,sub_r,mean));sg_r<-unname(tapply(as.integer(gr_r),sub_r,function(z)z[1]));` +
+      `mgs<-tabulate(sg_r,nbins=${k});gmeans<-unname(tapply(sm_c,factor(sg_r,levels=1:${k}),mean));` +
+      `sm_gm<-mean(sm_c);` +
+      `ssb_raw<-sum(mgs*(gmeans-sm_gm)^2);` +
+      `ssw_raw<-sum((sm_c-gmeans[sg_r])^2);` +
+      `m<-withCallingHandlers(lme4::lmer(ysc~gr_r+(1|sub_r),REML=TRUE,control=lme4::lmerControl(optCtrl=list(xtol_abs=1e-12,ftol_abs=1e-12))),warning=function(w)invokeRestart("muffleWarning"));` +
+      `fe<-lme4::fixef(m);V<-as.matrix(stats::vcov(m));` +
+      `b<-fe[-1];Vb<-V[-1,-1,drop=FALSE];` +
+      `F_val<-tryCatch(as.numeric(t(b)%*%solve(Vb,b))/${dfn},error=function(e)NA_real_);` +
+      `vc<-as.data.frame(lme4::VarCorr(m));` +
+      `vsub<-vc$vcov[vc$grp=="sub_r"];vres<-vc$vcov[vc$grp=="Residual"];` +
+      `vsub<-if(length(vsub))max(0,vsub[1]) else 0;vres<-if(length(vres))max(0,vres[1]) else 0;` +
+      `singular<-as.numeric(lme4::isSingular(m));`;
+
+  const code =
+    `${R_EFFECT_CI};` +
+    `y<-${rVec(yExt)};gr_r<-factor(c(${gIdx.join(",")}),levels=1:${k},labels=paste0("G",1:${k}));` +
+    `sub_r<-factor(c(${subIdx.join(",")}));mu0<-mean(y);yc<-y-mu0;sc<-max(abs(yc));` +
+    `if(!(sc>0)){` +
+    `c(F=NA_real_,dfn=${dfn},dfd=${dfd},p=NA_real_,ssb=0,ssw=0,ssbSc=0,sswSc=0,` +
+    `grand=mu0,pLo=NA_real_,pHi=NA_real_,sdSub=0,sdRes=0,singular=0` +
+    `${activePairs.length ? "," + activePairs.map(([i, j]) => `d_${i}_${j}=0,p_${i}_${j}=NA_real_`).join(",") : ""})}` +
+    `else{if(!(sc>1e100||sc<1e-100||(abs(mu0)>0&&abs(mu0)>1e8*sc)))sc<-1;` +
+    `ysc<-yc/sc;` +
+    fitBlock +
+    `ssb_out<-${restoreSs("ssb_raw")};ssw_out<-${restoreSs("ssw_raw")};` +
+    `grand_out<-(mu0+sm_gm*sc);` +
+    `p_val<-if(is.finite(F_val))stats::pf(F_val,${dfn},${dfd},lower.tail=FALSE) else NA_real_;` +
+    `ec<-if(is.finite(F_val))etaCI(F_val,${dfn},${dfd},${total}) else c(NA_real_,NA_real_);` +
+    `${activePairs.length ? pairRSetup + ";" : ""}` +
+    `c(F=F_val,dfn=${dfn},dfd=${dfd},p=p_val,ssb=ssb_out,ssw=ssw_out,ssbSc=ssb_raw,sswSc=ssw_raw,` +
+    `grand=grand_out,pLo=ec[1],pHi=ec[2],sdSub=sqrt(vsub)*sc,sdRes=sqrt(vres)*sc,` +
+    `singular=singular${pairRAssign ? "," + pairRAssign : ""})}`;
+
+  const v = await evalNamedVector(code);
+  const singular = v.singular === 1;
+  const { groups: described } = await describe(asGroups, []);
+
   let comparisons: ComparisonRow[] | undefined = label
     ? pairs.map(([i, j]) => ({
         group1: described[i].name,
         group2: described[j].name,
-        diff: diff(i, j),
+        diff: restoreLinear(v[`d_${i}_${j}`], ext),
         p: v[`p_${i}_${j}`] ?? null,
       }))
     : undefined;
@@ -157,9 +321,6 @@ export async function runNestedAnova(
       comparisons = comparisons.map((row) => ({ ...row, p: row.p === null ? null : Math.min(1, count * row.p) }));
     }
   }
-  // One factor (on the subcolumn means), so eta squared = partial eta
-  // squared and omega squared = partial omega squared, as in the one-way
-  // ANOVA. `effectSizes` false omits the table.
   const effectSizes =
     params?.effectSizes === false
       ? undefined
@@ -174,26 +335,28 @@ export async function runNestedAnova(
             { dfEffect: v.dfn, dfError: v.dfd, totalEqualsPartial: true },
           ),
         ];
+  const stats: StatRow[] = [
+    { label: "F", value: v.F },
+    { label: "DFn", value: v.dfn },
+    { label: "DFd", value: v.dfd },
+    pRow("P value", v.p),
+    { label: "SS between groups", value: v.ssb },
+    { label: "SS within groups", value: v.ssw },
+    { label: "Grand mean", value: restoreLinear(v.grand, ext) },
+    { label: "Subcolumns", value: total },
+    { label: "Groups", value: k },
+    { label: "SD (subcolumns)", value: restoreLinear(v.sdSub, ext) },
+    { label: "SD (residual)", value: restoreLinear(v.sdRes, ext) },
+  ];
   return {
     testType: "nested-anova",
     effectSizes,
-    stats: [
-      { label: "F", value: v.F },
-      { label: "DFn", value: v.dfn },
-      { label: "DFd", value: v.dfd },
-      pRow("P value", v.p),
-      { label: "SS between groups", value: v.ssb },
-      { label: "SS within groups", value: v.ssw },
-      { label: "Grand mean", value: v.grand },
-      { label: "Subcolumns", value: total },
-      { label: "Groups", value: groups.length },
-    ],
+    stats,
     groups: described,
     notes:
-      meansStatement(groups) +
+      remlStatement(groups, singular, false) +
       droppedStatement(dropped) +
-      ` One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances` +
-      (label ? `, followed by ${label}.` : `.`),
+      (label ? ` Followed by ${label}.` : ""),
     comparisons,
     comparisonsLabel: label,
     ...(method === "fdr" ? { comparisonsQValues: true } : {}),

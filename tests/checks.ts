@@ -16547,7 +16547,7 @@ check("nested ANOVA post-hoc diffs at 1e13 scale use the centered difference (BU
     readFileSync(new URL("./testdata/precision-1e13.json", import.meta.url), "utf8"),
   ) as Record<string, TableData>;
   const table = tables.nestedBig;
-  const want = [-1.6829427083333333, -3.12109375, -1.4381510416666667];
+  const want = [-1.6833767361111112, -3.1219618055555554, -1.4385850694444444];
   const rel = (got: number | null | undefined, want: number) => {
     ok(got != null && Math.abs(got - want) <= Math.abs(want) * 1e-9, `got ${got}, want ${want} (rel 1e-9)`);
   };
