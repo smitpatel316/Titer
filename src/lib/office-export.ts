@@ -302,8 +302,13 @@ async function collectOfficeEmbeddings(
       if (!prior) embeddedByName.set(f.name, f);
     }
   }
+  // The relink manifest rides picture and embed sends alike (sweep 173
+  // B1): a plain picture is exactly what a later relink updates in
+  // place. A linked picture has no media part to update, so it carries
+  // no entry; the embedded project snapshot stays embed-only (a picture
+  // send must not smuggle the whole project into the document).
   const hasEmbedMeta = images.some(
-    (img) => img.insert === "embed" && (img.projectBytes !== undefined || img.graphId !== undefined),
+    (img) => img.insert !== "link" && (img.graphId !== undefined || (img.insert === "embed" && img.projectBytes !== undefined)),
   );
   if (hasEmbedMeta) {
     // A caller-supplied titer-project.hlx / titer-manifest.json would win
@@ -331,7 +336,7 @@ async function collectOfficeEmbeddings(
     const root = format === "docx" ? "word" : "ppt";
     const graphs = [];
     for (const [i, img] of images.entries()) {
-      if (img.insert !== "embed") continue;
+      if (img.insert === "link") continue;
       graphs.push({
         imageIndex: i + 1,
         mediaPath: `${root}/media/image${i + 1}.png`,

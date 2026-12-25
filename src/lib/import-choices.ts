@@ -48,11 +48,12 @@
 //     rows runs across a single row, by columns fills a single block.
 import { detectDelimiter, parseDelimited } from "./tabular-import";
 import { applyFlowJoToRows, type FlowJoColumnRole, type FlowJoLayout } from "./flowjo-table";
-import { applyPlateToRows } from "./plate-reader";
+import { applyMultiGridPlateToRows, applyPlateToRows, detectAllPlateGrids } from "./plate-reader";
+import { mergePlateWithMap, parsePlateMapGrid } from "./plate-map";
 import { fileTitle } from "./paths";
 import { newConstantId } from "./info-sheets";
 import { parseCell } from "./numeric";
-import type { InfoSheetData } from "../store/types";
+import type { InfoSheetData, TableData } from "../store/types";
 
 /** The five tabs, in Prism's order. */
 export const IMPORT_CHOICE_TABS = ["Source", "View", "Filter", "Placement", "Info & Notes"] as const;
@@ -166,6 +167,25 @@ export interface ImportChoices {
     layout: FlowJoLayout;
     columns: FlowJoColumnRole[];
   };
+  /** Microplate choices (sweep 173 B1): a multi-grid reader file imports
+   *  every read as its own column (with an optional reference grid
+   *  subtracted into Net columns), and an attached plate map pivots the
+   *  reader file into an XY/Grouped table. The map text is per-file —
+   *  never saved as a default. */
+  plate: {
+    multiGrid: boolean;
+    subtractGridIndex: number | null;
+    mapText: string | null;
+    mapName: string | null;
+    outputType: "auto" | "xy" | "grouped";
+    subtractBlanks: boolean;
+    gridIndex: number;
+  };
+  /** Excel sheet picker (sweep 173 B1): the sheets to import, one table
+   *  each; null = the first sheet only, as before. Per-file. */
+  xlsx: {
+    selectedSheets: string[] | null;
+  };
 }
 
 /** Prism's defaults, as captured (walk2/07–11): insert data only, commas
@@ -215,6 +235,16 @@ export function defaultImportChoices(): ImportChoices {
       importInto: "new",
     },
     flowJo: { enabled: false, layout: "wide", columns: [] },
+    plate: {
+      multiGrid: true,
+      subtractGridIndex: null,
+      mapText: null,
+      mapName: null,
+      outputType: "auto",
+      subtractBlanks: true,
+      gridIndex: 0,
+    },
+    xlsx: { selectedSheets: null },
   };
 }
 
@@ -613,6 +643,9 @@ export interface ImportOffer {
   xlsxRows: string[][] | null;
   sheetName: string | null;
   otherSheets: string[];
+  /** Every sheet's parsed rows (.xlsx), for the sheet picker; absent on
+   *  offers built before the picker, which read as first-sheet-only. */
+  xlsxSheets?: { name: string; rows: string[][] }[];
   /** Notes from the read itself (formula errors, skipped sheets) — the
    *  import notice reports them. */
   parseNotes?: string[];
@@ -627,9 +660,46 @@ export interface ComputedImport {
   infoConstants: { name: string; value: string }[];
   notesText: string;
   notes: string[];
+  /** Further tables from a multi-sheet selection (one per extra sheet). */
+  extraTables?: { name: string; rows: string[][]; notes: string[] }[];
+  /** A plate-map merge's pivoted table: placed as a new table of this
+   *  type, not through the header reading (rows is its preview form). */
+  tableData?: { tableType: "xy" | "grouped"; data: TableData };
 }
 
 export function computeImport(offer: ImportOffer, choices: ImportChoices): ComputedImport {
+  // The Excel sheet picker (sweep 173 B1): several selected sheets make
+  // one table each — the first is the primary import (placement, info
+  // sheets), the rest ride as extraTables the store creates beside it.
+  const selected = choices.xlsx?.selectedSheets;
+  if (offer.xlsxSheets && selected && selected.length > 0) {
+    const picked = offer.xlsxSheets.filter((sh) => selected.includes(sh.name));
+    if (picked.length === 0)
+      throw new Error(
+        `None of the selected sheets (${selected.join(", ")}) exist in “${offer.name}”. Available sheets: ${offer.xlsxSheets.map((sh) => sh.name).join(", ")}.`,
+      );
+    if (picked.length > 1 && choices.plate?.mapText)
+      throw new Error("A plate map merges with one sheet at a time — select a single sheet, or remove the plate map.");
+    const primary = computeImportRows({ ...offer, xlsxRows: picked[0]!.rows, sheetName: picked[0]!.name }, choices);
+    const extraTables = picked.slice(1).map((sh) => {
+      const c = computeImportRows({ ...offer, xlsxRows: sh.rows, sheetName: sh.name }, choices);
+      return { name: sh.name, rows: c.rows, notes: c.notes };
+    });
+    return {
+      ...primary,
+      ...(extraTables.length ? { extraTables } : {}),
+      notes: [
+        ...(picked.length > 1
+          ? [`Imported ${picked.length} sheets (${picked.map((sh) => `“${sh.name}”`).join(", ")}), one table each.`]
+          : []),
+        ...primary.notes,
+      ],
+    };
+  }
+  return computeImportRows(offer, choices);
+}
+
+function computeImportRows(offer: ImportOffer, choices: ImportChoices): ComputedImport {
   const ext = offer.name.toLowerCase().split(".").pop() ?? "";
   const parsed = offer.xlsxRows ?? (offer.text === null ? [] : parseImportText(offer.text, ext, choices));
   const { dataRows, infoRows, notesRows } = extractInfoSections(parsed, choices);
@@ -654,16 +724,52 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
   // file, so a FlowJo table's import is unchanged.
   let plateMetadata: { name: string; value: string }[] = [];
   const plateNotes: string[] = [];
+  let tableData: ComputedImport["tableData"];
+  const plateChoices = choices.plate ?? defaultImportChoices().plate;
   if (!choices.flowJo?.enabled) {
-    const plate = applyPlateToRows(dataRows);
-    if (plate.detection.isPlate) {
-      rows = plate.rows;
-      plateMetadata = plate.metadata;
-      plateNotes.push(...plate.notes);
+    const grids = detectAllPlateGrids(dataRows);
+    if (plateChoices.mapText) {
+      // Plate-map merge (sweep 173 B1): pivot through the attached map.
+      // The pivoted table is placed whole (tableData) — the Filter and
+      // Placement tabs count reader rows, not wells, so they don't run.
+      if (grids.length === 0)
+        throw new Error(`“${offer.name}” holds no microplate grid, so the plate map has nothing to merge with.`);
+      const mapName = plateChoices.mapName ?? "plate map";
+      const delimiter = detectDelimiter(plateChoices.mapText, mapName.toLowerCase().endsWith(".tsv") ? "\t" : ",");
+      let map;
+      try {
+        map = parsePlateMapGrid(parseDelimited(plateChoices.mapText, delimiter, true));
+      } catch (err) {
+        throw new Error(`Couldn't read the plate map “${mapName}”: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const merged = mergePlateWithMap(dataRows, map, {
+        subtractBlanks: plateChoices.subtractBlanks,
+        gridIndex: plateChoices.gridIndex,
+        subtractGridIndex: plateChoices.subtractGridIndex ?? undefined,
+        outputType: plateChoices.outputType === "auto" ? undefined : plateChoices.outputType,
+      });
+      tableData = { tableType: merged.tableType, data: merged.data };
+      rows = [merged.data.columns, ...merged.data.rows.map((r) => r.map((c) => c ?? ""))];
+      plateMetadata = grids[plateChoices.gridIndex]?.metadata ?? grids[0]!.metadata;
+      plateNotes.push(`Merged with plate map “${mapName}”.`, ...merged.notes);
+    } else if (grids.length > 1 && plateChoices.multiGrid) {
+      const multi = applyMultiGridPlateToRows(dataRows, {
+        subtractGridIndex: plateChoices.subtractGridIndex ?? undefined,
+      });
+      rows = multi.rows;
+      plateMetadata = grids[0]!.metadata;
+      plateNotes.push(...multi.notes);
+    } else {
+      const plate = applyPlateToRows(dataRows);
+      if (plate.detection.isPlate) {
+        rows = plate.rows;
+        plateMetadata = plate.metadata;
+        plateNotes.push(...plate.notes);
+      }
     }
   }
-  const filtered = applyImportFilter(rows, choices);
-  const placed = applyImportPlacement(filtered.rows, choices);
+  const filtered = tableData ? { rows, notes: [] as string[] } : applyImportFilter(rows, choices);
+  const placed = tableData ? { rows: filtered.rows, notes: [] as string[] } : applyImportPlacement(filtered.rows, choices);
   if (placed.rows.length === 0)
     throw new Error(`“${offer.name}” has no rows left to import with these choices — loosen the filter.`);
   const sectionConstants = infoRows
@@ -689,7 +795,7 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
       `${plateMetadata.length} plate info constant${plateMetadata.length === 1 ? "" : "s"} taken from the file header.`,
     );
   notes.push(...flowJoNotes, ...plateNotes, ...filtered.notes, ...placed.notes);
-  return { rows: placed.rows, infoConstants, notesText, notes };
+  return { rows: placed.rows, infoConstants, notesText, notes, ...(tableData ? { tableData } : {}) };
 }
 
 /** The table's new name under the Placement tab: the file name, the text
@@ -734,7 +840,13 @@ export function saveImportChoices(choices: ImportChoices): void {
     if (typeof localStorage === "undefined") return;
     localStorage.setItem(
       SAVED_IMPORT_CHOICES_KEY,
-      JSON.stringify({ ...choices, flowJo: defaultImportChoices().flowJo }),
+      JSON.stringify({
+        ...choices,
+        flowJo: defaultImportChoices().flowJo,
+        // The plate map and the sheet selection name one file's contents.
+        plate: { ...(choices.plate ?? defaultImportChoices().plate), mapText: null, mapName: null },
+        xlsx: { selectedSheets: null },
+      }),
     );
   } catch {
     // A full or unavailable store just means the defaults don't stick.

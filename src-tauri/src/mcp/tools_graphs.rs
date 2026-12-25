@@ -1955,6 +1955,98 @@ impl TiterMcpServer {
         }
     }
 
+    /// Inspect a Word/PowerPoint document for the Titer graphs it
+    /// carries (its relink manifest) — read-only, the file is untouched.
+    #[tool(
+        name = "titer_inspect_office_document",
+        description = "Inspect a Word (.docx) or PowerPoint (.pptx) document for the Titer graphs it carries: whether it has a Titer relink manifest and an embedded project snapshot, each graph's media slot, graph_id and title, and any recorded-hash mismatches (pictures changed since export). Read-only — the file is untouched. Documents sent from Titer (Send to Word/PowerPoint, titer_export_office) carry the manifest; titer_relink_office_document updates their pictures in place.",
+        annotations(
+            title = "Inspect Office document",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn inspect_office_document(
+        &self,
+        Parameters(args): Parameters<InspectOfficeArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "path": args.path });
+        let result: Result<serde_json::Value, String> = async {
+            office_document_format(&args.path)?;
+            if !std::path::Path::new(&args.path).is_file() {
+                return Err(format!("No file at “{}” — check the path and ask again.", args.path));
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_export_job(&project_id, "inspect-office", serde_json::json!({ "path": args.path })).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_inspect_office_document", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_inspect_office_document", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
+    /// Update a Word/PowerPoint document's Titer graph pictures in
+    /// place from the open project. Destructive: it overwrites the
+    /// document (unless out_path names a copy).
+    #[tool(
+        name = "titer_relink_office_document",
+        description = "Update the Titer graph pictures inside a Word (.docx) or PowerPoint (.pptx) document in place, re-rendered from the open project at dpi 100/150/300/600/900/1200 (default 300): only the matching media parts change (plus the embedded project snapshot when the document carries one) — user prose, styles, comments and slides are untouched. The document must carry a Titer relink manifest (sent from Titer via Send to Word/PowerPoint or titer_export_office); graphs not in this project are reported in unmatched and left as they were. Overwrites path unless out_path names where to write instead.",
+        annotations(
+            title = "Update graphs in Office document",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn relink_office_document(
+        &self,
+        Parameters(args): Parameters<RelinkOfficeArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "out_path": args.out_path, "dpi": args.dpi });
+        let result: Result<serde_json::Value, String> = async {
+            office_document_format(&args.path)?;
+            if let Some(out_path) = &args.out_path {
+                office_document_format(out_path)?;
+            }
+            let dpi = args.dpi.as_deref().unwrap_or("300");
+            if !EXPORT_DPIS.contains(&dpi) {
+                return Err(format!(
+                    "Unknown resolution “{dpi}” — the resolutions are 100, 150, 300, 600, 900, 1200 DPI."
+                ));
+            }
+            if !std::path::Path::new(&args.path).is_file() {
+                return Err(format!("No file at “{}” — check the path and ask again.", args.path));
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({ "path": args.path, "dpi": dpi });
+            if let Some(out_path) = &args.out_path {
+                job_args["out_path"] = serde_json::Value::String(out_path.clone());
+            }
+            self.run_export_job(&project_id, "relink-office", job_args).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_relink_office_document", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_relink_office_document", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Export one table's data as CSV (default), XLSX, TXT or Prism XML. Excluded
     /// cells are written empty by default, matching what analyses see; the
     /// `excluded_values` option can write the value instead, or the value

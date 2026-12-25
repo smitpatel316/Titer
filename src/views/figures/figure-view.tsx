@@ -99,7 +99,7 @@ import {
   type OfficeInsert,
   type OfficeTarget,
 } from "../../lib/office-export";
-import { officeEmbedData } from "../../store/mcp-export";
+import { officeEmbedData, officeProjectBytes } from "../../store/mcp-export";
 import { isMacOs } from "../../lib/channel";
 import { EXPORT_FORMATS, EXPORT_PRESETS, exportPreset, saveGraphImage, type ExportFormat, type ExportPreset } from "../graphs/graph-export";
 import { colorModesFor, type ColorMode } from "../../lib/vector-export";
@@ -860,6 +860,11 @@ export function FigureView({ node }: { node: ProjectNode }) {
         embeddedData:
           officeInsert === "embed"
             ? officeEmbedData({ nodes, rootOrder, childOrder, activeNodeId: node.id }, [], [node.id])
+            : undefined,
+        graphId: node.id,
+        projectBytes:
+          officeInsert === "embed"
+            ? officeProjectBytes({ nodes, rootOrder, childOrder, activeNodeId: node.id })
             : undefined,
       });
     } finally {

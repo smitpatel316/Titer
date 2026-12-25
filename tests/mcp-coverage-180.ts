@@ -62,7 +62,8 @@
 // titer_save_as_template + titer_list_gallery +
 // titer_duplicate_gallery_graphs; 133 since the setScripts closure,
 // which adds titer_list_saved_scripts + titer_save_saved_script +
-// titer_delete_saved_script),
+// titer_delete_saved_script; 135 since sweep 173 B1, which adds
+// titer_inspect_office_document + titer_relink_office_document),
 // 61 AnalysisType variants / schema keys / runner keys (was 54; 60 since
 // seq 177 select-transform; 61 since #46 compare-slopes).
 // ONE correction vs the audit stands: row 178 said GAP, but Compact
@@ -281,7 +282,7 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 133;
+const EXPECTED_TOOL_COUNT = 135;
 const EXPECTED_ANALYSIS_TYPES = 64;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
@@ -800,7 +801,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 133 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (94 tools).",
+    note: "14 groups covering all 135 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (95 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {

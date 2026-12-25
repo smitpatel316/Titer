@@ -43,7 +43,9 @@ import {
   detectFlowJoTable,
   type FlowJoColumnRole,
 } from "../../lib/flowjo-table";
-import { applyPlateToRows, detectPlateGrid } from "../../lib/plate-reader";
+import { applyMultiGridPlateToRows, applyPlateToRows, detectAllPlateGrids, detectPlateGrid } from "../../lib/plate-reader";
+import { mergePlateWithMap, parsePlateMapGrid } from "../../lib/plate-map";
+import { detectDelimiter, parseDelimited } from "../../lib/tabular-import";
 
 const TABS: ImportChoiceTab[] = ["Source", "View", "Filter", "Placement", "Info & Notes"];
 
@@ -243,6 +245,14 @@ export function ImportDialog({
       placement: { ...loaded.placement, afterValues: loaded.placement.afterValues ?? null },
       // A choices object saved before TITER-460 has no flowJo section —
       // it reads as off, and a malformed one is replaced, never trusted.
+      plate: {
+        ...defaultImportChoices().plate,
+        ...(loaded.plate && typeof loaded.plate === "object" ? loaded.plate : {}),
+        // A plate map names one file's wells — never carried into the next.
+        mapText: null,
+        mapName: null,
+      },
+      xlsx: { selectedSheets: null },
       flowJo:
         loaded.flowJo && typeof loaded.flowJo.enabled === "boolean" && Array.isArray(loaded.flowJo.columns)
           ? {
@@ -296,7 +306,19 @@ export function ImportDialog({
   // The file as the Source tab reads it, with the <Info> / <Notes>
   // sections taken out — the View tab shows what will be filtered
   // and placed, not the raw bytes.
+  const sheetNames = React.useMemo(
+    () => offer.xlsxSheets?.map((sh) => sh.name) ?? (offer.sheetName ? [offer.sheetName, ...offer.otherSheets] : []),
+    [offer],
+  );
+  const selectedSheets = React.useMemo(
+    () => choices.xlsx?.selectedSheets ?? (sheetNames.length ? [sheetNames[0]!] : []),
+    [choices.xlsx?.selectedSheets, sheetNames],
+  );
   const parsedRows = React.useMemo(() => {
+    if (offer.xlsxSheets?.length) {
+      const picked = offer.xlsxSheets.filter((sh) => selectedSheets.includes(sh.name));
+      return { dataRows: (picked[0] ?? offer.xlsxSheets[0]!).rows, error: null as string | null };
+    }
     if (offer.xlsxRows) return { dataRows: offer.xlsxRows, error: null as string | null };
     if (offer.text === null) return { dataRows: [] as string[][], error: null as string | null };
     try {
@@ -305,7 +327,7 @@ export function ImportDialog({
     } catch (err) {
       return { dataRows: [] as string[][], error: err instanceof Error ? err.message : String(err) };
     }
-  }, [offer, ext, choices]);
+  }, [offer, ext, choices, selectedSheets]);
   const rawRows = parsedRows.dataRows;
   const parseError = parsedRows.error;
   // A FlowJo stats table (TITER-460), detected from the file itself —
@@ -332,11 +354,44 @@ export function ImportDialog({
     () => (offer.text === null && !isXlsx ? null : detectPlateGrid(plateRows)),
     [plateRows, isXlsx, offer],
   );
+  const plateGrids = React.useMemo(
+    () => (choices.flowJo?.enabled ? [] : detectAllPlateGrids(plateRows)),
+    [plateRows, choices.flowJo?.enabled],
+  );
+  const platePreview = React.useMemo((): { rows: string[][]; error: string | null } => {
+    const pc = choices.plate ?? defaultImportChoices().plate;
+    if (pc.mapText && plateGrids.length > 0) {
+      try {
+        const mapName = pc.mapName ?? "plate map";
+        const map = parsePlateMapGrid(
+          parseDelimited(pc.mapText, detectDelimiter(pc.mapText, mapName.toLowerCase().endsWith(".tsv") ? "\t" : ","), true),
+        );
+        const merged = mergePlateWithMap(plateRows, map, {
+          subtractBlanks: pc.subtractBlanks,
+          gridIndex: pc.gridIndex,
+          subtractGridIndex: pc.subtractGridIndex ?? undefined,
+          outputType: pc.outputType === "auto" ? undefined : pc.outputType,
+        });
+        return {
+          rows: [merged.data.columns, ...merged.data.rows.map((r) => r.map((c) => c ?? ""))],
+          error: null,
+        };
+      } catch (err) {
+        return { rows: rawRows, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    if (plateGrids.length > 1 && pc.multiGrid)
+      return {
+        rows: applyMultiGridPlateToRows(plateRows, { subtractGridIndex: pc.subtractGridIndex ?? undefined }).rows,
+        error: null,
+      };
+    if (plateDetection?.isPlate) return { rows: applyPlateToRows(plateRows).rows, error: null };
+    return { rows: rawRows, error: null };
+  }, [plateRows, plateGrids, plateDetection, rawRows, choices.plate]);
   const preview = React.useMemo(() => {
     if (choices.flowJo?.enabled) return applyFlowJoToRows(rawRows, choices.flowJo).rows;
-    if (plateDetection?.isPlate) return applyPlateToRows(plateRows).rows;
-    return rawRows;
-  }, [rawRows, plateRows, choices, plateDetection]);
+    return platePreview.rows;
+  }, [rawRows, choices, platePreview]);
   const previewRows = preview.slice(0, 10);
   const previewCols = Math.max(0, ...previewRows.map((r) => r.length));
 
@@ -348,6 +403,18 @@ export function ImportDialog({
     setChoices((c) => ({ ...c, placement: { ...c.placement, ...patch } }));
   const setInfo = (patch: Partial<ImportChoices["info"]>) =>
     setChoices((c) => ({ ...c, info: { ...c.info, ...patch } }));
+  const setPlate = (patch: Partial<ImportChoices["plate"]>) =>
+    setChoices((c) => ({ ...c, plate: { ...(c.plate ?? defaultImportChoices().plate), ...patch } }));
+  const setSelectedSheets = (names: string[]) =>
+    setChoices((c) => ({ ...c, xlsx: { selectedSheets: names } }));
+  const plateMapInputRef = React.useRef<HTMLInputElement>(null);
+  const attachPlateMap = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      setPlate({ mapText: String(reader.result ?? ""), mapName: file.name });
+    reader.onerror = () => void alert("Couldn't Read Plate Map", `“${file.name}” couldn't be read.`, "error");
+    reader.readAsText(file);
+  };
   const setFlowJo = (patch: Partial<ImportChoices["flowJo"]>) =>
     setChoices((c) => ({
       ...c,
@@ -355,7 +422,7 @@ export function ImportDialog({
     }));
 
   const confirm = () => {
-    if (parseError) return;
+    if (parseError || platePreview.error) return;
     if (saveAsDefault) saveImportChoices(choices);
     const p = choices.placement;
     // No table is active (a graph, analysis, or the Gallery is showing):
@@ -674,15 +741,137 @@ export function ImportDialog({
                   )}
                 </Section>
               )}
-              {plateDetection?.isPlate && !choices.flowJo?.enabled && (
-                <p className="text-regular text-secondary">
-                  Microplate grid detected ({plateDetection.rowLetters.length}×{plateDetection.columns.length}, wells
-                  A1–{plateDetection.rowLetters[plateDetection.rowLetters.length - 1]}
-                  {plateDetection.columns[plateDetection.columns.length - 1]}): the import places one row per well, with
-                  the well id as the row title.
-                  {plateDetection.metadata.length > 0 &&
-                    ` Plate info from the file header goes to a new info sheet linked to the table: ${plateDetection.metadata.map((m) => `${m.name} ${m.value}`).join("; ")}.`}
-                </p>
+              {isXlsx && sheetNames.length > 1 && (
+                <Section title="Excel sheets">
+                  <p className="text-regular text-secondary">
+                    Pick the sheets to import — each selected sheet becomes its own table.
+                  </p>
+                  {sheetNames.map((name) => (
+                    <Check
+                      key={name}
+                      checked={selectedSheets.includes(name)}
+                      onChange={(on) => {
+                        const next = on
+                          ? sheetNames.filter((n) => n === name || selectedSheets.includes(n))
+                          : selectedSheets.filter((n) => n !== name);
+                        if (next.length > 0) setSelectedSheets(next);
+                      }}
+                    >
+                      {name}
+                    </Check>
+                  ))}
+                </Section>
+              )}
+              {plateGrids.length > 0 && !choices.flowJo?.enabled && (
+                <Section title="Microplate">
+                  <p className="text-regular text-secondary">
+                    {plateGrids.length === 1
+                      ? `Microplate grid detected (${plateGrids[0]!.rowLetters.length}×${plateGrids[0]!.columns.length}): the import places one row per well, with the well id as the row title.`
+                      : `${plateGrids.length} microplate grids detected (${plateGrids.map((g) => g.label).join(", ")}).`}
+                    {plateDetection?.metadata.length
+                      ? ` Plate info from the file header goes to a new info sheet linked to the table: ${plateDetection.metadata.map((m) => `${m.name} ${m.value}`).join("; ")}.`
+                      : ""}
+                  </p>
+                  {plateGrids.length > 1 && (
+                    <>
+                      <Check
+                        checked={choices.plate?.multiGrid ?? true}
+                        onChange={(multiGrid) => setPlate({ multiGrid })}
+                      >
+                        Import every read (one column per grid, one row per well)
+                      </Check>
+                      <div className="flex flex-wrap items-center gap-1 text-regular">
+                        <label htmlFor="plate-reference-grid">Reference read to subtract:</label>
+                        <select
+                          id="plate-reference-grid"
+                          aria-label="Reference read to subtract"
+                          value={choices.plate?.subtractGridIndex ?? ""}
+                          onChange={(e) =>
+                            setPlate({ subtractGridIndex: e.target.value === "" ? null : Number(e.target.value) })
+                          }
+                          className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <option value="">None</option>
+                          {plateGrids.map((g) => (
+                            <option key={g.index} value={g.index}>
+                              {g.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button onClick={() => plateMapInputRef.current?.click()}>
+                      {choices.plate?.mapName ? `Plate map: ${choices.plate.mapName}` : "Attach plate map…"}
+                    </Button>
+                    {choices.plate?.mapText && (
+                      <Button onClick={() => setPlate({ mapText: null, mapName: null })}>Remove plate map</Button>
+                    )}
+                    <input
+                      ref={plateMapInputRef}
+                      type="file"
+                      accept=".csv,.tsv,.txt"
+                      aria-label="Plate map file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) attachPlateMap(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
+                  {choices.plate?.mapText && (
+                    <>
+                      <p className="text-regular text-secondary">
+                        The plate map pivots the wells into a new table (the Filter and Placement tabs don't apply).
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1 text-regular">
+                        <label htmlFor="plate-output-type">Plate map output:</label>
+                        <select
+                          id="plate-output-type"
+                          aria-label="Plate map output"
+                          value={choices.plate.outputType}
+                          onChange={(e) =>
+                            setPlate({ outputType: e.target.value as ImportChoices["plate"]["outputType"] })
+                          }
+                          className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <option value="auto">Automatic (XY with concentrations, else Grouped)</option>
+                          <option value="xy">XY (dose–response)</option>
+                          <option value="grouped">Grouped</option>
+                        </select>
+                      </div>
+                      {plateGrids.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1 text-regular">
+                          <label htmlFor="plate-map-grid">Read the map against:</label>
+                          <select
+                            id="plate-map-grid"
+                            aria-label="Read the map against"
+                            value={choices.plate.gridIndex}
+                            onChange={(e) => setPlate({ gridIndex: Number(e.target.value) })}
+                            className="h-6 rounded-md bg-control px-1 text-regular outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            {plateGrids.map((g) => (
+                              <option key={g.index} value={g.index}>
+                                {g.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <Check
+                        checked={choices.plate.subtractBlanks}
+                        onChange={(subtractBlanks) => setPlate({ subtractBlanks })}
+                      >
+                        Subtract the mean Blank well
+                      </Check>
+                    </>
+                  )}
+                  {platePreview.error && (
+                    <p className="text-regular text-support-red">Couldn't merge the plate map: {platePreview.error}</p>
+                  )}
+                </Section>
               )}
               {previewRows.length === 0 ? (
                 <p className="text-regular text-secondary">Nothing to preview — the file has no data rows.</p>
@@ -1220,7 +1409,7 @@ export function ImportDialog({
             {/* Sweep 105: with an unparseable file the button used to stay
                 enabled and silently do nothing (confirm() returns early
                 on parseError) — disable it so the dead click is gone. */}
-            <Button variant="accent" onClick={confirm} disabled={!!parseError}>
+            <Button variant="accent" onClick={confirm} disabled={!!parseError || !!platePreview.error}>
               Import
             </Button>
           </div>

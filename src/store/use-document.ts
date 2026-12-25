@@ -3437,6 +3437,7 @@ export function useDocument() {
   };
 
   const {
+    updateOfficeGraphs,
     importPrismText,
     importPrismBytes,
     importPrismFile,
@@ -3719,6 +3720,7 @@ export function useDocument() {
     importData,
     importFcs,
     importWsp,
+    updateOfficeGraphs,
     mergeProject,
     projectMerged,
     dismissProjectMerged,

@@ -4,7 +4,7 @@ import { requireOperation } from "../services/context";
 import { isImportOperationId, sameReleaseSource, sha256, tableDigest } from "../lib/release-source";
 import { fileName, fileTitle } from "../lib/paths";
 import { missingNodeMessage } from "../lib/missing-node";
-import { importTabularFile } from "../lib/tabular-import";
+import { importTabularFileMulti, type ImportTabularOptions } from "../lib/tabular-import";
 import { recordImport } from "../lib/telemetry-usage";
 import { defaultDocumentIo, readFileWithTimeout } from "./mcp-document";
 import { type McpJob } from "../native";
@@ -233,8 +233,22 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
       `“${fileName(path)}” is not a data file — import a .csv, .tsv, .txt, .dat, .prn or .xlsx file.`,
     );
   }
+  // Sweep 173 B1 entry points: the Excel sheet picker and the plate
+  // machinery (multi-grid reads, plate-map merge) ride this tool.
+  const sheets = argOptStringArray(job, job.args, "sheets");
+  const plateMapPath = argOptString(job, job.args, "plate_map_path");
+  const plateOutput = argOptString(job, job.args, "plate_output_type");
+  if (plateOutput !== undefined && plateOutput !== "xy" && plateOutput !== "grouped")
+    throw jobErr(job, `has no plate output type “${plateOutput}” — the types are xy and grouped.`);
+  const plateGridIndex = argOptNumber(job, job.args, "plate_grid_index");
+  const plateSubtractGridIndex = argOptNumber(job, job.args, "plate_subtract_grid_index");
+  for (const [key, value] of [["plate_grid_index", plateGridIndex], ["plate_subtract_grid_index", plateSubtractGridIndex]] as const)
+    if (value !== undefined && (!Number.isInteger(value) || value < 0))
+      throw jobErr(job, `needs ${key} to be a non-negative integer (0-based grid index).`);
   const io = deps.io ?? defaultDocumentIo;
   let table;
+  let extraTables: Awaited<ReturnType<typeof importTabularFileMulti>>["tables"] = [];
+  let importNotes: string[] = [];
   try {
     let content: string | Uint8Array;
     if (deps.releaseReference) {
@@ -248,7 +262,22 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
         ? await readFileWithTimeout(() => io.readDataBytes(path), path)
         : await readFileWithTimeout(() => io.readDataText(path), path);
     }
-    table = await importTabularFile(path, content, forcedTableType, false);
+    const options: ImportTabularOptions = {
+      sheets,
+      plateOutputType: plateOutput as "xy" | "grouped" | undefined,
+      plateSubtractBlanks: argOptBool(job, job.args, "plate_subtract_blanks", true),
+      plateGridIndex,
+      plateSubtractGridIndex,
+      plateMultiGrid: argOptBool(job, job.args, "plate_multi_grid", true),
+    };
+    if (plateMapPath !== undefined) {
+      options.plateMapText = await readFileWithTimeout(() => io.readDataText(plateMapPath), plateMapPath);
+      options.plateMapName = fileName(plateMapPath);
+    }
+    const imported = await importTabularFileMulti(path, content, forcedTableType, false, options);
+    table = imported.tables[0]!;
+    extraTables = imported.tables.slice(1);
+    importNotes = imported.notes;
   } catch (err) {
     if (err instanceof Error && err.message.includes("couldn't be read in time")) throw err;
     throw new Error(err instanceof Error ? err.message : String(err));
@@ -334,7 +363,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
       table_type: TABLES[table.tableType].label,
       rows: table.data.rows.length,
       data_columns: table.data.columns.length - 1,
-      notes: table.notes,
+      notes: [...importNotes, ...table.notes],
       ...(releaseSource && { release_source: releaseSource }),
     } : undefined;
     await settleAfterDispatch(deps, beforeRevision);
@@ -349,6 +378,28 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     const created = !projectChanged && createdId ? after.nodes[createdId] : undefined;
     if (!createdId || (!projectChanged && !created)) {
       throw jobErr(job, "imported the file but its table id could not be read back — ask titer_list_tables for the new table.");
+    }
+    // Extra selected sheets (sweep 173 B1): one table each, named for
+    // its sheet (or the caller's name plus the sheet). A tab switch
+    // during settle stops further creation — the receipt says so
+    // instead of writing into the wrong project.
+    const extraReceipts: Record<string, unknown>[] = [];
+    if (!projectChanged) {
+      for (const extra of extraTables) {
+        const extraName = name?.trim() ? `${name.trim()} — ${extra.suggestedName ?? "Sheet"}` : (extra.suggestedName ?? tableName);
+        const extraId = actions.createTableWithData(extra.tableType, extra.data, extraName);
+        await settleAfterDispatch(deps, deps.getState().revision);
+        const extraNode = extraId ? deps.getState().nodes[extraId] : undefined;
+        extraReceipts.push({
+          ...(extraId ? { table_id: extraId } : {}),
+          name: extraNode?.name ?? extraName,
+          table_type: TABLES[extra.tableType].label,
+          rows: extra.data.rows.length,
+          data_columns: extra.data.columns.length - 1,
+          notes: extra.notes,
+        });
+        if (contextProjectChanged(deps)) break;
+      }
     }
     // Saved-workflow library hookup (seq 94 remainder): every saved
     // workflow whose on-import trigger matches this import runs against
@@ -387,9 +438,10 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
           table_type: TABLES[table.tableType].label,
           rows: created.data?.rows.length ?? 0,
           data_columns: (created.data?.columns.length ?? 1) - 1,
-          notes: table.notes,
+          notes: [...importNotes, ...table.notes],
           ...(created.releaseSource && { release_source: created.releaseSource }),
         } : captured),
+        ...(extraReceipts.length ? { tables: extraReceipts } : {}),
         workflow_outcome: workflowOutcome,
         ...(workflowReports ? { workflow_reports: workflowReports } : {}),
       },

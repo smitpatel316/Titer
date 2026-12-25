@@ -67,6 +67,22 @@ pub(super) fn data_file_format(path: &str) -> Result<(), String> {
     }
 }
 
+/// A Word/PowerPoint document path, or a plain refusal (sweep 173 B1).
+pub(super) fn office_document_format(path: &str) -> Result<(), String> {
+    if path.contains("://") || path.starts_with("http:") || path.starts_with("https:") {
+        return Err(format!("“{path}” is not a local file path — Titer opens files on this computer, not URLs."));
+    }
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "docx" | "pptx" => Ok(()),
+        _ => Err(format!("“{path}” is not a Word or PowerPoint document — pass a .docx or .pptx file.")),
+    }
+}
+
 /// A save format the agent asked for, or a plain refusal naming the three.
 pub(super) fn parse_save_format(format: &str) -> Result<&'static str, String> {
     match format.to_ascii_lowercase().as_str() {
@@ -878,6 +894,62 @@ pub struct ImportDataFileArgs {
     /// as well as an XY table for regression).
     #[serde(default)]
     pub table_type: Option<String>,
+    /// .xlsx sheet names to import, one table each (workbook order).
+    /// Omit for the first sheet only.
+    #[serde(default)]
+    pub sheets: Option<Vec<String>>,
+    /// A plate-map file (CSV/TSV well-assignment grid) to merge a
+    /// microplate reader export through, pivoting it into an XY
+    /// (dose-response) or Grouped table.
+    #[serde(default)]
+    pub plate_map_path: Option<String>,
+    /// Plate-map output: "xy" or "grouped". Omit for automatic (XY
+    /// when the map carries concentrations, else Grouped).
+    #[serde(default)]
+    pub plate_output_type: Option<String>,
+    /// Subtract the mean Blank well in a plate-map merge (default true
+    /// when blanks exist).
+    #[serde(default)]
+    pub plate_subtract_blanks: Option<bool>,
+    /// Which detected plate grid the map reads (0-based, default 0).
+    #[serde(default)]
+    pub plate_grid_index: Option<u64>,
+    /// Reference grid subtracted per well (e.g. OD570 from OD450):
+    /// Net columns in a multi-grid table, per-well subtraction in a
+    /// plate-map merge.
+    #[serde(default)]
+    pub plate_subtract_grid_index: Option<u64>,
+    /// Import every plate grid as its own column (default true);
+    /// false keeps the first grid only.
+    #[serde(default)]
+    pub plate_multi_grid: Option<bool>,
+}
+
+/// A Word/PowerPoint document to inspect for Titer graphs (sweep 173 B1).
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct InspectOfficeArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// A local .docx or .pptx file path. Never a URL.
+    pub path: String,
+}
+
+/// A Word/PowerPoint document whose Titer graph pictures are updated
+/// in place from the open project (sweep 173 B1).
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RelinkOfficeArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// A local .docx or .pptx file path. Never a URL.
+    pub path: String,
+    /// Write the updated document here instead of overwriting `path`.
+    #[serde(default)]
+    pub out_path: Option<String>,
+    /// "100" | "150" | "300" | "600" | "900" | "1200". Omit for "300".
+    #[serde(default)]
+    pub dpi: Option<String>,
 }
 
 /// A local FCS file to import as a flow sample (FlowJo module, seq 443).

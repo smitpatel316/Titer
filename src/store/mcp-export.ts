@@ -87,6 +87,12 @@ import { writePzfx } from "../lib/pzfx-write";
 import { version as appVersion } from "../../package.json";
 import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
 import { parentDir } from "../lib/paths";
+import { serializeProjectFile } from "../lib/project-file";
+import {
+  inspectOfficeDocument,
+  updateOfficeDocumentGraphs,
+  type OfficeGraphUpdate,
+} from "../lib/office-relink";
 import { argsOf, jobErr } from "./mcp-job-helpers";
 export { sanitizeFileStem } from "../lib/paths";
 import { missingNodeJobMessage, missingNodeMessage } from "../lib/missing-node";
@@ -100,6 +106,7 @@ import {
 import {
   copyPngToClipboard,
   copyTableToClipboard,
+  readDataBytes as nativeReadDataBytes,
   createExportDir,
   ensureSaveExtension,
   handoffPngsToKeynote,
@@ -127,6 +134,9 @@ export interface ExportJobState {
  *  table jobs run in node. */
 export interface ExportIo {
   writeFile: (path: string, data: string | Uint8Array) => Promise<unknown>;
+  /** A .docx/.pptx document's bytes, for inspect/relink. Optional: a
+   *  harness stubbing only writes need not model reads. */
+  readFileBytes?: (path: string) => Promise<Uint8Array>;
   /** Create the batch folder (and parents) before writing into it. The
    *  dialogs default to a `<project-stem> Exports` folder that may not
    *  exist yet, and `write_file` does not create parents — without this
@@ -136,7 +146,7 @@ export interface ExportIo {
   ensureDir?: (folder: string) => Promise<unknown>;
 }
 
-export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile, ensureDir: createExportDir };
+export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile, ensureDir: createExportDir, readFileBytes: nativeReadDataBytes };
 
 /** A batch folder as the runners use it: trimmed, trailing slashes gone —
  *  but a folder that is only slashes is the filesystem root the user
@@ -1285,6 +1295,20 @@ export function officeEmbedData(
   return files;
 }
 
+/** The current project as embedded `.hlx` bytes for an embed send's
+ *  relink manifest (sweep 173 B1) — the snapshot a later
+ *  `titer_inspect_office_document` / relink reads back. */
+export function officeProjectBytes(state: ExportJobState): Uint8Array {
+  return new TextEncoder().encode(
+    serializeProjectFile({
+      nodes: state.nodes,
+      rootOrder: state.rootOrder,
+      childOrder: state.childOrder,
+      activeNodeId: state.activeNodeId,
+    }),
+  );
+}
+
 /** `export-office`: the GUI's one-click Send to Word / PowerPoint /
  *  Keynote (`sendGraphToOffice` / `sendFigureToOffice`) and the
  *  Gallery's multi-select send, driven headlessly — the same PNG render
@@ -1383,6 +1407,124 @@ export async function executeExportOffice(job: McpJob, deps: ExportJobDeps): Pro
   return { result };
 }
 
+/** `inspect-office`: what Titer graphs a .docx/.pptx carries (its
+ *  relink manifest), without touching the file — the read half of the
+ *  relink pair (sweep 173 B1). */
+export async function executeInspectOffice(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
+  const args = argsOf(job);
+  const path = reqStr(job, args, "path");
+  const io = deps.io ?? defaultExportIo;
+  if (!io.readFileBytes) throw jobErr(job, "cannot read files in this window (no readFileBytes).");
+  const info = await inspectOfficeDocument(await io.readFileBytes(path));
+  return {
+    result: {
+      project_id: job.project_id,
+      path,
+      format: info.format,
+      has_manifest: info.manifest !== null,
+      has_embedded_project: info.hasEmbeddedProject,
+      graphs: info.graphs.map((g) => ({
+        image_index: g.imageIndex,
+        media_path: g.mediaPath,
+        ...(g.graphId ? { graph_id: g.graphId } : {}),
+        title: g.title,
+      })),
+      hash_mismatches: info.hashMismatches,
+      ...(info.manifestError ? { manifest_error: info.manifestError } : {}),
+    },
+  };
+}
+
+/** Render fresh PNGs for every manifest entry whose graph/figure is in
+ *  this project. Entries with no graphId, or naming a node this project
+ *  doesn't hold, come back unmatched — never guessed at. */
+export async function renderOfficeRelinkUpdates(
+  state: ExportJobState,
+  graphs: { graphId?: string; title: string }[],
+  dpi: Resolution,
+  deps: Pick<ExportJobDeps, "run">,
+): Promise<{ updates: OfficeGraphUpdate[]; unmatched: string[] }> {
+  const updates: OfficeGraphUpdate[] = [];
+  const unmatched: string[] = [];
+  for (const entry of graphs) {
+    const node = entry.graphId ? state.nodes[entry.graphId] : undefined;
+    if (!entry.graphId || !node || (node.type !== "graph" && node.type !== "figure")) {
+      unmatched.push(entry.graphId ?? entry.title);
+      continue;
+    }
+    if (node.type === "graph") {
+      const out = await renderGraphImage(
+        node, state.nodes, "png", dpi, graphDrawSize(node), deps.run, "color", state.rootOrder,
+      );
+      updates.push({ graphId: entry.graphId, png: out.bytes, title: node.name });
+    } else {
+      if (!node.panels?.length) {
+        unmatched.push(entry.graphId);
+        continue;
+      }
+      const out = await renderFigureRaster(node, state.nodes, "png", dpi, "color", {
+        run: deps.run,
+        rootOrder: state.rootOrder,
+        projectPath: state.filePath,
+      });
+      updates.push({
+        graphId: entry.graphId,
+        png: new Uint8Array(await out.blob.arrayBuffer()),
+        title: node.name,
+      });
+    }
+  }
+  return { updates, unmatched };
+}
+
+/** `relink-office`: update a .docx/.pptx's Titer graph pictures in
+ *  place from this project — only the matching media parts (and the
+ *  embedded project snapshot, when the document carries one) change;
+ *  user prose, styles and slides are untouched. Destructive-group MCP
+ *  tool: it overwrites the document at `path` (or writes `out_path`). */
+export async function executeRelinkOffice(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
+  const args = argsOf(job);
+  const path = reqStr(job, args, "path");
+  const outPath = optStr(job, args, "out_path") ?? path;
+  const dpiRaw = optStr(job, args, "dpi") ?? "300";
+  if (!(RESOLUTIONS as readonly string[]).includes(dpiRaw)) {
+    throw jobErr(job, `has no resolution “${dpiRaw}” — the resolutions are ${RESOLUTIONS.join(", ")} DPI.`);
+  }
+  const io = deps.io ?? defaultExportIo;
+  if (!io.readFileBytes) throw jobErr(job, "cannot read files in this window (no readFileBytes).");
+  const bytes = await io.readFileBytes(path);
+  const info = await inspectOfficeDocument(bytes);
+  if (!info.manifest)
+    throw jobErr(
+      job,
+      info.manifestError
+        ? `the document's Titer manifest is invalid (${info.manifestError}) — refusing to relink it.`
+        : "the document carries no Titer manifest, so its pictures can't be matched to graphs — send it from Titer first (Send to Word/PowerPoint), then relink.",
+    );
+  const state = deps.getState();
+  const { updates, unmatched } = await renderOfficeRelinkUpdates(state, info.manifest.graphs, dpiRaw as Resolution, deps);
+  if (updates.length === 0)
+    throw jobErr(
+      job,
+      `none of the document's ${info.manifest.graphs.length} Titer graph(s) are in this project (${unmatched.join(", ")}) — open the project they came from.`,
+    );
+  const updated = await updateOfficeDocumentGraphs(
+    bytes,
+    updates,
+    info.hasEmbeddedProject ? officeProjectBytes(state) : undefined,
+  );
+  await io.writeFile(outPath, updated.bytes);
+  return {
+    result: {
+      project_id: job.project_id,
+      path: outPath,
+      format: info.format,
+      updated_count: updated.updatedCount,
+      unmatched: [...unmatched, ...updated.unmatchedIds],
+    },
+  };
+}
+
 /** One image a send carries, as the result reports it. */
 export interface OfficeSendImage {
   title: string;
@@ -1456,6 +1598,7 @@ export async function runOfficeSendBatch(
     images.push({
       png: out.bytes,
       title: graph.name,
+      graphId,
       widthPx: out.widthPx,
       heightPx: out.heightPx,
       dpi: Number(dpi),
@@ -1480,6 +1623,7 @@ export async function runOfficeSendBatch(
     images.push({
       png: new Uint8Array(await out.blob.arrayBuffer()),
       title: figure.name,
+      graphId: figureId,
       widthPx: out.width,
       heightPx: out.height,
       dpi: Number(dpi),
@@ -1495,7 +1639,12 @@ export async function runOfficeSendBatch(
     if (!dims) throw new Error("Could not draw the image as a PNG image.");
   }
   const embeddedData = insert === "embed" ? officeEmbedData(state, graphIds, figureIds) : undefined;
-  for (const image of images) image.embeddedData = embeddedData;
+  for (const image of images) {
+    image.embeddedData = embeddedData;
+    // Embed carries the project snapshot so the document can round-trip
+    // (extract, edit, relink); picture sends carry the manifest alone.
+    if (insert === "embed") image.projectBytes = officeProjectBytes(state);
+  }
   const ext = officeExtension(target);
   let savedPath = options.path;
   const linkedFiles: string[] = [];

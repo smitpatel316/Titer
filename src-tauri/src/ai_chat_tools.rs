@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 133 MCP tools to the model and
+// The chat backend offers a subset of the 135 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -1736,18 +1736,18 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 133 converts, and every converted schema is
+        // Every one of the 135 converts, and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 40, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
+        assert_eq!(tools.len(), 41, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 133, "the router still carries 133 tools");
+        assert_eq!(all.len(), 135, "the router still carries 135 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }
@@ -1822,7 +1822,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 130, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 132, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1855,7 +1855,7 @@ mod tests {
             assert!(!offered.contains(&never.to_string()), "{never} must never be offered");
             assert!(!chat_default_tool_names(&server()).contains(&never.to_string()));
         }
-        assert_eq!(offered.len(), 130, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 132, "every other tool is offered with all groups on");
     }
 
     #[test]
@@ -1938,6 +1938,7 @@ mod tests {
             "titer_import_fcs",
             "titer_send_feedback",
             "titer_delete_node",
+            "titer_relink_office_document",
             "titer_run_script",
             "titer_save_saved_script",
             "titer_delete_saved_script",

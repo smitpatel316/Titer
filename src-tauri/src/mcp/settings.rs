@@ -1146,6 +1146,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_read_graph",
             "titer_list_backups",
             "titer_list_plugin_analyses",
+            "titer_inspect_office_document",
         ],
     },
     AllowlistGroup {
@@ -1314,8 +1315,9 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "destructive",
         label: "Destructive actions",
-        description: "Delete nodes, run scripts, and save or delete scripts stored in the project (a saved script can run automatically when the project opens or closes).",
+        description: "Delete nodes, run scripts, save or delete scripts stored in the project (a saved script can run automatically when the project opens or closes), and update graph pictures inside Word/PowerPoint documents in place.",
         tools: &[
+            "titer_relink_office_document",
             "titer_delete_node",
             "titer_run_script",
             "titer_save_saved_script",
@@ -1661,7 +1663,7 @@ impl Drop for AllowlistFileLock {
 /// One-time migration (sweep 163): an unversioned (pre-2.16) record
 /// holding exactly the old `["read"]` default gains the default-on
 /// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
-/// installs get the 94 default-on tools instead
+/// installs get the 95 default-on tools instead
 /// of staying read-only forever. Any other unversioned set is an
 /// explicit custom choice: preserved exactly, only stamped. A
 /// versioned record (or one whose `version` is not a number) is
@@ -1833,7 +1835,7 @@ fn write_allowlist_file_locked(dir: &std::path::Path, groups: &HashSet<String>) 
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to the 94 default-on tools.
+/// an unknown directory must not widen to the 95 default-on tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

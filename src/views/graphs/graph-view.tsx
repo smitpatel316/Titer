@@ -63,7 +63,7 @@ import { addEstimationPlot } from "./estimation-plot";
 import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
 import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
-import { officeEmbedData } from "../../store/mcp-export";
+import { officeEmbedData, officeProjectBytes } from "../../store/mcp-export";
 import { addNote, applyAdditionalTicks, applyAxisLabelExtras, applyAxisReversal, applyAxisVisibility, applyBarHover, applyMinorTicks, applyPlotOrder, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, grandStatParts, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, resizeBoth, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { renameDataSetByName } from "../../lib/dataset-manager";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
@@ -2260,6 +2260,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
               embeddedData:
                 options.insert === "embed"
                   ? officeEmbedData({ nodes, rootOrder, childOrder, activeNodeId: node.id }, [node.id], [])
+                  : undefined,
+              graphId: node.id,
+              projectBytes:
+                options.insert === "embed"
+                  ? officeProjectBytes({ nodes, rootOrder, childOrder, activeNodeId: node.id })
                   : undefined,
             }, graphDrawingObjectsExport(node))
           }
