@@ -55,6 +55,11 @@ pub struct HostedConnect {
     endpoint: Option<String>,
     model: Option<String>,
     tools_models: Option<Vec<String>>,
+    /// Sweep 173 D2: whether auth.json was actually written. The
+    /// connect form promises the key is saved; a failed save must
+    /// reach the UI as a warning, not read as a restored-next-launch
+    /// connection that silently vanishes.
+    persisted: bool,
 }
 
 struct ActiveChat {
@@ -159,7 +164,7 @@ pub async fn ai_connect_hosted(
         window.label().to_string(),
         HostedConnection { provider, endpoint: resolved, auth, models: models.clone(), tools_models: tools_models.clone() },
     );
-    save_stored_connection(window.app_handle(), &StoredHostedConnection {
+    let persisted = save_stored_connection(window.app_handle(), &StoredHostedConnection {
         version: 1,
         provider,
         api_key: key.to_string(),
@@ -169,7 +174,7 @@ pub async fn ai_connect_hosted(
         model: model.clone(),
         allow_hosted: false,
     });
-    Ok(HostedConnect { models, endpoint, model, tools_models })
+    Ok(HostedConnect { models, endpoint, model, tools_models, persisted })
 }
 
 fn endpoint_for_frontend(provider: AiProvider, endpoint: &Endpoint) -> Option<String> {
@@ -304,17 +309,17 @@ pub async fn ai_restore_hosted(window: WebviewWindow) -> Result<Option<HostedRes
 }
 
 #[tauri::command]
-pub fn ai_set_hosted_consent(window: WebviewWindow, allow_hosted: bool) {
-    update_stored_connection(&window, |record| record.allow_hosted = allow_hosted);
+pub fn ai_set_hosted_consent(window: WebviewWindow, allow_hosted: bool) -> bool {
+    update_stored_connection(&window, |record| record.allow_hosted = allow_hosted)
 }
 
 #[tauri::command]
-pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) {
+pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) -> bool {
     update_stored_connection(&window, |record| {
         if model.as_ref().is_none_or(|model| record.models.contains(model)) {
             record.model = model;
         }
-    });
+    })
 }
 
 // One hosted connection per installation, persisted in application data.
@@ -471,14 +476,29 @@ const AI_PROVIDER_CATALOG: [(AiProvider, &str, bool); 11] = [
 /// which providers exist and which one is configured, with its model
 /// list and selected model. Metadata only, by construction — the
 /// stored record is parsed as generic JSON and only `provider`,
-/// `models`, `model` and `allow_hosted` are read out of it; the API
-/// key, its fingerprint and the custom endpoint never enter the
-/// result, and the OS keychain is never read (so "configured" means
-/// a metadata record exists, not that a key was verified present).
+/// `models`, `model` and `allow_hosted` are read out of it (the key
+/// is checked for presence/shape only, sweep 173 D14); the API key,
+/// its fingerprint and the custom endpoint never enter the result,
+/// and the OS keychain is never read.
 /// Configuring a provider — key, endpoint, model, consent — stays in
 /// the AI Connections dialog. Pure over the record text so the
 /// no-key-material rule is unit-pinned.
 pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
+    ai_provider_listing_from_source(raw, false)
+}
+
+/// Sweep 173 D14: an auth.json record only counts as configured when
+/// it actually carries a usable key (matching its fingerprint when
+/// one is stamped) — a keyless auth.json used to list configured:true
+/// while restore demanded a reconnect. A legacy keychain-era record
+/// is keyless by design (its key is never read here), so the legacy
+/// fallback passes `legacy_keychain_record` and lists configured
+/// with that fact named, instead of the old state:"none" that hid a
+/// legacy user's saved connection entirely.
+fn ai_provider_listing_from_source(
+    raw: Option<&str>,
+    legacy_keychain_record: bool,
+) -> serde_json::Value {
     let mut configured: Option<(AiProvider, Vec<String>, Option<String>, bool)> = None;
     let mut malformed = false;
     if let Some(raw) = raw {
@@ -517,7 +537,18 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
                 // A record decode_stored_connection would reject (no
                 // usable model left) is malformed here too, never
                 // "configured" (CodeRabbit #517).
-                if models.is_empty() {
+                let key_ok = if legacy_keychain_record {
+                    true
+                } else {
+                    match record.get("api_key").and_then(|v| v.as_str()) {
+                        Some(key) if is_valid_api_key(key) => record
+                            .get("key_fingerprint")
+                            .and_then(|v| v.as_str())
+                            .is_none_or(|fp| is_valid_key_fingerprint(fp) && fp == key_fingerprint(key)),
+                        _ => false,
+                    }
+                };
+                if models.is_empty() || !key_ok {
                     malformed = true;
                 } else {
                     configured = Some((provider, models, model, allow_hosted));
@@ -553,6 +584,7 @@ pub(crate) fn ai_provider_listing_from(raw: Option<&str>) -> serde_json::Value {
             serde_json::to_value(provider).unwrap_or(serde_json::Value::Null)
         }),
         "state": if malformed { "malformed" } else if configured.is_some() { "configured" } else { "none" },
+        "legacyKeychainRecord": legacy_keychain_record && configured.is_some(),
         "note": "Read-only listing. API keys, key fingerprints and custom endpoints are never exposed over MCP, and no credential store is read; configure providers in Settings → AI Connections.",
     })
 }
@@ -562,15 +594,26 @@ pub(crate) fn ai_provider_listing(app: &AppHandle) -> serde_json::Value {
     // Only NotFound is "no record"; an existing-but-unreadable file
     // is malformed, as ai_restore_hosted classifies it — never
     // state "none" (CodeRabbit #517).
-    let raw = match stored_connection_path(app) {
-        Some(path) => match std::fs::read_to_string(path) {
-            Ok(text) => Some(text),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return ai_provider_listing_from(Some("")),
-        },
-        None => None,
+    let Some(path) = stored_connection_path(app) else {
+        return ai_provider_listing_from(None);
     };
-    ai_provider_listing_from(raw.as_deref())
+    match std::fs::read_to_string(&path) {
+        Ok(text) => ai_provider_listing_from(Some(&text)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            // Sweep 173 D14: no auth.json yet — a legacy keychain-era
+            // record is still a configured connection (key in the
+            // keychain, import explicit), never state "none".
+            let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
+            match std::fs::read_to_string(&legacy) {
+                Ok(text) => ai_provider_listing_from_source(Some(&text), true),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    ai_provider_listing_from(None)
+                }
+                Err(_) => ai_provider_listing_from(Some("")),
+            }
+        }
+        Err(_) => ai_provider_listing_from(Some("")),
+    }
 }
 
 /// The OS-keychain entry holding the hosted API key (one per
@@ -605,13 +648,17 @@ fn load_api_key_from_keychain() -> Option<String> {
 /// Delete the hosted API key from the OS keychain. Best-effort at
 /// this call site (disconnect proceeds either way), but a refused
 /// delete is logged rather than swallowed silently (sweep 133).
-fn delete_api_key_from_keychain() {
-    if let Err(e) = crate::identity::keychain_delete_both(
+fn delete_api_key_from_keychain() -> bool {
+    match crate::identity::keychain_delete_both(
         HOSTED_KEYCHAIN_SERVICE,
         HOSTED_KEYCHAIN_SERVICE_LEGACY,
         HOSTED_KEYCHAIN_ACCOUNT,
     ) {
-        diag_eprintln!("titer: hosted API key keychain delete refused: {e}");
+        Ok(()) => true,
+        Err(e) => {
+            diag_eprintln!("titer: hosted API key keychain delete refused: {e}");
+            false
+        }
     }
 }
 
@@ -718,34 +765,173 @@ fn read_stored_connection_state(app: &AppHandle) -> StoredConnectionRead {
     // (ai_import_legacy_keychain_key), so launch never prompts.
     let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
     if legacy.exists() {
-        if let StoredConnectionRead::Present(record) = stored_connection_read_from(&legacy, None) {
-            save_stored_connection_to(&path, &record);
-            let _ = std::fs::remove_file(&legacy);
-            return StoredConnectionRead::Present(record);
-        }
-        return stored_connection_read_from(&legacy, None);
+        return migrate_legacy_plaintext_record(&path, &legacy);
     }
     StoredConnectionRead::Absent
+}
+
+/// Sweep 173 D1: migrate a legacy record that still carries its key
+/// into auth.json. The legacy file is the ONLY copy until the save
+/// lands, so it is removed only when the save reports success; on
+/// failure it is kept (and the record still restores this session),
+/// instead of the old unconditional delete that destroyed the key.
+fn migrate_legacy_plaintext_record(path: &Path, legacy: &Path) -> StoredConnectionRead {
+    if let StoredConnectionRead::Present(record) = stored_connection_read_from(legacy, None) {
+        if save_stored_connection_to(path, &record) {
+            let _ = std::fs::remove_file(legacy);
+        } else {
+            diag_eprintln!("ai hosted connection: legacy migration save failed; keeping the legacy record");
+        }
+        return StoredConnectionRead::Present(record);
+    }
+    stored_connection_read_from(legacy, None)
+}
+
+/// Sweep 173 D3: the import outcome, with a machine-readable reason
+/// the panel turns into plain language. The old bool made every
+/// failure a silent no-op behind a button the UI offered whenever
+/// restore failed — including states where import could never work.
+#[derive(Serialize)]
+pub struct LegacyImportResult {
+    imported: bool,
+    reason: &'static str,
+}
+
+impl LegacyImportResult {
+    fn fail(reason: &'static str) -> Self {
+        Self { imported: false, reason }
+    }
+}
+
+/// Sweep 173 D3: whether the current auth.json blocks a legacy
+/// import. Only a usable stored connection blocks it; a malformed,
+/// keyless or fingerprint-mismatched auth.json is exactly the state
+/// import must be able to overwrite (previously any auth.json at
+/// all made a valid legacy key unrecoverable via the button).
+fn legacy_import_blocker(auth: &StoredConnectionRead) -> Option<&'static str> {
+    match auth {
+        StoredConnectionRead::Present(_) => Some("already_configured"),
+        StoredConnectionRead::Absent
+        | StoredConnectionRead::KeyMissing(_)
+        | StoredConnectionRead::Malformed => None,
+    }
 }
 
 /// Explicit, user-clicked migration of a keychain-era key into
 /// auth.json. This is the ONLY hosted-key keychain read left, and
 /// it runs only from the Settings/panel button — never on launch,
 /// so the macOS prompt appears only when the user asked for it.
-/// Returns true when a key was imported (and the keychain entry
-/// and legacy file removed).
+/// On success the keychain entry and legacy file are removed.
 #[tauri::command]
-pub fn ai_import_legacy_keychain_key(window: WebviewWindow) -> bool {
-    let Some(path) = stored_connection_path(window.app_handle()) else { return false };
-    if path.exists() { return false; }
+pub fn ai_import_legacy_keychain_key(window: WebviewWindow) -> LegacyImportResult {
+    let Some(path) = stored_connection_path(window.app_handle()) else {
+        return LegacyImportResult::fail("app_data_unavailable");
+    };
+    let auth = if path.exists() {
+        stored_connection_read_from(&path, None)
+    } else {
+        StoredConnectionRead::Absent
+    };
+    if let Some(reason) = legacy_import_blocker(&auth) {
+        return LegacyImportResult::fail(reason);
+    }
     let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
-    let Some(record) = read_stored_connection_from(&legacy) else { return false };
-    if !record.api_key.is_empty() { return false; }
-    let Some(key) = load_api_key_from_keychain() else { return false };
-    let Some(resolved) = resolve_stored_key(record, Some(key)) else { return false };
-    if !save_stored_connection_to(&path, &resolved) { return false; }
+    if !legacy.exists() {
+        return LegacyImportResult::fail("no_legacy_record");
+    }
+    let Some(record) = read_stored_connection_from(&legacy) else {
+        return LegacyImportResult::fail("legacy_malformed");
+    };
+    if !record.api_key.is_empty() {
+        // A pre-keychain legacy file carrying its key: import it
+        // directly, no keychain read (and no prompt) needed.
+        let Some(resolved) = resolve_stored_key(record, None) else {
+            return LegacyImportResult::fail("legacy_key_invalid");
+        };
+        if !save_stored_connection_to(&path, &resolved) {
+            return LegacyImportResult::fail("save_failed");
+        }
+        let _ = std::fs::remove_file(&legacy);
+        return LegacyImportResult { imported: true, reason: "imported" };
+    }
+    let Some(key) = load_api_key_from_keychain() else {
+        return LegacyImportResult::fail("keychain_key_missing");
+    };
+    if !is_valid_api_key(&key) {
+        return LegacyImportResult::fail("keychain_key_invalid");
+    }
+    let Some(resolved) = resolve_stored_key(record, Some(key)) else {
+        return LegacyImportResult::fail("key_mismatch");
+    };
+    if !save_stored_connection_to(&path, &resolved) {
+        return LegacyImportResult::fail("save_failed");
+    }
     let _ = std::fs::remove_file(&legacy);
-    delete_api_key_from_keychain();
+    // The key now lives in auth.json; the keychain copy is removed
+    // and any pending cleanup tombstone is settled with it.
+    let _ = delete_api_key_from_keychain();
+    clear_legacy_keychain_cleanup(&path);
+    LegacyImportResult { imported: true, reason: "imported" }
+}
+
+/// Sweep 173 D4: tombstone left when a connect/disconnect supersedes
+/// a legacy record without touching the keychain (touching it would
+/// prompt). Without it the orphaned keychain credential had no
+/// in-app removal path at all; with it the panel can offer an
+/// explicit, user-clicked cleanup. No key material, ever.
+const LEGACY_KEYCHAIN_CLEANUP_FILE: &str = "legacy-keychain-cleanup.json";
+
+fn legacy_keychain_cleanup_path(auth_path: &Path) -> PathBuf {
+    auth_path.with_file_name(LEGACY_KEYCHAIN_CLEANUP_FILE)
+}
+
+fn mark_legacy_keychain_cleanup(auth_path: &Path, reason: &str) {
+    let marker = legacy_keychain_cleanup_path(auth_path);
+    let body = serde_json::json!({ "version": 1, "reason": reason }).to_string();
+    if let Err(err) = write_private_record(&marker, body.as_bytes()) {
+        diag_eprintln!("ai hosted connection: could not write legacy keychain cleanup marker: {err}");
+    }
+}
+
+fn legacy_keychain_cleanup_pending_at(auth_path: &Path) -> bool {
+    legacy_keychain_cleanup_path(auth_path).exists()
+}
+
+fn clear_legacy_keychain_cleanup(auth_path: &Path) {
+    let _ = std::fs::remove_file(legacy_keychain_cleanup_path(auth_path));
+}
+
+/// Whether an orphaned legacy keychain key is waiting for explicit
+/// cleanup. Reads only the tombstone file — never the keychain, so
+/// checking never prompts.
+#[tauri::command]
+pub fn ai_legacy_keychain_cleanup_pending(window: WebviewWindow) -> bool {
+    stored_connection_path(window.app_handle())
+        .is_some_and(|path| legacy_keychain_cleanup_pending_at(&path))
+}
+
+/// Explicit, user-clicked removal of the orphaned legacy keychain
+/// key (the prompt, if any, is expected here). Refuses while a
+/// legacy record still needs that key and no usable auth.json has
+/// superseded it — deleting then would destroy the only copy.
+#[tauri::command]
+pub fn ai_delete_legacy_keychain_key(window: WebviewWindow) -> bool {
+    let Some(path) = stored_connection_path(window.app_handle()) else { return false };
+    if !legacy_keychain_cleanup_pending_at(&path) {
+        return false;
+    }
+    let legacy = path.with_file_name(LEGACY_HOSTED_CONNECTION_FILE);
+    let auth_usable = matches!(
+        stored_connection_read_from(&path, None),
+        StoredConnectionRead::Present(_)
+    );
+    if legacy.exists() && !auth_usable {
+        return false;
+    }
+    if !delete_api_key_from_keychain() {
+        return false;
+    }
+    clear_legacy_keychain_cleanup(&path);
     true
 }
 
@@ -804,9 +990,16 @@ fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> b
     };
     let saved = save_stored_connection_to(&path, record);
     if saved {
-        // auth.json supersedes the legacy metadata file.
+        // auth.json supersedes the legacy metadata file. Sweep 173
+        // D4: superseding it may orphan a keychain credential this
+        // path must not touch (it would prompt) — leave the cleanup
+        // tombstone so the panel can offer explicit removal.
         if let Some(parent) = path.parent() {
-            let _ = std::fs::remove_file(parent.join(LEGACY_HOSTED_CONNECTION_FILE));
+            let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
+            if legacy.exists() {
+                let _ = std::fs::remove_file(&legacy);
+                mark_legacy_keychain_cleanup(&path, "superseded");
+            }
         }
     }
     saved
@@ -863,13 +1056,18 @@ pub(crate) fn write_private_record(path: &Path, bytes: &[u8]) -> std::io::Result
 /// Delete the stored connection: the metadata file and the keychain
 /// entry. Best-effort.
 fn delete_stored_connection(app: &AppHandle) {
-    // No keychain delete: disconnect must never prompt. A legacy
-    // keychain entry, if any, is orphaned harmlessly and removed
-    // only by the explicit import path.
+    // No keychain delete: disconnect must never prompt. Sweep 173
+    // D4: a legacy record deleted here may orphan its keychain
+    // entry — leave the cleanup tombstone so the panel can offer
+    // explicit removal instead of orphaning it forever.
     if let Some(path) = stored_connection_path(app) {
         delete_stored_connection_file(&path);
         if let Some(parent) = path.parent() {
-            delete_stored_connection_file(&parent.join(LEGACY_HOSTED_CONNECTION_FILE));
+            let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
+            if legacy.exists() {
+                delete_stored_connection_file(&legacy);
+                mark_legacy_keychain_cleanup(&path, "disconnected");
+            }
         }
     }
 }
@@ -898,13 +1096,21 @@ fn keyless_record_matches_connection(
         && record.endpoint == endpoint_for_frontend(connection.provider, &connection.endpoint)
 }
 
-fn update_stored_connection(window: &WebviewWindow, mutate: impl FnOnce(&mut StoredHostedConnection)) {
-    let Ok(windows) = window_chats().lock() else { return };
-    let Some(connection) = windows.hosted.get(window.label()) else { return };
-    let Some(mut record) = read_stored_connection(window.app_handle()) else { return };
+/// Sweep 173 D2: report whether the change was persisted, so the UI
+/// can warn instead of promising a saved consent/model choice that a
+/// failed write silently dropped.
+fn update_stored_connection(
+    window: &WebviewWindow,
+    mutate: impl FnOnce(&mut StoredHostedConnection),
+) -> bool {
+    let Ok(windows) = window_chats().lock() else { return false };
+    let Some(connection) = windows.hosted.get(window.label()) else { return false };
+    let Some(mut record) = read_stored_connection(window.app_handle()) else { return false };
     if record_matches_connection(&record, connection) {
         mutate(&mut record);
-        save_stored_connection(window.app_handle(), &record);
+        save_stored_connection(window.app_handle(), &record)
+    } else {
+        false
     }
 }
 
@@ -2790,6 +2996,87 @@ mod tests {
         let ollama = providers.iter().find(|p| p["id"] == "ollama-local").expect("ollama listed");
         assert_eq!(ollama["configured"], false);
         assert_eq!(ollama["local"], true);
+    }
+
+    /// Sweep 173 D1: legacy plaintext migration removes the legacy
+    /// file only after auth.json is written; a failed save keeps the
+    /// only copy (and still restores this session).
+    #[test]
+    fn legacy_migration_keeps_only_copy_when_save_fails() {
+        let path = temp_hosted_connection_path("migrate-keep");
+        let parent = path.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
+        std::fs::write(&legacy, encode_stored_connection(&stored_openrouter())).expect("legacy file");
+        // Force the save to fail: auth.json's parent is a file.
+        let blocker = parent.join("blocker");
+        std::fs::write(&blocker, "x").expect("blocker file");
+        let bad_path = blocker.join(HOSTED_CONNECTION_FILE);
+        let read = migrate_legacy_plaintext_record(&bad_path, &legacy);
+        assert!(matches!(read, StoredConnectionRead::Present(_)), "record still restores");
+        assert!(legacy.exists(), "failed save must keep the only copy");
+        // A successful save removes the legacy file.
+        let read = migrate_legacy_plaintext_record(&path, &legacy);
+        assert!(matches!(read, StoredConnectionRead::Present(_)));
+        assert!(path.exists(), "auth.json written");
+        assert!(!legacy.exists(), "legacy removed only after the save landed");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// Sweep 173 D3: only a usable auth.json blocks legacy import;
+    /// malformed/keyless auth.json can be overwritten by it.
+    #[test]
+    fn legacy_import_overwrites_unusable_auth_json() {
+        assert_eq!(legacy_import_blocker(&StoredConnectionRead::Absent), None);
+        assert_eq!(legacy_import_blocker(&StoredConnectionRead::Malformed), None);
+        let mut keyless = stored_openrouter();
+        keyless.api_key = String::new();
+        assert_eq!(
+            legacy_import_blocker(&StoredConnectionRead::KeyMissing(keyless)),
+            None
+        );
+        assert_eq!(
+            legacy_import_blocker(&StoredConnectionRead::Present(stored_openrouter())),
+            Some("already_configured")
+        );
+    }
+
+    /// Sweep 173 D4: the cleanup tombstone round-trips and carries
+    /// no key material.
+    #[test]
+    fn legacy_keychain_cleanup_tombstone_round_trips() {
+        let path = temp_hosted_connection_path("cleanup-marker");
+        let parent = path.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        assert!(!legacy_keychain_cleanup_pending_at(&path));
+        mark_legacy_keychain_cleanup(&path, "disconnected");
+        assert!(legacy_keychain_cleanup_pending_at(&path));
+        let raw = std::fs::read_to_string(legacy_keychain_cleanup_path(&path)).expect("marker reads");
+        assert!(raw.contains("disconnected"), "{raw}");
+        assert!(!raw.contains("test-only-key"), "marker carries no key material: {raw}");
+        clear_legacy_keychain_cleanup(&path);
+        assert!(!legacy_keychain_cleanup_pending_at(&path));
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// Sweep 173 D14: keyless/fingerprint-mismatched auth.json is
+    /// not "configured"; a legacy keychain record lists configured
+    /// with legacyKeychainRecord named.
+    #[test]
+    fn ai_provider_listing_requires_key_and_falls_back_to_legacy() {
+        let keyless = r#"{"version":1,"provider":"openrouter","models":["openrouter/free"],"model":"openrouter/free","allow_hosted":true}"#;
+        let listing = ai_provider_listing_from(Some(keyless));
+        assert_eq!(listing["state"], "malformed", "keyless auth.json is not configured: {listing}");
+        assert_eq!(listing["configuredProvider"], serde_json::Value::Null);
+        let mismatched = format!(
+            r#"{{"version":1,"provider":"openrouter","api_key":"test-only-key","key_fingerprint":"{}","models":["openrouter/free"],"model":"openrouter/free","allow_hosted":true}}"#,
+            key_fingerprint("a-different-key")
+        );
+        assert_eq!(ai_provider_listing_from(Some(&mismatched))["state"], "malformed");
+        let legacy = ai_provider_listing_from_source(Some(keyless), true);
+        assert_eq!(legacy["state"], "configured", "legacy record is configured: {legacy}");
+        assert_eq!(legacy["legacyKeychainRecord"], true);
+        assert_eq!(legacy["configuredProvider"], "openrouter");
     }
 
     #[test]

@@ -464,7 +464,11 @@ if (repoReady) {
   check(
     "170 summary-cell non-finite mse passes null, not Infinity",
     twoWaySrc.includes("Number.isFinite(v.mse)") &&
-      twoWaySrc.includes("!Number.isFinite(v.mse)"),
+      twoWaySrc.includes("!Number.isFinite(v.mse)") &&
+      // Sweep 173 D13: pin the exact zero/subnormal guard too, not
+      // just any finiteness mention elsewhere in the file.
+      twoWaySrc.includes("v.mse !== 0") &&
+      twoWaySrc.includes("Math.abs(v.mse) >= 2.2250738585072014e-308"),
     "posthoc mse argument guard",
   );
   // Sweep 171: summary means/SDs ~1e-160 — the restored mse is
@@ -488,9 +492,15 @@ if (repoReady) {
     tinyTable.titles,
   );
   const tinyComps = "error" in tinyOut ? undefined : tinyOut.comparisons;
+  // Sweep 173 D13: assert the documented marker specifically —
+  // runPosthoc returns undefined comparisons (and no label) when the
+  // mse passes null. The old pin passed vacuously for undefined,
+  // an empty array, or any comparisons without P = 0.
   check(
     "171 summary two-way 1e-160 post-hoc has no P = 0 comparisons",
-    !("error" in tinyOut) && !(tinyComps ?? []).some((c) => c.p === 0),
+    !("error" in tinyOut) &&
+      tinyComps === undefined &&
+      tinyOut.comparisonsLabel === undefined,
     "error" in tinyOut ? tinyOut.error : JSON.stringify(tinyComps),
   );
 

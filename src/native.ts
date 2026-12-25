@@ -1272,11 +1272,16 @@ export class TauriAiTransport implements AiChatTransport {
     endpoint?: string,
     model?: string,
   ): Promise<HostedConnect> {
-    const raw = await invoke<Omit<HostedConnect, "toolsModels"> & { tools_models: string[] | null }>(
-      "ai_connect_hosted",
-      { provider, apiKey, endpoint: endpoint ?? null, model: model ?? null },
-    );
-    return { models: raw.models, endpoint: raw.endpoint, model: raw.model, toolsModels: raw.tools_models };
+    const raw = await invoke<
+      Omit<HostedConnect, "toolsModels" | "persisted"> & { tools_models: string[] | null; persisted?: boolean }
+    >("ai_connect_hosted", { provider, apiKey, endpoint: endpoint ?? null, model: model ?? null });
+    return {
+      models: raw.models,
+      endpoint: raw.endpoint,
+      model: raw.model,
+      toolsModels: raw.tools_models,
+      persisted: raw.persisted !== false,
+    };
   }
 
   async restoreHosted(): Promise<HostedRestore | null> {
@@ -1294,16 +1299,24 @@ export class TauriAiTransport implements AiChatTransport {
     };
   }
 
-  importLegacyKeychainKey(): Promise<boolean> {
-    return invoke<boolean>("ai_import_legacy_keychain_key");
+  importLegacyKeychainKey(): Promise<{ imported: boolean; reason: string }> {
+    return invoke<{ imported: boolean; reason: string }>("ai_import_legacy_keychain_key");
   }
 
-  setHostedConsent(allowed: boolean): Promise<void> {
-    return invoke<void>("ai_set_hosted_consent", { allowHosted: allowed });
+  legacyKeychainCleanupPending(): Promise<boolean> {
+    return invoke<boolean>("ai_legacy_keychain_cleanup_pending");
   }
 
-  setHostedModel(model: string | null): Promise<void> {
-    return invoke<void>("ai_set_hosted_model", { model });
+  deleteLegacyKeychainKey(): Promise<boolean> {
+    return invoke<boolean>("ai_delete_legacy_keychain_key");
+  }
+
+  setHostedConsent(allowed: boolean): Promise<boolean> {
+    return invoke<boolean>("ai_set_hosted_consent", { allowHosted: allowed });
+  }
+
+  setHostedModel(model: string | null): Promise<boolean> {
+    return invoke<boolean>("ai_set_hosted_model", { model });
   }
 
   disconnectHosted(provider: HostedAiProviderId): Promise<void> {

@@ -14,7 +14,7 @@ import { expandScript, fingerprintEnv, parseGateArgs, parseShard, pinNeeded } fr
 // @ts-expect-error plain .mjs helper, no types
 import { coverageRawDir, safeCoverageRawDir } from "../../scripts/run-headless-e2e.mjs";
 // @ts-expect-error plain .mjs helper, no types
-import { baselineFloorsOk, isValidSourceRef } from "../../scripts/coverage-report-lib.mjs";
+import { baselineFloorsOk, canWriteBaseline, isValidSourceRef } from "../../scripts/coverage-report-lib.mjs";
 // @ts-expect-error config module, .ts extension for tsx runtime
 import { safeOutputDir } from "../../playwright.config.ts";
 
@@ -178,6 +178,13 @@ check("coverage --check + --update-baseline combo refused",
   read("scripts/coverage-report.mjs").includes("mutually exclusive"));
 check("report fails loud on missing floors",
   read("scripts/coverage-report.mjs").includes("baselineFloorsOk(baseline)"));
+// Sweep 173 D12: --update-baseline refuses a floor --check rejects.
+check("update-baseline refuses floor 0 / non-finite",
+  canWriteBaseline({ servedLinePct: 50, overallLinePct: 40 }) &&
+  !canWriteBaseline({ servedLinePct: 0, overallLinePct: 40 }) &&
+  !canWriteBaseline({ servedLinePct: 50, overallLinePct: 0 }) &&
+  !canWriteBaseline({ servedLinePct: Number.NaN, overallLinePct: 40 }) &&
+  read("scripts/coverage-report.mjs").includes("canWriteBaseline(current.ts)"));
 
 // C6 (Low-Med): sourceRef traversal / malformed raw.
 check("sourceRef shape enforced",

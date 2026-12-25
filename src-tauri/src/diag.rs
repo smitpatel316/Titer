@@ -308,6 +308,110 @@ mod tests {
         }
     }
 
+    /// Sweep 173 D11: simple stdio bindings in `chars`, as
+    /// (position, name, is_stdio) in source order: `let [mut] e =
+    /// stderr();`, `let mut out = io::stdout().lock();`, and plain
+    /// reassignments `e = stderr();`. A binding whose RHS names no
+    /// stdio handle un-tracks the name (shadowed by a file/String).
+    /// The old scanner only saw literal stderr/stdout at the write
+    /// site, so `let mut e = stderr(); e.write_all(..).unwrap();`
+    /// and `writeln!(e, ..).unwrap()` evaded it entirely.
+    fn stdio_bindings(chars: &[char]) -> Vec<(usize, String, bool)> {
+        fn rhs_is_stdio(chars: &[char], from: usize) -> (bool, usize) {
+            // RHS runs to the statement's top-level ';'.
+            let mut depth = 0usize;
+            let mut end = from;
+            while end < chars.len() {
+                match chars[end] {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                    ';' if depth == 0 => break,
+                    _ => {}
+                }
+                end += 1;
+            }
+            let mut is_stdio = false;
+            let mut m = from;
+            while m < end {
+                match ident_at(chars, m) {
+                    Some((ident_end, name)) => {
+                        is_stdio |= name == "stderr" || name == "stdout";
+                        m = ident_end;
+                    }
+                    None => m += 1,
+                }
+            }
+            (is_stdio, end)
+        }
+        let mut bindings = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            let Some((end, name)) = ident_at(chars, i) else {
+                i += 1;
+                continue;
+            };
+            if name == "let" {
+                // let [mut] NAME [: type] = RHS;
+                let mut cursor = skip_ws(chars, end);
+                if let Some((mut_end, word)) = ident_at(chars, cursor) {
+                    if word == "mut" {
+                        cursor = skip_ws(chars, mut_end);
+                    }
+                }
+                if let Some((name_end, bound)) = ident_at(chars, cursor) {
+                    // Find the top-level '=' of this let (skipping a
+                    // type ascription), stopping at ';'.
+                    let mut scan = name_end;
+                    let mut depth = 0usize;
+                    let mut eq = None;
+                    while scan < chars.len() {
+                        match chars[scan] {
+                            '(' | '[' | '{' => depth += 1,
+                            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                            ';' if depth == 0 => break,
+                            '=' if depth == 0 && chars.get(scan + 1) != Some(&'=') => {
+                                eq = Some(scan);
+                                break;
+                            }
+                            _ => {}
+                        }
+                        scan += 1;
+                    }
+                    if let Some(eq) = eq {
+                        let (is_stdio, _) = rhs_is_stdio(chars, eq + 1);
+                        bindings.push((i, bound, is_stdio));
+                    }
+                }
+            } else {
+                // Plain reassignment NAME = RHS; (not ==, <=, >=, !=,
+                // +=, field access, or a let binding handled above).
+                let eq = skip_ws(chars, end);
+                let prev = chars[..i].iter().rposition(|c| !c.is_whitespace());
+                let prev_ok = prev.is_none_or(|at| !matches!(chars[at], '.' | ':' | '&'));
+                if prev_ok
+                    && chars.get(eq) == Some(&'=')
+                    && chars.get(eq + 1) != Some(&'=')
+                    && !matches!(name.as_str(), "let" | "mut" | "if" | "while" | "match" | "return")
+                {
+                    let (is_stdio, _) = rhs_is_stdio(chars, eq + 1);
+                    bindings.push((i, name.clone(), is_stdio));
+                }
+            }
+            i = end;
+        }
+        bindings
+    }
+
+    /// Whether `name` is bound to a stdio handle by the latest
+    /// simple binding before `at` (sweep 173 D11).
+    fn bound_to_stdio(bindings: &[(usize, String, bool)], name: &str, at: usize) -> bool {
+        bindings
+            .iter()
+            .rev()
+            .find(|(pos, bound, _)| *pos < at && bound == name)
+            .is_some_and(|(_, _, is_stdio)| *is_stdio)
+    }
+
     /// Whether the `write_all`/`write_fmt` method call whose name
     /// spans `start..end` is on a stdout/stderr receiver and
     /// unwraps/expects the result — `io::stderr().write_all(..)
@@ -315,7 +419,12 @@ mod tests {
     /// (sweep 171). The receiver is the stretch of the current
     /// statement before the method name; a write to a file, or one
     /// whose error is handled, is not an offender.
-    fn stdio_write_method_unwraps(chars: &[char], start: usize, end: usize) -> bool {
+    fn stdio_write_method_unwraps(
+        chars: &[char],
+        start: usize,
+        end: usize,
+        bindings: &[(usize, String, bool)],
+    ) -> bool {
         let open = skip_ws(chars, end);
         if chars.get(open) != Some(&'(') {
             return false;
@@ -334,7 +443,10 @@ mod tests {
         while m < start {
             match ident_at(chars, m) {
                 Some((ident_end, name)) => {
-                    if name == "stderr" || name == "stdout" {
+                    if name == "stderr"
+                        || name == "stdout"
+                        || bound_to_stdio(bindings, &name, start)
+                    {
                         return true;
                     }
                     m = ident_end;
@@ -350,7 +462,12 @@ mod tests {
     /// same EPIPE panic as the print macros, spelled out. A write to a
     /// file or a String, or one whose error is handled (`let _ =`,
     /// `match`, `map_err`), is not an offender.
-    fn write_to_stdio_unwraps(chars: &[char], open: usize, delim: char) -> bool {
+    fn write_to_stdio_unwraps(
+        chars: &[char],
+        open: usize,
+        delim: char,
+        bindings: &[(usize, String, bool)],
+    ) -> bool {
         let Some(close) = matching_close(chars, open, delim) else {
             return false;
         };
@@ -371,7 +488,9 @@ mod tests {
         while m < arg_end {
             match ident_at(chars, m) {
                 Some((end, name)) => {
-                    to_stdio |= name == "stderr" || name == "stdout";
+                    to_stdio |= name == "stderr"
+                        || name == "stdout"
+                        || bound_to_stdio(bindings, &name, open);
                     m = end;
                 }
                 None => m += 1,
@@ -393,6 +512,7 @@ mod tests {
     /// after the `!`).
     fn bare_print_offenders(text: &str) -> Vec<(usize, String)> {
         let chars = blank_comments_and_literals(text);
+        let bindings = stdio_bindings(&chars);
         let lines: Vec<&str> = text.lines().collect();
         let mut offenders = Vec::new();
         let mut i = 0;
@@ -404,7 +524,7 @@ mod tests {
             let is_print = matches!(name.as_str(), "println" | "eprintln" | "print" | "eprint" | "dbg");
             let is_write = matches!(name.as_str(), "write" | "writeln");
             if matches!(name.as_str(), "write_all" | "write_fmt")
-                && stdio_write_method_unwraps(&chars, i, end)
+                && stdio_write_method_unwraps(&chars, i, end, &bindings)
             {
                 let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
                 offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
@@ -415,7 +535,7 @@ mod tests {
                     let open = skip_ws(&chars, bang + 1);
                     if let Some(&delim) = chars.get(open) {
                         if matches!(delim, '(' | '[' | '{')
-                            && (is_print || write_to_stdio_unwraps(&chars, open, delim))
+                            && (is_print || write_to_stdio_unwraps(&chars, open, delim, &bindings))
                         {
                             let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
                             offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
@@ -463,6 +583,16 @@ mod tests {
             (r##"writeln!(file, "{line}").unwrap();"##, 0),
             (r##"writeln!(s, "x").unwrap();"##, 0),
             (r##"writeln!(io::stderr(), "x").unwrap_or_default();"##, 0),
+            // Sweep 173 D11: variable receivers bound to stdio.
+            (r##"let mut e = stderr(); e.write_all(b"x").unwrap();"##, 1),
+            (r##"let mut e = io::stderr().lock(); writeln!(e, "x").unwrap();"##, 1),
+            (r##"let out = std::io::stdout(); write!(&mut out.clone(), "x").expect("w");"##, 1),
+            ("let mut e = stderr();\ne.write_fmt(args).unwrap();", 1),
+            (r##"let mut e = file; e = stderr(); e.write_all(b"x").unwrap();"##, 1),
+            // Rebound away from stdio / handled / file bindings: clean.
+            (r##"let mut e = stderr(); e = file; e.write_all(b"x").unwrap();"##, 0),
+            (r##"let mut e = stderr(); let _ = e.write_all(b"x");"##, 0),
+            (r##"let mut f = File::create(p).unwrap(); writeln!(f, "x").unwrap();"##, 0),
             (r##"file.write_all(b"x").unwrap();"##, 0),
             (r##"let _ = io::stderr().write_all(b"x");"##, 0),
             (r##"io::stderr().write_all(b"x").unwrap_or_default();"##, 0),

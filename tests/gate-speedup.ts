@@ -165,6 +165,22 @@ const fp = gateFingerprint(fpBase) as string;
 check("valid receipt hits", receiptValid(JSON.stringify({ leg: "types", secs: 1, at: "t", fingerprint: fp }), "types", fp));
 check("empty receipt misses", !receiptValid("", "types", fp));
 check("corrupt receipt misses", !receiptValid("{nope", "types", fp));
+// Sweep 173 D9/D10: publish-failloud is wired into npm test and the
+// scoped gate (with the four formerly leg-less suites), and scoped
+// receipts validate content like gate.mjs, never existence alone.
+check("publish-failloud wired into npm test",
+  leaves.includes("python3 scripts/test-publish-failloud.py"));
+{
+  const scoped = readFileSync(join(ROOT, "scripts/scoped-gate.mjs"), "utf8");
+  for (const leg of ["publish-failloud", "tabbar-double-click", "marketplace-index-fetch",
+                     "nonlinear-4pl-canonical", "prism-4pl-settings-roundtrip"]) {
+    check(`scoped-gate leg ${leg}`, scoped.includes(`["${leg}",`));
+  }
+  check("scoped receipt validates content",
+    scoped.includes("receiptValid(readFileSync(receipt") &&
+    scoped.includes("fingerprint: cache.fingerprint") &&
+    !scoped.includes('writeFileSync(receipt, "passed'));
+}
 check("wrong-leg/fingerprint receipt misses",
   !receiptValid(JSON.stringify({ leg: "lint", secs: 1, at: "t", fingerprint: fp }), "types", fp) &&
   !receiptValid(JSON.stringify({ leg: "types", secs: 1, at: "t", fingerprint: "other" }), "types", fp));

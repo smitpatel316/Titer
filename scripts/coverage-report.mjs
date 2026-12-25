@@ -15,7 +15,7 @@
 // attestation so subset/shard raw cannot raise the floor (C7).
 import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { baselineFloorsOk, canUpdateBaseline, isValidSourceRef, resolveRawDir, unresolvedSrcEntries } from "./coverage-report-lib.mjs";
+import { baselineFloorsOk, canUpdateBaseline, canWriteBaseline, isValidSourceRef, resolveRawDir, unresolvedSrcEntries } from "./coverage-report-lib.mjs";
 
 const root = process.cwd();
 // --raw-dir: report on a merged shard raw dir (docs/gate.md).
@@ -272,6 +272,13 @@ const current = {
   ts: { servedLinePct: Number(servedPct.toFixed(2)), overallLinePct: Number(overallPct.toFixed(2)) },
 };
 if (update) {
+  // Sweep 173 D12: never write a floor --check rejects (0 / non-finite).
+  if (!canWriteBaseline(current.ts)) {
+    console.error(`coverage ratchet: refusing to write baseline ${JSON.stringify(current.ts)} — ` +
+      "a floor must be finite, > 0 and <= 100 (the same rule --check enforces); " +
+      "the raw data is empty or broken, re-run the whole suite");
+    process.exit(1);
+  }
   const prev = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : {};
   for (const key of ["servedLinePct", "overallLinePct"]) {
     if (prev.ts?.[key] != null && current.ts[key] < prev.ts[key]) {

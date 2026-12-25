@@ -1043,6 +1043,21 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
           </p>
         </form>
       )}
+      {chat.warning && (
+        <p role="status" className="text-small text-secondary">
+          {chat.warning}
+        </p>
+      )}
+      {chat.legacyCleanupPending && (
+        <div className="flex flex-col gap-1">
+          <p className="text-small text-secondary">
+            An older AI key is still in your system keychain. Titer no longer uses it.
+          </p>
+          <button type="button" className={helpLink} onClick={() => void chat.deleteLegacyKeychainKey()}>
+            Remove old key from keychain…
+          </button>
+        </div>
+      )}
       {!connected && chat.error && (
         <>
           <p role="alert" className="text-small text-red-700 dark:text-red-400">

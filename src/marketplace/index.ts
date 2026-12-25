@@ -25,6 +25,10 @@ export const DEFAULT_INDEX_URL =
  * install, and every plugin zip is sha256-verified against the index
  * either way. The Tauri CSP connect-src must name this host or the
  * fallback is blocked in the installed app (pinned in tests).
+ * Sweep 173 D6: the index is unsigned, so a substituted mirror
+ * index cannot be authenticated — monotonicity (never replace a
+ * newer index with an older one) and dropping publisherVerified
+ * off-canonical bound the damage; signing is out of scope here.
  */
 export const MIRROR_INDEX_URL =
   "https://cdn.jsdelivr.net/gh/smitpatel316/titer-marketplace@main/index.json";
@@ -141,6 +145,13 @@ export function parseMarketplaceIndex(
   if (v.formatVersion !== 1) {
     errors.push(`Marketplace index formatVersion “${String(v.formatVersion)}” is not supported — this Titer reads format 1.`);
   }
+  // Sweep 173 D6: updatedAt drives index monotonicity (an older
+  // index must not replace a newer cached one), so a present value
+  // must be a real date — any string used to pass, and a missing
+  // one was fabricated as "now", making a stale index look fresh.
+  if (v.updatedAt !== undefined && (typeof v.updatedAt !== "string" || Number.isNaN(Date.parse(v.updatedAt)))) {
+    errors.push("Marketplace index updatedAt must be an ISO date.");
+  }
   if (!Array.isArray(v.listings)) {
     errors.push("Marketplace index must list plugins under “listings”.");
     return { errors };
@@ -245,7 +256,9 @@ export function parseMarketplaceIndex(
   return {
     index: {
       formatVersion: 1,
-      updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : new Date().toISOString(),
+      // Missing updatedAt stays unknown ("") — never fabricated as
+      // now (sweep 173 D6); monotonicity only compares known dates.
+      updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : "",
       listings,
     },
   };

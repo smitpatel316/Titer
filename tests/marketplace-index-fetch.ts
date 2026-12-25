@@ -52,7 +52,7 @@ const listing = (over: Record<string, unknown> = {}) => ({
   }],
   ...over,
 });
-const indexJson = JSON.stringify({ formatVersion: 1, listings: [listing()] });
+const indexJson = JSON.stringify({ formatVersion: 1, updatedAt: "2026-12-20T00:00:00Z", listings: [listing()] });
 
 const stubLoader = {
   loadPluginFromZip: async () => ({ errors: ["stub loader"] }),
@@ -124,7 +124,10 @@ function makeStore(over: Partial<MarketplaceStoreDeps> = {}) {
   const { store: restored } = makeStore({ storage });
   eq("restored store browses cached listings", restored.search("").map((l) => l.name), ["Hello Analysis"]);
   eq("restored origin is cache", restored.getIndexOrigin(), "cache");
-  eq("cached canonical index keeps verification", restored.search("")[0]?.publisherVerified, true);
+  // Sweep 173 D6: cache never confers verification (stored sourceUrl
+  // is writable storage); it returns on the next live canonical fetch.
+  eq("cached index does not confer verification", restored.search("")[0]?.publisherVerified, undefined);
+  check("cache age is read back", restored.getIndexCacheAgeMs() !== null && restored.getIndexCacheAgeMs()! >= 0);
 }
 
 // 3. All hosts fail with the bundled sample loaded: stale notice, no errors, prefix once.
@@ -189,6 +192,59 @@ eq("mirrorMarketplaceUrl refuses other URLs", mirrorMarketplaceUrl("https://exam
   const connect = String(conf.app.security.csp["connect-src"]).split(/\s+/);
   check("CSP connect-src allows the mirror host", connect.includes("https://cdn.jsdelivr.net"), connect.join(" "));
   check("CSP connect-src allows the canonical host", connect.includes("https://raw.githubusercontent.com"));
+}
+
+// 7. Sweep 173 D5: concurrent refreshes — only the latest commits or
+// persists; an older fetch resolving late is superseded.
+{
+  const storage = createMemoryStorage();
+  const deferred: { resolve: (text: string) => void }[] = [];
+  const { store } = makeStore({
+    storage,
+    fetchText: () => new Promise<string>((resolve) => deferred.push({ resolve })),
+  });
+  const olderJson = JSON.stringify({
+    formatVersion: 1, updatedAt: "2026-12-21T00:00:00Z",
+    listings: [listing({ name: "Older Fetch" })],
+  });
+  const newerJson = JSON.stringify({
+    formatVersion: 1, updatedAt: "2026-12-22T00:00:00Z",
+    listings: [listing({ name: "Newer Fetch" })],
+  });
+  const first = store.fetchIndex();
+  const second = store.fetchIndex();
+  // Both first attempts are in flight; resolve the newer first.
+  deferred[1]!.resolve(newerJson);
+  const secondResult = await second;
+  check("newer concurrent fetch commits", !("errors" in secondResult));
+  eq("newer listings on screen", store.search("").map((l) => l.name), ["Newer Fetch"]);
+  deferred[0]!.resolve(olderJson);
+  const firstResult = await first;
+  check("older concurrent fetch is superseded", firstResult.superseded === true, JSON.stringify(firstResult));
+  eq("older fetch did not overwrite listings", store.search("").map((l) => l.name), ["Newer Fetch"]);
+  const cached = JSON.parse(storage.getItem(MARKETPLACE_INDEX_CACHE_KEY) ?? "{}");
+  check("older fetch did not overwrite cache", String(cached.text).includes("Newer Fetch"), String(cached.text));
+}
+
+// 8. Sweep 173 D6: an index older than the loaded one is refused;
+// a malformed updatedAt is rejected; missing updatedAt is unknown,
+// never fabricated as now.
+{
+  const { store } = makeStore({
+    fetchText: async () =>
+      JSON.stringify({ formatVersion: 1, updatedAt: "2026-12-01T00:00:00Z", listings: [listing({ name: "Rolled Back" })] }),
+  });
+  store.loadIndexFromText(indexJson, DEFAULT_INDEX_URL);
+  const result = await store.fetchIndex();
+  check("older index refused as stale", !("errors" in result) && result.stale === true, JSON.stringify(result));
+  eq("newer listings kept", store.search("").map((l) => l.name), ["Hello Analysis"]);
+  const bad = store.loadIndexFromText(
+    JSON.stringify({ formatVersion: 1, updatedAt: "not-a-date", listings: [listing()] }),
+  );
+  check("malformed updatedAt rejected", "errors" in bad, JSON.stringify(bad));
+  const noDate = makeStore().store;
+  const loaded = noDate.loadIndexFromText(JSON.stringify({ formatVersion: 1, listings: [listing()] }));
+  check("missing updatedAt loads as unknown", !("errors" in loaded) && loaded.index.updatedAt === "");
 }
 
 console.log(`\nmarketplace-index-fetch: ${pass} passed, ${fail} failed`);

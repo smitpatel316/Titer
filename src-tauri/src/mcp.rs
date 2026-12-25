@@ -364,7 +364,8 @@ fn job_seq(job_id: &str) -> u64 {
 /// Sweep 171: that held for every tool, not just the script tools —
 /// a rejected feedback call carried its summary/details and a
 /// rejected write-table its rows — so non-script tools log their
-/// argument keys only; the script tools keep the `_chars` count.
+/// argument keys only; the script tools log keys plus the `_chars`
+/// count (sweep 173 D8: no other field values, name included).
 fn rejection_log_args(tool: &str, args: serde_json::Value) -> serde_json::Value {
     let field = match tool {
         "titer_save_saved_script" => "text",
@@ -376,23 +377,27 @@ fn rejection_log_args(tool: &str, args: serde_json::Value) -> serde_json::Value 
             };
         }
     };
-    let mut args = args;
-    if let Some(obj) = args.as_object_mut() {
-        // Sweep 170: remove the field whatever its type — a
-        // non-string text/script (an object or array carrying the
-        // script) used to stay in the log verbatim; only a string
-        // earns the character count.
-        match obj.remove(field) {
-            Some(serde_json::Value::String(text)) => {
-                obj.insert(format!("{field}_chars"), serde_json::json!(text.chars().count()));
-            }
-            Some(_) => {
-                obj.insert(format!("{field}_chars"), serde_json::Value::Null);
-            }
-            None => {}
+    // Sweep 173 D8: script tools log argument keys + the script
+    // length ONLY. The old branch removed text/script but retained
+    // every other field verbatim, so an arbitrary extra field
+    // (details: <secret>, a script name) landed in the Activity log
+    // despite the metadata-only promise.
+    let Some(obj) = args.as_object() else {
+        return serde_json::json!({});
+    };
+    let chars = match obj.get(field) {
+        Some(serde_json::Value::String(text)) => {
+            serde_json::json!(text.chars().count())
         }
-    }
-    args
+        // Sweep 170: a non-string text/script (an object or array
+        // carrying the script) earns no count, never a verbatim log.
+        Some(_) => serde_json::Value::Null,
+        None => return serde_json::json!({ "arg_keys": obj.keys().collect::<Vec<_>>() }),
+    };
+    serde_json::json!({
+        "arg_keys": obj.keys().collect::<Vec<_>>(),
+        format!("{field}_chars"): chars,
+    })
 }
 
 struct RunningServer {
