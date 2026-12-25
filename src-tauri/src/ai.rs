@@ -2978,7 +2978,7 @@ mod tests {
     /// the secret material, in any field.
     #[test]
     fn ai_provider_listing_never_carries_key_material() {
-        let raw = r#"{"version":1,"provider":"custom-openai","api_key":"sk-secret-value","key_fingerprint":"0123456789abcdef","endpoint":"https://example.invalid/v1","models":["vendor/model-a","vendor/embedding-x"],"model":"vendor/model-a","allow_hosted":true}"#;
+        let raw = r#"{"version":1,"provider":"custom-openai","api_key":"sk-secret-value","key_fingerprint":"6a34e9cf66e854e6","endpoint":"https://example.invalid/v1","models":["vendor/model-a","vendor/embedding-x"],"model":"vendor/model-a","allow_hosted":true}"#;
         let listing = ai_provider_listing_from(Some(raw));
         let text = listing.to_string();
         assert!(!text.contains("sk-secret-value"), "key leaked: {text}");
