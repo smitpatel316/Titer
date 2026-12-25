@@ -215,6 +215,7 @@ check("sweep173 A6: alpha validation, extreme SEs, Egger perfect fit, 2x2 valida
   throws(() => binary2x2ToLogRr(bad({ nTreat: 0, eventsTreat: 0 })));
   throws(() => binary2x2ToLogOr(bad({ eventsCtrl: -1 })));
   throws(() => binary2x2ToLogRr(bad({ eventsTreat: 1.5 })));
+});
 
 check("sweep173 C8: funnel filters invalid studies; empty/non-finite is invalid geometry", () => {
   const funnel = buildFunnelPlotData(

@@ -2063,6 +2063,7 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     JSON.stringify(corrCreated[0]?.options.sets) === JSON.stringify(["B", "C"]),
     JSON.stringify(corrCreated[0]?.options),
   );
+}
 // Sweep 173 A16: overriding the graph type of a two-curve profile
 // plan must refuse, not silently drop the second fitted curve.
 {

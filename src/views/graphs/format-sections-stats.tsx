@@ -1121,7 +1121,7 @@ function RegressionControls({
         value={options.regAnalysisId2}
         onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
       />
-      {chosen || options.regAnalysisId2 ? (
+      {chosen || chosen2 ? (
         <>
           <Toggle
             label="Show fitted curve"

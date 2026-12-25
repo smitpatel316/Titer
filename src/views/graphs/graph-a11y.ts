@@ -125,7 +125,11 @@ function plottedSets(data: TableData, tableType?: TableType): DataSet[] {
   const ds = readTable(data);
   if (tableType && hasXColumn(tableType)) return splitXY(ds.columns).ys;
   if (tableType === "grouped") return groupsOf(ds.numeric);
-  if (tableType === "nested") return nestedGroupsOf(ds.numeric);
+  if (tableType === "nested")
+    return nestedGroupsOf(ds.numeric).map((g) => ({
+      name: g.name,
+      columns: g.subgroups.flatMap((sub) => sub.columns),
+    }));
   if (tableType) {
     return ds.numeric
       .filter((c: Column) => c.variableType !== "label")
