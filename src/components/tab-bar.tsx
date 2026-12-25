@@ -1,11 +1,14 @@
 import React from "react";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
+import { shouldOpenTabOnTabBarDoubleClick } from "../lib/tab-bar-double-click";
 
 /** TITER-468: the VS Code-style tab bar across the top of the window.
  *
  * One tab per open project. Click to switch, × to close, drag to reorder,
- * "+" for a blank tab, middle-click to close. A dot marks a tab with
+ * "+" for a blank tab, middle-click to close, double-click the empty
+ * area of the bar for a blank tab (never a tab or its × — see
+ * lib/tab-bar-double-click). A dot marks a tab with
  * unsaved changes (it becomes the × on hover, so a dirty tab is still
  * one click to close — the close handler asks about the changes first).
  *
@@ -85,6 +88,41 @@ export function TabBar({
     tabRefs.current[target.id]?.focus();
   };
 
+  // Double-click the empty area opens a blank tab, like a browser.
+  // One handler pair on the outer bar (events from the scroll region
+  // and tabs bubble up to it); the guard admits only a double-click
+  // whose target is a container itself AND whose two presses both
+  // started there — tabs, close buttons and "+" are excluded, and
+  // double-clicking a × (which closes on the first click, leaving
+  // the second to land on empty area) opens nothing. The bar is not
+  // a Tauri drag region, so the window never claims the gesture as
+  // drag/maximise (the guard also refuses a surface that ever
+  // becomes one). Single clicks have no handler and are unchanged.
+  const barRef = React.useRef<HTMLDivElement | null>(null);
+  const scrollRegionRef = React.useRef<HTMLDivElement | null>(null);
+  const mouseDownsOnEmptyArea = React.useRef<boolean[]>([]);
+  const emptySurfaces = (): unknown[] => [barRef.current, scrollRegionRef.current];
+  const onBarMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    mouseDownsOnEmptyArea.current = [
+      ...mouseDownsOnEmptyArea.current.slice(-1),
+      emptySurfaces().includes(e.target),
+    ];
+  };
+  const onEmptyAreaDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (
+      !shouldOpenTabOnTabBarDoubleClick({
+        target: e.target,
+        emptySurfaces: emptySurfaces(),
+        mouseDownsOnEmptyArea: mouseDownsOnEmptyArea.current,
+      })
+    ) {
+      return;
+    }
+    e.preventDefault();
+    onRequestNewTab();
+  };
+
   // The sidebar's Finder-style insertion line (project-sidebar's
   // dropClass), turned vertical for a horizontal bar: the line sits on
   // the side the drop will land, and the drop lands there — the moveTab
@@ -100,12 +138,20 @@ export function TabBar({
 
   return (
     <>
+    {/* eslint-disable jsx-a11y/interactive-supports-focus -- the
+        double-click-empty-area gesture is a mouse-only enhancement;
+        the keyboard path to a new tab is the "+" button / File ▸ New
+        Tab, and the tablist's roving tabindex belongs to the tabs */}
     <div
+      ref={barRef}
       className="flex h-9 shrink-0 select-none items-stretch border-b border-separator bg-control"
       role="tablist"
       aria-label="Open projects"
+      onMouseDown={onBarMouseDown}
+      onDoubleClick={onEmptyAreaDoubleClick}
     >
-      <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+      {/* eslint-enable jsx-a11y/interactive-supports-focus */}
+      <div ref={scrollRegionRef} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
         {tabs.map((tab, index) => {
           const active = tab.id === activeTabId;
           const dragging = dragId === tab.id;
