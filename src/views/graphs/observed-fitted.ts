@@ -26,6 +26,8 @@ export const OBSERVED_FITTED_SERIES = "Observed vs fitted";
 export interface FittedPoint {
   observed: number;
   fitted: number;
+  /** 1-based source row (residual-vs-row diagnostic). */
+  row?: number;
 }
 
 /** One predictor term's per-row values, or null when the table holds no such
@@ -67,21 +69,27 @@ function linearPredictorPoints(
   columns: Column[],
   outcome: AnalysisResult,
   params: { dependent?: string; predictors?: string[] } | undefined,
-): { observed: number; eta: number }[] | null {
+): { observed: number; eta: number; row: number }[] | null {
   const coefficients = outcome.coefficients ?? [];
   const byTerm = new Map(coefficients.map((c) => [c.term, c.estimate]));
   const b0 = byTerm.get("Intercept");
   if (b0 == null || !Number.isFinite(b0)) return null;
-  const depName = params?.dependent;
   const predNames = coefficients.filter((c) => c.term !== "Intercept").map((c) => c.term);
-  if (!depName || !predNames.length) return null;
-  const dep = columns.find((c) => c.name === depName);
+  if (!predNames.length) return null;
+  // Default dependent (CodeRabbit #560): an analysis created without
+  // params runs with the runner's default — first eligible (non-label)
+  // variable (selectPredictors) — so resolve it the same way instead
+  // of drawing nothing.
+  const dep =
+    params?.dependent !== undefined
+      ? columns.find((c) => c.name === params.dependent)
+      : columns.find((c) => c.variableType !== "label");
   if (!dep) return null;
-  const preds = predNames.map((name) => predictorByRow(columns, name, params.predictors));
+  const preds = predNames.map((name) => predictorByRow(columns, name, params?.predictors));
   if (preds.some((c) => !c)) return null;
   const bs = predNames.map((name) => byTerm.get(name));
   if (bs.some((b) => b == null || !Number.isFinite(b))) return null;
-  const points: { observed: number; eta: number }[] = [];
+  const points: { observed: number; eta: number; row: number }[] = [];
   for (let r = 0; r < dep.byRow.length; r++) {
     const observed = dep.byRow[r];
     if (observed == null) continue;
@@ -96,7 +104,7 @@ function linearPredictorPoints(
       }
       eta += (bs[j] as number) * v;
     }
-    if (complete) points.push({ observed, eta });
+    if (complete) points.push({ observed, eta, row: r + 1 });
   }
   return points;
 }
@@ -110,7 +118,7 @@ export function fittedCounts(
   params: PoissonRegressionParams | undefined,
 ): FittedPoint[] | null {
   const points = linearPredictorPoints(columns, outcome, params);
-  return points?.map((p) => ({ observed: p.observed, fitted: Math.exp(p.eta) })) ?? null;
+  return points?.map((p) => ({ observed: p.observed, fitted: Math.exp(p.eta), row: p.row })) ?? null;
 }
 
 /** The observed outcomes and fitted probabilities of a multiple-logistic
@@ -128,6 +136,7 @@ export function fittedProbabilities(
     points?.map((p) => ({
       observed: p.observed,
       fitted: p.eta >= 0 ? 1 / (1 + Math.exp(-p.eta)) : Math.exp(p.eta) / (1 + Math.exp(p.eta)),
+      row: p.row,
     })) ?? null
   );
 }
@@ -187,7 +196,7 @@ export function fittedLinear(
   params: MultipleRegressionParams | undefined,
 ): FittedPoint[] | null {
   const points = linearPredictorPoints(columns, outcome, params);
-  return points?.map((p) => ({ observed: p.observed, fitted: p.eta })) ?? null;
+  return points?.map((p) => ({ observed: p.observed, fitted: p.eta, row: p.row })) ?? null;
 }
 
 /** Draws the actual-vs-predicted points of a multiple linear
@@ -201,7 +210,7 @@ export function addObservedFittedLinear(
   paint: Paint,
   options: GraphOptions,
 ) {
-  drawFittedPoints(fig, fittedLinear(columns, outcome, params), paint, options, false);
+  drawFittedPoints(fig, fittedLinear(columns, outcome, params), paint, options, false, true);
   const retitle = (axis: "xaxis" | "yaxis", from: string, to: string) => {
     const a = fig.layout[axis] as { title?: { text?: string } } | undefined;
     if (a?.title?.text === from) a.title = { ...a.title, text: to };
@@ -216,6 +225,9 @@ function drawFittedPoints(
   paint: Paint,
   options: GraphOptions,
   noteOverflow: boolean,
+  // Linear actual-vs-predicted values run below zero; counts and
+  // probabilities floor the identity guide at 0.
+  allowNegative = false,
 ) {
   if (!points?.length) return;
   // Keep only drawable points, so the range below is finite by construction,
@@ -234,7 +246,7 @@ function drawFittedPoints(
   const fitted = kept.map((p) => p.fitted);
   const [lo, hi] = extent([...observed, ...fitted]);
   const pad = (hi - lo) * 0.05 || 1;
-  const line: [number, number] = [Math.max(0, lo - pad), hi + pad];
+  const line: [number, number] = [allowNegative ? lo - pad : Math.max(0, lo - pad), hi + pad];
   fig.data = [
     {
       type: "scatter",

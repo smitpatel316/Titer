@@ -26,7 +26,7 @@ import { useFound } from "../../store/use-search";
 import { useZoom, ZOOM_LIMITS, zoomInStep, zoomOutStep } from "../../store/use-zoom";
 import { graphSourceDropDecision, zoomKeyAction } from "../../lib/navigator-zoom";
 import { registerGraphSourceDropHandler, useGraphSourceDrag } from "../../lib/graph-source-drag";
-import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyProblem, type Column } from "../../lib/dataset";
+import { groupsOf, isGrouped, readTable, splitXY, variableObjectsOf, xyDataSetAt, xyProblem, type Column } from "../../lib/dataset";
 import { refBandSets, refLineBandHalfWidth } from "../../lib/reference-band";
 import { xZeroMs } from "../../lib/date-time";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
@@ -1030,12 +1030,21 @@ export function GraphView({ node }: { node: ProjectNode }) {
     regNode2?.analysisType === "nonlinear-regression"
       ? (regNode2.analysisParams as NonlinearRegressionParams)
       : undefined;
+  // Frozen/orphaned second fit: stored result stands, no live re-run
+  // (same handling as Poisson/multiple-logistic below; the export
+  // resolver already read the frozen cachedResult, so screen and
+  // export disagreed after a table edit).
+  const curve2Frozen = Boolean(regNode2?.frozen || regNode2?.orphaned);
+  const curve2Stored =
+    curve2Frozen && regNode2?.cachedResult && !isPluginAnalysisResult(regNode2.cachedResult)
+      ? regNode2.cachedResult
+      : null;
   const curveOutcome2 = useAnalysis(
     type === "xy-scatter" && curveParams2 ? regNode2!.analysisType : undefined,
-    data,
+    curve2Frozen ? undefined : data,
     regNode2?.analysisParams,
   );
-  const curveFit2 = curveOutcome2 && !("error" in curveOutcome2) ? curveOutcome2 : null;
+  const curveFit2 = curve2Stored ?? (curveOutcome2 && !("error" in curveOutcome2) ? curveOutcome2 : null);
   const demingParams = (options.demingAnalysisId ? nodes[options.demingAnalysisId]?.analysisParams : undefined) as
     DemingRegressionParams | undefined;
   // An XY scatter also draws a sibling binding analysis's fitted curve
@@ -1155,15 +1164,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // (no extra R call). Without one it draws only its axes, and the Format
   // panel says to run the analysis first — exactly like the forest plot.
   const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
+  const mlrFrozen = Boolean(mlrAnalysis?.frozen || mlrAnalysis?.orphaned);
+  const mlrStored =
+    mlrFrozen && mlrAnalysis?.cachedResult && !isPluginAnalysisResult(mlrAnalysis.cachedResult)
+      ? mlrAnalysis.cachedResult
+      : null;
   const mlrOutcome = useAnalysis(
     (type === "covariance-heatmap" || type === "observed-fitted" || type === "residuals") &&
       mlrAnalysis?.analysisType === "multiple-regression"
       ? "multiple-regression"
       : undefined,
-    data,
+    mlrFrozen ? undefined : data,
     mlrAnalysis?.analysisParams,
   );
-  const mlrResult = mlrOutcome && !("error" in mlrOutcome) ? mlrOutcome : null;
+  const mlrResult = mlrStored ?? (mlrOutcome && !("error" in mlrOutcome) ? mlrOutcome : null);
   const mlrParams = (mlrAnalysis?.analysisParams ?? undefined) as
     | MultipleRegressionParams
     | undefined;
@@ -1529,7 +1543,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (type === "xy-scatter" && curveParams2 && curveFit2 && curOptions.regShowLine) {
         const { x, ys } = splitXY(curColumns);
         const fitted2 = curveParams2.ys ?? [curveParams2.y ?? ys[0]?.name ?? ""];
-        const y2 = ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ?? ys[0];
+        const y2 =
+          (curveParams2.yColumn !== undefined
+            ? xyDataSetAt(curColumns, curveParams2.yColumn, curveParams2.y ?? fitted2[0])
+            : undefined) ??
+          ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ??
+          ys[0];
         if (x && y2)
           addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...curOptions, fitDash: curOptions.fitDash ?? "dash" }, paint);
       }
@@ -1816,6 +1835,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     curveParams2,
     curveFit2,
     mlrParams,
+    mlrResult,
     bindingFit,
     bindingParams,
     inhibitionFit,

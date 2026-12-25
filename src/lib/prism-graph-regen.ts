@@ -45,6 +45,21 @@ import type { ConvertResult, PrismInputDataSet, PrismTableIndexEntry } from "./p
 import type { PzfxImport } from "./pzfx";
 import type { GraphOptions, GraphType, ProjectNode, TableErrorFormat } from "../store/types";
 
+/** The data sets an analysis selected, when it selected a proper subset
+ *  of its table's sets (CodeRabbit #560): a correlation over B,C of an
+ *  A,B,C table must not regenerate a heatmap including A. Undefined
+ *  when the analysis names no sets or every set (whole-table stands). */
+function analysisSelectedSets(
+  analysis: ProjectNode | undefined,
+  table: ProjectNode | undefined,
+): string[] | undefined {
+  const sets = (analysis?.analysisParams as { sets?: unknown } | undefined)?.sets;
+  if (!Array.isArray(sets) || sets.length === 0 || !sets.every((s) => typeof s === "string")) return undefined;
+  const all = [...new Set((table?.data?.columns ?? []).slice(1))];
+  if (all.length > 0 && all.every((name) => (sets as string[]).includes(name))) return undefined;
+  return sets as string[];
+}
+
 /** A plan's provenance: read from Prism's sidecar, or guessed from the table. */
 export type GraphPlanOrigin = "sidecar" | "heuristic";
 
@@ -565,7 +580,16 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         linkedAnalysisId: ref.analysisNodeId,
         linkedAnalysisName: analysis.name,
         linkOption: target.linkOption,
-        ...(target.extraOptions ? { extraOptions: target.extraOptions } : {}),
+        ...(() => {
+          // Preserve the analysis's selected sets on the result views
+          // that draw table sets (correlation heatmap, estimation).
+          const sets =
+            target.graphType === "heatmap" || target.graphType === "estimation-plot"
+              ? analysisSelectedSets(analysis, sourceTable)
+              : undefined;
+          const extra = { ...target.extraOptions, ...(sets ? { sets } : {}) };
+          return Object.keys(extra).length ? { extraOptions: extra } : {};
+        })(),
         origin: "sidecar",
         reconstructible: true,
       });
@@ -1143,6 +1167,24 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       if (analysis.parentId !== tableId) {
         throw new Error(`Analysis “${analysis.name}” belongs to another table, not “${table.name}”.`);
       }
+      // Kind compatibility (CodeRabbit #560): an ROC analysis on an
+      // xy-scatter was drawn as OLS; enforce the dialog's picker rules
+      // at confirmation too (MCP decisions bypass the picker).
+      const kindOk: Record<string, string[]> = {
+        "xy-scatter": ["nonlinear-regression", "linear-regression", "simple-logistic-regression"],
+        "logistic-curve": ["simple-logistic-regression"],
+        "roc-curve": ["roc-curve"],
+        "estimation-plot": ["compare-two-groups"],
+        "observed-fitted": ["multiple-regression"],
+        residuals: ["multiple-regression"],
+        "covariance-heatmap": ["multiple-regression"],
+      };
+      const allowedKinds = kindOk[graphType];
+      if (allowedKinds && !allowedKinds.includes(analysis.analysisType ?? "")) {
+        throw new Error(
+          `Analysis “${analysis.name}” (${analysis.analysisType ?? "unknown"}) cannot be linked to a “${graphType}” graph — it needs: ${allowedKinds.join(", ")}.`,
+        );
+      }
       linkId = linkedId;
     }
     let secondLinkId: string | undefined;
@@ -1154,14 +1196,23 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       if (!second || second.type !== "analysis" || second.parentId !== tableId) {
         throw new Error(`The second fitted curve's analysis for “${plan.prismTitle}” is gone or belongs to another table.`);
       }
-      secondLinkId = plan.secondLinkedAnalysisId;
+      // Duplicate owner guard (CodeRabbit #560): if Adjust picked the
+      // second fit as the primary too, drawing it twice (solid +
+      // dashed) is never intended — drop the second.
+      secondLinkId = plan.secondLinkedAnalysisId === linkId ? undefined : plan.secondLinkedAnalysisId;
     }
     const tableError: TableErrorFormat | undefined = error === "sd" || error === "sem" ? error : undefined;
+    const setsAnalysisId = linkId ?? (linkOption === "none" ? (linkedId ?? undefined) : undefined);
+    const selectedSets =
+      graphType === plan.graphType && (graphType === "heatmap" || graphType === "estimation-plot")
+        ? analysisSelectedSets(setsAnalysisId ? state.nodes[setsAnalysisId] : undefined, table)
+        : undefined;
     const options: GraphOptions = {
       ...newGraphOptions(graphType, tableError),
       // The plan's extra options (a correlation heatmap's mode) stand
       // only for the graph type they were planned for.
       ...(graphType === plan.graphType ? plan.extraOptions : undefined),
+      ...(selectedSets ? { sets: selectedSets } : {}),
       error,
       title: name,
       ...(linkId && linkOption !== "none" ? { [linkOption]: linkId } : {}),

@@ -114,16 +114,25 @@ export function correlationOf(
   const ys = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
   const mx = xs.reduce((t, v) => t + v, 0) / xs.length;
   const my = ys.reduce((t, v) => t + v, 0) / ys.length;
+  // Normalize deviations by their max magnitude before squaring: at
+  // 1e80 scale sxx*syy overflows (r read 0 for a perfect line), and
+  // sqrt(sxx)*sqrt(syy) alone loses exactness (0.9999999999999998).
+  const dx = xs.map((v) => v - mx);
+  const dy = ys.map((v) => v - my);
+  const scaleX = Math.max(...dx.map(Math.abs));
+  const scaleY = Math.max(...dy.map(Math.abs));
+  if (scaleX === 0 || scaleY === 0) return null;
   let sxy = 0;
   let sxx = 0;
   let syy = 0;
   for (let i = 0; i < xs.length; i++) {
-    sxy += (xs[i] - mx) * (ys[i] - my);
-    sxx += (xs[i] - mx) ** 2;
-    syy += (ys[i] - my) ** 2;
+    const a = dx[i] / scaleX;
+    const b = dy[i] / scaleY;
+    sxy += a * b;
+    sxx += a * a;
+    syy += b * b;
   }
-  if (sxx === 0 || syy === 0) return null;
-  return sxy / Math.sqrt(sxx * syy);
+  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
 }
 
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {

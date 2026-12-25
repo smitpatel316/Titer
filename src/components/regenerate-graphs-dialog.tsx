@@ -248,7 +248,15 @@ export function RegenerateGraphsDialog({
           // (Lane A): nonlinear fits for a curve, t tests for an
           // estimation plot, multiple regressions for its result graphs.
           const linkAnalysisTypes: Record<string, string[]> = {
-            regAnalysisId: ["nonlinear-regression", "linear-regression", "simple-logistic-regression", "roc-curve"],
+            // By graph type (CodeRabbit #560): an ROC analysis only
+            // rides a roc-curve graph — offered on xy-scatter it was
+            // drawn as an OLS regression, not the ROC curve.
+            regAnalysisId:
+              row.graphType === "roc-curve"
+                ? ["roc-curve"]
+                : row.graphType === "logistic-curve"
+                  ? ["simple-logistic-regression"]
+                  : ["nonlinear-regression", "linear-regression", "simple-logistic-regression"],
             ttestAnalysisId: ["compare-two-groups"],
             mlrAnalysisId: ["multiple-regression"],
           };

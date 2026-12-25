@@ -1048,6 +1048,7 @@ function RegressionControls({
   set: SetOptions;
 }) {
   const chosen = analyses.find((a) => a.id === options.regAnalysisId);
+  const chosen2 = analyses.find((a) => a.id === options.regAnalysisId2);
   // A linear regression's line has a band; a nonlinear or logistic curve doesn't.
   const curve = chosen?.analysisType !== "linear-regression";
   return (
@@ -1063,21 +1064,21 @@ function RegressionControls({
         value={options.regAnalysisId2}
         onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
       />
-      {chosen ? (
+      {chosen || chosen2 ? (
         <>
           <Toggle
             label="Show fitted curve"
             checked={options.regShowLine}
             onChange={(regShowLine) => set({ regShowLine })}
           />
-          {!curve && (
+          {chosen && !curve && (
             <Toggle
               label="Show 95% band"
               checked={options.regShowBand}
               onChange={(regShowBand) => set({ regShowBand })}
             />
           )}
-          {!curve && options.regShowBand && (
+          {chosen && !curve && options.regShowBand && (
             <Choice
               label="Band"
               value={options.regBand}
@@ -1088,11 +1089,13 @@ function RegressionControls({
               ]}
             />
           )}
-          <Toggle
-            label="Show fit results"
-            checked={options.regShowEquation}
-            onChange={(regShowEquation) => set({ regShowEquation })}
-          />
+          {chosen ? (
+            <Toggle
+              label="Show fit results"
+              checked={options.regShowEquation}
+              onChange={(regShowEquation) => set({ regShowEquation })}
+            />
+          ) : null}
         </>
       ) : null}
     </>

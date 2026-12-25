@@ -103,10 +103,23 @@ function build(
   // the axes and addMlrResiduals overlays the points, exactly like
   // observed-fitted — fitting Y~X here would draw a different model.
   if (tableType === "multiple") {
-    const layout = xyLayout({ ...given, yScale: "linear" }, "Predicted Y value", 1, {
-      yName: "Residual",
-    });
-    layout.shapes = [zeroLine(given)];
+    // Honor the selected diagnostic (CodeRabbit #560): the Style
+    // panel offers all four modes on MV tables, so the axes follow
+    // the mode addMlrResiduals will draw.
+    const mode = given.residualsAs;
+    const titles: Record<string, [string, string]> = {
+      qq: ["Actual residual", "Predicted residual"],
+      homoscedasticity: ["Predicted Y value", "Absolute residual"],
+      row: ["Row number", "Residual"],
+    };
+    const [xName, yName] = titles[mode] ?? ["Predicted Y value", "Residual"];
+    const layout = xyLayout(
+      { ...given, yScale: "linear", ...(mode === "qq" || mode === "row" ? { xScale: "linear" as const } : {}) },
+      xName,
+      1,
+      { yName },
+    );
+    if (mode !== "qq") layout.shapes = [zeroLine(given)];
     return { data: [], layout };
   }
   const options: GraphOptions = { ...given, yScale: "linear" };
@@ -188,12 +201,22 @@ export function addMlrResiduals(
   if (!points?.length) return;
   const kept = points.filter((pt) => Number.isFinite(pt.observed) && Number.isFinite(pt.fitted));
   if (!kept.length) return;
+  const residuals = kept.map((pt) => pt.observed - pt.fitted);
+  if (options.residualsAs === "qq") {
+    fig.data = qqTraces([{ name: "Residual", values: residuals }], paint, options);
+    return;
+  }
+  const xs =
+    options.residualsAs === "row"
+      ? kept.map((pt, i) => pt.row ?? i + 1)
+      : kept.map((pt) => pt.fitted);
+  const ys = options.residualsAs === "homoscedasticity" ? residuals.map((r) => Math.abs(r)) : residuals;
   fig.data.push({
     type: "scatter",
     mode: "markers",
     name: "Residual",
-    x: kept.map((pt) => pt.fitted),
-    y: kept.map((pt) => pt.observed - pt.fitted),
+    x: xs,
+    y: ys,
     marker: seriesMarker(paint, "Residual", 0),
     hoverinfo: "x+y",
     showlegend: false,

@@ -44,7 +44,7 @@ import {
   type ProjectNode,
   type TableData,
 } from "../../store/types";
-import { groupsOf, readTable, splitXY, type Column, type Dataset } from "../../lib/dataset";
+import { groupsOf, readTable, splitXY, xyDataSetAt, type Column, type Dataset } from "../../lib/dataset";
 import { refBandSets, refLineBandHalfWidth } from "../../lib/reference-band";
 import { computeGroupedDEG } from "../../lib/deg";
 import { mergedGraphData, overlayAnalysisData } from "../../lib/multi-table";
@@ -760,7 +760,12 @@ export async function buildGraphFigure(
     else {
       const { x, ys } = splitXY(columns);
       const fitted = curveParams.ys ?? [curveParams.y ?? ys[0]?.name ?? ""];
-      const y0 = ys.find((s) => s.name === (curveParams.y ?? fitted[0])) ?? ys[0];
+      const y0 =
+        (curveParams.yColumn !== undefined
+          ? xyDataSetAt(columns, curveParams.yColumn, curveParams.y ?? fitted[0])
+          : undefined) ??
+        ys.find((s) => s.name === (curveParams.y ?? fitted[0])) ??
+        ys[0];
       apply(
         "fitted-curve",
         () => {
@@ -793,7 +798,14 @@ export async function buildGraphFigure(
     else {
       const { x, ys } = splitXY(columns);
       const fitted2 = curveParams2.ys ?? [curveParams2.y ?? ys[0]?.name ?? ""];
-      const y2 = ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ?? ys[0];
+      // Honor the pinned yColumn (duplicate Y titles): the runner fit
+      // that dataset, so its curve spans that dataset's X extent.
+      const y2 =
+        (curveParams2.yColumn !== undefined
+          ? xyDataSetAt(columns, curveParams2.yColumn, curveParams2.y ?? fitted2[0])
+          : undefined) ??
+        ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ??
+        ys[0];
       apply(
         "fitted-curve-2",
         () => {
@@ -933,6 +945,8 @@ export async function buildGraphFigure(
       // A linked logistic analysis that errored must say so here, not
       // fall through to the missing-analysis fallback below.
       record("observed-fitted", "error", multiLogisticResolved.error);
+    } else if (mlrResolved.error) {
+      record("observed-fitted", "error", mlrResolved.error);
     } else {
       unlinked("observed-fitted");
     }

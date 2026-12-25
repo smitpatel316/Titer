@@ -64,6 +64,7 @@ import type { McpJob } from "../src/native";
 import { executeListRegenerableGraphs, executeRegenerateGraphs } from "../src/store/mcp-graphs";
 import { correlationOf } from "../src/views/graphs/heatmap";
 import { fittedLinear } from "../src/views/graphs/observed-fitted";
+import { addMlrResiduals } from "../src/views/graphs/residuals";
 
 let failures = 0;
 let checks = 0;
@@ -1890,7 +1891,11 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
       !!created &&
         created.graphType === graphType &&
         (linkOption
-          ? opts?.[linkOption] === plan?.linkedAnalysisId
+          ? // Require the primary link itself first: comparing two
+            // undefineds passed when the plan lost linkedAnalysisId.
+            typeof plan?.linkedAnalysisId === "string" &&
+            plan.linkedAnalysisId.length > 0 &&
+            opts?.[linkOption] === plan.linkedAnalysisId
           : !opts?.regAnalysisId && !opts?.ttestAnalysisId && !opts?.mlrAnalysisId),
       JSON.stringify(opts),
     );
@@ -1927,8 +1932,123 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
   );
   check(
     "R11 fittedLinear is the linear predictor",
-    JSON.stringify(fitted) === JSON.stringify([{ observed: 3, fitted: 3 }, { observed: 5, fitted: 5 }]),
+    JSON.stringify(fitted) ===
+      JSON.stringify([
+        { observed: 3, fitted: 3, row: 1 },
+        { observed: 5, fitted: 5, row: 2 },
+      ]),
     JSON.stringify(fitted),
+  );
+}
+
+
+// ── CodeRabbit #560 remainder pins (2.22.0): overflow-safe Pearson,
+// MLR default dependent, MV residual modes, ROC-kind confirmation
+// guard, duplicate second-fit owner, correlation sets preservation.
+{
+  const col = (name: string, byRow: (number | null)[]) =>
+    ({ name, byRow, values: byRow.filter((v): v is number => v != null), cells: [] }) as never;
+  const big = [1e80, 2e80, 3e80, 4e80];
+  check(
+    "CR560 Pearson at 1e80 scale is 1, not overflow 0",
+    correlationOf(col("a", big), col("b", big.map((v) => v * 2)), "pearson") === 1,
+    "",
+  );
+  const fittedDefault = fittedLinear(
+    [col("Y", [3, 5]), col("X1", [1, 2])] as never,
+    { coefficients: [{ term: "Intercept", estimate: 1 }, { term: "X1", estimate: 2 }] } as never,
+    undefined,
+  );
+  check(
+    "CR560 fittedLinear resolves the runner's default dependent",
+    JSON.stringify(fittedDefault) ===
+      JSON.stringify([
+        { observed: 3, fitted: 3, row: 1 },
+        { observed: 5, fitted: 5, row: 2 },
+      ]),
+    JSON.stringify(fittedDefault),
+  );
+  const mlrCols = [col("Y", [1, 4, 9]), col("X1", [1, 2, 3])] as never;
+  const mlrOutcome = { coefficients: [{ term: "Intercept", estimate: 0 }, { term: "X1", estimate: 2 }] } as never;
+  const mlrParams = { dependent: "Y", predictors: ["X1"] } as never;
+  const paint = new Proxy({}, { get: () => () => "#000" }) as never;
+  const traceOf = (mode: string) => {
+    const fig = { data: [] as unknown[], layout: {} } as never;
+    addMlrResiduals(fig, mlrCols, mlrOutcome, mlrParams, paint, { residualsAs: mode } as never);
+    return (fig as { data: { x?: number[]; y?: number[] }[] }).data;
+  };
+  check(
+    "CR560 MLR residuals honor homoscedasticity + row modes",
+    JSON.stringify(traceOf("homoscedasticity")[0]?.y) === JSON.stringify([1, 0, 3]) &&
+      JSON.stringify(traceOf("row")[0]?.x) === JSON.stringify([1, 2, 3]) &&
+      traceOf("qq").length === 2,
+    JSON.stringify(traceOf("row")),
+  );
+  // Confirmation guards over a synthetic project.
+  const nodes: Record<string, ProjectNode> = {
+    tbl: {
+      id: "tbl", type: "table", name: "Data", parentId: null, tableType: "xy",
+      data: { columns: ["Title", "A", "B", "C"], rows: [] },
+    } as ProjectNode,
+    roc: { id: "roc", type: "analysis", name: "ROC", parentId: "tbl", analysisType: "roc-curve" } as ProjectNode,
+    fitA: { id: "fitA", type: "analysis", name: "Fit A", parentId: "tbl", analysisType: "nonlinear-regression" } as ProjectNode,
+    fitB: { id: "fitB", type: "analysis", name: "Fit B", parentId: "tbl", analysisType: "nonlinear-regression" } as ProjectNode,
+    tbl2: {
+      id: "tbl2", type: "table", name: "Vars", parentId: null, tableType: "multiple",
+      data: { columns: ["Title", "A", "B", "C"], rows: [] },
+    } as ProjectNode,
+    corr: {
+      id: "corr", type: "analysis", name: "Corr", parentId: "tbl2", analysisType: "correlation",
+      analysisParams: { sets: ["B", "C"] },
+    } as ProjectNode,
+  };
+  const depsFor = (created: { graphType: string; options: Record<string, unknown> }[]) => ({
+    getState: () => ({ nodes }),
+    createGraph: (parentId: string, graphType: GraphType, options?: unknown) => {
+      const id = `cr560-graph-${created.length + 1}`;
+      created.push({ graphType, options: options as Record<string, unknown> });
+      nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType, graphOptions: options as never };
+      return id;
+    },
+    renameNode: (id: string, name: string) => { if (nodes[id]) nodes[id].name = name; },
+  });
+  const plan = (over: Partial<GraphPlan>): GraphPlan =>
+    ({
+      proposalId: "cr560", prismTitle: "G", sourceTableId: "tbl", sourceTableName: "Data",
+      graphType: "xy-scatter", error: "none", origin: "sidecar", reconstructible: true, ...over,
+    }) as GraphPlan;
+  let threw = "";
+  try {
+    applyRegenDecisions(
+      [plan({ linkedAnalysisId: "roc" })],
+      [{ proposalId: "cr560", action: "confirm" }],
+      depsFor([]),
+    );
+  } catch (err) {
+    threw = err instanceof Error ? err.message : String(err);
+  }
+  check("CR560 ROC analysis refused on xy-scatter at confirmation", threw.includes("cannot be linked"), threw);
+  const dupCreated: { graphType: string; options: Record<string, unknown> }[] = [];
+  applyRegenDecisions(
+    [plan({ linkedAnalysisId: "fitA", secondLinkedAnalysisId: "fitB" })],
+    [{ proposalId: "cr560", action: "confirm", overrides: { linkedAnalysisId: "fitB" } }],
+    depsFor(dupCreated),
+  );
+  check(
+    "CR560 duplicate second-fit owner dropped",
+    dupCreated[0]?.options.regAnalysisId === "fitB" && dupCreated[0]?.options.regAnalysisId2 === undefined,
+    JSON.stringify(dupCreated[0]?.options),
+  );
+  const corrCreated: { graphType: string; options: Record<string, unknown> }[] = [];
+  applyRegenDecisions(
+    [plan({ graphType: "heatmap", sourceTableId: "tbl2", linkedAnalysisId: "corr", linkOption: "none", extraOptions: { heatmapCorrelation: "pearson" } })],
+    [{ proposalId: "cr560", action: "confirm" }],
+    depsFor(corrCreated),
+  );
+  check(
+    "CR560 correlation sets preserved on regenerated heatmap",
+    JSON.stringify(corrCreated[0]?.options.sets) === JSON.stringify(["B", "C"]),
+    JSON.stringify(corrCreated[0]?.options),
   );
 }
 
