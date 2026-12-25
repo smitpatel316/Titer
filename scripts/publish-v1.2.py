@@ -254,7 +254,9 @@ def wait_token_live(token, tries=36, need=6):
     for i in range(tries):
         st, _ = http("GET", f"{CHANNEL_BASE}/_upload/__token_probe__?head=1",
                      headers={"X-Upload-Token": token}, timeout=30)
-        if st not in (403, 0):
+        # Only 404 proves the rotated secret authenticated (key absent);
+        # a 401/5xx from a sick edge must not count toward fleet-wide.
+        if st == 404:
             good += 1
             print(f"upload token: probe {i + 1}: HTTP {st} ({good}/{need} consecutive)")
             if good >= need:
@@ -432,6 +434,9 @@ def main():
                          "publish before any upload — never silently "
                          "reset build/floor (2.20.0 build-1 incident).")
     args = ap.parse_args()
+    if args.staging and (args.raise_min_to_latest or (args.min_reason or "").strip()):
+        print("ERROR: --raise-min-to-latest/--min-reason do not apply to a staging publish (fixed floor 0); refusing to silently ignore them")
+        return 1
     version = args.version
     manifest_key = "channel/staging-version.json" if args.staging else "channel/version.json"
     channel = "staging" if args.staging else "production"
@@ -517,7 +522,13 @@ def main():
                   "genuine first publish).")
             return 1
     prev_startup = (current or {}).get("startup") or {}
+    if not isinstance(prev_startup, dict):
+        print(f"ERROR: current manifest startup is {prev_startup!r}, expected an object; aborting before any upload")
+        return 1
     prev_plats = prev_startup.get("platforms") or {}
+    if not isinstance(prev_plats, dict):
+        print(f"ERROR: current manifest startup.platforms is {prev_plats!r}, expected an object; aborting before any upload")
+        return 1
     if args.staging:
         build = 0
         min_version, min_build = "0.0.0", 0
@@ -548,8 +559,14 @@ def main():
         # rises only when older versions are actually broken, named via
         # --raise-min-to-latest --min-reason "<breakage>".
         prev_mac = prev_plats.get("mac") or {}
-        raise_reason = (args.min_reason or getattr(args, "raise_min_reason", None) or "").strip()
-        if args.raise_min_to_latest or getattr(args, "raise_min_reason", None):
+        if not isinstance(prev_mac, dict):
+            print(f"ERROR: current manifest mac platform is {prev_mac!r}, expected an object; aborting before any upload")
+            return 1
+        raise_reason = (args.min_reason or "").strip()
+        if raise_reason and not args.raise_min_to_latest:
+            print("ERROR: --min-reason without --raise-min-to-latest would be silently ignored; pass both or neither")
+            return 1
+        if args.raise_min_to_latest:
             if not raise_reason:
                 print("ERROR: --raise-min-to-latest requires --min-reason "
                       "naming the specific breakage in older versions")
@@ -560,8 +577,11 @@ def main():
             # No silent floor defaults: if the live manifest lacks the
             # floor, guessing one could force-update (or un-force) the
             # whole fleet. Fail loud instead.
-            if not prev_mac.get("minVersion") \
-                    or not isinstance(prev_mac.get("minBuild"), int):
+            if not isinstance(prev_mac.get("minVersion"), str) \
+                    or not prev_mac.get("minVersion") \
+                    or not isinstance(prev_mac.get("minBuild"), int) \
+                    or isinstance(prev_mac.get("minBuild"), bool) \
+                    or prev_mac.get("minBuild") < 1:
                 print(f"ERROR: current manifest mac platform floor is "
                       f"minVersion={prev_mac.get('minVersion')!r} "
                       f"minBuild={prev_mac.get('minBuild')!r}; refusing "
@@ -628,12 +648,30 @@ def main():
     # --- publisher signatures (verify BEFORE any upload) ---
     sigs = {}
     if args.signatures:
-        with open(args.signatures) as f:
-            sigs = json.load(f)
+        try:
+            with open(args.signatures) as f:
+                sigs = json.load(f)
+        except Exception as e:
+            print(f"ERROR: --signatures file is unreadable/unparseable: {e}")
+            return 1
+        if not isinstance(sigs, dict):
+            print("ERROR: --signatures JSON must be an object {update,updateArm64,updateX64: base64}")
+            return 1
+        unknown = sorted(set(sigs) - {"update", "updateArm64", "updateX64"})
+        if unknown:
+            print(f"ERROR: --signatures has unknown field(s) {unknown} (typo would silently leave an asset unsigned)")
+            return 1
     if args.publisher_pubkey != PUBLISHER_PUBLIC_KEY_B64:
         print("WARNING: publisher pubkey OVERRIDDEN (test only) — signatures "
               "will NOT verify in production clients")
-    pubkey = base64.b64decode(args.publisher_pubkey)
+    try:
+        pubkey = base64.b64decode(args.publisher_pubkey, validate=True)
+    except Exception:
+        print("ERROR: --publisher-pubkey is not valid base64")
+        return 1
+    if len(pubkey) != 32:
+        print(f"ERROR: --publisher-pubkey must decode to 32 bytes, got {len(pubkey)}")
+        return 1
     arch_labels = {"update": "legacy", "updateArm64": "arm64", "updateX64": "x64"}
     for field, label in arch_labels.items():
         asset = manifest.get(field)
@@ -646,6 +684,9 @@ def main():
                 return 1
             print(f"signature {field}: absent (compat window)")
             continue
+        if not isinstance(sig_b64, str):
+            print(f"ERROR: signature {field} is not a base64 string")
+            return 1
         try:
             sig = base64.b64decode(sig_b64, validate=True)
         except Exception:
