@@ -51,13 +51,15 @@ test("sweep170 a refused Tab commit mid-run keeps the run: fix, Tab, Return land
   await page.keyboard.press("Tab"); // run starts at X, lands on integer-only Y1
   await page.keyboard.type("1.5");
   await page.keyboard.press("Tab"); // refused: editor stays open on Y1
-  await expect.poll(() => activeCell(page)).toBe("grid-cell-table-0-2");
-  await expect(input).toHaveValue("1.5");
+  // The editor is its own textbox (the idle grid input carries
+  // aria-activedescendant), so pin the open editor by role + value.
+  const editor = page.getByRole("textbox", { name: /Y1, row 1/ });
+  await expect(editor).toHaveValue("1.5");
 
   // Fix the value and Tab again: the run continues from X (the refused
   // Tab must not have extended or restarted it), so Return after Y2
   // still lands under X, one row down — not under Y1.
-  await input.fill("15");
+  await editor.fill("15");
   await page.keyboard.press("Tab");
   await page.keyboard.type("500");
   await page.keyboard.press("Enter");
