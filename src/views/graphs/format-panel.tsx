@@ -21,6 +21,7 @@ import { Row, Section, Stepper } from "../../components/inspector";
 import { useProjectStore } from "../../store/use-project-store";
 import { allConstantNames } from "../../lib/info-sheets";
 import { paletteColor, paletteOf, reversedPalette, savedPalette, withoutColors } from "../../lib/palettes";
+import { applyStylePresetToOptions, BUILTIN_STYLE_PRESETS } from "../../lib/graph-style-presets";
 import {
   clamp,
   GRAPH_LIMITS,
@@ -475,6 +476,20 @@ export function FormatPanel(props: Props) {
 
       {style && (
         <Section title="Style" icon={<PaintBrushIcon />} {...fold("Style")} action={reset(STYLE_OPTIONS)}>
+          {/* Builtin style presets (wired 2.22.0): appearance only —
+              titles, ranges and data-bound fields are preserved. */}
+          <Choice
+            label="Style preset"
+            value=""
+            onChange={(id) => {
+              const preset = BUILTIN_STYLE_PRESETS.find((p) => p.id === id);
+              if (preset) set(applyStylePresetToOptions(options, preset));
+            }}
+            items={[
+              { value: "", label: "Choose a preset…" },
+              ...BUILTIN_STYLE_PRESETS.map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
           {style}
         </Section>
       )}
