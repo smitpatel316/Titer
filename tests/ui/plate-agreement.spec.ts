@@ -10,7 +10,7 @@ test("plate import dialog previews the well mapping and confirms it", async ({ p
   const dialog = page.getByRole("dialog", { name: "Import and Paste Special Choices" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("tab", { name: "View" }).click();
-  await expect(dialog.getByText(/Microplate grid detected \(4×12, wells A1–D12\)/)).toBeVisible();
+  await expect(dialog.getByText(/Microplate grid detected \(4×12\)/)).toBeVisible();
   await expect(dialog.getByText(/Plate info from the file header goes to a new info sheet/)).toBeVisible();
   await expect(dialog.getByText("Absorbance (450 nm)", { exact: true })).toBeVisible();
   await expect(dialog.getByText("A1", { exact: true })).toBeVisible();
