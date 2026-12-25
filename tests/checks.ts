@@ -73694,7 +73694,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     ["2.22.0", "2.21.0", "2.20.0"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.21.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.22.0")), [], "already on the current version sees nothing");
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.21.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
