@@ -374,10 +374,16 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
   // minColumns is a floor only: the runners validate the group and subgroup
   // counts themselves (a nested t test needs exactly 2 groups, a nested
   // ANOVA 3+, each with subcolumns holding values).
-  "nested-t-test": { label: "Nested t test", minColumns: 2, run: (c, p) => runNestedTTest(c, p) },
+  "nested-t-test": {
+    label: "Nested t test",
+    minColumns: 2,
+    requiredPackages: ["lme4"],
+    run: (c, p) => runNestedTTest(c, p),
+  },
   "nested-anova": {
     label: "Nested one-way ANOVA",
     minColumns: 3,
+    requiredPackages: ["lme4"],
     run: (c, p) => runNestedAnova(c, p as NestedAnovaParams),
   },
   "correlation-matrix": {

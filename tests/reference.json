@@ -54586,6 +54586,18 @@
    {
     "label": "Subcolumns (Treated)",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.7071067812
+   },
+   {
+    "label": "SD (residual)",
+    "value": 1
+   },
+   {
+    "label": "ICC",
+    "value": 0.3333333333
    }
   ],
   "groups": [
@@ -54606,7 +54618,7 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns). Student's t test (equal variances assumed) comparing “Control” with “Treated”.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns). Comparing “Control” with “Treated” (df = 4).",
   "summary": "Averaging the subcolumns first (the nested design), “Control”'s mean differs significantly from “Treated”'s by 4.667 (95% CI 2.597 to 6.736, P = 0.00332)."
  },
  "nested-anova nested3 {\"posthoc\":\"none\"}": {
@@ -54664,6 +54676,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.8164965809
+   },
+   {
+    "label": "SD (residual)",
+    "value": 1
    }
   ],
   "groups": [
@@ -54692,7 +54712,7 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns).",
   "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041).",
   "checks": [
    {
@@ -54760,6 +54780,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.8164965809
+   },
+   {
+    "label": "SD (residual)",
+    "value": 1
    }
   ],
   "groups": [
@@ -54788,7 +54816,7 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances, followed by Tukey's multiple comparisons test.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Tukey's multiple comparisons test.",
   "comparisons": [
    {
     "group1": "Control",
@@ -54877,6 +54905,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.8164965809
+   },
+   {
+    "label": "SD (residual)",
+    "value": 1
    }
   ],
   "groups": [
@@ -54905,7 +54941,7 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances, followed by Bonferroni-corrected multiple comparisons.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Bonferroni-corrected multiple comparisons.",
   "comparisons": [
    {
     "group1": "Control",
@@ -54944,23 +54980,23 @@
   "effectSizes": [
    {
     "effect": "Between groups",
-    "eta2": 0.9583223776,
-    "partialEta2": 0.9583223776,
-    "cohensF": 4.795173738,
-    "partialEta2Lo": 0.7270004055,
-    "partialEta2Hi": 0.9742564185,
-    "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268,
-    "omega2Lo": 0.7270004055,
-    "omega2Hi": 0.9742564185,
-    "partialOmega2Lo": 0.7270004055,
-    "partialOmega2Hi": 0.9742564185
+    "eta2": 0.9583680485,
+    "partialEta2": 0.9583680485,
+    "cohensF": 4.797917526,
+    "partialEta2Lo": 0.7272673311,
+    "partialEta2Hi": 0.9742844018,
+    "omega2": 0.9379823917,
+    "partialOmega2": 0.9379823917,
+    "omega2Lo": 0.7272673311,
+    "omega2Hi": 0.9742844018,
+    "partialOmega2Lo": 0.7272673311,
+    "partialOmega2Hi": 0.9742844018
    }
   ],
   "stats": [
    {
     "label": "F",
-    "value": 68.98107353
+    "value": 69.06003775
    },
    {
     "label": "DFn",
@@ -54972,16 +55008,16 @@
    },
    {
     "label": "P value",
-    "value": 0.00007239503891,
+    "value": 0.00007215730564,
     "p": true
    },
    {
     "label": "SS between groups",
-    "value": 14.64180077
+    "value": 14.64992975
    },
    {
     "label": "SS within groups",
-    "value": 0.6367746989
+    "value": 0.6363997283
    },
    {
     "label": "Grand mean",
@@ -54994,6 +55030,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.318547413
+   },
+   {
+    "label": "SD (residual)",
+    "value": 0.1173988979
    }
   ],
   "groups": [
@@ -55022,7 +55066,7 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns).",
   "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001).",
   "checks": [
    {
@@ -55040,23 +55084,23 @@
   "effectSizes": [
    {
     "effect": "Between groups",
-    "eta2": 0.9583223776,
-    "partialEta2": 0.9583223776,
-    "cohensF": 4.795173738,
-    "partialEta2Lo": 0.7270004055,
-    "partialEta2Hi": 0.9742564185,
-    "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268,
-    "omega2Lo": 0.7270004055,
-    "omega2Hi": 0.9742564185,
-    "partialOmega2Lo": 0.7270004055,
-    "partialOmega2Hi": 0.9742564185
+    "eta2": 0.9583680485,
+    "partialEta2": 0.9583680485,
+    "cohensF": 4.797917526,
+    "partialEta2Lo": 0.7272673311,
+    "partialEta2Hi": 0.9742844018,
+    "omega2": 0.9379823917,
+    "partialOmega2": 0.9379823917,
+    "omega2Lo": 0.7272673311,
+    "omega2Hi": 0.9742844018,
+    "partialOmega2Lo": 0.7272673311,
+    "partialOmega2Hi": 0.9742844018
    }
   ],
   "stats": [
    {
     "label": "F",
-    "value": 68.98107353
+    "value": 69.06003775
    },
    {
     "label": "DFn",
@@ -55068,16 +55112,16 @@
    },
    {
     "label": "P value",
-    "value": 0.00007239503891,
+    "value": 0.00007215730564,
     "p": true
    },
    {
     "label": "SS between groups",
-    "value": 14.64180077
+    "value": 14.64992975
    },
    {
     "label": "SS within groups",
-    "value": 0.6367746989
+    "value": 0.6363997283
    },
    {
     "label": "Grand mean",
@@ -55090,6 +55134,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.318547413
+   },
+   {
+    "label": "SD (residual)",
+    "value": 0.1173988979
    }
   ],
   "groups": [
@@ -55118,25 +55170,25 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances, followed by Tukey's multiple comparisons test.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Tukey's multiple comparisons test.",
   "comparisons": [
    {
     "group1": "Control",
     "group2": "Treated",
-    "diff": -1.682942708,
-    "p": 0.00177044109
+    "diff": -1.683376736,
+    "p": 0.00176529735
    },
    {
     "group1": "Control",
     "group2": "High",
-    "diff": -3.12109375,
-    "p": 0.00005706444402
+    "diff": -3.121961806,
+    "p": 0.00005687569579
    },
    {
     "group1": "Treated",
     "group2": "High",
-    "diff": -1.438151042,
-    "p": 0.003982732802
+    "diff": -1.438585069,
+    "p": 0.003970780225
    }
   ],
   "comparisonsLabel": "Tukey's multiple comparisons test",
@@ -55157,23 +55209,23 @@
   "effectSizes": [
    {
     "effect": "Between groups",
-    "eta2": 0.9583223776,
-    "partialEta2": 0.9583223776,
-    "cohensF": 4.795173738,
-    "partialEta2Lo": 0.7270004055,
-    "partialEta2Hi": 0.9742564185,
-    "omega2": 0.9379148268,
-    "partialOmega2": 0.9379148268,
-    "omega2Lo": 0.7270004055,
-    "omega2Hi": 0.9742564185,
-    "partialOmega2Lo": 0.7270004055,
-    "partialOmega2Hi": 0.9742564185
+    "eta2": 0.9583680485,
+    "partialEta2": 0.9583680485,
+    "cohensF": 4.797917526,
+    "partialEta2Lo": 0.7272673311,
+    "partialEta2Hi": 0.9742844018,
+    "omega2": 0.9379823917,
+    "partialOmega2": 0.9379823917,
+    "omega2Lo": 0.7272673311,
+    "omega2Hi": 0.9742844018,
+    "partialOmega2Lo": 0.7272673311,
+    "partialOmega2Hi": 0.9742844018
    }
   ],
   "stats": [
    {
     "label": "F",
-    "value": 68.98107353
+    "value": 69.06003775
    },
    {
     "label": "DFn",
@@ -55185,16 +55237,16 @@
    },
    {
     "label": "P value",
-    "value": 0.00007239503891,
+    "value": 0.00007215730564,
     "p": true
    },
    {
     "label": "SS between groups",
-    "value": 14.64180077
+    "value": 14.64992975
    },
    {
     "label": "SS within groups",
-    "value": 0.6367746989
+    "value": 0.6363997283
    },
    {
     "label": "Grand mean",
@@ -55207,6 +55259,14 @@
    {
     "label": "Groups",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0.318547413
+   },
+   {
+    "label": "SD (residual)",
+    "value": 0.1173988979
    }
   ],
   "groups": [
@@ -55235,25 +55295,25 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). One-way ANOVA on the subcolumn means, assuming normal distributions with equal variances, followed by Bonferroni-corrected multiple comparisons.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Bonferroni-corrected multiple comparisons.",
   "comparisons": [
    {
     "group1": "Control",
     "group2": "Treated",
-    "diff": -1.682942708,
-    "p": 0.002186456026
+    "diff": -1.683376736,
+    "p": 0.002180047923
    },
    {
     "group1": "Control",
     "group2": "High",
-    "diff": -3.12109375,
-    "p": 0.00006936790796
+    "diff": -3.121961806,
+    "p": 0.0000691386786
    },
    {
     "group1": "Treated",
     "group2": "High",
-    "diff": -1.438151042,
-    "p": 0.004960154227
+    "diff": -1.438585069,
+    "p": 0.004945087265
    }
   ],
   "comparisonsLabel": "Bonferroni-corrected multiple comparisons",
@@ -55280,7 +55340,7 @@
   "stats": [
    {
     "label": "t",
-    "value": 12.39354671
+    "value": 10.53248942
    },
    {
     "label": "df",
@@ -55288,7 +55348,7 @@
    },
    {
     "label": "P value",
-    "value": 0.001131872995,
+    "value": 0.001827934182,
     "p": true
    },
    {
@@ -55305,11 +55365,11 @@
    },
    {
     "label": "95% CI lower",
-    "value": 3.963826495
+    "value": 3.721839005
    },
    {
     "label": "95% CI upper",
-    "value": 6.702840171
+    "value": 6.944827662
    },
    {
     "label": "Subcolumns (Control)",
@@ -55318,6 +55378,18 @@
    {
     "label": "Subcolumns (Treated)",
     "value": 3
+   },
+   {
+    "label": "SD (subcolumns)",
+    "value": 0
+   },
+   {
+    "label": "SD (residual)",
+    "value": 0.9607689228
+   },
+   {
+    "label": "ICC",
+    "value": 0
    }
   ],
   "groups": [
@@ -55338,8 +55410,8 @@
     "n": 3
    }
   ],
-  "notes": "Ran on subcolumn means — one value per animal/subject, not the individual replicate values — for “Control” (2 subcolumns), “Treated” (3 subcolumns). Subgroup “Control:S2” had no values and was left out. Student's t test (equal variances assumed) comparing “Control” with “Treated”.",
-  "summary": "Averaging the subcolumns first (the nested design), “Control”'s mean differs significantly from “Treated”'s by 5.333 (95% CI 3.964 to 6.703, P = 0.001132)."
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (2 subcolumns), “Treated” (3 subcolumns). Between-subcolumn variance was estimated at zero (singular fit), so variance was pooled across observations while keeping denominator df based on subcolumn count. Subgroup “Control:S2” had no values and was left out. Comparing “Control” with “Treated” (df = 3).",
+  "summary": "Averaging the subcolumns first (the nested design), “Control”'s mean differs significantly from “Treated”'s by 5.333 (95% CI 3.722 to 6.945, P = 0.001828)."
  },
  "correlation-matrix multiple {\"method\":\"pearson\"}": {
   "testType": "correlation-matrix",

@@ -1,12 +1,24 @@
 // Shared reading for Nested-table tests. A column "A:S1:R1" belongs to group
 // "A", subgroup "S1" (see `nestedGroupsOf`); the replicates are its sibling
-// columns. Unlike the Grouped-table tests (one observation per cell), these
-// run on one value per subgroup: the mean of its replicate columns, so several
-// measurements from one animal (or subject) count once — the Prism nested
-// tests' answer to pseudoreplication.
+// columns. Nested t-test and nested one-way ANOVA fit a REML mixed-effects
+// model on the raw replicate observations with a random intercept per
+// subcolumn (`y ~ group + (1 | subcolumn)`), matching GraphPad Prism 11.2.
+// When estimated between-subcolumn variance is positive on a balanced table,
+// this coincides exactly with testing the subcolumn means; when
+// within-subcolumn variance dominates (singular fit), REML clamps
+// σ²_subcolumn = 0 and pools variance instead of discarding it.
 import type { Column } from "../types";
 import { nestedGroupsOf } from "../../lib/dataset";
 import { mean } from "../../lib/summary";
+
+/** One raw observation for a nested REML mixed-effects fit. */
+export interface NestedObs {
+  y: number;
+  /** 1-based group index in table order. */
+  group: number;
+  /** 1-based populated subcolumn index across the table. */
+  subcolumn: number;
+}
 
 /** One group's subcolumn means: one value per subgroup holding numbers. */
 export interface NestedMeans {
@@ -60,15 +72,83 @@ export function nestedMeans(columns: Column[]): { groups: NestedMeans[]; dropped
   return { groups, dropped: groups.flatMap((g) => g.dropped) };
 }
 
-/** The sentence every nested test's notes open with: the test ran on subcolumn
- *  means (one value per animal/subject), which groups, and how many subcolumns
- *  each group contributed — so an unbalanced table shows its imbalance. */
+/** Raw observations plus group/subcolumn summaries for nested REML fits.
+ *  Empty subcolumns are dropped and reported in `dropped`; excluded cells
+ *  are already stripped by `readTable`. */
+export function nestedObservations(columns: Column[]): {
+  obs: NestedObs[];
+  groups: NestedMeans[];
+  dropped: string[];
+  subCount: number;
+  allSingle: boolean;
+  equalSubSizes: boolean;
+  subSize: number;
+} {
+  const obs: NestedObs[] = [];
+  let subCount = 0;
+  let allSingle = true;
+  let subSize = -1;
+  let equalSubSizes = true;
+  const groups = nestedGroupsOf(columns).map((g, gi) => {
+    const means: number[] = [];
+    const dropped: string[] = [];
+    for (const s of g.subgroups) {
+      const values = s.columns.flatMap((c) => c.values);
+      if (!values.length) {
+        dropped.push(`${g.name}:${s.name}`);
+      } else {
+        subCount++;
+        if (values.length > 1) allSingle = false;
+        if (subSize < 0) subSize = values.length;
+        else if (values.length !== subSize) equalSubSizes = false;
+        means.push(subgroupMean(values));
+        for (const y of values) {
+          obs.push({ y, group: gi + 1, subcolumn: subCount });
+        }
+      }
+    }
+    return { name: g.name, means, subgroups: g.subgroups.length, dropped };
+  });
+  return {
+    obs,
+    groups,
+    dropped: groups.flatMap((g) => g.dropped),
+    subCount,
+    allSingle,
+    equalSubSizes: equalSubSizes && subSize > 0,
+    subSize: subSize > 0 ? subSize : 0,
+  };
+}
+
+/** The sentence every nested test's notes open with: which model ran, which
+ *  groups, and how many subcolumns each group contributed — so an unbalanced
+ *  table shows its imbalance. */
 export function meansStatement(groups: NestedMeans[]): string {
   const counts = groups
     .map((g) => `“${g.name}” (${g.means.length} subcolumn${g.means.length === 1 ? "" : "s"})`)
     .join(", ");
   return (
     `Ran on subcolumn means — one value per animal/subject, not the individual replicate values — ` + `for ${counts}.`
+  );
+}
+
+/** Opening sentence for nested REML mixed-effects notes. */
+export function remlStatement(groups: NestedMeans[], singular: boolean, allSingle: boolean): string {
+  const counts = groups
+    .map((g) => `“${g.name}” (${g.means.length} subcolumn${g.means.length === 1 ? "" : "s"})`)
+    .join(", ");
+  if (allSingle) {
+    return (
+      `Each subcolumn had a single value (no within-subcolumn replication), so ran on those values ` +
+      `for ${counts}.`
+    );
+  }
+  const pooled = singular
+    ? " Between-subcolumn variance was estimated at zero (singular fit), so variance was pooled across observations while keeping denominator df based on subcolumn count."
+    : "";
+  return (
+    `Nested mixed-effects model fitted by REML with a random intercept per subcolumn ` +
+    `for ${counts}.${pooled}`
   );
 }
 
