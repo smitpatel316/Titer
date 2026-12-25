@@ -53,6 +53,8 @@ export type AnalysisType =
   | "cox-proportional-hazards"
   | "mixed-effects"
   | "bland-altman"
+  | "meta-analysis"
+  | "nca-pk"
   | "icc"
   | "kappa"
   | "roc-curve"
@@ -2262,12 +2264,30 @@ export type AnalysisParams = DataSetsParam &
     | CoxParams
     | FrequencyDistributionParams
     | RocParams
+    | MetaAnalysisParams
+    | NcaParams
     | MonteCarloParams
     | TransformDataParams
     | TransformConcentrationsParams
     | NormalizeParams
     | PlotFunctionParams
   );
+
+/** Params for "meta-analysis" (Column table: effect-size column, then
+ *  standard-error column; row titles name the studies). */
+export interface MetaAnalysisParams {
+  /** Pooling model; omitted = REML random-effects. */
+  method?: "fixed" | "dl" | "reml";
+}
+
+/** Params for "nca-pk" (XY table: X = time, each Y = a concentration
+ *  profile). */
+export interface NcaParams {
+  /** Administered dose; omitted = no CL/F or Vz/F. */
+  dose?: number;
+  route?: "extravascular" | "iv-bolus";
+  aucMethod?: "linear-up-log-down" | "linear";
+}
 
 /** Params for "survival" (Survival table): the test comparing the curves — log-rank,
  *  log-rank for trend (groups in a meaningful order, 3 or more), or Gehan-Breslow-Wilcoxon

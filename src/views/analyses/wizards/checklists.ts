@@ -39,6 +39,8 @@ export type ChecklistKey =
   | "deming-regression"
   | "simple-logistic-regression"
   | "bland-altman"
+  | "meta-analysis"
+  | "nca-pk"
   | "icc"
   | "kappa"
   | "roc-curve"
@@ -1148,6 +1150,50 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
         assumption:
           "Each sample contributes one pair — repeats of the same sample need averaging (or a repeated-measures variant) first.",
         ifNot: "Counting repeat pairs as independent samples makes the limits look tighter than the method agreement really is.",
+      },
+    ],
+  },
+  "meta-analysis": {
+    title: "Meta-analysis — checklist",
+    whenToUse:
+      "Use this to pool one effect size per study (each row a study, with its standard error) into a single estimate, and to measure how much the studies disagree beyond sampling error.",
+    items: [
+      {
+        assumption:
+          "Each row is one independent study: the first chosen column holds its effect size, the second its standard error. Ratio measures (OR, RR, HR) are entered as log ratios.",
+        ifNot: "Overlapping cohorts or ratio measures entered unlogged pool into a number with no meaning; derive log effect + SE from each study's reported CI first.",
+      },
+      {
+        assumption:
+          "The pooling model matches the question: random-effects (REML/DL) when true effects plausibly vary between studies, fixed-effects only when one true effect is credible.",
+        ifNot: "A fixed-effects interval under real heterogeneity (high I²) is far too narrow; report tau² and the prediction interval alongside the pooled effect.",
+      },
+      {
+        assumption:
+          "Small-study effects are checked: Egger's test and the per-study weights show whether small, imprecise studies drive the result.",
+        ifNot: "A significant Egger intercept can mean publication bias; the pooled effect then overstates the benefit and needs a sensitivity analysis.",
+      },
+    ],
+  },
+  "nca-pk": {
+    title: "NCA pharmacokinetics — checklist",
+    whenToUse:
+      "Use this for a time–concentration profile (X = time, each Y = one profile) when you need exposure and disposition summaries — Cmax, Tmax, AUC, half-life, clearance — without a compartmental model.",
+    items: [
+      {
+        assumption:
+          "Times are strictly increasing in one unit, concentrations are non-negative in one unit, and sampling covers absorption and a log-linear terminal phase (at least 3 terminal points).",
+        ifNot: "Without a terminal phase lambda_z, half-life and AUC0-inf are extrapolations of noise; report AUC0-last and say so.",
+      },
+      {
+        assumption:
+          "The extrapolated share of AUC0-inf is small (a common rule: under ~20%).",
+        ifNot: "A large extrapolated share means clearance and Vz/F rest on the extrapolation; sample longer or report AUC0-last.",
+      },
+      {
+        assumption:
+          "Dose and route are right: extravascular gives CL/F and Vz/F (bioavailability unknown), IV bolus gives CL, Vz, Vss with C0 back-extrapolated.",
+        ifNot: "Calling an oral CL/F 'clearance' without the /F overstates what is known when F is unknown.",
       },
     ],
   },

@@ -107,7 +107,7 @@ export const PARAMS = {
   // validates its own. The stack runner refuses a cross-family value with a
   // clean error (the spline-lowess precedent), so it needs no PARAM_CHOICES
   // narrowing.
-  method: [...CORRELATION_METHODS, "spline", "lowess", "rout", "grubbs", ...P_VALUE_STACK_METHODS],
+  method: [...CORRELATION_METHODS, "spline", "lowess", "rout", "grubbs", "fixed", "dl", "reml", ...P_VALUE_STACK_METHODS],
   mode: CORRELATION_MODES, design: TWO_WAY_DESIGNS, posthocTarget: POSTHOC_TARGETS, posthocFamily: POSTHOC_FAMILIES, correction: [...CORRECTIONS, ...MULTIPLE_T_TEST_CORRECTIONS], curveTest: CURVE_TESTS, compare: CURVE_COMPARISONS,
   // Nonlinear regression framework (plan 26): weighting, model comparison,
   // global fitting, fixed parameters and bounds.
@@ -307,6 +307,9 @@ export const PARAMS = {
   rowRange: "row-range",
   rowFilter: "row-filter",
   columnFilter: "column-filter",
+  dose: "number",
+  route: ["extravascular", "iv-bolus"],
+  aucMethod: ["linear-up-log-down", "linear"],
 } satisfies Record<ParamKey, ParamKind>;
 
 export const PARAM_DEFAULTS: Record<string, Record<string, unknown>> = {
@@ -541,6 +544,8 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
     "differenceSd", "nonlinearModel", "nonlinearParameter", "anovaEffect", "sets",
   ],
   "bland-altman": ["sets"],
+  "meta-analysis": ["method", "sets"],
+  "nca-pk": ["dose", "route", "aucMethod", "sets"],
   icc: ["sets"],
   kappa: ["sets"],
   "roc-curve": ["truth", "score", "positive", "sets"],

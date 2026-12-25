@@ -1354,6 +1354,45 @@
       }
     ]
   },
+  "meta-analysis": {
+    "label": "Meta-analysis (pool studies)",
+    "min_columns": 2,
+    "offered_on": [
+      "column"
+    ],
+    "params": [
+      {
+        "name": "method",
+        "type": "string",
+        "enum": [
+          "pearson",
+          "spearman",
+          "kendall",
+          "spline",
+          "lowess",
+          "rout",
+          "grubbs",
+          "fixed",
+          "dl",
+          "reml",
+          "bonferroni",
+          "sidak",
+          "holm",
+          "holm-sidak",
+          "bh",
+          "bky",
+          "by"
+        ],
+        "required": false
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "mixed-effects": {
     "label": "Mixed-effects model",
     "min_columns": 3,
@@ -1867,6 +1906,44 @@
         "min": 0.01,
         "max": 50.0,
         "default": 5,
+        "required": false
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
+  "nca-pk": {
+    "label": "NCA pharmacokinetics (AUC, half-life, clearance)",
+    "min_columns": 2,
+    "offered_on": [
+      "xy"
+    ],
+    "params": [
+      {
+        "name": "dose",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "route",
+        "type": "string",
+        "enum": [
+          "extravascular",
+          "iv-bolus"
+        ],
+        "required": false
+      },
+      {
+        "name": "aucMethod",
+        "type": "string",
+        "enum": [
+          "linear-up-log-down",
+          "linear"
+        ],
         "required": false
       },
       {

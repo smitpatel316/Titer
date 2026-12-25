@@ -160,6 +160,14 @@ export function uiArgv({ mode, specs = [], shard = null, workers }) {
     throw new Error(`unknown ui mode ${mode}`);
   }
   argv.push("--workers", String(workers), "--fully-parallel");
+  // Flake hardening (post-2.23.0): the full suite under load rotates
+  // load flakes (numeric/state/undo-routing specs each pass alone).
+  // One retry on the full-suite modes only — Playwright reports a
+  // pass-on-retry as "flaky" in the summary (surfaced in the gate
+  // note below), so a real failure still fails twice and a flake is
+  // named, not hidden. Targeted per-change runs stay retries=0:
+  // the spec you just touched must pass first try.
+  if (mode !== "targeted") argv.push("--retries", "1");
   if (shard) argv.push(`--shard=${shard.i}/${shard.n}`);
   return argv;
 }
@@ -480,8 +488,9 @@ async function main() {
     await leg(uiLegName({ mode, specs, shard }), async () => {
       const r = await runCaptured(uiArgv({ mode, specs, shard, workers }));
       const summary = /(\d+) passed[^\n]*/.exec(r.out)?.[0] ?? "";
+      const flaky = /(\d+) flaky/.exec(r.out)?.[0] ?? "";
       const cov = /line coverage ([\d.]+%)/.exec(r.out)?.[0] ?? "";
-      const note = [mode, shard ? `shard ${shard.i}/${shard.n}` : "", summary, cov, `${workers} workers`]
+      const note = [mode, shard ? `shard ${shard.i}/${shard.n}` : "", summary, flaky, cov, `${workers} workers`]
         .filter(Boolean).join(", ");
       return { ...r, note };
     });

@@ -3015,7 +3015,8 @@ export async function convertPrism(
     } else if (
       analysisClass === "CONTINGENCY_TABLE" ||
       analysisClass === "CORRELATION" ||
-      analysisClass === "MULTIPLE_LINEAR_REGRESSION"
+      analysisClass === "MULTIPLE_LINEAR_REGRESSION" ||
+      analysisClass === "MULTIPLE_LOGISTIC_REGRESSION"
     ) {
       // Seq 963 remainder: contingency / correlation / multiple linear
       // regression import (the reverse of the writer tranche; shapes
@@ -3259,6 +3260,10 @@ export async function convertPrism(
           continue;
         }
       } else {
+        // Multiple logistic (seq963d specimen, Dec 25 2026): same
+        // model shape as MLR minus regressionType/weighting, plus
+        // outcome0/outcome1 values and a confidence block.
+        const isLogistic963 = analysisClass === "MULTIPLE_LOGISTIC_REGRESSION";
         const model = content.model;
         const dependentUid = model?.dependentVariable?.col?.uid;
         const dependent = setNameOf(dependentUid);
@@ -3286,19 +3291,26 @@ export async function convertPrism(
         // "Control:Mean") — columns that do not exist. A missing
         // model/dependent is named first, above: it is the more
         // specific reason even on the wrong table shape.
-        if (parentEntry?.format !== "multivariable") {
+        // Logistic exception (seq963d): Prism runs multiple logistic
+        // regression on a Column-format table too (the captured
+        // specimen's table is format "column"), so that shape
+        // imports; MLR stays multivariable-only (its specimen shape).
+        if (
+          parentEntry?.format !== "multivariable" &&
+          !(isLogistic963 && parentEntry?.format === "column")
+        ) {
           report.analysesUnsupported.push(
-            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? `the source table is ${parentEntry?.format ?? "unknown"}, not a multivariable table`})`,
+            `${name} (${analysisClass} — ${unsupportedReason ?? `the source table is ${parentEntry?.format ?? "unknown"}, not a multivariable table`})`,
           );
           continue;
         }
-        if (model && model.regressionType !== "LS")
+        if (!isLogistic963 && model && model.regressionType !== "LS")
           fail(
             model.regressionType
               ? `the model's regression type is ${model.regressionType} — only LS (least squares) is transferred`
               : "the model names no regression type — only LS (least squares) is transferred",
           );
-        if (model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING")
+        if (!isLogistic963 && model?.weighting?.type && model.weighting.type !== "NO_WEIGHTING")
           fail(`the model is weighted (${model.weighting.type}) — weighted multiple regression is not transferred`);
         // Exactly one INTERCEPT component (sweep 161): zero is a
         // no-intercept model Titer cannot express (its runner always
@@ -3352,7 +3364,7 @@ export async function convertPrism(
         }
         if (!expressible || predictors.length === 0) {
           report.analysesUnsupported.push(
-            `${name} (MULTIPLE_LINEAR_REGRESSION — ${unsupportedReason ?? "the model has no predictors"})`,
+            `${name} (${analysisClass} — ${unsupportedReason ?? "the model has no predictors"})`,
           );
           continue;
         }
@@ -3362,20 +3374,41 @@ export async function convertPrism(
         if (inputs.length > 0) {
           const problem = setsProblem963(1);
           if (problem) {
-            report.analysesUnsupported.push(`${name} (MULTIPLE_LINEAR_REGRESSION — ${problem})`);
+            report.analysesUnsupported.push(`${name} (${analysisClass} — ${problem})`);
             continue;
           }
           sets = inputNames as string[];
           if (!sets.includes(dependent!) || predictors.some((p) => !sets.includes(p))) {
             report.analysesUnsupported.push(
-              `${name} (MULTIPLE_LINEAR_REGRESSION — a model variable is not among the sheet's input datasets)`,
+              `${name} (${analysisClass} — a model variable is not among the sheet's input datasets)`,
             );
             continue;
           }
         } else {
           sets = [dependent!, ...predictors];
         }
-        [nodeType, nodeParams] = ["multiple-regression", { dependent, predictors, sets }];
+        if (isLogistic963) {
+          const o0 = (model as { outcome0?: { value?: string } } | undefined)?.outcome0?.value;
+          const o1 = (model as { outcome1?: { value?: string } } | undefined)?.outcome1?.value;
+          if ((o0 !== undefined && o0 !== "0") || (o1 !== undefined && o1 !== "1")) {
+            report.analysesUnsupported.push(
+              `${name} (MULTIPLE_LOGISTIC_REGRESSION — outcome values are ${o0 ?? "?"} / ${o1 ?? "?"}, not 0 / 1; Titer's multiple logistic regression reads a 0/1 outcome)`,
+            );
+            continue;
+          }
+          const ci = content.confidence?.ciMethod;
+          [nodeType, nodeParams] = [
+            "multiple-logistic-regression",
+            {
+              dependent,
+              predictors,
+              sets,
+              ...(ci === "PROFILE_LIKELIHOOD" ? { ciMethod: "profile" as const } : {}),
+            },
+          ];
+        } else {
+          [nodeType, nodeParams] = ["multiple-regression", { dependent, predictors, sets }];
+        }
       }
       const node: ProjectNode = {
         id: genId("analysis"),

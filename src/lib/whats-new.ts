@@ -39,6 +39,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.24.0",
+    title: "Titer 2.24.0 \u2014 meta-analysis and NCA pharmacokinetics analyses, Prism multiple-logistic round-trip, graph screen-reader summaries",
+    items: [
+      "New analyses: Meta-analysis pools one effect size + standard error per study (fixed-effects, DerSimonian-Laird or REML random-effects, with Cochran's Q, I\u00b2, tau\u00b2, prediction interval and Egger's asymmetry test) from a Column table; NCA pharmacokinetics summarises XY time\u2013concentration profiles (Cmax, Tmax, AUC/AUMC, lambda_z, half-life, MRT, and CL/F + Vz/F with a dose). Both are in the Analyze picker with checklists, and AI assistants can run them too (66 analysis types now).",
+      "Prism: multiple logistic regression now writes to .prism and imports back \u2014 captured and proofed against real Prism 11.2 (converged fit, profile-likelihood intervals), including on Column-format tables as Prism itself runs it.",
+      "Accessibility: every graph now carries a visually hidden screen-reader summary \u2014 a per-series numeric table (N, min, max, mean, median) with no extra tab stops.",
+      "Gate hardening: the full E2E suite retries a load-flaked spec once and reports it as flaky instead of failing the release gate on a rotating timeout; targeted per-change runs stay strict.",
+    ],
+  },
+  {
     version: "2.23.0",
     title: "Titer 2.23.0 \u2014 reproducibility wired up, plate/Excel/Office import, sweep 173+174 fixes",
     items: [

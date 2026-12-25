@@ -311,6 +311,17 @@ export function answersFromParams(
     case "icc":
     case "kappa":
       return { sets: storedStrings(p, "sets") ?? [] };
+    case "meta-analysis":
+      return {
+        sets: storedStrings(p, "sets") ?? [],
+        method: storedString(p, "method") ?? "reml",
+      };
+    case "nca-pk":
+      return {
+        dose: storedNumber(p, "dose") ?? 0,
+        route: storedString(p, "route") ?? "extravascular",
+        aucMethod: storedString(p, "aucMethod") ?? "linear-up-log-down",
+      };
     case "roc-curve": {
       const out: Answers = {
         truth: storedString(p, "truth") ?? "",

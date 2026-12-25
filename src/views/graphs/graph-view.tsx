@@ -39,6 +39,7 @@ import { infoSheetsOf, resolveGraphOptions } from "../../lib/info-sheets";
 import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHasValueAxis, graphSeriesDataset, plotColumns, settingsAxis } from ".";
 import { effectiveFlowParams, isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { FlowPlotBar } from "./flow-plot-bar";
+import { GraphA11ySummary } from "./graph-a11y-summary";
 import { useFlowGateEdit } from "./flow-gate-edit";
 import {
   appendGatePopulation,
@@ -2705,6 +2706,16 @@ export function GraphView({ node }: { node: ProjectNode }) {
             </div>
           )}
         </div>
+        {/* Screen-reader summary (post-2.23.0 wiring): visually hidden
+            per-series numeric table, zero tab stops. */}
+        {data && (
+          <GraphA11ySummary
+            title={node.name}
+            graphType={type}
+            data={data}
+            tableType={parent?.tableType}
+          />
+        )}
         {/* The drawing bar, over the desk above the graph, on a graph with axes. */}
         {hasData && (axes.x || axes.y) && (
           <div className="absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2">

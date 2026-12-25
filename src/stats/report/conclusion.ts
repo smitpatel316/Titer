@@ -625,6 +625,26 @@ export function conclusionOf(
       return `${q(A)} reads on average ${num(Math.abs(bias))} ${bias > 0 ? "higher" : "lower"} than ${q(B)} over the ${num(n)} pairs (the bias), and 95% of the differences lie between ${num(lo)} and ${num(hi)} (the limits of agreement).`;
     }
 
+    case "meta-analysis": {
+      const est = stat("Pooled effect");
+      const [lo, hi] = [stat("Pooled effect 95% CI lower"), stat("Pooled effect 95% CI upper")];
+      const k = stat("Studies (k)");
+      const i2 = stat("I² (%)");
+      const pv = stat("P value (pooled effect)");
+      if (est == null) return undefined;
+      const het = i2 == null ? "" : i2 >= 75 ? " — heterogeneity is high, so the pooled mean hides real between-study differences; read the prediction interval" : i2 >= 50 ? " — heterogeneity is substantial" : i2 >= 25 ? " — heterogeneity is moderate" : " — heterogeneity is low";
+      return `Across ${num(k)} studies the pooled effect is ${num(est)} (${ci(lo, hi)}${pv != null ? `, ${P(pv)}` : ""}), with I² = ${num(i2)}%${het}.`;
+    }
+
+    case "nca-pk": {
+      const cmax = stat("Cmax");
+      const tmax = stat("Tmax");
+      const auc = stat("AUC0-inf (observed Clast)");
+      const half = stat("Half-life");
+      if (cmax == null) return undefined;
+      return `Peak concentration ${num(cmax)} at time ${num(tmax)}; total exposure AUC0-inf ${num(auc)} with a terminal half-life of ${num(half)} (same time unit as X).`;
+    }
+
     case "icc": {
       const v = stat("ICC(2,1) two-way random, absolute agreement, single measure");
       const [lo, hi] = [stat("ICC(2,1) 95% CI lower"), stat("ICC(2,1) 95% CI upper")];

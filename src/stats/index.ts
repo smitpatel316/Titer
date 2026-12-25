@@ -45,6 +45,8 @@ import type {
   PrincipalComponentAnalysisParams,
   RmAnovaParams,
   RocParams,
+  MetaAnalysisParams,
+  NcaParams,
   ShapiroWilkParams,
   SplineLowessParams,
   SmoothDifferentiateIntegrateParams,
@@ -111,6 +113,8 @@ import { runExtractRearrange } from "./multiple/extract-rearrange";
 import { runSelectTransform } from "./multiple/select-transform";
 import { runMixedEffects } from "./mixed/mixed-effects";
 import { runBlandAltman } from "./column/bland-altman";
+import { runMetaAnalysisAnalysis } from "./column/meta-analysis-run";
+import { runNcaAnalysis } from "./xy/nca-run";
 import { runIcc } from "./column/icc";
 import { runKappa } from "./column/kappa";
 import { runRocCurve } from "./column/roc-curve";
@@ -481,6 +485,16 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     run: (c, p) => runMixedEffects(c, p as MixedEffectsParams),
   },
   "bland-altman": { label: "Bland-Altman method comparison", minColumns: 2, run: (c) => runBlandAltman(c) },
+  "meta-analysis": {
+    label: "Meta-analysis (pool studies)",
+    minColumns: 2,
+    run: (c, p, t) => runMetaAnalysisAnalysis(c, p as MetaAnalysisParams, t),
+  },
+  "nca-pk": {
+    label: "NCA pharmacokinetics (AUC, half-life, clearance)",
+    minColumns: 2,
+    run: (c, p) => runNcaAnalysis(c, p as NcaParams),
+  },
   icc: { label: "Intraclass correlation (ICC)", minColumns: 2, run: (c) => runIcc(c) },
   kappa: { label: "Kappa (categorical agreement)", minColumns: 2, run: (c) => runKappa(c) },
   // minColumns 1: the truth column may be text ("Diseased"/"Healthy"), so a

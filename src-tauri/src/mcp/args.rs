@@ -401,6 +401,8 @@ pub(super) const ANALYSIS_TYPES: &[&str] = &[
     "p-value-stack",
     "monte-carlo",
     "bland-altman",
+    "meta-analysis",
+    "nca-pk",
     "icc",
     "kappa",
     "roc-curve",

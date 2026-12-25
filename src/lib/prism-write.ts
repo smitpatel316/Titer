@@ -2556,6 +2556,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         node.analysisType === "correlation" ||
         node.analysisType === "correlation-matrix" ||
         node.analysisType === "multiple-regression" ||
+        node.analysisType === "multiple-logistic-regression" ||
         node.analysisType === "descriptive-statistics" ||
         node.analysisType === "roc-curve" ||
         node.analysisType === "nested-t-test" ||
@@ -3493,16 +3494,25 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             );
           }
         } else {
-          // multiple-regression
+          // multiple-regression / multiple-logistic-regression
+          // (logistic shape: seq963d specimen captured Dec 25 2026 in
+          // real Prism 11.2 — MULTIPLE_LOGISTIC_REGRESSION, outcome
+          // 0/1, profile-likelihood CI default, diagnostics/graph
+          // defaults verbatim from that specimen).
           // Table shape (sweep 161): the specimen MLR sheet sits on a
           // multivariable table; on any other written format it
           // registers instead of pointing at a table Prism would not
           // read as Multiple Variables.
-          if (table.tableType !== "multiple")
+          // Logistic exception (seq963d specimen): Prism runs
+          // multiple logistic regression on a Column table, so that
+          // shape writes too; MLR needs the multivariable shape.
+          const logisticColumn963 =
+            kind === "multiple-logistic-regression" && table.tableType === "column" && info.format === "column";
+          if (table.tableType !== "multiple" && !logisticColumn963)
             reasons.push(`its table “${table.name}” is not a Multiple Variables table`);
-          else if (info.format !== "multivariable")
+          else if (info.format !== "multivariable" && !logisticColumn963)
             reasons.push(
-              `its table “${table.name}” was written as a ${info.format} table, not multivariable — a multiple-regression sheet needs the multivariable shape`,
+              `its table “${table.name}” was written as a ${info.format} table, not multivariable — a ${kind} sheet needs the multivariable shape`,
             );
           const dependent = typeof params.dependent === "string" ? params.dependent : undefined;
           if (!dependent) reasons.push("its dependent variable is not named");
@@ -3599,6 +3609,62 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           }
           const dep = inputOf(depPos);
           const vars = [dep, ...predInputs];
+          if (kind === "multiple-logistic-regression") {
+            emit963(
+              "MULTIPLE_LOGISTIC_REGRESSION",
+              "analyses/multiple_logistic_regression/parameters.schema.json",
+              "0.1.0",
+              { major: 8, minor: 3, subminor: 0, build: 0 },
+              vars.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                model: {
+                  dependentVariable: colOf(dep),
+                  modelDef: [
+                    { componentType: "INTERCEPT", variables: [] },
+                    ...predInputs.map((p) => ({ componentType: "ADDITIVE", variables: [colOf(p)] })),
+                  ],
+                  variableInfo: vars.map((v) => ({ variable: colOf(v), variableType: "CONTINUOUS" })),
+                  outcome0: { value: "0", label: "0" },
+                  outcome1: { value: "1", label: "1" },
+                  updateAutoReferenceLevels: true,
+                },
+                modelComparison: { method: "NO", alpha: 0.05 },
+                confidence: {
+                  calcCI: true,
+                  ciMethod: params.ciMethod === "profile" ? "PROFILE_LIKELIHOOD" : "WALD",
+                  calcSE: true,
+                  confidenceLevel: 95.0,
+                  ciOutputFormat: "RANGE",
+                },
+                diagnostics: {
+                  oddsRatio: true,
+                  parSignificanceTest: false,
+                  parCorrelation: false,
+                  parMulticollinearity: false,
+                  r2MF: false,
+                  r2CS: false,
+                  r2NA: false,
+                  r2TJ: true,
+                  logLikelihood: false,
+                  deviance: false,
+                  aicc: true,
+                  hlTest: true,
+                  likelihoodRatioTest: false,
+                  classificationTable: true,
+                  rowClassification: true,
+                  classificationCutoff: 0.5,
+                  roc: true,
+                  alpha: 0.05,
+                },
+                graph: {
+                  curveBands: { type: "NONE", level: 95.0 },
+                  plots: ["PREDICTED_VS_OBSERVED", "LOGISTIC_PLOT", "ROC_CURVE_PLOT"],
+                },
+                output: output963,
+              },
+            );
+            continue;
+          }
           emit963(
             "MULTIPLE_LINEAR_REGRESSION",
             "analyses/multiple_linear_regression/parameters.schema.json",

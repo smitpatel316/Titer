@@ -154,6 +154,8 @@ export const TELEMETRY_ANALYSIS_TYPES: readonly string[] = [
   "cox-proportional-hazards",
   "mixed-effects",
   "bland-altman",
+  "meta-analysis",
+  "nca-pk",
   "icc",
   "kappa",
   "roc-curve",

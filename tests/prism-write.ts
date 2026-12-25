@@ -2151,6 +2151,8 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
         analysisParams: { dependent: "Y", predictors: ["X1", "X2"] } },
       a_mlr_cat: { id: "a_mlr_cat", type: "analysis", name: "MLR categorical", parentId: "t_mv", analysisType: "multiple-regression",
         analysisParams: { dependent: "Y", predictors: ["X1", "Cat"] } },
+      a_logi: { id: "a_logi", type: "analysis", name: "Logistic", parentId: "t_mv", analysisType: "multiple-logistic-regression",
+        analysisParams: { dependent: "Y", predictors: ["X1", "X2"], ciMethod: "profile" } },
       a_desc: { id: "a_desc", type: "analysis", name: "Descriptives", parentId: "t_mv", analysisType: "descriptive-statistics",
         analysisParams: {} },
       a_roc: { id: "a_roc", type: "analysis", name: "ROC", parentId: "t_mv", analysisType: "roc-curve",
@@ -2160,7 +2162,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     childOrder: {
       t_grp: ["a_2way", "a_2none", "a_2rows", "a_2np", "a_2cells"],
       t_cont: ["a_fisher", "a_chi", "a_yates"],
-      t_mv: ["a_corr", "a_spear", "a_mlr", "a_mlr_cat", "a_desc", "a_roc"],
+      t_mv: ["a_corr", "a_spear", "a_mlr", "a_mlr_cat", "a_logi", "a_desc", "a_roc"],
     },
     activeNodeId: "t_grp",
   };
@@ -2223,6 +2225,17 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     mlr?.params.content.model.weighting.type === "NO_WEIGHTING" &&
     JSON.stringify(mlr?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Y", "X1", "X2"]),
     JSON.stringify(mlr?.params.content.model ?? null));
+  const logi = byTitle.get("Logistic");
+  check("W18e2 multiple logistic writes MULTIPLE_LOGISTIC_REGRESSION (seq963d specimen)",
+    logi?.sheet.analysisClass === "MULTIPLE_LOGISTIC_REGRESSION" &&
+    logi?.params.$id === "analyses/multiple_logistic_regression/parameters.schema.json" &&
+    logi?.params.content.model.dependentVariable.col.title === "Y" &&
+    logi?.params.content.model.outcome0.value === "0" &&
+    logi?.params.content.model.outcome1.value === "1" &&
+    logi?.params.content.confidence.ciMethod === "PROFILE_LIKELIHOOD" &&
+    logi?.params.content.diagnostics.roc === true &&
+    JSON.stringify(logi?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Y", "X1", "X2"]),
+    JSON.stringify(logi?.params.content.model ?? null));
   check("W18f unobserved variants register, not guessed (seq 963)",
     written.report.analysesNotWritten.some((x) => x.startsWith("2way nonparametric") && x.includes("nonparametric")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("2way cells") && x.includes("cells")) &&
@@ -2242,7 +2255,8 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     backTypes.filter((x) => x.includes(":two-way-anova")).length === 3 &&
     backTypes.filter((x) => x.includes(":chi-square")).length === 3 &&
     backTypes.some((x) => x.includes(":correlation-matrix")) &&
-    backTypes.some((x) => x.includes(":multiple-regression")),
+    backTypes.some((x) => x.includes(":multiple-regression")) &&
+    backTypes.some((x) => x.includes(":multiple-logistic-regression")),
     backTypes.join("; "));
   const back2 = backNodes.find((n) => n.name === "2way Sidak");
   const backFisher = backNodes.find((n) => n.name === "Fisher BP");

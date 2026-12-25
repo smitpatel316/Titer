@@ -85,6 +85,12 @@ const coverage = uiArgv({ mode: "coverage", workers: 4, shard: parseShard("2/2")
 check("coverage ui is full suite + coverage + shard",
   coverage.includes("--all") && coverage.includes("--coverage") && coverage.includes("--shard=2/2"));
 check("sharded coverage keeps raw for merge", coverage.includes("--keep-raw"));
+// Flake hardening: full-suite modes retry once (flaky is reported,
+// not hidden); targeted per-change runs stay strict.
+check("release/coverage retry once, targeted strict",
+  release.join(" ").includes("--retries 1") &&
+  coverage.join(" ").includes("--retries 1") &&
+  !targeted.includes("--retries"));
 check("parseShard rejects junk", (() => { try { parseShard("3/2"); return false; } catch { return true; } })());
 check("parseShard null passthrough", parseShard(null) === null);
 

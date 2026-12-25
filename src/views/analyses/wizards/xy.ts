@@ -312,6 +312,37 @@ export const XY_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     }),
   },
 
+  // NCA pharmacokinetics: X = time, each Y = a concentration profile.
+  "nca-pk": {
+    questions: () => [
+      {
+        id: "dose",
+        ask: "Administered dose (same mass unit as concentration × volume)? 0 = no dose, so no CL/F or Vz/F.",
+        kind: "number",
+        label: "Dose =",
+        initial: 0,
+        validate: (v) => (v >= 0 ? undefined : "The dose cannot be negative (0 means no dose given)."),
+      },
+      choice("route", "Route of administration?", [
+        ["extravascular", "Extravascular (oral, SC, IM…) — CL/F, Vz/F"],
+        ["iv-bolus", "IV bolus — CL, Vz and Vss, with C0 back-extrapolated"],
+      ]),
+      choice("aucMethod", "Trapezoidal rule?", [
+        ["linear-up-log-down", "Linear up / log down (recommended)"],
+        ["linear", "Linear everywhere"],
+      ]),
+    ],
+    finish: (a) => ({
+      type: "nca-pk",
+      params: {
+        ...((a.dose as number) > 0 ? { dose: a.dose as number } : {}),
+        route: (a.route as "extravascular" | "iv-bolus" | undefined) ?? "extravascular",
+        aucMethod: (a.aucMethod as "linear-up-log-down" | "linear" | undefined) ?? "linear-up-log-down",
+      },
+    }),
+    checklist: () => CHECKLISTS["nca-pk"],
+  },
+
   // Remove baseline (v2): subtract a baseline from a curve — Prism's Analyze >
   // Remove Baseline. The X column (XY tables) is carried into the result
   // rows; on a Column table every chosen column is its own data set.

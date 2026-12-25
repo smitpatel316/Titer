@@ -33,15 +33,15 @@ await pin("CITATION.cff version tracks package.json, 2.12.0 date is the ship dat
   }
 });
 
-await pin("64 analyses / 69 graph types consistent on public surfaces", () => {
+await pin("66 analyses / 69 graph types consistent on public surfaces", () => {
   const readme = read("../../README.md");
-  ok(readme.includes("**64 analyses**"), "README analysis count 64 (ICC + kappa)");
+  ok(readme.includes("**66 analyses**"), "README analysis count 66 (ICC + kappa)");
   ok(
     readme.includes("**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
     "README graph count 69 (radar)",
   );
   const prompt = read("../../src/lib/ai-prompt.ts");
-  ok(prompt.includes("64 analysis types"), "AI prompt analysis count 64");
+  ok(prompt.includes("66 analysis types"), "AI prompt analysis count 66");
   ok(
     prompt.includes("64 graph types, plus five flow graphs"),
     "AI prompt graph count 64 + 5 flow = 69",

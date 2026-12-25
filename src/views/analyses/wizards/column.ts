@@ -1227,6 +1227,30 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     checklist: () => CHECKLISTS["bland-altman"],
   },
 
+  // Meta-analysis: first chosen column = effect sizes, second = SEs;
+  // row titles name the studies.
+  "meta-analysis": {
+    questions: (_, table) => [
+      {
+        id: "sets",
+        ask: "Which columns hold the studies? Pick the effect-size column first, then its standard-error column. Each row is one study (row titles name them); for ratio measures enter the log ratio.",
+        kind: "names",
+        options: dataNames(table),
+        min: 2,
+      },
+      choice("method", "Pooling model?", [
+        ["reml", "Random-effects (REML) — recommended when studies differ"],
+        ["dl", "Random-effects (DerSimonian-Laird)"],
+        ["fixed", "Fixed-effects (one true effect)"],
+      ]),
+    ],
+    finish: (a) => ({
+      type: "meta-analysis",
+      params: { ...withSets(a), method: (a.method as "fixed" | "dl" | "reml" | undefined) ?? "reml" },
+    }),
+    checklist: () => CHECKLISTS["meta-analysis"],
+  },
+
   // ICC (plane30 lane D): each chosen column is one rater/method/occasion
   // measuring the same subjects (rows). On an XY table the X column is not
   // a rater, so only the Y columns are offered (the Bland-Altman rule).
