@@ -1,0 +1,158 @@
+/// <reference types="node" />
+// Roadmap P1-4 regression suite: Word (.docx) & PowerPoint (.pptx) embedded
+// .hlx project snapshot + manifest + in-place PNG relink preserving every
+// byte of user-edited XML prose.
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import JSZip from "jszip";
+import { buildOfficeDocument } from "../src/lib/office-export";
+import {
+  extractTiterProjectFromOffice,
+  inspectOfficeDocument,
+  TITER_MANIFEST_FILE,
+  TITER_PROJECT_FILE,
+  updateOfficeDocumentGraphs,
+} from "../src/lib/office-relink";
+
+let checks = 0;
+let failures = 0;
+const check = async (name: string, fn: () => Promise<void> | void) => {
+  checks++;
+  try {
+    await fn();
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failures++;
+    console.log(`FAIL ${name}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+};
+
+// Minimal valid 1x1 PNG buffers with distinct payload bytes so we can verify
+// exact image replacement.
+const makePng = (tag: number): Uint8Array => {
+  const bytes = new Uint8Array(32);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(8, 13); // IHDR length
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12); // IHDR
+  view.setUint32(16, 100); // width
+  view.setUint32(20, 80); // height
+  bytes[24] = tag; // distinct byte
+  return bytes;
+};
+
+const pngV1 = makePng(1);
+const pngV2 = makePng(2);
+const hlxV1 = new TextEncoder().encode(JSON.stringify({ version: 1, nodes: { g1: { name: "Dose Response v1" } } }));
+const hlxV2 = new TextEncoder().encode(JSON.stringify({ version: 1, nodes: { g1: { name: "Dose Response v2" } } }));
+
+await check("DOCX embed writes manifest + .hlx, extracts exact .hlx, relinks PNG preserving user XML", async () => {
+  const docx = await buildOfficeDocument("word", {
+    png: pngV1,
+    title: "Figure 1",
+    widthPx: 600,
+    heightPx: 400,
+    dpi: 300,
+    insert: "embed",
+    graphId: "graph-abc",
+    projectBytes: hlxV1,
+  });
+
+  // Simulate the scientist editing manuscript prose in Word.
+  const editZip = await JSZip.loadAsync(docx);
+  const originalDocXml = await editZip.file("word/document.xml")!.async("string");
+  const editedDocXml = originalDocXml.replace(
+    "</w:body>",
+    '<w:p><w:r><w:t>Author edited results paragraph — MUST stay byte-identical!</w:t></w:r></w:p></w:body>',
+  );
+  editZip.file("word/document.xml", editedDocXml);
+  const userEditedDocx = await editZip.generateAsync({ type: "uint8array" });
+
+  // Inspect + extract embedded .hlx
+  const info = await inspectOfficeDocument(userEditedDocx);
+  strictEqual(info.format, "docx");
+  strictEqual(info.hasEmbeddedProject, true);
+  strictEqual(info.graphs.length, 1);
+  strictEqual(info.graphs[0]!.graphId, "graph-abc");
+  ok(info.manifest?.projectFile === TITER_PROJECT_FILE);
+
+  const extracted = await extractTiterProjectFromOffice(userEditedDocx);
+  deepStrictEqual(extracted.projectBytes, hlxV1);
+
+  // Re-link updated graph PNG + updated .hlx in place
+  const updated = await updateOfficeDocumentGraphs(
+    userEditedDocx,
+    [{ graphId: "graph-abc", png: pngV2, title: "Figure 1 (rev 2)" }],
+    hlxV2,
+  );
+  strictEqual(updated.updatedCount, 1);
+  deepStrictEqual(updated.unmatchedIds, []);
+
+  // Verify updated PNG + .hlx landed AND user prose is byte-identical!
+  const outZip = await JSZip.loadAsync(updated.bytes);
+  deepStrictEqual(await outZip.file("word/media/image1.png")!.async("uint8array"), pngV2);
+  deepStrictEqual(await outZip.file(`word/embeddings/${TITER_PROJECT_FILE}`)!.async("uint8array"), hlxV2);
+  strictEqual(await outZip.file("word/document.xml")!.async("string"), editedDocXml);
+  const outManifest = JSON.parse(await outZip.file(`word/embeddings/${TITER_MANIFEST_FILE}`)!.async("string"));
+  strictEqual(outManifest.graphs[0].title, "Figure 1 (rev 2)");
+  ok(typeof outManifest.projectSha256 === "string" && outManifest.projectSha256.length === 64);
+});
+
+await check("PPTX embed + extract + relink round-trips cleanly", async () => {
+  const pptx = await buildOfficeDocument("powerpoint", {
+    png: pngV1,
+    title: "Slide Graph",
+    widthPx: 600,
+    heightPx: 400,
+    dpi: 300,
+    insert: "embed",
+    graphId: "slide-g1",
+    projectBytes: hlxV1,
+  });
+  const info = await inspectOfficeDocument(pptx);
+  strictEqual(info.format, "pptx");
+  strictEqual(info.hasEmbeddedProject, true);
+  deepStrictEqual((await extractTiterProjectFromOffice(pptx)).projectBytes, hlxV1);
+
+  const relinked = await updateOfficeDocumentGraphs(pptx, [{ graphId: "slide-g1", png: pngV2 }], hlxV2);
+  strictEqual(relinked.updatedCount, 1);
+  const outZip = await JSZip.loadAsync(relinked.bytes);
+  deepStrictEqual(await outZip.file("ppt/media/image1.png")!.async("uint8array"), pngV2);
+  deepStrictEqual(await outZip.file(`ppt/embeddings/${TITER_PROJECT_FILE}`)!.async("uint8array"), hlxV2);
+});
+
+await check("loud refusals on corrupt ZIP, missing project, and non-PNG replacement", async () => {
+  let err1 = "";
+  try {
+    await inspectOfficeDocument(new Uint8Array([1, 2, 3, 4]));
+  } catch (e) {
+    err1 = (e as Error).message;
+  }
+  ok(err1.includes("ZIP/OOXML"), err1);
+
+  const plainDocx = await buildOfficeDocument("word", {
+    png: pngV1,
+    title: "Static",
+    widthPx: 600,
+    heightPx: 400,
+    dpi: 300,
+    insert: "picture",
+  });
+  let err2 = "";
+  try {
+    await extractTiterProjectFromOffice(plainDocx);
+  } catch (e) {
+    err2 = (e as Error).message;
+  }
+  ok(err2.includes("does not contain an embedded Titer project"), err2);
+
+  let err3 = "";
+  try {
+    await updateOfficeDocumentGraphs(plainDocx, [{ imageIndex: 1, png: new Uint8Array([0, 1, 2]) }]);
+  } catch (e) {
+    err3 = (e as Error).message;
+  }
+  ok(err3.includes("not a valid PNG"), err3);
+});
+
+console.log(`\n${checks - failures}/${checks} checks passed.`);
+process.exit(failures ? 1 : 0);

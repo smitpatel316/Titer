@@ -147,6 +147,10 @@ export interface OfficeSendOptions {
   display?: OfficeDisplay;
   /** The source data to embed (`insert` `"embed"` only). */
   embeddedData?: OfficeEmbeddedFile[];
+  /** Optional stable Titer graph/figure node ID for honest in-place relinking (P1-4). */
+  graphId?: string;
+  /** Optional `.hlx` project snapshot embedded as `titer-project.hlx` (`insert` `"embed"` only). */
+  projectBytes?: Uint8Array;
 }
 
 const EMU_PER_INCH = 914400;
@@ -171,6 +175,10 @@ export interface OfficeImage {
   linkName?: string;
   /** The source data to embed (`insert` `"embed"` only). */
   embeddedData?: OfficeEmbeddedFile[];
+  /** Optional stable Titer graph/figure node ID for honest in-place relinking (P1-4). */
+  graphId?: string;
+  /** Optional `.hlx` project snapshot embedded as `titer-project.hlx` (`insert` `"embed"` only). */
+  projectBytes?: Uint8Array;
 }
 
 /** The file a linked picture lives in: the caller's `linkName`, or the
@@ -274,14 +282,58 @@ const emu = (inches: number) => Math.round(inches * EMU_PER_INCH);
  *  part — the caller writes the PNG next to the document). An `embed`
  *  image's `embeddedData` rides along as `word/embeddings/<name>` with a
  *  `package` relationship, so the data travels with the document. */
+async function collectOfficeEmbeddings(
+  images: OfficeImage[],
+  format: "docx" | "pptx",
+): Promise<OfficeEmbeddedFile[]> {
+  const embeddedByName = new Map<string, OfficeEmbeddedFile>();
+  for (const image of images) {
+    for (const f of image.embeddedData ?? []) {
+      if (!embeddedByName.has(f.name)) embeddedByName.set(f.name, f);
+    }
+  }
+  const hasEmbedMeta = images.some(
+    (img) => img.insert === "embed" && (img.projectBytes !== undefined || img.graphId !== undefined),
+  );
+  if (hasEmbedMeta) {
+    const projectImage = images.find((img) => img.insert === "embed" && img.projectBytes !== undefined);
+    const projectFile = projectImage ? "titer-project.hlx" : undefined;
+    if (projectImage?.projectBytes && !embeddedByName.has("titer-project.hlx")) {
+      embeddedByName.set("titer-project.hlx", { name: "titer-project.hlx", bytes: projectImage.projectBytes });
+    }
+    const root = format === "docx" ? "word" : "ppt";
+    const manifest = {
+      schema: 1 as const,
+      format,
+      ...(projectFile ? { projectFile } : {}),
+      graphs: images
+        .map((img, i) =>
+          img.insert === "embed"
+            ? {
+                imageIndex: i + 1,
+                mediaPath: `${root}/media/image${i + 1}.png`,
+                ...(img.graphId ? { graphId: img.graphId } : {}),
+                title: img.title,
+                ...(projectFile ? { projectFile } : {}),
+              }
+            : null,
+        )
+        .filter((x) => x !== null),
+    };
+    embeddedByName.set("titer-manifest.json", {
+      name: "titer-manifest.json",
+      bytes: new TextEncoder().encode(JSON.stringify(manifest, null, 2)),
+    });
+  }
+  return [...embeddedByName.values()];
+}
+
 async function buildWord(images: OfficeImage[]): Promise<Uint8Array> {
   if (images.length === 0) throw new Error("Office export needs at least one graph.");
   const linked = officeLinkedNames(images);
   // Two images can carry the same table (a figure's panels, two graphs
   // off one table): one embedded part per name, the first one wins.
-  const embeddedByName = new Map<string, OfficeEmbeddedFile>();
-  for (const image of images) for (const f of image.embeddedData ?? []) if (!embeddedByName.has(f.name)) embeddedByName.set(f.name, f);
-  const embedded = [...embeddedByName.values()];
+  const embedded = await collectOfficeEmbeddings(images, "docx");
   const embeddedExts = [...new Set(embedded.map((f) => f.name.split(".").pop()?.toLowerCase() ?? ""))].filter(Boolean);
   // rIds: one per image in order, then one per embedded file.
   const imageRIds = images.map((_, i) => `rId${i + 1}`);
@@ -355,9 +407,7 @@ async function buildWord(images: OfficeImage[]): Promise<Uint8Array> {
 async function buildPowerPoint(images: OfficeImage[]): Promise<Uint8Array> {
   if (images.length === 0) throw new Error("Office export needs at least one graph.");
   const linked = officeLinkedNames(images);
-  const embeddedByName = new Map<string, OfficeEmbeddedFile>();
-  for (const image of images) for (const f of image.embeddedData ?? []) if (!embeddedByName.has(f.name)) embeddedByName.set(f.name, f);
-  const embedded = [...embeddedByName.values()];
+  const embedded = await collectOfficeEmbeddings(images, "pptx");
   const embeddedExts = [...new Set(embedded.map((f) => f.name.split(".").pop()?.toLowerCase() ?? ""))].filter(Boolean);
   // presentation.xml.rels rIds: rId1 is the slide master, rId2.. are the
   // slides, then one per embedded file.
