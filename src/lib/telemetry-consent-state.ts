@@ -83,7 +83,11 @@ const sessionOverrides = new Map<
  *  another window just wrote is the authority now). */
 export function clearTelemetrySessionOverride(key: string | null): void {
   if (key === null) {
-    sessionOverrides.clear();
+    // Sweep 170: a whole-storage clear in another window removes
+    // persisted choices, but a session override is this window's
+    // own unpersisted choice — dropping it here resolved an
+    // explicit turn-off back ON under the never-asked default.
+    // The override is now the only record of the choice; keep it.
     return;
   }
   for (const category of ["usage", "reliability"] as const) {
@@ -147,6 +151,13 @@ export function storedTelemetryChoice(category: TelemetryConsentCategory): boole
   const override = sessionOverrides.get(category);
   if (override !== undefined) {
     if (raw === override.rawAtFailure) return override.on;
+    // Sweep 170: storage throwing at failure time (rawAtFailure
+    // undefined) then recovering to absent (null) — or the reverse
+    // — is not a persisted choice moving underneath the override;
+    // no value was recorded either way, so the session choice
+    // still stands instead of resolving back to the default.
+    const noValue = (v: string | null | undefined) => v === null || v === undefined;
+    if (noValue(raw) && noValue(override.rawAtFailure)) return override.on;
     sessionOverrides.delete(category); // stored value moved: it wins
   }
   if (raw === "1") return true;

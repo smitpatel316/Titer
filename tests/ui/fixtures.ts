@@ -24,6 +24,10 @@ import { writeCoverageRaw } from "./coverage-raw";
 export interface PageDiagnostics {
   pageErrors: string[];
   consoleErrors: string[];
+  /** Coverage collection failures (sweep 167 C7): a failed start or
+   *  raw write used to vanish, so the ratchet measured a silent
+   *  subset — or the write throw masked the test's own result. */
+  coverageErrors: string[];
   stopCoverage: () => Promise<void>;
 }
 
@@ -38,16 +42,27 @@ export async function registerPageDiagnostics(page: Page): Promise<PageDiagnosti
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   const collectCoverage = process.env.TITER_COVERAGE === "1";
+  const coverageErrors: string[] = [];
   if (collectCoverage) {
-    await page.coverage.startJSCoverage({ resetOnNavigation: false }).catch(() => {});
+    await page.coverage.startJSCoverage({ resetOnNavigation: false }).catch((err: unknown) => {
+      coverageErrors.push(`startJSCoverage failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
   }
   return {
     pageErrors,
     consoleErrors,
+    coverageErrors,
     stopCoverage: async () => {
       if (!collectCoverage) return;
-      const entries = await page.coverage.stopJSCoverage().catch(() => []);
-      writeCoverageRaw(entries, process.env.TITER_COVERAGE_RAW_DIR || undefined);
+      const entries = await page.coverage.stopJSCoverage().catch((err: unknown) => {
+        coverageErrors.push(`stopJSCoverage failed: ${err instanceof Error ? err.message : String(err)}`);
+        return [];
+      });
+      try {
+        writeCoverageRaw(entries, process.env.TITER_COVERAGE_RAW_DIR || undefined);
+      } catch (err) {
+        coverageErrors.push(`writeCoverageRaw failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
   };
 }
@@ -58,14 +73,26 @@ export const test = base.extend<{ zeroErrors: void }>({
       // The first-run telemetry ask (2.6.0) would intercept keyboard
       // input in every app-shell spec; mark it answered by default.
       // The telemetry consent spec clears this in its own seed.
+      // Lane F: same for the queued launch dialogs behind it — the
+      // startup-guide tour and What's New mount on a fresh profile
+      // and intercept clicks/keyboard whenever their queue turn lands
+      // mid-test (pinned-followups8 783 flake). Mark both seen; no
+      // E2E spec asserts either dialog (dialogs-a11y mounts them
+      // directly), and specs that seed whats-new themselves still win
+      // (their init script runs after this one).
       await page.addInitScript(() => {
-        try { localStorage.setItem("titer.telemetry.asked", "1"); } catch { /* storage unavailable */ }
+        try {
+          localStorage.setItem("titer.telemetry.asked", "1");
+          localStorage.setItem("titer.startup-guide-seen", "true");
+          localStorage.setItem("titer.whats-new-seen", "999.0.0");
+        } catch { /* storage unavailable */ }
       });
       const diag = await registerPageDiagnostics(page);
       await use();
       await diag.stopCoverage();
       expect(diag.pageErrors, "zero pageerror exceptions").toEqual([]);
       expect(diag.consoleErrors, "zero console.error messages").toEqual([]);
+      expect(diag.coverageErrors, "coverage collection must not silently subset").toEqual([]);
     },
     { auto: true },
   ],

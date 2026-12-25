@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.19.0",
+    title: "Titer 2.19.0 \u2014 Prism ROC graphs rebuild on import, AI convert for thousands-grouped cells, entry-path and gate hardening",
+    items: [
+      "Prism: importing a .prism file now rebuilds its ROC curve graph too \u2014 the auto-created ROC graph is regenerated on the imported truth/score table, linked to the imported ROC analysis and drawn from your scores. 14 of the 27 specimen graphs now rebuild (was 9), plus layouts as figures.",
+      "AI tools: assistants can convert thousands-grouped cells (1 234, 1'234) to plain numbers through the same edit-table tool that already handled decimal commas \u2014 the MCP mirror of the grid's convert command.",
+      "Files: more entry paths are pinned end to end \u2014 drag-drop .tsv/.txt, uppercase .CSV, launching with a .hlx, and honest wording for missing vs damaged files.",
+      "Gate/E2E hardening rides inside (sweep 167 lane C): the coverage runner can no longer delete outside its raw dir, a focused test can no longer pass the local gate as a subset, and the test mock now mirrors the shell for gone files and byte reads. Launch dialogs no longer flake the suite.",
+    ],
+  },
+  {
     version: "2.18.0",
     title: "Titer 2.18.0 \u2014 saved scripts for AI assistants (133 tools, 94 on by default), Prism round-trip matrix, Excel-style table keyboard; sweep-167 fixes",
     items: [

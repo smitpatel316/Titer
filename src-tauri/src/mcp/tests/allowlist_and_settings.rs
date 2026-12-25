@@ -1001,3 +1001,35 @@ fn export_extension_is_appended_when_the_dot_is_not_a_real_extension() {
     assert_eq!(ensure_export_extension("/tmp/figure.", "png"), "/tmp/figure.png");
 }
 
+
+#[test]
+fn allowlist_steady_state_read_takes_no_lock() {
+    // Sweep 170: read_allowlist_groups runs on every tools/list and
+    // tools/call; the mutex + lockfile exist only for the one-time
+    // migration write. A versioned (steady-state) record reads
+    // unlocked — no lockfile is created, and a stale lockfile left
+    // by a crashed instance neither delays nor is disturbed by the
+    // read. Only a record needing migration takes the locks.
+    let dir = allowlist_scratch_dir("fastpath170", &["read"]);
+    std::fs::write(
+        dir.join(ALLOWLIST_FILE),
+        format!("{{\"groups\":[\"read\"],\"ts\":0,\"version\":{ALLOWLIST_VERSION}}}"),
+    )
+    .expect("versioned record");
+    let lock_path = dir.join(format!("{ALLOWLIST_FILE}.lock"));
+    assert!(!lock_path.exists(), "no lockfile before the read");
+    let groups = read_allowlist_groups(&dir);
+    assert_eq!(groups, ["read".to_string()].into_iter().collect::<HashSet<_>>());
+    assert!(!lock_path.exists(), "a steady-state read creates no lockfile");
+    // A stale lockfile from a crashed instance: the read still
+    // answers from the record and leaves the lockfile alone.
+    std::fs::write(&lock_path, "stale-token").expect("stale lockfile");
+    let groups = read_allowlist_groups(&dir);
+    assert_eq!(groups, ["read".to_string()].into_iter().collect::<HashSet<_>>());
+    assert_eq!(
+        std::fs::read_to_string(&lock_path).expect("lockfile untouched"),
+        "stale-token",
+        "the fast path never steals or removes the lockfile"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

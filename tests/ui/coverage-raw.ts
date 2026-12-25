@@ -24,7 +24,7 @@
 // worker once any worker caps.
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export interface CoverageEntry {
@@ -64,7 +64,11 @@ function dirBytes(dir: string): number {
   let total = 0;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    const st = statSync(p);
+    // Sweep 167: lstat, never follow — a symlinked entry inside raw
+    // must not make the cap walk (or count) a tree outside raw, and
+    // a file another worker just removed is a race, not a failure.
+    let st;
+    try { st = lstatSync(p); } catch { continue; }
     total += st.isDirectory() ? dirBytes(p) : st.size;
   }
   return total;

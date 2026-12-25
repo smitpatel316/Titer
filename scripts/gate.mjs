@@ -93,6 +93,10 @@ export function expandScript(scripts, name, seen = new Set()) {
     if (m) leaves.push(...expandScript(scripts, m[1], seen));
     else leaves.push(part);
   }
+  // Sweep 167: `seen` is the recursion stack, not a visited set —
+  // a diamond (two chains reaching one script) is not a cycle and
+  // must expand (leaves dedupe below), not throw.
+  seen.delete(name);
   // Sweep 163 C9: a leaf reachable via two script chains (plane9 +
   // test:gate-surface) ran twice concurrently. Dedupe, first wins.
   return [...new Set(leaves)];
@@ -108,8 +112,11 @@ export function pinNeeded(changedFiles) {
   // Sweep 163 C5: index.html, public/**, converter manifests,
   // rust-toolchain and .cargo/** all change behavior/build.
   const behavior = changedFiles.filter((f) =>
-    /^(src|src-tauri|converter|scripts|public|\.cargo)\//.test(f) ||
-    /^(index\.html|rust-toolchain(\.toml)?|package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|tsconfig.*\.json)$/.test(f),
+    // Sweep 167: CI workflows, the e2e harness and toolchain pins
+    // change what runs/how it builds exactly like scripts/ does —
+    // a workflow-only diff used to SKIP the FAIL-on-base pin run.
+    /^(src|src-tauri|converter|scripts|public|\.cargo|\.github|e2e)\//.test(f) ||
+    /^(index\.html|rust-toolchain(\.toml)?|package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|tsconfig.*\.json|\.npmrc|\.nvmrc|\.node-version|Dockerfile.*|Makefile)$/.test(f),
   );
   return { needed: behavior.length > 0, behavior };
 }
@@ -126,7 +133,7 @@ export function parseShard(value) {
   if (!m) throw new Error(`--shard expects i/n, got ${value}`);
   const i = Number(m[1]);
   const n = Number(m[2]);
-  if (n < 1 || i < 1 || i > n) throw new Error(`--shard ${value} out of range`);
+  if (n < 1 || n > 64 || i < 1 || i > n) throw new Error(`--shard ${value} out of range`);
   return { i, n };
 }
 
@@ -175,7 +182,16 @@ export const FINGERPRINT_ENV = ["CI", "RUSTFLAGS", "RUSTDOCFLAGS", "CARGO_BUILD_
   "TITER_ALLOW_MISSING_CORPUS", "TITER_ALLOW_MISSING_WEBR_REPO", "TITER_ALLOW_WEBR_SKIP",
   "TITER_ALLOW_CHECK_FILTER", "PRISM_TEST_CORPUS_PRISM10", "CHECK"];
 export function fingerprintEnv(env = {}) {
-  return Object.fromEntries(FINGERPRINT_ENV.filter((k) => env[k] != null).map((k) => [k, String(env[k])]));
+  // Sweep 167: bind every TITER_* var, not just the allowlisted
+  // ones — a new TITER_ skip/filter/port var must not let a PASS
+  // earned under it satisfy a later run without it (the allowlist
+  // only ever grows by someone remembering; the prefix is the rule).
+  const keys = new Set([
+    ...FINGERPRINT_ENV,
+    ...Object.keys(env).filter((k) => k.startsWith("TITER_")),
+  ]);
+  return Object.fromEntries(
+    [...keys].sort().filter((k) => env[k] != null).map((k) => [k, String(env[k])]));
 }
 export function gateFingerprint(parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -226,12 +242,25 @@ export function parseGateArgs(args, cores = 4) {
   const posInt = (name, fallback) => {
     if (!seen.has(name)) return fallback;
     if (!/^[1-9]\d*$/.test(seen.get(name))) throw new Error(`${name} expects a positive integer, got ${seen.get(name)}`);
-    return Number(seen.get(name));
+    const value = Number(seen.get(name));
+    // Sweep 167: unbounded jobs/workers spawned that many processes
+    // (a typo'd 400 for 4 forks the box). Cap at a generous ceiling.
+    if (value > 64) throw new Error(`${name} ${value} is over the 64 ceiling — typo?`);
+    return value;
   };
   if (seen.has("--coverage") && seen.has("--release")) throw new Error("--coverage and --release conflict: pick one ui mode");
   const mode = seen.has("--coverage") ? "coverage" : seen.has("--release") ? "release" : "targeted";
   const specs = seen.has("--specs") ? seen.get("--specs").split(",").map((x) => x.trim()).filter(Boolean) : [];
   if (seen.has("--specs") && specs.length === 0) throw new Error("--specs needs at least one spec");
+  // Sweep 167: specs flow verbatim into the Playwright argv, so a
+  // flag-shaped entry (--grep=…) would silently narrow the targeted
+  // run, and a duplicate/non-spec entry is a typo, not a test.
+  for (const spec of specs) {
+    if (!/^[\w./-]+\.spec\.ts$/.test(spec) || spec.includes("..")) {
+      throw new Error(`--specs entry ${spec} is not a spec path (expected e.g. tests/ui/a.spec.ts)`);
+    }
+  }
+  if (new Set(specs).size !== specs.length) throw new Error("--specs has duplicate entries");
   if (specs.length && mode !== "targeted") throw new Error(`--specs conflicts with --${mode}: specs are the targeted per-change mode`);
   const shard = parseShard(seen.get("--shard") ?? null);
   if (mode === "targeted" && shard) throw new Error("--shard applies to the full suite (--release/--coverage), not targeted specs");

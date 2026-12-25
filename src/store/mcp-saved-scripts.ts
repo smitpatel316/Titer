@@ -78,7 +78,9 @@ export function executeSaveSavedScript(
   const text = args.text;
   if (typeof text !== "string" || text.trim() === "")
     throw jobErr(job, "needs the script text, a non-empty string (Prism-script format, as titer_run_script takes).");
-  const scriptId = args.script_id;
+  // Sweep 170: trim like the name — " s1 " named no script and
+  // refused as unknown instead of updating s1.
+  const scriptId = typeof args.script_id === "string" ? args.script_id.trim() : args.script_id;
   if (scriptId !== undefined && scriptId !== null && (typeof scriptId !== "string" || scriptId === ""))
     throw jobErr(job, "script_id must be a saved script's id (see titer_list_saved_scripts) when given.");
   const runOnOpen = hookArg(job, args, "run_on_open");
@@ -91,7 +93,15 @@ export function executeSaveSavedScript(
       : saved.findIndex((s) => s.name === name);
   if (typeof scriptId === "string" && at < 0)
     throw jobErr(job, `no saved script has id “${scriptId}” (see titer_list_saved_scripts).`);
-  const clash = saved.findIndex((s, i) => i !== at && s.name === name);
+  // Sweep 170: a project file can already hold duplicate names
+  // (parseProjectScripts dedupes ids, not names). The clash guard
+  // exists to stop a RENAME merging two scripts — it must not make
+  // those entries uneditable: saving by name updates the first
+  // match (the dialog's semantics) and updating by id under its
+  // own existing name proceeds. Only a rename onto a different
+  // entry's name refuses.
+  const renaming = typeof scriptId === "string" && at >= 0 && saved[at].name !== name;
+  const clash = renaming ? saved.findIndex((s, i) => i !== at && s.name === name) : -1;
   if (clash >= 0)
     throw jobErr(
       job,
@@ -130,7 +140,7 @@ export function executeDeleteSavedScript(
   deps: SavedScriptDeps,
 ): { result: Record<string, unknown> } {
   const args = argsOf(job);
-  const scriptId = args.script_id;
+  const scriptId = typeof args.script_id === "string" ? args.script_id.trim() : args.script_id;
   if (typeof scriptId !== "string" || scriptId === "")
     throw jobErr(job, "needs script_id, a saved script's id (see titer_list_saved_scripts).");
   const saved = deps.getState().scripts ?? [];

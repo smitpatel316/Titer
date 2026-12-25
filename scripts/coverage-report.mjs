@@ -15,7 +15,7 @@
 // attestation so subset/shard raw cannot raise the floor (C7).
 import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { canUpdateBaseline, resolveRawDir, unresolvedSrcEntries } from "./coverage-report-lib.mjs";
+import { baselineFloorsOk, canUpdateBaseline, isValidSourceRef, resolveRawDir, unresolvedSrcEntries } from "./coverage-report-lib.mjs";
 
 const root = process.cwd();
 // --raw-dir: report on a merged shard raw dir (docs/gate.md).
@@ -27,9 +27,22 @@ const update = process.argv.includes("--update-baseline");
 const wholeSuite = process.argv.includes("--whole-suite");
 // Sweep 134: an unknown flag (a typo'd --check in CI) used to report
 // and exit 0 — the ratchet silently never ran. Fail closed.
+const seenArgs = new Set();
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
-  if (arg === "--raw-dir") { i++; continue; }
+  if (seenArgs.has(arg)) {
+    console.error(`coverage: duplicate argument ${arg}`);
+    process.exit(2);
+  }
+  seenArgs.add(arg);
+  if (arg === "--raw-dir") {
+    const value = process.argv[i + 1];
+    if (!value || value.startsWith("--")) {
+      console.error("coverage: --raw-dir needs a directory");
+      process.exit(2);
+    }
+    i++; continue;
+  }
   if (arg !== "--check" && arg !== "--update-baseline" && arg !== "--whole-suite") {
     console.error(`coverage: unknown argument ${arg} (expected --check, --update-baseline --whole-suite or --raw-dir <dir>)`);
     process.exit(2);
@@ -61,7 +74,7 @@ function srcFiles(dir, out = []) {
   return out;
 }
 
-if (!existsSync(rawDir) || readdirSync(rawDir).length === 0) {
+if (!existsSync(rawDir) || !statSync(rawDir).isDirectory() || readdirSync(rawDir).length === 0) {
   console.error("coverage: no raw data — run: npm run test:e2e:headless -- --coverage");
   process.exit(2);
 }
@@ -81,18 +94,39 @@ const modules = new Map(); // path + "\0" + source -> { path, source, entries: r
 // entries still read, so merged raw across versions works.
 const sourceBlobs = new Map();
 function resolveSource(entry) {
-  if (entry.source) return entry.source;
+  if (typeof entry.source === "string" && entry.source) return entry.source;
   if (!entry.sourceRef) return null;
+  // Sweep 167 C6: never join an unvalidated ref into a path, and a
+  // blob that is not a source string is unresolved, not a crash
+  // (or a silently wrong denominator) downstream.
+  if (!isValidSourceRef(entry.sourceRef)) return null;
   if (!sourceBlobs.has(entry.sourceRef)) {
     const blobPath = join(rawDir, "sources", `${entry.sourceRef}.json`);
-    sourceBlobs.set(entry.sourceRef, existsSync(blobPath) ? JSON.parse(readFileSync(blobPath, "utf8")) : null);
+    let blob = null;
+    if (existsSync(blobPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(blobPath, "utf8"));
+        blob = typeof parsed === "string" ? parsed : null;
+      } catch { blob = null; }
+    }
+    sourceBlobs.set(entry.sourceRef, blob);
   }
   return sourceBlobs.get(entry.sourceRef);
 }
 const unresolved = [];
 for (const file of readdirSync(rawDir)) {
   if (!file.endsWith(".json")) continue;
-  const entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
+  let entries;
+  try {
+    entries = JSON.parse(readFileSync(join(rawDir, file), "utf8"));
+  } catch {
+    console.error(`coverage: raw file ${file} is not valid JSON — refusing to undercount`);
+    process.exit(2);
+  }
+  if (!Array.isArray(entries)) {
+    console.error(`coverage: raw file ${file} is not an entry array — refusing to undercount`);
+    process.exit(2);
+  }
   unresolved.push(...unresolvedSrcEntries(entries, resolveSource));
   for (const entry of entries) {
     const match = /\/src\/([^?]+)/.exec(entry.url ?? "");
@@ -248,6 +282,10 @@ if (check) {
     process.exit(1);
   }
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
+  if (!baselineFloorsOk(baseline)) {
+    console.error("coverage ratchet FAIL: baseline is missing a finite servedLinePct/overallLinePct floor — refusing to PASS checking nothing");
+    process.exit(1);
+  }
   let failed = false;
   for (const key of ["servedLinePct", "overallLinePct"]) {
     const floor = baseline.ts?.[key];

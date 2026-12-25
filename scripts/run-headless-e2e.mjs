@@ -19,8 +19,8 @@
 // (sweep 163 C1: shard/subset raw must survive for the merge; a
 // failed suite keeps it too). --keep-raw retains even then.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, lstatSync, rmSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Playwright flags that do not narrow which tests run. Anything else
@@ -56,7 +56,38 @@ export function coverageEnv(env, coverage) {
 export function coverageRawDir(env = {}) {
   if (env.TITER_COVERAGE_RAW_DIR) return env.TITER_COVERAGE_RAW_DIR;
   const port = env.TITER_E2E_PORT;
-  return port && port !== "4178" ? `coverage/raw-${port}` : "coverage/raw";
+  if (port != null && port !== "") {
+    // Sweep 167 C1: the port was interpolated unchecked, so
+    // TITER_E2E_PORT=../../x turned the raw dir into a traversal
+    // path that main() then rmSync'd recursively before Playwright
+    // ever validated the port. Same range as playwright.config.ts.
+    if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
+      throw new Error(`TITER_E2E_PORT must be a port number, got ${port}`);
+    }
+    if (port !== "4178") return `coverage/raw-${port}`;
+  }
+  return "coverage/raw";
+}
+/** The only dirs this runner may recursively delete (sweep 167 C1):
+ *  <cwd>/coverage/raw or raw-<port>, no symlink components. An
+ *  explicit TITER_COVERAGE_RAW_DIR outside that shape (traversal,
+ *  absolute elsewhere, the repo/home itself) is refused loudly
+ *  instead of rmSync'd. Merged shard raw for the report can live
+ *  anywhere — coverage-report only reads it; deletion is the hazard. */
+export function safeCoverageRawDir(cwd, rawDir) {
+  const resolved = resolve(cwd, rawDir);
+  const coverageDir = resolve(cwd, "coverage");
+  if (dirname(resolved) !== coverageDir || !/^raw(-\d+)?$/.test(basename(resolved))) {
+    throw new Error(
+      `coverage: refusing to delete raw dir ${rawDir} — it must be coverage/raw or ` +
+      `coverage/raw-<port> under ${cwd} (TITER_COVERAGE_RAW_DIR traversal guard)`);
+  }
+  for (const p of [coverageDir, resolved]) {
+    if (existsSync(p) && lstatSync(p).isSymbolicLink()) {
+      throw new Error(`coverage: refusing to delete raw dir through symlink ${p}`);
+    }
+  }
+  return resolved;
 }
 /** Delete raw only on whole-suite success (C1), never shard/subset/fail. */
 export function shouldDeleteRaw({ coverage, wholeSuite, keepRaw, suiteCode, reportCode }) {
@@ -71,9 +102,12 @@ const keepRaw = args.includes("--keep-raw");
 const passthrough = args.filter((a) => a !== "--coverage" && a !== "--all" && a !== "--keep-raw");
 
 const rawDir = coverageRawDir(process.env);
-if (coverage) rmSync(rawDir, { recursive: true, force: true });
+// Validate before ANY recursive delete (and before Playwright starts,
+// so a bad raw dir fails fast instead of after a full suite).
+const safeRawDir = coverage ? safeCoverageRawDir(process.cwd(), rawDir) : null;
+if (coverage) rmSync(safeRawDir, { recursive: true, force: true });
 const env = { ...coverageEnv(process.env, coverage), TITER_COVERAGE_RAW_DIR: rawDir };
-const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/seq750-print.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-fcs-open.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts", "tests/ui/headless-flow-comp4.spec.ts", "tests/ui/plane23-search.spec.ts", "tests/ui/plane24-frame-provenance.spec.ts", "tests/ui/multi-window.spec.ts", "tests/ui/headless-numeric-a.spec.ts", "tests/ui/headless-numeric-b.spec.ts", "tests/ui/headless-core.spec.ts", "tests/ui/headless-state.spec.ts", "tests/ui/headless-plotly.spec.ts", "tests/ui/headless-flow-chain.spec.ts", "tests/ui/headless-flow-axis-gate.spec.ts", "tests/ui/headless-flowjo-chain31.spec.ts", "tests/ui/headless-fcs-lane-a.spec.ts", "tests/ui/headless-flow-gate-edit.spec.ts", "tests/ui/headless-batch-21512.spec.ts", "tests/ui/headless-prism963.spec.ts", "tests/ui/headless-entry-paths.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
+const batch = ["tests/ui/headless-app.spec.ts", "tests/ui/headless-dialogs.spec.ts", "tests/ui/seq750-print.spec.ts", "tests/ui/headless-telemetry.spec.ts", "tests/ui/headless-project.spec.ts", "tests/ui/headless-updater.spec.ts", "tests/ui/headless-flow.spec.ts", "tests/ui/headless-fcs-open.spec.ts", "tests/ui/headless-flow-comp.spec.ts", "tests/ui/headless-flow-comp2.spec.ts", "tests/ui/headless-flow-comp3.spec.ts", "tests/ui/headless-flow-comp4.spec.ts", "tests/ui/plane23-search.spec.ts", "tests/ui/plane24-frame-provenance.spec.ts", "tests/ui/multi-window.spec.ts", "tests/ui/headless-numeric-a.spec.ts", "tests/ui/headless-numeric-b.spec.ts", "tests/ui/headless-core.spec.ts", "tests/ui/headless-state.spec.ts", "tests/ui/headless-plotly.spec.ts", "tests/ui/headless-flow-chain.spec.ts", "tests/ui/headless-flow-axis-gate.spec.ts", "tests/ui/headless-flowjo-chain31.spec.ts", "tests/ui/headless-fcs-lane-a.spec.ts", "tests/ui/headless-flow-gate-edit.spec.ts", "tests/ui/headless-batch-21512.spec.ts", "tests/ui/headless-prism963.spec.ts", "tests/ui/headless-entry-paths.spec.ts", "tests/ui/headless-entry-paths2.spec.ts"];const specs = all ? passthrough : [...batch, ...passthrough];
 const run = spawnSync("npx", ["playwright", "test", ...specs], { stdio: "inherit", env, shell: process.platform === "win32" });
 if (!coverage) process.exit(run.status ?? 1);
 if (coverage) {
@@ -85,8 +119,9 @@ if (coverage) {
   const report = spawnSync(process.execPath, reportArgs, { stdio: "inherit" });
   const code = report.status ?? 1;
   if (shouldDeleteRaw({ coverage, wholeSuite, keepRaw, suiteCode: run.status ?? 1, reportCode: code }) &&
-      existsSync(rawDir)) {
-    rmSync(rawDir, { recursive: true, force: true });
+      existsSync(safeRawDir)) {
+    // Re-validate: the suite itself could have replaced raw with a symlink.
+    rmSync(safeCoverageRawDir(process.cwd(), rawDir), { recursive: true, force: true });
     console.log("coverage: raw deleted after successful report (--keep-raw to retain)");
   } else if (existsSync(rawDir)) {
     console.log(`coverage: raw KEPT at ${rawDir} — shard/subset/failure raw is the merge input. ` +

@@ -287,8 +287,10 @@ export function hasCommaDecimalCells(data: TableData): boolean {
 // comma is the decimal point there, seq 728) but the alternate
 // spellings still read as text, so they are still offered.
 
-const THOUSANDS_MULTI = /^(?:[+-]|\u2212)?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
-const THOUSANDS_SINGLE = /^(?:[+-]|\u2212)?[1-9]\d{0,2},\d{3}(?:\.\d+(?:[eE][+-]?\d+)?)?$/;
+const THOUSANDS_MULTI =
+  /^(?:[+-]|\u2212)?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?(?:[eE](?:[+-]|\u2212)?\d+)?$/;
+const THOUSANDS_SINGLE =
+  /^(?:[+-]|\u2212)?[1-9]\d{0,2},\d{3}(?:\.\d+(?:[eE](?:[+-]|\u2212)?\d+)?)?$/;
 
 // Space/apostrophe grouping: one separator kind per number, strict
 // three-digit groups, an optional point- or comma-fraction.
@@ -301,12 +303,20 @@ const APOSTROPHE_GROUPED =
 const TYPO_MINUS_PLAIN = /^\u2212(?:\d+\.?\d*|\.\d+)(?:[eE](?:[+-]|\u2212)?\d+)?$/;
 const TYPO_MINUS_COMMA = /^\u2212(?:\d+,\d+|,\d+)(?:[eE](?:[+-]|\u2212)?\d+)?$/;
 const TYPO_MINUS_AMBIGUOUS = /^\u2212\d{1,3},\d{3}$/;
+// A typographic minus in the exponent of an otherwise plain number
+// ("1.5e−3", "-5e−3"): the leading sign may be ASCII or absent, so the
+// two patterns above never see it. The comma-fraction twin
+// ("1,234e−3") goes through the decimal-comma reading below.
+const TYPO_EXPONENT_PLAIN = /^(?:[+-]|\u2212)?(?:\d+\.?\d*|\.\d+)[eE]\u2212\d+$/;
 
 /** `value` in an alternate spelling (space/apostrophe grouping or a
  *  typographic minus, seq 969) as the plain stored number, or null
- *  when it isn't one. A bare "−1,234" is left to the thousands
- *  reading, exactly like its ASCII twin. */
-export function altSpellingToPlain(value: string): string | null {
+ *  when it isn't one. In point mode a bare "−1,234" is left to the
+ *  thousands reading, exactly like its ASCII twin; in comma mode the
+ *  comma is the decimal point, so it converts to "-1.234" — the
+ *  thousands reading is off there and would otherwise leave it text
+ *  with no offer at all (sweep 170). */
+export function altSpellingToPlain(value: string, separator: DecimalSeparator = "."): string | null {
   // Fast reject: an alternate spelling needs a grouping space or
   // apostrophe or the typographic minus. Ordinary point numbers and
   // blanks — most cells — never reach the regexes.
@@ -319,10 +329,19 @@ export function altSpellingToPlain(value: string): string | null {
     normalized = t.replace(/['\u2019]/g, "");
   } else if (TYPO_MINUS_PLAIN.test(t)) {
     normalized = t;
-  } else if (TYPO_MINUS_COMMA.test(t) && !TYPO_MINUS_AMBIGUOUS.test(t)) {
+  } else if (TYPO_MINUS_COMMA.test(t) && !(separator === "." && TYPO_MINUS_AMBIGUOUS.test(t))) {
     normalized = t.replace(",", ".");
+  } else if (TYPO_EXPONENT_PLAIN.test(t)) {
+    normalized = t;
   } else {
-    return null;
+    // A typographic minus anywhere else in a decimal-comma number —
+    // leading ("−1.234,5", European thousands dots) or in the
+    // exponent ("1,234e−3", "1,5e−3") — reads as its ASCII twin does:
+    // try the decimal-comma reading on the sign-normalized text. The
+    // readings stay disjoint: decimalCommaToPoint refuses the bare
+    // thousands shape ("-1,234") that the thousands reading owns in
+    // point mode, and grouped thousands ("-1,234,567") outright.
+    return decimalCommaToPoint(t.replace(/\u2212/g, "-"));
   }
   // A grouped comma fraction ("1 234,5") becomes the canonical point;
   // a point fraction has no comma left to touch.
@@ -336,7 +355,7 @@ export function altSpellingToPlain(value: string): string | null {
  *  alternate spellings convert: comma grouping there is the decimal
  *  point's own territory. */
 export function thousandsToPlain(value: string, separator: DecimalSeparator = "."): string | null {
-  const alt = altSpellingToPlain(value);
+  const alt = altSpellingToPlain(value, separator);
   if (alt !== null) return alt;
   if (separator === "," || !value.includes(",")) return null;
   const t = value.trim();

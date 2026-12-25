@@ -84,7 +84,15 @@ export interface GraphPlan {
    *  layout sheet's `linkedGraphSheets` — proposal ids in layout
    *  order. A confirmed graph in a layout rebuilds that layout as a
    *  figure (see applyRegenDecisions). */
-  layouts?: { layoutUid: string; title: string; graphProposalIds: string[] }[];
+  layouts?: {
+    layoutUid: string;
+    title: string;
+    graphProposalIds: string[];
+    /** Linked graph titles from document.json's sheetAttributesMap,
+     *  by proposal id — naming a linked graph that has no plan
+     *  (sweep 170: never the raw prism:<uid>). */
+    graphTitles?: Record<string, string>;
+  }[];
 }
 
 // ── The sidecar mapping table (design §3) ───────────────────────────────
@@ -304,22 +312,36 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     sheets?: { graphs?: string[]; layouts?: string[] };
     sheetAttributesMap?: Record<string, { title?: string | { string?: string } }>;
   }>(zip, "document.json");
-  const graphUids = doc?.sheets?.graphs ?? [];
+  // Sweep 170: document.json is file data — a non-array sheet list
+  // or linkedGraphSheets crashed the planner (mirrors convertPrism's
+  // sheetUids guard in prism.ts: non-arrays are left out, non-string
+  // entries dropped).
+  const uidList = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  const graphUids = uidList(doc?.sheets?.graphs);
   // Seq 962: layout sidecars name their linked graph sheets in order.
   // Read them up front so every plan (reconstructible or not) carries
   // its layout membership — apply needs the not-rebuilt members named.
-  const layoutRefsByGraphUid = new Map<string, { layoutUid: string; title: string; graphProposalIds: string[] }[]>();
-  for (const layoutUid of doc?.sheets?.layouts ?? []) {
+  const layoutRefsByGraphUid = new Map<
+    string,
+    { layoutUid: string; title: string; graphProposalIds: string[]; graphTitles: Record<string, string> }[]
+  >();
+  for (const layoutUid of uidList(doc?.sheets?.layouts)) {
     const layoutSheet = await readZipJson<{
       title?: string | { string?: string };
       linkedGraphSheets?: string[];
     }>(zip, `layouts/${layoutUid}/sheet.json`);
-    const linked = (layoutSheet?.linkedGraphSheets ?? []).filter((u) => typeof u === "string");
+    const linked = uidList(layoutSheet?.linkedGraphSheets);
     if (linked.length === 0) continue;
     const ref = {
       layoutUid,
       title: plainTitle(layoutSheet?.title) || plainTitle(doc?.sheetAttributesMap?.[layoutUid]?.title) || "Layout",
       graphProposalIds: linked.map((u) => `prism:${u}`),
+      graphTitles: Object.fromEntries(
+        linked
+          .map((u) => [`prism:${u}`, plainTitle(doc?.sheetAttributesMap?.[u]?.title)] as const)
+          .filter(([, t]) => t !== ""),
+      ),
     };
     for (const u of linked) {
       const refs = layoutRefsByGraphUid.get(u) ?? [];
@@ -386,6 +408,9 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     let mixedTables = false;
     const resolved: { uid: string; table: PrismTableIndexEntry; set: PrismDataSetJson }[] = [];
     const lineUids: string[] = [];
+    // Lane D: ROC-curve result datasets resolve to the imported ROC
+    // analysis + its truth/score table (index.rocGraphByResultDatasetUid).
+    const rocRefs: { tableNodeId: string; analysisNodeId: string }[] = [];
     for (const input of inputs) {
       const uid = inputDatasetUid(input);
       const table = uid ? datasetToTable.get(uid) : undefined;
@@ -397,6 +422,8 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       if (table) {
         if (resolved.length > 0 && resolved[0].table.tableUid !== table.tableUid) mixedTables = true;
         resolved.push({ uid, table, set });
+      } else if (index.rocGraphByResultDatasetUid?.[uid]) {
+        rocRefs.push(index.rocGraphByResultDatasetUid[uid]);
       } else if (isFittedLineDataset(set)) {
         lineUids.push(uid);
       } else {
@@ -413,6 +440,45 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         first?.table.nodeId ?? null,
         first?.table.name ?? null,
       );
+      continue;
+    }
+    if (!first && rocRefs.length > 0 && lineUids.length === 0) {
+      // Lane D: the graph plots only an ROC analysis's curve result
+      // dataset. Rebuild Titer's roc-curve graph on the imported
+      // truth/score table, linked to the imported ROC analysis —
+      // drawn from the imported scores, never Prism's derived curve
+      // values. Two different ROC analyses in one graph decline.
+      const roc = rocRefs[0];
+      if (rocRefs.some((r) => r.analysisNodeId !== roc.analysisNodeId)) {
+        pushUnreconstructible(
+          "The graph plots ROC curves from more than one analysis — Titer can't draw them from a single ROC analysis.",
+          null,
+          null,
+        );
+        continue;
+      }
+      const rocTable = converted.project.nodes[roc.tableNodeId];
+      const rocAnalysis = converted.project.nodes[roc.analysisNodeId];
+      if (!rocTable || !rocAnalysis) {
+        pushUnreconstructible(
+          "Source table not imported — the graph's table didn't come across.",
+          null,
+          null,
+        );
+        continue;
+      }
+      plans.push({
+        proposalId,
+        prismTitle: title,
+        sourceTableId: roc.tableNodeId,
+        sourceTableName: rocTable.name,
+        graphType: "roc-curve",
+        error: "none",
+        linkedAnalysisId: roc.analysisNodeId,
+        linkedAnalysisName: rocAnalysis.name,
+        origin: "sidecar",
+        reconstructible: true,
+      });
       continue;
     }
     if (!first) {
@@ -528,6 +594,14 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       }
     } else {
       linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
+    }
+    if (rocRefs.length > 0) {
+      pushUnreconstructible(
+        "Plots datasets from more than one table — no single source table to build from.",
+        first.table.nodeId,
+        first.table.name,
+      );
+      continue;
     }
     const mapping = mapSidecarGraph({
       tableFormat: first.table.format,
@@ -877,9 +951,9 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
         : plan.linkedAnalysisId;
     let regAnalysisId: string | undefined;
     if (linkedId !== undefined && linkedId !== null) {
-      if (graphType !== "xy-scatter" && graphType !== "logistic-curve") {
+      if (graphType !== "xy-scatter" && graphType !== "logistic-curve" && graphType !== "roc-curve") {
         throw new Error(
-          `A linked analysis only applies to an XY scatter graph (regAnalysisId) — not to “${graphType}”.`,
+          `A linked analysis only applies to an XY scatter or ROC curve graph (regAnalysisId) — not to “${graphType}”.`,
         );
       }
       const analysis = state.nodes[linkedId];
@@ -934,7 +1008,19 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       const graphIds = layout.graphProposalIds
         .map((id) => createdByProposal.get(id))
         .filter((id): id is string => id !== undefined);
-      if (graphIds.length === 0) continue;
+      if (graphIds.length === 0) {
+        // Sweep 170: a layout whose graphs none regenerated vanished
+        // unnamed — warn, naming it and its linked graphs (title
+        // from the plan, else sheetAttributesMap via graphTitles,
+        // never the raw prism:<uid>).
+        const titles = layout.graphProposalIds.map(
+          (id) => plans.find((p) => p.proposalId === id)?.prismTitle ?? layout.graphTitles?.[id] ?? "Untitled graph",
+        );
+        report.warnings.push(
+          `Layout “${layout.title}” was not rebuilt as a figure — none of its graphs were regenerated (${titles.map((t) => `“${t}”`).join(", ")}).`,
+        );
+        continue;
+      }
       if (!deps.createFigure) {
         report.warnings.push(
           `Layout “${layout.title}” was not rebuilt as a figure — this surface can't create figures. Its graphs were built; assemble the figure with the figure builder.`,
@@ -947,7 +1033,8 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       const missing = layout.graphProposalIds.filter((id) => !createdByProposal.has(id));
       if (missing.length > 0) {
         const titles = missing.map(
-          (id) => plans.find((p) => p.proposalId === id)?.prismTitle ?? id,
+          (id) =>
+            plans.find((p) => p.proposalId === id)?.prismTitle ?? layout.graphTitles?.[id] ?? "Untitled graph",
         );
         report.warnings.push(
           `Layout “${layout.title}” was rebuilt as a figure without ${titles.map((t) => `“${t}”`).join(", ")} — that graph was not regenerated. Panel arrangement is Titer's default grid.`,

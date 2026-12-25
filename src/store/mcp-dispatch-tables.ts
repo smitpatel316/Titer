@@ -53,10 +53,12 @@ import {
   columnsDeleted,
   columnsInserted,
   convertCommaDecimals,
+  convertThousandsGrouped,
   deleteColumns,
   deleteRows,
   growRowGroups,
   hasCommaDecimals,
+  hasThousandsGrouped,
   insertColumns,
   insertRows,
   integerBlockProblems,
@@ -788,6 +790,16 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
       next = convertCommaDecimals(data);
       break;
     }
+    case "convert-thousands-grouped": {
+      // Mirror of convert-comma-decimals for Excel thousands separators
+      // ("10,000" -> "10000"): the grid banner/menu op (seq 951) had no
+      // MCP surface, so an agent could not clear grouped cells that read
+      // as text under a period decimal separator.
+      if (!hasThousandsGrouped(data)) break; // nothing to convert: no-op success
+      label = "Convert Thousands Separators to Numbers";
+      next = convertThousandsGrouped(data);
+      break;
+    }
     case "paste-link": {
       // Linked paste (Prism 11, seq 168): paste a data file as a link at
       // (row, column) — the values land and the link is stored, so a
@@ -1292,7 +1304,7 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
     default:
       throw jobErr(
         job,
-        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set, sort-rows, rename-subcolumn, set-integer-column, set-row-titles-hidden.`,
+        `has no edit op “${op}” — the ops are insert-rows, delete-rows, insert-columns, delete-columns, rename-column, rename-group, rename-subgroup, paste-names, exclude-cells, include-cells, set-cell-background, freeze-title, convert-comma-decimals, convert-thousands-grouped, add-calculated-variable, set-calculated-variable, remove-calculated-variable, set-variable-type, set-level-order, set-decimal-places, set-summary-format, set-x-format, paste-link, remove-link, generate-series, paste-transposed, add-data-set, reorder-data-set, remove-data-set, sort-rows, rename-subcolumn, set-integer-column, set-row-titles-hidden.`,
       );
   }
   if (next === null) {

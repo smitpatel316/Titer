@@ -1676,6 +1676,51 @@ impl Drop for AllowlistFileLock {
 /// recheck-to-write window cannot be raced in this process (and,
 /// best-effort, not by a second instance either).
 pub(super) fn read_allowlist_groups(dir: &std::path::Path) -> HashSet<String> {
+    // Sweep 170 fast path: this read runs on every tools/list and
+    // tools/call, but the sweep-167 mutex + lockfile exist only to
+    // serialise the one-time migration write against a Settings
+    // save. Taking them on every read serialised the hot path
+    // behind any holder — and behind a stale lockfile younger than
+    // the stale bound, every call waited the full lock wait before
+    // proceeding unlocked. A record that needs no migration (the
+    // steady state: versioned, missing, or unreadable/malformed —
+    // all honoured exactly as written, never rewritten) is read
+    // unlocked; only a record that actually needs the migration
+    // write takes the locks, and the locked path re-reads and
+    // rechecks before writing, so a Settings save landing between
+    // this probe and the lock is still honoured.
+    match fs::read_to_string(dir.join(ALLOWLIST_FILE)) {
+        Ok(text) => {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                return HashSet::new();
+            };
+            let Some(groups) = value.get("groups").and_then(|v| v.as_array()) else {
+                return HashSet::new();
+            };
+            let needs_migration = match value.get("version") {
+                None => true,
+                Some(version) => matches!(version.as_u64(), Some(v) if v < ALLOWLIST_VERSION),
+            };
+            if !needs_migration {
+                return groups
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .filter(|id| ALLOWLIST_GROUPS.iter().any(|g| g.id == *id))
+                    .map(str::to_string)
+                    .collect();
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();
+        }
+        Err(_) => return HashSet::new(),
+    }
+    read_allowlist_groups_migrating(dir)
+}
+
+/// The locked read-migrate-write, entered only when the unlocked
+/// probe above saw a record needing the one-time migration.
+fn read_allowlist_groups_migrating(dir: &std::path::Path) -> HashSet<String> {
     let _guard = allowlist_guard();
     let _file_lock = acquire_allowlist_file_lock(dir, ALLOWLIST_FILE_LOCK_WAIT);
     let default: HashSet<String> = ALLOWLIST_DEFAULT_GROUPS.iter().map(|g| g.to_string()).collect();

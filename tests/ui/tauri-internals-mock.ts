@@ -251,6 +251,92 @@ function decodeBytes(data: unknown): Uint8Array {
   return new TextEncoder().encode(String(data ?? ""));
 }
 
+// ── Shell read fidelity (sweep 167 C3/C4, file_io.rs) ─────────────
+// The shell's read_*_bytes return base64 strings (native.ts atob's
+// them); the mock returned number[], so only fixtures that wrapped
+// the invoke (headless-numeric) exercised the real shape and every
+// other spec's byte read broke/diverged. Text reads likewise:
+// strict UTF-8 + BOM strip + prism-template marker for project/
+// Prism text, UTF-16/windows-1252 fallback decode for data text,
+// per-command caps, and read_image_bytes containment (project
+// folder or approved absolute pick). Mirror all of it here.
+const MAX_READ_BYTES = 64 * 1024 * 1024;
+const MAX_PROJECT_READ_BYTES = 512 * 1024 * 1024;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+/** Path::extension semantics: last component's suffix after its
+ *  final dot; a dotfile (".csv") and a trailing dot have none.
+ *  The old split(".").pop() called "noext" its own extension. */
+function extensionOf(path: string): string {
+  const base = path.split(/[\\/]/).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+}
+
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
+/** Lexical normalization for containment: resolve "." / ".."
+ *  segments (both separators) without touching a real FS. */
+function normalizePath(path: string): string {
+  const drive = /^[A-Za-z]:/.exec(path)?.[0] ?? "";
+  const rest = drive ? path.slice(2) : path;
+  const absolute = isAbsolutePath(path);
+  const out: string[] = [];
+  for (const seg of rest.split(/[\\/]+/)) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (out.length && out[out.length - 1] !== "..") out.pop();
+      else if (!absolute) out.push("..");
+    } else out.push(seg);
+  }
+  return `${drive}${absolute ? "/" : ""}${out.join("/")}`;
+}
+
+function isPrismContainer(bytes: Uint8Array): boolean {
+  const starts = (magic: number[]) => magic.every((b, i) => bytes[i] === b);
+  return starts([0x50, 0x4b, 0x03, 0x04]) || starts([0x50, 0x4b, 0x05, 0x06]) ||
+    starts([0x50, 0x4b, 0x07, 0x08]) ||
+    starts([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+}
+
+function looksLikeUtf16(bytes: Uint8Array): boolean {
+  if (bytes.length < 4 || bytes.length % 2 !== 0) return false;
+  const pairs = bytes.length / 2;
+  let oddNuls = 0, evenNuls = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] !== 0) continue;
+    if (i % 2 === 0) evenNuls++; else oddNuls++;
+  }
+  return (oddNuls * 2 > pairs && evenNuls === 0) || (evenNuls * 2 > pairs && oddNuls === 0);
+}
+
+/** decode_data_bytes: UTF-16 (BOM or Excel shape) first, then
+ *  strict UTF-8 with BOM stripped, then windows-1252. */
+function decodeDataBytes(bytes: Uint8Array): string {
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff) ||
+      looksLikeUtf16(bytes)) {
+    const little = !(bytes[0] === 0xfe && bytes[1] === 0xff) &&
+      !(bytes.length >= 2 && bytes[0] === 0 && bytes[1] !== 0 && looksLikeUtf16(bytes));
+    const body = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)
+      ? bytes.subarray(2) : bytes;
+    return new TextDecoder(little ? "utf-16le" : "utf-16be").decode(body);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 async function defaultInvoke(command: string, args?: unknown, options?: unknown): Promise<unknown> {
   const a = (args ?? {}) as Record<string, unknown>;
   switch (command) {
@@ -465,11 +551,51 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
         read_image_bytes: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff"],
       };
       const path = String(a.path);
-      const ext = path.split(".").pop()?.toLowerCase() ?? "";
+      const ext = extensionOf(path);
       if (!allowed[command].includes(ext)) throw new Error(`Titer can't access ${path}`);
       const bytes = state.files.get(path);
       if (!bytes) throw new Error(`not found: ${path}`);
-      return command.endsWith("_bytes") ? Array.from(bytes) : new TextDecoder().decode(bytes);
+      // Caps (file_io.rs read_cap_for): project text hlx/pzt/pzm
+      // reads under 512 MiB so a saved project stays reopenable;
+      // everything else here is the 64 MiB import cap.
+      const cap = command === "read_text" && ["hlx", "pzt", "pzm"].includes(ext)
+        ? MAX_PROJECT_READ_BYTES : MAX_READ_BYTES;
+      if (bytes.length > cap) {
+        throw new Error(`This file is too large to read — over ${cap} bytes. Split it or trim it, then try again.`);
+      }
+      if (command === "read_image_bytes") {
+        // Containment (linked_image_read_allowed): approved absolute
+        // pick, or inside the project file's folder. A project path
+        // the shell cannot locate refuses by name, never rebases.
+        const approved = a.approvedAbsolute === true && isAbsolutePath(path);
+        if (!approved) {
+          const projectPath = typeof a.projectPath === "string" ? a.projectPath : null;
+          if (!projectPath || !state.files.has(projectPath)) {
+            if (projectPath) {
+              throw new Error(`refused: the project file “${projectPath}” can't be located to check the linked image against (mock fs: no such file)`);
+            }
+            throw new Error(`refused: the linked image “${path}” is outside the project folder and was not picked in Titer — a path stored in a project file doesn't by itself permit reading that file. Move the image into the project folder, or locate it again with Link/Locate.`);
+          }
+          const projectDir = normalizePath(projectPath).replace(/\/[^/]*$/, "");
+          const target = normalizePath(path);
+          if (!(target === projectDir || target.startsWith(`${projectDir}/`))) {
+            throw new Error(`refused: the linked image “${path}” is outside the project folder and was not picked in Titer — a path stored in a project file doesn't by itself permit reading that file. Move the image into the project folder, or locate it again with Link/Locate.`);
+          }
+        }
+      }
+      if (command.endsWith("_bytes")) return bytesToBase64(bytes);
+      if (command === "read_data_text") return decodeDataBytes(bytes);
+      // Strict text (read_text / read_prism_text): Prism-native
+      // .pzt/.pzm containers are marked by magic, non-UTF-8 is
+      // "not UTF-8:" (never the gone prefix), BOM stripped.
+      if ((ext === "pzt" || ext === "pzm") && isPrismContainer(bytes)) {
+        throw new Error(`prism-template: ${path}`);
+      }
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+      } catch {
+        throw new Error(`not UTF-8: ${path}`);
+      }
     }
     case "create_export_dir":
       // The in-memory FS has no directories to create; the call itself is
@@ -812,17 +938,19 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "set_spinner":
       return undefined;
     case "open_projects": {
-      // The shell opens each project into a window; for this mocked
-      // window that is the open-in-tab event (TITER-468). Only seeded
-      // files emit — an unseeded path keeps the old silent success so
-      // menu specs that never seed a project do not sprout alerts.
+      // Sweep 167 C3: mirror the shell (main.rs open_projects) —
+      // it checks EVERY path first and rejects {kind:"gone",path}
+      // for the first missing one, opening nothing. The mock used
+      // to silently succeed on unseeded paths, masking the gone-
+      // file path (forget-recent + alert) in every E2E that never
+      // seeded the project. Seeded files emit open-in-tab.
       const paths = Array.isArray(a.paths) ? (a.paths as string[]) : [];
+      const gone = paths.find((path) => !state.files.has(path));
+      if (gone !== undefined) throw { kind: "gone", path: gone };
       for (const path of paths) {
-        if (state.files.has(path)) {
-          queueMicrotask(() =>
-            emitEvent("open-in-tab", { path, untitled: path.toLowerCase().endsWith(".pzt") }),
-          );
-        }
+        queueMicrotask(() =>
+          emitEvent("open-in-tab", { path, untitled: path.toLowerCase().endsWith(".pzt") }),
+        );
       }
       return undefined;
     }

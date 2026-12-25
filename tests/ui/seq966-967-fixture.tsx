@@ -1,5 +1,5 @@
 // Seq 966/967 fixture (simulated, headless mocked bridge): one sheet per
-// ?view= — xy | grouped | frozen tables for the Excel-style keyboard
+// ?view= — xy | grouped | frozen | integer tables for the Excel-style keyboard
 // paths, a graph with drawing/text objects and a 2x2 figure with one
 // panel for the Shift-constrain / Escape-cancel drag paths. The undo
 // depth probe lets the spec pin "no undo step recorded" directly.
@@ -61,7 +61,11 @@ function Fixture() {
                   groups: 2,
                   replicates: 2,
                 }
-              : xyData,
+              : view === "integer"
+                ? // Sweep 170: Y1 takes integers only, so a Tab commit
+                  // mid-run can be refused with the editor staying open.
+                  { ...xyData, integerColumns: { Y1: true } }
+                : xyData,
         },
         g1: {
           id: "g1",

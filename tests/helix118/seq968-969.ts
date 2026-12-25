@@ -118,7 +118,24 @@ check("969: dates, text and malformed groupings are left alone", () => {
 });
 
 check("969: readings stay disjoint from decimal-comma detection", () => {
-  const corpus = ["1,234", "1,5", "1 234,5", "\u22121,5", "\u22121,234", "1'234", "1.234,5", "4,096e+007"];
+  const corpus = [
+    "1,234",
+    "1,5",
+    "1 234,5",
+    "\u22121,5",
+    "\u22121,234",
+    "1'234",
+    "1.234,5",
+    "4,096e+007",
+    // Sweep 170: typographic-minus forms the decimal-comma reading
+    // cannot claim as typed, so the alternate-spelling offer owns them.
+    "\u22121.234,5",
+    "1.5e\u22123",
+    "1,234e\u22123",
+    "1,5e\u22123",
+    "1,234,567e\u22123",
+    "1,234.5e\u22123",
+  ];
   for (const value of corpus) {
     const both = DF.thousandsToPlain(value) !== null && DF.decimalCommaToPoint(value) !== null;
     ok(!both, `${JSON.stringify(value)}: both readings claimed it`);
@@ -132,6 +149,42 @@ check("969: comma mode offers alternate spellings, never comma grouping", () => 
   strictEqual(DF.thousandsToPlain("10,000", ","), null, "comma grouping is the decimal point's territory");
   strictEqual(DF.thousandsToPlain("\u22121,234,567", ","), null);
   strictEqual(DF.thousandsToPlain("10,000", "."), "10000", "point mode unchanged (seq 951)");
+});
+
+check("sweep170: comma mode converts a bare typographic-minus decimal comma", () => {
+  // The ambiguous thousands shape is only ambiguous in point mode: in
+  // comma mode the comma is the decimal point and the thousands
+  // reading is off, so excluding it left "−1,234" text with no offer.
+  strictEqual(DF.thousandsToPlain("\u22121,234", ","), "-1.234");
+  strictEqual(DF.thousandsToPlain("\u22121,234", "."), "-1234", "point mode keeps the thousands reading");
+  strictEqual(DF.thousandsToPlain("\u221212,345", ","), "-12.345");
+  strictEqual(DF.thousandsToPlain("\u221212,345", "."), "-12345");
+  strictEqual(DF.thousandsToPlain("\u22121,234,567", ","), null, "grouped thousands stay off in comma mode");
+});
+
+check("sweep170: typographic minus normalizes in European and exponent forms", () => {
+  const cases: [string, string][] = [
+    ["\u22121.234,5", "-1234.5"], // European thousands dots, like its ASCII twin
+    ["\u22121.234.567,89", "-1234567.89"],
+    ["\u22121.234,5e\u22123", "-1234.5e-3"],
+    ["1.5e\u22123", "1.5e-3"], // typo minus in the exponent, plain form
+    ["-1.5e\u22123", "-1.5e-3"],
+    ["5e\u22123", "5e-3"],
+    [".5e\u22123", ".5e-3"],
+    ["1,234e\u22123", "1.234e-3"], // comma form: exponent disambiguates
+    ["1,5e\u22123", "1.5e-3"],
+    ["1,234,567e\u22123", "1234567e-3"], // grouped thousands, typo exponent
+    ["1,234.5e\u22123", "1234.5e-3"],
+  ];
+  for (const [input, expected] of cases) {
+    strictEqual(DF.thousandsToPlain(input), expected, JSON.stringify(input));
+    ok(parseCell(expected) !== null, `${expected} parses`);
+  }
+  strictEqual(DF.thousandsToPlain("\u22121.234,5", ","), "-1234.5", "comma mode offers it too");
+  strictEqual(DF.thousandsToPlain("1,234e\u22123", ","), "1.234e-3");
+  strictEqual(DF.thousandsToPlain("1,234,567e\u22123", ","), null, "comma grouping stays off");
+  for (const input of ["1.5e\u2212", "e\u22123", "\u22121.234,5,6", "1,234e\u22123,5"])
+    strictEqual(DF.thousandsToPlain(input), null, JSON.stringify(input));
 });
 
 const altTable: TableData = {

@@ -369,8 +369,18 @@ fn rejection_log_args(tool: &str, args: serde_json::Value) -> serde_json::Value 
     };
     let mut args = args;
     if let Some(obj) = args.as_object_mut() {
-        if let Some(serde_json::Value::String(text)) = obj.remove(field) {
-            obj.insert(format!("{field}_chars"), serde_json::json!(text.chars().count()));
+        // Sweep 170: remove the field whatever its type — a
+        // non-string text/script (an object or array carrying the
+        // script) used to stay in the log verbatim; only a string
+        // earns the character count.
+        match obj.remove(field) {
+            Some(serde_json::Value::String(text)) => {
+                obj.insert(format!("{field}_chars"), serde_json::json!(text.chars().count()));
+            }
+            Some(_) => {
+                obj.insert(format!("{field}_chars"), serde_json::Value::Null);
+            }
+            None => {}
         }
     }
     args
@@ -1101,6 +1111,16 @@ impl McpState {
     /// A job, by id, for `titer_read_job`. Expired jobs are pruned first;
     /// reading a terminal job marks it read (the retention rule's first
     /// half, L4) and it is then retained briefly for re-reads.
+    /// A job by id WITHOUT marking a terminal job read (sweep 170):
+    /// the saved-script project boundary in `titer_read_job` /
+    /// `titer_cancel_job` peeks first, so a refused cross-project
+    /// read cannot start the retention clock and evict the result
+    /// before its own project recovers it.
+    pub fn peek_job(&self, job_id: &str) -> Option<Job> {
+        self.prune_jobs();
+        self.lock().jobs.get(job_id).cloned()
+    }
+
     pub fn read_job(&self, job_id: &str) -> Option<Job> {
         self.prune_jobs();
         let mut inner = self.lock();

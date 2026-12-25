@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.18.0", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.19.0", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.18.0", "package.json must be bumped to 2.18.0");
+    strictEqual(ver, "2.19.0", "package.json must be bumped to 2.19.0");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -357,18 +357,19 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // 2.13.0 date (2026-12-18) in place. Sweep 167: the same slip
     // again — 2.17.0 merged 2026-12-23 still carrying 2.16.0's
     // 2026-12-22 date. Renaming the version without rolling the
-    // date must fail: the date is not the previous release's and
-    // is on/after the 2.17.0 merge date. (Merge date until the
-    // publish-date roll owed at publish; do not invent one.)
+    // date must fail. Sweep 170: this comment refreshed to match
+    // the code below for 2.18.0 — the date is not the previous
+    // (2.17.0) release's 2026-12-23 and is on/after 2026-12-24,
+    // the 2.18.0 publish date the assertions name.
     const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
     ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
     ok(
       cffDate !== "2026-12-23",
-      "CITATION.cff date must not be the previous (2.17.0) release date",
+      "CITATION.cff date must not be the 2.17.0 release date (2.19.0 ships the same day as 2.18.0, 2026-12-24)",
     );
     ok(
       cffDate !== undefined && cffDate >= "2026-12-24",
-      "CITATION.cff date must be on/after the 2.18.0 publish date",
+      "CITATION.cff date must be on/after the 2.19.0 publish date",
     );
     const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
     ok(
@@ -395,6 +396,14 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(
       !privacy.includes("settles it forever; Titer never"),
       "docs/privacy.md must not claim the notice settles forever unconditionally",
+    );
+    // Sweep 170: the intro called it a "one-time notice"
+    // unconditionally, contradicting the qualified re-show wording
+    // above (a failed save shows it again next launch). Ban the
+    // phrase itself, not just the two exact strings above.
+    ok(
+      !privacy.includes("one-time notice"),
+      "docs/privacy.md must not call the first-run notice one-time unconditionally",
     );
     strictEqual(WHAT_S_NEW[0]?.version, ver, "WHAT_S_NEW newest entry must match package.json version");
     ok(WHAT_S_NEW.some((entry) => entry.version === "2.17.0"), "WHAT_S_NEW must include 2.17.0 release notes");
