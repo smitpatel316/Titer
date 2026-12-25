@@ -42,27 +42,27 @@ def check(name, cond):
 # 1. transport failure (2.20.0 IncompleteRead -> http returns (0, b'')) aborts
 pub.http = lambda *a, **k: (0, b"")
 rc, out = run()
-check("fetch-fail aborts rc=2 with message", rc == 2 and "aborting BEFORE any upload" in out)
+check("fetch-fail aborts rc=1 with message", rc == 1 and "aborting BEFORE any upload" in out)
 # 2. HTTP 403 aborts
 pub.http = lambda *a, **k: (403, b"blocked")
-check("http-403 aborts rc=2", run()[0] == 2)
+check("http-403 aborts rc=1", run()[0] == 1)
 # 3. HTTP 404 without the explicit escape hatch aborts (no silent build 1)
 pub.http = lambda *a, **k: (404, b"")
-check("http-404 aborts rc=2", run()[0] == 2)
+check("http-404 aborts rc=1", run()[0] == 1)
 # 4. unparseable JSON aborts
 pub.http = lambda *a, **k: (200, b"<html>nope")
-check("bad-json aborts rc=2", run()[0] == 2)
+check("bad-json aborts rc=1", run()[0] == 1)
 # 5. non-object JSON aborts
 pub.http = lambda *a, **k: (200, b"[1,2]")
-check("non-object-json aborts rc=2", run()[0] == 2)
+check("non-object-json aborts rc=1", run()[0] == 1)
 # 6. manifest missing build aborts (no reset to 1)
 bad = dict(GOOD); bad.pop("build")
 pub.http = lambda *a, **k: (200, json.dumps(bad).encode())
-check("missing-build aborts rc=2", run()[0] == 2)
+check("missing-build aborts rc=1", run()[0] == 1)
 # 7. manifest missing floor aborts (no guessed floor)
 bad2 = json.loads(json.dumps(GOOD)); bad2["startup"]["platforms"]["mac"] = {}
 pub.http = lambda *a, **k: (200, json.dumps(bad2).encode())
-check("missing-floor aborts rc=2", run()[0] == 2)
+check("missing-floor aborts rc=1", run()[0] == 1)
 # 8. good manifest dry-runs rc=0, build 119, floor carried, linux artifact
 #    is the AppImage — never its .sha256 sidecar
 pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())

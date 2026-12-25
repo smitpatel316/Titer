@@ -51,6 +51,79 @@ STATE_DIR = "/home/hatch/workspace/helix-release/state"
 SINGLE_PUT_MAX = 32 * 1024 * 1024   # <=32MB: one PUT; above: multipart
 PART_SIZE = 16 * 1024 * 1024        # multipart part size
 
+# Publisher signing (Lane B, Dec 16 ceremony): the pinned Ed25519 public
+# key from src/lib/channel.ts. The private half never leaves Smit's Mac;
+# signatures arrive via --signatures <json> ({update, updateArm64,
+# updateX64} base64), produced on the Mac over canonicalAssetPayload
+# bytes ("TiterUpdate1\n<version>\n<archLabel>\n<url>\n<sha256-lower>\n
+# <size>", archLabel legacy/arm64/x64). Every supplied signature is
+# verified here against the pinned key before anything uploads; a bad
+# or missing-when-required signature aborts the publish. Once the live
+# channel signs every asset, REQUIRE_MANIFEST_SIGNATURE flips true in
+# the app (separate release).
+PUBLISHER_PUBLIC_KEY_B64 = "QIg4pUjDLWfw2ZohSfZcNfZWeGUgLlEIGPw1CHJM9f0="
+
+
+def _ed25519_verify(pubkey: bytes, msg: bytes, sig: bytes) -> bool:
+    """Pure-python Ed25519 verification (RFC 8032 reference math).
+    Publish-time only, a handful of assets — speed is irrelevant."""
+    if len(pubkey) != 32 or len(sig) != 64:
+        return False
+    q = 2 ** 255 - 19
+    l = 2 ** 252 + 27742317777372353535851937790883648493
+    d = -121665 * pow(121666, q - 2, q) % q
+    i_ = pow(2, (q - 1) // 4, q)
+
+    def decode_point(s):
+        y = int.from_bytes(s, "little") & ((1 << 255) - 1)
+        sign = (s[31] >> 7) & 1
+        if y >= q:
+            return None
+        u = (y * y - 1) % q
+        v = (d * y * y + 1) % q
+        x = pow(u * pow(v, q - 2, q) % q, (q + 3) // 8, q)
+        if (v * x * x - u) % q != 0:
+            x = x * i_ % q
+        if (v * x * x - u) % q != 0:
+            return None
+        if x == 0 and sign:
+            return None
+        if (x & 1) != sign:
+            x = q - x
+        return (x, y)
+
+    def add(p, r):
+        x1, y1 = p; x2, y2 = r
+        t = d * x1 * x2 * y1 * y2 % q
+        return ((x1 * y2 + x2 * y1) * pow(1 + t, q - 2, q) % q,
+                (y1 * y2 + x1 * x2) * pow(1 - t, q - 2, q) % q)
+
+    def mul(p, e):
+        r = (0, 1)
+        while e > 0:
+            if e & 1:
+                r = add(r, p)
+            p = add(p, p)
+            e >>= 1
+        return r
+
+    a_pt = decode_point(pubkey)
+    r_pt = decode_point(sig[:32])
+    s_val = int.from_bytes(sig[32:], "little")
+    if a_pt is None or r_pt is None or s_val >= l:
+        return False
+    # Base point B.
+    by = 4 * pow(5, q - 2, q) % q
+    b_pt = decode_point(by.to_bytes(32, "little"))
+    h = int.from_bytes(hashlib.sha512(sig[:32] + pubkey + msg).digest(), "little") % l
+    return mul(b_pt, s_val) == add(r_pt, mul(a_pt, h))
+
+
+def canonical_payload(version, arch_label, asset):
+    return "\n".join(["TiterUpdate1", version.lstrip("v"), arch_label,
+                      asset["url"], asset["sha256"].lower(),
+                      str(asset["size"])]).encode()
+
 
 def cert_account_id():
     raw = open("/home/hatch/.cloudflared/cert.pem").read()
@@ -168,18 +241,31 @@ def set_upload_token(acct, token):
     print("upload token: rotated for this run (value never printed or stored)")
 
 
-def wait_token_live(token, tries=18):
-    """Poll the upload route until the rotated secret takes effect:
-    403 = secret not live yet, 404 = authed, key absent. Anything else is fine too."""
+def wait_token_live(token, tries=36, need=6):
+    """Poll the upload route until the rotated secret takes effect
+    FLEET-WIDE: a single non-403 probe only proves ONE edge node has it
+    (2026-12-02: three 2.0.17 publish runs 403'd mid-upload after the
+    probe passed on the first try — MPU parts hit nodes still holding
+    the old secret). Require `need` consecutive non-403 probes, 10s
+    apart, so the token is live across the anycast fleet before any
+    upload starts."""
     import time
+    good = 0
     for i in range(tries):
         st, _ = http("GET", f"{CHANNEL_BASE}/_upload/__token_probe__?head=1",
                      headers={"X-Upload-Token": token}, timeout=30)
         if st not in (403, 0):
-            print(f"upload token: live after {i + 1} probe(s) (probe HTTP {st})")
-            return
-        time.sleep(5)
-    raise RuntimeError("upload token did not take effect within ~90s; aborting (nothing uploaded)")
+            good += 1
+            print(f"upload token: probe {i + 1}: HTTP {st} ({good}/{need} consecutive)")
+            if good >= need:
+                print(f"upload token: live fleet-wide after {i + 1} probe(s)")
+                return
+        else:
+            if good:
+                print(f"upload token: probe {i + 1}: HTTP {st} — streak reset")
+            good = 0
+        time.sleep(10)
+    raise RuntimeError("upload token did not take effect fleet-wide within ~360s; aborting (nothing uploaded)")
 
 
 def upload_file(token, key, path, size, label):
@@ -288,11 +374,10 @@ def verify_stored(token, key, size, sha=None):
 def get_current_manifest(manifest_key):
     """Fetch + parse the live channel manifest. FAILS LOUD (raises) on
     any transport error, non-200, or unparseable body — never returns
-    None. 2026-12-25 (2.20.0): the operational copy returned None on an
-    IncompleteRead and main() silently published build 1 with a default
-    floor, needing a manual manifest repair. Callers that can tolerate
-    a missing manifest (staging / explicit first publish) must catch
-    and say so."""
+    None. 2026-12-25 (2.20.0): this returned None on an IncompleteRead
+    and main() silently published build 1 with default floor, needing
+    a manual manifest repair. Callers that can tolerate a missing
+    manifest (staging / explicit first publish) must catch and say so."""
     st, body = http("GET", f"{CHANNEL_BASE}/{manifest_key}", timeout=30, retries=5)
     if st != 200:
         raise RuntimeError(
@@ -303,7 +388,7 @@ def get_current_manifest(manifest_key):
     except Exception as e:
         raise RuntimeError(
             f"GET {CHANNEL_BASE}/{manifest_key} returned unparseable "
-            f"JSON ({len(body)} bytes): {e}") from e
+            f"JSON ({len(body)} bytes): {e}")
     if not isinstance(manifest, dict):
         raise RuntimeError(
             f"GET {CHANNEL_BASE}/{manifest_key} returned "
@@ -321,6 +406,24 @@ def main():
     ap.add_argument("--site", default=None,
                     help="Dir of download-site files to publish to the bucket root (index.html, styles.css, ...)")
     ap.add_argument("--dry-run", action="store_true", help="Print the plan; upload nothing")
+    ap.add_argument("--signatures", default=None,
+                    help="JSON file {update,updateArm64,updateX64: base64 Ed25519} "
+                         "signed on the Mac over canonical payloads; verified "
+                         "against the pinned publisher key before upload")
+    ap.add_argument("--require-signatures", action="store_true",
+                    help="Abort unless every update asset carries a verified signature")
+    ap.add_argument("--raise-min-to-latest", action="store_true",
+                    help="Raise minVersion/minBuild to this release. ONLY when "
+                         "older versions are actually broken (security, data "
+                         "loss/corruption, broken update path, protocol "
+                         "incompatibility); requires --min-reason. Default: "
+                         "carry the previous manifest floor forward "
+                         "(Smit, Dec 17 2026).")
+    ap.add_argument("--min-reason", default="",
+                    help="Specific breakage justifying --raise-min-to-latest; "
+                         "recorded in the publish log/release record")
+    ap.add_argument("--publisher-pubkey", default=PUBLISHER_PUBLIC_KEY_B64,
+                    help="Override pinned publisher key (TEST ONLY; prints loud)")
     ap.add_argument("--allow-first-publish", action="store_true",
                     help="Permit publishing when NO current production "
                          "manifest can be read (genuine first publish: "
@@ -341,7 +444,28 @@ def main():
     if not os.path.isfile(zip_path):
         print(f"ERROR: missing required {zip_name} in {art}")
         return 1
-    files.append((zip_path, f"downloads/{zip_name}", "update zip"))
+    # Per-arch channel assets (Dec 16): updateArm64 = plain (aarch64)
+    # zip, updateX64 = x64 zip, and the single "update" asset guard-era
+    # clients read must be the UNIVERSAL (fat) zip or arm64 installs
+    # refuse the x64 payload after download and loop. Universal is
+    # required when both per-arch zips exist.
+    x64_zip_name = f"Titer-{version}-x64.zip"
+    x64_zip_path = os.path.join(art, x64_zip_name)
+    uni_zip_name = f"Titer-{version}-universal.zip"
+    uni_zip_path = os.path.join(art, uni_zip_name)
+    if os.path.isfile(x64_zip_path) and not os.path.isfile(uni_zip_path):
+        print(f"ERROR: missing required {uni_zip_name} in {art} (guard-era arm64 rescue)")
+        return 1
+    if os.path.isfile(uni_zip_path):
+        files.append((uni_zip_path, f"downloads/{uni_zip_name}", "update zip"))
+        files.append((zip_path, f"downloads/{zip_name}", "arm64 zip"))
+        if os.path.isfile(x64_zip_path):
+            files.append((x64_zip_path, f"downloads/{x64_zip_name}", "x64 zip"))
+    elif os.path.isfile(x64_zip_path):
+        files.append((x64_zip_path, f"downloads/{x64_zip_name}", "update zip"))
+        files.append((zip_path, f"downloads/{zip_name}", "arm64 zip"))
+    else:
+        files.append((zip_path, f"downloads/{zip_name}", "update zip"))
     dmgs = []
     for arch in ("aarch64", "x64"):
         p = os.path.join(art, f"Titer-{version}-{arch}.dmg")
@@ -386,14 +510,12 @@ def main():
                   "(build 1, floor = this release)")
             current = None
         else:
-            # Abort BEFORE anything is uploaded rather than publish a
-            # manifest whose build/minVersion reset to defaults.
             print(f"ERROR: {e}")
             print("ERROR: aborting BEFORE any upload — refusing to guess "
                   "build number / min floor. Fix channel reachability "
                   "and re-run (or pass --allow-first-publish for a "
                   "genuine first publish).")
-            return 2
+            return 1
     prev_startup = (current or {}).get("startup") or {}
     prev_plats = prev_startup.get("platforms") or {}
     if args.staging:
@@ -410,31 +532,46 @@ def main():
             print(f"ERROR: current manifest build is {prev_build!r}, "
                   "expected a positive integer; aborting before any "
                   "upload rather than resetting the build counter")
-            return 2
+            return 1
         if not current.get("version"):
             print("ERROR: current manifest has no version; aborting "
                   "before any upload")
-            return 2
+            return 1
         if current.get("version") == version:
             print(f"WARNING: current manifest is already {version} "
                   f"(build {prev_build}); re-publishing as build "
                   f"{prev_build + 1}")
         build = prev_build + 1
-        # No silent floor defaults: if the live manifest lacks the
-        # force-update floor, guessing one could strand or force-update
-        # the whole fleet. Abort instead.
+        # Force-update floor (Smit, Dec 17 2026, supersedes Dec 16
+        # min=latest): routine publishes move latest only; min stays at
+        # the previous manifest floor (2.7.3/82 at policy adoption) and
+        # rises only when older versions are actually broken, named via
+        # --raise-min-to-latest --min-reason "<breakage>".
         prev_mac = prev_plats.get("mac") or {}
-        min_version = prev_mac.get("minVersion")
-        min_build = prev_mac.get("minBuild")
-        if not min_version or not isinstance(min_build, int) \
-                or isinstance(min_build, bool) or min_build < 1:
-            print(f"ERROR: current manifest mac platform floor is "
-                  f"minVersion={min_version!r} minBuild={min_build!r}; "
-                  "refusing to guess the force-update floor, aborting "
-                  "before any upload")
-            return 2
-        print(f"min floor carried forward: {min_version}/{min_build} "
-              f"(latest {version}/{build})")
+        raise_reason = (args.min_reason or getattr(args, "raise_min_reason", None) or "").strip()
+        if args.raise_min_to_latest or getattr(args, "raise_min_reason", None):
+            if not raise_reason:
+                print("ERROR: --raise-min-to-latest requires --min-reason "
+                      "naming the specific breakage in older versions")
+                return 1
+            min_version, min_build = version, build
+            print(f"min RAISED to {min_version}/{min_build}: {raise_reason}")
+        else:
+            # No silent floor defaults: if the live manifest lacks the
+            # floor, guessing one could force-update (or un-force) the
+            # whole fleet. Fail loud instead.
+            if not prev_mac.get("minVersion") \
+                    or not isinstance(prev_mac.get("minBuild"), int):
+                print(f"ERROR: current manifest mac platform floor is "
+                      f"minVersion={prev_mac.get('minVersion')!r} "
+                      f"minBuild={prev_mac.get('minBuild')!r}; refusing "
+                      "to guess the force-update floor, aborting "
+                      "before any upload")
+                return 1
+            min_version = prev_mac["minVersion"]
+            min_build = prev_mac["minBuild"]
+            print(f"min floor carried forward: {min_version}/{min_build} "
+                  f"(latest {version}/{build})")
     zip_spec = next(s for s in specs if s["label"] == "update zip")
     dmg_spec = next(s for s in specs if "dmg" in s["label"])  # aarch64 first
     import datetime
@@ -448,6 +585,12 @@ def main():
         "released": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "update": {"url": f"{CHANNEL_BASE}/{zip_spec['key']}",
                    "sha256": zip_spec["sha256"], "size": zip_spec["size"]},
+        **({"updateArm64": {"url": f"{CHANNEL_BASE}/{arm_spec['key']}",
+                            "sha256": arm_spec["sha256"], "size": arm_spec["size"]}}
+           if (arm_spec := next((x for x in specs if x["label"] == "arm64 zip"), None)) else {}),
+        **({"updateX64": {"url": f"{CHANNEL_BASE}/{x64_spec['key']}",
+                          "sha256": x64_spec["sha256"], "size": x64_spec["size"]}}
+           if (x64_spec := next((x for x in specs if x["label"] == "x64 zip"), None)) else {}),
         "full": {"url": f"{CHANNEL_BASE}/{dmg_spec['key']}",
                  "sha256": dmg_spec["sha256"], "size": dmg_spec["size"]},
         "fullZip": {"url": f"{CHANNEL_BASE}/{zip_spec['key']}",
@@ -474,9 +617,51 @@ def main():
                            {"latestVersion": version, "latestBuild": build,
                             "minVersion": min_version, "minBuild": min_build,
                             "updateUrl": f"{CHANNEL_BASE}/"})),
+                # Windows is the biggest user base; its block must
+                # never drop. Installer lives on the GitHub release.
+                "windows": {"latestVersion": version, "latestBuild": build,
+                            "minVersion": min_version, "minBuild": min_build,
+                            "updateUrl": f"https://github.com/smitpatel316/Titer/releases/download/v{version}/Titer-{version}-windows-x64.exe"},
             },
         },
     }
+    # --- publisher signatures (verify BEFORE any upload) ---
+    sigs = {}
+    if args.signatures:
+        with open(args.signatures) as f:
+            sigs = json.load(f)
+    if args.publisher_pubkey != PUBLISHER_PUBLIC_KEY_B64:
+        print("WARNING: publisher pubkey OVERRIDDEN (test only) — signatures "
+              "will NOT verify in production clients")
+    pubkey = base64.b64decode(args.publisher_pubkey)
+    arch_labels = {"update": "legacy", "updateArm64": "arm64", "updateX64": "x64"}
+    for field, label in arch_labels.items():
+        asset = manifest.get(field)
+        if not asset:
+            continue
+        sig_b64 = sigs.get(field)
+        if sig_b64 is None:
+            if args.require_signatures:
+                print(f"ERROR: --require-signatures but no signature for {field}")
+                return 1
+            print(f"signature {field}: absent (compat window)")
+            continue
+        try:
+            sig = base64.b64decode(sig_b64, validate=True)
+        except Exception:
+            print(f"ERROR: signature {field} is not valid base64")
+            return 1
+        if not _ed25519_verify(pubkey, canonical_payload(version, label, asset), sig):
+            print(f"ERROR: signature {field} does NOT verify against publisher key")
+            return 1
+        asset["signature"] = sig_b64
+        print(f"signature {field}: verified ({label})")
+    # Lane B clients select updateByArch only when present; mirror the
+    # signed per-arch assets there so both selection paths verify.
+    by_arch = {k: manifest[f] for k, f in
+               (("arm64", "updateArm64"), ("x64", "updateX64")) if f in manifest}
+    if by_arch:
+        manifest["updateByArch"] = by_arch
     manifest_bytes = (json.dumps(manifest, indent=1) + "\n").encode()
     manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
 
