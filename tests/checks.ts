@@ -2510,7 +2510,7 @@ check("ui polish: tab bar uses Phosphor icons, a 20px close target, the accent i
   // The scroll region is the flex-1 inner div; the new-tab button is a
   // sibling after it closes, so it never scrolls away.
   ok(
-    tabBar.includes('<div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">'),
+    tabBar.includes('<div ref={scrollRegionRef} className="flex min-w-0 flex-1 items-stretch overflow-x-auto">'),
     "tab list is its own scroll region",
   );
   ok(!tabBar.includes("items-stretch overflow-x-auto border-b"), "the bar container itself does not scroll");
@@ -73627,8 +73627,8 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   );
   const entry2018 = WHAT_S_NEW.find((e) => e.version === "2.0.18");
   ok(
-    entry2018?.items.some((item) => item.includes("OS keychain") && !item.includes("stays in memory")),
-    "2.0.18 What's New entry must state the OpenRouter key is kept in the OS keychain, not in memory only",
+    entry2018?.items.some((item) => item.includes("auth.json") && !item.includes("stays in memory")),
+    "2.0.18 What's New entry must state the OpenRouter key is kept in auth.json (2.20.0 storage), not in memory only",
   );
   const entry2013 = WHAT_S_NEW.find((e) => e.version === "2.0.13");
   ok(

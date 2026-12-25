@@ -712,6 +712,15 @@ export class MarketplaceStore {
       if (refreshed) return null;
       refreshed = true;
       const fetched = await this.fetchIndex();
+      if (!("errors" in fetched) && fetched.stale) {
+        // A stale (cache/bundled) index cannot heal a missing listing:
+        // name the load failure instead of claiming the plugin is
+        // unlisted (seq 598 heal-refresh, #546 stale fallback).
+        return (
+          `Could not recover “${record.manifest.name}”’s panel: the marketplace index could not be loaded ` +
+          `(${fetched.notice}). Reinstall the plugin to restore its panel.`
+        );
+      }
       if ("errors" in fetched) {
         return (
           `Could not recover “${record.manifest.name}”’s panel: the marketplace index could not be loaded ` +
