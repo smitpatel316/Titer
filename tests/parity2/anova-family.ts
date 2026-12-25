@@ -26,7 +26,6 @@
 //
 // Run: `node --import tsx tests/parity2/anova-family.ts`
 import { ok, strictEqual } from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { runAnalysis } from "../../src/stats";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
