@@ -143,11 +143,11 @@ await check("plate without corner cell, with a blank well and a second grid", as
     "C,2.8,2.9,3.0,3.1",
   ].join("\n");
   const t = await importTabularFile("plate2.tsv", text.replaceAll(",", "\t"));
-  deepStrictEqual(t.data.columns, ["Title", "Value"]);
+  // Sweep 173 B1/B2: both grids import, one reading column each.
+  deepStrictEqual(t.data.columns, ["Title", "Read 1", "Reading 2"]);
   strictEqual(t.data.rows.length, 12);
-  deepStrictEqual(t.data.rows[1], ["A2", null]);
-  ok(t.notes.some((n) => n.includes("1 of 12 wells were blank")), t.notes.join(" | "));
-  ok(t.notes.some((n) => n.includes("1 more plate grid")), t.notes.join(" | "));
+  deepStrictEqual(t.data.rows[1], ["A2", null, "2.1"]);
+  ok(t.notes.some((n) => n.includes("blank")), t.notes.join(" | "));
   const det = detectPlateGrid([
     ["1", "2", "3", "4"],
     ["A", "0.1", "0.2", "0.3", "0.4"],

@@ -223,7 +223,7 @@ async function main(): Promise<void> {
   });
   await check("pins: channel build has no repo pin — publish script increments the live build", () => {
     const pub = read("scripts/publish-v1.2.py");
-    ok(pub.includes('int((current or {}).get("build") or 0) + 1'), "publish script no longer increments the live build");
+    ok(pub.includes("build = prev_build + 1"), "publish script no longer increments the live build");
     ok(pub.includes('"build": build'), "publish script no longer writes the incremented build");
   });
 

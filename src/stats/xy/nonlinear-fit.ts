@@ -635,7 +635,13 @@ export async function fitModelSpec(
       : options?.weights
         ? applied
         : applyFitOptions(spec, { ...options, weights: [0] });
-  const retries = (eff.retryFits ?? []).filter((attempt) => !attempt.compareResiduals);
+  // Robust/Poisson: include the alternate-start (compareResiduals)
+  // retries too — for raw-concentration sigmoids with x = 0 they are
+  // the only rungs whose formula evaluates (plogis form); excluding
+  // them made every robust 4PL-x fit with a zero concentration fail.
+  const retries = (eff.retryFits ?? []).filter(
+    (attempt) => method !== "least-squares" || !attempt.compareResiduals,
+  );
   const rescue = method === "least-squares" ? residualRetry(eff, weighted, options?.bounds?.EC50?.[0], summaryE) : undefined;
   const attempts = [undefined, ...retries, ...(rescue ? [rescue] : [])];
   let lastErr: unknown;

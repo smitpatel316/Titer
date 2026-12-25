@@ -46,6 +46,8 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
   parser("src/lib/saved-graph-examples.ts:importPresetJsonAsSavedExample", "delegates to parseStylePreset 256 KB cap", "parseStylePreset"),
   parser("src/lib/plate-map.ts:parsePlateMapGrid", "rows from capped tabular import (64 Mi chars / 1M rows)", "parsePlateMapGrid"),
   parser("src/lib/tabular-import.ts:importTabularFile", "delegates to parseDelimited/parseXlsx caps", "MAX_IMPORT_CHARS"),
+  parser("src/lib/tabular-import.ts:importTabularFileMulti", "delegates to parseDelimited/parseXlsx caps", "MAX_IMPORT_CHARS"),
+  parser("src/lib/repro-wiring.ts:parseIncomingProject", "caller read cap 512 MiB (MAX_PROJECT_READ_BYTES)", "parseProjectText"),
   parser("src/lib/import-choices.ts:parseImportText", "delegates to tabular-import caps", "parseDelimited"),
   parser("src/lib/prism-csv.ts:parseCsv", "caller read cap 64 MiB (file_io MAX_READ_BYTES)", "parseCsv"),
   parser("src/lib/linked-paste.ts:parseLinkedSource", "caller read cap 64 MiB (file_io MAX_READ_BYTES)", "parseLinkedSource"),

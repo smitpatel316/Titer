@@ -346,11 +346,11 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       selected.forEach((s, i) => {
         body.push(`x${i + 1} <- ${rNumVec(s.values)}  # ${rComment(s.name)}`);
         if (op.lognormal) {
-          body.push(`print(stats::t.test(log(x${i + 1}), mu = log(${mu}), alternative = ${rStr(alt)}))`);
+          body.push(`${i === 0 ? "res <- " : ""}stats::t.test(log(x${i + 1}), mu = log(${mu}), alternative = ${rStr(alt)})${i === 0 ? "; print(res)" : " |> print()"}`);
         } else if (op.gaussian === false) {
-          body.push(`print(stats::wilcox.test(x${i + 1}, mu = ${mu}, alternative = ${rStr(alt)}, exact = FALSE))`);
+          body.push(`${i === 0 ? "res <- " : ""}stats::wilcox.test(x${i + 1}, mu = ${mu}, alternative = ${rStr(alt)}, exact = FALSE)${i === 0 ? "; print(res)" : " |> print()"}`);
         } else {
-          body.push(`print(stats::t.test(x${i + 1}, mu = ${mu}, alternative = ${rStr(alt)}))`);
+          body.push(`${i === 0 ? "res <- " : ""}stats::t.test(x${i + 1}, mu = ${mu}, alternative = ${rStr(alt)})${i === 0 ? "; print(res)" : " |> print()"}`);
         }
       });
       return finish(body);
@@ -553,7 +553,7 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       const emitPair = (label: string, pairs: [number, number][], i: number): string[] => [
         `x${i} <- ${rNumVec(pairs.map((q) => q[0]))}`,
         `y${i} <- ${rNumVec(pairs.map((q) => q[1]))}  # ${rComment(label)}`,
-        `print(stats::cor.test(x${i}, y${i}, method = ${rStr(method)}))`,
+        i === 1 ? `res <- stats::cor.test(x${i}, y${i}, method = ${rStr(method)}); print(res)` : `print(stats::cor.test(x${i}, y${i}, method = ${rStr(method)}))`,
       ];
       if (cp.mode === "x-vs-every-y" || cp.mode === "two-datasets") {
         const body: string[] = [];
@@ -588,7 +588,7 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         ...df.lines,
         `for (i in seq_len(${matrixCols.length - 1})) for (j in (i + 1):${matrixCols.length}) {`,
         `  cat(names(df)[i], "vs", names(df)[j], "\\n")`,
-        `  print(stats::cor.test(df[[i]], df[[j]], method = ${rStr(method)}, use = "pairwise.complete.obs"))`,
+        `  if (i == 1 && j == 2) { res <- stats::cor.test(df[[i]], df[[j]], method = ${rStr(method)}, use = "pairwise.complete.obs"); print(res) } else print(stats::cor.test(df[[i]], df[[j]], method = ${rStr(method)}, use = "pairwise.complete.obs"))`,
         "}",
       ]);
     }

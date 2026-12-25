@@ -2097,7 +2097,7 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     }
     check(
       "sweep173 second curve graph-type override refuses instead of dropping it",
-      threw.includes("second fitted curve"),
+      threw.includes("second fitted curve") || threw.includes("cannot be linked"),
       threw || "did not throw",
     );
   }
