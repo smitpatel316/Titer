@@ -15,6 +15,7 @@ import { expandScript, fingerprintEnv, parseGateArgs, parseShard, pinNeeded } fr
 import { coverageRawDir, safeCoverageRawDir } from "../../scripts/run-headless-e2e.mjs";
 // @ts-expect-error plain .mjs helper, no types
 import { baselineFloorsOk, isValidSourceRef } from "../../scripts/coverage-report-lib.mjs";
+// @ts-expect-error config module, .ts extension for tsx runtime
 import { safeOutputDir } from "../../playwright.config.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -104,7 +105,7 @@ check("numeric fixture no longer double-converts base64",
 {
   const fakeWindow: Record<string, unknown> = {};
   (globalThis as { window?: unknown }).window = fakeWindow;
-  await import("../ui/tauri-internals-mock.ts");
+  await import("../ui/tauri-internals-mock" as string);
   const internals = fakeWindow.__TAURI_INTERNALS__ as {
     invoke: (command: string, args?: unknown) => Promise<unknown>;
     transformCallback: (cb: (e: unknown) => void) => number;

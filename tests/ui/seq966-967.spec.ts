@@ -46,7 +46,7 @@ test("966 Return after a Tab run returns under the first edited cell (XY)", asyn
 });
 
 test("sweep170 a refused Tab commit mid-run keeps the run: fix, Tab, Return lands under X", async ({ page }) => {
-  const { input } = await loadTable(page, "integer");
+  await loadTable(page, "integer");
   await page.keyboard.type("5");
   await page.keyboard.press("Tab"); // run starts at X, lands on integer-only Y1
   await page.keyboard.type("1.5");
