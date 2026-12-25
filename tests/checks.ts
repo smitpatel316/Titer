@@ -73665,7 +73665,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.22.0", "2.21.0", "2.20.0"],
+    ["2.23.0", "2.22.0", "2.21.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
@@ -74817,7 +74817,7 @@ check("mcp-readonly-split: 41 read-only / 99 mutating / 140 tools agree everywhe
     ["read", "read_more", "feedback", "discovery", "project", "tabs", "tables", "analyses", "graphs", "export", "cloud", "destructive", "flow", "settings"],
     "the fourteen allowlist groups must be exactly these, in order",
   );
-  // §6: the nineteen read/discovery tools are the read (11) + read_more (4)
+  // §6: the twenty read/discovery tools are the read (12) + read_more (4)
   // + discovery (4) groups, and every one is annotated read-only,
   // non-destructive, idempotent and closed-world.
   const readSeventeen = [
@@ -74825,7 +74825,7 @@ check("mcp-readonly-split: 41 read-only / 99 mutating / 140 tools agree everywhe
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readSeventeen.length, 19, `the read/read_more/discovery groups must hold 19 tools, found ${readSeventeen.length}`);
+  strictEqual(readSeventeen.length, 20, `the read/read_more/discovery groups must hold 20 tools, found ${readSeventeen.length}`);
   for (const tool of readSeventeen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
