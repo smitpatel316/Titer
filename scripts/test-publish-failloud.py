@@ -9,6 +9,17 @@ counter or guess the force-update floor. Run:
 import importlib.util, io, json, os, sys, tempfile
 from contextlib import redirect_stdout
 
+# The publish script imports Hatch's dynamic_credentials helper;
+# stub it where absent (Mac/XPS gate) — these pins never upload.
+try:
+    import dynamic_credentials  # noqa: F401
+except ModuleNotFoundError:
+    import types
+    _stub = types.ModuleType("dynamic_credentials")
+    _stub.add_surrogate_to_request = lambda *a, **k: None
+    _stub.read_json_response = lambda *a, **k: {}
+    sys.modules["dynamic_credentials"] = _stub
+
 spec = importlib.util.spec_from_file_location(
     "pub", os.path.join(os.path.dirname(os.path.abspath(__file__)), "publish-v1.2.py"))
 pub = importlib.util.module_from_spec(spec)
@@ -42,27 +53,27 @@ def check(name, cond):
 # 1. transport failure (2.20.0 IncompleteRead -> http returns (0, b'')) aborts
 pub.http = lambda *a, **k: (0, b"")
 rc, out = run()
-check("fetch-fail aborts rc=1 with message", rc == 1 and "aborting BEFORE any upload" in out)
+check("fetch-fail aborts rc=2 with message", rc == 2 and "aborting BEFORE any upload" in out)
 # 2. HTTP 403 aborts
 pub.http = lambda *a, **k: (403, b"blocked")
-check("http-403 aborts rc=1", run()[0] == 1)
+check("http-403 aborts rc=2", run()[0] == 2)
 # 3. HTTP 404 without the explicit escape hatch aborts (no silent build 1)
 pub.http = lambda *a, **k: (404, b"")
-check("http-404 aborts rc=1", run()[0] == 1)
+check("http-404 aborts rc=2", run()[0] == 2)
 # 4. unparseable JSON aborts
 pub.http = lambda *a, **k: (200, b"<html>nope")
-check("bad-json aborts rc=1", run()[0] == 1)
+check("bad-json aborts rc=2", run()[0] == 2)
 # 5. non-object JSON aborts
 pub.http = lambda *a, **k: (200, b"[1,2]")
-check("non-object-json aborts rc=1", run()[0] == 1)
+check("non-object-json aborts rc=2", run()[0] == 2)
 # 6. manifest missing build aborts (no reset to 1)
 bad = dict(GOOD); bad.pop("build")
 pub.http = lambda *a, **k: (200, json.dumps(bad).encode())
-check("missing-build aborts rc=1", run()[0] == 1)
+check("missing-build aborts rc=2", run()[0] == 2)
 # 7. manifest missing floor aborts (no guessed floor)
 bad2 = json.loads(json.dumps(GOOD)); bad2["startup"]["platforms"]["mac"] = {}
 pub.http = lambda *a, **k: (200, json.dumps(bad2).encode())
-check("missing-floor aborts rc=1", run()[0] == 1)
+check("missing-floor aborts rc=2", run()[0] == 2)
 # 8. good manifest dry-runs rc=0, build 119, floor carried, linux artifact
 #    is the AppImage — never its .sha256 sidecar
 pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())

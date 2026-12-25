@@ -564,7 +564,7 @@ def main():
                   "build number / min floor. Fix channel reachability "
                   "and re-run (or pass --allow-first-publish for a "
                   "genuine first publish).")
-            return 1
+            return 2
     prev_startup = (current or {}).get("startup") or {}
     prev_plats = prev_startup.get("platforms") or {}
     if args.staging:
