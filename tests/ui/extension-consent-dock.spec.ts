@@ -93,6 +93,11 @@ test("dock survives child graph navigation and marketplace selector (M9)", async
   await expect(panel).toBeVisible();
   await expect(frameBody).toHaveText("Dock ready");
   expect(await frameBody.evaluate(() => document.body.dataset.marker)).toBe("kept");
+  // The marketplace selector fetches the live index; serve an empty
+  // one locally so the spec never depends on (or logs) the network.
+  await page.route(/raw\.githubusercontent\.com|cdn\.jsdelivr\.net/, (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ version: 1, plugins: [] }) }),
+  );
   await e2e(page, (app) => app.flow.openMarketplace());
   await page.waitForTimeout(500);
   await e2e(page, (app) => app.flow.closeSelector());
