@@ -30,13 +30,37 @@ export interface CitationOptions {
   year?: number;
 }
 
-const cleanVersion = (v: string): string => v.replace(/^v/i, "").trim();
+/** A version string safe to interpolate into every format (sweep 173
+ *  C9): control characters, newlines and BibTeX braces/backslashes in an
+ *  override would break the BibTeX entry or forge extra RIS lines, so
+ *  they are stripped; an override left empty falls back to the pinned
+ *  value. */
+const cleanVersion = (v: string, fallback: string): string => {
+  const cleaned = v
+    .replace(/^v/i, "")
+    .replace(/[\u0000-\u001f\u007f{}\\]/g, "")
+    .trim();
+  return cleaned || fallback.replace(/^v/i, "").trim();
+};
+
+/** Escape a value for a BibTeX field body. */
+const bibtexEscape = (v: string): string => v.replace(/\\/g, "\\\\").replace(/([{}])/g, "\\$1");
+
+/** A value safe for one RIS line: no line breaks, no forged fields. */
+const risSafe = (v: string): string => v.replace(/[\r\n]+/g, " ").trim();
 
 export function formatCitation(format: CitationFormat, opts: CitationOptions = {}): string {
-  const version = cleanVersion(opts.version ?? APP_VERSION);
-  const rVersion = cleanVersion(opts.rVersion ?? R_VERSION);
-  const webrVersion = cleanVersion(opts.webrVersion ?? WEBR_VERSION);
-  const year = opts.year ?? 2026;
+  const version = cleanVersion(opts.version ?? APP_VERSION, APP_VERSION);
+  const rVersion = cleanVersion(opts.rVersion ?? R_VERSION, R_VERSION);
+  const webrVersion = cleanVersion(opts.webrVersion ?? WEBR_VERSION, WEBR_VERSION);
+  // The citation year is the year of citing (the release being cited is
+  // named by its version), derived at call time — never hard-coded, so
+  // it cannot go stale (sweep 173 C9). An override must be a plausible
+  // integer year; anything else reads as the current year.
+  const year =
+    opts.year !== undefined && Number.isInteger(opts.year) && opts.year >= 1900 && opts.year <= 2100
+      ? opts.year
+      : new Date().getFullYear();
   const doiUrl = `https://doi.org/${TITER_DOI}`;
 
   switch (format) {
@@ -47,12 +71,12 @@ export function formatCitation(format: CitationFormat, opts: CitationOptions = {
         `  author    = {${TITER_AUTHOR_FAMILY}, ${TITER_AUTHOR_GIVEN}},`,
         `  title     = {{Titer}: Open-source scientific data analysis and graphing},`,
         `  year      = {${year}},`,
-        `  version   = {${version}},`,
+        `  version   = {${bibtexEscape(version)}},`,
         `  publisher = {Zenodo},`,
         `  doi       = {${TITER_DOI}},`,
         `  url       = {${TITER_REPO_URL}},`,
         `  license   = {${TITER_LICENSE}},`,
-        `  note      = {Statistical engine: R ${rVersion} via webR ${webrVersion}}`,
+        `  note      = {Statistical engine: R ${bibtexEscape(rVersion)} via webR ${bibtexEscape(webrVersion)}}`,
         `}`,
       ].join("\n");
     }
@@ -62,11 +86,11 @@ export function formatCitation(format: CitationFormat, opts: CitationOptions = {
         `AU  - ${TITER_AUTHOR_FAMILY}, ${TITER_AUTHOR_GIVEN}`,
         "TI  - Titer: Open-source scientific data analysis and graphing",
         `PY  - ${year}`,
-        `VL  - ${version}`,
+        `VL  - ${risSafe(version)}`,
         "PB  - Zenodo",
         `DO  - ${TITER_DOI}`,
         `UR  - ${TITER_REPO_URL}`,
-        `N1  - License: ${TITER_LICENSE}; Statistical engine: R ${rVersion} via webR ${webrVersion}`,
+        `N1  - License: ${TITER_LICENSE}; Statistical engine: R ${risSafe(rVersion)} via webR ${risSafe(webrVersion)}`,
         "ER  -",
       ].join("\n");
     case "apa":

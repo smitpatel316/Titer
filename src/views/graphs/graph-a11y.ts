@@ -2,8 +2,8 @@
 //
 // Builds structured per-series statistics (n, min, max, mean, median) and concise
 // VoiceOver/NVDA descriptions without injecting any extra tab stops into GraphView.
-import { readTable } from "../../lib/dataset";
-import type { TableData } from "../../store/types";
+import { groupsOf, nestedGroupsOf, readTable, splitXY, type Column, type DataSet } from "../../lib/dataset";
+import { hasXColumn, type TableData, type TableType } from "../../store/types";
 
 export interface GraphSummaryRow {
   series: string;
@@ -20,6 +20,12 @@ export interface GraphScreenReaderInput {
   xLabel?: string;
   yLabel?: string;
   data: TableData;
+  /** The source table's type, when known: it decides which columns are
+   *  plotted series (an XY table's first column is X, not a series; a
+   *  grouped table's replicates pool into their group). Without it the
+   *  dataset's own sets are used, which still pools grouped replicates
+   *  and drops row titles. */
+  tableType?: TableType;
   maxSeriesInSummary?: number;
 }
 
@@ -36,41 +42,117 @@ const fmt = (v: number | null): string => {
   return String(Number(v.toPrecision(4)));
 };
 
+/** How many series a summary shows: the caller's cap clamped to a sane
+ *  range (sweep 173 C5) — a negative cap used to slice from the end,
+ *  NaN/Infinity made the slice meaningless. */
+export function clampMaxSeries(maxSeriesInSummary?: number): number {
+  if (maxSeriesInSummary === undefined || !Number.isFinite(maxSeriesInSummary)) return 8;
+  return Math.max(0, Math.min(100, Math.floor(maxSeriesInSummary)));
+}
+
 function medianOf(sorted: readonly number[]): number | null {
   const n = sorted.length;
   if (n === 0) return null;
   const mid = Math.floor(n / 2);
-  return n % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  // Halve before adding: [1e308, 1e308] must median to 1e308, not
+  // Infinity (which then rendered as "—") (sweep 173 C5).
+  return n % 2 === 1 ? sorted[mid]! : sorted[mid - 1]! / 2 + sorted[mid]! / 2;
 }
 
-/** Build per-series numeric summary rows from TableData using Titer's shared readTable. */
-export function buildGraphSummaryRows(data: TableData): GraphSummaryRow[] {
-  const ds = readTable(data);
-  return ds.columns.map((col) => {
-    const vals = col.values.filter((v) => Number.isFinite(v));
-    if (vals.length === 0) {
-      return { series: col.name, n: 0, min: null, max: null, mean: null, median: null };
+/** Overflow-safe mean: scale by the largest magnitude first, so
+ *  [1e308, 1e308] means 1e308 instead of Infinity. */
+function meanOf(values: readonly number[]): number | null {
+  if (!values.length) return null;
+  const peak = Math.max(...values.map((v) => Math.abs(v)));
+  if (peak === 0) return 0;
+  const scaledSum = values.reduce((acc, v) => acc + v / peak, 0);
+  return (scaledSum / values.length) * peak;
+}
+
+/** One plotted set's summary row. A summary table's set holds row means
+ *  with their Ns beside them (`spread.n`): the mean is N-weighted (an
+ *  unweighted average of means with unequal N is a different number),
+ *  n is the total N, and min/max/median describe the row means. */
+function rowOf(set: DataSet): GraphSummaryRow {
+  const weighted: { value: number; weight: number }[] = [];
+  const plain: number[] = [];
+  for (const col of set.columns) {
+    if (col.spread) {
+      col.byRow.forEach((v, r) => {
+        if (v === null || !Number.isFinite(v)) return;
+        const n = col.spread!.n[r];
+        weighted.push({ value: v, weight: n !== null && n !== undefined && Number.isFinite(n) && n > 0 ? n : 1 });
+        plain.push(v);
+      });
+    } else {
+      for (const v of col.values) if (Number.isFinite(v)) plain.push(v);
     }
-    const sorted = [...vals].sort((a, b) => a - b);
-    const sum = sorted.reduce((acc, v) => acc + v, 0);
-    return {
-      series: col.name,
-      n: sorted.length,
-      min: sorted[0]!,
-      max: sorted[sorted.length - 1]!,
-      mean: sum / sorted.length,
-      median: medianOf(sorted),
-    };
-  });
+  }
+  if (plain.length === 0) {
+    return { series: set.name, n: 0, min: null, max: null, mean: null, median: null };
+  }
+  const sorted = [...plain].sort((a, b) => a - b);
+  let mean: number | null;
+  let n: number;
+  if (weighted.length === plain.length && set.columns.some((c) => c.spread)) {
+    const totalWeight = weighted.reduce((acc, w) => acc + w.weight, 0);
+    const peak = Math.max(...weighted.map((w) => Math.abs(w.value)));
+    mean =
+      peak === 0
+        ? 0
+        : (weighted.reduce((acc, w) => acc + (w.value / peak) * (w.weight / totalWeight), 0)) * peak;
+    n = totalWeight;
+  } else {
+    mean = meanOf(plain);
+    n = plain.length;
+  }
+  return {
+    series: set.name,
+    n,
+    min: sorted[0]!,
+    max: sorted[sorted.length - 1]!,
+    mean,
+    median: medianOf(sorted),
+  };
+}
+
+/** The sets a graph of this table actually plots (sweep 173 C5): an XY
+ *  table's Y sets (never its X column), a grouped table's groups
+ *  (replicates pooled, not one row per replicate column), a nested
+ *  table's groups, else the numeric columns — a label variable is
+ *  never a series. Mirrors `seriesOfDataset`. */
+function plottedSets(data: TableData, tableType?: TableType): DataSet[] {
+  const ds = readTable(data);
+  if (tableType && hasXColumn(tableType)) return splitXY(ds.columns).ys;
+  if (tableType === "grouped") return groupsOf(ds.numeric);
+  if (tableType === "nested") return nestedGroupsOf(ds.numeric);
+  if (tableType) {
+    return ds.numeric
+      .filter((c: Column) => c.variableType !== "label")
+      .map((c) => ({ name: c.name, columns: [c] }));
+  }
+  // No type known: the dataset's sets already pool grouped/nested
+  // replicates; drop label-typed columns and sets holding no numbers
+  // only when they are plain columns (a group with no numbers yet is
+  // still a plotted series the reader should hear about).
+  return ds.sets.filter(
+    (s) => !(s.columns.length === 1 && s.columns[0]!.variableType === "label"),
+  );
+}
+
+/** Build per-series numeric summary rows from the plotted series of a
+ *  table (see `plottedSets`), not from every column it holds. */
+export function buildGraphSummaryRows(data: TableData, tableType?: TableType): GraphSummaryRow[] {
+  return plottedSets(data, tableType).map(rowOf);
 }
 
 /** Generate concise aria-label and rich screen-reader description for any chart. */
 export function describeGraphForScreenReader(
   input: GraphScreenReaderInput,
 ): GraphScreenReaderDescription {
-  const rows = buildGraphSummaryRows(input.data);
+  const rows = buildGraphSummaryRows(input.data, input.tableType);
   const rowCount = input.data.rows.length;
-  const maxSeries = input.maxSeriesInSummary ?? 8;
+  const maxSeries = clampMaxSeries(input.maxSeriesInSummary);
   const title = input.title?.trim() || "Untitled graph";
   const seriesCount = rows.length;
 
@@ -95,7 +177,7 @@ export function describeGraphForScreenReader(
         ? `${r.series}: no numeric values`
         : `${r.series}: n=${r.n}, range ${fmt(r.min)} to ${fmt(r.max)}, mean ${fmt(r.mean)}, median ${fmt(r.median)}`,
     );
-    parts.push(summaries.join(". ") + ".");
+    if (summaries.length) parts.push(summaries.join(". ") + ".");
     const truncatedSeries = Math.max(0, rows.length - shown.length);
     if (truncatedSeries > 0) {
       parts.push(`And ${truncatedSeries} additional ${truncatedSeries === 1 ? "series" : "series"} not listed.`);

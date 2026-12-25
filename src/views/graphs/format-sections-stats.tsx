@@ -147,6 +147,28 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
             <RegressionControls analyses={logisticSources} options={options} set={set} />
           </Group>
         ) : null}
+        {/* The second fitted curve, once (sweep 173 C1): it used to ride
+            inside every family's RegressionControls, so it appeared per
+            family — empty for linear/logistic — and could pick the same
+            analysis as the first curve. It is a nonlinear curve, drawn
+            dashed beside whichever first fit is chosen. */}
+        {nonlinearSources.length ? (
+          <Group title="Second fitted curve">
+            <AnalysisRow
+              label="Second fitted curve"
+              analyses={nonlinearSources.filter((a) => a.id !== options.regAnalysisId)}
+              value={options.regAnalysisId2}
+              onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
+            />
+            {options.regAnalysisId2 && !options.regAnalysisId ? (
+              <Toggle
+                label="Show fitted curve"
+                checked={options.regShowLine}
+                onChange={(regShowLine) => set({ regShowLine })}
+              />
+            ) : null}
+          </Group>
+        ) : null}
       </>
     );
   }
@@ -173,16 +195,20 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
     return <CoxControls analyses={sources} options={options} set={set} />;
   }
   if (graphType === "observed-fitted") {
-    // Either sibling analysis can drive the points (seq 342 added the logistic
-    // probabilities beside the Poisson counts); a linked Poisson result wins
-    // when both are picked, matching the graph view.
+    // Any sibling analysis can drive the points (seq 342 added the logistic
+    // probabilities beside the Poisson counts; a multiple linear regression
+    // draws actual vs predicted); a linked Poisson result wins when several
+    // are picked, matching the graph view. The MLR picker was missing here
+    // (sweep 173 C2), so mlrAnalysisId could never be set from the UI.
     const poissonSources = c.analyses.filter((a) => a.analysisType === "poisson-regression");
     const logisticSources = c.analyses.filter((a) => a.analysisType === "multiple-logistic-regression");
-    if (!poissonSources.length && !logisticSources.length) {
+    const mlrSources = c.analyses.filter((a) => a.analysisType === "multiple-regression");
+    if (!poissonSources.length && !logisticSources.length && !mlrSources.length) {
       return (
         <NoAnalysis test="poisson-regression" onNewAnalysis={c.onNewAnalysis}>
-          Plot the observed counts against the fitted counts of a Poisson regression of this table — or the
-          observed outcomes against the fitted probabilities of a multiple logistic regression.
+          Plot the observed counts against the fitted counts of a Poisson regression of this table, the
+          observed outcomes against the fitted probabilities of a multiple logistic regression, or the actual
+          values against the predicted values of a multiple linear regression.
         </NoAnalysis>
       );
     }
@@ -198,7 +224,30 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
             <MultiLogisticControls analyses={logisticSources} options={options} set={set} />
           </Group>
         ) : null}
+        {mlrSources.length ? (
+          <Group title="Multiple linear regression">
+            <MlrControls analyses={mlrSources} options={options} set={set} />
+          </Group>
+        ) : null}
       </>
+    );
+  }
+  if (graphType === "residuals" && c.tableType === "multiple") {
+    // A Multiple Variables residual plot draws the linked multiple
+    // regression's residuals; without this picker mlrAnalysisId was
+    // unsettable and the graph drew blank axes (sweep 173 C2).
+    const sources = c.analyses.filter((a) => a.analysisType === "multiple-regression");
+    if (!sources.length) {
+      return (
+        <NoAnalysis test="multiple-regression" onNewAnalysis={c.onNewAnalysis}>
+          Plot the residuals of a Multiple linear regression of this table against its predicted values.
+        </NoAnalysis>
+      );
+    }
+    return (
+      <Group title="Multiple linear regression">
+        <MlrControls analyses={sources} options={options} set={set} />
+      </Group>
     );
   }
   if (graphType === "covariance-heatmap") {
@@ -1055,29 +1104,35 @@ function RegressionControls({
       <AnalysisRow
         analyses={analyses}
         value={options.regAnalysisId}
-        onChange={(regAnalysisId) => set({ regAnalysisId })}
+        onChange={(regAnalysisId) =>
+          // The second curve is never the same analysis as the first.
+          set({
+            regAnalysisId,
+            ...(regAnalysisId !== undefined && regAnalysisId === options.regAnalysisId2
+              ? { regAnalysisId2: undefined }
+              : {}),
+          })
+        }
       />
-      <AnalysisRow
-        label="Second fitted curve"
-        analyses={analyses.filter((a) => a.analysisType === "nonlinear-regression")}
-        value={options.regAnalysisId2}
-        onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
-      />
-      {chosen ? (
+      {/* The visibility toggle shows when either curve is chosen: a
+          second-only curve with regShowLine off was invisible with no
+          way to turn it on (sweep 173 C1). Band/equation stay with the
+          first fit. */}
+      {chosen || options.regAnalysisId2 ? (
         <>
           <Toggle
             label="Show fitted curve"
             checked={options.regShowLine}
             onChange={(regShowLine) => set({ regShowLine })}
           />
-          {!curve && (
+          {chosen && !curve && (
             <Toggle
               label="Show 95% band"
               checked={options.regShowBand}
               onChange={(regShowBand) => set({ regShowBand })}
             />
           )}
-          {!curve && options.regShowBand && (
+          {chosen && !curve && options.regShowBand && (
             <Choice
               label="Band"
               value={options.regBand}
@@ -1088,11 +1143,13 @@ function RegressionControls({
               ]}
             />
           )}
-          <Toggle
-            label="Show fit results"
-            checked={options.regShowEquation}
-            onChange={(regShowEquation) => set({ regShowEquation })}
-          />
+          {chosen ? (
+            <Toggle
+              label="Show fit results"
+              checked={options.regShowEquation}
+              onChange={(regShowEquation) => set({ regShowEquation })}
+            />
+          ) : null}
         </>
       ) : null}
     </>

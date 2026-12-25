@@ -2,7 +2,7 @@
 // S2-5 regression tests: Meta-Analysis (FE, DL, REML, Egger) & Funnel plot.
 // Benchmark: Colditz et al. (1994) BCG vaccine 13-trial dataset (metafor::dat.bcg).
 // Run: node --import tsx tests/meta-analysis.ts
-import { ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import {
   binary2x2ToLogOr,
   binary2x2ToLogRr,
@@ -140,6 +140,27 @@ check("runMetaAnalysis refuses < 2 studies or non-positive SE", () => {
     { name: "A", effect: 0, se: 0 },
     { name: "B", effect: 1, se: 0.2 },
   ]));
+});
+
+
+check("sweep173 C8: funnel filters invalid studies; empty/non-finite is invalid geometry", () => {
+  const funnel = buildFunnelPlotData(
+    [
+      { name: "ok", effect: 0.5, se: 0.1 },
+      { name: "nan-se", effect: 0.5, se: Number.NaN },
+      { name: "neg-se", effect: 0.5, se: -0.1 },
+      { name: "inf-se", effect: 0.5, se: Infinity },
+      { name: "nan-effect", effect: Number.NaN, se: 0.1 },
+    ],
+    { estimate: 0.5 },
+  );
+  strictEqual(funnel.valid, true);
+  strictEqual(funnel.points.length, 1);
+  deepStrictEqual(funnel.omittedStudies, ["nan-se", "neg-se", "inf-se", "nan-effect"]);
+  const empty = buildFunnelPlotData([], { estimate: 0.5 });
+  strictEqual(empty.valid, false);
+  strictEqual(empty.funnel95.x.length, 0);
+  strictEqual(buildFunnelPlotData([{ name: "a", effect: 1, se: 0.1 }], { estimate: Number.NaN }).valid, false);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

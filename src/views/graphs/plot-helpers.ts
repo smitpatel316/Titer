@@ -895,7 +895,9 @@ export function unlinkedAnalysisNote(graphType: GraphType): string | null {
     case "estimation-plot":
       return "Run a Compare two groups analysis on this table to draw the difference between means with its 95% CI.";
     case "observed-fitted":
-      return "Run a Poisson regression on this table to draw the observed-vs-fitted plot.";
+      return "Run a Poisson, multiple logistic or multiple linear regression on this table and link it in the Format panel to draw the observed-vs-fitted plot.";
+    case "residuals":
+      return "Run a Multiple linear regression on this table and link it in the Format panel to draw its residuals.";
     case "covariance-heatmap":
       return "Run a Multiple regression on this table to draw the covariance heatmap.";
     case "scree-plot":

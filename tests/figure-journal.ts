@@ -85,4 +85,33 @@ check("auditFigureJournalCompliance flags undersized fonts and wrong width", () 
   ok(audit.warnings.length >= 3);
 });
 
+
+check("sweep173 C7: NaN/negative sizes rejected; audit fails non-finite and axis labels; duplicates throw", () => {
+  const nature = journalPresetById("nature")!;
+  let threw = false;
+  try { figureSizeForJournal(nature, "single", Number.NaN); } catch { threw = true; }
+  ok(threw, "NaN height must throw");
+  threw = false;
+  try { figureSizeForJournal(nature, "single", -10); } catch { threw = true; }
+  ok(threw, "negative height must throw");
+  const size = figureSizeForJournal(nature, "single", 100);
+  strictEqual(auditFigureJournalCompliance({ widthIn: Number.NaN, heightIn: 4 }, nature, "single", [7]).ok, false);
+  strictEqual(auditFigureJournalCompliance(size, nature, "single", [Number.NaN]).ok, false);
+  strictEqual(auditFigureJournalCompliance(size, nature, "single", [7], [3]).ok, false);
+  const dup: FigurePanel[] = [
+    { kind: "graph", graphId: "g1", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 },
+    { kind: "graph", graphId: "g1", label: "B", title: "", row: 0, col: 1, rowSpan: 1, colSpan: 1 },
+  ];
+  threw = false;
+  try {
+    harmonizeFigurePanels(dup, { g1: { ...DEFAULT_GRAPH_OPTIONS } }, { axisLabelPt: 7, tickLabelPt: 5 });
+  } catch { threw = true; }
+  ok(threw, "duplicate panel graph must throw");
+  threw = false;
+  try {
+    harmonizeFigurePanels(dup.slice(0, 1), { g1: { ...DEFAULT_GRAPH_OPTIONS } }, { axisLabelPt: Number.NaN, tickLabelPt: 5 });
+  } catch { threw = true; }
+  ok(threw, "NaN axisLabelPt must throw");
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

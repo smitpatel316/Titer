@@ -41,8 +41,8 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.21.0",
     title: "Titer 2.21.0 \u2014 Cite Titer, reproducible R script export, Prism graphs rebuild 27/27; new analysis engines land as tested libraries",
     items: [
-      "Cite Titer: a new Help menu dialog gives APA and Nature citation formats (version, DOI and R engine included), and an offline Prism migration guide ships in the docs.",
-      "Reproducibility: analysis results gain a Copy R script button that emits a standalone, runnable R script reproducing the analysis.",
+      "Cite Titer: a new Help menu dialog gives APA, Nature / Methods, BibTeX and RIS citation formats (version, DOI and R engine included), and an offline Prism migration guide ships in the docs.",
+      "Reproducibility: supported analysis results gain a Copy R script button that emits a standalone, runnable R script reproducing the analysis; where an analysis has no R script yet, the results say why instead of offering a button that cannot work.",
       "Prism: importing a .prism file now rebuilds all 27 of the 27 specimen graphs (was 14), including correlation heatmaps and dual-fit XY graphs.",
       "Under the hood, honestly: a batch of new engines lands as tested libraries not yet wired into menus \u2014 graph screen-reader summaries, script dry-run preview, Multiple Variables role adapters, async project diff/merge, flow single-stain spillover solving, meta-analysis, provenance/RO-Crate archives, NCA PK and drug-synergy, journal figure presets, graph style presets, multi-grid plate-reader and multi-sheet Excel readers, and DOCX/PPTX graph relinking. They are pinned by tests now; user-facing entry points follow in later releases.",
     ],
@@ -791,7 +791,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.0.18 — AI Chat redesign and OpenRouter (launch preview)",
     items: [
       "AI Chat redesign: a compact sidebar and composer, with Send and Stop in one toolbar.",
-      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; your key is kept in auth.json in the app data folder (owner-only, like OpenCode/Codex) and removed on disconnect — no keychain prompt on launch.",
+      "OpenRouter (optional): connect a free model such as Nemotron 3 Ultra; your key is kept in the OS keychain and removed on disconnect — if the keychain refuses it, the connection lasts for that window only.",
       "Result preview: add an AI result to your next message explicitly, with the exact text and destination shown.",
       "Keyboard focus: Tab moves through the chat in a predictable order.",
     ],

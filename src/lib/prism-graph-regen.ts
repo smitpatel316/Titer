@@ -1002,6 +1002,9 @@ export interface RegenDecision {
     name?: string;
     /** null clears the proposed link. */
     linkedAnalysisId?: string | null;
+    /** The second fitted curve's analysis; null clears it (sweep 173
+     *  C11 — it used to be invisible and uneditable in the dialog). */
+    secondLinkedAnalysisId?: string | null;
   };
 }
 
@@ -1146,15 +1149,19 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       linkId = linkedId;
     }
     let secondLinkId: string | undefined;
-    if (plan.secondLinkedAnalysisId && graphType === plan.graphType) {
+    const secondLinkedId =
+      decision.overrides && "secondLinkedAnalysisId" in decision.overrides
+        ? decision.overrides.secondLinkedAnalysisId
+        : plan.secondLinkedAnalysisId;
+    if (secondLinkedId && graphType === plan.graphType) {
       if (graphType !== "xy-scatter") {
         throw new Error(`A second fitted curve only applies to an XY scatter graph — not to “${graphType}”.`);
       }
-      const second = state.nodes[plan.secondLinkedAnalysisId];
+      const second = state.nodes[secondLinkedId];
       if (!second || second.type !== "analysis" || second.parentId !== tableId) {
         throw new Error(`The second fitted curve's analysis for “${plan.prismTitle}” is gone or belongs to another table.`);
       }
-      secondLinkId = plan.secondLinkedAnalysisId;
+      secondLinkId = secondLinkedId;
     }
     const tableError: TableErrorFormat | undefined = error === "sd" || error === "sem" ? error : undefined;
     const options: GraphOptions = {

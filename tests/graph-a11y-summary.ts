@@ -67,4 +67,19 @@ check("describeGraphForScreenReader handles empty table cleanly", () => {
   ok(desc.longDescription.includes("No data series available."));
 });
 
+
+check("sweep173 C5: XY summary excludes X; overflow-safe mean/median; maxSeries clamped", () => {
+  const xy: TableData = {
+    columns: ["Title", "Dose", "Response"],
+    rows: [["a", "1", "1e308"], ["b", "2", "1e308"]],
+  };
+  const rows = buildGraphSummaryRows(xy, "xy");
+  strictEqual(rows.length, 1);
+  strictEqual(rows[0]!.series, "Response");
+  ok(Number.isFinite(rows[0]!.mean!), "mean of two 1e308 must be finite");
+  ok(Number.isFinite(rows[0]!.median!), "median of two 1e308 must be finite");
+  const desc = describeGraphForScreenReader({ graphType: "xy-scatter", data: xy, tableType: "xy", maxSeriesInSummary: -3 });
+  strictEqual(desc.truncatedSeries, 1);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

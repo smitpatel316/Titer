@@ -38463,7 +38463,7 @@ check("unlinked forest / observed-fitted / smooth-curve graphs name the analysis
   );
   strictEqual(
     unlinkedAnalysisNote("observed-fitted"),
-    "Run a Poisson regression on this table to draw the observed-vs-fitted plot.",
+    "Run a Poisson, multiple logistic or multiple linear regression on this table and link it in the Format panel to draw the observed-vs-fitted plot.",
   );
   strictEqual(
     unlinkedAnalysisNote("smooth-curve"),

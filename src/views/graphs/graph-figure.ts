@@ -798,7 +798,7 @@ export async function buildGraphFigure(
         "fitted-curve-2",
         () => {
           if (curveFit2 && x && y2 && options.regShowLine)
-            addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...buildOptions, fitDash: buildOptions.fitDash ?? "dash" }, paint);
+            addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...buildOptions, fitDash: buildOptions.fitDash && buildOptions.fitDash !== "solid" ? buildOptions.fitDash : "dash" }, paint);
         },
         "The second fitted curve has no coefficients to draw, or its line is turned off.",
       );

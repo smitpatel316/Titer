@@ -150,7 +150,7 @@ export function addObservedFitted(
   paint: Paint,
   options: GraphOptions,
 ) {
-  drawFittedPoints(fig, fittedCounts(columns, outcome, params), paint, options, true);
+  drawFittedPoints(fig, fittedCounts(columns, outcome, params), paint, options, { floorAtZero: true, overflowNote: true });
 }
 
 /** Draws the observed-vs-fitted points of a multiple-logistic result
@@ -165,7 +165,7 @@ export function addObservedFittedLogistic(
   paint: Paint,
   options: GraphOptions,
 ) {
-  drawFittedPoints(fig, fittedProbabilities(columns, outcome, params), paint, options, false);
+  drawFittedPoints(fig, fittedProbabilities(columns, outcome, params), paint, options, { floorAtZero: true, overflowNote: false });
   // The base builder's count titles would mislabel probabilities: swap
   // the defaults for probability titles, leaving any typed or hidden
   // title (anything but the exact defaults) untouched.
@@ -201,7 +201,7 @@ export function addObservedFittedLinear(
   paint: Paint,
   options: GraphOptions,
 ) {
-  drawFittedPoints(fig, fittedLinear(columns, outcome, params), paint, options, false);
+  drawFittedPoints(fig, fittedLinear(columns, outcome, params), paint, options, { floorAtZero: false, overflowNote: false });
   const retitle = (axis: "xaxis" | "yaxis", from: string, to: string) => {
     const a = fig.layout[axis] as { title?: { text?: string } } | undefined;
     if (a?.title?.text === from) a.title = { ...a.title, text: to };
@@ -215,17 +215,24 @@ function drawFittedPoints(
   points: FittedPoint[] | null,
   paint: Paint,
   options: GraphOptions,
-  noteOverflow: boolean,
+  // floorAtZero: counts/probabilities can't be negative, so the identity
+  // line starts at 0; a linear regression's actual/predicted values can,
+  // and clipping its line at 0 hid the negative half (sweep 173 C3).
+  { floorAtZero, overflowNote }: { floorAtZero: boolean; overflowNote: boolean },
 ) {
   if (!points?.length) return;
   // Keep only drawable points, so the range below is finite by construction,
-  // and name how many rows were omitted on the figure.
+  // and name how many rows were omitted on the figure — for every model,
+  // not just Poisson: a non-finite fitted value vanishing silently
+  // hides exactly the worst misfits (sweep 173 C3).
   const kept = points.filter((p) => Number.isFinite(p.observed) && Number.isFinite(p.fitted));
   const dropped = points.length - kept.length;
-  if (dropped > 0 && noteOverflow) {
+  if (dropped > 0) {
     addNote(
       fig,
-      `${dropped} row${dropped === 1 ? "" : "s"} omitted: the fitted count overflowed and cannot be drawn.`,
+      overflowNote
+        ? `${dropped} row${dropped === 1 ? "" : "s"} omitted: the fitted count overflowed and cannot be drawn.`
+        : `${dropped} row${dropped === 1 ? "" : "s"} omitted: the fitted value is not finite and cannot be drawn.`,
       options,
     );
   }
@@ -234,7 +241,7 @@ function drawFittedPoints(
   const fitted = kept.map((p) => p.fitted);
   const [lo, hi] = extent([...observed, ...fitted]);
   const pad = (hi - lo) * 0.05 || 1;
-  const line: [number, number] = [Math.max(0, lo - pad), hi + pad];
+  const line: [number, number] = [floorAtZero ? Math.max(0, lo - pad) : lo - pad, hi + pad];
   fig.data = [
     {
       type: "scatter",

@@ -20,7 +20,13 @@ import {
 export const SAVED_EXAMPLES_KEY = "titer.graph.savedExamples";
 export const MAX_SAVED_EXAMPLES = 24;
 const MAX_NAME_CHARS = 120;
+const MAX_ID_CHARS = 120;
 const MAX_SERIES = 200;
+/** The largest |ms| a Date can hold; beyond it toISOString throws
+ *  RangeError (sweep 173 C10: savedAt 1e20 crashed preset export). */
+const MAX_DATE_MS = 8.64e15;
+const clampSavedAt = (v: unknown): number =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(-MAX_DATE_MS, Math.min(MAX_DATE_MS, v)) : 0;
 
 export interface SavedGraphExample {
   id: string;
@@ -45,15 +51,18 @@ export function readSavedExample(raw: unknown): SavedGraphExample | null {
   if (typeof raw.type !== "string" || !Object.hasOwn(GRAPHS, raw.type)) return null;
   if (!isObj(raw.options)) return null;
   const series = Array.isArray(raw.series)
-    ? raw.series.filter((s): s is string => typeof s === "string").slice(0, MAX_SERIES)
+    ? raw.series
+        .filter((s): s is string => typeof s === "string")
+        .map((s) => s.slice(0, MAX_NAME_CHARS))
+        .slice(0, MAX_SERIES)
     : [];
   return {
-    id: raw.id,
+    id: raw.id.slice(0, MAX_ID_CHARS),
     name: raw.name.trim().slice(0, MAX_NAME_CHARS),
     type: raw.type as GraphType,
     options: { ...DEFAULT_GRAPH_OPTIONS, ...(raw.options as Partial<GraphOptions>) },
     series,
-    savedAt: typeof raw.savedAt === "number" && Number.isFinite(raw.savedAt) ? raw.savedAt : 0,
+    savedAt: clampSavedAt(raw.savedAt),
   };
 }
 
@@ -118,8 +127,8 @@ export function saveGraphExample(
     type: matched.type,
     // A copy: later edits to the graph never mutate the example.
     options: JSON.parse(JSON.stringify(matched.options)) as GraphOptions,
-    series: [...matched.series],
-    savedAt: now,
+    series: matched.series.map((s) => s.slice(0, MAX_NAME_CHARS)).slice(0, MAX_SERIES),
+    savedAt: clampSavedAt(now),
   };
   const rest = loadSavedExamples(storage).filter((e) => e.name !== clean);
   return store([entry, ...rest], storage);
@@ -148,8 +157,12 @@ export const savedExampleAsMatched = (example: SavedGraphExample): Matched => ({
 /** Export a saved graph example as a portable `.titer-style.json` preset string. */
 export function exportSavedExampleAsPresetJson(example: SavedGraphExample): string {
   const preset = extractStylePreset(example.name, example.options, {
-    id: example.id,
-    createdAt: new Date(example.savedAt || 0).toISOString(),
+    id: example.id.slice(0, MAX_ID_CHARS),
+    // Clamped first: an out-of-range savedAt (hand-edited storage)
+    // must not throw RangeError out of toISOString (sweep 173 C10).
+    createdAt: new Date(clampSavedAt(example.savedAt)).toISOString(),
+    graphType: example.type,
+    series: example.series,
   });
   return serializeStylePreset(preset);
 }
@@ -163,12 +176,20 @@ export function importPresetJsonAsSavedExample(
   if (!parsed.ok) return null;
   if (!Object.hasOwn(GRAPHS, fallbackType)) return null;
   const savedAt = parsed.preset.createdAt ? Date.parse(parsed.preset.createdAt) : 0;
+  // The preset's own graph type / series win when it carries them
+  // (sweep 173 C10); the fallback type is only for a plain style
+  // preset, which has neither — that loss is the documented shape of
+  // a style-only file, not a silent surprise.
+  const type =
+    parsed.preset.graphType && Object.hasOwn(GRAPHS, parsed.preset.graphType)
+      ? (parsed.preset.graphType as GraphType)
+      : fallbackType;
   return {
-    id: parsed.preset.id,
-    name: parsed.preset.name,
-    type: fallbackType,
+    id: parsed.preset.id.slice(0, MAX_ID_CHARS),
+    name: parsed.preset.name.trim().slice(0, MAX_NAME_CHARS) || "Example",
+    type,
     options: applyStylePresetToOptions(DEFAULT_GRAPH_OPTIONS, parsed.preset),
-    series: [],
-    savedAt: Number.isFinite(savedAt) ? savedAt : 0,
+    series: (parsed.preset.series ?? []).map((s) => s.slice(0, MAX_NAME_CHARS)).slice(0, MAX_SERIES),
+    savedAt: clampSavedAt(savedAt),
   };
 }

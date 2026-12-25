@@ -75,6 +75,8 @@ interface RowEdit {
   name: string;
   /** null = no linked analysis. */
   linkedAnalysisId: string | null;
+  /** The second fitted curve's analysis (dual-fit XY graphs); null = none. */
+  secondLinkedAnalysisId: string | null;
 }
 
 export function RegenerateGraphsDialog({
@@ -112,6 +114,7 @@ export function RegenerateGraphsDialog({
         error: p.error ?? "none",
         name: p.prismTitle,
         linkedAnalysisId: p.linkedAnalysisId ?? null,
+        secondLinkedAnalysisId: p.secondLinkedAnalysisId ?? null,
       })),
     );
     setApplyError(null);
@@ -125,12 +128,35 @@ export function RegenerateGraphsDialog({
   const confirmCount = rows.filter(
     (r, i) => r.decision === "confirm" && plans[i]?.reconstructible && tableLive(plans[i]),
   ).length;
+  // Pre-validate linked ids before Confirm (sweep 173 C11): a stale id
+  // (analysis deleted since the import snapshot) used to fail the
+  // whole confirm run; now it is named here and Confirm waits until
+  // the row is fixed or skipped.
+  const staleLinks = plans.flatMap((plan, i) => {
+    const row = rows[i];
+    if (!row || row.decision !== "confirm" || !plan.reconstructible || !tableLive(plan)) return [];
+    const stale = (id: string | null, which: string) =>
+      id !== null && (nodes[id]?.type !== "analysis" || nodes[id]?.parentId !== plan.sourceTableId)
+        ? [`“${plan.prismTitle}”: its ${which} linked analysis is gone or belongs to another table — pick another or None in Adjust, or Skip the row.`]
+        : [];
+    return [...stale(row.linkedAnalysisId, "first"), ...stale(row.secondLinkedAnalysisId, "second")];
+  });
 
   const confirmSelected = () => {
     setApplyError(null);
     const decisions: RegenDecision[] = plans.map((plan, i) => {
       const row = rows[i];
       if (!plan.reconstructible || row.decision === "skip") return { proposalId: plan.proposalId, action: "skip" };
+      // A link the chosen type can't carry builds without it (the row
+      // warned so); it stays in the row if the type switches back.
+      const linkGraphTypes: Record<string, GraphType[]> = {
+        regAnalysisId: ["xy-scatter", "logistic-curve", "roc-curve"],
+        ttestAnalysisId: ["estimation-plot"],
+        mlrAnalysisId: ["observed-fitted", "residuals", "covariance-heatmap"],
+      };
+      const linkApplies =
+        plan.linkOption !== "none" &&
+        (linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(row.graphType);
       return {
         proposalId: plan.proposalId,
         action: "confirm",
@@ -138,7 +164,11 @@ export function RegenerateGraphsDialog({
           graphType: row.graphType,
           error: ERROR_BAR_TYPES.includes(row.graphType) ? row.error : "none",
           name: row.name,
-          linkedAnalysisId: row.linkedAnalysisId,
+          linkedAnalysisId: linkApplies ? row.linkedAnalysisId : null,
+          secondLinkedAnalysisId:
+            row.graphType === "xy-scatter" && plan.graphType === "xy-scatter"
+              ? row.secondLinkedAnalysisId
+              : null,
         },
       };
     });
@@ -226,7 +256,7 @@ export function RegenerateGraphsDialog({
       title="Regenerate graphs"
       description="Review each graph before it's built. Confirm builds it, Adjust changes its type, error bars, name or linked analysis, Skip leaves it out. Nothing is created until you confirm below."
       footer={
-        <Button variant="accent" disabled={confirmCount === 0} onClick={confirmSelected}>
+        <Button variant="accent" disabled={confirmCount === 0 || staleLinks.length > 0} onClick={confirmSelected}>
           Confirm selected ({confirmCount})
         </Button>
       }
@@ -272,9 +302,26 @@ export function RegenerateGraphsDialog({
           const showLinkPicker =
             plan.linkOption !== "none" &&
             (linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(row.graphType);
-          const linkedName = plan.linkedAnalysisId
-            ? (nodes[plan.linkedAnalysisId]?.name ?? "Linked analysis")
+          const linkedName = row.linkedAnalysisId
+            ? (nodes[row.linkedAnalysisId]?.name ?? "Linked analysis (gone)")
             : null;
+          const secondLinkedName = row.secondLinkedAnalysisId
+            ? (nodes[row.secondLinkedAnalysisId]?.name ?? plan.secondLinkedAnalysisName ?? "Second linked analysis (gone)")
+            : null;
+          const secondOptions =
+            plan.sourceTableId === null
+              ? []
+              : Object.values(nodes)
+                  .filter(
+                    (n) =>
+                      n?.type === "analysis" &&
+                      n.parentId === plan.sourceTableId &&
+                      n.analysisType === "nonlinear-regression" &&
+                      n.id !== row.linkedAnalysisId,
+                  )
+                  .map((n) => ({ value: n!.id, label: n!.name }));
+          const linkApplies = showLinkPicker;
+          const secondApplies = row.graphType === "xy-scatter" && plan.graphType === "xy-scatter";
           return (
             <div key={plan.proposalId} className="flex flex-col gap-1 rounded-md border border-separator p-3">
               <p className="text-regular">
@@ -292,7 +339,22 @@ export function RegenerateGraphsDialog({
                   ? ` — ${graphLabel(row.graphType)}, ${ERROR_LABELS[ERROR_BAR_TYPES.includes(row.graphType) ? row.error : "none"]}`
                   : ""}
                 {linkedName ? `, linked to “${linkedName}”` : ""}
+                {secondLinkedName ? `, second curve linked to “${secondLinkedName}”` : ""}
               </p>
+              {(linkedName && !linkApplies) || (secondLinkedName && !secondApplies) ? (
+                <p className="text-small text-secondary">
+                  • This graph type can&apos;t carry{" "}
+                  {linkedName && !linkApplies && secondLinkedName && !secondApplies
+                    ? "its linked analyses"
+                    : linkedName && !linkApplies
+                      ? "its linked analysis"
+                      : "its second linked analysis"}
+                  , so confirming as {graphLabel(row.graphType)} builds it without{" "}
+                  {linkedName && !linkApplies && secondLinkedName && !secondApplies ? "them" : "it"} — the link
+                  {linkedName && !linkApplies && secondLinkedName && !secondApplies ? "s are" : " is"} kept here if
+                  you switch the type back.
+                </p>
+              ) : null}
               {(plan.layouts ?? []).map((l) => (
                 <p key={l.layoutUid} className="text-small text-secondary">
                   • In Prism layout “{l.title}” — confirming rebuilds it as a figure.
@@ -329,13 +391,12 @@ export function RegenerateGraphsDialog({
                     <Select<GraphType>
                       value={row.graphType}
                       onChange={(graphType) =>
-                        updateRow(i, {
-                          graphType,
-                          // A type the plan's link can't ride in drops the link.
-                          ...((linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(graphType)
-                            ? {}
-                            : { linkedAnalysisId: null }),
-                        })
+                        // Links are preserved across a type change
+                        // (sweep 173 C11): dropping them here was
+                        // irreversible. A type that can't carry a link
+                        // warns above and builds without it; switching
+                        // back restores it.
+                        updateRow(i, { graphType })
                       }
                       options={typeOptions.map((o) => ({ value: o.value, label: o.label }))}
                     />
@@ -371,6 +432,17 @@ export function RegenerateGraphsDialog({
                       No matching analysis was imported with this table, so there is nothing to link.
                     </p>
                   )}
+                  {secondApplies && (plan.secondLinkedAnalysisId || secondOptions.length > 0) && (
+                    <Field label="Second linked analysis">
+                      <Select<string>
+                        value={row.secondLinkedAnalysisId ?? ""}
+                        onChange={(value) =>
+                          updateRow(i, { secondLinkedAnalysisId: value === "" ? null : value })
+                        }
+                        options={[{ value: "", label: "None" }, ...secondOptions]}
+                      />
+                    </Field>
+                  )}
                   <p className="text-small text-secondary">
                     Adjust can&apos;t change the source table, the data, or the axis limits — those stay as imported,
                     and the Format panel tweaks the axes afterwards.
@@ -381,6 +453,11 @@ export function RegenerateGraphsDialog({
           );
         })}
       </div>
+      {staleLinks.map((w) => (
+        <p key={w} className="text-regular text-support-red">
+          {w}
+        </p>
+      ))}
       {applyError && <p className="text-regular text-support-red">{applyError}</p>}
     </Dialog>
   );
