@@ -8,7 +8,8 @@
 // exact R equivalent here — returns `{ supported: false, reason }` loudly
 // rather than emitting a script that silently runs a different analysis
 // (sweep 173 B9/B10).
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 import { PACKAGE_REGISTRY, R_VERSION, WEBR_VERSION } from "../stats/webr";
 import { isGrouped, isNested, leadOf, readTable, type DataSet } from "./dataset";
 import type {

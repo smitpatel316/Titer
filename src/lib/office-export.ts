@@ -18,7 +18,8 @@
 // execution); `buildKeynoteScript` below remains as the suite-pinned
 // shape reference for the exact script the shell builds.
 import JSZip from "jszip";
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 import { sha256Hex, TITER_MANIFEST_FILE, TITER_PROJECT_FILE } from "./office-relink";
 import { sanitizeFileStem } from "./paths";
 import type { ColorMode } from "./vector-export";

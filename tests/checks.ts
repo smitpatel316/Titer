@@ -54344,7 +54344,7 @@ check("save paths stamp packageVersion, never a hardcoded fallback version (swee
     ok(!text.includes('"1.5.0"'), `${rel} still falls back to hardcoded "1.5.0"`);
     ok(!text.includes('"1.0.7"'), `${rel} still falls back to hardcoded "1.0.7"`);
     ok(
-      text.includes('import { version as packageVersion } from "../../package.json" with { type: "json" }'),
+      text.includes('import pkg from "../../package.json" with { type: "json" }'),
       `${rel} must import packageVersion from package.json`,
     );
     ok(text.includes("catch(() => packageVersion)"), `${rel} must fall back to packageVersion`);

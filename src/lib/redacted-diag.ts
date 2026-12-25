@@ -4,7 +4,8 @@
 // bug reports and GitHub issues. Strips home directory paths, email addresses,
 // API keys/tokens, node/column names, floating notes, and ALL table cell values.
 // Never auto-uploads anywhere.
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 import { R_VERSION, WEBR_VERSION } from "../stats/webr";
 import type { ProjectNode } from "../store/types";
 

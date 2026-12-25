@@ -3,7 +3,8 @@
 // Reads the live app version from `package.json`, the pinned R / webR
 // versions from `src/stats/webr.ts`, and the canonical Zenodo DOI pinned in
 // `CITATION.cff`. Pure module — no DOM, no network.
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 import { R_VERSION, WEBR_VERSION } from "../stats/webr";
 
 export const TITER_DOI = "10.5281/zenodo.24569160";

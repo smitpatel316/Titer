@@ -1,7 +1,8 @@
 // What Titer writes into the images it exports: a raster one's resolution (and how large an
 // image it allows), and in every one, Titer as the software that made it (its version
 // read from package.json: each release writes its own).
-import { version } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const version = pkg.version;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 

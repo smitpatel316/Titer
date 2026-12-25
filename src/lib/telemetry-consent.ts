@@ -39,7 +39,8 @@ import {
 } from "./telemetry-consent-state";
 import { buildUsageRollup, discardUsageCounters } from "./telemetry-usage";
 import { clearTelemetryReliabilityData, getReliabilityRollup } from "./telemetry-reliability";
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 
 /** Consent keys (single-sourced in telemetry-consent-state.ts):
  *  "1" explicit on, "0" explicit off, absent unset — unset resolves

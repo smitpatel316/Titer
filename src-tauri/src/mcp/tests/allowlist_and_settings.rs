@@ -171,12 +171,11 @@ async fn mcp_smoke_allowlist_default_over_http() {
     let session = mcp_initialize(&client, &url).await;
 
     let names = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names.len(), 95, "default tools/list is the 95 default-on tools: {names:?}");
-    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs", "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery", "titer_list_saved_scripts", "titer_manage_template_folders", "titer_duplicate_gallery_graphs", "titer_inspect_office_document"] {
+    assert_eq!(names.len(), 97, "default tools/list is the 97 default-on tools: {names:?}");
+    for on in ["titer_list_tables", "titer_create_table", "titer_run_analysis", "titer_build_graph", "titer_get_preferences", "titer_list_tabs", "titer_list_ai_providers", "titer_list_templates", "titer_list_gallery", "titer_list_saved_scripts", "titer_manage_template_folders", "titer_duplicate_gallery_graphs", "titer_inspect_office_document", "titer_read_provenance", "titer_preview_script"] {
         assert!(names.contains(&on.to_string()), "{on} on by default: {names:?}");
     }
-    for off in ["titer_delete_node", "titer_run_script", "titer_save_saved_script", "titer_delete_saved_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_set_feedback_sharing", "titer_save_as_template", "titer_import_fcs", "titer_relink_office_document"] {
-    "titer_read_provenance", "titer_preview_script", "titer_diff_project",
+    for off in ["titer_delete_node", "titer_run_script", "titer_save_saved_script", "titer_delete_saved_script", "titer_export_graph", "titer_cloud_list", "titer_open_project", "titer_send_feedback", "titer_set_feedback_sharing", "titer_save_as_template", "titer_import_fcs", "titer_relink_office_document", "titer_diff_project", "titer_export_ro_crate", "titer_apply_selective_merge"] {
         assert!(!names.contains(&off.to_string()), "{off} opt-in, not advertised: {names:?}");
     }
 

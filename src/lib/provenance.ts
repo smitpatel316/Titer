@@ -4,7 +4,8 @@
 // over the full canonical TableData, excluded-cell counts, analysis parameters,
 // and graph metadata. Uses Web Crypto `crypto.subtle` so it runs identically in
 // Node and Chromium. (21 CFR Part 11 e-signatures are explicitly out of scope.)
-import { version as APP_VERSION } from "../../package.json" with { type: "json" };
+import pkg from "../../package.json" with { type: "json" };
+const APP_VERSION = pkg.version;
 import { PACKAGE_REGISTRY, R_VERSION, WEBR_VERSION } from "../stats/webr";
 import type { ProjectNode, TableData } from "../store/types";
 

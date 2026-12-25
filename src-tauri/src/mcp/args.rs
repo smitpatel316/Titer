@@ -926,7 +926,7 @@ pub struct ImportDataFileArgs {
 }
 
 /// A Word/PowerPoint document to inspect for Titer graphs (sweep 173 B1).
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct InspectOfficeArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
@@ -937,7 +937,7 @@ pub struct InspectOfficeArgs {
 
 /// A Word/PowerPoint document whose Titer graph pictures are updated
 /// in place from the open project (sweep 173 B1).
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RelinkOfficeArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]
