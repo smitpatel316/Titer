@@ -73670,7 +73670,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.22.0", "2.21.0", "2.20.0"],
+    ["2.23.0", "2.22.0", "2.21.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
