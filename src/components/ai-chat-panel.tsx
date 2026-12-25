@@ -1039,14 +1039,21 @@ function ProviderConnection({ chat, connected }: { chat: AiChatContextValue; con
             </button>
           )}
           <p className="text-small text-secondary">
-            The key is saved in this app’s data folder so the connection can be restored when you reopen Titer.
+            The key is saved in auth.json in this app’s data folder (owner-only file, like OpenCode/Codex) so the connection restores when you reopen Titer — no keychain prompt.
           </p>
         </form>
       )}
       {!connected && chat.error && (
-        <p role="alert" className="text-small text-red-700 dark:text-red-400">
-          {chat.error}
-        </p>
+        <>
+          <p role="alert" className="text-small text-red-700 dark:text-red-400">
+            {chat.error}
+          </p>
+          {chat.error.includes("could not be restored") && (
+            <button type="button" className={helpLink} onClick={() => void chat.importLegacyKeychainKey()}>
+              Import saved key from keychain…
+            </button>
+          )}
+        </>
       )}
     </header>
   );

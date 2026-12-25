@@ -753,7 +753,9 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   check("2.0.18 persist: the hosted connection is stored as plain JSON in app data, not the keychain", () => {
     const aiRs = readFileSync("src-tauri/src/ai.rs", "utf8");
     // The file store: hosted-connection.json in the app-data dir.
-    ok(aiRs.includes('const HOSTED_CONNECTION_FILE: &str = "hosted-connection.json"'), "ai.rs must name the hosted-connection.json file");
+    ok(aiRs.includes('const HOSTED_CONNECTION_FILE: &str = "auth.json"'), "ai.rs must name the auth.json credential file (OpenCode/Codex norm, Smit Dec 24)");
+    ok(aiRs.split("load_api_key_from_keychain()").length === 3, "keychain key read only in its definition + explicit import command, never launch/restore");
+    ok(aiRs.includes("ai_import_legacy_keychain_key"), "legacy keychain import must exist as an explicit user action");
     ok(aiRs.includes("fn hosted_connection_path"), "ai.rs must resolve the file path under the app-data dir");
     ok(aiRs.includes("fn save_stored_connection_to"), "ai.rs must write the stored connection to the file");
     ok(aiRs.includes("fn read_stored_connection_from"), "ai.rs must read the stored connection from the file");

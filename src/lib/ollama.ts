@@ -141,6 +141,8 @@ export interface AiChatTransport {
    *  providers always use their baked-in address. */
   connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect>;
   restoreHosted(): Promise<HostedRestore | null>;
+  /** Explicit user-clicked import of a legacy keychain-era key into auth.json. Optional: mocks omit it. */
+  importLegacyKeychainKey?(): Promise<boolean>;
   setHostedConsent(allowed: boolean): Promise<void>;
   setHostedModel(model: string | null): Promise<void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;

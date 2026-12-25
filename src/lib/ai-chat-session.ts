@@ -550,6 +550,19 @@ export class AiChatSession {
     }
   }
 
+  /** Explicit import of a legacy keychain key (user clicked; the
+   *  macOS prompt, if any, is expected here and nowhere else). */
+  async importLegacyKeychainKey(): Promise<void> {
+    if (!this.transport.importLegacyKeychainKey) return;
+    try {
+      if (await this.transport.importLegacyKeychainKey()) {
+        this.restoreAttempted = false;
+        this.error = null;
+        await this.restoreHosted();
+      }
+    } catch { /* keep the needs-reconnect error */ }
+  }
+
   async connect(apiKey?: string, endpoint?: string, requestedModel?: string): Promise<void> {
     if (this.connection === "checking" || this.pending) return;
     this.restoreCancelled = true;
