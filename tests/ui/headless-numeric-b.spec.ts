@@ -204,6 +204,70 @@ test("num_t28_nested: migrated numeric pin (seq931)", async ({ page }) => {
   checkOutcomes(outcomes, checks);
 });
 
+test("num_s2_1_nested_reml_singular: Prism 11.2 seq963b REML pooling parity", async ({ page }) => {
+  const localFixtures: Record<string, NumericStepInput> = {
+    seq963bNestedT: {
+      fixture: "seq963bNestedT",
+      type: "nested",
+      columns: [
+        "Title",
+        "Control:S1:R1", "Control:S2:R1", "Control:S3:R1",
+        "Treated:S1:R1", "Treated:S2:R1", "Treated:S3:R1",
+      ],
+      rows: [
+        ["Exp1", "10", "11", "9", "13", "14", "12"],
+        ["Exp2", "15", "16", "14", "20", "21", "19"],
+        ["Exp3", "18", "17", "19", "27", "28", "26"],
+        ["Exp4", "12", "13", "11", "17", "18", "16"],
+      ],
+    },
+    seq963bNestedAnova: {
+      fixture: "seq963bNestedAnova",
+      type: "nested",
+      columns: [
+        "Title",
+        "Control:S1:R1", "Control:S2:R1", "Control:S3:R1",
+        "Low:S1:R1", "Low:S2:R1", "Low:S3:R1",
+        "High:S1:R1", "High:S2:R1", "High:S3:R1",
+      ],
+      rows: [
+        ["Exp1", "10", "11", "9", "13", "14", "12", "20", "21", "19"],
+        ["Exp2", "15", "16", "14", "18", "19", "17", "26", "27", "25"],
+        ["Exp3", "12", "13", "11", "16", "17", "15", "23", "24", "22"],
+        ["Exp4", "14", "15", "13", "19", "20", "18", "28", "29", "27"],
+      ],
+    },
+  };
+  const steps: NumericStep[] = [
+    { table: { fixture: "seq963bNestedT" } },
+    { run: { table: 0, analysis: "nested-t-test", params: {} } },
+    { table: { fixture: "seq963bNestedAnova" } },
+    { run: { table: 1, analysis: "nested-anova", params: { posthoc: "sidak" } } },
+  ];
+  const checks: NumericCheck[][] = [
+    [
+      { kind: "stat", label: "t", value: 3.01076 },
+      { kind: "stat", label: "df", value: 4 },
+      { kind: "p", label: "P value", value: 0.0395206 },
+      { kind: "stat", label: "Difference of means", value: 5.5 },
+      { kind: "stat", label: "95% CI lower", value: 0.428048 },
+      { kind: "stat", label: "95% CI upper", value: 10.572 },
+      { kind: "stat", label: "SD (subcolumns)", value: 0 },
+    ],
+    [
+      { kind: "stat", label: "F", value: 56.4006 },
+      { kind: "stat", label: "DFn", value: 2 },
+      { kind: "stat", label: "DFd", value: 6 },
+      { kind: "p", label: "P value", value: 0.000128822 },
+      { kind: "stat", label: "SD (subcolumns)", value: 0 },
+      { kind: "comp", g1: "Control", g2: "Low", diff: -3.75, p: 0.0431 },
+    ],
+  ];
+  const outcomes = await runNumericSteps(page, steps, localFixtures);
+  expectComputed(outcomes);
+  checkOutcomes(outcomes, checks);
+});
+
 test("num_t29_spline: migrated numeric pin (seq931)", async ({ page }) => {
   const steps: NumericStep[] = [{"table": {"fixture": "doseLog"}}, {"run": {"table": 0, "analysis": "spline-lowess", "params": {"y": "Response", "method": "lowess", "f": 0.6666666666666666}}}, {"run": {"table": 0, "analysis": "spline-lowess", "params": {"y": "Response", "method": "spline", "f": 0.6666666666666666, "spar": 0.5}}}];
   const checks: NumericCheck[][] = [[{"kind": "stat", "label": "Span (f)", "value": 0.666667}, {"kind": "stat", "label": "Residual sum of squares", "value": 161.778}, {"kind": "stat", "label": "Complete pairs", "value": 10}], [{"kind": "stat", "label": "Smoothing parameter (spar)", "value": 0.5}, {"kind": "stat", "label": "Effective degrees of freedom", "value": 3.71934}, {"kind": "stat", "label": "Residual sum of squares", "value": 257.449}]];

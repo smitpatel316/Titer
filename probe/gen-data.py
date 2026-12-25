@@ -71,10 +71,10 @@ for gi in range(3):
     for si in range(3):
         jit = g(0, 0.3)
         nested_raw.append([BASE + off + jit + g(0, 0.15) for _ in range(3)])
-# TS subgroup means: JS `mean` is a naive left-to-right double sum / n, and
-# Python's float sum matches it op-for-op, so these are the exact doubles R
-# receives (the pooled means, one per subgroup, in column order).
-nested_means = [[sum(sub) / 3 for sub in nested_raw[gi * 3:(gi + 1) * 3]] for gi in range(3)]
+# S2-1 (Dec 2026): nested-anova now fits REML directly on centered raw doubles
+# instead of JS-pre-rounded subgroup means (which introduced ~0.11% error on
+# F at 1e13 scale due to ULP ~0.00195 rounding in `(a + b + c) / 3`).
+nested_means = [[float(sum(mpf_list(sub)) / len(sub)) for sub in nested_raw[gi * 3:(gi + 1) * 3]] for gi in range(3)]
 # --- Two-way ANOVA big: 3 groups x 4 rows x 3 reps, values ~1e13 ---
 # group offsets (i-1)*0.9, row offsets (j-1.5)*0.6, interaction
 # (i-1)*(j-1.5)*0.15, within SD 0.35. Balanced, so Type III = Type I.

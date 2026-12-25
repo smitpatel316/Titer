@@ -4394,10 +4394,10 @@ async function disagreements(): Promise<string[]> {
       got == null ? Infinity : Math.abs(got - want) / Math.abs(want);
     const n = await runAnalysis("nested-anova", nestedBig, { posthoc: "none" });
     if (
-      rel(nStat(n, "F"), 68.98107352530053) > 1e-9 ||
-      rel(nStat(n, "P value"), 7.239503890992253e-05) > 1e-9 ||
-      rel(nStat(n, "SS between groups"), 14.641800774468315) > 1e-9 ||
-      rel(nStat(n, "SS within groups"), 0.6367746988932291) > 1e-9 ||
+      rel(nStat(n, "F"), 69.06003775004073) > 1e-9 ||
+      rel(nStat(n, "P value"), 7.215730564252674e-05) > 1e-9 ||
+      rel(nStat(n, "SS between groups"), 14.649929753056279) > 1e-9 ||
+      rel(nStat(n, "SS within groups"), 0.6363997282805266) > 1e-9 ||
       rel(nStat(n, "Grand mean"), 10000000000001.955) > 1e-9
     )
       out.push(
@@ -4405,8 +4405,8 @@ async function disagreements(): Promise<string[]> {
           `SSb ${nStat(n, "SS between groups")}, SSw ${nStat(n, "SS within groups")}, grand ${nStat(n, "Grand mean")}`,
       );
     for (const [posthoc, want] of [
-      ["tukey", [0.0017704410897247946, 5.7127634021991724e-05, 0.003982732802081279]],
-      ["bonferroni", [0.0021864560260264443, 6.93679079560287e-05, 0.004960154226929977]],
+      ["tukey", [0.001765297350376227, 5.687569578505247e-05, 0.0039707802248122315]],
+      ["bonferroni", [0.002180047922607154, 6.91386786017679e-05, 0.00494508726476495]],
     ] as const) {
       // Tukey's 0_2 pair gets a 2e-3 tolerance, not 1e-6: at q ≈ 16.6 R's own
       // ptukey is the floor — ptukey(16.594, 3, 6, lower.tail=FALSE) returns
