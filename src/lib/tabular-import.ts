@@ -579,12 +579,16 @@ export interface XlsxSheet {
 /** A .xlsx file's first sheet, with the names of any further sheets (which
  *  are not imported — one file, one table). Throws when the bytes aren't a
  *  workbook Titer can read. */
-export async function parseXlsx(bytes: Uint8Array): Promise<{
-  sheet: XlsxSheet;
-  otherSheets: string[];
-  /** Notes about the read itself (formula errors left blank). */
-  notes: string[];
-}> {
+interface XlsxWorkbookContext {
+  sheets: { name: string; rid: string | undefined }[];
+  date1904: boolean;
+  readPart: (path: string) => Promise<string | null>;
+  sheetPath: (index: number) => string | null;
+  sharedStrings: string[];
+  dateStyles: Set<number>;
+}
+
+async function loadXlsxWorkbook(bytes: Uint8Array, loadData = true): Promise<XlsxWorkbookContext> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -639,24 +643,12 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     }
     return worksheetFiles[index] ?? null;
   };
-  const firstPath = sheetPath(0);
-  if (firstPath === null) throw new Error("This .xlsx file's first sheet couldn't be found.");
-  const sheetXml = await readPart(firstPath);
-  if (sheetXml === null) throw new Error("This .xlsx file's first sheet couldn't be read.");
-  if (/<sheetData[\s>]/.test(sheetXml) && !xmlPartComplete(sheetXml, "sheetData"))
-    throw new Error("This file isn't a valid .xlsx workbook — its first sheet is truncated.");
 
-  // Shared strings: each <si>'s text is all its <t> runs joined. A
-  // self-closing <t/> is an empty run — the pattern must not match it
-  // as an opening tag and swallow the XML through the next </t>. Every
-  // <si> counts too: a self-closing <si/> is an empty string at its own
-  // index (skipping it would shift every later string off by one), and
-  // an <si> may carry attributes. The attribute match is lazy: a greedy
-  // `[^>]*` would eat the `/` of `<si />` / `<si foo="1"/>`, so the
-  // self-closing alternative never fired and the entry swallowed the
-  // next <si>...</si> instead. <rPh> phonetic-guide runs are stripped
-  // first: their <t> text is pronunciation, not the visible cell string.
   const sharedStrings: string[] = [];
+  const dateStyles = new Set<number>();
+  if (!loadData) return { sheets, date1904, readPart, sheetPath, sharedStrings, dateStyles };
+
+  // Shared strings: each <si>'s text is all its <t> runs joined.
   const shared = await readPart("xl/sharedStrings.xml");
   if (shared !== null && /<sst[\s>]/.test(shared) && !xmlPartComplete(shared, "sst"))
     throw new Error("This file isn't a valid .xlsx workbook — its shared strings part is truncated.");
@@ -667,9 +659,6 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       for (const t of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) text += decodeXmlText(t[1] ?? "");
       sharedStrings.push(text);
     }
-    // A truncated shared-strings part matches fewer <si> than it
-    // declares; every later string index would then read the wrong
-    // text (or ""), silently. Refuse instead (see countTags).
     const declaredStrings = countTags(shared, /<si(?=[\s/>])/g);
     if (declaredStrings !== sharedStrings.length)
       throw new Error(
@@ -679,7 +668,6 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
 
   // Styles: each cellXfs <xf>'s numFmtId, and any custom numFmt's code —
   // together they say which style indexes are date formats.
-  const dateStyles = new Set<number>();
   const styles = await readPart("xl/styles.xml");
   if (styles !== null && /<styleSheet[\s>]/.test(styles) && !xmlPartComplete(styles, "styleSheet"))
     throw new Error("This file isn't a valid .xlsx workbook — its styles part is truncated.");
@@ -701,6 +689,23 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
       index++;
     }
   }
+
+  return { sheets, date1904, readPart, sheetPath, sharedStrings, dateStyles };
+}
+
+async function readXlsxWorksheet(
+  ctx: XlsxWorkbookContext,
+  sheetIndex: number,
+  label?: string,
+): Promise<{ sheet: XlsxSheet; notes: string[] }> {
+  const { sheets, date1904, readPart, sheetPath, sharedStrings, dateStyles } = ctx;
+  const which = label ?? `sheet "${sheets[sheetIndex]!.name}"`;
+  const path = sheetPath(sheetIndex);
+  if (path === null) throw new Error(`This .xlsx file's ${which} couldn't be found.`);
+  const sheetXml = await readPart(path);
+  if (sheetXml === null) throw new Error(`This .xlsx file's ${which} couldn't be read.`);
+  if (/<sheetData[\s>]/.test(sheetXml) && !xmlPartComplete(sheetXml, "sheetData"))
+    throw new Error(`This file isn't a valid .xlsx workbook — its ${which} is truncated.`);
 
   // The sheet's rows. A cell's position comes from its `r` reference
   // ("B3"); one without it follows the previous cell. A missing row or
@@ -881,7 +886,84 @@ export async function parseXlsx(bytes: Uint8Array): Promise<{
     notes.push(
       `${duplicateCells} cell${duplicateCells === 1 ? "" : "s"} repeated a cell reference already read in its row — the last value was kept.`,
     );
-  return { sheet: { name: sheets[0].name, rows }, otherSheets: sheets.slice(1).map((s) => s.name), notes };
+  return { sheet: { name: sheets[sheetIndex]!.name, rows }, notes };
+}
+
+/** A .xlsx file's first sheet, with the names of any further sheets (which
+ *  are not imported — one file, one table). Throws when the bytes aren't a
+ *  workbook Titer can read. */
+export async function parseXlsx(bytes: Uint8Array): Promise<{
+  sheet: XlsxSheet;
+  otherSheets: string[];
+  /** Notes about the read itself (formula errors left blank). */
+  notes: string[];
+}> {
+  const ctx = await loadXlsxWorkbook(bytes, true);
+  const { sheet, notes } = await readXlsxWorksheet(ctx, 0, "first sheet");
+  return { sheet, otherSheets: ctx.sheets.slice(1).map((s) => s.name), notes };
+}
+
+/** List all decoded sheet names in an .xlsx workbook in workbook order. */
+export async function listXlsxSheets(bytes: Uint8Array): Promise<string[]> {
+  const ctx = await loadXlsxWorkbook(bytes, false);
+  return ctx.sheets.map((s) => s.name);
+}
+
+/** Parse one specific sheet from an .xlsx workbook by exact name or 0-based index. */
+export async function parseXlsxSheet(
+  bytes: Uint8Array,
+  selector: string | number,
+): Promise<{
+  sheet: XlsxSheet;
+  allSheets: string[];
+  notes: string[];
+}> {
+  const ctx = await loadXlsxWorkbook(bytes, true);
+  const allSheets = ctx.sheets.map((s) => s.name);
+  let index = -1;
+  if (typeof selector === "number") {
+    if (!Number.isInteger(selector) || selector < 0 || selector >= ctx.sheets.length) {
+      throw new Error(
+        `Sheet index ${selector} is out of range. Available sheets: ${allSheets.join(", ")}.`,
+      );
+    }
+    index = selector;
+  } else {
+    index = ctx.sheets.findIndex((s) => s.name === selector);
+    if (index < 0) {
+      throw new Error(
+        `Sheet "${selector}" was not found in this workbook. Available sheets: ${allSheets.join(", ")}.`,
+      );
+    }
+  }
+  const { sheet, notes } = await readXlsxWorksheet(ctx, index, index === 0 ? "first sheet" : undefined);
+  return { sheet, allSheets, notes };
+}
+
+/** Parse multiple sheets (all, or a subset in workbook order) in one ZIP pass. */
+export async function parseXlsxSheets(
+  bytes: Uint8Array,
+  selectedNames?: readonly string[],
+): Promise<{
+  sheets: XlsxSheet[];
+  skipped: string[];
+  notes: string[];
+}> {
+  const ctx = await loadXlsxWorkbook(bytes, true);
+  const available = new Set(ctx.sheets.map((s) => s.name));
+  const wanted = selectedNames ? new Set(selectedNames) : available;
+  const skipped = selectedNames ? selectedNames.filter((n) => !available.has(n)) : [];
+  const sheets: XlsxSheet[] = [];
+  const notes: string[] = [];
+
+  for (let i = 0; i < ctx.sheets.length; i++) {
+    const name = ctx.sheets[i]!.name;
+    if (!wanted.has(name)) continue;
+    const res = await readXlsxWorksheet(ctx, i, i === 0 ? "first sheet" : undefined);
+    sheets.push(res.sheet);
+    for (const note of res.notes) notes.push(`[${name}] ${note}`);
+  }
+  return { sheets, skipped, notes };
 }
 
 // ── Rows → a table ───────────────────────────────────────────────────────
