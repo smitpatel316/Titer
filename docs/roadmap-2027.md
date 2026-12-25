@@ -182,7 +182,7 @@ Respects **feature-led batched releases**, **disjoint parallel agent lanes**, **
 
 ### **Days 1–30 (Dec 25, 2026 – Jan 24, 2027) — Release `v2.19.0` & `v2.20.0`: Prism Closure, Correctness & Trust**
 - **Dec 25 – Jan 3 (Hard Prism 11.2 Window):** Execute Windows 1–3 captures (all remaining analysis types, MV formulas, visual screenshots, remaining 13 graph sidecars) + verify `SHA256SUMS.txt` freeze.
-- **Cut `v2.19.0` (early Jan):** Land in-flight `drain/2.19.0` (`#530`, `#531`, `#527`, `#528`, rebased `#529`, `#532–#536` incl. `auth.json`) + **S2-1 (Nested t/ANOVA REML fix)** + **P1-2 (Graph regen 14/27 → 27/27)**.
+- **Cut `v2.19.0`:** shipped 2026-12-24 (`#527–#535`) without `#536`/`S2-1`/`P1-2`; those roll to `v2.20.0`.
 - **Cut `v2.20.0` (late Jan):**
   - Parallel Lane A: **P1-1 Tranche 7** (RM one-way, Friedman, 3-way/Multifactor ANOVA, Mixed-effects `.prism` writer).
   - Parallel Lane B: **Q6-1 (`seq750` architectural fix)** + native 500-cycle macOS proof.

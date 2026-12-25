@@ -447,7 +447,7 @@ include to the selected service after you consent. Titer also checks for app
 updates. Anonymous, aggregate telemetry about how the app itself behaves
 (usage and reliability counts — never file contents, data, names, or paths,
 and no persistent ID) is on by default for new installs and for existing
-installs that were never asked (they get a one-time notice); either kind
+installs that were never asked (they get a first-run notice); either kind
 can be turned off in Preferences ▸ Privacy, where the exact payload is
 shown, and a kind you turned off or declined before stays off. See
 [docs/privacy.md](docs/privacy.md).

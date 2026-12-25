@@ -87476,7 +87476,7 @@ check("site copy accuracy: README names the external badge, stats page promises 
   // Sweep 163 (D1): telemetry default-on also switched on
   // existing installs that were never asked (whats-new 2.16.0),
   // not only new installs — README, site and privacy page must
-  // all say so, with the one-time notice and declined/off
+  // all say so, with the first-run notice and declined/off
   // staying off.
   for (const [name, text] of [
     ["README.md", readFileSync(join(root, "README.md"), "utf8")],
@@ -87486,7 +87486,8 @@ check("site copy accuracy: README names the external badge, stats page promises 
     const flat = text.replace(/\s+/g, " ");
     ok(
       flat.includes("never asked") &&
-        (flat.includes("one-time notice") || flat.includes("first-run notice")) &&
+        flat.includes("first-run notice") &&
+        !flat.includes("one-time notice") &&
         flat.includes("stays off"),
       `${name} telemetry copy must cover never-asked existing installs, the first-run notice, and declined/off staying off`,
     );
