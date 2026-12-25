@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.22.0",
+    title: "Titer 2.22.0 \u2014 graph style presets, Prism regeneration edge cases fixed",
+    items: [
+      "Graph style presets: Format \u25b8 Style gains a preset picker (Okabe-Ito Clean, Nature Print, Cell Press, Viridis Minimal, Grayscale Print) that restyles a graph in one click, preserving its titles, ranges and data.",
+      "Prism import: regenerated graphs now keep the analysis's selected data sets, refuse mismatched linked analyses (an ROC fit can no longer draw as a regression line), and never draw the same fitted curve twice.",
+      "Multiple regression graphs: actual-vs-predicted and residual plots now honor every diagnostic mode (QQ, homoscedasticity, residual vs row), draw for analyses created with default settings, keep frozen results frozen, and show the analysis error when a fit fails.",
+      "Correlation heatmaps no longer read 0 for very large values, and a second fitted curve can be shown or hidden even without a primary fit.",
+    ],
+  },
+  {
     version: "2.21.0",
     title: "Titer 2.21.0 \u2014 Cite Titer, reproducible R script export, Prism graphs rebuild 27/27; new analysis engines land as tested libraries",
     items: [
