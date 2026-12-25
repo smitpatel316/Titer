@@ -326,13 +326,18 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     string,
     { layoutUid: string; title: string; graphProposalIds: string[]; graphTitles: Record<string, string> }[]
   >();
+  const allLayoutRefs: {
+    layoutUid: string;
+    title: string;
+    graphProposalIds: string[];
+    graphTitles: Record<string, string>;
+  }[] = [];
   for (const layoutUid of uidList(doc?.sheets?.layouts)) {
     const layoutSheet = await readZipJson<{
       title?: string | { string?: string };
       linkedGraphSheets?: string[];
     }>(zip, `layouts/${layoutUid}/sheet.json`);
     const linked = uidList(layoutSheet?.linkedGraphSheets);
-    if (linked.length === 0) continue;
     const ref = {
       layoutUid,
       title: plainTitle(layoutSheet?.title) || plainTitle(doc?.sheetAttributesMap?.[layoutUid]?.title) || "Layout",
@@ -343,6 +348,7 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
           .filter(([, t]) => t !== ""),
       ),
     };
+    allLayoutRefs.push(ref);
     for (const u of linked) {
       const refs = layoutRefsByGraphUid.get(u) ?? [];
       refs.push(ref);
@@ -370,7 +376,9 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       });
       continue;
     }
-    const inputs = sheet.inputDataSets ?? [];
+    // Sweep 171: inputDataSets is file data — a non-array crashed
+    // the planner; decline as no source recorded instead.
+    const inputs = Array.isArray(sheet.inputDataSets) ? sheet.inputDataSets : [];
     const pushUnreconstructible = (reason: string, sourceTableId: string | null, sourceTableName: string | null) =>
       plans.push({
         proposalId,
@@ -434,9 +442,13 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     const first = resolved[0];
     if (unresolvable || mixedTables) {
       pushUnreconstructible(
-        mixedTables
-          ? "Plots datasets from more than one table — no single source table to build from."
-          : "Source table not imported — the graph's table didn't come across.",
+        // Sweep 171: a mixed ROC graph's decline names the ROC
+        // result, not a generic multi-table / missing-table reason.
+        rocRefs.length > 0
+          ? "The graph plots an ROC curve result together with other datasets — Titer can't rebuild a mixed ROC graph from a single ROC analysis."
+          : mixedTables
+            ? "Plots datasets from more than one table — no single source table to build from."
+            : "Source table not imported — the graph's table didn't come across.",
         first?.table.nodeId ?? null,
         first?.table.name ?? null,
       );
@@ -482,9 +494,12 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       continue;
     }
     if (!first) {
-      // The graph plots only fitted lines — no source data behind them.
+      // The graph plots only fitted lines — no source data behind them
+      // (or, sweep 171, an ROC result mixed with fitted lines).
       pushUnreconstructible(
-        "No source table recorded — the graph plots only a fitted line, with no data behind it.",
+        rocRefs.length > 0
+          ? "The graph plots an ROC curve result together with other datasets — Titer can't rebuild a mixed ROC graph from a single ROC analysis."
+          : "No source table recorded — the graph plots only a fitted line, with no data behind it.",
         null,
         null,
       );
@@ -596,8 +611,10 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
       linkedNodeId = index.analysisNodeByDatasetUid[first.uid];
     }
     if (rocRefs.length > 0) {
+      // Sweep 171: ROC-specific reason (was the multi-table one,
+      // false when the raw datasets share the ROC table).
       pushUnreconstructible(
-        "Plots datasets from more than one table — no single source table to build from.",
+        "The graph plots an ROC curve result together with other datasets — Titer can't rebuild a mixed ROC graph from a single ROC analysis.",
         first.table.nodeId,
         first.table.name,
       );
@@ -650,6 +667,26 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
   for (const plan of plans) {
     const refs = layoutRefsByGraphUid.get(plan.proposalId.slice("prism:".length));
     if (refs && refs.length > 0) plan.layouts = refs;
+  }
+  // Sweep 171: a layout linked only to graphs with no plan (or to
+  // none) attached to nothing and vanished silently — carry it as
+  // an unreconstructible row naming the layout, so the preview
+  // lists it and applyRegenDecisions warns by name.
+  const plannedIds = new Set(plans.map((plan) => plan.proposalId));
+  for (const ref of allLayoutRefs) {
+    if (ref.graphProposalIds.some((id) => plannedIds.has(id))) continue;
+    plans.push({
+      proposalId: `prism-layout:${ref.layoutUid}`,
+      prismTitle: ref.title,
+      sourceTableId: null,
+      sourceTableName: null,
+      graphType: null,
+      error: null,
+      origin: "sidecar",
+      reconstructible: false,
+      reason: `Layout “${ref.title}” was not rebuilt as a figure — none of its linked graphs were regenerated.`,
+      layouts: [ref],
+    });
   }
   return plans;
 }

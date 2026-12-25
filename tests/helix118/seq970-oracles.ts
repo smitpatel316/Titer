@@ -12,6 +12,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runAnalysis } from "../../src/stats";
+import { readTable } from "../../src/lib/dataset";
+import { runTwoWayAnova } from "../../src/stats/grouped/two-way-anova";
 import { setPackageRepo, startR } from "../../src/stats/webr";
 import type { AnalysisOutcome, AnalysisParams, AnalysisType } from "../../src/stats/types";
 import type { TableData } from "../../src/store/types";
@@ -461,9 +463,35 @@ if (repoReady) {
   );
   check(
     "170 summary-cell non-finite mse passes null, not Infinity",
-    twoWaySrc.includes("useScaled ? v.mseS : v.mse != null && Number.isFinite(v.mse) ? v.mse : null") &&
+    twoWaySrc.includes("Number.isFinite(v.mse)") &&
       twoWaySrc.includes("!Number.isFinite(v.mse)"),
     "posthoc mse argument guard",
+  );
+  // Sweep 171: summary means/SDs ~1e-160 — the restored mse is
+  // zero/subnormal, its standard errors underflow, and every
+  // post-hoc comparison read P = 0. It passes null like the
+  // non-finite case, so no comparisons come back.
+  const tinySummary = table(
+    ["Title", "A:Mean", "A:SD", "A:N", "B:Mean", "B:SD", "B:N"],
+    [
+      ["r1", 1e-160, 1e-160, 5, 2e-160, 1e-160, 5],
+      ["r2", 3e-160, 1e-160, 5, 5e-160, 1e-160, 5],
+    ],
+    { groups: 2, replicates: 3, summary: "sd" } as never,
+  );
+  // The runner directly: runAnalysis refuses summary tables, but
+  // the runner's summary path is the unit under test here.
+  const tinyTable = readTable(tinySummary);
+  const tinyOut = await runTwoWayAnova(
+    tinyTable.columns,
+    { design: "ordinary", posthoc: "lsd", posthocTarget: "groups" } as never,
+    tinyTable.titles,
+  );
+  const tinyComps = "error" in tinyOut ? undefined : tinyOut.comparisons;
+  check(
+    "171 summary two-way 1e-160 post-hoc has no P = 0 comparisons",
+    !("error" in tinyOut) && !(tinyComps ?? []).some((c) => c.p === 0),
+    "error" in tinyOut ? tinyOut.error : JSON.stringify(tinyComps),
   );
 
   // Survival disjointness at 200k subjects in one group: the

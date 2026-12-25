@@ -1090,8 +1090,13 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         // specimen shape) so the analysis writes with it. Named in
         // the report, never silent; a column table without a nested
         // analysis is untouched.
+        // Sweep 171: only children in childOrder write — an orphaned
+        // nested analysis (parentId set, absent from childOrder)
+        // must not trigger the column->nested conversion.
+        const childIds = new Set(project.childOrder[table.id] ?? []);
         const nestedChildren = Object.values(project.nodes).filter(
           (n) =>
+            childIds.has(n.id) &&
             n.type === "analysis" &&
             n.parentId === table.id &&
             (n.analysisType === "nested-t-test" || n.analysisType === "nested-anova"),
@@ -1179,7 +1184,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           // the column shape and will not write on the nested one.
           const brokenByFormat = Object.values(project.nodes).filter(
             (n) =>
-              n.type === "analysis" && n.parentId === table.id && n.analysisType === "correlation-matrix",
+              childIds.has(n.id) &&
+              n.type === "analysis" &&
+              n.parentId === table.id &&
+              n.analysisType === "correlation-matrix",
           );
           issues.push({
             severity: "warning",

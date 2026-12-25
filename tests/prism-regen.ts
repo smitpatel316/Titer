@@ -1622,7 +1622,7 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
   }
 }
 
-// Sweep 170 pins (UNRUN in the fix lane; gate owed): malformed
+// Sweep 170 pins: malformed
 // layouts/linkedGraphSheets never crash the planner; a layout with
 // zero regenerated graphs warns by name (graph titles from
 // sheetAttributesMap, never prism:<uid>); layout copy says "can
@@ -1659,8 +1659,11 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     }),
     converted,
   );
+  // Sweep 171: the layout now lists as an unreconstructible row
+  // naming it instead of vanishing (its linked graphs read as none).
   check("S170f non-array linkedGraphSheets does not crash planner",
-    badLinked.length === plans.length && badLinked.every((p) => !p.layouts?.length),
+    badLinked.length === plans.length + 1 &&
+      badLinked.some((p) => !p.reconstructible && p.reason?.includes("Layout 1")),
     `${badLinked.length} plans`);
 
   // Skip everything: the layout rebuilds nothing and must warn by
@@ -1717,6 +1720,48 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
       !ghostReport.warnings.some((w) => w.includes("prism:GHOST170")),
     ghostReport.warnings.join(" | ") || "no warnings");
 
+  // Sweep 171: malformed inputDataSets ({}) declines, never crashes.
+  const badInputs = await planGraphRegeneration(
+    await mutateZip170(async (z, doc) => {
+      for (const graphUid of doc.sheets.graphs) {
+        const sheet = JSON.parse(await z.file(`graphs/${graphUid}/sheet.json`)!.async("string"));
+        sheet.inputDataSets = {};
+        z.file(`graphs/${graphUid}/sheet.json`, JSON.stringify(sheet));
+      }
+    }),
+    converted,
+  );
+  check("S171a non-array inputDataSets declines, no crash",
+    badInputs.length > 0 && badInputs.every((p) => !p.reconstructible && !!p.reason),
+    JSON.stringify(badInputs.map((p) => p.reason)));
+
+  // Sweep 171: a layout linking only an unplanned graph is listed
+  // and warns by name instead of vanishing silently.
+  const ghostLayoutPlans = await planGraphRegeneration(
+    await mutateZip170(async (z, doc) => {
+      const layoutUid = doc.sheets.layouts[0];
+      const sheet = JSON.parse(await z.file(`layouts/${layoutUid}/sheet.json`)!.async("string"));
+      sheet.linkedGraphSheets = ["GHOST171"];
+      z.file(`layouts/${layoutUid}/sheet.json`, JSON.stringify(sheet));
+    }),
+    converted,
+  );
+  const ghostLayoutNodes: Record<string, ProjectNode> = { ...converted.project.nodes };
+  const ghostLayoutReport = applyRegenDecisions(
+    ghostLayoutPlans,
+    ghostLayoutPlans.map((p) => ({ proposalId: p.proposalId, action: "skip" }) as RegenDecision),
+    {
+      getState: () => ({ nodes: ghostLayoutNodes }),
+      createGraph: () => { throw new Error("no graph should be created"); },
+      createFigure: () => { throw new Error("no figure should be created"); },
+      renameNode: () => {},
+    },
+  );
+  check("S171b layout linked only to unplanned graph warns by name",
+    ghostLayoutPlans.some((p) => !p.reconstructible && p.reason?.includes("Layout 1")) &&
+      ghostLayoutReport.warnings.some((w) => w.includes("Layout 1") && w.includes("not rebuilt")),
+    ghostLayoutReport.warnings.join(" | ") || "no warnings");
+
   const layoutCopy = formatReport({
     ...converted.report,
     layoutsNotTransferred: 2,
@@ -1726,6 +1771,36 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     layoutCopy.includes("can rebuild each as a figure when its graphs regenerate") &&
       !layoutCopy.includes("rebuilds each"),
     layoutCopy.split("\n").find((l) => l.startsWith("Layouts")) ?? layoutCopy);
+}
+
+// Sweep 171 pin: a graph mixing an ROC result dataset with a raw
+// dataset declines with the ROC-specific reason, not the false
+// multi-table one.
+{
+  const rocBytes171 = readFileSync(
+    fileURLToPath(new URL("../qa/prism-11/seq963/seq963-roc-default.prism", import.meta.url)),
+  );
+  const rocConverted171 = await convertPrism(new Uint8Array(rocBytes171), "seq963-roc-default.prism");
+  const z171 = await JSZip.loadAsync(rocBytes171);
+  const doc171 = JSON.parse(await z171.file("document.json")!.async("string"));
+  const rawUid171 = rocConverted171.prismIndex?.tables[0]?.datasetUids[0];
+  for (const graphUid of doc171.sheets.graphs) {
+    const sheet = JSON.parse(await z171.file(`graphs/${graphUid}/sheet.json`)!.async("string"));
+    if (Array.isArray(sheet.inputDataSets) && rawUid171) {
+      sheet.inputDataSets = [...sheet.inputDataSets, rawUid171];
+      z171.file(`graphs/${graphUid}/sheet.json`, JSON.stringify(sheet));
+    }
+  }
+  const mixed171 = await planGraphRegeneration(
+    await JSZip.loadAsync(await z171.generateAsync({ type: "uint8array" })),
+    rocConverted171,
+  );
+  const mixedRoc171 = mixed171.find((p) => p.prismTitle.startsWith("ROC curve"));
+  check("S171c mixed ROC inputs decline with ROC-specific reason",
+    !!mixedRoc171 && !mixedRoc171.reconstructible &&
+      (mixedRoc171.reason?.includes("ROC curve result") ?? false) &&
+      !(mixedRoc171.reason?.includes("more than one table") ?? false),
+    mixedRoc171?.reason ?? "no ROC plan");
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

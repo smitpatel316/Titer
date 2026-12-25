@@ -1276,8 +1276,18 @@ export async function runTwoWayAnova(
           // Summary cells cannot scale (above): a non-finite mse
           // there passes null, like the RM path, so runPosthoc
           // returns no comparisons instead of interpolating
-          // Infinity into R (sweep 170).
-          useScaled ? v.mseS : v.mse != null && Number.isFinite(v.mse) ? v.mse : null,
+          // Infinity into R (sweep 170). Sweep 171: a zero or
+          // subnormal mse (summary means/SDs ~1e-160, mse ~1e-320)
+          // passes null too — its standard errors underflow and
+          // every comparison read P = 0.
+          useScaled
+            ? v.mseS
+            : v.mse != null &&
+                Number.isFinite(v.mse) &&
+                v.mse !== 0 &&
+                Math.abs(v.mse) >= 2.2250738585072014e-308
+              ? v.mse
+              : null,
           v.dfResid,
           titles,
           params.control,

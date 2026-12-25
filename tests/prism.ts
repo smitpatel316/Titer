@@ -1221,6 +1221,32 @@ if (corpusDir) {
   );
 }
 
+// Sweep 171 pins: malformed resultSheets ({} / [null]) on the ROC
+// specimen import without crashing — the fitted-line and ROC
+// result linkers guard like the Transform walk.
+{
+  const rocBytes = await readFile(join(HERE, "..", "qa", "prism-11", "seq963", "seq963-roc-default.prism"));
+  for (const bad of [{}, [null]] as unknown[]) {
+    const z171 = await JSZip.loadAsync(rocBytes);
+    for (const path of Object.keys(z171.files).filter((f) => /^analyses\/[^/]+\/sheet\.json$/.test(f))) {
+      const sheet = JSON.parse(await z171.file(path)!.async("string"));
+      sheet.resultSheets = bad;
+      z171.file(path, JSON.stringify(sheet));
+    }
+    const mutated171 = await convertPrism(
+      await z171.generateAsync({ type: "uint8array" }),
+      "s171-roc-result-sheets.prism",
+    );
+    check(
+      `S171 malformed resultSheets ${JSON.stringify(bad)} ROC import ok`,
+      Object.values(mutated171.project.nodes).some(
+        (n) => n.type === "analysis" && n.analysisType === "roc-curve",
+      ),
+      mutated171.report.analysesUnsupported.join(" | ") || "no unsupported",
+    );
+  }
+}
+
 console.log(
   `\n${checks - failures}/${checks} checks passed${skips ? `, ${skips} skipped (did not run)` : ""}.`,
 );

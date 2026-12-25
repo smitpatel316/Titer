@@ -3430,7 +3430,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     mutated167.report.analysesUnsupported.join(" | "));
 }
 
-// Sweep 170 pins (UNRUN in the fix lane; gate owed): subcolumn set
+// Sweep 170 pins: subcolumn set
 // names register instead of widening (descriptive collapse still
 // works); column->nested conversion only when the nested analysis
 // would write, naming the correlation-matrix it registers.
@@ -3509,6 +3509,20 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
         (i) => i.message.includes("nested table format") && i.message.includes("corr170") && i.message.includes("correlation-matrix"),
       ),
     `${convWritten170.report.analyses.join(",")} || ${convWritten170.report.analysesNotWritten.join(" | ")} || ${convWritten170.report.issues.map((i) => i.message).join(" | ")}`);
+
+  // Sweep 171: na170 orphaned (in nodes, removed from childOrder)
+  // must not trigger the conversion — table stays column and
+  // corr170 writes.
+  const orphanProj171 = proj170({
+    na170: ana170("na170", "t170", "nested-anova", { posthoc: "sidak" }),
+    corr170: ana170("corr170", "t170", "correlation-matrix", { method: "pearson", sets: ["Alpha", "Beta"] }),
+  });
+  orphanProj171.childOrder.t170 = ["corr170"];
+  const orphanWritten171 = await writePrism(orphanProj171 as never, "2.19.0");
+  check("S171 orphaned nested analysis does not convert table; correlation-matrix writes",
+    orphanWritten171.report.analyses.includes("corr170") &&
+      !orphanWritten171.report.issues.some((i) => i.message.includes("nested table format")),
+    `${orphanWritten171.report.analyses.join(",")} || ${orphanWritten171.report.analysesNotWritten.join(" | ")} || ${orphanWritten171.report.issues.map((i) => i.message).join(" | ")}`);
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

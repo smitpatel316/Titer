@@ -1260,13 +1260,15 @@ export async function convertPrism(
     nodeIds: string[],
   ): Promise<void> => {
     if (nodeIds.length === 0) return;
-    const resultSheets = sheet?.resultSheets ?? [];
+    // Sweep 171: resultSheets is file data — a non-array (or null
+    // entries) crashed the import; mirror the Transform guard above.
+    const resultSheets = Array.isArray(sheet?.resultSheets) ? sheet.resultSheets : [];
     for (const result of resultSheets) {
-      if (!result.uid) continue;
+      if (typeof result?.uid !== "string") continue;
       const view = await readJson<PrismAnalysisView>(
         `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
       );
-      if (!view?.dataSheet) continue;
+      if (typeof view?.dataSheet !== "string") continue;
       const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
       const lineUids = Array.isArray(dataSheet?.table?.dataSets)
         ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
@@ -1298,12 +1300,21 @@ export async function convertPrism(
     tableNodeId: string,
     analysisNodeId: string,
   ): Promise<void> => {
-    for (const result of sheet?.resultSheets ?? []) {
-      if (!result.uid) continue;
+    // Sweep 171: same malformed-resultSheets guard as the fitted-line
+    // linker; graphId must be a real non-negative number (NaN, a
+    // string or a boolean is not a graphed ROC curve view).
+    for (const result of Array.isArray(sheet?.resultSheets) ? sheet.resultSheets : []) {
+      if (typeof result?.uid !== "string") continue;
       const view = await readJson<PrismAnalysisView>(
         `analyses/${analysisUid}/result_sheets/${result.uid}.json`,
       );
-      if (!view?.dataSheet || view.name !== "ROC curve" || (view.graphId ?? -1) < 0) continue;
+      if (
+        typeof view?.dataSheet !== "string" ||
+        view.name !== "ROC curve" ||
+        typeof view.graphId !== "number" ||
+        !(view.graphId >= 0)
+      )
+        continue;
       const dataSheet = await readJson<PrismDataSheet>(`data/sheets/${view.dataSheet}/sheet.json`);
       const uids = Array.isArray(dataSheet?.table?.dataSets)
         ? dataSheet.table.dataSets.filter((u): u is string => typeof u === "string")
