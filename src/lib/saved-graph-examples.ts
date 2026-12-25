@@ -10,6 +10,12 @@
 import { DEFAULT_GRAPH_OPTIONS, type GraphOptions, type GraphType } from "../store/types";
 import { GRAPHS } from "../views/graphs";
 import type { Matched } from "./graph-match";
+import {
+  applyStylePresetToOptions,
+  extractStylePreset,
+  parseStylePreset,
+  serializeStylePreset,
+} from "./graph-style-presets";
 
 export const SAVED_EXAMPLES_KEY = "titer.graph.savedExamples";
 export const MAX_SAVED_EXAMPLES = 24;
@@ -138,3 +144,31 @@ export const savedExampleAsMatched = (example: SavedGraphExample): Matched => ({
   options: example.options,
   series: example.series,
 });
+
+/** Export a saved graph example as a portable `.titer-style.json` preset string. */
+export function exportSavedExampleAsPresetJson(example: SavedGraphExample): string {
+  const preset = extractStylePreset(example.name, example.options, {
+    id: example.id,
+    createdAt: new Date(example.savedAt || 0).toISOString(),
+  });
+  return serializeStylePreset(preset);
+}
+
+/** Import a `.titer-style.json` preset string as a SavedGraphExample, or null if invalid. */
+export function importPresetJsonAsSavedExample(
+  json: string,
+  fallbackType: GraphType = "mean-error",
+): SavedGraphExample | null {
+  const parsed = parseStylePreset(json);
+  if (!parsed.ok) return null;
+  if (!Object.hasOwn(GRAPHS, fallbackType)) return null;
+  const savedAt = parsed.preset.createdAt ? Date.parse(parsed.preset.createdAt) : 0;
+  return {
+    id: parsed.preset.id,
+    name: parsed.preset.name,
+    type: fallbackType,
+    options: applyStylePresetToOptions(DEFAULT_GRAPH_OPTIONS, parsed.preset),
+    series: [],
+    savedAt: Number.isFinite(savedAt) ? savedAt : 0,
+  };
+}
