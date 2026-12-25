@@ -179,7 +179,9 @@ Gaps found and closed in this lane:
 
 - **Entry paths for non-FCS types had no E2E.** `.hlx`/`.pzfx`/`.csv`/
   unknown reached the app only through MCP jobs or internal calls.
-  `headless-entry-paths.spec.ts` (10) drives drag-drop, Open With
+  `headless-entry-paths.spec.ts` (10) and
+  `headless-entry-paths2.spec.ts` (6, in the headless batch)
+  drive drag-drop, Open With
   (open-in-tab), and launch opening per type, incl. multi-file drop
   naming skipped files, mixed known+unknown drop, tab dedupe, and
   missing-file wording. Open Recent was already pinned for FCS
@@ -218,16 +220,20 @@ Gaps found and closed in this lane:
   recursively deletes `coverage/raw` / `coverage/raw-<port>` under
   the repo (no symlink components) — a traversal-shaped raw dir or
   port is refused before anything is deleted (sweep 167).
+  `TITER_E2E_OUTPUT_DIR` gets the same guard (sweep 171): only
+  `test-results` / `test-results-<port>` under the repo, no
+  symlink — Playwright deletes it at startup.
 - Fixed sleeps: status-live's 6.5 s auto-dismiss sleep is now a fake
   clock fast-forward; eyedropper6's 500 ms waits are observable-state
   polls and its unasserted /tmp screenshots are gone. Most remaining
   `waitForTimeout` uses are negative-proof windows (cancel imports
   nothing, stranger frame messages never land) where no observable
-  state exists to poll — keep those bounded and commented. Two are
-  outstanding readiness sleeps, not negative proofs:
-  `terminal.spec.ts` waits 300 ms for a command to start before
-  interrupting it, and `pinned-followups8.spec.ts` waits 2 s after
-  clicking a tab before focusing it (plus a 500 ms settle).
+  state exists to poll — keep those bounded and commented. One is an
+  outstanding readiness sleep, not a negative proof:
+  `pinned-followups8.spec.ts` waits 500 ms to settle after
+  clicking a tab. (Sweep 171: `terminal.spec.ts` no longer waits
+  300 ms — it polls the mock transport's running state, false
+  before Enter; the `pinned-followups8` 2 s wait is gone.)
 
 Still open (named, not hidden): Open Recent click-through for
 `.hlx`/`.csv` (route pinned, Welcome click only pinned for FCS);

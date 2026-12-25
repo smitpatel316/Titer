@@ -1,4 +1,26 @@
+import { existsSync, lstatSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
+
+/** The only dirs Playwright may recursively delete at startup
+ *  (sweep 171): <cwd>/test-results or test-results-<port>, no
+ *  symlink. TITER_E2E_OUTPUT_DIR was interpolated unchecked, so
+ *  =../../x (or an absolute path elsewhere, or a symlink to one)
+ *  turned Playwright's startup cleanup into a traversal delete —
+ *  same shape guard as safeCoverageRawDir in
+ *  scripts/run-headless-e2e.mjs. */
+export function safeOutputDir(cwd: string, dir: string): string {
+  const resolved = resolve(cwd, dir);
+  if (dirname(resolved) !== resolve(cwd) || !/^test-results(-\d+)?$/.test(basename(resolved))) {
+    throw new Error(
+      `refusing TITER_E2E_OUTPUT_DIR ${dir} — it must be test-results or ` +
+      `test-results-<port> under ${cwd} (traversal guard)`);
+  }
+  if (existsSync(resolved) && lstatSync(resolved).isSymbolicLink()) {
+    throw new Error(`refusing TITER_E2E_OUTPUT_DIR through symlink ${resolved}`);
+  }
+  return resolved;
+}
 
 // Parallel lanes/shards on one box each need their own Vite server:
 // TITER_E2E_PORT=4187 npx playwright test … (default unchanged).
@@ -16,7 +38,8 @@ export default defineConfig({
   // Parallel runs on distinct ports must not share failure
   // diagnostics: Playwright startup cleanup would delete the other
   // run's traces/screenshots. Default port keeps test-results/.
-  outputDir: process.env.TITER_E2E_OUTPUT_DIR ?? (port === 4178 ? "test-results" : `test-results-${port}`),
+  outputDir: safeOutputDir(process.cwd(),
+    process.env.TITER_E2E_OUTPUT_DIR ?? (port === 4178 ? "test-results" : `test-results-${port}`)),
   // The fixture mounts the real panel, whose module graph (stats index +
   // webR) is slow to transform on a cold Vite server on this box.
   timeout: 60000,

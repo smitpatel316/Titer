@@ -331,7 +331,10 @@ function decodeDataBytes(bytes: Uint8Array): string {
     return new TextDecoder(little ? "utf-16le" : "utf-16be").decode(body);
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+    // Sweep 171: ignoreBOM keeps the decoder from stripping one
+    // BOM itself, so the single replace below strips exactly one
+    // (a double-BOM file keeps its second BOM, like the shell).
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).replace(/^\uFEFF/, "");
   } catch {
     return new TextDecoder("windows-1252").decode(bytes);
   }
@@ -555,14 +558,10 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
       if (!allowed[command].includes(ext)) throw new Error(`Titer can't access ${path}`);
       const bytes = state.files.get(path);
       if (!bytes) throw new Error(`not found: ${path}`);
-      // Caps (file_io.rs read_cap_for): project text hlx/pzt/pzm
-      // reads under 512 MiB so a saved project stays reopenable;
-      // everything else here is the 64 MiB import cap.
-      const cap = command === "read_text" && ["hlx", "pzt", "pzm"].includes(ext)
-        ? MAX_PROJECT_READ_BYTES : MAX_READ_BYTES;
-      if (bytes.length > cap) {
-        throw new Error(`This file is too large to read — over ${cap} bytes. Split it or trim it, then try again.`);
-      }
+      // Sweep 171: containment BEFORE the cap — an out-of-project
+      // image must refuse as outside-the-project even when it is
+      // also over the cap (the shell checks containment first;
+      // cap-first leaked size/existence shape for refused paths).
       if (command === "read_image_bytes") {
         // Containment (linked_image_read_allowed): approved absolute
         // pick, or inside the project file's folder. A project path
@@ -570,7 +569,12 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
         const approved = a.approvedAbsolute === true && isAbsolutePath(path);
         if (!approved) {
           const projectPath = typeof a.projectPath === "string" ? a.projectPath : null;
-          if (!projectPath || !state.files.has(projectPath)) {
+          // Sweep 171: locate the project by normalized path — a
+          // projectPath with ./ or ../ segments names the same
+          // seeded file the shell would find on disk.
+          const projectKnown = projectPath != null &&
+            [...state.files.keys()].some((k) => normalizePath(k) === normalizePath(projectPath));
+          if (!projectPath || !projectKnown) {
             if (projectPath) {
               throw new Error(`refused: the project file “${projectPath}” can't be located to check the linked image against (mock fs: no such file)`);
             }
@@ -583,6 +587,14 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
           }
         }
       }
+      // Caps (file_io.rs read_cap_for): project text hlx/pzt/pzm
+      // reads under 512 MiB so a saved project stays reopenable;
+      // everything else here is the 64 MiB import cap.
+      const cap = command === "read_text" && ["hlx", "pzt", "pzm"].includes(ext)
+        ? MAX_PROJECT_READ_BYTES : MAX_READ_BYTES;
+      if (bytes.length > cap) {
+        throw new Error(`This file is too large to read — over ${cap} bytes. Split it or trim it, then try again.`);
+      }
       if (command.endsWith("_bytes")) return bytesToBase64(bytes);
       if (command === "read_data_text") return decodeDataBytes(bytes);
       // Strict text (read_text / read_prism_text): Prism-native
@@ -592,7 +604,7 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
         throw new Error(`prism-template: ${path}`);
       }
       try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).replace(/^\uFEFF/, "");
       } catch {
         throw new Error(`not UTF-8: ${path}`);
       }

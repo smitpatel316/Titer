@@ -1,5 +1,8 @@
 /// <reference types="node" />
 // Sweep 167 lane C pins: gate/E2E hardening (11 bugs).
+// Sweep 171 lane C adds pins beside the C1/C5/C10/C11 checks and
+// behavioural mock-invoke pins for C3/C4 (source-text alone could
+// not catch a mock that stopped behaving as pinned).
 // Run: node --import tsx tests/sweep167/gate-e2e.ts
 // Behavioural where the helper is pure/importable; source pins for
 // the browser-side mock/config (precedent: sweep136/137 test-infra).
@@ -12,6 +15,7 @@ import { expandScript, fingerprintEnv, parseGateArgs, parseShard, pinNeeded } fr
 import { coverageRawDir, safeCoverageRawDir } from "../../scripts/run-headless-e2e.mjs";
 // @ts-expect-error plain .mjs helper, no types
 import { baselineFloorsOk, isValidSourceRef } from "../../scripts/coverage-report-lib.mjs";
+import { safeOutputDir } from "../../playwright.config.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -42,6 +46,23 @@ const runner = read("scripts/run-headless-e2e.mjs");
 check("runner validates before both deletes",
   (runner.match(/safeCoverageRawDir\(process\.cwd\(\), rawDir\)/g) ?? []).length >= 2 &&
   !runner.includes("rmSync(rawDir"));
+// Sweep 171: TITER_E2E_OUTPUT_DIR traversal delete (Playwright
+// startup cleanup) gets the safeCoverageRawDir shape guard.
+check("safe output dirs accepted",
+  safeOutputDir("/repo", "test-results") === "/repo/test-results" &&
+  safeOutputDir("/repo", "test-results-4187") === "/repo/test-results-4187" &&
+  safeOutputDir("/repo", "/repo/test-results") === "/repo/test-results");
+for (const bad of ["../x", "/etc", "test-results/../src", "src",
+  "test-results-abc", ".", "/repo"]) {
+  check(`unsafe output dir refused: ${bad}`, throws(() => safeOutputDir("/repo", bad)));
+}
+check("output dir symlink refused + config uses the guard",
+  read("playwright.config.ts").includes("isSymbolicLink") &&
+  read("playwright.config.ts").includes("safeOutputDir(process.cwd()"));
+// Sweep 171: leading-zero port normalizes to the default lane.
+check("leading-zero port normalized",
+  coverageRawDir({ TITER_E2E_PORT: "04178" }) === "coverage/raw" &&
+  coverageRawDir({ TITER_E2E_PORT: "04187" }) === "coverage/raw-4187");
 check("coverage-raw cap walk does not follow symlinks",
   read("tests/ui/coverage-raw.ts").includes("lstatSync"));
 
@@ -62,16 +83,82 @@ check("image containment mirrored",
   mock.includes("approvedAbsolute") && mock.includes("outside the project folder"));
 check("strict text + prism-template + not-UTF-8 mirrored",
   mock.includes("prism-template:") && mock.includes("not UTF-8:") &&
-  mock.includes('new TextDecoder("utf-8", { fatal: true })'));
+  (mock.match(/ignoreBOM: true/g) ?? []).length === 2);
 check("data decode fallback mirrored",
   mock.includes("decodeDataBytes") && mock.includes('"windows-1252"') &&
   mock.includes('"utf-16le"'));
 check("read caps mirrored", mock.includes("MAX_PROJECT_READ_BYTES = 512") &&
   mock.includes("too large to read"));
+check("image containment checked before the cap",
+  mock.indexOf('command === "read_image_bytes"') < mock.indexOf("bytes.length > cap"));
+check("project lookup by normalized path",
+  mock.includes("normalizePath(k) === normalizePath(projectPath)"));
 check("extension semantics mirrored (dotfile/noext)",
   mock.includes("function extensionOf"));
 check("numeric fixture no longer double-converts base64",
   !read("tests/ui/headless-numeric-fixture.tsx").includes("Uint8Array.from(arr)"));
+
+// Sweep 171: C3/C4 behavioural pins — invoke the mock for real
+// (fake window so it installs __TAURI_INTERNALS__ in node) instead
+// of only matching its source text.
+{
+  const fakeWindow: Record<string, unknown> = {};
+  (globalThis as { window?: unknown }).window = fakeWindow;
+  await import("../ui/tauri-internals-mock.ts");
+  const internals = fakeWindow.__TAURI_INTERNALS__ as {
+    invoke: (command: string, args?: unknown) => Promise<unknown>;
+    transformCallback: (cb: (e: unknown) => void) => number;
+  };
+  const e2e = fakeWindow.__TITER_E2E__ as {
+    setFileBytes: (path: string, bytes: number[]) => void;
+    reset: () => void;
+  };
+  const invoke = internals.invoke;
+  const rejection = async (fn: () => Promise<unknown>): Promise<unknown> => {
+    try { await fn(); return null; } catch (e) { return e; }
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  e2e.reset();
+  e2e.setFileBytes("/proj/a.hlx", [123, 125]);
+  e2e.setFileBytes("/proj/img.png", [137, 80]);
+  e2e.setFileBytes("/else/img.png", [137, 80]);
+  e2e.setFileBytes("/proj/d.csv", [104, 105]);
+  const doubleBom = [0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 120];
+  e2e.setFileBytes("/proj/bom.csv", doubleBom);
+  e2e.setFileBytes("/proj/bom.hlx", doubleBom);
+  e2e.setFileBytes("/proj/bad.hlx", [0xc3, 0x28]);
+  const events: unknown[] = [];
+  const handler = internals.transformCallback((e) => events.push(e));
+  await invoke("plugin:event|listen", { event: "open-in-tab", handler });
+  const gone = await rejection(() =>
+    invoke("open_projects", { paths: ["/proj/a.hlx", "/proj/gone.hlx"] })) as
+    { kind?: string; path?: string } | null;
+  await tick();
+  check("behavioural: open_projects gone rejects, opens nothing",
+    gone?.kind === "gone" && gone?.path === "/proj/gone.hlx" && events.length === 0);
+  await invoke("open_projects", { paths: ["/proj/a.hlx"] });
+  await tick();
+  check("behavioural: seeded open_projects emits open-in-tab", events.length === 1);
+  check("behavioural: byte reads return base64",
+    await invoke("read_data_bytes", { path: "/proj/d.csv" }) === "aGk=");
+  check("behavioural: image inside project (normalized projectPath) reads",
+    typeof await invoke("read_image_bytes",
+      { path: "/proj/img.png", projectPath: "/proj/sub/../a.hlx", approvedAbsolute: false }) === "string");
+  const outside = await rejection(() => invoke("read_image_bytes",
+    { path: "/else/img.png", projectPath: "/proj/a.hlx", approvedAbsolute: false }));
+  check("behavioural: image outside project refused",
+    outside instanceof Error && outside.message.includes("outside the project folder"));
+  check("behavioural: double BOM keeps second BOM (data + strict)",
+    await invoke("read_data_text", { path: "/proj/bom.csv" }) === "\uFEFFx" &&
+    await invoke("read_text", { path: "/proj/bom.hlx" }) === "\uFEFFx");
+  const notUtf8 = await rejection(() => invoke("read_text", { path: "/proj/bad.hlx" }));
+  check("behavioural: strict text refuses non-UTF-8 by name",
+    notUtf8 instanceof Error && notUtf8.message.startsWith("not UTF-8:"));
+  const wrongExt = await rejection(() => invoke("read_text", { path: "/proj/d.csv" }));
+  check("behavioural: per-command extension allowlist refuses",
+    wrongExt instanceof Error && wrongExt.message.includes("can't access"));
+  (globalThis as { window?: unknown }).window = undefined;
+}
 
 // C5 (Low-Med): ratchet PASSed with missing floors.
 check("baseline floors required",
@@ -79,6 +166,15 @@ check("baseline floors required",
   !baselineFloorsOk({}) && !baselineFloorsOk({ ts: { servedLinePct: 50 } }) &&
   !baselineFloorsOk({ ts: { servedLinePct: "50", overallLinePct: 40 } }) &&
   !baselineFloorsOk(null));
+check("baseline floors bounded to (0, 100]",
+  baselineFloorsOk({ ts: { servedLinePct: 100, overallLinePct: 100 } }) &&
+  !baselineFloorsOk({ ts: { servedLinePct: -1, overallLinePct: 40 } }) &&
+  !baselineFloorsOk({ ts: { servedLinePct: 0, overallLinePct: 40 } }) &&
+  !baselineFloorsOk({ ts: { servedLinePct: 101, overallLinePct: 40 } }) &&
+  !baselineFloorsOk({ ts: { servedLinePct: 50, overallLinePct: 101 } }));
+check("coverage --check + --update-baseline combo refused",
+  read("scripts/coverage-report.mjs").includes("check && update") &&
+  read("scripts/coverage-report.mjs").includes("mutually exclusive"));
 check("report fails loud on missing floors",
   read("scripts/coverage-report.mjs").includes("baselineFloorsOk(baseline)"));
 
@@ -123,12 +219,16 @@ check("flag-shaped/duplicate/non-spec specs refused",
   gateThrows(["--specs", "tests/ui/a.ts"]) &&
   gateThrows(["--specs", "../a.spec.ts"]) &&
   !gateThrows(["--specs", "tests/ui/a.spec.ts,tests/ui/b.spec.ts"]));
+check("scoped-gate empty invocation refused",
+  read("scripts/scoped-gate.mjs").includes("no gate leg requested") &&
+  !read("scripts/scoped-gate.mjs").includes("if (!requested.length ||"));
 check("scoped-gate --list alone only",
   read("scripts/scoped-gate.mjs").includes('requested.length === 1 && requested[0] === "--list"'));
 
 // C11 (Low): pinNeeded missed workflow/toolchain/e2e diffs.
 for (const f of [".github/workflows/ci.yml", "e2e/mcp/suite.py", ".npmrc",
-  ".nvmrc", ".node-version", "Dockerfile", "Makefile"]) {
+  ".nvmrc", ".node-version", "Dockerfile", "Makefile",
+  "engine.html", "eslint.config.mjs", ".prettierrc.json", ".gitattributes"]) {
   check(`pin-on-base needed for ${f}`, pinNeeded([f]).needed);
 }
 check("docs-only still skips", !pinNeeded(["docs/gate.md"]).needed);

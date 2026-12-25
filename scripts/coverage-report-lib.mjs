@@ -36,10 +36,14 @@ export function isValidSourceRef(ref) {
   return typeof ref === "string" && /^[0-9a-f]{32}$/.test(ref);
 }
 
-/** Ratchet floors must both exist and be finite (sweep 167 C5).
- *  The old check `continue`d past a missing floor, so a baseline
- *  of {} (or a typo'd key) PASSed the ratchet checking nothing. */
+/** Ratchet floors must both exist, be finite, and be percentages
+ *  (sweep 167 C5; bounds sweep 171). The old check `continue`d
+ *  past a missing floor, so a baseline of {} (or a typo'd key)
+ *  PASSed the ratchet checking nothing; an unbounded floor
+ *  (-1 always PASSes, 101 can never PASS) is the same class. */
 export function baselineFloorsOk(baseline) {
-  return ["servedLinePct", "overallLinePct"].every(
-    (key) => Number.isFinite(baseline?.ts?.[key]));
+  return ["servedLinePct", "overallLinePct"].every((key) => {
+    const v = baseline?.ts?.[key];
+    return Number.isFinite(v) && v > 0 && v <= 100;
+  });
 }
