@@ -139,6 +139,34 @@ for name, mutate in [
     bad3 = json.loads(json.dumps(GOOD)); mutate(bad3)
     pub.http = lambda *a, _m=bad3, **k: (200, json.dumps(_m).encode())
     check(f"{name} aborts rc=2", run()[0] == 2)
+# 15. sweep-174: malformed floor shapes abort (bool/zero/negative minBuild,
+# non-string minVersion, non-object startup/platforms/mac) — the operational
+# sync had weakened the fail-loud floor check back to isinstance(int) only.
+for label, mutate in [
+    ("bool-minBuild", lambda m: m["startup"]["platforms"]["mac"].update(minBuild=True)),
+    ("zero-minBuild", lambda m: m["startup"]["platforms"]["mac"].update(minBuild=0)),
+    ("negative-minBuild", lambda m: m["startup"]["platforms"]["mac"].update(minBuild=-3)),
+    ("int-minVersion", lambda m: m["startup"]["platforms"]["mac"].update(minVersion=273)),
+    ("list-startup", lambda m: m.update(startup=[])),
+    ("list-platforms", lambda m: m["startup"].update(platforms=[])),
+    ("list-mac", lambda m: m["startup"]["platforms"].update(mac=[])),
+]:
+    bad3 = json.loads(json.dumps(GOOD)); mutate(bad3)
+    pub.http = lambda *a, _b=bad3, **k: (200, json.dumps(_b).encode())
+    check(f"sweep174 {label} aborts", run()[0] == (1 if label.startswith("list-") else 2))
+# 16. sweep-174: --min-reason alone / staging raise flags are not silently ignored
+pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())
+check("sweep174 min-reason alone aborts", run(("--min-reason", "broken"))[0] == 1)
+check("sweep174 staging raise aborts", run(("--staging", "--raise-min-to-latest", "--min-reason", "broken"))[0] == 1)
+check("sweep174 raise with reason dry-runs", run(("--raise-min-to-latest", "--min-reason", "broken"))[0] == 0)
+# 17. sweep-174: malformed signatures inputs abort cleanly, unknown field named
+import tempfile as _tf
+for label, payload in [("non-object", "[1]"), ("unknown-field", '{"updateARM64": "AAAA"}'), ("non-string-sig", '{"update": 3}')]:
+    fd, path = _tf.mkstemp(suffix=".json"); os.write(fd, payload.encode()); os.close(fd)
+    check(f"sweep174 signatures {label} aborts", run(("--signatures", path))[0] == 1)
+    os.unlink(path)
+check("sweep174 bad pubkey aborts", run(("--publisher-pubkey", "!!!"))[0] == 1)
+check("sweep174 short pubkey aborts", run(("--publisher-pubkey", "AAAA"))[0] == 1)
 
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)
