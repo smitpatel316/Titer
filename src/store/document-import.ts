@@ -29,7 +29,7 @@ import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { convertPrism, formatReport, loadPrismZip } from "../lib/prism";
 import { formatImportSummaryHeadline, prismImportSummary, pzfxImportSummary } from "../lib/import-loss-summary";
 import { planGraphRegeneration, planPzfxGraphs, regenPlanCounts, type GraphPlan } from "../lib/prism-graph-regen";
-import { parseXlsx, rowsToTable } from "../lib/tabular-import";
+import { parseXlsxSheets, rowsToTable } from "../lib/tabular-import";
 import {
   computeImport,
   dataColumnLetter,
@@ -56,6 +56,8 @@ import { fileName, fileTitle, sameFilePath } from "../lib/paths";
 import type { FileHandle } from "../lib/cloud";
 import { alertImportReadFailure, isGoneReadError } from "./document-helpers";
 import { executeImportFcs, executeImportFlowWorkspace } from "./mcp-flow";
+import { inspectOfficeDocument, updateOfficeDocumentGraphs } from "../lib/office-relink";
+import { officeProjectBytes, renderOfficeRelinkUpdates } from "./mcp-export";
 import { isFlowEnabled } from "../flow/feature-flag";
 
 export interface DocumentImportContext {
@@ -622,7 +624,7 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         ? { id: activeId, data: active.data, type: active.tableType, name: active.name }
         : undefined;
 
-    if (p.target === "insert" && activeTable && insertion) {
+    if (p.target === "insert" && activeTable && insertion && !computed.tableData) {
       const block = computed.rows.map((row) => row.map((c) => (c === "" ? null : c)));
       const dropped = columnsBeyond(activeTable.data, insertion.c, block);
       let next = activeTable.data;
@@ -657,7 +659,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       // renaming is off, as an import always did.
       const header =
         p.columnTitles === "firstRow" ? true : p.columnTitles === "none" ? false : undefined;
-      const table = rowsToTable(computed.rows, offer.name, header);
+      // A plate-map merge already pivoted into its table shape.
+      const table = computed.tableData
+        ? { tableType: computed.tableData.tableType, data: computed.tableData.data, notes: [] as string[] }
+        : rowsToTable(computed.rows, offer.name, header);
       const name = tableName === "" ? fileTitle(offer.name) : tableName;
       let data = table.data;
       if (choices.source.link) {
@@ -679,10 +684,21 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       lines.push(
         `Imported ${computed.rows.length} row${computed.rows.length === 1 ? "" : "s"} × ${table.data.columns.length - 1} column${table.data.columns.length - 1 === 1 ? "" : "s"} from “${offer.name}” as a new table “${name}”.`,
       );
-      if (offer.otherSheets.length > 0)
+      const selectedCount = choices.xlsx?.selectedSheets?.length ?? 1;
+      if (offer.otherSheets.length > 0 && selectedCount <= 1 && !computed.extraTables?.length)
         lines.push(
-          `Sheet “${offer.sheetName ?? "Sheet1"}” was imported; ${offer.otherSheets.length} other sheet${offer.otherSheets.length === 1 ? "" : "s"} (${offer.otherSheets.map((s) => `“${s}”`).join(", ")}) ${offer.otherSheets.length === 1 ? "was" : "were"} not imported — one file makes one table.`,
+          `Sheet “${offer.sheetName ?? "Sheet1"}” was imported; ${offer.otherSheets.length} other sheet${offer.otherSheets.length === 1 ? "" : "s"} (${offer.otherSheets.map((s) => `“${s}”`).join(", ")}) ${offer.otherSheets.length === 1 ? "was" : "were"} not imported — pick them in the import dialog's View tab to import them.`,
         );
+    }
+    // Extra selected sheets (sweep 173 B1): one new table each, named
+    // for its sheet, beside the primary import.
+    for (const extra of computed.extraTables ?? []) {
+      const header =
+        p.columnTitles === "firstRow" ? true : p.columnTitles === "none" ? false : undefined;
+      const extraTable = rowsToTable(extra.rows, offer.name, header);
+      latest.current.createTableWithData(extraTable.tableType, extraTable.data, extra.name);
+      lines.push(`Imported sheet “${extra.name}” as a new table.`);
+      lines.push(...extra.notes.map((n) => `• [${extra.name}] ${n}`));
     }
     if (offer.parseNotes) lines.push(...offer.parseNotes.map((n) => `• ${n}`));
     if (computed.infoConstants.length > 0 || computed.notesText !== "") {
@@ -741,7 +757,9 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
       }
       let parsed;
       try {
-        parsed = await parseXlsx(content);
+        // Every sheet, for the dialog's sheet picker (sweep 173 B1);
+        // the first sheet stays the default selection.
+        parsed = await parseXlsxSheets(content);
       } catch (err) {
         report();
         await native.alert(
@@ -756,9 +774,10 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         name,
         path,
         text: null,
-        xlsxRows: parsed.sheet.rows,
-        sheetName: parsed.sheet.name,
-        otherSheets: parsed.otherSheets,
+        xlsxRows: parsed.sheets[0]!.rows,
+        sheetName: parsed.sheets[0]!.name,
+        otherSheets: parsed.sheets.slice(1).map((sh) => sh.name),
+        xlsxSheets: parsed.sheets,
         parseNotes: parsed.notes,
       });
       return;
@@ -1304,7 +1323,69 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
   };
 
 
+  /** File ▸ Update Graphs in Word/PowerPoint… (sweep 173 B1): pick a
+   *  document Titer sent graphs to, re-render each manifest graph from
+   *  this project, and replace only those pictures in place — prose,
+   *  styles and slides untouched. The embedded project snapshot, when
+   *  the document carries one, is refreshed too. */
+  const updateOfficeGraphs = async (): Promise<void> => {
+    const path = await native.pickOfficeFile("Update Graphs in Word/PowerPoint");
+    if (!path) return;
+    try {
+      const bytes = await withGuiReadTimeout(() => native.readDataBytes(path), path);
+      const info = await inspectOfficeDocument(bytes);
+      if (!info.manifest) {
+        await native.alert(
+          "Couldn't Update Graphs",
+          info.manifestError
+            ? `This document's Titer manifest is invalid (${info.manifestError}), so it was left untouched.`
+            : "This document carries no Titer manifest, so its pictures can't be matched to graphs. Send graphs from Titer first (Send to Word/PowerPoint), then update them here.",
+          "error",
+        );
+        return;
+      }
+      const state = latest.current.get();
+      const exportState = {
+        nodes: state.nodes,
+        rootOrder: state.rootOrder,
+        childOrder: state.childOrder,
+        activeNodeId: state.activeNodeId,
+        filePath: state.filePath,
+      };
+      const { updates, unmatched } = await renderOfficeRelinkUpdates(exportState, info.manifest.graphs, "300", {});
+      if (updates.length === 0) {
+        await native.alert(
+          "Couldn't Update Graphs",
+          `None of this document's ${info.manifest.graphs.length} Titer graph(s) are in this project (${unmatched.join(", ")}). Open the project they came from, then try again.`,
+          "error",
+        );
+        return;
+      }
+      const updated = await updateOfficeDocumentGraphs(
+        bytes,
+        updates,
+        info.hasEmbeddedProject ? officeProjectBytes(exportState) : undefined,
+      );
+      await native.writeFile(path, updated.bytes);
+      const missed = [...unmatched, ...updated.unmatchedIds];
+      await native.alert(
+        "Graphs Updated",
+        `Updated ${updated.updatedCount} graph${updated.updatedCount === 1 ? "" : "s"} in “${fileName(path)}”.` +
+          (missed.length ? ` Not in this project, left as they were: ${missed.join(", ")}.` : ""),
+        "info",
+      );
+    } catch (err) {
+      report();
+      await native.alert(
+        "Couldn't Update Graphs",
+        err instanceof Error ? err.message : "The document couldn't be updated.",
+        "error",
+      );
+    }
+  };
+
   return {
+    updateOfficeGraphs,
     importPrismText,
     importPrismBytes,
     importPrismFile,

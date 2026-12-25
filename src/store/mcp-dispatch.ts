@@ -52,6 +52,8 @@ import {
   executeExportFigure,
   executeExportGraph,
   executeExportOffice,
+  executeInspectOffice,
+  executeRelinkOffice,
   executeExportTableData,
 } from "./mcp-export";
 import {
@@ -261,6 +263,7 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
   "export-figure": "export",
   "export-all-graphs": "export",
   "export-office": "export",
+  "relink-office": "export",
   "export-table-data": "export",
   "copy-graph-image": "export",
   "copy-table": "export",
@@ -279,6 +282,7 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
  *  or in MCP_ACTION_OPERATIONS is an unknown action and throws. */
 export const MCP_READONLY_ACTIONS: readonly string[] = [
   "noop",
+  "inspect-office",
   "list-plugin-analyses",
   "check-table-compatibility",
   "list-flow-gates",
@@ -573,6 +577,10 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeExportAllGraphs(job, toExportDeps(deps));
     case "export-office":
       return executeExportOffice(job, toExportDeps(deps));
+    case "inspect-office":
+      return executeInspectOffice(job, toExportDeps(deps));
+    case "relink-office":
+      return executeRelinkOffice(job, toExportDeps(deps));
     case "export-table-data":
       return executeExportTableData(job, toExportDeps(deps));
     case "copy-graph-image":

@@ -27,7 +27,8 @@
 // importer assumed instead of discovering it in an analysis.
 import JSZip from "jszip";
 import { applyFlowJoToRows } from "./flowjo-table";
-import { applyPlateToRows } from "./plate-reader";
+import { applyMultiGridPlateToRows, applyPlateToRows, detectAllPlateGrids } from "./plate-reader";
+import { mergePlateWithMap, parsePlateMapGrid } from "./plate-map";
 import { parseCell } from "./numeric";
 import { decimalCommaToPoint as decimalCommaConverted } from "./decimal-format";
 import { readZipEntryTextCapped, ZipEntryTooLargeError } from "./zip-capped";
@@ -1275,40 +1276,132 @@ export function mergeIntoTable(existing: TableData, existingType: TableType, imp
 
 // ── One entry point ──────────────────────────────────────────────────────
 
-/** A file's contents as a table. `name` is the file's name (its extension
- *  picks the parser); `content` is its text (CSV/TXT/DAT/PRN) or bytes (.xlsx).
- *  `tableType` names the table type outright (the MCP import's `table_type`);
- *  undefined lets the importer read it from the file (seq 606). `sniffTimeColumn`
- *  defaults to false here — this is the MCP entry point (seq 612), so a time
- *  first column stays a Column table unless the caller names "xy"; the Import
- *  dialog goes through `rowsToTable` directly, where the sniff defaults on.
- *  Throws a user-facing message when the file can't be read or holds no data. */
-export async function importTabularFile(
+/** Options for the B1 import entry points (sweep 173): the multi-sheet
+ *  Excel picker, the multi-grid plate reader, and the plate-map merge —
+ *  libraries that shipped tested but unwired. All optional; omitted, the
+ *  import reads as it always did except that a multi-grid plate file now
+ *  imports every read (one column per grid) instead of the first grid
+ *  alone. */
+export interface ImportTabularOptions {
+  /** .xlsx sheet names to import, one table each (workbook order).
+   *  Omitted: the first sheet only, as before. */
+  sheets?: string[];
+  /** Plate-map file text (CSV/TSV grid of well assignments). When set,
+   *  the reader file is pivoted through the map into an XY (dose) or
+   *  Grouped table. */
+  plateMapText?: string;
+  /** The plate map's file name, for notes/errors. */
+  plateMapName?: string;
+  /** Plate-map output shape; omitted: XY when the map carries
+   *  concentrations, Grouped otherwise. */
+  plateOutputType?: "xy" | "grouped";
+  /** Subtract the mean Blank well (default: when blanks exist). */
+  plateSubtractBlanks?: boolean;
+  /** Which detected plate grid the map reads (0-based, default 0). */
+  plateGridIndex?: number;
+  /** Reference grid subtracted per well (e.g. OD570 from OD450), for
+   *  both the map merge and the multi-grid table's Net columns. */
+  plateSubtractGridIndex?: number;
+  /** Import every plate grid as its own column (default true when the
+   *  file holds more than one grid; false keeps the first grid only). */
+  plateMultiGrid?: boolean;
+}
+
+/** One imported table plus the name its source suggests (the sheet name
+ *  for a multi-sheet workbook). */
+export interface ImportedTabularTable extends TabularTable {
+  suggestedName?: string;
+}
+
+/** Rows through the plate machinery: a plate-map merge when a map is
+ *  attached, the multi-grid wide table when several grids are present,
+ *  the one-row-per-well mapping for a single grid, or null when the rows
+ *  are not a plate export at all. Shared by the one-shot import below;
+ *  the Import dialog runs the same choices through computeImport. */
+export function plateRowsToTable(
+  rows: string[][],
+  source: string,
+  tableType: TableType | undefined,
+  sniffTimeColumn: boolean,
+  options: ImportTabularOptions,
+): TabularTable | null {
+  const grids = detectAllPlateGrids(rows);
+  if (options.plateMapText !== undefined) {
+    if (grids.length === 0)
+      throw new Error(`“${source}” holds no microplate grid, so the plate map has nothing to merge with.`);
+    const mapName = options.plateMapName ?? "plate map";
+    const delimiter = detectDelimiter(options.plateMapText, mapName.toLowerCase().endsWith(".tsv") ? "\t" : ",");
+    let map;
+    try {
+      map = parsePlateMapGrid(parseDelimited(options.plateMapText, delimiter, true));
+    } catch (err) {
+      throw new Error(`Couldn't read the plate map “${mapName}”: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const merged = mergePlateWithMap(rows, map, {
+      subtractBlanks: options.plateSubtractBlanks,
+      gridIndex: options.plateGridIndex,
+      subtractGridIndex: options.plateSubtractGridIndex,
+      outputType: options.plateOutputType,
+    });
+    if (tableType !== undefined && tableType !== merged.tableType)
+      throw new Error(
+        `The plate-map merge makes a ${merged.tableType === "xy" ? "XY" : "Grouped"} table, not ${tableType} — drop table_type or pick the matching plate output.`,
+      );
+    return {
+      tableType: merged.tableType,
+      data: merged.data,
+      notes: [`Merged “${source}” with plate map “${mapName}”.`, ...merged.notes],
+    };
+  }
+  if (grids.length > 1 && options.plateMultiGrid !== false) {
+    const multi = applyMultiGridPlateToRows(rows, { subtractGridIndex: options.plateSubtractGridIndex });
+    const table = rowsToTable(multi.rows, source, undefined, tableType, sniffTimeColumn);
+    return { ...table, notes: [...multi.notes, ...table.notes] };
+  }
+  const plate = applyPlateToRows(rows);
+  if (!plate.detection.isPlate) return null;
+  const table = rowsToTable(plate.rows, source, undefined, tableType, sniffTimeColumn);
+  return { ...table, notes: [...plate.notes, ...table.notes] };
+}
+
+/** A file's contents as one or more tables: several when `options.sheets`
+ *  names several workbook sheets (one table per sheet, workbook order),
+ *  one otherwise. Throws a user-facing message when the file can't be
+ *  read or holds no data. */
+export async function importTabularFileMulti(
   name: string,
   content: string | Uint8Array,
   tableType?: TableType,
   sniffTimeColumn = false,
-): Promise<TabularTable> {
+  options: ImportTabularOptions = {},
+): Promise<{ tables: ImportedTabularTable[]; notes: string[] }> {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   if (ext === "xlsx") {
     if (typeof content === "string") throw new Error(`“${name}” couldn't be read as an .xlsx file.`);
-    const parsed = await parseXlsx(content);
-    // A microplate result grid on the first sheet (plane30 lane D) maps
-    // to one row per well, like the delimited path below.
-    const plate = applyPlateToRows(parsed.sheet.rows);
-    const table = rowsToTable(plate.rows, name, undefined, tableType, sniffTimeColumn);
-    const notes = [
-      ...(parsed.otherSheets.length
-        ? [
-            `Sheet “${parsed.sheet.name}” was imported; ${parsed.otherSheets.length} other sheet${parsed.otherSheets.length === 1 ? "" : "s"} (${parsed.otherSheets.map((s) => `“${s}”`).join(", ")}) ${parsed.otherSheets.length === 1 ? "was" : "were"} not imported — one file makes one table.`,
-          ]
-        : []),
-      ...parsed.notes,
-      ...plate.notes,
-      ...table.notes,
-    ];
-    return { ...table, notes };
+    if (options.sheets !== undefined && options.sheets.length > 1 && options.plateMapText !== undefined)
+      throw new Error("A plate map merges with one sheet at a time — select a single sheet, or drop the plate map.");
+    const parsed = await parseXlsxSheets(content, options.sheets);
+    const tables: ImportedTabularTable[] = [];
+    const notes: string[] = [...parsed.notes];
+    if (options.sheets === undefined) {
+      const all = await listXlsxSheets(content);
+      const other = all.slice(1);
+      if (other.length > 0)
+        notes.push(
+          `Sheet “${parsed.sheets[0]!.name}” was imported; ${other.length} other sheet${other.length === 1 ? "" : "s"} (${other.map((s) => `“${s}”`).join(", ")}) ${other.length === 1 ? "was" : "were"} not imported — pass sheets to import them.`,
+        );
+    } else if (parsed.sheets.length > 1) {
+      notes.push(`Imported ${parsed.sheets.length} sheets (${parsed.sheets.map((s) => `“${s.name}”`).join(", ")}), one table each.`);
+    }
+    for (const sheet of parsed.sheets) {
+      const plate = plateRowsToTable(sheet.rows, name, tableType, sniffTimeColumn, options);
+      const table = plate ?? rowsToTable(sheet.rows, name, undefined, tableType, sniffTimeColumn);
+      tables.push({ ...table, suggestedName: parsed.sheets.length > 1 ? sheet.name : undefined });
+    }
+    return { tables, notes };
   }
+  if (options.sheets !== undefined)
+    throw new Error(`“${name}” is not an .xlsx workbook, so sheets does not apply.`);
   if (typeof content !== "string") throw new Error(`“${name}” couldn't be read as a text file.`);
   // The delimiter is detected even for .csv: a semicolon file (Excel in a
   // comma-decimal locale) still ends in .csv, and a comma file detects as
@@ -1330,26 +1423,48 @@ export async function importTabularFile(
   // A FlowJo stats table (TITER-460) is detected and mapped here too —
   // the one-shot path (MCP import-data-file, which never prompts) takes
   // the auto-detected mapping, and the metadata header is reported in
-  // the notes (the dialog path lands it in an info sheet instead).
-  const fj = applyFlowJoToRows(parsedRows, { enabled: true, layout: "wide", columns: [] });
-  if (fj.detection.isFlowJo) {
-    const table = rowsToTable(fj.rows, name, undefined, tableType, sniffTimeColumn);
-    return { ...table, notes: [...fj.notes, ...table.notes] };
+  // the notes (the dialog path lands it in an info sheet instead). A
+  // plate map outranks it: the caller named the mapping explicitly.
+  if (options.plateMapText === undefined) {
+    const fj = applyFlowJoToRows(parsedRows, { enabled: true, layout: "wide", columns: [] });
+    if (fj.detection.isFlowJo) {
+      const table = rowsToTable(fj.rows, name, undefined, tableType, sniffTimeColumn);
+      return { tables: [{ ...table, notes: [...fj.notes, ...table.notes] }], notes: [] };
+    }
   }
-  // A microplate reader export (plane30 lane D): the strict grid
-  // detection maps it to one row per well; anything else falls through
-  // to the generic import below, untouched.
-  const plate = applyPlateToRows(parsedRows);
-  if (plate.detection.isPlate) {
-    const table = rowsToTable(plate.rows, name, undefined, tableType, sniffTimeColumn);
-    return { ...table, notes: [...plate.notes, ...table.notes] };
-  }
+  const plate = plateRowsToTable(parsedRows, name, tableType, sniffTimeColumn, options);
+  if (plate) return { tables: [plate], notes: [] };
   const table = rowsToTable(parsedRows, name, undefined, tableType, sniffTimeColumn);
   return {
-    ...table,
-    notes:
-      delimiter === " "
-        ? [...table.notes, "Values were separated by whitespace (spaces or tabs)."]
-        : table.notes,
+    tables: [{
+      ...table,
+      notes:
+        delimiter === " "
+          ? [...table.notes, "Values were separated by whitespace (spaces or tabs)."]
+          : table.notes,
+    }],
+    notes: [],
   };
+}
+
+/** A file's contents as a table. `name` is the file's name (its extension
+ *  picks the parser); `content` is its text (CSV/TXT/DAT/PRN) or bytes (.xlsx).
+ *  `tableType` names the table type outright (the MCP import's `table_type`);
+ *  undefined lets the importer read it from the file (seq 606). `sniffTimeColumn`
+ *  defaults to false here — this is the MCP entry point (seq 612), so a time
+ *  first column stays a Column table unless the caller names "xy"; the Import
+ *  dialog goes through `rowsToTable` directly, where the sniff defaults on.
+ *  With several `options.sheets` this returns the first table and notes
+ *  the rest — `importTabularFileMulti` is the multi-table entry point.
+ *  Throws a user-facing message when the file can't be read or holds no data. */
+export async function importTabularFile(
+  name: string,
+  content: string | Uint8Array,
+  tableType?: TableType,
+  sniffTimeColumn = false,
+  options: ImportTabularOptions = {},
+): Promise<TabularTable> {
+  const { tables, notes } = await importTabularFileMulti(name, content, tableType, sniffTimeColumn, options);
+  const first = tables[0]!;
+  return { ...first, notes: [...notes, ...first.notes] };
 }

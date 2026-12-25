@@ -755,6 +755,8 @@ export async function sendFigureToOffice(
         dpi: Number(dpi),
         insert,
         embeddedData: sendOpts.embeddedData,
+        graphId: sendOpts.graphId,
+        projectBytes: insert === "embed" ? sendOpts.projectBytes : undefined,
       };
       const doc = await buildOfficeDocument(target, officeImage);
       const ext = officeExtension(target);

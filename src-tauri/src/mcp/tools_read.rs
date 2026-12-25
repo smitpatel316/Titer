@@ -1153,7 +1153,7 @@ impl TiterMcpServer {
     /// Import dialog reads it as X, this tool does not).
     #[tool(
         name = "titer_import_data_file",
-        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets). Pass table_type (column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole) to choose the table type outright; omit it and the importer decides — only a first column headed X makes an XY table; a time column stays a Column table here (the Import dialog reads it as X, this tool does not).",
+        description = "Import a data file (.csv, .tsv, .txt, .dat, .prn or .xlsx) as a new table in the open project — the same parsers as File ▸ Import Data File…, minus the dialog. Always makes a new table, never appends to the active table (MCP never prompts, so the append choice can't be asked). The table is named for the file (or name), numbered when a table already has it. notes carries the importer's assumptions (header row, row titles, skipped sheets). Pass table_type (column, xy, grouped, nested, multiple, contingency, survival or parts-of-whole) to choose the table type outright; omit it and the importer decides — only a first column headed X makes an XY table; a time column stays a Column table here (the Import dialog reads it as X, this tool does not). Excel: sheets names the workbook sheets to import, one table each (omit for the first sheet only; extra tables come back in tables). Microplate reader files import one row per well; several grids (kinetic or multi-wavelength) import every read as its own column (plate_multi_grid false keeps the first grid), plate_subtract_grid_index adds reference-subtracted Net columns, and plate_map_path merges a plate-map file (well assignments with groups/concentrations) into an XY dose-response or Grouped table (plate_output_type, plate_subtract_blanks, plate_grid_index).",
         annotations(
             title = "Import data file",
             read_only_hint = false,
@@ -1168,7 +1168,7 @@ impl TiterMcpServer {
     ) -> Result<Json<serde_json::Value>, String> {
         let snapshots = self.state.snapshots();
         let last = self.state.lock().last_published.clone();
-        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "name": args.name, "table_type": args.table_type });
+        let log_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "name": args.name, "table_type": args.table_type, "sheets": args.sheets, "plate_map_path": args.plate_map_path });
         let outcome: Result<serde_json::Value, String> = async {
             data_file_format(&args.path)?;
             if let Some(name) = &args.name {
@@ -1181,14 +1181,37 @@ impl TiterMcpServer {
                     return Err(format!("No table type “{table_type}” — the types are {}.", TABLE_TYPES.join(", ")));
                 }
             }
+            if let Some(sheets) = &args.sheets {
+                if sheets.is_empty() || sheets.iter().any(|s| s.trim().is_empty()) {
+                    return Err("sheets must name at least one sheet, with no blank names.".into());
+                }
+            }
+            if let Some(output) = &args.plate_output_type {
+                if output != "xy" && output != "grouped" {
+                    return Err(format!("No plate output type “{output}” — the types are xy and grouped."));
+                }
+            }
             if !std::path::Path::new(&args.path).is_file() {
                 return Err(format!("No file at “{}” — check the path and ask again.", args.path));
+            }
+            if let Some(map_path) = &args.plate_map_path {
+                if !std::path::Path::new(map_path).is_file() {
+                    return Err(format!("No plate map file at “{map_path}” — check the path and ask again."));
+                }
             }
             let (id, _snap) = McpState::pick_snapshot(&snapshots, &last, args.project_id.as_deref())?;
             self.run_table_job(
                 &id,
                 "import-data-file",
-                serde_json::json!({ "path": args.path, "name": args.name, "table_type": args.table_type }),
+                serde_json::json!({
+                    "path": args.path, "name": args.name, "table_type": args.table_type,
+                    "sheets": args.sheets, "plate_map_path": args.plate_map_path,
+                    "plate_output_type": args.plate_output_type,
+                    "plate_subtract_blanks": args.plate_subtract_blanks,
+                    "plate_grid_index": args.plate_grid_index,
+                    "plate_subtract_grid_index": args.plate_subtract_grid_index,
+                    "plate_multi_grid": args.plate_multi_grid,
+                }),
             )
             .await
         }

@@ -52,3 +52,15 @@ test("Word embed -> extract .hlx -> relink PNG preserves user prose", async () =
   expect(await outZip.file("word/document.xml")!.async("string")).toBe(edited);
   expect(Array.from(await outZip.file("word/media/image1.png")!.async("uint8array"))).toEqual(Array.from(nextPng));
 });
+
+test("B1 wiring: picture send emits manifest and relinks in place", async () => {
+  const docx = await buildOfficeDocument("word", {
+    png: makePng(3), title: "Plot B", widthPx: 600, heightPx: 450, dpi: 300,
+    insert: "picture", graphId: "g-2",
+  });
+  const info = await inspectOfficeDocument(docx);
+  expect(info.manifest?.graphs[0]?.graphId).toBe("g-2");
+  expect(info.hasEmbeddedProject).toBe(false);
+  const updated = await updateOfficeDocumentGraphs(docx, [{ graphId: "g-2", png: makePng(4) }]);
+  expect(updated.updatedCount).toBe(1);
+});

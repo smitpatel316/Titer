@@ -436,6 +436,21 @@ export async function pickImageFile(title: string) {
   return typeof path === "string" ? path : null;
 }
 
+/** A Word/PowerPoint picker for File ▸ Update Graphs in Word/PowerPoint…
+ *  (sweep 173 B1): the native dialog, so the relink gets a path to read
+ *  and write back. Null when the user cancels (or on the web). */
+export async function pickOfficeFile(title: string) {
+  if (!isNative) return null;
+  const path = await dialogGate.runDialog("pickOfficeFile", () =>
+    open({
+      title,
+      multiple: false,
+      filters: [{ name: "Word / PowerPoint", extensions: ["docx", "pptx"] }],
+    }),
+  );
+  return typeof path === "string" ? path : null;
+}
+
 /** A linked figure image's bytes, base64 (`read_image_bytes` in the
  *  shell: image extensions only, capped like every other read). The
  *  shell enforces the containment boundary: a read is allowed only for
@@ -1721,7 +1736,7 @@ export async function onWspFilePicked(handler: (path: string | null) => void) {
 /** A data file's (`.csv`, `.tsv`, `.txt`, `.dat`, `.prn`) text, for import. */
 export const readDataText = (path: string) => invoke<string>("read_data_text", { path });
 
-/** Raw workbook or CSV bytes. Release imports hash the exact CSV bytes
+/** Raw workbook, CSV or Office-document bytes. Release imports hash the exact CSV bytes
  *  before decoding, including any byte-order mark. */
 export async function readDataBytes(path: string): Promise<Uint8Array> {
   const base64 = await invoke<string>("read_data_bytes", { path });
