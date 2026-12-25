@@ -1,0 +1,70 @@
+/// <reference types="node" />
+// Q6-5 regression tests: structured accessible graph summaries for screen readers.
+// Run: node --import tsx tests/graph-a11y-summary.ts
+import { ok, strictEqual } from "node:assert/strict";
+import { buildGraphSummaryRows, describeGraphForScreenReader } from "../src/views/graphs/graph-a11y";
+import type { TableData } from "../src/store/types";
+
+let passed = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  passed++;
+  console.log(`ok   ${name}`);
+};
+
+check("buildGraphSummaryRows computes exact n, min, max, mean, median", () => {
+  const data: TableData = {
+    columns: ["Title", "Control", "Treated", "Empty"],
+    rows: [
+      ["1", "10", "2", ""],
+      ["2", "20", "4", null],
+      ["3", "30", "6", ""],
+      ["4", "40", "20", ""],
+    ],
+  };
+  const rows = buildGraphSummaryRows(data);
+  strictEqual(rows.length, 3);
+  strictEqual(rows[0]!.series, "Control");
+  strictEqual(rows[0]!.n, 4);
+  strictEqual(rows[0]!.min, 10);
+  strictEqual(rows[0]!.max, 40);
+  strictEqual(rows[0]!.mean, 25);
+  strictEqual(rows[0]!.median, 25);
+
+  strictEqual(rows[1]!.series, "Treated");
+  strictEqual(rows[1]!.median, 5);
+  strictEqual(rows[2]!.n, 0);
+  strictEqual(rows[2]!.mean, null);
+});
+
+check("describeGraphForScreenReader includes title, axes, and truncates >8 series", () => {
+  const cols = ["Title", ...Array.from({ length: 12 }, (_, i) => `S${i + 1}`)];
+  const data: TableData = {
+    columns: cols,
+    rows: [["R1", ...Array.from({ length: 12 }, (_, i) => String(i + 1))]],
+  };
+  const desc = describeGraphForScreenReader({
+    title: "Multi-Marker Screen",
+    graphType: "mean-error",
+    xLabel: "Marker",
+    yLabel: "Expression",
+    data,
+  });
+  ok(desc.ariaLabel.includes("Multi-Marker Screen"));
+  ok(desc.ariaLabel.includes("12 series"));
+  ok(desc.longDescription.includes("X axis: Marker"));
+  ok(desc.longDescription.includes("Y axis: Expression"));
+  strictEqual(desc.truncatedSeries, 4);
+  ok(desc.longDescription.includes("4 additional series"));
+});
+
+check("describeGraphForScreenReader handles empty table cleanly", () => {
+  const desc = describeGraphForScreenReader({
+    graphType: "xy-scatter",
+    data: { columns: ["Title"], rows: [] },
+  });
+  ok(desc.ariaLabel.includes("Untitled graph"));
+  ok(desc.longDescription.includes("No data series available."));
+});
+
+console.log(`\n${passed}/${passed} checks passed.`);
