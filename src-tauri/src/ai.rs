@@ -2142,15 +2142,14 @@ mod tests {
     fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
-        // The file format is metadata-only (B-44): the key lives in
-        // the OS keychain, so the encoded form must never carry it,
-        // and a decoded record starts keyless until the keychain
-        // fills it in (`resolve_stored_key`).
-        assert_eq!(decoded.api_key, "");
-        assert!(!encode_stored_connection(&record).contains("test-only-key"));
+        // auth.json (Smit Dec 24, OpenCode/Codex norm): the key lives
+        // in the owner-only credential file itself, so the encoded
+        // form carries it and a decoded record restores from the file
+        // alone — no keychain read, no launch prompt.
+        assert_eq!(decoded.api_key, "test-only-key");
+        assert!(encode_stored_connection(&record).contains("test-only-key"));
         let mut expected = stored_openrouter();
-        expected.api_key = String::new();
-        // Seq 703: the encoded record carries the key's fingerprint.
+        // Seq 703: the encoded record also carries the key's fingerprint.
         expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(decoded == expected);
     }
@@ -2193,13 +2192,22 @@ mod tests {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
         assert_eq!(decoded.key_fingerprint.as_deref(), Some(key_fingerprint("test-only-key").as_str()));
-        // The matching keychain key restores.
-        match classify_stored_connection(Some(decoded.clone()), Some("test-only-key".into())) {
+        // auth.json is authoritative: a record carrying its key
+        // restores from the file alone, whatever the keychain holds.
+        match classify_stored_connection(Some(decoded.clone()), Some("another-providers-key".into())) {
+            StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
+            _ => panic!("auth.json key must restore without the keychain"),
+        }
+        // The fingerprint still guards the legacy keyless record
+        // (keychain-era metadata): the matching keychain key
+        // restores, another connection's key does not.
+        let mut keyless = decoded;
+        keyless.api_key = String::new();
+        match classify_stored_connection(Some(keyless.clone()), Some("test-only-key".into())) {
             StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
             _ => panic!("matching fingerprint must restore"),
         }
-        // Another connection's key does not.
-        match classify_stored_connection(Some(decoded), Some("another-providers-key".into())) {
+        match classify_stored_connection(Some(keyless), Some("another-providers-key".into())) {
             StoredConnectionRead::KeyMissing(carried) => {
                 assert_eq!(carried.provider, AiProvider::OpenRouter);
                 assert_eq!(carried.api_key, "");
