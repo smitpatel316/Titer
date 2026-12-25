@@ -87484,8 +87484,10 @@ check("site copy accuracy: README names the external badge, stats page promises 
   ] as const) {
     const flat = text.replace(/\s+/g, " ");
     ok(
-      flat.includes("never asked") && flat.includes("one-time notice") && flat.includes("stays off"),
-      `${name} telemetry copy must cover never-asked existing installs, the one-time notice, and declined/off staying off`,
+      flat.includes("never asked") &&
+        (flat.includes("one-time notice") || flat.includes("first-run notice")) &&
+        flat.includes("stays off"),
+      `${name} telemetry copy must cover never-asked existing installs, the first-run notice, and declined/off staying off`,
     );
     ok(
       !flat.includes("on by default for new installs;") &&
