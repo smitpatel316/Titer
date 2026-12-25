@@ -28042,6 +28042,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep147: "test:sweep147",
     sweep152: "test:sweep152",
     "coverage-diff": "test:coverage-diff",
+    sweep167: "test:sweep167",
   };
   // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
   // matching — `includes("npm run test:sweep137")` also matched
@@ -73694,7 +73695,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.19.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
-    ["2.18.0"],
+    ["2.19.0"],
     "garbled record sees only the current entry",
   );
   const fiveEntries = ["2.0.3", "2.0.2", "2.0.1", "2.0.0", "1.9.0"].map((v) => ({
