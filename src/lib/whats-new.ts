@@ -42,7 +42,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.20.0 \u2014 AI keys in auth.json (no keychain prompt on launch), Prism/stats and MCP/telemetry sweep-171 fixes",
     items: [
       "AI connections: API keys are stored in an auth.json file in the app config folder instead of the system keychain, so launching Titer no longer triggers a keychain password prompt. Existing keychain keys are migrated on first use.",
-      "Prism and statistics: malformed result sheets and input data sets are refused honestly instead of importing garbage, unattached layouts and orphaned nested tables are handled, and subnormal summary mean-square values stay exact.",
+      "Statistics: nested t-test and nested ANOVA now use REML mixed-effects estimation, matching Prism. Prism and statistics: malformed result sheets and input data sets are refused honestly instead of importing garbage, unattached layouts and orphaned nested tables are handled, and subnormal summary mean-square values stay exact.",
       "MCP, telemetry and diagnostics: sweep-171 edge fixes ride inside, including diagnostics that survive closed pipes and telemetry consent state that cannot flip back on after a failed write.",
       "Gate/E2E hardening rides inside: output-dir guards, coverage combination and a test mock that mirrors the shell more faithfully.",
     ],
