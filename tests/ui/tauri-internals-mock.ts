@@ -31,7 +31,7 @@ import { SharedProcessGate } from "../../src/lib/dialog-gate";
 // hardcoded copy went stale (2.6.2 while the app was 2.6.4) and the
 // headless-app spec pinned the stale string, so version-gated paths
 // tested a version nobody ships.
-import { version as packageVersion } from "../../package.json";
+import { version as packageVersion } from "../../package.json" with { type: "json" };
 
 type InvokeFn = (command: string, args?: unknown, options?: unknown) => Promise<unknown> | unknown;
 

@@ -265,7 +265,7 @@ await test("5/6/13: mock fidelity", () => {
   assert.ok(src.includes("exempt: a.exempt === true"), "exempt passed through");
   assert.ok(src.includes("typeof a.id === \"number\" ? a.id : undefined"), "slot id passed through");
   assert.ok(src.includes("eventIds = new Map<number, { event: string; handlerId: number }>"), "unlisten identity map");
-  assert.ok(src.includes('from "../../package.json"'), "mock version derives from package.json");
+  assert.ok(src.includes('from "../../package.json" with { type: "json" }'), "mock version derives from package.json");
   assert.ok(!src.includes('return "2.6.2"'), "no stale hardcoded version");
   assert.ok(src.includes("KNOWN_PLUGIN_COMMANDS"), "exact plugin whitelist");
   assert.ok(!src.includes('command.startsWith("plugin:window|")'), "no prefix whitelist");

@@ -54344,7 +54344,7 @@ check("save paths stamp packageVersion, never a hardcoded fallback version (swee
     ok(!text.includes('"1.5.0"'), `${rel} still falls back to hardcoded "1.5.0"`);
     ok(!text.includes('"1.0.7"'), `${rel} still falls back to hardcoded "1.0.7"`);
     ok(
-      text.includes('import { version as packageVersion } from "../../package.json"'),
+      text.includes('import { version as packageVersion } from "../../package.json" with { type: "json" }'),
       `${rel} must import packageVersion from package.json`,
     );
     ok(text.includes("catch(() => packageVersion)"), `${rel} must fall back to packageVersion`);
@@ -64788,7 +64788,7 @@ check("seq 700: test hygiene — loud corpus skip, derived fixture version, no d
   ok(/skipped/.test(prism.slice(prism.lastIndexOf("checks passed"))), "prism.ts summary must count skipped checks");
   for (const fixture of ["tests/ui/grid-a11y-fixture.tsx", "tests/ui/grid-a11y-frozen-fixture.tsx"]) {
     const src = readFileSync(fixture, "utf8");
-    ok(src.includes('from "../../package.json"'), `${fixture} must derive the mocked app version from package.json`);
+    ok(src.includes('from "../../package.json" with { type: "json" }'), `${fixture} must derive the mocked app version from package.json`);
     ok(!/plugin:app\|version"\) return Promise\.resolve\("/.test(src), `${fixture} must not hardcode the mocked app version`);
   }
   const prefs = readFileSync("src/lib/preferences.ts", "utf8");
