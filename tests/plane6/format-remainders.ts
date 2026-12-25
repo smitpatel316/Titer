@@ -291,7 +291,9 @@ async function partB(): Promise<void> {
     msgs.join(" | ").slice(0, 400),
   );
   named("NLREG weights", "weights");
-  named("NLREG bounds/fixed", "bounds");
+  // 2.20.0 (#546): NLREG bounds/fixed now round-trip through .prism,
+  // so they must NOT be named as dropped.
+  check("B .prism NLREG bounds/fixed not named as dropped (they round-trip)", !includes(msgs, "bounds"), msgs.join(" | ").slice(0, 400));
   named("NLREG ROUT", "ROUT");
   check(
     "B .prism NLREG warning names the analysis, its weights, and does not claim ciMethod lost",
@@ -350,8 +352,10 @@ async function partB(): Promise<void> {
       JSON.stringify(backTable("Alpha")?.data?.excluded) === JSON.stringify(["1,1"]),
   );
   check(
-    "B .prism round-trip: NLREG params lost on write stay lost (weights/bounds absent)",
-    fit !== undefined && fitParams.weights === undefined && fitParams.bounds === undefined && fitParams.rout === undefined,
+    "B .prism round-trip: NLREG weights/ROUT stay lost, bounds/fixed preserved (#546)",
+    fit !== undefined && fitParams.weights === undefined && fitParams.rout === undefined &&
+      JSON.stringify(fitParams.bounds) === JSON.stringify({ Bottom: [0, null] }) &&
+      JSON.stringify(fitParams.fixed) === JSON.stringify({ Top: 100 }),
     JSON.stringify(fitParams),
   );
   check(

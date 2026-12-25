@@ -20,9 +20,27 @@
 // Run: `node --import tsx tests/plane5/omega-ci.ts`
 import { ok, strictEqual } from "node:assert/strict";
 import { runAnalysis } from "../../src/stats";
-import { startR } from "../../src/stats/webr";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { setPackageRepo, startR } from "../../src/stats/webr";
 import { fileURLToPath } from "node:url";
 
+// Nested REML needs lme4 from the bundled repo (2.20.0): serve
+// webr-repo/ locally like tests/nested-reml.ts does.
+{
+  const repoDir = fileURLToPath(new URL("../../webr-repo", import.meta.url));
+  if (existsSync(`${repoDir}/MANIFEST.json`)) {
+    const server = createServer((req, res) => {
+      const path = decodeURIComponent((req.url ?? "/").split("?")[0]);
+      const full = resolve(repoDir, `.${path}`);
+      if (!full.startsWith(repoDir + sep) || !existsSync(full)) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200); res.end(readFileSync(full));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    setPackageRepo(`http://127.0.0.1:${(server.address() as { port: number }).port}`, { allowCdnFallback: false });
+  }
+}
 await startR(fileURLToPath(new URL("../../node_modules/webr/dist/", import.meta.url)));
 import { effectSizeRow, R_EFFECT_CI } from "../../src/stats/column/base";
 import { evalNamedVector } from "../../src/stats/webr";
