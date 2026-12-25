@@ -168,5 +168,10 @@ for label, payload in [("non-object", "[1]"), ("unknown-field", '{"updateARM64":
 check("sweep174 bad pubkey aborts", run(("--publisher-pubkey", "!!!"))[0] == 1)
 check("sweep174 short pubkey aborts", run(("--publisher-pubkey", "AAAA"))[0] == 1)
 
+# 18. token probe key must not start with "_" (worker rejects such
+# keys with 400 before the head check, so a 404-only probe never passes)
+import inspect as _inspect
+check("token probe key is worker-legal", "__token_probe__" not in _inspect.getsource(pub.wait_token_live))
+
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)

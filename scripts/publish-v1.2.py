@@ -252,7 +252,7 @@ def wait_token_live(token, tries=36, need=6):
     import time
     good = 0
     for i in range(tries):
-        st, _ = http("GET", f"{CHANNEL_BASE}/_upload/__token_probe__?head=1",
+        st, _ = http("GET", f"{CHANNEL_BASE}/_upload/token-probe-nonexistent?head=1",
                      headers={"X-Upload-Token": token}, timeout=30)
         # Only 404 proves the rotated secret authenticated (key absent);
         # a 401/5xx from a sick edge must not count toward fleet-wide.
