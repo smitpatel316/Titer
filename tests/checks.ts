@@ -73519,14 +73519,14 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // base 2.22.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.21.0").map((e) => e.version),
-    ["2.22.0"],
-    "seen 2.21.0: only the 2.22.0 entry shows",
+    visibleWhatsNewEntries("2.22.0").map((e) => e.version),
+    ["2.23.0"],
+    "seen 2.22.0: only the 2.23.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.20.0").map((e) => e.version),
-    ["2.22.0", "2.21.0"],
-    "seen 2.20.0 (skipped 2.21.0): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.21.0").map((e) => e.version),
+    ["2.23.0", "2.22.0"],
+    "seen 2.21.0 (skipped 2.22.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -74724,9 +74724,9 @@ check("mcp-readonly-split: 41 read-only / 99 mutating / 140 tools agree everywhe
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 40, `mcp.rs must mark 41 tools read_only_hint = true, found ${trueCount}`);
-  strictEqual(falseCount, 98, `mcp.rs must mark 98 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 138, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount, 41, `mcp.rs must mark 41 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(falseCount, 99, `mcp.rs must mark 99 tools read_only_hint = false, found ${falseCount}`);
+  strictEqual(trueCount + falseCount, 140, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     16,
@@ -74800,12 +74800,12 @@ check("mcp-readonly-split: 41 read-only / 99 mutating / 140 tools agree everywhe
   // PNG) need opt-in groups — the section must say 96 tools are
   // default-on and name the opt-in groups + where to enable them.
   ok(
-    readme.includes("96 of those tools are on by default") &&
+    readme.includes("97 of those tools are on by default") &&
       readme.includes(
         "the destructive, export, cloud, project, feedback and flow groups are opt-in in Settings \u2192 AI Connections",
       ) &&
       readme.includes("enable the Project and Export groups for the examples above"),
-    "README MCP section must say 96 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
+    "README MCP section must say 97 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same
