@@ -110,8 +110,16 @@ export function correlationOf(
     }
     return ranks;
   };
-  const xs = method === "spearman" ? rank(pairs.map((p) => p[0])) : pairs.map((p) => p[0]);
-  const ys = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
+  const rawXs = method === "spearman" ? rank(pairs.map((p) => p[0])) : pairs.map((p) => p[0]);
+  const rawYs = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
+  // Scale BEFORE the mean (sweep 174): at 1e308 the raw sum overflows
+  // to Infinity and r came back NaN; Math.max(...spread) also threw
+  // RangeError on very long columns. Loop for the max, never spread.
+  const maxAbs = (vs: number[]) => vs.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const normX = maxAbs(rawXs) || 1;
+  const normY = maxAbs(rawYs) || 1;
+  const xs = rawXs.map((v) => v / normX);
+  const ys = rawYs.map((v) => v / normY);
   const mx = xs.reduce((t, v) => t + v, 0) / xs.length;
   const my = ys.reduce((t, v) => t + v, 0) / ys.length;
   // Normalize deviations by their max magnitude before squaring: at
@@ -119,8 +127,8 @@ export function correlationOf(
   // sqrt(sxx)*sqrt(syy) alone loses exactness (0.9999999999999998).
   const dx = xs.map((v) => v - mx);
   const dy = ys.map((v) => v - my);
-  const scaleX = Math.max(...dx.map(Math.abs));
-  const scaleY = Math.max(...dy.map(Math.abs));
+  const scaleX = maxAbs(dx);
+  const scaleY = maxAbs(dy);
   if (scaleX === 0 || scaleY === 0) return null;
   let sxy = 0;
   let sxx = 0;

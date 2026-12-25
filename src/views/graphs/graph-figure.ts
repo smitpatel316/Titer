@@ -458,8 +458,15 @@ async function resolveOutcome(
   // node, but the overlays only draw first-party outcomes — a plugin
   // result is not one, so it resolves to no outcome here (the sheet
   // itself still shows it).
-  if ((node.frozen || node.orphaned) && node.cachedResult && !isPluginAnalysisResult(node.cachedResult))
-    return { outcome: node.cachedResult, source: "cached" };
+  if (node.frozen || node.orphaned) {
+    // Sweep 174: frozen/orphaned NEVER re-runs live — with no cached
+    // result (or a plugin one the overlays can't draw) it resolves to
+    // no outcome, matching the screen; falling through re-ran it on
+    // current data and screen/export disagreed.
+    return node.cachedResult && !isPluginAnalysisResult(node.cachedResult)
+      ? { outcome: node.cachedResult, source: "cached" }
+      : noOutcome;
+  }
   const resolved = resolveAnalysisParams(node.analysisParams, node.analysisType, sheets);
   if ("error" in resolved) return { outcome: { error: resolved.error }, source: "live", error: resolved.error };
   const outcome = await run(node.analysisType, data, resolved.params);

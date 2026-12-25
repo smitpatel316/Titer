@@ -1017,12 +1017,20 @@ export function GraphView({ node }: { node: ProjectNode }) {
       ? (regNode.analysisParams as NonlinearRegressionParams)
       : undefined;
   const logistic = regNode?.analysisType === "simple-logistic-regression";
+  // Frozen/orphaned primary fit: stored result stands (sweep 174 —
+  // the second fit and MLR got this in 2.22.0, the primary did not,
+  // so screen re-ran it while export read the frozen result).
+  const curveFrozen = Boolean(regNode?.frozen || regNode?.orphaned);
+  const curveStored =
+    curveFrozen && regNode?.cachedResult && !isPluginAnalysisResult(regNode.cachedResult)
+      ? regNode.cachedResult
+      : null;
   const curveOutcome = useAnalysis(
     type === "xy-scatter" && (curveParams || logistic) ? regNode!.analysisType : undefined,
-    data,
+    curveFrozen ? undefined : data,
     regNode?.analysisParams,
   );
-  const curveFit = curveOutcome && !("error" in curveOutcome) ? curveOutcome : null;
+  const curveFit = curveStored ?? (curveOutcome && !("error" in curveOutcome) ? curveOutcome : null);
   // A second fitted curve on the same scatter (regAnalysisId2 — Prism
   // plots two fits on one data graph): same cached run, dashed.
   const regNode2 = options.regAnalysisId2 ? nodes[options.regAnalysisId2] : undefined;
@@ -1531,7 +1539,14 @@ export function GraphView({ node }: { node: ProjectNode }) {
       if (type === "xy-scatter" && curveParams) {
         const { x, ys } = splitXY(curColumns);
         const fitted = curveParams.ys ?? [curveParams.y ?? ys[0]?.name ?? ""];
-        const y0 = ys.find((s) => s.name === (curveParams.y ?? fitted[0])) ?? ys[0];
+        // Honor the pinned yColumn on screen too (sweep 174: export
+        // did, screen picked the first same-titled dataset).
+        const y0 =
+          (curveParams.yColumn !== undefined
+            ? xyDataSetAt(curColumns, curveParams.yColumn, curveParams.y ?? fitted[0])
+            : undefined) ??
+          ys.find((s) => s.name === (curveParams.y ?? fitted[0])) ??
+          ys[0];
         if (curveFit && x && y0 && curOptions.regShowLine)
           addFittedCurve(fig, x, y0, ys, curveParams.model, curveFit, curOptions.regShowEquation, curOptions, paint);
       } else if (type === "xy-scatter" && curLogistic) {

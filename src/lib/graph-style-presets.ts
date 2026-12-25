@@ -50,7 +50,7 @@ export const BUILTIN_STYLE_PRESETS: GraphStylePreset[] = [
     schemaVersion: STYLE_PRESET_SCHEMA_VERSION,
     id: "okabe-ito-clean",
     name: "Okabe-Ito Clean",
-    description: "Colorblind-safe Okabe-Ito palette, outward ticks, open frame, 8 pt sans.",
+    description: "Colorblind-safe Okabe-Ito palette, outward ticks, open frame, 11 pt sans.",
     palette: paletteByName("okabe-ito"),
     options: {
       fontFamily: "Arial, Helvetica, sans-serif",
@@ -104,8 +104,15 @@ export const BUILTIN_STYLE_PRESETS: GraphStylePreset[] = [
     schemaVersion: STYLE_PRESET_SCHEMA_VERSION,
     id: "viridis-minimal",
     name: "Viridis Minimal",
-    description: "Perceptually uniform Tableau/Okabe-friendly minimal look with subtle outward ticks.",
-    palette: paletteByName("tableau-10"),
+    description: "Perceptually uniform viridis stops, minimal look with subtle outward ticks.",
+    // Sampled viridis stops as a categorical palette (sweep 174: this
+    // shipped Tableau 10 under a Viridis name; the raw sequential
+    // viridis ramp would give series near-identical first colors).
+    palette: {
+      name: "viridis",
+      kind: "categorical",
+      colors: ["#440154", "#414487", "#2A788E", "#22A884", "#7AD151", "#FDE725", "#33638D", "#1F968B"],
+    },
     options: {
       fontFamily: "Arial, Helvetica, sans-serif",
       fontSize: 11,
