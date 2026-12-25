@@ -2281,13 +2281,13 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     anova_no_effect: ana("anova_no_effect", "anova", { posthoc: "none", effectSizes: false, sets: ["A", "B"] }),
     kw_default: ana("kw_default", "kruskal-wallis", { posthoc: "dunn", sets: ["A", "B", "C"] }),
     kw_no_effect: ana("kw_no_effect", "kruskal-wallis", { posthoc: "none", effectSizes: false, sets: ["A", "B", "C"] }),
-    tukey_compared: ana("tukey_compared", "anova", { posthoc: "tukey", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    bonf_compared: ana("bonf_compared", "anova", { posthoc: "bonferroni", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    dun_compared: ana("dun_compared", "anova", { posthoc: "dunnett", control: "A", compared: ["A^@B"], sets: ["A", "B", "C"] }),
-    none_compared: ana("none_compared", "anova", { posthoc: "none", compared: ["A^@B"], sets: ["A", "B"] }),
+    tukey_compared: ana("tukey_compared", "anova", { posthoc: "tukey", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    bonf_compared: ana("bonf_compared", "anova", { posthoc: "bonferroni", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    dun_compared: ana("dun_compared", "anova", { posthoc: "dunnett", control: "A", compared: ["A\u0000B"], sets: ["A", "B", "C"] }),
+    none_compared: ana("none_compared", "anova", { posthoc: "none", compared: ["A\u0000B"], sets: ["A", "B"] }),
     wil_inert: ana("wil_inert", "one-sample-t", { hypotheticalValue: 0, gaussian: false, lognormal: true, bayesFactor: true, equivalenceLower: -1, equivalenceUpper: 1, sets: ["A"] }),
     bad_sets: ana("bad_sets", "anova", { posthoc: "none", sets: ["A", 2] }),
-    bad_compared: ana("bad_compared", "anova", { posthoc: "bonferroni", compared: "A^@B", sets: ["A", "B", "C"] }),
+    bad_compared: ana("bad_compared", "anova", { posthoc: "bonferroni", compared: "A\u0000B", sets: ["A", "B", "C"] }),
     bad_posthoc: ana("bad_posthoc", "anova", { posthoc: 3, sets: ["A", "B", "C"] }),
     kw_tukey: ana("kw_tukey", "kruskal-wallis", { posthoc: "tukey", sets: ["A", "B", "C"] }),
     anova_dunn: ana("anova_dunn", "anova", { posthoc: "dunn", sets: ["A", "B", "C"] }),
@@ -2339,7 +2339,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
   const backParams = (name: string) =>
     (Object.values(back.project.nodes).find((n) => n.name === name) as any)?.analysisParams;
   check("S160f imported compared is the canonical pairKey (NUL-joined, sweep 161)",
-    JSON.stringify(backParams("bonf_compared")?.compared) === JSON.stringify(["A^@B"]),
+    JSON.stringify(backParams("bonf_compared")?.compared) === JSON.stringify(["A\u0000B"]),
     JSON.stringify(backParams("bonf_compared")?.compared));
   check("S160e KW/one-sample effectSizes round-trip (false kept, absent defaults true)",
     backParams("kw_default")?.effectSizes === true &&
