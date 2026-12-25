@@ -38,6 +38,16 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.21.0",
+    title: "Titer 2.21.0 \u2014 Cite Titer, reproducible R script export, Prism graphs rebuild 27/27; new analysis engines land as tested libraries",
+    items: [
+      "Cite Titer: a new Help menu dialog gives APA and Nature citation formats (version, DOI and R engine included), and an offline Prism migration guide ships in the docs.",
+      "Reproducibility: analysis results gain a Copy R script button that emits a standalone, runnable R script reproducing the analysis.",
+      "Prism: importing a .prism file now rebuilds all 27 of the 27 specimen graphs (was 14), including correlation heatmaps and dual-fit XY graphs.",
+      "Under the hood, honestly: a batch of new engines lands as tested libraries not yet wired into menus \u2014 graph screen-reader summaries, script dry-run preview, Multiple Variables role adapters, async project diff/merge, flow single-stain spillover solving, meta-analysis, provenance/RO-Crate archives, NCA PK and drug-synergy, journal figure presets, graph style presets, multi-grid plate-reader and multi-sheet Excel readers, and DOCX/PPTX graph relinking. They are pinned by tests now; user-facing entry points follow in later releases.",
+    ],
+  },
+  {
     version: "2.20.0",
     title: "Titer 2.20.0 \u2014 AI keys in auth.json (no keychain prompt on launch), Prism/stats and MCP/telemetry sweep-171 fixes",
     items: [
