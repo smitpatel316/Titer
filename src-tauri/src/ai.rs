@@ -2982,7 +2982,7 @@ mod tests {
         let listing = ai_provider_listing_from(Some(raw));
         let text = listing.to_string();
         assert!(!text.contains("sk-secret-value"), "key leaked: {text}");
-        assert!(!text.contains("0123456789abcdef"), "fingerprint leaked: {text}");
+        assert!(!text.contains("6a34e9cf66e854e6"), "fingerprint leaked: {text}");
         assert!(!text.contains("example.invalid"), "endpoint leaked: {text}");
         assert_eq!(listing["state"], "configured");
         assert_eq!(listing["configuredProvider"], "custom-openai");
