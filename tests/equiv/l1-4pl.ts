@@ -401,15 +401,16 @@ function fitSummary(run: RouteRun) {
 }
 
 // ── Pinned exact values (observed from runAnalysis on this fixture) ────
-// The sigmoidal-4pl-x fit converges to the descending parameterization
-// (Bottom > Top, negative Hill slope) — the same curve, names swapped
-// in sign. The pins record the engine's actual coefficients.
+// The sigmoidal-4pl-x fit is canonicalised to Prism's convention
+// (Bottom = lower plateau, Top = upper, positive Hill slope on a
+// rising curve) — before Dec 25, 2026 it reported the swapped
+// parameterisation (Bottom > Top, negative Hill slope).
 
 const PINNED_WITH_EXCLUSION = {
-  Bottom: 2.5296875166814194,
-  Top: 0.04677358050278239,
+  Bottom: 0.04677358050278239,
+  Top: 2.5296875166814194,
   EC50: 3.164059878689575,
-  HillSlope: -1.0674763136867234,
+  HillSlope: 1.0674763434488568,
   N: 9,
   df: 5,
 };
@@ -447,9 +448,8 @@ test("4PL fit agrees across UI store, MCP dispatch, and workflow routes (exclusi
   // exact-value divergence test below).
   const run = (ui as { value: RouteRun }).value;
   const summary = fitSummary(run);
-  // Orientation-agnostic truth checks: the engine's 4PL-x fit lands on
-  // the descending parameterization (Bottom≈Top-truth, Top≈Bottom-truth,
-  // HillSlope≈−truth), which is the identical curve.
+  // Truth checks in Prism's orientation: Bottom≈bottom-truth,
+  // Top≈top-truth, HillSlope≈+truth on this rising curve.
   const low = Math.min(summary.Bottom, summary.Top);
   const high = Math.max(summary.Bottom, summary.Top);
   ok(Math.abs(low - EXPECTED_4PL.bottom) < 0.05, `low asymptote ≈ ${EXPECTED_4PL.bottom}, got ${low}`);

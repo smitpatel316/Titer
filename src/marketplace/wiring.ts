@@ -83,8 +83,9 @@ async function createMarketplaceStore(): Promise<MarketplaceStore> {
     // host router's project identity).
     openProjectId: currentOpenProjectId,
   });
-  // The bundled sample index is loaded first, so the store works offline;
-  // the dialog offers a refresh from the GitHub index.
-  store.loadIndexFromText(JSON.stringify(sampleIndex));
+  // The bundled sample index loads only when no cached live index was
+  // restored, so the store works offline without hiding real listings
+  // behind the sample. The dialog refreshes from the network on open.
+  if (!store.getIndex()) store.loadIndexFromText(JSON.stringify(sampleIndex));
   return store;
 }

@@ -28,6 +28,7 @@ import {
   CLASSIC_MODELS,
   NLS_CONTROL_TOL,
   derivedSources,
+  canonicalizeSigmoidFit,
   fitSummaryStatements,
   residualRetry,
   MODEL_LABEL,
@@ -1533,10 +1534,14 @@ export function retryChain(spec: ModelSpec, weighted = false, ec50Lower?: number
   // seq-201 centered-sextic interpolation failed exactly this way.
   // Braces change nothing for single-statement fits.
   const braced = fits.map((f) => `{${f}}`).join(",");
+  // Canonicalise a swapped 4PL (Bottom > Top) before the summary, as
+  // fitStatementsForSpec does — comparison/interpolation fits report
+  // the same plateaus the single fit does.
+  const canonical = canonicalizeSigmoidFit(spec, spec.fit);
   return (
     `retryOk<-FALSE;retryErr<-NULL;` +
-    `for(retryFit in expression(${braced})){retryOk<-tryCatch({eval(retryFit);${summary}TRUE},error=function(e){retryErr<<-e;FALSE});if(retryOk)break};` +
-    (rescue ? `if(!retryOk)retryOk<-tryCatch({${rescue.fit};${summary}TRUE},error=function(e)FALSE);` : "") +
+    `for(retryFit in expression(${braced})){retryOk<-tryCatch({eval(retryFit);${canonical}${summary}TRUE},error=function(e){retryErr<<-e;FALSE});if(retryOk)break};` +
+    (rescue ? `if(!retryOk)retryOk<-tryCatch({${rescue.fit};${canonical}${summary}TRUE},error=function(e)FALSE);` : "") +
     `if(!retryOk)stop(retryErr)`
   );
 }

@@ -1563,6 +1563,48 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           resultSheets: [],
           isCalculated: false,
         });
+        // Variable-slope settings round-trip (Dec 25, 2026): fixed
+        // parameters and one-sided bounds are Prism constraints
+        // (CONST / GREATER / LESS — the exact shape the importer
+        // reads back), replicates-as-means is handleReplicatesAs
+        // AVERAGE, and the fit X-range is data.range. Writing
+        // constraints: {} unconditionally silently dropped a fixed
+        // HillSlope (and every other constraint) on the way to Prism.
+        // Term names map onto the equation's parameters (the 4PL-x
+        // equation names its midpoint IC50; Titer fits EC50).
+        const prismTerm = (term: string): string | null => {
+          if (equation.parameters.includes(term)) return term;
+          const alias = term === "EC50" ? "IC50" : term === "LogEC50" ? "LogIC50" : null;
+          return alias && equation.parameters.includes(alias) ? alias : null;
+        };
+        const constraints: Record<string, { type: string; value: number }> = {};
+        const unwrittenConstraints: string[] = [];
+        const fixedParams = (params.fixed ?? {}) as Record<string, unknown>;
+        for (const [term, value] of Object.entries(fixedParams)) {
+          const key = prismTerm(term);
+          if (key && typeof value === "number" && Number.isFinite(value)) {
+            constraints[key] = { type: "CONST", value };
+          } else unwrittenConstraints.push(term);
+        }
+        const boundParams = (params.bounds ?? {}) as Record<string, unknown>;
+        for (const [term, bound] of Object.entries(boundParams)) {
+          const key = prismTerm(term);
+          const pair = Array.isArray(bound) ? bound : [];
+          const lo = typeof pair[0] === "number" && Number.isFinite(pair[0]) ? pair[0] : null;
+          const hi = typeof pair[1] === "number" && Number.isFinite(pair[1]) ? pair[1] : null;
+          if (!key || (lo === null && hi === null) || constraints[key]) {
+            unwrittenConstraints.push(term);
+          } else if (lo !== null && hi !== null) {
+            // One constraint slot per parameter in the format the
+            // importer reads: a two-sided bound cannot round-trip
+            // whole, so it is named in the warning below instead of
+            // silently keeping one side.
+            unwrittenConstraints.push(term);
+          } else if (lo !== null) constraints[key] = { type: "GREATER", value: lo };
+          else constraints[key] = { type: "LESS", value: hi! };
+        }
+        const fitXMin = typeof params.fitXMin === "number" && Number.isFinite(params.fitXMin) ? params.fitXMin : undefined;
+        const fitXMax = typeof params.fitXMax === "number" && Number.isFinite(params.fitXMax) ? params.fitXMax : undefined;
         setJson(`analyses/${analysisUid}/parameters.json`, {
           "@class": "AnalysisParameters",
           analysisClass: "NONLINEAR_REGRESSION",
@@ -1570,10 +1612,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           version: "0.0.0",
           content: {
             data: {
-              handleReplicatesAs: "INDIVIDUAL",
+              handleReplicatesAs: params.replicates === "means" ? "AVERAGE" : "INDIVIDUAL",
               range: {
-                minX: { enabled: false, value: "undefined" },
-                maxX: { enabled: false, value: "undefined" },
+                minX: fitXMin !== undefined ? { enabled: true, value: fitXMin } : { enabled: false, value: "undefined" },
+                maxX: fitXMax !== undefined ? { enabled: true, value: fitXMax } : { enabled: false, value: "undefined" },
               },
             },
             model: {
@@ -1597,7 +1639,7 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                     }
                   : {}),
               },
-              constraints: {},
+              constraints,
               initialValues: {},
             },
             // Seq 705: the Confidence tab's CI method round-trips.
@@ -1633,12 +1675,9 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         if (params.weightExponent !== undefined) nlregBits.push(`its weight exponent (${String(params.weightExponent)})`);
         if (params.maxIterations !== undefined) nlregBits.push(`its maximum iterations (${String(params.maxIterations)})`);
         if (typeof params.convergence === "string" && params.convergence !== "medium") nlregBits.push(`its convergence criterion (${params.convergence})`);
-        if (params.replicates === "means") nlregBits.push("its fit-replicates-as-means setting");
         if (params.cleanedData === true) nlregBits.push("its cleaned-data table setting");
         if (params.dontFit === true) nlregBits.push("its don't-fit setting");
-        if (params.fitXMin !== undefined || params.fitXMax !== undefined) nlregBits.push("its fit X-range restriction");
-        if (params.fixed && typeof params.fixed === "object" && Object.keys(params.fixed).length) nlregBits.push(`its fixed parameters (${Object.keys(params.fixed).join(", ")})`);
-        if (params.bounds && typeof params.bounds === "object" && Object.keys(params.bounds).length) nlregBits.push(`its bounds (${Object.keys(params.bounds).join(", ")})`);
+        if (unwrittenConstraints.length) nlregBits.push(`its constraints on ${unwrittenConstraints.join(", ")} (not representable as Prism constraints)`);
         if (params.fixedConstants && typeof params.fixedConstants === "object" && Object.keys(params.fixedConstants).length) nlregBits.push("its fixed-parameter info-constant hooks");
         if (params.boundsConstants && typeof params.boundsConstants === "object" && Object.keys(params.boundsConstants).length) nlregBits.push("its bounds info-constant hooks");
         if (typeof params.compareModel === "string") nlregBits.push("its model comparison");
