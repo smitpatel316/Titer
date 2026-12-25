@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.19.0", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.20.0", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.19.0", "package.json must be bumped to 2.19.0");
+    strictEqual(ver, "2.20.0", "package.json must be bumped to 2.20.0");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
@@ -364,12 +364,12 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
     ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
     ok(
-      cffDate !== "2026-12-23",
-      "CITATION.cff date must not be the 2.17.0 release date (2.19.0 ships the same day as 2.18.0, 2026-12-24)",
+      cffDate !== "2026-12-24",
+      "CITATION.cff date must not be the 2.19.0 release date (2.20.0 ships 2026-12-25)",
     );
     ok(
-      cffDate !== undefined && cffDate >= "2026-12-24",
-      "CITATION.cff date must be on/after the 2.19.0 publish date",
+      cffDate !== undefined && cffDate >= "2026-12-25",
+      "CITATION.cff date must be on/after the 2.20.0 publish date",
     );
     const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
     ok(
