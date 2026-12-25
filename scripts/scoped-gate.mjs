@@ -135,10 +135,15 @@ function cacheFor(names) {
 function gate(requested) {
   // Sweep 167: --list anywhere used to list-and-PASS, swallowing
   // unknown legs beside it and running nothing. Alone or never.
-  if (!requested.length || (requested.length === 1 && requested[0] === "--list")) {
+  if (requested.length === 1 && requested[0] === "--list") {
     console.log("npm run gate:scope -- <leg> [<leg> …]");
     console.log([...legs.keys()].join(", "));
     return;
+  }
+  // Sweep 171: an empty invocation PASSed running nothing — a
+  // mistyped/empty leg list in a gate script read as green.
+  if (!requested.length) {
+    throw new Error("no gate leg requested — pass at least one leg (or --list)");
   }
   for (const name of requested) {
     if (!legs.has(name)) throw new Error(`Unknown gate leg: ${name}`);

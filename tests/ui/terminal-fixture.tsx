@@ -101,6 +101,11 @@ function TerminalFixture() {
   const [open, setOpen] = React.useState(true);
   const [height, setHeight] = React.useState(240);
   const transport = React.useMemo(() => new MockShellTransport(), []);
+  // Sweep 171: expose the transport so the spec can poll the
+  // observable running state — the echoed line + single prompt
+  // look identical before Enter is pressed.
+  (window as unknown as { __TITER_TERMINAL_TRANSPORT__?: MockShellTransport })
+    .__TITER_TERMINAL_TRANSPORT__ = transport;
   return (
     <div style={{ width: "100vw", height: "100vh" }} className="flex h-full flex-col">
       {/* AppShell's middle row: the sheet the dock reflows around. */}

@@ -48,6 +48,13 @@ for (let i = 2; i < process.argv.length; i++) {
     process.exit(2);
   }
 }
+// Sweep 171: --check + --update-baseline together always PASSed —
+// update raised the floor to current first, then check compared
+// current against itself. They are opposite operations; refuse.
+if (check && update) {
+  console.error("coverage: --check and --update-baseline are mutually exclusive — update raises the floor, check verifies against it; run one");
+  process.exit(2);
+}
 if (!canUpdateBaseline({ update, wholeSuite })) {
   console.error("coverage: --update-baseline needs --whole-suite attestation (raw is the whole suite, " +
     "unsharded or all shards merged) — subset raw must not raise the floor");

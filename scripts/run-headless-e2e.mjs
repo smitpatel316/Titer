@@ -64,7 +64,10 @@ export function coverageRawDir(env = {}) {
     if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) {
       throw new Error(`TITER_E2E_PORT must be a port number, got ${port}`);
     }
-    if (port !== "4178") return `coverage/raw-${port}`;
+    // Sweep 171: normalize (04178 is the default port, not a
+    // distinct raw-04178 lane Playwright would never use).
+    const normalized = String(Number(port));
+    if (normalized !== "4178") return `coverage/raw-${normalized}`;
   }
   return "coverage/raw";
 }

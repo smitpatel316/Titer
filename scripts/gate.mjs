@@ -112,11 +112,13 @@ export function pinNeeded(changedFiles) {
   // Sweep 163 C5: index.html, public/**, converter manifests,
   // rust-toolchain and .cargo/** all change behavior/build.
   const behavior = changedFiles.filter((f) =>
+    // Sweep 171: engine.html, eslint/prettier config and
+    // .gitattributes (line-ending/binary rules) likewise.
     // Sweep 167: CI workflows, the e2e harness and toolchain pins
     // change what runs/how it builds exactly like scripts/ does —
     // a workflow-only diff used to SKIP the FAIL-on-base pin run.
     /^(src|src-tauri|converter|scripts|public|\.cargo|\.github|e2e)\//.test(f) ||
-    /^(index\.html|rust-toolchain(\.toml)?|package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|tsconfig.*\.json|\.npmrc|\.nvmrc|\.node-version|Dockerfile.*|Makefile)$/.test(f),
+    /^(index\.html|engine\.html|rust-toolchain(\.toml)?|package\.json|package-lock\.json|vite\.config\.ts|playwright\.config\.ts|eslint\.config\.mjs|tsconfig.*\.json|\.npmrc|\.nvmrc|\.node-version|\.prettierrc\.json|\.gitattributes|Dockerfile.*|Makefile)$/.test(f),
   );
   return { needed: behavior.length > 0, behavior };
 }
