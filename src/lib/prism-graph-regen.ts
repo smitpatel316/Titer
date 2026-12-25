@@ -286,14 +286,22 @@ interface PrismDataSetJson {
  *  table to resolve it to. It resolves to the imported analysis instead:
  *  Titer draws the fit from the linked analysis (regAnalysisId), never
  *  from Prism's derived values. */
-const isFittedLineDataset = (set: PrismDataSetJson): boolean =>
+const isFittedLineDataset = (
+  set: PrismDataSetJson,
+  corroboratedOwner: boolean,
+): boolean =>
   (set.attributes ?? []).includes("DS_ATTR_LINE") ||
   // Lane A: a nonlinear fit's "Curve" result datasets (the fitted
   // curve and its band, plotted on the data graph) carry
   // DS_ATTR_NO_SYM without DS_ATTR_LINE in the profile specimens —
   // derived curve values with no source table, resolving to the
   // owning fit exactly like a fitted line.
-  (set.attributes ?? []).includes("DS_ATTR_NO_SYM");
+  // Sweep 173: DS_ATTR_NO_SYM alone is not evidence of a fitted
+  // curve — a raw line-only series (symbols hidden) carries it too,
+  // and treating it as a fitted line silently dropped that series.
+  // Require corroboration: the importer proved an owning analysis
+  // for this dataset (or recorded it ambiguous between analyses).
+  (corroboratedOwner && (set.attributes ?? []).includes("DS_ATTR_NO_SYM"));
 
 /** Read one JSON file from the ZIP, or null when it is missing or isn't valid JSON.
  *  Sweep 105: the cap refusal is NOT swallowed here — readZipTextCapped
@@ -456,7 +464,13 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
         rocRefs.push(index.rocGraphByResultDatasetUid[uid]);
       } else if (index.resultGraphByDatasetUid?.[uid]) {
         resultRefs.push(index.resultGraphByDatasetUid[uid]);
-      } else if (isFittedLineDataset(set)) {
+      } else if (
+        isFittedLineDataset(
+          set,
+          index.analysisNodeByLineDatasetUid?.[uid] !== undefined ||
+            (index.ambiguousLineDatasetUids?.includes(uid) ?? false),
+        )
+      ) {
         lineUids.push(uid);
       } else {
         unresolvable = true;
@@ -773,6 +787,16 @@ export async function planGraphRegeneration(zip: JSZip, converted: ConvertResult
     });
     if (!mapping.reconstructible) {
       pushUnreconstructible(mapping.reason, first.table.nodeId, first.table.name);
+      continue;
+    }
+    // Sweep 173: a second fitted curve rides only on an xy-scatter;
+    // on any other mapped type it was silently dropped from the plan.
+    if (secondLineOwner && mapping.graphType !== "xy-scatter") {
+      pushUnreconstructible(
+        "The graph plots two fitted curves, which Titer can only draw on an XY scatter graph.",
+        first.table.nodeId,
+        first.table.name,
+      );
       continue;
     }
     const linkedId = mapping.linkedAnalysisId;
@@ -1146,9 +1170,13 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       linkId = linkedId;
     }
     let secondLinkId: string | undefined;
-    if (plan.secondLinkedAnalysisId && graphType === plan.graphType) {
-      if (graphType !== "xy-scatter") {
-        throw new Error(`A second fitted curve only applies to an XY scatter graph — not to “${graphType}”.`);
+    if (plan.secondLinkedAnalysisId) {
+      // Sweep 173: a graph-type override silently dropped the second
+      // fitted curve; refuse like the first linked analysis instead.
+      if (graphType !== plan.graphType || graphType !== "xy-scatter") {
+        throw new Error(
+          `A second fitted curve only applies to the planned XY scatter graph — not to “${graphType}”. Skip the graph or keep its planned type so the second curve is not lost.`,
+        );
       }
       const second = state.nodes[plan.secondLinkedAnalysisId];
       if (!second || second.type !== "analysis" || second.parentId !== tableId) {
@@ -1177,6 +1205,9 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
     const { options: remapped, dropped } = remapGraphOptions(options, idMap);
     if (linkOption !== "none" && dropped.includes(linkOption)) {
       report.warnings.push(`“${name}”: the linked analysis is gone, so the graph was built without it.`);
+    }
+    if (secondLinkId && dropped.includes("regAnalysisId2")) {
+      report.warnings.push(`“${name}”: the second fitted curve's analysis is gone, so the graph was built without it.`);
     }
     resolvedById.set(plan.proposalId, { plan, graphType, options: remapped ?? options, name });
   }

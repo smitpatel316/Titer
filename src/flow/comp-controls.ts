@@ -86,10 +86,38 @@ export function computeSpilloverFromControls(
   const fluorochromes = [...opts.fluorochromes];
   const n = fluorochromes.length;
   if (n < 2) return { error: "Compensation requires at least 2 fluorochromes." };
-
+  if (fluorochromes.some((f) => !f.trim()) || new Set(fluorochromes).size !== n) {
+    return { error: "Fluorochrome names must be non-empty and unique." };
+  }
   const method = opts.method ?? "median";
+  if (method !== "median" && method !== "ols") {
+    return { error: `Unknown method "${String(method)}".` };
+  }
   const qPos = opts.topPositiveQuantile ?? 0.15;
   const qNeg = opts.bottomNegativeQuantile ?? 0.25;
+  // Sweep 173: quantiles are fractions of events; unvalidated values
+  // (<= 0, >= 1, NaN, or overlapping positive/negative gates) silently
+  // produced arbitrary gates.
+  if (!Number.isFinite(qPos) || qPos <= 0 || qPos >= 1) {
+    return { error: "topPositiveQuantile must be finite and strictly between 0 and 1." };
+  }
+  if (!Number.isFinite(qNeg) || qNeg <= 0 || qNeg >= 1) {
+    return { error: "bottomNegativeQuantile must be finite and strictly between 0 and 1." };
+  }
+  if (qPos + qNeg >= 1) {
+    return { error: "topPositiveQuantile + bottomNegativeQuantile must be < 1 (gates would overlap)." };
+  }
+  if (opts.unstained) {
+    for (const det of fluorochromes) {
+      const col = opts.unstained[det];
+      if (!col || col.length === 0) {
+        return { error: `Unstained control is missing detector channel "${det}".` };
+      }
+      if (col.some((v) => !Number.isFinite(v))) {
+        return { error: `Unstained control channel "${det}" contains non-finite values.` };
+      }
+    }
+  }
   const warnings: string[] = [];
   const diagnostics: CompChannelDiagnostic[] = [];
   const matrix: number[][] = Array.from({ length: n }, () => Array.from({ length: n }, () => 0));
@@ -109,6 +137,28 @@ export function computeSpilloverFromControls(
       if (!col || col.length !== primary.length) {
         return { error: `Control tube "${fluor}" is missing matching detector channel "${det}".` };
       }
+      if (col.some((v) => !Number.isFinite(v))) {
+        return { error: `Control tube "${fluor}" channel "${det}" contains non-finite values.` };
+      }
+    }
+    // Sweep 173: mask lengths were unchecked — a short mask silently
+    // gated only its prefix, a long one was truncated.
+    for (const [label, mask] of [
+      ["positiveMask", tube.positiveMask],
+      ["negativeMask", tube.negativeMask],
+    ] as const) {
+      if (mask && mask.length !== primary.length) {
+        return {
+          error: `Control tube "${fluor}" ${label} length (${mask.length}) does not match its event count (${primary.length}).`,
+        };
+      }
+    }
+    if (
+      tube.positiveMask &&
+      tube.negativeMask &&
+      tube.positiveMask.some((pos, k) => pos && tube.negativeMask![k])
+    ) {
+      return { error: `Control tube "${fluor}" positive and negative masks overlap.` };
     }
 
     let posIdx: number[] = [];
@@ -138,8 +188,13 @@ export function computeSpilloverFromControls(
     const negPrimaryMedian = median(negPrimaryVals);
     const denom = posPrimaryMedian - negPrimaryMedian;
 
-    if (!Number.isFinite(denom) || Math.abs(denom) <= 1e-9) {
-      return { error: `Control tube "${fluor}" has zero primary signal separation (pos == neg).` };
+    // Sweep 173: a negative separation (positive median below the
+    // negative median) previously returned a "validated" matrix with
+    // inverted spillovers; only denom > 0 is a usable control.
+    if (!Number.isFinite(denom) || denom <= 1e-9) {
+      return {
+        error: `Control tube "${fluor}" has no positive primary signal separation (pos median must exceed neg median).`,
+      };
     }
 
     diagnostics.push({
@@ -151,6 +206,11 @@ export function computeSpilloverFromControls(
       conditionOk: denom > 0,
     });
 
+    if (method === "ols" && negIdx.length === 0 && opts.unstained) {
+      warnings.push(
+        `OLS spillover for "${fluor}" used positive-gated events only (unstained baseline has no paired negative events).`,
+      );
+    }
     for (let j = 0; j < n; j++) {
       if (i === j) {
         matrix[i]![j] = 1;
@@ -160,7 +220,16 @@ export function computeSpilloverFromControls(
       const detVals = tube.channels[det]!;
       let spill: number;
       if (method === "ols") {
-        spill = olsSlope(primary, detVals);
+        // Sweep 173: regress over the gated (positive + negative)
+        // events only — ungated events (debris, doublets, the other
+        // population) previously drove the slope. With an unstained
+        // baseline there are no paired negative events in this tube,
+        // so the positive gate alone is used and disclosed.
+        const gatedIdx = [...posIdx, ...negIdx];
+        spill = olsSlope(
+          gatedIdx.map((k) => primary[k]!),
+          gatedIdx.map((k) => detVals[k]!),
+        );
       } else {
         const posDetMed = median(posIdx.map((k) => detVals[k]!));
         const negDetVals =

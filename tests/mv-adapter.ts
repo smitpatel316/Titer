@@ -2,7 +2,7 @@
 // S2-2 regression tests: Multiple Variables classic-analysis role adapters.
 // Run: node --import tsx tests/mv-adapter.ts
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
-import { readTable } from "../src/lib/dataset";
+import { isGrouped, readTable } from "../src/lib/dataset";
 import {
   adaptMvToColumnTable,
   adaptMvToGroupedTable,
@@ -94,6 +94,64 @@ check("adapters refuse missing role columns loudly", () => {
   ok("error" in adaptMvToColumnTable(mvTable, { response: "Nope", group: "Treatment" }));
   ok("error" in adaptMvToGroupedTable(mvTable, { response: "Response", rowFactor: "Nope", colFactor: "Treatment" }));
   ok("error" in adaptMvToXyTable(mvTable, { x: "Nope", y: "Response" }));
+});
+
+// ── Sweep 173 pins ──────────────────────────────────────────────────
+
+check("sweep173 A8: all four adapters skip excluded cells and count them dropped", () => {
+  // Exclude row 2 (S3, Drug/T0/15) response cell: columns Title=0,
+  // Subject=1, Treatment=2, Timepoint=3, Response=4, Dose=5, Event=6.
+  const withExcluded: TableData = { ...mvTable, excluded: ["2,4"] };
+  const col = adaptMvToColumnTable(withExcluded, { response: "Response", group: "Treatment" });
+  ok(!("error" in col));
+  strictEqual(col.droppedRows, 2); // excluded + missing response
+  deepStrictEqual(readTable(col.table).columns[1]!.values, [18, 22]); // Drug without 15
+  const grp = adaptMvToGroupedTable(withExcluded, {
+    response: "Response",
+    rowFactor: "Timepoint",
+    colFactor: "Treatment",
+  });
+  ok(!("error" in grp));
+  strictEqual(grp.droppedRows, 2);
+  const xy = adaptMvToXyTable(withExcluded, { x: "Dose", y: "Response", seriesBy: "Treatment" });
+  ok(!("error" in xy));
+  strictEqual(xy.droppedRows, 2);
+  // Survival: exclude an Event cell instead.
+  const survExcluded: TableData = { ...mvTable, excluded: ["0,6"] };
+  const surv = adaptMvToSurvivalTable(survExcluded, { time: "Dose", event: "Event", group: "Treatment" });
+  ok(!("error" in surv));
+  strictEqual(surv.droppedRows, 1);
+  strictEqual(surv.table.rows.length, mvTable.rows.length - 1);
+});
+
+check("sweep173 A9: grouped adapter carries groups/replicates; bad level/dup names refuse", () => {
+  const grp = adaptMvToGroupedTable(mvTable, {
+    response: "Response",
+    rowFactor: "Timepoint",
+    colFactor: "Treatment",
+  });
+  ok(!("error" in grp));
+  strictEqual(grp.table.groups, 2);
+  strictEqual(grp.table.replicates, 2);
+  ok(isGrouped(grp.table), "adapted grouped table must read as grouped");
+  // Level name with ":" corrupts Level:Y1 encoding.
+  const colon: TableData = {
+    columns: ["Title", "Response", "Row", "Col"],
+    rows: [["1", "5", "T0", "Drug:10mg"]],
+  };
+  ok("error" in adaptMvToGroupedTable(colon, { response: "Response", rowFactor: "Row", colFactor: "Col" }));
+  // Group named Title duplicates the leading column.
+  const title: TableData = {
+    columns: ["Title", "Response", "Group"],
+    rows: [["1", "5", "Title"]],
+  };
+  ok("error" in adaptMvToColumnTable(title, { response: "Response", group: "Group" }));
+  // Duplicate source column names resolve ambiguously.
+  const dup: TableData = {
+    columns: ["Title", "Response", "Response", "Group"],
+    rows: [["1", "5", "6", "A"]],
+  };
+  ok("error" in adaptMvToColumnTable(dup, { response: "Response", group: "Group" }));
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

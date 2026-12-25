@@ -139,4 +139,86 @@ check("buildBatchGateSummaryTable builds Prism-ready %Total, %Parent, and MFI co
   strictEqual(res.table.rows[0]![pctTotalIdx], "10");
 });
 
+// ── Sweep 173 pins ──────────────────────────────────────────────────
+
+check("sweep173 A10: OLS over gated events; denom/quantile/mask/unstained validation", () => {
+  // Ungated outlier events (mask false/false) must not drive OLS.
+  const tubes: CompControlTube[] = [
+    {
+      fluorochrome: "A",
+      channels: { A: [100, 100, 10000, 10000, 5000], B: [50, 50, 2000, 2000, 5000] },
+      positiveMask: [false, false, true, true, false],
+      negativeMask: [true, true, false, false, false],
+    },
+    {
+      fluorochrome: "B",
+      channels: { A: [50, 50, 1000, 1000, 5000], B: [100, 100, 10000, 10000, 5000] },
+      positiveMask: [false, false, true, true, false],
+      negativeMask: [true, true, false, false, false],
+    },
+  ];
+  const ols = computeSpilloverFromControls(tubes, { fluorochromes: ["A", "B"], method: "ols" });
+  ok(!("error" in ols));
+  ok(Math.abs(ols.spillover.matrix[0]![1]! - 1950 / 9900) < 1e-9, `OLS gated spill ${ols.spillover.matrix[0]![1]}`);
+  // Negative separation (pos median below neg) refuses.
+  const inverted: CompControlTube[] = [
+    { fluorochrome: "A", channels: { A: [10000, 10000, 100, 100], B: [50, 50, 2000, 2000] },
+      positiveMask: [false, false, true, true], negativeMask: [true, true, false, false] },
+    tubes[1]!,
+  ];
+  ok("error" in computeSpilloverFromControls(inverted, { fluorochromes: ["A", "B"] }));
+  // Quantiles, mask length, unstained channels validated.
+  ok("error" in computeSpilloverFromControls(tubes, { fluorochromes: ["A", "B"], topPositiveQuantile: 0 }));
+  ok("error" in computeSpilloverFromControls(tubes, { fluorochromes: ["A", "B"], bottomNegativeQuantile: 1.5 }));
+  ok("error" in computeSpilloverFromControls(tubes, {
+    fluorochromes: ["A", "B"], topPositiveQuantile: 0.6, bottomNegativeQuantile: 0.6,
+  }));
+  const shortMask: CompControlTube[] = [
+    { ...tubes[0]!, positiveMask: [true, true] },
+    tubes[1]!,
+  ];
+  ok("error" in computeSpilloverFromControls(shortMask, { fluorochromes: ["A", "B"] }));
+  ok("error" in computeSpilloverFromControls(tubes, {
+    fluorochromes: ["A", "B"], unstained: { A: [10, 10] },
+  }));
+});
+
+check("sweep173 A11: batch-gate validation, dupes, cycles, zero-count MFI, full precision", () => {
+  const res = buildBatchGateSummaryTable([
+    {
+      sampleName: "S1",
+      totalEvents: 10000000,
+      populations: [
+        { name: "Rare", count: 1 },
+        { name: "Rare", count: 999 },
+        { name: "Empty", count: 0, mfi: { APC: 123 } },
+        { name: "Self", parentName: "Self", count: 10 },
+        { name: "Bad", count: -3 },
+      ],
+    },
+  ]);
+  const col = (name: string) => res.table.columns.indexOf(name);
+  strictEqual(res.table.rows[0]![col("Rare Count")], "1"); // first duplicate kept
+  ok(Math.abs(Number(res.table.rows[0]![col("Rare %Total")]) - 0.00001) < 1e-12); // not rounded to 0
+  strictEqual(res.table.rows[0]![col("Empty MFI (APC)")], null); // zero-count MFI undefined
+  strictEqual(res.table.rows[0]![col("Self %Parent")], null); // self-parent cycle
+  strictEqual(res.table.rows[0]![col("Bad Count")], null);
+  ok(res.warnings.some((w) => w.includes("more than once")), res.warnings.join(" | "));
+  ok(res.warnings.some((w) => w.includes("cyclic")), res.warnings.join(" | "));
+  ok(res.warnings.some((w) => w.includes("Bad")), res.warnings.join(" | "));
+  // Two-population parent cycle.
+  const cyc = buildBatchGateSummaryTable([
+    {
+      sampleName: "S2",
+      totalEvents: 100,
+      populations: [
+        { name: "P", parentName: "Q", count: 10 },
+        { name: "Q", parentName: "P", count: 20 },
+      ],
+    },
+  ]);
+  strictEqual(cyc.table.rows[0]![cyc.table.columns.indexOf("P %Parent")], null);
+  ok(cyc.warnings.some((w) => w.includes("cyclic")));
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -17,6 +17,45 @@ function parseFinite(raw: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Sweep 173: excluded cells (`"row,col"` keys) read as blank in every
+ *  analysis via readTable(); the adapters read raw rows, so they must
+ *  skip a row when any role cell is excluded (counted as dropped). */
+function excludedSet(data: TableData): Set<string> {
+  return new Set(data.excluded ?? []);
+}
+function isExcluded(excluded: Set<string>, row: number, cols: readonly number[]): boolean {
+  return cols.some((col) => excluded.has(`${row},${col}`));
+}
+
+/** Sweep 173: a duplicated source column name made role resolution
+ *  silently take the first match. Refuse ambiguous role columns. */
+function duplicateRoleError(data: TableData, names: readonly string[]): string | null {
+  for (const name of names) {
+    if (data.columns.filter((c) => c === name).length > 1) {
+      return `Column "${name}" appears more than once; rename the duplicates so roles resolve unambiguously.`;
+    }
+  }
+  return null;
+}
+
+/** Sweep 173: an output level/group name containing ":" corrupts the
+ *  grouped sub-column encoding (`Level:Y1` splits at the first ":"),
+ *  and "Title" (or another reserved output column) duplicates the
+ *  leading column. Refuse both instead of emitting a corrupt table. */
+function levelNameError(
+  name: string,
+  reserved: readonly string[] = ["Title"],
+  rejectColon = true,
+): string | null {
+  if (rejectColon && name.includes(":")) {
+    return `Level name "${name}" contains ":", which the grouped sub-column encoding cannot represent; rename the level.`;
+  }
+  if (reserved.includes(name)) {
+    return `Level name "${name}" duplicates a reserved output column; rename the level.`;
+  }
+  return null;
+}
+
 /** Adapt an MV table into a canonical Column table (`["Title", ...groups]`). */
 export function adaptMvToColumnTable(
   data: TableData,
@@ -26,18 +65,28 @@ export function adaptMvToColumnTable(
   const gIdx = colIndex(data, roles.group);
   if (rIdx < 0) return { error: `Response column "${roles.response}" not found.` };
   if (gIdx < 0) return { error: `Group column "${roles.group}" not found.` };
+  const dupErr = duplicateRoleError(data, [roles.response, roles.group]);
+  if (dupErr) return { error: dupErr };
+  const excluded = excludedSet(data);
 
   const buckets = new Map<string, string[]>();
   const discoveredOrder: string[] = [];
   let droppedRows = 0;
 
-  for (const row of data.rows) {
+  for (let r = 0; r < data.rows.length; r++) {
+    const row = data.rows[r]!;
+    if (isExcluded(excluded, r, [rIdx, gIdx])) {
+      droppedRows++;
+      continue;
+    }
     const val = parseFinite(row[rIdx]);
     const grp = (row[gIdx] ?? "").trim();
     if (val === null || !grp) {
       droppedRows++;
       continue;
     }
+    const nameErr = levelNameError(grp, ["Title"], false);
+    if (nameErr) return { error: nameErr };
     if (!buckets.has(grp)) {
       buckets.set(grp, []);
       discoveredOrder.push(grp);
@@ -70,13 +119,21 @@ export function adaptMvToGroupedTable(
   if (yIdx < 0) return { error: `Response column "${roles.response}" not found.` };
   if (rIdx < 0) return { error: `Row factor column "${roles.rowFactor}" not found.` };
   if (cIdx < 0) return { error: `Column factor column "${roles.colFactor}" not found.` };
+  const dupErr = duplicateRoleError(data, [roles.response, roles.rowFactor, roles.colFactor]);
+  if (dupErr) return { error: dupErr };
+  const excluded = excludedSet(data);
 
   const rowLevels: string[] = [];
   const colLevels: string[] = [];
   const cellMap = new Map<string, string[]>();
   let droppedRows = 0;
 
-  for (const row of data.rows) {
+  for (let r = 0; r < data.rows.length; r++) {
+    const row = data.rows[r]!;
+    if (isExcluded(excluded, r, [yIdx, rIdx, cIdx])) {
+      droppedRows++;
+      continue;
+    }
     const val = parseFinite(row[yIdx]);
     const rl = (row[rIdx] ?? "").trim();
     const cl = (row[cIdx] ?? "").trim();
@@ -84,6 +141,8 @@ export function adaptMvToGroupedTable(
       droppedRows++;
       continue;
     }
+    const nameErr = levelNameError(cl);
+    if (nameErr) return { error: nameErr };
     if (!rowLevels.includes(rl)) rowLevels.push(rl);
     if (!colLevels.includes(cl)) colLevels.push(cl);
     const key = `${rl}\0${cl}`;
@@ -118,7 +177,15 @@ export function adaptMvToGroupedTable(
     return out;
   });
 
-  return { table: { columns, rows }, rowLevels, colLevels, maxReplicates, droppedRows };
+  // Sweep 173: carry groups/replicates so isGrouped(table) holds and
+  // grouped analyses read the sub-columns as replicates of each level.
+  return {
+    table: { columns, rows, groups: colLevels.length, replicates: maxReplicates },
+    rowLevels,
+    colLevels,
+    maxReplicates,
+    droppedRows,
+  };
 }
 
 /** Adapt an MV table into an XY table (`["Title", xName, ...seriesCols]`). */
@@ -132,6 +199,12 @@ export function adaptMvToXyTable(
   if (xIdx < 0) return { error: `X column "${roles.x}" not found.` };
   if (yIdx < 0) return { error: `Y column "${roles.y}" not found.` };
   if (roles.seriesBy && sIdx < 0) return { error: `Series column "${roles.seriesBy}" not found.` };
+  const dupErr = duplicateRoleError(
+    data,
+    roles.seriesBy ? [roles.x, roles.y, roles.seriesBy] : [roles.x, roles.y],
+  );
+  if (dupErr) return { error: dupErr };
+  const excluded = excludedSet(data);
 
   const xOrder: number[] = [];
   const xSet = new Set<number>();
@@ -139,7 +212,12 @@ export function adaptMvToXyTable(
   const buckets = new Map<string, string[]>();
   let droppedRows = 0;
 
-  for (const row of data.rows) {
+  for (let r = 0; r < data.rows.length; r++) {
+    const row = data.rows[r]!;
+    if (isExcluded(excluded, r, sIdx >= 0 ? [xIdx, yIdx, sIdx] : [xIdx, yIdx])) {
+      droppedRows++;
+      continue;
+    }
     const xv = parseFinite(row[xIdx]);
     const yv = parseFinite(row[yIdx]);
     const sv = sIdx >= 0 ? (row[sIdx] ?? "").trim() : roles.y;
@@ -147,6 +225,8 @@ export function adaptMvToXyTable(
       droppedRows++;
       continue;
     }
+    const nameErr = levelNameError(sv, ["Title", roles.x]);
+    if (nameErr) return { error: nameErr };
     if (!xSet.has(xv)) {
       xSet.add(xv);
       xOrder.push(xv);
@@ -196,6 +276,12 @@ export function adaptMvToSurvivalTable(
   if (tIdx < 0) return { error: `Time column "${roles.time}" not found.` };
   if (eIdx < 0) return { error: `Event column "${roles.event}" not found.` };
   if (roles.group && gIdx < 0) return { error: `Group column "${roles.group}" not found.` };
+  const dupErr = duplicateRoleError(
+    data,
+    roles.group ? [roles.time, roles.event, roles.group] : [roles.time, roles.event],
+  );
+  if (dupErr) return { error: dupErr };
+  const excluded = excludedSet(data);
 
   const records: { time: number; event: 0 | 1; group: string }[] = [];
   const groups: string[] = [];
@@ -203,6 +289,10 @@ export function adaptMvToSurvivalTable(
 
   for (let i = 0; i < data.rows.length; i++) {
     const row = data.rows[i]!;
+    if (isExcluded(excluded, i, gIdx >= 0 ? [tIdx, eIdx, gIdx] : [tIdx, eIdx])) {
+      droppedRows++;
+      continue;
+    }
     const tv = parseFinite(row[tIdx]);
     const ev = parseFinite(row[eIdx]);
     const grp = gIdx >= 0 ? (row[gIdx] ?? "").trim() : "Cohort";
@@ -210,6 +300,8 @@ export function adaptMvToSurvivalTable(
       droppedRows++;
       continue;
     }
+    const nameErr = levelNameError(grp, ["Title", "Time"], false);
+    if (nameErr) return { error: nameErr };
     if (tv < 0) return { error: `Negative survival time at row ${i + 1}.` };
     if (ev !== 0 && ev !== 1) {
       return { error: `Survival event indicator at row ${i + 1} must be 0 (censored) or 1 (event), got ${ev}.` };

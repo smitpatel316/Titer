@@ -62,13 +62,57 @@ export function buildBatchGateSummaryTable(
     }
   }
 
+  const validCount = (value: number): boolean =>
+    Number.isFinite(value) && Number.isInteger(value) && value >= 0;
+
+  const seenSamples = new Set<string>();
   const rows: (string | null)[][] = samples.map((s) => {
-    const byName = new Map(s.populations.map((p) => [p.name, p]));
+    // Sweep 173: duplicate populations in a sample were silently
+    // collapsed (last won in the map); keep the first and warn.
+    const byName = new Map<string, BatchGatePopulation>();
+    for (const pop of s.populations) {
+      if (byName.has(pop.name)) {
+        warnings.push(
+          `Sample "${s.sampleName}" lists population "${pop.name}" more than once; keeping the first.`,
+        );
+        continue;
+      }
+      byName.set(pop.name, pop);
+    }
     const row: (string | null)[] = [s.sampleName];
     if (hasGroup) row.push(s.group ?? null);
+    if (seenSamples.has(s.sampleName)) {
+      warnings.push(`Sample name "${s.sampleName}" appears more than once.`);
+    }
+    seenSamples.add(s.sampleName);
 
-    if (s.totalEvents <= 0) {
+    const totalValid = validCount(s.totalEvents);
+    if (!totalValid) {
+      warnings.push(
+        `Sample "${s.sampleName}" totalEvents (${s.totalEvents}) is not a non-negative integer count.`,
+      );
+    } else if (s.totalEvents === 0) {
       warnings.push(`Sample "${s.sampleName}" has zero total events.`);
+    }
+
+    // Parent-cycle detection (including self-parent): a cycle made
+    // %Parent read 100% (or a meaningless ratio) with no warning.
+    const cyclic = new Set<string>();
+    for (const pop of byName.values()) {
+      const chain = new Set<string>();
+      let cur: BatchGatePopulation | undefined = pop;
+      while (cur?.parentName) {
+        if (chain.has(cur.name)) {
+          cyclic.add(pop.name);
+          break;
+        }
+        chain.add(cur.name);
+        if (cur.parentName === cur.name) {
+          cyclic.add(pop.name);
+          break;
+        }
+        cur = byName.get(cur.parentName);
+      }
     }
 
     for (const name of popNames) {
@@ -78,27 +122,58 @@ export function buildBatchGateSummaryTable(
         for (let i = 0; i < (mfiKeysByPop.get(name) ?? []).length; i++) row.push(null);
         continue;
       }
-      const pctTotal = s.totalEvents > 0 ? (pop.count / s.totalEvents) * 100 : null;
+      const countValid = validCount(pop.count);
+      if (!countValid) {
+        warnings.push(
+          `Sample "${s.sampleName}" population "${pop.name}" count (${pop.count}) is not a non-negative integer count.`,
+        );
+      } else if (totalValid && pop.count > s.totalEvents) {
+        warnings.push(
+          `Sample "${s.sampleName}" population "${pop.name}" count (${pop.count}) exceeds total events (${s.totalEvents}).`,
+        );
+      }
+      const pctTotal =
+        countValid && totalValid && s.totalEvents > 0 ? (pop.count / s.totalEvents) * 100 : null;
       let pctParent: number | null = pctTotal;
       if (pop.parentName) {
-        const parent = byName.get(pop.parentName);
-        if (parent && parent.count > 0) {
-          pctParent = (pop.count / parent.count) * 100;
-        } else {
+        if (cyclic.has(pop.name)) {
           pctParent = null;
           warnings.push(
-            `Sample "${s.sampleName}" population "${pop.name}" references missing/empty parent "${pop.parentName}".`,
+            `Sample "${s.sampleName}" population "${pop.name}" has a cyclic parent chain via "${pop.parentName}".`,
           );
+        } else {
+          const parent = byName.get(pop.parentName);
+          if (parent && validCount(parent.count) && parent.count > 0 && countValid) {
+            if (pop.count > parent.count) {
+              warnings.push(
+                `Sample "${s.sampleName}" population "${pop.name}" count (${pop.count}) exceeds parent "${pop.parentName}" count (${parent.count}).`,
+              );
+            }
+            pctParent = (pop.count / parent.count) * 100;
+          } else {
+            pctParent = null;
+            warnings.push(
+              `Sample "${s.sampleName}" population "${pop.name}" references missing/empty parent "${pop.parentName}".`,
+            );
+          }
         }
       }
+      // Sweep 173: full precision — toFixed(4) rounded a real
+      // 0.00001% to 0.
       row.push(
-        String(pop.count),
-        pctTotal === null ? null : String(Number(pctTotal.toFixed(4))),
-        pctParent === null ? null : String(Number(pctParent.toFixed(4))),
+        countValid ? String(pop.count) : null,
+        pctTotal === null ? null : String(pctTotal),
+        pctParent === null ? null : String(pctParent),
       );
       for (const ch of mfiKeysByPop.get(name) ?? []) {
         const val = pop.mfi?.[ch];
-        row.push(val !== undefined && Number.isFinite(val) ? String(val) : null);
+        // An MFI for a zero-count (or invalid-count) population is
+        // undefined, not a measured fluorescence.
+        row.push(
+          countValid && pop.count > 0 && val !== undefined && Number.isFinite(val)
+            ? String(val)
+            : null,
+        );
       }
     }
     return row;

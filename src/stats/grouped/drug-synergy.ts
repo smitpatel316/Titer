@@ -19,6 +19,10 @@ export interface SynergySummary {
   minScore: number;
   classification: "synergistic" | "additive" | "antagonistic";
   deltaMatrix: number[][];
+  /** Sweep 173: true when the dose grid cannot identify this model
+   *  (Loewe/ZIP need >= 3 positive doses of each drug to fit a Hill
+   *  curve); the scores are then not interpretable. */
+  unidentifiable?: boolean;
 }
 
 export interface DrugSynergyResult {
@@ -27,6 +31,7 @@ export interface DrugSynergyResult {
   loewe: SynergySummary;
   zip: SynergySummary;
   inhibitionMatrix: number[][];
+  notes: string[];
 }
 
 interface HillFit {
@@ -160,6 +165,7 @@ function solveLoeweExpected(a: number, b: number, fitA: HillFit, fitB: HillFit):
 function summarize(
   model: SynergySummary["model"],
   deltaMatrix: number[][],
+  unidentifiable = false,
 ): SynergySummary {
   const combo: number[] = [];
   for (let i = 1; i < deltaMatrix.length; i++) {
@@ -172,7 +178,15 @@ function summarize(
   const minScore = Math.min(...combo);
   const classification =
     meanScore > 10 ? "synergistic" : meanScore < -10 ? "antagonistic" : "additive";
-  return { model, meanScore, maxScore, minScore, classification, deltaMatrix };
+  return {
+    model,
+    meanScore,
+    maxScore,
+    minScore,
+    classification,
+    deltaMatrix,
+    ...(unidentifiable ? { unidentifiable: true } : {}),
+  };
 }
 
 function checkDoses(doses: readonly number[], label: string): string | null {
@@ -202,6 +216,13 @@ export function computeDrugSynergy(input: SynergyInput): DrugSynergyResult | { e
     return { error: `matrix dimensions must match [${nA}][${nB}].` };
   }
 
+  if (
+    input.responseType !== undefined &&
+    input.responseType !== "inhibition" &&
+    input.responseType !== "viability"
+  ) {
+    return { error: `Unknown responseType "${String(input.responseType)}".` };
+  }
   const isViability = input.responseType === "viability";
   const inh: number[][] = [];
   for (let i = 0; i < nA; i++) {
@@ -211,9 +232,40 @@ export function computeDrugSynergy(input: SynergyInput): DrugSynergyResult | { e
       if (!Number.isFinite(v)) {
         return { error: `Non-finite matrix entry at [${i}, ${j}].` };
       }
+      // Sweep 173: responses are percentages; values outside [0, 100]
+      // (on either the inhibition or the viability scale) fed Bliss/
+      // ZIP expectations outside the percentage scale silently.
+      if (v < 0 || v > 100) {
+        return {
+          error: `Matrix entry at [${i}, ${j}] (${v}) is outside the [0, 100] percentage scale.`,
+        };
+      }
       row.push(isViability ? 100 - v : v);
     }
     inh.push(row);
+  }
+  // Sweep 173: a nonzero no-drug control is double-counted by Bliss
+  // (EA and EB both already contain it) and by the ZIP fitted curves
+  // (eMin = control). SynergyFinder-style inputs are baseline-
+  // corrected to a zero control; normalization here would be
+  // ambiguous (subtract vs rescale), so refuse rather than guess.
+  if (Math.abs(inh[0]![0]!) > 1e-9) {
+    return {
+      error:
+        `No-drug control response must be 0 on the inhibition scale (got ${inh[0]![0]}); ` +
+        `baseline-correct the matrix before computing synergy.`,
+    };
+  }
+  const posDosesA = input.dosesA.filter((d) => d > 0).length;
+  const posDosesB = input.dosesB.filter((d) => d > 0).length;
+  const hillUnidentifiable = posDosesA < 3 || posDosesB < 3;
+  const notes: string[] = [];
+  if (hillUnidentifiable) {
+    notes.push(
+      `Loewe and ZIP are unidentifiable with ${posDosesA} / ${posDosesB} positive doses ` +
+        `(>= 3 positive doses of each drug are needed to fit a Hill curve); ` +
+        `their scores are flagged unidentifiable and must not be interpreted.`,
+    );
   }
 
   const monoA = inh.map((r) => r[0]!);
@@ -267,8 +319,9 @@ export function computeDrugSynergy(input: SynergyInput): DrugSynergyResult | { e
   return {
     bliss: summarize("bliss", blissDelta),
     hsa: summarize("hsa", hsaDelta),
-    loewe: summarize("loewe", loeweDelta),
-    zip: summarize("zip", zipDelta),
+    loewe: summarize("loewe", loeweDelta, hillUnidentifiable),
+    zip: summarize("zip", zipDelta, hillUnidentifiable),
     inhibitionMatrix: inh,
+    notes,
   };
 }

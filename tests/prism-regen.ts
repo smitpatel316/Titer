@@ -1283,14 +1283,19 @@ const neg590Tables: FxTable[] = [
 ];
 const neg590LineUid = uid(414);
 const neg590OrphanUid = uid(415);
+const neg590NoSymUid = uid(416);
 const neg590Graphs: FxGraph[] = [
   { uid: uid(420), title: "Line without analysis graph", inputs: [uid(412), neg590LineUid] },
   { uid: uid(421), title: "Line only graph", inputs: [neg590LineUid] },
   { uid: uid(422), title: "Orphan dataset graph", inputs: [neg590OrphanUid] },
+  // Sweep 173: a raw line-only series (DS_ATTR_NO_SYM, no DS_ATTR_LINE,
+  // no proved owning analysis) must not be treated as a fitted line.
+  { uid: uid(423), title: "No-sym orphan graph", inputs: [uid(412), neg590NoSymUid] },
 ];
 const neg590Bytes = await buildFxZip(neg590Tables, neg590Graphs, [], [
   { uid: neg590LineUid, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_LINE", "DS_ATTR_NO_SYM"] },
   { uid: neg590OrphanUid, format: "y_single", attributes: ["DS_ATTR_Y"] },
+  { uid: neg590NoSymUid, format: "y_single", attributes: ["DS_ATTR_Y", "DS_ATTR_NO_SYM"] },
 ]);
 const neg590Converted = await convertPrism(neg590Bytes, "regen-590-negative.prism");
 const neg590Plans = await planGraphRegeneration(await JSZip.loadAsync(neg590Bytes), neg590Converted);
@@ -1315,6 +1320,14 @@ const neg590ByTitle = (title: string) => neg590Plans.find((p) => p.prismTitle ==
   const p = neg590ByTitle("Orphan dataset graph");
   check(
     "R7 a non-line dataset outside any table is still a missing source",
+    !p.reconstructible && (p.reason ?? "").includes("Source table not imported"),
+    p.reason ?? "reconstructible",
+  );
+}
+{
+  const p = neg590ByTitle("No-sym orphan graph");
+  check(
+    "sweep173 DS_ATTR_NO_SYM alone is not a fitted line (raw series not dropped)",
     !p.reconstructible && (p.reason ?? "").includes("Source table not imported"),
     p.reason ?? "reconstructible",
   );
@@ -1930,6 +1943,45 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     JSON.stringify(fitted) === JSON.stringify([{ observed: 3, fitted: 3 }, { observed: 5, fitted: 5 }]),
     JSON.stringify(fitted),
   );
+}
+
+// Sweep 173 A16: overriding the graph type of a two-curve profile
+// plan must refuse, not silently drop the second fitted curve.
+{
+  const bytes = readFileSync(
+    fileURLToPath(new URL("../qa/prism-11/seq701/seq701-profile-4pl-truncated.prism", import.meta.url)),
+  );
+  const converted = await convertPrism(new Uint8Array(bytes), "seq701-profile-4pl-truncated.prism");
+  const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), converted);
+  const plan = plans.find((p) => p.secondLinkedAnalysisId);
+  check("sweep173 profile plan carries a second curve", !!plan, JSON.stringify(plans.map((p) => p.prismTitle)));
+  if (plan) {
+    let threw = "";
+    try {
+      applyRegenDecisions(
+        plans,
+        plans.map((p) => ({
+          proposalId: p.proposalId,
+          action: p.proposalId === plan.proposalId ? ("confirm" as const) : ("skip" as const),
+          ...(p.proposalId === plan.proposalId
+            ? { overrides: { graphType: "logistic-curve" as const } }
+            : {}),
+        })),
+        {
+          getState: () => ({ nodes: converted.project.nodes }),
+          createGraph: () => "sweep173-graph",
+          renameNode: () => {},
+        },
+      );
+    } catch (err) {
+      threw = err instanceof Error ? err.message : String(err);
+    }
+    check(
+      "sweep173 second curve graph-type override refuses instead of dropping it",
+      threw.includes("second fitted curve"),
+      threw || "did not throw",
+    );
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

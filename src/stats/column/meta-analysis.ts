@@ -237,11 +237,36 @@ function studentTQuantileUpper(pUpper: number, df: number): number {
 
 // ── Public API ──────────────────────────────────────────────────────────
 
+function validate2x2(studies: readonly Binary2x2Study[], continuityCorrection: number): void {
+  if (!Number.isFinite(continuityCorrection) || continuityCorrection <= 0) {
+    throw new Error("continuityCorrection must be finite and > 0.");
+  }
+  for (const s of studies) {
+    for (const [label, value] of [
+      ["eventsTreat", s.eventsTreat],
+      ["nTreat", s.nTreat],
+      ["eventsCtrl", s.eventsCtrl],
+      ["nCtrl", s.nCtrl],
+    ] as const) {
+      if (!Number.isFinite(value) || !Number.isInteger(value) || value < 0) {
+        throw new Error(`Study "${s.name}" ${label} must be a non-negative integer count.`);
+      }
+    }
+    if (s.nTreat === 0 || s.nCtrl === 0) {
+      throw new Error(`Study "${s.name}" must have nTreat and nCtrl > 0.`);
+    }
+    if (s.eventsTreat > s.nTreat || s.eventsCtrl > s.nCtrl) {
+      throw new Error(`Study "${s.name}" events cannot exceed the arm size.`);
+    }
+  }
+}
+
 /** Convert 2×2 binary trial counts to log odds ratio + Woolf SE (0.5 correction on zero cells). */
 export function binary2x2ToLogOr(
   studies: readonly Binary2x2Study[],
   continuityCorrection = 0.5,
 ): MetaStudy[] {
+  validate2x2(studies, continuityCorrection);
   return studies.map((s) => {
     let a = s.eventsTreat;
     let b = s.nTreat - s.eventsTreat;
@@ -266,6 +291,7 @@ export function binary2x2ToLogRr(
   studies: readonly Binary2x2Study[],
   continuityCorrection = 0.5,
 ): MetaStudy[] {
+  validate2x2(studies, continuityCorrection);
   return studies.map((s) => {
     let a = s.eventsTreat;
     let nt = s.nTreat;
@@ -313,10 +339,16 @@ function estimateTau2Reml(y: readonly number[], v: readonly number[], dlInit: nu
     const trP = sumW - sumW2 / sumW;
     const score = 0.5 * (sumW2r2 - trP);
     const info = 0.5 * (sumW2 - (2 * sumW3) / sumW + (sumW2 * sumW2) / (sumW * sumW));
-    if (info <= 1e-18) break;
+    // Sweep 173: relative tolerances only. Absolute info/step cutoffs
+    // were scale-dependent — rescaling effects/SEs by 1e6 made info
+    // ~1e-24, so scoring broke at the DL starting value and returned
+    // it labelled REML. (runMetaAnalysis also rescales internally.)
+    if (!(info > 0) || !Number.isFinite(info) || !Number.isFinite(score)) break;
     const step = score / info;
+    if (!Number.isFinite(step)) break;
     const next = Math.max(0, tau2 + step);
-    if (Math.abs(next - tau2) < 1e-12) {
+    const scale = Math.max(tau2, next, ...v);
+    if (Math.abs(next - tau2) <= 1e-12 * scale) {
       tau2 = next;
       break;
     }
@@ -328,9 +360,15 @@ function estimateTau2Reml(y: readonly number[], v: readonly number[], dlInit: nu
 function computeEggerTest(y: readonly number[], se: readonly number[]): EggerTestResult | null {
   const k = y.length;
   if (k < 3) return null;
-  // WLS regression of standardized effect (y / se) on precision (1 / se).
-  const xs = se.map((s) => 1 / s);
+  // OLS regression of standardized effect (y / se) on precision (1 / se).
+  // Precision is scaled by the median SE (sweep 173) so se ~1e-200 /
+  // 1e200 does not overflow/underflow 1/se; scaling x by a constant
+  // leaves the intercept (and its SE) unchanged.
+  const sortedSe = [...se].sort((a, b) => a - b);
+  const seRef = sortedSe[Math.floor(k / 2)]!;
+  const xs = se.map((s) => seRef / s);
   const ys = y.map((yi, i) => yi / se[i]!);
+  if (xs.some((x) => !Number.isFinite(x)) || ys.some((v) => !Number.isFinite(v))) return null;
   const mx = xs.reduce((a, b) => a + b, 0) / k;
   const my = ys.reduce((a, b) => a + b, 0) / k;
   let sxx = 0;
@@ -351,8 +389,12 @@ function computeEggerTest(y: readonly number[], se: readonly number[]): EggerTes
   const df = k - 2;
   const s2 = sse / df;
   const seInt = Math.sqrt(s2 * (1 / k + (mx * mx) / sxx));
-  const t = seInt > 0 ? intercept / seInt : 0;
-  const pValue = studentTPValueTwoSided(t, df);
+  if (!Number.isFinite(intercept) || !Number.isFinite(seInt)) return null;
+  // Sweep 173: a perfect fit (seInt = 0) with a nonzero intercept is
+  // infinitely significant, not t = 0 / P = 1. Only a perfect fit
+  // through a zero intercept is t = 0.
+  const t = seInt > 0 ? intercept / seInt : intercept === 0 ? 0 : Math.sign(intercept) * Infinity;
+  const pValue = Number.isFinite(t) ? studentTPValueTwoSided(t, df) : 0;
   return { intercept, se: seInt, t, df, pValue };
 }
 
@@ -375,12 +417,31 @@ export function runMetaAnalysis(
   }
 
   const method: MetaMethod = opts?.method ?? "reml";
+  if (method !== "fixed" && method !== "dl" && method !== "reml") {
+    return { error: `Unknown method "${String(method)}".` };
+  }
   const alpha = opts?.alpha ?? 0.05;
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+    return { error: "alpha must be finite and strictly between 0 and 1." };
+  }
   const zCrit = normInv(1 - alpha / 2);
   const k = studies.length;
-  const y = studies.map((s) => s.effect);
-  const se = studies.map((s) => s.se);
+  const seRaw = studies.map((s) => s.se);
+  // Sweep 173: work in units of the median SE so se ~1e-200 / 1e200
+  // (or a 1e6 rescale of every effect/SE) neither underflows v = se²
+  // to 0 nor overflows it to Infinity. Q, I², H², z and P are
+  // scale-invariant; estimate/SE/CI/tau² are scaled back below.
+  const sortedSe = [...seRaw].sort((a, b) => a - b);
+  const seRef = sortedSe[Math.floor(k / 2)]!;
+  const y = studies.map((s) => s.effect / seRef);
+  const se = seRaw.map((s) => s / seRef);
+  if (y.some((v) => !Number.isFinite(v)) || se.some((v) => !Number.isFinite(v) || v <= 0)) {
+    return { error: "Effect sizes and standard errors are too disparate in magnitude to pool." };
+  }
   const v = se.map((s) => s * s);
+  if (v.some((vi) => !Number.isFinite(vi) || vi <= 0)) {
+    return { error: "Standard errors are too disparate in magnitude to pool." };
+  }
 
   // Fixed-effects baseline for Cochran's Q
   const wFixed = v.map((vi) => 1 / vi);
@@ -391,22 +452,46 @@ export function runMetaAnalysis(
   const q = wFixed.reduce((a, w, i) => a + w * (y[i]! - thetaFixed) * (y[i]! - thetaFixed), 0);
   const df = k - 1;
   const qPValue = chi2UpperP(q, df);
-  const i2 = q > df && q > 0 ? ((q - df) / q) * 100 : 0;
-  const h2 = q / df;
 
   const cDl = sumWFixed - sumW2Fixed / sumWFixed;
   const tau2Dl = cDl > 0 ? Math.max(0, (q - df) / cDl) : 0;
 
+  // Sweep 173: always run REML scoring. The old Q <= df shortcut
+  // forced tau² = 0, which is false with unequal variances (e.g.
+  // se = .1, 1, 1 with effects 0, .9, .9: Q ≈ 1.59 < 2 yet the REML
+  // score at 0 is positive and tau² > 0).
   let tau2 = 0;
   if (method === "dl") tau2 = tau2Dl;
-  else if (method === "reml") tau2 = q <= df ? 0 : estimateTau2Reml(y, v, tau2Dl);
+  else if (method === "reml") tau2 = estimateTau2Reml(y, v, tau2Dl);
+
+  // Sweep 173: I²/H² follow metafor. For random-effects methods
+  // I² = tau² / (tau² + s²) with s² the typical sampling variance
+  // (Higgins–Thompson), H² = 1 / (1 − I²); the Q-based forms are
+  // kept for the fixed-effects method only. (For DL the two I²
+  // forms coincide algebraically; for REML they do not.)
+  let i2: number;
+  let h2: number;
+  if (method === "fixed") {
+    i2 = q > df && q > 0 ? ((q - df) / q) * 100 : 0;
+    h2 = q / df;
+  } else {
+    const s2Typical =
+      sumWFixed * sumWFixed - sumW2Fixed > 0
+        ? (df * sumWFixed) / (sumWFixed * sumWFixed - sumW2Fixed)
+        : 0;
+    const i2Frac = tau2 > 0 && s2Typical > 0 ? tau2 / (tau2 + s2Typical) : 0;
+    i2 = i2Frac * 100;
+    h2 = i2Frac < 1 ? 1 / (1 - i2Frac) : Infinity;
+  }
 
   const weights = v.map((vi) => 1 / (vi + tau2));
   const sumW = weights.reduce((a, b) => a + b, 0);
-  const estimate = weights.reduce((a, w, i) => a + w * y[i]!, 0) / sumW;
-  const pooledSe = Math.sqrt(1 / sumW);
-  const z = estimate / pooledSe;
+  const estimateScaled = weights.reduce((a, w, i) => a + w * y[i]!, 0) / sumW;
+  const pooledSeScaled = Math.sqrt(1 / sumW);
+  const z = estimateScaled / pooledSeScaled;
   const pValue = normPValueTwoSided(z);
+  const estimate = estimateScaled * seRef;
+  const pooledSe = pooledSeScaled * seRef;
   const ciLow = estimate - zCrit * pooledSe;
   const ciHigh = estimate + zCrit * pooledSe;
 
@@ -414,7 +499,7 @@ export function runMetaAnalysis(
   let predHigh: number | null = null;
   if (k >= 3 && method !== "fixed") {
     const tCrit = studentTQuantileUpper(alpha / 2, k - 2);
-    const predSe = Math.sqrt(tau2 + pooledSe * pooledSe);
+    const predSe = Math.sqrt(tau2 + pooledSeScaled * pooledSeScaled) * seRef;
     predLow = estimate - tCrit * predSe;
     predHigh = estimate + tCrit * predSe;
   }
@@ -425,7 +510,9 @@ export function runMetaAnalysis(
     se: s.se,
     ciLow: s.effect - zCrit * s.se,
     ciHigh: s.effect + zCrit * s.se,
-    weight: weights[i]!,
+    // Back on the original scale: 1 / (se² + tau²). May legitimately
+    // overflow/underflow at extreme SEs; weightPct stays exact.
+    weight: weights[i]! / (seRef * seRef),
     weightPct: (weights[i]! / sumW) * 100,
   }));
 
@@ -443,11 +530,11 @@ export function runMetaAnalysis(
     qPValue,
     i2,
     h2,
-    tau2,
-    tau: Math.sqrt(tau2),
+    tau2: tau2 * seRef * seRef,
+    tau: Math.sqrt(tau2) * seRef,
     predLow,
     predHigh,
     studies: studyWeights,
-    egger: computeEggerTest(y, se),
+    egger: computeEggerTest(studies.map((s) => s.effect), seRaw),
   };
 }
