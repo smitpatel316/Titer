@@ -286,20 +286,29 @@ def verify_stored(token, key, size, sha=None):
 
 
 def get_current_manifest(manifest_key):
-    """Return the live manifest, or None only when it does not exist yet
-    (HTTP 404 — a first publish). Any other failure raises (B-18): the
-    caller used to treat a transient GET/parse failure as "no manifest"
-    and reset build/minVersion/minBuild to defaults, publishing a build
-    number LOWER than clients already updated to. Abort instead."""
-    st, body = http("GET", f"{CHANNEL_BASE}/{manifest_key}", timeout=30)
-    if st == 404:
-        return None
+    """Fetch + parse the live channel manifest. FAILS LOUD (raises) on
+    any transport error, non-200, or unparseable body — never returns
+    None. 2026-12-25 (2.20.0): the operational copy returned None on an
+    IncompleteRead and main() silently published build 1 with a default
+    floor, needing a manual manifest repair. Callers that can tolerate
+    a missing manifest (staging / explicit first publish) must catch
+    and say so."""
+    st, body = http("GET", f"{CHANNEL_BASE}/{manifest_key}", timeout=30, retries=5)
     if st != 200:
-        raise RuntimeError(f"GET {manifest_key}: HTTP {st} {body[:200]!r}")
+        raise RuntimeError(
+            f"GET {CHANNEL_BASE}/{manifest_key} -> HTTP {st} "
+            f"({len(body)} bytes); cannot read current build/floor")
     try:
-        return json.loads(body)
+        manifest = json.loads(body)
     except Exception as e:
-        raise RuntimeError(f"GET {manifest_key}: unparseable manifest ({e})") from e
+        raise RuntimeError(
+            f"GET {CHANNEL_BASE}/{manifest_key} returned unparseable "
+            f"JSON ({len(body)} bytes): {e}") from e
+    if not isinstance(manifest, dict):
+        raise RuntimeError(
+            f"GET {CHANNEL_BASE}/{manifest_key} returned "
+            f"{type(manifest).__name__}, expected a manifest object")
+    return manifest
 
 
 def main():
@@ -312,6 +321,13 @@ def main():
     ap.add_argument("--site", default=None,
                     help="Dir of download-site files to publish to the bucket root (index.html, styles.css, ...)")
     ap.add_argument("--dry-run", action="store_true", help="Print the plan; upload nothing")
+    ap.add_argument("--allow-first-publish", action="store_true",
+                    help="Permit publishing when NO current production "
+                         "manifest can be read (genuine first publish: "
+                         "build 1, floor = this release). Without this, "
+                         "an unreadable current manifest ABORTS the "
+                         "publish before any upload — never silently "
+                         "reset build/floor (2.20.0 build-1 incident).")
     args = ap.parse_args()
     version = args.version
     manifest_key = "channel/staging-version.json" if args.staging else "channel/version.json"
@@ -337,7 +353,10 @@ def main():
         return 1
     linux = None
     for name in sorted(os.listdir(art)):
-        if name.startswith(f"Titer-{version}-linux."):
+        # Skip .sha256 sidecars: the loop keeps the LAST match, and the
+        # sidecar sorts after the artifact, so without this the manifest's
+        # Linux updateUrl would point at the checksum file (2.0.15).
+        if name.startswith(f"Titer-{version}-linux.") and not name.endswith(".sha256"):
             linux = (name, os.path.join(art, name))
             files.append((linux[1], f"downloads/{name}", "linux artifact"))
     site_files = []
@@ -357,20 +376,65 @@ def main():
     try:
         current = get_current_manifest(manifest_key)
     except RuntimeError as e:
-        # B-18: abort BEFORE anything is uploaded rather than publish a
-        # manifest whose build/minVersion reset to defaults.
-        print(f"ERROR: could not read the current manifest — aborting before upload: {e}")
-        return 2
+        if args.staging:
+            print(f"WARNING: staging manifest unreadable ({e}); "
+                  "staging build/floor are fixed 0, continuing")
+            current = None
+        elif args.allow_first_publish:
+            print(f"WARNING: current manifest unreadable ({e}); "
+                  "--allow-first-publish set, treating as first publish "
+                  "(build 1, floor = this release)")
+            current = None
+        else:
+            # Abort BEFORE anything is uploaded rather than publish a
+            # manifest whose build/minVersion reset to defaults.
+            print(f"ERROR: {e}")
+            print("ERROR: aborting BEFORE any upload — refusing to guess "
+                  "build number / min floor. Fix channel reachability "
+                  "and re-run (or pass --allow-first-publish for a "
+                  "genuine first publish).")
+            return 2
     prev_startup = (current or {}).get("startup") or {}
     prev_plats = prev_startup.get("platforms") or {}
     if args.staging:
         build = 0
         min_version, min_build = "0.0.0", 0
+    elif current is None:
+        # Only reachable via --allow-first-publish (handled above).
+        build = 1
+        min_version, min_build = version, build
     else:
-        build = int((current or {}).get("build") or 0) + 1
+        prev_build = current.get("build")
+        if not isinstance(prev_build, int) or isinstance(prev_build, bool) \
+                or prev_build < 1:
+            print(f"ERROR: current manifest build is {prev_build!r}, "
+                  "expected a positive integer; aborting before any "
+                  "upload rather than resetting the build counter")
+            return 2
+        if not current.get("version"):
+            print("ERROR: current manifest has no version; aborting "
+                  "before any upload")
+            return 2
+        if current.get("version") == version:
+            print(f"WARNING: current manifest is already {version} "
+                  f"(build {prev_build}); re-publishing as build "
+                  f"{prev_build + 1}")
+        build = prev_build + 1
+        # No silent floor defaults: if the live manifest lacks the
+        # force-update floor, guessing one could strand or force-update
+        # the whole fleet. Abort instead.
         prev_mac = prev_plats.get("mac") or {}
-        min_version = prev_mac.get("minVersion") or "1.0.0"
-        min_build = prev_mac.get("minBuild") or 1
+        min_version = prev_mac.get("minVersion")
+        min_build = prev_mac.get("minBuild")
+        if not min_version or not isinstance(min_build, int) \
+                or isinstance(min_build, bool) or min_build < 1:
+            print(f"ERROR: current manifest mac platform floor is "
+                  f"minVersion={min_version!r} minBuild={min_build!r}; "
+                  "refusing to guess the force-update floor, aborting "
+                  "before any upload")
+            return 2
+        print(f"min floor carried forward: {min_version}/{min_build} "
+              f"(latest {version}/{build})")
     zip_spec = next(s for s in specs if s["label"] == "update zip")
     dmg_spec = next(s for s in specs if "dmg" in s["label"])  # aarch64 first
     import datetime
