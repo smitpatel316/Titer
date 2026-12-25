@@ -6,6 +6,13 @@
 // these functions, and the tests drive them directly.
 
 import { largestAt, PX_PER_INCH } from "./image-stamp";
+import {
+  journalLabelPx,
+  journalWidthMm,
+  MM_PER_INCH,
+  type JournalPreset,
+  type JournalSpan,
+} from "./journal-presets";
 import { defaultFontFamily, loadDefaultFont, loadMeasurementUnit } from "./preferences";
 import { graphSeries } from "../views/graphs";
 import { paintOf } from "../views/graphs/plot-helpers";
@@ -15,6 +22,7 @@ import {
   type FigureLabelStyle,
   type FigurePanel,
   type FigureSize,
+  type GraphOptions,
   type LabelPosition,
   type ProjectNode,
   type Resolution,
@@ -850,4 +858,93 @@ export function figureCellMenu(
     addResultsItem(analyses),
     { id: "add-blank", label: "Add Blank Panel" },
   ];
+}
+
+// ── Journal Sizing & Multi-Panel Typography Harmonization (G3-2) ─────────
+
+/** Compute exact FigureSize (inches) for a journal preset and column span. */
+export function figureSizeForJournal(
+  preset: JournalPreset,
+  span: JournalSpan,
+  heightMm?: number,
+): FigureSize {
+  const widthIn = journalWidthMm(preset, span) / MM_PER_INCH;
+  const maxHeightIn = preset.maxHeightMm
+    ? Math.min(FIGURE_SIZE_LIMITS.max, preset.maxHeightMm / MM_PER_INCH)
+    : FIGURE_SIZE_LIMITS.max;
+  const rawHeightIn = heightMm !== undefined ? heightMm / MM_PER_INCH : widthIn * 0.75;
+  const heightIn = Math.max(FIGURE_SIZE_LIMITS.min, Math.min(maxHeightIn, rawHeightIn));
+  return {
+    widthIn: Math.round(widthIn * 10000) / 10000,
+    heightIn: Math.round(heightIn * 10000) / 10000,
+  };
+}
+
+/** Produce per-graph option patches that harmonize fonts, axis/tick sizes, and
+ *  line weights across all graph panels in a figure (preserving titles, ranges,
+ *  and data). Does not mutate input objects. */
+export function harmonizeFigurePanels(
+  panels: readonly FigurePanel[],
+  graphsById: Record<string, GraphOptions>,
+  opts: { fontFamily?: string; axisLabelPt: number; tickLabelPt: number; lineWidth?: number },
+): Record<string, Partial<GraphOptions>> {
+  const patches: Record<string, Partial<GraphOptions>> = {};
+  const tickPx = Math.round(journalLabelPx(opts.tickLabelPt) * 100) / 100;
+  const axisPx = Math.round(journalLabelPx(opts.axisLabelPt) * 100) / 100;
+  for (const panel of panels) {
+    if (!isGraphPanel(panel)) continue;
+    const current = graphsById[panel.graphId];
+    if (!current) continue;
+    const patch: Partial<GraphOptions> = {
+      fontSize: tickPx,
+      xLabelStyle: {
+        ...(current.xLabelStyle ?? {}),
+        fontSize: axisPx,
+        ...(opts.fontFamily ? { fontFamily: opts.fontFamily } : {}),
+      },
+      yLabelStyle: {
+        ...(current.yLabelStyle ?? {}),
+        fontSize: axisPx,
+        ...(opts.fontFamily ? { fontFamily: opts.fontFamily } : {}),
+      },
+    };
+    if (opts.fontFamily) patch.fontFamily = opts.fontFamily;
+    if (opts.lineWidth !== undefined) patch.lineWidth = opts.lineWidth;
+    patches[panel.graphId] = patch;
+  }
+  return patches;
+}
+
+/** Audit a figure's printed width and panel font sizes against a journal preset. */
+export function auditFigureJournalCompliance(
+  figureSize: FigureSize,
+  preset: JournalPreset,
+  span: JournalSpan,
+  panelFontsPt: readonly number[],
+): { ok: boolean; widthPt: number; targetWidthPt: number; warnings: string[] } {
+  const widthPt = Math.round(figureSize.widthIn * PT_PER_INCH * 100) / 100;
+  const targetWidthPt = Math.round(((journalWidthMm(preset, span) / MM_PER_INCH) * PT_PER_INCH) * 100) / 100;
+  const warnings: string[] = [];
+
+  if (Math.abs(widthPt - targetWidthPt) > 0.5) {
+    warnings.push(
+      `Figure width (${widthPt.toFixed(2)} pt) differs from ${preset.label} ${span} target (${targetWidthPt.toFixed(2)} pt).`,
+    );
+  }
+  if (preset.maxHeightMm) {
+    const heightMm = figureSize.heightIn * MM_PER_INCH;
+    if (heightMm > preset.maxHeightMm + 0.5) {
+      warnings.push(
+        `Figure height (${heightMm.toFixed(1)} mm) exceeds ${preset.label} max (${preset.maxHeightMm} mm).`,
+      );
+    }
+  }
+  for (const pt of panelFontsPt) {
+    if (pt < preset.tickLabelPt) {
+      warnings.push(
+        `Panel font size (${pt} pt) is below ${preset.label} minimum tick size (${preset.tickLabelPt} pt).`,
+      );
+    }
+  }
+  return { ok: warnings.length === 0, widthPt, targetWidthPt, warnings };
 }

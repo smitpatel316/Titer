@@ -20,11 +20,12 @@ export const PT_PER_INCH = 72;
 export const PX_PER_INCH = 96;
 
 export type JournalId = "nature" | "science" | "cell" | "pnas" | "plos";
+export type ExtendedJournalId = JournalId | "jama" | "nejm" | "lancet" | "acs" | "ieee" | "elife";
 /** Which width of a journal's page a figure fills. */
 export type JournalSpan = "single" | "full";
 
 export interface JournalPreset {
-  id: JournalId;
+  id: ExtendedJournalId;
   /** The journal's name as the picker shows it. */
   label: string;
   /** Single-column width, in millimetres. */
@@ -92,9 +93,79 @@ export const JOURNAL_PRESETS: JournalPreset[] = [
   },
 ];
 
+/** Additional publisher guidelines kept separate so `JOURNAL_PRESETS` keeps
+ *  its exact pinned 5-journal order (`tests/plane26/seq942-copy-methods.ts`). */
+export const EXTENDED_JOURNAL_PRESETS: JournalPreset[] = [
+  {
+    id: "jama",
+    label: "JAMA",
+    singleColumnMm: 86,
+    fullWidthMm: 178,
+    maxHeightMm: 225,
+    tickLabelPt: 7,
+    axisLabelPt: 8,
+    recommendedDpi: 300,
+  },
+  {
+    id: "nejm",
+    label: "NEJM",
+    singleColumnMm: 86,
+    fullWidthMm: 178,
+    maxHeightMm: 230,
+    tickLabelPt: 6,
+    axisLabelPt: 8,
+    recommendedDpi: 300,
+  },
+  {
+    id: "lancet",
+    label: "The Lancet",
+    singleColumnMm: 75,
+    fullWidthMm: 154,
+    maxHeightMm: 220,
+    tickLabelPt: 6,
+    axisLabelPt: 8,
+    recommendedDpi: 300,
+  },
+  {
+    id: "acs",
+    label: "ACS",
+    singleColumnMm: 82.5,
+    fullWidthMm: 178,
+    maxHeightMm: 240,
+    tickLabelPt: 5,
+    axisLabelPt: 7,
+    recommendedDpi: 600,
+  },
+  {
+    id: "ieee",
+    label: "IEEE",
+    singleColumnMm: 88.9,
+    fullWidthMm: 181.6,
+    maxHeightMm: 228.6,
+    tickLabelPt: 7,
+    axisLabelPt: 8,
+    recommendedDpi: 600,
+  },
+  {
+    id: "elife",
+    label: "eLife",
+    singleColumnMm: 85,
+    fullWidthMm: 180,
+    maxHeightMm: 230,
+    tickLabelPt: 6,
+    axisLabelPt: 8,
+    recommendedDpi: 300,
+  },
+];
+
+export const ALL_JOURNAL_PRESETS: JournalPreset[] = [
+  ...JOURNAL_PRESETS,
+  ...EXTENDED_JOURNAL_PRESETS,
+];
+
 /** The preset with this id, or undefined for an unknown one. */
 export function journalPresetById(id: string): JournalPreset | undefined {
-  return JOURNAL_PRESETS.find((p) => p.id === id);
+  return ALL_JOURNAL_PRESETS.find((p) => p.id === id);
 }
 
 /** A preset's width in millimetres for a span (single column or full page). */
@@ -108,7 +179,7 @@ export function journalFinalWidthIn(preset: JournalPreset, span: JournalSpan): n
 }
 
 /** The size-picker value naming one preset width (`journal-nature-single`). */
-export function journalSizeValue(id: JournalId, span: JournalSpan): `journal-${JournalId}-${JournalSpan}` {
+export function journalSizeValue<T extends ExtendedJournalId>(id: T, span: JournalSpan): `journal-${T}-${JournalSpan}` {
   return `journal-${id}-${span}`;
 }
 
@@ -131,7 +202,7 @@ export function parseJournalSizeValue(value: string): { preset: JournalPreset; s
 export function journalSizeOptions(): { value: `journal-${JournalId}-${JournalSpan}`; label: string }[] {
   return JOURNAL_PRESETS.flatMap((p) =>
     (["single", "full"] as const).map((span) => ({
-      value: journalSizeValue(p.id, span),
+      value: journalSizeValue(p.id as JournalId, span),
       label: `${p.label} — ${span === "full" ? "full page" : "single column"} (${journalWidthMm(p, span)} mm)`,
     })),
   );
