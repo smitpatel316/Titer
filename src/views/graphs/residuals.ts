@@ -14,7 +14,10 @@
 // and Titer's own weighted fit (`fitLinear`); Prism's nonlinear guide takes
 // it at the curve's (predicted) Y instead — the two agree wherever the fit
 // is close, and the observed-value weight is the one the fit minimized.
-import type { GraphOptions } from "../../store/types";
+import type { GraphOptions, TableType } from "../../store/types";
+import type { AnalysisResult, MultipleRegressionParams } from "../../stats/types";
+import { fittedLinear } from "./observed-fitted";
+import type { SummaryFormat } from "../../lib/summary-format";
 import type { NonlinearWeightScheme } from "../../stats/types";
 import type { GraphModule, GraphFigure } from ".";
 import { splitXY, xyPoints, type Column } from "../../lib/dataset";
@@ -87,7 +90,25 @@ const zeroLine = (options: GraphOptions) => ({
   line: guideLine(options, { color: INK, width: 1, dash: "dot" }),
 });
 
-function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigure {
+function build(
+  columns: Column[],
+  given: GraphOptions,
+  paint: Paint,
+  _titles?: (string | null)[],
+  _summary?: SummaryFormat,
+  tableType?: TableType,
+): GraphFigure {
+  // A Multiple Variables table's residual plot is the linked multiple
+  // regression's (Prism's "Residual plot"): the base builder draws only
+  // the axes and addMlrResiduals overlays the points, exactly like
+  // observed-fitted — fitting Y~X here would draw a different model.
+  if (tableType === "multiple") {
+    const layout = xyLayout({ ...given, yScale: "linear" }, "Predicted Y value", 1, {
+      yName: "Residual",
+    });
+    layout.shapes = [zeroLine(given)];
+    return { data: [], layout };
+  }
   const options: GraphOptions = { ...given, yScale: "linear" };
   const sets = residualsOf(columns, options.residualsWeights ?? "none");
   const markers = (xs: (s: (typeof sets)[number]) => number[], ys: (s: (typeof sets)[number]) => number[]) =>
@@ -150,6 +171,34 @@ function build(columns: Column[], given: GraphOptions, paint: Paint): GraphFigur
   // Past the dense threshold the points draw on WebGL, all of them
   // (the QQ mode's identity lines are 2-point traces left alone).
   return densify(fig, options);
+}
+
+/** Overlay a multiple linear regression's residuals against its
+ *  predicted values (Prism's MLR "Residual plot"), from the same
+ *  closed-form fitted values as the actual-vs-predicted graph. */
+export function addMlrResiduals(
+  fig: GraphFigure,
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: MultipleRegressionParams | undefined,
+  paint: Paint,
+  options: GraphOptions,
+) {
+  const points = fittedLinear(columns, outcome, params);
+  if (!points?.length) return;
+  const kept = points.filter((pt) => Number.isFinite(pt.observed) && Number.isFinite(pt.fitted));
+  if (!kept.length) return;
+  fig.data.push({
+    type: "scatter",
+    mode: "markers",
+    name: "Residual",
+    x: kept.map((pt) => pt.fitted),
+    y: kept.map((pt) => pt.observed - pt.fitted),
+    marker: seriesMarker(paint, "Residual", 0),
+    hoverinfo: "x+y",
+    showlegend: false,
+  });
+  densify(fig, options);
 }
 
 export const residuals: GraphModule = {

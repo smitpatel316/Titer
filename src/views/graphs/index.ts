@@ -442,6 +442,10 @@ export function plotColumns(
   // the first two data columns, whatever they hold (the graph errors empty
   // when the truth has other than two classes or the score has no numbers).
   if (type === "roc-curve") return allColumns.slice(0, 2);
+  // A Multiple Variables residual plot overlays the linked multiple
+  // regression's residuals, read from the table by column name — the
+  // generic XY branch below would hand it only the variable pair.
+  if (type === "residuals" && tableType === "multiple") return allColumns;
   // A Bland-Altman plot compares two measurement methods, so on an XY table
   // its columns are the Y columns only: the X column is the independent
   // variable (time, dose…) — not a method — and handing it to the builder
@@ -741,6 +745,9 @@ export const FLOW_GRAPH_OPTIONS: SelectorOption<GraphType>[] = optionsFor([
  *  Mirrors `ANALYSIS_OPTIONS_BY_TABLE`. */
 export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>[]> = {
   column: optionsFor([
+    // First column against the rest (Prism's correlation XY-data
+    // graph): the XY builder reads a Column table's first data set as X.
+    "xy-scatter",
     "individual",
     "before-after",
     "box-violin",
@@ -829,7 +836,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
   // same binary reading as a Column table's columns — each variable a set,
   // each row an element (over 0 = in the set). A label variable is never a
   // set here, exactly as on the MV graph kinds and the heatmap.
-  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"]),
+  multiple: optionsFor(["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "residuals", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"]),
   // Outcomes as series across the row categories, as Prism graphs contingency tables.
   // Seq 210: scatter and box-and-violin too (one value per cell: a box from a
   // single value is degenerate, a line — but that is what Prism offers).

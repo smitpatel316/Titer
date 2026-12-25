@@ -417,6 +417,7 @@ export function methodForTable(
 export const GRAPH_ANALYSIS_ID_KEYS = [
   "sigAnalysisId",
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",

@@ -244,19 +244,34 @@ export function RegenerateGraphsDialog({
           const tableGone = plan.reconstructible && !table;
           const tableType = table?.tableType ?? "column";
           const typeOptions = GRAPH_OPTIONS_BY_TABLE[tableType];
-          // The table's imported nonlinear fits — the only analyses a
-          // regenerated XY graph can link (regAnalysisId).
+          // The analyses this plan's link can point at, by link option
+          // (Lane A): nonlinear fits for a curve, t tests for an
+          // estimation plot, multiple regressions for its result graphs.
+          const linkAnalysisTypes: Record<string, string[]> = {
+            regAnalysisId: ["nonlinear-regression", "linear-regression", "simple-logistic-regression", "roc-curve"],
+            ttestAnalysisId: ["compare-two-groups"],
+            mlrAnalysisId: ["multiple-regression"],
+          };
+          const linkTypes = linkAnalysisTypes[plan.linkOption ?? "regAnalysisId"] ?? [];
           const linkedOptions =
-            plan.sourceTableId === null
+            plan.sourceTableId === null || plan.linkOption === "none"
               ? []
               : Object.values(nodes)
                   .filter(
                     (n) =>
                       n?.type === "analysis" &&
                       n.parentId === plan.sourceTableId &&
-                      n.analysisType === "nonlinear-regression",
+                      linkTypes.includes(n.analysisType ?? ""),
                   )
                   .map((n) => ({ value: n!.id, label: n!.name }));
+          const linkGraphTypes: Record<string, GraphType[]> = {
+            regAnalysisId: ["xy-scatter", "logistic-curve", "roc-curve"],
+            ttestAnalysisId: ["estimation-plot"],
+            mlrAnalysisId: ["observed-fitted", "residuals", "covariance-heatmap"],
+          };
+          const showLinkPicker =
+            plan.linkOption !== "none" &&
+            (linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(row.graphType);
           const linkedName = plan.linkedAnalysisId
             ? (nodes[plan.linkedAnalysisId]?.name ?? "Linked analysis")
             : null;
@@ -313,7 +328,15 @@ export function RegenerateGraphsDialog({
                   <Field label="Graph type">
                     <Select<GraphType>
                       value={row.graphType}
-                      onChange={(graphType) => updateRow(i, { graphType })}
+                      onChange={(graphType) =>
+                        updateRow(i, {
+                          graphType,
+                          // A type the plan's link can't ride in drops the link.
+                          ...((linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(graphType)
+                            ? {}
+                            : { linkedAnalysisId: null }),
+                        })
+                      }
                       options={typeOptions.map((o) => ({ value: o.value, label: o.label }))}
                     />
                   </Field>
@@ -331,7 +354,7 @@ export function RegenerateGraphsDialog({
                   <Field label="Name">
                     <Input value={row.name} onChange={(e) => updateRow(i, { name: e.target.value })} />
                   </Field>
-                  {(row.graphType === "xy-scatter" || row.graphType === "logistic-curve") && (
+                  {showLinkPicker && (
                     <Field label="Linked analysis">
                       <Select<string>
                         value={row.linkedAnalysisId ?? ""}
@@ -343,12 +366,11 @@ export function RegenerateGraphsDialog({
                       />
                     </Field>
                   )}
-                  {(row.graphType === "xy-scatter" || row.graphType === "logistic-curve") &&
-                    linkedOptions.length === 0 && (
-                      <p className="text-small text-secondary">
-                        No nonlinear fit was imported with this table, so there is nothing to link.
-                      </p>
-                    )}
+                  {showLinkPicker && linkedOptions.length === 0 && (
+                    <p className="text-small text-secondary">
+                      No matching analysis was imported with this table, so there is nothing to link.
+                    </p>
+                  )}
                   <p className="text-small text-secondary">
                     Adjust can&apos;t change the source table, the data, or the axis limits — those stay as imported,
                     and the Format panel tweaks the axes afterwards.

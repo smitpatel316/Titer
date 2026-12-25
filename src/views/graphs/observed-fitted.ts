@@ -1,5 +1,6 @@
 // "Observed vs fitted": the observed counts of a Multiple Variables table
-// against the fitted counts of a sibling "Poisson regression" analysis —
+// against the fitted counts of a sibling "Poisson regression" analysis
+// (and, for a multiple linear regression, actual against predicted) —
 // the same cached run the analysis view reads (see graph-view), evaluated
 // here in plain TS from its coefficients (fitted = exp(b0 + b1·X1 + …)), so
 // no second R call is needed. A dashed y = x identity line shows where the
@@ -10,6 +11,7 @@ import type { GraphOptions } from "../../store/types";
 import type {
   AnalysisResult,
   MultipleLogisticRegressionParams,
+  MultipleRegressionParams,
   PoissonRegressionParams,
 } from "../../stats/types";
 import type { Column } from "../../lib/dataset";
@@ -173,6 +175,39 @@ export function addObservedFittedLogistic(
   };
   retitle("xaxis", "Observed count", "Observed");
   retitle("yaxis", "Fitted count", "Fitted probability");
+}
+
+/** The observed and fitted values of a multiple linear regression
+ *  result's complete rows (Prism's "Actual vs Predicted plot"):
+ *  fitted is the linear predictor itself, closed-form from the
+ *  coefficients like the Poisson/logistic readings. */
+export function fittedLinear(
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: MultipleRegressionParams | undefined,
+): FittedPoint[] | null {
+  const points = linearPredictorPoints(columns, outcome, params);
+  return points?.map((p) => ({ observed: p.observed, fitted: p.eta })) ?? null;
+}
+
+/** Draws the actual-vs-predicted points of a multiple linear
+ *  regression result, same y = x guide; the base builder's count
+ *  titles become value titles (a typed title stands). */
+export function addObservedFittedLinear(
+  fig: GraphFigure,
+  columns: Column[],
+  outcome: AnalysisResult,
+  params: MultipleRegressionParams | undefined,
+  paint: Paint,
+  options: GraphOptions,
+) {
+  drawFittedPoints(fig, fittedLinear(columns, outcome, params), paint, options, false);
+  const retitle = (axis: "xaxis" | "yaxis", from: string, to: string) => {
+    const a = fig.layout[axis] as { title?: { text?: string } } | undefined;
+    if (a?.title?.text === from) a.title = { ...a.title, text: to };
+  };
+  retitle("xaxis", "Observed count", "Actual");
+  retitle("yaxis", "Fitted count", "Predicted");
 }
 
 function drawFittedPoints(

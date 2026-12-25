@@ -81,12 +81,67 @@ export function heatmapColorbar(options: GraphOptions): Record<string, unknown> 
   };
 }
 
-function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
-  const rows = rowCountOf(columns);
-  const y = rowLabels(rows, titles);
-  const z: (number | null)[][] = [];
+/** Pairwise correlation between two columns (complete pairs only):
+ *  Pearson on the values, Spearman on their ranks (average ranks for
+ *  ties). Null with fewer than 3 pairs or a constant column — no
+ *  correlation is defined there, and a fabricated 0 would lie. */
+export function correlationOf(
+  a: Column,
+  b: Column,
+  method: "pearson" | "spearman",
+): number | null {
+  const pairs: [number, number][] = [];
+  const rows = Math.max(a.byRow.length, b.byRow.length);
   for (let r = 0; r < rows; r++) {
-    z.push(columns.map((c) => c.byRow[r] ?? null));
+    const x = a.byRow[r];
+    const y = b.byRow[r];
+    if (x != null && y != null && Number.isFinite(x) && Number.isFinite(y)) pairs.push([x, y]);
+  }
+  if (pairs.length < 3) return null;
+  const rank = (values: number[]): number[] => {
+    const order = values.map((v, i) => [v, i] as const).sort((p, q) => p[0] - q[0]);
+    const ranks = new Array<number>(values.length);
+    for (let i = 0; i < order.length; ) {
+      let j = i;
+      while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j++;
+      const avg = (i + j) / 2 + 1;
+      for (let k = i; k <= j; k++) ranks[order[k][1]] = avg;
+      i = j + 1;
+    }
+    return ranks;
+  };
+  const xs = method === "spearman" ? rank(pairs.map((p) => p[0])) : pairs.map((p) => p[0]);
+  const ys = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
+  const mx = xs.reduce((t, v) => t + v, 0) / xs.length;
+  const my = ys.reduce((t, v) => t + v, 0) / ys.length;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < xs.length; i++) {
+    sxy += (xs[i] - mx) * (ys[i] - my);
+    sxx += (xs[i] - mx) ** 2;
+    syy += (ys[i] - my) ** 2;
+  }
+  if (sxx === 0 || syy === 0) return null;
+  return sxy / Math.sqrt(sxx * syy);
+}
+
+function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
+  // Correlation-matrix mode (Prism's "Pearson r" result graph): each
+  // cell is the correlation between the row and column variables, on
+  // the fixed -1..1 scale (the user's own limits still win through
+  // heatmapTraceOptions when set).
+  const correlation = options.heatmapCorrelation;
+  const rows = rowCountOf(columns);
+  const y = correlation ? columns.map((c) => c.name) : rowLabels(rows, titles);
+  const z: (number | null)[][] = [];
+  if (correlation) {
+    for (const rowCol of columns)
+      z.push(columns.map((col) => (col === rowCol ? 1 : correlationOf(rowCol, col, correlation))));
+  } else {
+    for (let r = 0; r < rows; r++) {
+      z.push(columns.map((c) => c.byRow[r] ?? null));
+    }
   }
   let dataRange: { min: number; max: number } | undefined;
   for (const row of z)
@@ -106,6 +161,11 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
         // Seq 357: the cell gap and colour limits the Format panel sets,
         // each only when set — an untouched heatmap carries neither.
         ...heatmapTraceOptions(options, dataRange),
+        ...(correlation &&
+        options.heatmapZMin === undefined &&
+        options.heatmapZMax === undefined
+          ? { zmin: -1, zmax: 1 }
+          : {}),
         showscale: options.showLegend ?? options.heatmapShowScale,
         // Its color legend: right of the cells, or where it was moved; its numbers written
         // out, as the axes' (never "10µ").

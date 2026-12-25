@@ -253,6 +253,7 @@ const CHOICE_FIELDS: Record<string, keyof typeof GRAPH_CHOICES> = {
   regBand: "regBand",
   residualsAs: "residualsAs",
   residualsWeights: "residualsWeights",
+  heatmapCorrelation: "heatmapCorrelation",
   survivalMode: "survivalMode",
   volcanoEffect: "volcanoEffect",
   volcanoSignificance: "volcanoSignificance",
@@ -456,6 +457,7 @@ const COLOUR_FIELDS = [
 const LINK_FIELDS = [
   "sigAnalysisId",
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",
@@ -2602,6 +2604,10 @@ export function executeListRegenerableGraphs(job: McpJob, deps: GraphJobDeps): G
         proposed_graph_type: p.graphType,
         error: p.error,
         ...(p.linkedAnalysisId ? { linked_analysis_id: p.linkedAnalysisId } : {}),
+        ...(p.linkOption ? { link_option: p.linkOption } : {}),
+        ...(p.secondLinkedAnalysisId
+          ? { second_linked_analysis_id: p.secondLinkedAnalysisId }
+          : {}),
         origin: p.origin,
         ...(p.heuristicRule ? { heuristic_rule: p.heuristicRule } : {}),
         reconstructible: p.reconstructible,

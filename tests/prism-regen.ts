@@ -62,6 +62,8 @@ import type { PzfxImport } from "../src/lib/pzfx";
 import type { GraphType, ProjectNode } from "../src/store/types";
 import type { McpJob } from "../src/native";
 import { executeListRegenerableGraphs, executeRegenerateGraphs } from "../src/store/mcp-graphs";
+import { correlationOf } from "../src/views/graphs/heatmap";
+import { fittedLinear } from "../src/views/graphs/observed-fitted";
 
 let failures = 0;
 let checks = 0;
@@ -1485,14 +1487,47 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
     "R8 layout rebuilt as a figure over the created graphs",
     report.figures.length === 1 &&
       report.figures[0].name === "Layout 1" &&
-      report.figures[0].graphIds.length === 1 &&
+      report.figures[0].graphIds.length === 2 &&
       nodes[report.figures[0].figureId]?.name === "Layout 1",
     JSON.stringify(report.figures),
   );
+  // Lane A: the layout's estimation plot rebuilds too, so the figure
+  // is complete and no left-out warning fires.
+  check(
+    "R8 full layout rebuild warns about nothing left out",
+    !report.warnings.some((w) => w.includes("Layout 1")),
+    report.warnings.join(" | ") || "no warnings",
+  );
+  // Skipping the estimation plot makes it partial again, named.
+  const nodesSkip: Record<string, ProjectNode> = { ...converted.project.nodes };
+  const skipReport = applyRegenDecisions(
+    plans,
+    plans.map(
+      (p) =>
+        ({
+          proposalId: p.proposalId,
+          action: p.prismTitle.startsWith("Estimation Plot") ? "skip" : "confirm",
+        }) as RegenDecision,
+    ),
+    {
+      getState: () => ({ nodes: nodesSkip }),
+      createGraph: (parentId, graphType) => {
+        const id = `r8s-graph-${++seq}`;
+        nodesSkip[id] = { id, type: "graph", name: "Graph", parentId, graphType };
+        return id;
+      },
+      createFigure: () => {
+        const id = `r8s-figure-${++seq}`;
+        nodesSkip[id] = { id, type: "figure", name: "Figure", parentId: null };
+        return id;
+      },
+      renameNode: () => {},
+    },
+  );
   check(
     "R8 partial layout rebuild names the graph left out",
-    report.warnings.some((w) => w.includes("Layout 1") && w.includes("Estimation Plot")),
-    report.warnings.join(" | ") || "no warnings",
+    skipReport.warnings.some((w) => w.includes("Layout 1") && w.includes("Estimation Plot")),
+    skipReport.warnings.join(" | ") || "no warnings",
   );
   // A surface that cannot create figures names the layout, never drops it.
   const nodes2: Record<string, ProjectNode> = { ...converted.project.nodes };
@@ -1528,11 +1563,13 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
 
 // ── R9 (seq962/963 matrix): graph regeneration coverage over every
 // synthetic Prism 11.2 capture — pinned counts, so a planner change
-// that silently stops rebuilding a family fails by number. Declined
-// graphs are estimation/profile/MV result graphs whose datasets are
-// analysis results, not source tables. Lane D: the 5 ROC-curve result
-// graphs rebuild as roc-curve on the imported truth/score table
-// (9/27 -> 14/27, pinned by R10 below). Sweep 170: the graph and
+// that silently stops rebuilding a family fails by number. Lane D:
+// the 5 ROC-curve result graphs rebuild as roc-curve (9/27 -> 14/27,
+// pinned by R10 below). Lane A: the remaining 13 — estimation plots,
+// MLR actual-vs-predicted / residual / parameter covariance,
+// correlation Pearson r / XY data, survival proportions, and the
+// two-fit profile XY graphs — rebuild too (14/27 -> 27/27, pinned
+// by R11 below). Sweep 170: the graph and
 // layout totals are counted from each specimen's document.json, not
 // from the plans — a planner that stopped listing a graph or a
 // layout would otherwise shrink both sides of the comparison.
@@ -1562,7 +1599,7 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
   }
   check(
     "R9 specimen graph-regeneration matrix counts (totals from document.json)",
-    graphsIn === 27 && layoutsIn === 1 && total === graphsIn && rebuildable === 14 && layouts === layoutsIn,
+    graphsIn === 27 && layoutsIn === 1 && total === graphsIn && rebuildable === 27 && layouts === layoutsIn,
     `${rebuildable}/${total} graphs rebuildable of ${graphsIn} in document.json, ${layouts}/${layoutsIn} layout(s) across seq701+seq963 captures`,
   );
 }
@@ -1801,6 +1838,98 @@ const oneFitPlans = await planGraphRegeneration(await JSZip.loadAsync(oneFitByte
       (mixedRoc171.reason?.includes("ROC curve result") ?? false) &&
       !(mixedRoc171.reason?.includes("more than one table") ?? false),
     mixedRoc171?.reason ?? "no ROC plan");
+}
+
+// ── R11 (Lane A): the 13 formerly-declined result graphs rebuild and
+// confirm with the right link option on the created graph.
+{
+  const cases: [string, string, string, string][] = [
+    // file, title prefix, graphType, link option ("" = none)
+    ["seq701/seq701-ttest-unpaired.prism", "Estimation Plot: Unpaired", "estimation-plot", "ttestAnalysisId"],
+    ["seq701/seq701-ttest-paired.prism", "Estimation Plot: Paired", "estimation-plot", "ttestAnalysisId"],
+    ["seq701/seq701-multiple-regression.prism", "Actual vs Predicted", "observed-fitted", "mlrAnalysisId"],
+    ["seq701/seq701-multiple-regression.prism", "Residual plot", "residuals", "mlrAnalysisId"],
+    ["seq701/seq701-multiple-regression.prism", "Parameter covariance", "covariance-heatmap", "mlrAnalysisId"],
+    ["seq701/seq701-multiple-regression.prism", "Pearson r", "heatmap", ""],
+    ["seq963/seq963-correlation-spearman.prism", "XY data", "xy-scatter", ""],
+    ["seq701/seq701-survival-options.prism", "Data 1", "survival", ""],
+    ["seq701/seq701-profile-4pl-truncated.prism", "Data 1", "xy-scatter", "regAnalysisId"],
+    ["seq701/seq701-profile-exp-decay.prism", "Data 1", "xy-scatter", "regAnalysisId"],
+  ];
+  for (const [file, prefix, graphType, linkOption] of cases) {
+    const bytes = readFileSync(fileURLToPath(new URL(`../qa/prism-11/${file}`, import.meta.url)));
+    const converted = await convertPrism(new Uint8Array(bytes), file);
+    const plans = await planGraphRegeneration(await JSZip.loadAsync(bytes), converted);
+    const plan = plans.find((p) => p.prismTitle.startsWith(prefix));
+    check(
+      `R11 ${file} “${prefix}” rebuildable as ${graphType}`,
+      !!plan && plan.reconstructible && plan.graphType === graphType,
+      JSON.stringify(plan),
+    );
+    const nodes: Record<string, ProjectNode> = { ...converted.project.nodes };
+    let seq = 0;
+    const report = applyRegenDecisions(
+      plans,
+      plans.map((p) => ({ proposalId: p.proposalId, action: "confirm" }) as RegenDecision),
+      {
+        getState: () => ({ nodes }),
+        createGraph: (parentId, type, graphOptions) => {
+          const id = `r11-graph-${++seq}`;
+          nodes[id] = { id, type: "graph", name: "Graph", parentId, graphType: type, graphOptions };
+          return id;
+        },
+        renameNode: (id, name) => { if (nodes[id]) nodes[id].name = name; },
+      },
+    );
+    const created = report.created.find((c) => c.name.startsWith(prefix));
+    const opts = (created ? nodes[created.graphId]?.graphOptions : undefined) as
+      | Record<string, unknown>
+      | undefined;
+    check(
+      `R11 ${file} “${prefix}” confirm creates ${graphType} with ${linkOption || "no link option"}`,
+      !!created &&
+        created.graphType === graphType &&
+        (linkOption
+          ? opts?.[linkOption] === plan?.linkedAnalysisId
+          : !opts?.regAnalysisId && !opts?.ttestAnalysisId && !opts?.mlrAnalysisId),
+      JSON.stringify(opts),
+    );
+    if (prefix === "Pearson r")
+      check(
+        "R11 Pearson r confirm carries the correlation heatmap mode",
+        opts?.heatmapCorrelation === "pearson" && opts?.heatmapShowValues === true,
+        JSON.stringify(opts),
+      );
+    if (file.includes("profile"))
+      check(
+        `R11 ${file} second fit rides in regAnalysisId2`,
+        !!plan?.secondLinkedAnalysisId &&
+          plan.secondLinkedAnalysisId !== plan.linkedAnalysisId &&
+          opts?.regAnalysisId2 === plan.secondLinkedAnalysisId,
+        JSON.stringify(opts),
+      );
+  }
+  // Pure builder math: correlation (Pearson/Spearman, ties, constant)
+  // and the MLR fitted values behind actual-vs-predicted / residuals.
+  const col = (name: string, byRow: (number | null)[]) =>
+    ({ name, byRow, values: byRow.filter((v): v is number => v != null), cells: [] }) as never;
+  check(
+    "R11 correlationOf pearson/spearman/constant",
+    correlationOf(col("a", [1, 2, 3, 4]), col("b", [2, 4, 6, 8]), "pearson") === 1 &&
+      correlationOf(col("a", [1, 2, 3, 4]), col("b", [8, 6, 4, 2]), "spearman") === -1 &&
+      correlationOf(col("a", [1, 1, 1, 1]), col("b", [1, 2, 3, 4]), "pearson") === null,
+    "",
+  );
+  const fitted = fittedLinear(
+    [col("Y", [3, 5]), col("X1", [1, 2])] as never,
+    { coefficients: [{ term: "Intercept", estimate: 1 }, { term: "X1", estimate: 2 }] } as never,
+    { dependent: "Y", predictors: ["X1"] } as never,
+  );
+  check(
+    "R11 fittedLinear is the linear predictor",
+    JSON.stringify(fitted) === JSON.stringify([{ observed: 3, fitted: 3 }, { observed: 5, fitted: 5 }]),
+    JSON.stringify(fitted),
+  );
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

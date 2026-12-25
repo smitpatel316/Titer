@@ -153,13 +153,15 @@ export function AnalysisRow({
   analyses,
   value,
   onChange,
+  label = "Analysis",
 }: {
   analyses: ProjectNode[];
   value: string | undefined;
   onChange: (id: string | undefined) => void;
+  label?: string;
 }) {
   return (
-    <Row label="Analysis">
+    <Row label={label}>
       <Select
         value={value ?? ""}
         onChange={(v) => onChange(v || undefined)}

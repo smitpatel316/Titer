@@ -142,6 +142,7 @@ export interface AnalyzeStep {
  *  graph modules read to draw overlays (see store/types.ts GraphOptions). */
 export type GraphLinkField =
   | "regAnalysisId"
+  | "regAnalysisId2"
   | "demingAnalysisId"
   | "coxAnalysisId"
   | "ttestAnalysisId"
@@ -157,6 +158,7 @@ export type GraphLinkField =
 
 export const GRAPH_LINK_FIELDS: GraphLinkField[] = [
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "ttestAnalysisId",

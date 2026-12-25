@@ -203,6 +203,9 @@ export const GRAPH_CHOICES = {
   // plot fits weighted least squares and shows the weighted residuals
   // (Prism: "the residual plots all show the weighted residual").
   residualsWeights: ["none", "1/y", "1/y2", "1/x", "1/x2"],
+  // A correlation-matrix heatmap (Prism's "Pearson r" / "Spearman r"
+  // result graph): each cell is the correlation between two variables.
+  heatmapCorrelation: ["pearson", "spearman"],
   survivalMode: ["codes", "counts"],
   volcanoEffect: ["log2ratio", "difference"],
   volcanoSignificance: ["pvalue", "fdr"],
@@ -662,6 +665,10 @@ export interface GraphOptions {
   // computed from the plotted pairs (regression-overlay.ts, checked against R's), or a
   // nonlinear one's curve from its result (fitted-curve.ts); and its note.
   regAnalysisId?: string;
+  // A second fitted curve on the same XY scatter (Prism plots two fits
+  // on one data graph, e.g. profile vs Wald CIs): drawn like
+  // regAnalysisId's curve, in the next series colour.
+  regAnalysisId2?: string;
   regShowLine: boolean;
   regShowBand: boolean;
   // The band's kind: where the line lies (confidence), or where a new point would (prediction).
@@ -775,6 +782,11 @@ export interface GraphOptions {
   heatmapCellSize?: number;
   heatmapDecimals?: number;
   heatmapColorbarTitle?: string;
+  // Correlation-matrix heatmap: when set, the heatmap's cells are the
+  // pairwise correlations between its columns (Prism's correlation
+  // result graph), on a fixed -1..1 scale unless the user set limits.
+  // Omitted: the raw values, as before.
+  heatmapCorrelation?: Choice<"heatmapCorrelation">;
   // Survival curve (Survival and XY tables) — see survival.ts. Two data entry modes:
   // "codes" = one row per subject, cell is an event code (1 = event, 0 = censored)
   // at the paired X (time); computed via Kaplan-Meier. "counts" = cell is the

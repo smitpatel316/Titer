@@ -17,6 +17,7 @@ import { GRAPH_OPTIONS_BY_TABLE } from "../views/graphs";
 export const WAND_LINK_FIELDS = [
   "sigAnalysisId",
   "regAnalysisId",
+  "regAnalysisId2",
   "demingAnalysisId",
   "coxAnalysisId",
   "poissonAnalysisId", "multiLogisticAnalysisId",
