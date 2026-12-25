@@ -1,0 +1,26 @@
+{
+  "analyses": [
+    {
+      "compute": {
+        "code": "dct_ctrl <- mean(g0) - mean(g1); dct_trt <- mean(g2) - mean(g3); ddct <- dct_trt - dct_ctrl; c(dct_ctrl = dct_ctrl, dct_treat = dct_trt, ddct = ddct, fold_change = 2^(-ddct))",
+        "kind": "r"
+      },
+      "description": "Relative gene expression fold change via the Livak (2^-ΔΔCt) method across target/reference control and treated columns.",
+      "id": "qpcr-ddct",
+      "label": "qPCR ΔΔCt fold change",
+      "minColumns": 4,
+      "notes": "Expects 4 columns: Target (Control), Reference (Control), Target (Treated), Reference (Treated).",
+      "parameters": [],
+      "questions": [],
+      "tableTypes": ["column"]
+    }
+  ],
+  "apiVersion": "3.0",
+  "author": "Titer example author",
+  "description": "Reference plugin computing Livak 2^-ΔΔCt relative quantification from qPCR Ct values.",
+  "id": "example.qpcr-ddct",
+  "license": "MIT",
+  "name": "qPCR ΔΔCt",
+  "permissions": ["read-table"],
+  "version": "1.0.0"
+}
