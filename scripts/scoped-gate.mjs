@@ -112,6 +112,11 @@ const legs = new Map([
   ["r-script-export", [npm, "run", "test:r-script-export"]],
   ["office-relink", [npm, "run", "test:office-relink"]],
   ["xlsx-multisheet", [npm, "run", "test:xlsx-multisheet"]],
+  ["publish-failloud", [npm, "run", "test:publish-failloud"]],
+  ["tabbar-double-click", [node, "--import", "tsx", "tests/tabbar-double-click.ts"]],
+  ["marketplace-index-fetch", [node, "--import", "tsx", "tests/marketplace-index-fetch.ts"]],
+  ["nonlinear-4pl-canonical", [node, "--import", "tsx", "tests/nonlinear-4pl-canonical.ts"]],
+  ["prism-4pl-settings-roundtrip", [node, "--import", "tsx", "tests/prism-4pl-settings-roundtrip.ts"]],
   ["browser", [npm, "run", "test:ui"]],
   ["cargo-check", ["cargo", "check", "--locked", "--tests", "--manifest-path", "src-tauri/Cargo.toml"]],
   ["cargo-test", ["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml"]],
@@ -145,7 +150,19 @@ function cacheFor(names) {
     .digest("hex");
   const directory = resolve(path, fingerprint);
   mkdirSync(directory, { recursive: true });
-  return directory;
+  return { directory, fingerprint };
+}
+
+/** Sweep 173 D10: a cache receipt counts only if its CONTENT parses
+ *  and binds this leg + fingerprint — same rule as gate.mjs
+ *  receiptValid. Existence alone used to PASS: any stray/truncated
+ *  file in the cache dir read as a passing leg. */
+function receiptValid(contents, leg, fingerprint) {
+  try {
+    const r = JSON.parse(contents);
+    return r?.leg === leg && r?.fingerprint === fingerprint &&
+      Number.isFinite(r?.secs) && r.secs >= 0 && typeof r?.at === "string" && r.at.length > 0;
+  } catch { return false; }
 }
 
 function gate(requested) {
@@ -186,15 +203,24 @@ function gate(requested) {
   try {
     const cache = cacheFor(order);
     for (const name of order) {
-      const receipt = cache && cacheable.has(name) ? resolve(cache, name) : null;
-      if (receipt && existsSync(receipt)) {
+      const receipt = cache && cacheable.has(name) ? resolve(cache.directory, `${name}.json`) : null;
+      if (receipt && existsSync(receipt) &&
+          receiptValid(readFileSync(receipt, "utf8"), name, cache.fingerprint)) {
         console.log(`[gate] ${name} reused a passing result for this commit`);
         cached.push(name);
         continue;
       }
       console.log(`\n[gate] ${name}`);
+      const started = Date.now();
       run(...legs.get(name));
-      if (receipt) writeFileSync(receipt, "passed\n");
+      if (receipt) {
+        writeFileSync(receipt, JSON.stringify({
+          leg: name,
+          secs: (Date.now() - started) / 1000,
+          at: new Date().toISOString(),
+          fingerprint: cache.fingerprint,
+        }));
+      }
       completed.push(name);
     }
   } finally {

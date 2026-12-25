@@ -76,12 +76,16 @@ setTauriInvokeHandler((command, args) => {
         endpoint: null,
         model: null,
         tools_models: ["fake-hosted-1"],
+        persisted: true,
       };
     }
     case "ai_restore_hosted":
       return null;
     case "ai_set_hosted_consent":
     case "ai_set_hosted_model":
+      return true;
+    case "ai_legacy_keychain_cleanup_pending":
+      return false;
     case "ai_disconnect_hosted":
       return undefined;
     case "ai_chat_list_threads":

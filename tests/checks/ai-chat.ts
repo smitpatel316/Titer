@@ -76,10 +76,29 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
   class MockAiTransport implements AiChatTransport {
     toolsModelsResult: string[] | null = null;
 
+    persistedResult = true;
     async connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect> {
       this.calls.push(`connect:${provider}`);
       if (apiKey !== "test-key") throw new Error("credential must never reach the UI");
-      return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null, toolsModels: this.toolsModelsResult };
+      return { models: [model ?? `${provider}-mock`], endpoint: endpoint ?? null, model: model ?? null, toolsModels: this.toolsModelsResult, persisted: this.persistedResult };
+    }
+
+    importResult: { imported: boolean; reason: string } = { imported: false, reason: "no_legacy_record" };
+    async importLegacyKeychainKey(): Promise<{ imported: boolean; reason: string }> {
+      this.calls.push("import-legacy");
+      return this.importResult;
+    }
+
+    cleanupPending = false;
+    async legacyKeychainCleanupPending(): Promise<boolean> {
+      return this.cleanupPending;
+    }
+
+    deleteCleanupResult = true;
+    async deleteLegacyKeychainKey(): Promise<boolean> {
+      this.calls.push("delete-legacy-keychain");
+      if (this.deleteCleanupResult) this.cleanupPending = false;
+      return this.deleteCleanupResult;
     }
 
     disconnectThrows = false;
@@ -131,14 +150,18 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
       return true;
     }
 
-    async setHostedConsent(allowed: boolean): Promise<void> {
+    consentPersisted = true;
+    async setHostedConsent(allowed: boolean): Promise<boolean> {
       this.calls.push(`consent:${allowed}`);
       this.lastConsent = allowed;
+      return this.consentPersisted;
     }
 
-    async setHostedModel(model: string | null): Promise<void> {
+    modelPersisted = true;
+    async setHostedModel(model: string | null): Promise<boolean> {
       this.calls.push(`hosted-model:${model}`);
       this.lastHostedModel = model;
+      return this.modelPersisted;
     }
 
     lastProvider: string | null = null;
@@ -830,6 +853,43 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
       gated.getSnapshot().error?.includes("could not be restored"),
       "a keyless stored connection must surface the needs-reconnect error",
     );
+  });
+
+  // Sweep 173 D2/D3/D4: persistence failures warn, import failures
+  // name their reason, and an orphaned legacy keychain key can be
+  // removed explicitly — none of these may be a silent no-op.
+  check("sweep173: hosted persistence warning, import reason, keychain cleanup", async () => {
+    const transport = new MockAiTransport();
+    transport.persistedResult = false;
+    transport.cleanupPending = true;
+    const session = mockAiSession(transport);
+    session.selectProvider("openai");
+    await session.connect("test-key");
+    strictEqual(session.getSnapshot().connection, "hosted");
+    ok(session.getSnapshot().warning?.includes("could not save"), "unsaved connect warns");
+    ok(session.getSnapshot().legacyCleanupPending, "cleanup tombstone surfaces");
+    await session.deleteLegacyKeychainKey();
+    strictEqual(session.getSnapshot().legacyCleanupPending, false);
+    ok(transport.calls.includes("delete-legacy-keychain"));
+    // Consent/model persistence failures warn too (async note).
+    transport.consentPersisted = false;
+    session.setAllowHosted(true);
+    await Promise.resolve();
+    ok(session.getSnapshot().warning?.includes("could not be saved"), "unsaved consent warns");
+    transport.modelPersisted = false;
+    session.selectModel("openai-mock");
+    await Promise.resolve();
+    ok(session.getSnapshot().warning?.includes("could not be saved"), "unsaved model warns");
+    // Import failure names its reason and keeps the restore error
+    // (so the import button stays offered for a retry).
+    const failing = new MockAiTransport();
+    failing.restoreThrows = true;
+    failing.importResult = { imported: false, reason: "keychain_key_missing" };
+    const gated = mockAiSession(failing);
+    await gated.restoreHosted();
+    await gated.importLegacyKeychainKey();
+    ok(gated.getSnapshot().error?.includes("could not be restored"), "restore error kept");
+    ok(gated.getSnapshot().error?.includes("No key was found in the keychain"), "import reason shown");
   });
 
   check("seq 462 storage: no transcript reaches project storage or logs", async () => {

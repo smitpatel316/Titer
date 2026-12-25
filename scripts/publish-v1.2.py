@@ -371,6 +371,29 @@ def verify_stored(token, key, size, sha=None):
           + (f", local sha256={sha}" if sha else "") + ")")
 
 
+class ManifestNotFound(RuntimeError):
+    """The channel manifest genuinely does not exist (HTTP 404) —
+    the ONLY unreadable-manifest state --allow-first-publish may
+    treat as a first publish (sweep 173 D7). A 403, a transport
+    failure or malformed JSON is a broken channel, not a first
+    publish: treating those as first publish is exactly how the
+    2.20.0 run wrote build 1 with floor = itself."""
+
+
+_VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+def parse_version(value):
+    """(major, minor, patch) for a strict x.y.z version, else None.
+    Sweep 173 D7: --version and every manifest version/floor are
+    validated through here — a malformed or regressing version must
+    abort before any upload, never regress latestVersion."""
+    if not isinstance(value, str):
+        return None
+    m = _VERSION_RE.match(value)
+    return tuple(int(part) for part in m.groups()) if m else None
+
+
 def get_current_manifest(manifest_key):
     """Fetch + parse the live channel manifest. FAILS LOUD (raises) on
     any transport error, non-200, or unparseable body — never returns
@@ -379,6 +402,10 @@ def get_current_manifest(manifest_key):
     a manual manifest repair. Callers that can tolerate a missing
     manifest (staging / explicit first publish) must catch and say so."""
     st, body = http("GET", f"{CHANNEL_BASE}/{manifest_key}", timeout=30, retries=5)
+    if st == 404:
+        raise ManifestNotFound(
+            f"GET {CHANNEL_BASE}/{manifest_key} -> HTTP 404 "
+            f"({len(body)} bytes); no current manifest")
     if st != 200:
         raise RuntimeError(
             f"GET {CHANNEL_BASE}/{manifest_key} -> HTTP {st} "
@@ -433,6 +460,10 @@ def main():
                          "reset build/floor (2.20.0 build-1 incident).")
     args = ap.parse_args()
     version = args.version
+    if parse_version(version) is None:
+        print(f"ERROR: --version {version!r} is not a version like 2.21.0; "
+              "aborting before any upload")
+        return 1
     manifest_key = "channel/staging-version.json" if args.staging else "channel/version.json"
     channel = "staging" if args.staging else "production"
 
@@ -499,17 +530,35 @@ def main():
     # --- manifest (built before uploading; written LAST) ---
     try:
         current = get_current_manifest(manifest_key)
-    except RuntimeError as e:
+    except ManifestNotFound as e:
         if args.staging:
             print(f"WARNING: staging manifest unreadable ({e}); "
                   "staging build/floor are fixed 0, continuing")
             current = None
         elif args.allow_first_publish:
-            print(f"WARNING: current manifest unreadable ({e}); "
+            print(f"WARNING: no current manifest ({e}); "
                   "--allow-first-publish set, treating as first publish "
                   "(build 1, floor = this release)")
             current = None
         else:
+            print(f"ERROR: {e}")
+            print("ERROR: aborting BEFORE any upload — refusing to guess "
+                  "build number / min floor. Fix channel reachability "
+                  "and re-run (or pass --allow-first-publish for a "
+                  "genuine first publish).")
+            return 2
+    except RuntimeError as e:
+        if args.staging:
+            print(f"WARNING: staging manifest unreadable ({e}); "
+                  "staging build/floor are fixed 0, continuing")
+            current = None
+        else:
+            # Sweep 173 D7: --allow-first-publish does NOT cover this
+            # branch — only a genuine 404 is a first publish. A 403 /
+            # transport failure / malformed manifest aborts even with
+            # the flag (the 2.20.0 build-1 incident shape).
+            # Abort BEFORE anything is uploaded rather than publish a
+            # manifest whose build/minVersion reset to defaults.
             print(f"ERROR: {e}")
             print("ERROR: aborting BEFORE any upload — refusing to guess "
                   "build number / min floor. Fix channel reachability "
@@ -532,11 +581,19 @@ def main():
             print(f"ERROR: current manifest build is {prev_build!r}, "
                   "expected a positive integer; aborting before any "
                   "upload rather than resetting the build counter")
-            return 1
-        if not current.get("version"):
-            print("ERROR: current manifest has no version; aborting "
-                  "before any upload")
-            return 1
+            return 2
+        current_version = parse_version(current.get("version"))
+        if current_version is None:
+            print(f"ERROR: current manifest version is "
+                  f"{current.get('version')!r}, expected a version like "
+                  "2.21.0; aborting before any upload")
+            return 2
+        if parse_version(version) < current_version:
+            print(f"ERROR: --version {version} is older than the "
+                  f"current manifest version {current.get('version')}; "
+                  "refusing to regress latestVersion, aborting before "
+                  "any upload")
+            return 2
         if current.get("version") == version:
             print(f"WARNING: current manifest is already {version} "
                   f"(build {prev_build}); re-publishing as build "
@@ -557,21 +614,31 @@ def main():
             min_version, min_build = version, build
             print(f"min RAISED to {min_version}/{min_build}: {raise_reason}")
         else:
-            # No silent floor defaults: if the live manifest lacks the
-            # floor, guessing one could force-update (or un-force) the
-            # whole fleet. Fail loud instead.
-            if not prev_mac.get("minVersion") \
-                    or not isinstance(prev_mac.get("minBuild"), int):
+            # No silent floor defaults (sweep 173 D7 strict typing).
+            min_version = prev_mac.get("minVersion")
+            min_build = prev_mac.get("minBuild")
+            if parse_version(min_version) is None or not isinstance(min_build, int) \
+                    or isinstance(min_build, bool) or min_build < 1:
                 print(f"ERROR: current manifest mac platform floor is "
-                      f"minVersion={prev_mac.get('minVersion')!r} "
-                      f"minBuild={prev_mac.get('minBuild')!r}; refusing "
-                      "to guess the force-update floor, aborting "
+                      f"minVersion={min_version!r} minBuild={min_build!r}; "
+                      "refusing to guess the force-update floor, aborting "
                       "before any upload")
-                return 1
-            min_version = prev_mac["minVersion"]
-            min_build = prev_mac["minBuild"]
+                return 2
             print(f"min floor carried forward: {min_version}/{min_build} "
                   f"(latest {version}/{build})")
+        # A carried-over Linux entry is republished verbatim; its
+        # floor/latest must be well-typed too (sweep 173 D7).
+        prev_linux = prev_plats.get("linux")
+        if not linux and isinstance(prev_linux, dict) and prev_linux:
+            linux_min_build = prev_linux.get("minBuild")
+            if parse_version(prev_linux.get("minVersion")) is None \
+                    or parse_version(prev_linux.get("latestVersion")) is None \
+                    or not isinstance(linux_min_build, int) \
+                    or isinstance(linux_min_build, bool) or linux_min_build < 1:
+                print(f"ERROR: current manifest linux platform entry is "
+                      f"{prev_linux!r}; refusing to carry a malformed "
+                      "floor forward, aborting before any upload")
+                return 2
     zip_spec = next(s for s in specs if s["label"] == "update zip")
     dmg_spec = next(s for s in specs if "dmg" in s["label"])  # aarch64 first
     import datetime

@@ -125,6 +125,19 @@ export interface HostedConnect {
   /** The models the provider reports as tool-capable, or null when
    *  unknown (only OpenRouter gets the live check). */
   toolsModels: string[] | null;
+  /** Sweep 173 D2: whether the connection was actually saved to
+   *  auth.json. Absent on mocks/older transports (reads as saved);
+   *  false must surface a warning — the connect form promises the
+   *  key is saved so the connection restores on reopen. */
+  persisted?: boolean;
+}
+
+/** Sweep 173 D3: legacy keychain import outcome. `reason` is a
+ *  machine-readable code the session turns into plain language —
+ *  never a silent no-op behind the import button. */
+export interface LegacyImportResult {
+  imported: boolean;
+  reason: string;
 }
 
 export interface HostedRestore extends HostedConnect {
@@ -142,9 +155,16 @@ export interface AiChatTransport {
   connectHosted(provider: HostedAiProviderId, apiKey: string, endpoint?: string, model?: string): Promise<HostedConnect>;
   restoreHosted(): Promise<HostedRestore | null>;
   /** Explicit user-clicked import of a legacy keychain-era key into auth.json. Optional: mocks omit it. */
-  importLegacyKeychainKey?(): Promise<boolean>;
-  setHostedConsent(allowed: boolean): Promise<void>;
-  setHostedModel(model: string | null): Promise<void>;
+  importLegacyKeychainKey?(): Promise<LegacyImportResult | boolean>;
+  /** Sweep 173 D4: an orphaned legacy keychain key awaits explicit
+   *  cleanup (tombstone check only — never prompts). Optional. */
+  legacyKeychainCleanupPending?(): Promise<boolean>;
+  /** Explicit user-clicked removal of that orphaned key. Optional. */
+  deleteLegacyKeychainKey?(): Promise<boolean>;
+  /** Sweep 173 D2: resolve false when the change was not persisted
+   *  (void on mocks/older transports reads as saved). */
+  setHostedConsent(allowed: boolean): Promise<boolean | void>;
+  setHostedModel(model: string | null): Promise<boolean | void>;
   disconnectHosted(provider: HostedAiProviderId): Promise<void>;
   /** Message history (history lane): threads persist in the app-data
    *  dir via the backend. `listThreads` returns the threads for one

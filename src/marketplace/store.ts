@@ -55,9 +55,9 @@ export type MarketplaceIndexOrigin = "live" | "mirror" | "cache" | "bundled" | "
  *  plain-language notice (never a red error when listings are on
  *  screen), or errors when nothing usable is loaded. */
 export type FetchIndexResult =
-  | { index: MarketplaceIndex; stale?: false; notice?: string }
-  | { index: MarketplaceIndex; stale: true; notice: string }
-  | { errors: string[] };
+  | { index: MarketplaceIndex; stale?: false; notice?: string; superseded?: true }
+  | { index: MarketplaceIndex; stale: true; notice: string; superseded?: true }
+  | { errors: string[]; superseded?: true };
 
 export interface MarketplaceStoreDeps {
   managed?: { listing: MarketplaceListing; allowed: readonly PluginPermission[]; incompatibility?: string };
@@ -177,6 +177,14 @@ export class MarketplaceStore {
   private readonly openProjectId?: () => string | undefined;
   private index: MarketplaceIndex | null = null;
   private indexOrigin: MarketplaceIndexOrigin | null = null;
+  /** When the loaded index was fetched (cache restore reads it back
+   *  from storage; sweep 173 D6 — it was written but never read, so
+   *  cache age was invisible). Null when unknown. */
+  private indexFetchedAt: number | null = null;
+  /** Sweep 173 D5: monotonic fetch generation — only the latest
+   *  fetchIndex may commit or persist; an older concurrent refresh
+   *  resolving late must not overwrite newer listings or the cache. */
+  private fetchGeneration = 0;
   private installed = new Map<string, PluginRecord>();
   private zipCache = new Map<string, Uint8Array>();
   // The entry source lives ON the installed record now (seq 598), not
@@ -234,36 +242,56 @@ export class MarketplaceStore {
 
   /** Restore the last successfully fetched index, if one was persisted.
    *  A corrupt or unparsable cache is ignored (the bundled sample then
-   *  loads in wiring); the stored sourceUrl goes through the same
-   *  publisherVerified trust boundary as a live fetch, so only a cache
-   *  of the canonical index confers verification. */
+   *  loads in wiring). Sweep 173 D6: the cache NEVER confers
+   *  publisherVerified — the stored sourceUrl is attacker-writable
+   *  storage, so trusting it let a poisoned cache badge arbitrary
+   *  listings as verified; verification returns on the next live
+   *  canonical fetch. The cache does not expire (offline browsing is
+   *  its purpose), but its age is read back and shown in the dialog. */
   private loadCachedIndex(): void {
     try {
       const raw = this.storage.getItem(MARKETPLACE_INDEX_CACHE_KEY);
       if (!raw) return;
       const cached = JSON.parse(raw) as { text?: unknown; sourceUrl?: unknown; fetchedAt?: unknown };
       if (typeof cached.text !== "string") return;
-      const parsed = parseMarketplaceIndex(
-        cached.text,
-        typeof cached.sourceUrl === "string" ? { sourceUrl: cached.sourceUrl } : undefined,
-      );
+      const parsed = parseMarketplaceIndex(cached.text);
       if ("errors" in parsed) return;
       this.index = parsed.index;
       this.indexOrigin = "cache";
+      const fetchedAt = cached.fetchedAt;
+      this.indexFetchedAt =
+        typeof fetchedAt === "number" && Number.isFinite(fetchedAt) && fetchedAt > 0 &&
+        fetchedAt <= this.now() + 5 * 60_000
+          ? fetchedAt
+          : null;
     } catch {
       // A corrupt cache starts from the bundled sample, never a crash.
     }
   }
 
   private persistIndexCache(text: string, sourceUrl: string): void {
+    this.indexFetchedAt = this.now();
     try {
       this.storage.setItem(
         MARKETPLACE_INDEX_CACHE_KEY,
-        JSON.stringify({ text, sourceUrl, fetchedAt: this.now() }),
+        JSON.stringify({ text, sourceUrl, fetchedAt: this.indexFetchedAt }),
       );
     } catch {
       // Cache persistence is best-effort (quota/denied storage).
     }
+  }
+
+  /** Age of the cached index in ms, when showing cached listings
+   *  with a known fetch time (sweep 173 D6); otherwise null. */
+  getIndexCacheAgeMs(): number | null {
+    if (this.indexOrigin !== "cache" || this.indexFetchedAt === null) return null;
+    return Math.max(0, this.now() - this.indexFetchedAt);
+  }
+
+  private commitIndex(index: MarketplaceIndex, origin: MarketplaceIndexOrigin): void {
+    this.index = index;
+    this.indexOrigin = origin;
+    if (origin !== "cache") this.indexFetchedAt = this.now();
   }
 
   private loadInstalled(): void {
@@ -374,8 +402,9 @@ export class MarketplaceStore {
     if (this.managed) return { errors: ["The administrator controls this index."] };
     const parsed = parseMarketplaceIndex(text, sourceUrl === undefined ? undefined : { sourceUrl });
     if ("errors" in parsed) return parsed;
-    this.index = parsed.index;
-    this.indexOrigin = origin;
+    // A direct load supersedes any in-flight fetch (sweep 173 D5).
+    this.fetchGeneration++;
+    this.commitIndex(parsed.index, origin);
     return parsed;
   }
 
@@ -420,33 +449,60 @@ export class MarketplaceStore {
           { fetchUrl: url, sourceUrl: url, origin: "live" },
           { fetchUrl: url, sourceUrl: url, origin: "live" },
         ];
+    // Sweep 173 D5: only the latest generation commits/persists.
+    const generation = ++this.fetchGeneration;
+    const superseded = (): FetchIndexResult =>
+      this.index
+        ? { index: this.index, stale: true, notice: "A newer index refresh superseded this one.", superseded: true }
+        : { errors: ["A newer index refresh superseded this one."], superseded: true };
     let lastError = "the index host did not answer";
     for (let i = 0; i < attempts.length; i++) {
       if (i > 0) await this.sleep(MARKETPLACE_INDEX_RETRY_DELAYS_MS[i - 1] ?? 1200);
+      if (generation !== this.fetchGeneration) return superseded();
       const attempt = attempts[i]!;
       let text: string;
       try {
         text = await this.fetchText(attempt.fetchUrl);
       } catch (err) {
+        if (generation !== this.fetchGeneration) return superseded();
         lastError = err instanceof Error ? err.message : String(err);
         continue;
       }
-      const loaded = this.loadIndexFromText(text, attempt.sourceUrl, attempt.origin);
-      if ("errors" in loaded) {
+      if (generation !== this.fetchGeneration) return superseded();
+      const parsed = parseMarketplaceIndex(text, { sourceUrl: attempt.sourceUrl });
+      if ("errors" in parsed) {
         // A host that answers with a malformed index is not a
         // transient failure of that host — but the mirror may still
         // serve a good copy, so keep trying the remaining attempts.
-        lastError = loaded.errors.join(" ");
+        lastError = parsed.errors.join(" ");
         continue;
       }
+      // Sweep 173 D6: monotonicity — an index older than the one
+      // already loaded (e.g. a rolled-back mirror/cache substitution)
+      // never replaces it. Unknown dates (missing updatedAt) cannot
+      // be compared and load as before.
+      const candidateMs = Date.parse(parsed.index.updatedAt);
+      const currentMs = this.index ? Date.parse(this.index.updatedAt) : Number.NaN;
+      // The bundled sample never blocks a live index, however its
+      // fixture date compares — monotonicity guards fetched/cached
+      // listings against rollback, not the offline sample.
+      const guardOrigin =
+        this.indexOrigin === "cache" || this.indexOrigin === "live" ||
+        this.indexOrigin === "mirror" || this.indexOrigin === "loaded";
+      if (guardOrigin && Number.isFinite(candidateMs) && Number.isFinite(currentMs) && candidateMs < currentMs) {
+        lastError = "the fetched index is older than the listings already loaded";
+        continue;
+      }
+      this.commitIndex(parsed.index, attempt.origin);
       this.persistIndexCache(text, attempt.sourceUrl);
       return {
-        index: loaded.index,
+        index: parsed.index,
         ...(attempt.origin === "mirror"
           ? { notice: "Index loaded from the mirror — the main index host did not answer." }
           : {}),
       };
     }
+    if (generation !== this.fetchGeneration) return superseded();
     if (this.index) {
       const what =
         this.indexOrigin === "cache"
@@ -712,6 +768,7 @@ export class MarketplaceStore {
       if (refreshed) return null;
       refreshed = true;
       const fetched = await this.fetchIndex();
+      if (fetched.superseded) return null;
       if (!("errors" in fetched) && fetched.stale) {
         // A stale (cache/bundled) index cannot heal a missing listing:
         // name the load failure instead of claiming the plugin is

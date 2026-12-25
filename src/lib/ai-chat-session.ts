@@ -77,6 +77,12 @@ export interface AiChatSnapshot {
   attachment: AiChatAttachment | null;
   pending: boolean;
   error: string | null;
+  /** Sweep 173 D2: a non-fatal persistence warning (connected, but
+   *  the save did not land) — shown while connected, unlike `error`. */
+  warning: string | null;
+  /** Sweep 173 D4: an orphaned legacy keychain key awaits explicit
+   *  cleanup; the panel offers the removal button while true. */
+  legacyCleanupPending: boolean;
   /** Threads for this project + provider, newest first — metadata
    *  only, never message bodies. Empty until loadThreads resolves. */
   threads: AiChatThreadMeta[];
@@ -128,6 +134,8 @@ export class AiChatSession {
   private attachment: AiChatAttachment | null = null;
   private pending = false;
   private error: string | null = null;
+  private warning: string | null = null;
+  private legacyCleanupPending = false;
   /** Threads for this project + provider, newest first. The session
    *  is the store of record; the backend file is the durable copy. */
   private threads: AiChatThread[] = [];
@@ -187,6 +195,8 @@ export class AiChatSession {
       attachment: this.attachment ? { ...this.attachment } : null,
       pending: this.pending,
       error: this.error,
+      warning: this.warning,
+      legacyCleanupPending: this.legacyCleanupPending,
       threads: this.threads.map((thread) => ({
         id: thread.id,
         title: thread.title,
@@ -467,12 +477,16 @@ export class AiChatSession {
     // synchronously here so the async disconnectHosted failure below
     // can still set its own error afterwards. (Sweep-85.)
     this.error = null;
+    this.warning = null;
     this.restoreCancelled = true;
     if (this.provider !== "ollama-local") {
-      void this.transport.disconnectHosted(this.provider).catch(() => {
-        this.error = "Could not remove the saved connection.";
-        this.onChange();
-      });
+      void this.transport
+        .disconnectHosted(this.provider)
+        .then(() => this.refreshLegacyCleanup())
+        .catch(() => {
+          this.error = "Could not remove the saved connection.";
+          this.onChange();
+        });
     }
     this.connectedEndpoint = null;
     this.restoredConsent = null;
@@ -511,11 +525,53 @@ export class AiChatSession {
     handle?.stop();
   }
 
+  /** Sweep 173 D2: a consent/model change that did not persist
+   *  warns instead of silently reverting on the next launch. */
+  private notePersistence(saved: boolean | void): void {
+    this.warning =
+      saved === false
+        ? "That change could not be saved — it may not restore when you reopen Titer."
+        : null;
+    this.onChange();
+  }
+
+  /** Sweep 173 D4: refresh the orphaned-keychain-key tombstone
+   *  state (file check only in the backend — never prompts). */
+  private async refreshLegacyCleanup(): Promise<void> {
+    if (!this.transport.legacyKeychainCleanupPending) return;
+    try {
+      const pending = await this.transport.legacyKeychainCleanupPending();
+      if (pending !== this.legacyCleanupPending) {
+        this.legacyCleanupPending = pending;
+        this.onChange();
+      }
+    } catch { /* best-effort: the button simply stays as it was */ }
+  }
+
+  /** Explicit removal of the orphaned legacy keychain key. */
+  async deleteLegacyKeychainKey(): Promise<void> {
+    if (!this.transport.deleteLegacyKeychainKey) return;
+    try {
+      if (await this.transport.deleteLegacyKeychainKey()) {
+        this.legacyCleanupPending = false;
+        this.warning = null;
+      } else {
+        this.warning = "The old keychain key could not be removed.";
+      }
+    } catch {
+      this.warning = "The old keychain key could not be removed.";
+    }
+    this.onChange();
+  }
+
   setAllowHosted(allowed: boolean): void {
     if (this.connection !== "hosted" || this.pending) return;
     this.allowHosted = allowed;
     if (this.restoredConsent !== null) this.restoredConsent = allowed;
-    void this.transport.setHostedConsent(allowed).catch(() => undefined);
+    void this.transport
+      .setHostedConsent(allowed)
+      .then((saved) => this.notePersistence(saved))
+      .catch(() => this.notePersistence(false));
     this.onChange();
   }
 
@@ -523,6 +579,7 @@ export class AiChatSession {
   async restoreHosted(): Promise<void> {
     if (this.restoreAttempted || this.restoreCancelled || this.connection !== "idle") return;
     this.restoreAttempted = true;
+    void this.refreshLegacyCleanup();
     try {
       const saved = await this.transport.restoreHosted();
       if (saved === null || this.restoreCancelled || this.connection !== "idle") return;
@@ -554,13 +611,38 @@ export class AiChatSession {
    *  macOS prompt, if any, is expected here and nowhere else). */
   async importLegacyKeychainKey(): Promise<void> {
     if (!this.transport.importLegacyKeychainKey) return;
+    // Sweep 173 D3: every outcome says why — the old bool left the
+    // button a silent no-op in exactly the states it was offered.
+    const reasons: Record<string, string> = {
+      already_configured: "A saved connection already exists, so there is nothing to import.",
+      no_legacy_record: "No older saved connection was found to import from.",
+      legacy_malformed: "The older saved connection is damaged and cannot be imported — reconnect instead.",
+      legacy_key_invalid: "The older saved key is not usable — reconnect instead.",
+      keychain_key_missing: "No key was found in the keychain (it may have been removed, or access was refused) — reconnect instead.",
+      keychain_key_invalid: "The keychain key is not usable — reconnect instead.",
+      key_mismatch: "The keychain key does not match the older saved connection — reconnect instead.",
+      save_failed: "The imported connection could not be saved — check disk space and try again.",
+      app_data_unavailable: "Titer could not reach its data folder to save the imported connection.",
+    };
     try {
-      if (await this.transport.importLegacyKeychainKey()) {
+      const result = await this.transport.importLegacyKeychainKey();
+      const imported = typeof result === "boolean" ? result : result.imported;
+      if (imported) {
         this.restoreAttempted = false;
         this.error = null;
         await this.restoreHosted();
+        await this.refreshLegacyCleanup();
+      } else {
+        const reason = typeof result === "boolean" ? "" : (reasons[result.reason] ?? "");
+        this.error =
+          "Your saved AI connection could not be restored." +
+          (reason ? ` ${reason}` : " Reconnect to continue.");
+        this.onChange();
       }
-    } catch { /* keep the needs-reconnect error */ }
+    } catch {
+      this.error = "Your saved AI connection could not be restored. The import could not run — reconnect to continue.";
+      this.onChange();
+    }
   }
 
   async connect(apiKey?: string, endpoint?: string, requestedModel?: string): Promise<void> {
@@ -578,6 +660,13 @@ export class AiChatSession {
         this.resolveEffort();
         this.toolsModels = connected.toolsModels;
         this.connection = "hosted";
+        // Sweep 173 D2: the form promised the key is saved; say so
+        // plainly when it was not.
+        this.warning =
+          connected.persisted === false
+            ? "Connected, but Titer could not save this connection — it will not restore when you reopen Titer."
+            : null;
+        void this.refreshLegacyCleanup();
       } catch {
         // Raw transport errors may include credential material.
         this.models = [];
@@ -616,7 +705,11 @@ export class AiChatSession {
     this.selectedModel = name;
     this.resolveEffort();
     if (this.provider === "ollama-local") this.persistModel(name);
-    else void this.transport.setHostedModel(name).catch(() => undefined);
+    else
+      void this.transport
+        .setHostedModel(name)
+        .then((saved) => this.notePersistence(saved))
+        .catch(() => this.notePersistence(false));
     this.onChange();
   }
 

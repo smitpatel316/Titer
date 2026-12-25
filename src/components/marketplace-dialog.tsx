@@ -37,6 +37,10 @@ export function MarketplaceDialog() {
   const [store, setStore] = React.useState<MarketplaceStore | null>(null);
   const [loadError, setLoadError] = React.useState("");
   const [query, setQuery] = React.useState("");
+  // Sweep 173 D5: the open-fetch completion must re-search the
+  // CURRENT query, not reset listings unfiltered under it.
+  const queryRef = React.useRef("");
+  queryRef.current = query;
   const [listings, setListings] = React.useState<MarketplaceListing[]>([]);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [review, setReview] = React.useState<ReviewState | null>(null);
@@ -61,7 +65,7 @@ export function MarketplaceDialog() {
       .then((s) => {
         if (cancelled) return;
         setStore(s);
-        setListings(s.search(""));
+        setListings(s.search(queryRef.current));
         // Refresh from the network on open (retry + mirror fallback in
         // the store): the bundled sample alone must not be what the
         // marketplace shows, and a failed refresh over usable listings
@@ -71,11 +75,11 @@ export function MarketplaceDialog() {
           void s
             .fetchIndex()
             .then((fetched) => {
-              if (cancelled) return;
+              if (cancelled || fetched.superseded) return;
               if ("errors" in fetched) setError(fetched.errors.join(" "));
               else {
                 if (fetched.notice) setNotice(fetched.notice);
-                setListings(s.search(""));
+                setListings(s.search(queryRef.current));
               }
             })
             .catch(() => undefined);
@@ -221,6 +225,7 @@ export function MarketplaceDialog() {
     setError("");
     try {
       const fetched = await store.fetchIndex();
+      if (fetched.superseded) return;
       if ("errors" in fetched) setError(fetched.errors.join(" "));
       else {
         setNotice(fetched.notice ?? "Index refreshed.");
@@ -426,6 +431,24 @@ export function MarketplaceDialog() {
             </Section>
           )}
         </>
+      )}
+      {store?.getIndexOrigin() === "cache" && (
+        <p className="text-regular text-secondary">
+          {(() => {
+            const ageMs = store.getIndexCacheAgeMs();
+            const age =
+              ageMs === null
+                ? "at an unknown time"
+                : ageMs < 60_000
+                  ? "just now"
+                  : ageMs < 3_600_000
+                    ? `${Math.floor(ageMs / 60_000)} min ago`
+                    : ageMs < 86_400_000
+                      ? `${Math.floor(ageMs / 3_600_000)} h ago`
+                      : `${Math.floor(ageMs / 86_400_000)} d ago`;
+            return `Showing cached listings downloaded ${age}. Publisher verification is shown only for a freshly fetched index.`;
+          })()}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-regular text-support-red">

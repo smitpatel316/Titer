@@ -26,6 +26,7 @@ export interface AiChatContextValue extends AiChatSnapshot {
   connect: (apiKey?: string, endpoint?: string, model?: string) => Promise<void>;
   disconnect: () => void;
   importLegacyKeychainKey: () => Promise<void>;
+  deleteLegacyKeychainKey: () => Promise<void>;
   selectProvider: (provider: AiProviderId) => void;
   setAllowHosted: (allowed: boolean) => void;
   selectModel: (name: string | null) => void;
@@ -124,6 +125,7 @@ export function AiChatProvider({ children, transport }: { children: React.ReactN
     connect: (apiKey, endpoint, model) => session.connect(apiKey, endpoint, model),
     disconnect: () => session.disconnect(),
     importLegacyKeychainKey: () => session.importLegacyKeychainKey(),
+    deleteLegacyKeychainKey: () => session.deleteLegacyKeychainKey(),
     selectProvider: (provider) => session.selectProvider(provider),
     setAllowHosted: (allowed) => session.setAllowHosted(allowed),
     selectModel: (name) => session.selectModel(name),

@@ -84,5 +84,50 @@ try:
 except RuntimeError as e:
     check("raises RuntimeError", "404" in str(e))
 
+# 12. Sweep 173 D7: --allow-first-publish covers ONLY a genuine 404.
+# A 403 / transport failure / malformed manifest aborts even with it
+# (the 2.20.0 build-1 incident shape).
+for name, resp in [
+    ("403", (403, b"blocked")),
+    ("transport", (0, b"")),
+    ("malformed", (200, b"<html>nope")),
+    ("non-object", (200, b"[1,2]")),
+]:
+    pub.http = lambda *a, _r=resp, **k: _r
+    check(f"allow-first-publish does not cover {name}",
+          run(("--allow-first-publish",))[0] == 2)
+# 13. --version format + monotonicity: malformed and regressing
+# versions abort before any upload.
+def run_version(version):
+    sys.argv = ["pub", "--version", version, "--artifacts", art, "--dry-run"]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        return pub.main(), buf.getvalue()
+
+pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())
+for bad_version in ["2.21", "v2.21.0", "2.21.0.1", "2.x.0", ""]:
+    check(f"malformed --version {bad_version!r} aborts", run_version(bad_version)[0] != 0)
+# GOOD is 2.20.0; artifacts on disk are 9.9.9, so stage a regressing
+# pair by name: current 9.9.10 vs publishing 9.9.9.
+newer = json.loads(json.dumps(GOOD)); newer["version"] = "9.9.10"
+pub.http = lambda *a, **k: (200, json.dumps(newer).encode())
+rc, out = run()
+check("regressing --version aborts rc=2", rc == 2 and "older than" in out)
+# Same version re-publish still allowed (build bumps).
+same = json.loads(json.dumps(GOOD)); same["version"] = "9.9.9"
+pub.http = lambda *a, **k: (200, json.dumps(same).encode())
+check("same-version re-publish dry-runs rc=0", run()[0] == 0)
+# 14. minVersion / current version type checks.
+for name, mutate in [
+    ("minVersion int", lambda m: m["startup"]["platforms"]["mac"].update(minVersion=273)),
+    ("minVersion list", lambda m: m["startup"]["platforms"]["mac"].update(minVersion=["2.7.3"])),
+    ("minVersion malformed", lambda m: m["startup"]["platforms"]["mac"].update(minVersion="2.7")),
+    ("current version malformed", lambda m: m.update(version="latest")),
+    ("current version int", lambda m: m.update(version=2200)),
+]:
+    bad3 = json.loads(json.dumps(GOOD)); mutate(bad3)
+    pub.http = lambda *a, _m=bad3, **k: (200, json.dumps(_m).encode())
+    check(f"{name} aborts rc=2", run()[0] == 2)
+
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)

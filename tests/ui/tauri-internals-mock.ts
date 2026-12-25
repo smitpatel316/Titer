@@ -874,9 +874,15 @@ async function defaultInvoke(command: string, args?: unknown, options?: unknown)
     case "ai_chat_delete_thread":
     case "ai_chat_stop":
     case "ai_disconnect_hosted":
+      return undefined;
     case "ai_set_hosted_consent":
     case "ai_set_hosted_model":
-      return undefined;
+    case "ai_delete_legacy_keychain_key":
+      return true;
+    case "ai_legacy_keychain_cleanup_pending":
+      return false;
+    case "ai_import_legacy_keychain_key":
+      return { imported: false, reason: "no_legacy_record" };
     case "ai_list_models":
       return [];
     case "ai_chat_tools_settings":

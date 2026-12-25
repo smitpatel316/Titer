@@ -41,6 +41,14 @@ export function isValidSourceRef(ref) {
  *  past a missing floor, so a baseline of {} (or a typo'd key)
  *  PASSed the ratchet checking nothing; an unbounded floor
  *  (-1 always PASSes, 101 can never PASS) is the same class. */
+/** Sweep 173 D12: --update-baseline must refuse to write a floor
+ *  --check would reject (baselineFloorsOk: finite, >0, <=100). A
+ *  0% figure (empty/broken raw) used to write floor 0, bricking the
+ *  ratchet until hand-edited. */
+export function canWriteBaseline(current) {
+  return baselineFloorsOk({ ts: current });
+}
+
 export function baselineFloorsOk(baseline) {
   return ["servedLinePct", "overallLinePct"].every((key) => {
     const v = baseline?.ts?.[key];

@@ -1035,10 +1035,22 @@ fn rejection_log_args_never_carry_script_text() {
     );
     assert!(save.get("text").is_none(), "no script text in the log args: {save}");
     assert_eq!(save["text_chars"], 9);
-    assert_eq!(save["name"], "Nightly");
+    // Sweep 173 D8: no other field values either — the script name
+    // (and any arbitrary extra field) is a key only, never a value.
+    assert!(save.get("name").is_none(), "no script name value in the log args: {save}");
+    assert!(save.get("project_id").is_none(), "no project id value in the log args: {save}");
+    assert!(!save.to_string().contains("Nightly"), "no name text at all: {save}");
+    let keys = save["arg_keys"].as_array().expect("arg_keys list");
+    assert!(keys.iter().any(|k| k == "name") && keys.iter().any(|k| k == "text"), "{save}");
     let run = rejection_log_args("titer_run_script", json!({ "script": "GoTo 1", "confirm": true }));
     assert!(run.get("script").is_none(), "no script text in the log args: {run}");
     assert_eq!(run["script_chars"], 6);
+    let extra = rejection_log_args(
+        "titer_run_script",
+        json!({ "script": "GoTo 1", "details": "secret details", "name": "Nightly" }),
+    );
+    assert!(extra.get("details").is_none(), "no extra field value in the log args: {extra}");
+    assert!(!extra.to_string().contains("secret"), "no extra field text at all: {extra}");
     // Sweep 171: other tools log argument keys only — a rejected
     // feedback call's summary/details and a rejected write-table's
     // rows are user content and never reach the log verbatim.
