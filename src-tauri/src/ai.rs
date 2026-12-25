@@ -2142,14 +2142,12 @@ mod tests {
     fn stored_connection_round_trips_through_the_file_format() {
         let record = stored_openrouter();
         let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
-        // The file format is metadata-only (B-44): the key lives in
-        // the OS keychain, so the encoded form must never carry it,
-        // and a decoded record starts keyless until the keychain
-        // fills it in (`resolve_stored_key`).
-        assert_eq!(decoded.api_key, "");
-        assert!(!encode_stored_connection(&record).contains("test-only-key"));
+        // auth.json carries the key (0600 file norm, #536): the
+        // encoded form holds it and a decoded record restores whole,
+        // no keychain read on launch.
+        assert_eq!(decoded.api_key, "test-only-key");
+        assert!(encode_stored_connection(&record).contains("test-only-key"));
         let mut expected = stored_openrouter();
-        expected.api_key = String::new();
         // Seq 703: the encoded record carries the key's fingerprint.
         expected.key_fingerprint = Some(key_fingerprint("test-only-key"));
         assert!(decoded == expected);
@@ -2191,8 +2189,11 @@ mod tests {
         // with the new key. The fingerprint must catch it: classify
         // as needs-reconnect, never restore the mismatched pair.
         let record = stored_openrouter();
-        let decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
+        let mut decoded = decode_stored_connection(&encode_stored_connection(&record)).expect("round-trip decodes");
         assert_eq!(decoded.key_fingerprint.as_deref(), Some(key_fingerprint("test-only-key").as_str()));
+        // Keyless (legacy keychain-era) shape: the fingerprint is
+        // checked against the key supplied at import/restore.
+        decoded.api_key = String::new();
         // The matching keychain key restores.
         match classify_stored_connection(Some(decoded.clone()), Some("test-only-key".into())) {
             StoredConnectionRead::Present(resolved) => assert_eq!(resolved.api_key, "test-only-key"),
