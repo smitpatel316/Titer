@@ -237,4 +237,29 @@ check("sweep173 C8: funnel filters invalid studies; empty/non-finite is invalid 
   strictEqual(buildFunnelPlotData([{ name: "a", effect: 1, se: 0.1 }], { estimate: Number.NaN }).valid, false);
 });
 
+check("CR563: uninformative study does not stop REML; Egger zero; disparate SEs refuse; H2 finite", () => {
+  const r = runMetaAnalysis(
+    [2, 4, 0, 2].map((effect, i) => ({ name: String(i), effect, se: [0.1, 1, 1, 1e7][i]! })),
+    { method: "reml" },
+  );
+  ok(!("error" in r));
+  ok(r.tau2 > 2.4, `REML tau2 converged past first step, got ${r.tau2}`);
+  const e = runMetaAnalysis(
+    [0.1, 0.1, 0.1].map((effect, i) => ({ name: String(i), effect, se: [0.6, 1, 1.5][i]! })),
+    { method: "reml" },
+  );
+  ok(!("error" in e));
+  strictEqual(e.egger?.t, 0, "numerical-zero Egger intercept is t=0");
+  ok("error" in runMetaAnalysis(
+    [0, 0, 0].map((effect, i) => ({ name: String(i), effect, se: [1e-100, 1e60, 1e60][i]! })),
+    { method: "fixed" },
+  ));
+  const h = runMetaAnalysis(
+    [-1e10, 1e10].map((effect, i) => ({ name: String(i), effect, se: 1 })),
+    { method: "dl" },
+  );
+  ok(!("error" in h));
+  ok(Number.isFinite(h.h2) && h.h2 > 1e19, `H2 finite, got ${h.h2}`);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -180,6 +180,10 @@ export function computeSpilloverFromControls(
       if (negIdx.length === 0 && !opts.unstained) negIdx = auto.negIdx;
     }
 
+    // CodeRabbit #563: an automatic gate can overlap a supplied mask.
+    if (posIdx.some((k) => negIdx.includes(k))) {
+      return { error: `Control tube "${fluor}" positive and negative gates overlap.` };
+    }
     const posPrimaryMedian = median(posIdx.map((k) => primary[k]!));
     const negPrimaryVals =
       negIdx.length > 0
@@ -226,6 +230,11 @@ export function computeSpilloverFromControls(
         // baseline there are no paired negative events in this tube,
         // so the positive gate alone is used and disclosed.
         const gatedIdx = [...posIdx, ...negIdx];
+        if (gatedIdx.length < 2) {
+          return {
+            error: `Control tube "${fluor}" has fewer than two gated events for OLS spillover into "${det}".`,
+          };
+        }
         spill = olsSlope(
           gatedIdx.map((k) => primary[k]!),
           gatedIdx.map((k) => detVals[k]!),

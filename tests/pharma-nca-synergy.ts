@@ -156,12 +156,14 @@ check("sweep173 A3: position-aware BLQ, IV C0 guard, option validation", () => {
     blqHandling: "omit",
   });
   ok(!("error" in oral));
-  ok(oral.aucLast > 0 && oral.tmax === 2);
+  close(oral.aucLast, 92.13475204444818, 1e-9, "BLQ omit keeps pre-dose interval AUC (CR #563)");
+  ok(oral.tmax === 2);
   // Embedded zero bridged only with a note.
   const embedded = runNcaPk([0, 1, 2, 3, 4, 5, 6], [0, 10, 20, 0, 5, 2.5, 1.25], {
     blqHandling: "omit",
   });
   ok(!("error" in embedded));
+  close(embedded.aucLast, 47.050532016668065, 1e-9, "embedded BLQ bridged AUC (CR #563)");
   ok(embedded.notes.some((n) => n.includes("embedded BLQ")), embedded.notes.join(" | "));
   // IV bolus with a leading pre-dose zero: no log(0) NaN; C0 = 100.
   const iv = runNcaPk(

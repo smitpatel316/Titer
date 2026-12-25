@@ -152,9 +152,13 @@ export function buildBatchGateSummaryTable(
             pctParent = (pop.count / parent.count) * 100;
           } else {
             pctParent = null;
-            warnings.push(
-              `Sample "${s.sampleName}" population "${pop.name}" references missing/empty parent "${pop.parentName}".`,
-            );
+            // CodeRabbit #563: an invalid child count is not a missing
+            // parent — only blame the parent when it is absent/empty.
+            if (!parent || !validCount(parent.count) || parent.count <= 0) {
+              warnings.push(
+                `Sample "${s.sampleName}" population "${pop.name}" references missing/empty parent "${pop.parentName}".`,
+              );
+            }
           }
         }
       }

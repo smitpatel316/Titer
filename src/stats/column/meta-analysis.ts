@@ -347,7 +347,10 @@ function estimateTau2Reml(y: readonly number[], v: readonly number[], dlInit: nu
     const step = score / info;
     if (!Number.isFinite(step)) break;
     const next = Math.max(0, tau2 + step);
-    const scale = Math.max(tau2, next, ...v);
+    // CodeRabbit #563: an uninformative study's huge v must not set
+    // the convergence scale; the median variance is the typical one.
+    const sortedV = [...v].sort((a, b) => a - b);
+    const scale = Math.max(tau2, next, sortedV[Math.floor(sortedV.length / 2)]!);
     if (Math.abs(next - tau2) <= 1e-12 * scale) {
       tau2 = next;
       break;
@@ -393,7 +396,9 @@ function computeEggerTest(y: readonly number[], se: readonly number[]): EggerTes
   // Sweep 173: a perfect fit (seInt = 0) with a nonzero intercept is
   // infinitely significant, not t = 0 / P = 1. Only a perfect fit
   // through a zero intercept is t = 0.
-  const t = seInt > 0 ? intercept / seInt : intercept === 0 ? 0 : Math.sign(intercept) * Infinity;
+  const interceptZero =
+    Math.abs(intercept) <= 1e-12 * Math.max(1, Math.abs(my), Math.abs(slope * mx));
+  const t = seInt > 0 ? intercept / seInt : interceptZero ? 0 : Math.sign(intercept) * Infinity;
   const pValue = Number.isFinite(t) ? studentTPValueTwoSided(t, df) : 0;
   return { intercept, se: seInt, t, df, pValue };
 }
@@ -445,6 +450,9 @@ export function runMetaAnalysis(
 
   // Fixed-effects baseline for Cochran's Q
   const wFixed = v.map((vi) => 1 / vi);
+  if (wFixed.some((w) => !Number.isFinite(w))) {
+    return { error: "Standard errors are too disparate in magnitude to pool." };
+  }
   const sumWFixed = wFixed.reduce((a, b) => a + b, 0);
   const sumW2Fixed = wFixed.reduce((a, w) => a + w * w, 0);
   const thetaFixed = wFixed.reduce((a, w, i) => a + w * y[i]!, 0) / sumWFixed;
@@ -481,7 +489,8 @@ export function runMetaAnalysis(
         : 0;
     const i2Frac = tau2 > 0 && s2Typical > 0 ? tau2 / (tau2 + s2Typical) : 0;
     i2 = i2Frac * 100;
-    h2 = i2Frac < 1 ? 1 / (1 - i2Frac) : Infinity;
+    // (tau2+s2)/s2 directly: i2Frac can round to 1 while H2 is finite.
+    h2 = tau2 > 0 && s2Typical > 0 ? (tau2 + s2Typical) / s2Typical : 1;
   }
 
   const weights = v.map((vi) => 1 / (vi + tau2));
@@ -512,7 +521,7 @@ export function runMetaAnalysis(
     ciHigh: s.effect + zCrit * s.se,
     // Back on the original scale: 1 / (se² + tau²). May legitimately
     // overflow/underflow at extreme SEs; weightPct stays exact.
-    weight: weights[i]! / (seRef * seRef),
+    weight: weights[i]! / seRef / seRef,
     weightPct: (weights[i]! / sumW) * 100,
   }));
 
