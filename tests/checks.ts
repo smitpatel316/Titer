@@ -38125,7 +38125,7 @@ check("the Cox wizard asks time, status, covariates, stratifier, ties and interv
   // density and ridgeline plots (plane5).
   deepStrictEqual(
     GRAPH_OPTIONS_BY_TABLE["multiple"].map((o) => o.value),
-    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"],
+    ["xy-scatter", "bubble-plot", "histogram", "qq-plot", "heatmap", "density-plot", "ridgeline-plot", "mv-strip-plot", "mv-summary-symbol", "mv-bar-strip", "mv-before-after-bar-strip", "mv-before-after-strip", "mv-box-whisker", "mv-violin", "mv-bar-chart", "volcano", "forest-plot", "observed-fitted", "residuals", "covariance-heatmap", "scree-plot", "pca-biplot", "kmeans-scatter", "dendrogram", "elbow-plot", "silhouette-plot", "gap-plot", "survival", "competing-risks-cif", "venn", "upset"],
   );
   // Renaming a column follows the Cox analysis's params.
   const renamed = followTable(
@@ -55898,14 +55898,15 @@ check("extractMethod takes a table's analyses and graphs in sidebar order, never
 check("methodForTable keeps only what the target table offers, and says what it skipped", () => {
   // The shared fixture is an XY table: a linear regression + an XY scatter.
   const method = extractMethod(payload)!;
-  // Against a Column table neither survives: no linear regression, no XY scatter.
+  // Against a Column table the linear regression does not survive; the
+  // XY scatter does (2.21.0: Column tables offer it, first column as X).
   const column = methodForTable(method, "column", {
     columns: ["Title", "A", "B"],
     rows: [[null, "1", "2"]],
   });
   strictEqual(column.analyses.length, 0);
-  strictEqual(column.graphs.length, 0);
-  strictEqual(column.skipped.length, 2);
+  strictEqual(column.graphs.length, 1);
+  strictEqual(column.skipped.length, 1);
   ok(column.skipped.every((s) => s.reason.includes("Column")), "skip reasons name the table type");
   // Against an XY table with the same columns both survive.
   const xy = methodForTable(method, "xy", table.data);
@@ -58353,14 +58354,16 @@ check("Wand skips a target whose table type the example's tests don't fit", () =
   };
   const childOrder = { ex: ["a1", "g1"], t1: [], t2: [] };
   const result = applyWand({ nodes, childOrder }, "ex", ["t1", "t2"], "", wandIdGen());
-  strictEqual(result.report.created.length, 1);
-  strictEqual(result.report.created[0].tableId, "t2");
-  strictEqual(result.report.created[0].analyses, 1);
-  strictEqual(result.report.created[0].graphs, 1);
-  strictEqual(result.report.skipped.length, 1);
-  strictEqual(result.report.skipped[0].tableId, "t1");
-  ok(/none of its analyses or graphs apply/.test(result.report.skipped[0].reason));
-  strictEqual(result.childOrder.t1.length, 0);
+  // 2.21.0: Column tables offer the XY scatter, so the Column target
+  // receives the graph (its linear regression still does not fit).
+  strictEqual(result.report.created.length, 2);
+  const byTable = new Map(result.report.created.map((c) => [c.tableId, c]));
+  strictEqual(byTable.get("t2")?.analyses, 1);
+  strictEqual(byTable.get("t2")?.graphs, 1);
+  strictEqual(byTable.get("t1")?.analyses, 0);
+  strictEqual(byTable.get("t1")?.graphs, 1);
+  strictEqual(result.report.skipped.length, 0);
+  strictEqual(result.childOrder.t1.length, 1);
 });
 
 check("Wand refuses an example with nothing to copy", () => {

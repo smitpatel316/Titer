@@ -745,10 +745,12 @@ export const FLOW_GRAPH_OPTIONS: SelectorOption<GraphType>[] = optionsFor([
  *  Mirrors `ANALYSIS_OPTIONS_BY_TABLE`. */
 export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>[]> = {
   column: optionsFor([
+    "individual",
     // First column against the rest (Prism's correlation XY-data
     // graph): the XY builder reads a Column table's first data set as X.
+    // Second, not first: the first option is the New Table and Graph
+    // default, which stays the individual-values plot.
     "xy-scatter",
-    "individual",
     "before-after",
     "box-violin",
     "mean-error",
