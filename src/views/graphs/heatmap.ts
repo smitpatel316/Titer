@@ -110,8 +110,19 @@ export function correlationOf(
     }
     return ranks;
   };
-  const xs = method === "spearman" ? rank(pairs.map((p) => p[0])) : pairs.map((p) => p[0]);
-  const ys = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
+  const rawXs = method === "spearman" ? rank(pairs.map((p) => p[0])) : pairs.map((p) => p[0]);
+  const rawYs = method === "spearman" ? rank(pairs.map((p) => p[1])) : pairs.map((p) => p[1]);
+  // Scale each side into [-1, 1] before centring (sweep 173 C4):
+  // correlation is scale-invariant, and unscaled values near 1e308
+  // overflow the mean and the squared deviations to Infinity/NaN,
+  // which then rendered as a NaN cell. A constant side scales to a
+  // constant, so the zero-variance null below still fires.
+  const scaled = (values: number[]): number[] => {
+    const peak = Math.max(...values.map((v) => Math.abs(v)));
+    return peak > 0 && Number.isFinite(peak) ? values.map((v) => v / peak) : values;
+  };
+  const xs = scaled(rawXs);
+  const ys = scaled(rawYs);
   const mx = xs.reduce((t, v) => t + v, 0) / xs.length;
   const my = ys.reduce((t, v) => t + v, 0) / ys.length;
   // Normalize deviations by their max magnitude before squaring: at
@@ -132,7 +143,11 @@ export function correlationOf(
     sxx += a * a;
     syy += b * b;
   }
-  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+  if (sxx === 0 || syy === 0) return null;
+  const r = sxy / Math.sqrt(sxx * syy);
+  // Never hand the renderer a non-finite cell: an undefined correlation
+  // is null (blank), exactly like the constant/short cases above.
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null;
 }
 
 function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?: (string | null)[]): GraphFigure {
@@ -146,7 +161,11 @@ function build(columns: Column[], options: GraphOptions, _paint: Paint, titles?:
   const z: (number | null)[][] = [];
   if (correlation) {
     for (const rowCol of columns)
-      z.push(columns.map((col) => (col === rowCol ? 1 : correlationOf(rowCol, col, correlation))));
+      // The diagonal goes through correlationOf like every other cell
+      // (sweep 173 C4): a constant or short column has no defined
+      // self-correlation, and painting it 1 contradicted the null
+      // contract the off-diagonal cells honour.
+      z.push(columns.map((col) => correlationOf(rowCol, col, correlation)));
   } else {
     for (let r = 0; r < rows; r++) {
       z.push(columns.map((c) => c.byRow[r] ?? null));

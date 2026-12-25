@@ -133,4 +133,41 @@ check("saved-graph-examples JSON bridge round-trips cleanly", () => {
   strictEqual(importPresetJsonAsSavedExample("{}", "mean-error"), null);
 });
 
+
+check("sweep173 C6: parser validates types/enums/ranges/nested; arrays and size/scale rejected loudly", () => {
+  const base = { schemaVersion: 1, id: "x", name: "X" };
+  const bad = (options: unknown) => parseStylePreset(JSON.stringify({ ...base, options })).ok;
+  strictEqual(bad({ fontSize: "huge" }), false);
+  strictEqual(bad({ fontSize: -999 }), false);
+  strictEqual(bad({ tickDirection: "sideways" }), false);
+  strictEqual(bad({ frameStyle: 123 }), false);
+  strictEqual(bad({ xLabelStyle: { fontSize: "huge" } }), false);
+  strictEqual(bad({ xLabelStyle: { evil: true } }), false);
+  strictEqual(bad({ width: 800 }), false);
+  strictEqual(bad({ xScale: "log10" }), false);
+  strictEqual(bad({ fontSize: [11] }), false);
+  strictEqual(bad({ nope: 1 }), false);
+  strictEqual(bad({ fontSize: 11, tickDirection: "outside", xLabelStyle: { fontSize: 12, bold: true } }), true);
+  const viridis = BUILTIN_STYLE_PRESETS.find((p) => p.id === "viridis-minimal")!;
+  strictEqual(viridis.palette?.name, "viridis");
+});
+
+check("sweep173 C10: saved example export/import keeps type+series; savedAt/name/id clamped", () => {
+  const example = {
+    id: "e".repeat(200),
+    name: "N".repeat(200),
+    type: "xy-scatter" as const,
+    options: { ...DEFAULT_GRAPH_OPTIONS, fontSize: 10 },
+    series: ["Control", "Treated"],
+    savedAt: 1e20,
+  };
+  const json = exportSavedExampleAsPresetJson(example); // must not throw RangeError
+  const imported = importPresetJsonAsSavedExample(json, "mean-error")!;
+  strictEqual(imported.type, "xy-scatter");
+  deepStrictEqual(imported.series, ["Control", "Treated"]);
+  ok(imported.name.length <= 120);
+  ok(imported.id.length <= 120);
+  ok(Number.isFinite(imported.savedAt) && Math.abs(imported.savedAt) <= 8.64e15);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

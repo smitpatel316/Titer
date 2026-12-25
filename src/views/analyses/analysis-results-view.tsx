@@ -4,7 +4,7 @@
 // compact table per part of the result, the descriptive statistics, and the
 // notes. Numbers keep same-width digits so columns line up; everything is selectable.
 import type * as React from "react";
-import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import type { AnalysisParams, AnalysisResult, AnalysisType, Analyzed, Check, GroupDescriptives, StatRow } from "../../stats/types";
 import { methodsSentence } from "../../lib/copy-methods";
@@ -290,25 +290,54 @@ function CopyRScriptButton({
   params?: AnalysisParams;
 }) {
   const title = result.subtitle || result.testType;
-  const exported = formatAnalysisRScript({
-    analysisType: result.testType as AnalysisType,
-    title,
-    data,
-    params,
-  });
+  // Memoized (sweep 173 C12): generating the script walks the table, and
+  // it used to recompute on every render of the results view.
+  const exported = useMemo(
+    () =>
+      formatAnalysisRScript({
+        analysisType: result.testType as AnalysisType,
+        title,
+        data,
+        params,
+      }),
+    [result.testType, title, data, params],
+  );
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const script = exported.supported ? exported.script : "";
   useEffect(() => {
     setCopied(false);
+    setCopyFailed(false);
   }, [script]);
-  if (!exported.supported) return null;
+  if (!exported.supported) {
+    // Say why there is no button (sweep 173 C12) instead of silently
+    // offering nothing for an unsupported analysis.
+    return (
+      <span className="text-small text-secondary" data-testid="r-script-unsupported">
+        No R script for this analysis yet: {exported.reason}
+      </span>
+    );
+  }
   const copy = async () => {
-    if (await copyTextToClipboard(exported.script)) setCopied(true);
+    if (await copyTextToClipboard(exported.script)) {
+      setCopied(true);
+      setCopyFailed(false);
+    } else {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   };
   return (
-    <Button data-testid="copy-r-script" onClick={() => void copy()}>
-      {copied ? "Copied R script" : "Copy R script"}
-    </Button>
+    <>
+      <Button data-testid="copy-r-script" onClick={() => void copy()}>
+        {copied ? "Copied R script" : "Copy R script"}
+      </Button>
+      {copyFailed && (
+        <span className="text-small text-support-red" data-testid="r-script-copy-failed">
+          Copying the R script failed — try again.
+        </span>
+      )}
+    </>
   );
 }
 

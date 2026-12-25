@@ -1,6 +1,6 @@
 // Visually-hidden semantic summary table for VoiceOver / NVDA (Roadmap Q6-5).
 // Uses zero tab stops so keyboard Tab order around GraphView is untouched.
-import { describeGraphForScreenReader, type GraphScreenReaderInput } from "./graph-a11y";
+import { clampMaxSeries, describeGraphForScreenReader, type GraphScreenReaderInput } from "./graph-a11y";
 
 const fmt = (v: number | null): string => {
   if (v === null || !Number.isFinite(v)) return "—";
@@ -11,7 +11,7 @@ const fmt = (v: number | null): string => {
 export function GraphA11ySummary(props: GraphScreenReaderInput) {
   const { ariaLabel, longDescription, rows, truncatedSeries } = describeGraphForScreenReader(props);
   const title = props.title?.trim() || "Untitled graph";
-  const maxSeries = props.maxSeriesInSummary ?? 8;
+  const maxSeries = clampMaxSeries(props.maxSeriesInSummary);
   const shown = rows.slice(0, maxSeries);
 
   return (
@@ -30,8 +30,10 @@ export function GraphA11ySummary(props: GraphScreenReaderInput) {
           </tr>
         </thead>
         <tbody>
-          {shown.map((r) => (
-            <tr key={r.series}>
+          {shown.map((r, i) => (
+            // Index key: two series can share a name (duplicate column
+            // titles), and a name key collides (sweep 173 C5).
+            <tr key={i}>
               <th scope="row">{r.series}</th>
               <td>{r.n}</td>
               <td>{fmt(r.min)}</td>

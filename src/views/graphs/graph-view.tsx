@@ -1164,6 +1164,10 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // (no extra R call). Without one it draws only its axes, and the Format
   // panel says to run the analysis first — exactly like the forest plot.
   const mlrAnalysis = options.mlrAnalysisId ? nodes[options.mlrAnalysisId] : undefined;
+  // Frozen/orphaned handling mirrors Poisson/logistic above (sweep 173
+  // C2): a frozen or orphaned MLR never re-runs; its stored result
+  // stands for the covariance heatmap, actual-vs-predicted and
+  // residuals alike.
   const mlrFrozen = Boolean(mlrAnalysis?.frozen || mlrAnalysis?.orphaned);
   const mlrStored =
     mlrFrozen && mlrAnalysis?.cachedResult && !isPluginAnalysisResult(mlrAnalysis.cachedResult)
@@ -1550,7 +1554,11 @@ export function GraphView({ node }: { node: ProjectNode }) {
           ys.find((s) => s.name === (curveParams2.y ?? fitted2[0])) ??
           ys[0];
         if (x && y2)
-          addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...curOptions, fitDash: curOptions.fitDash ?? "dash" }, paint);
+          // The second curve is dashed by default so the two fits read apart;
+          // an explicitly chosen non-solid dash is honoured, but a solid
+          // fitDash (the first curve's style) must not defeat the
+          // distinction (sweep 173 C1).
+          addFittedCurve(fig, x, y2, ys, curveParams2.model, curveFit2, false, { ...curOptions, fitDash: curOptions.fitDash && curOptions.fitDash !== "solid" ? curOptions.fitDash : "dash" }, paint);
       }
       if (type === "xy-scatter" && curOptions.demingAnalysisId) addDeming(fig, curColumns, curOptions, curDemingParams, paint);
       if (bindingFit && bindingParams) addBindingCurve(fig, curColumns, curOptions, bindingFit, bindingParams, paint);

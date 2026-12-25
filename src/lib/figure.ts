@@ -862,13 +862,23 @@ export function figureCellMenu(
 
 // ── Journal Sizing & Multi-Panel Typography Harmonization (G3-2) ─────────
 
-/** Compute exact FigureSize (inches) for a journal preset and column span. */
+/** Compute exact FigureSize (inches) for a journal preset and column span.
+ *  A non-finite or non-positive height (or preset width) is rejected
+ *  loudly (sweep 173 C7): Math.max/min propagate NaN, so a NaN height
+ *  used to sail through as a NaN figure size. */
 export function figureSizeForJournal(
   preset: JournalPreset,
   span: JournalSpan,
   heightMm?: number,
 ): FigureSize {
-  const widthIn = journalWidthMm(preset, span) / MM_PER_INCH;
+  if (heightMm !== undefined && (!Number.isFinite(heightMm) || heightMm <= 0)) {
+    throw new RangeError(`Figure height must be a positive number of millimetres, not ${heightMm}.`);
+  }
+  const presetWidthMm = journalWidthMm(preset, span);
+  if (!Number.isFinite(presetWidthMm) || presetWidthMm <= 0) {
+    throw new RangeError(`Journal preset width must be positive, not ${presetWidthMm} mm.`);
+  }
+  const widthIn = presetWidthMm / MM_PER_INCH;
   const maxHeightIn = preset.maxHeightMm
     ? Math.min(FIGURE_SIZE_LIMITS.max, preset.maxHeightMm / MM_PER_INCH)
     : FIGURE_SIZE_LIMITS.max;
@@ -882,12 +892,32 @@ export function figureSizeForJournal(
 
 /** Produce per-graph option patches that harmonize fonts, axis/tick sizes, and
  *  line weights across all graph panels in a figure (preserving titles, ranges,
- *  and data). Does not mutate input objects. */
+ *  and data). Does not mutate input objects.
+ *
+ *  The point sizes convert at the nominal 96 DPI draw size
+ *  (`journalLabelPx`): the printed size on the composed figure also
+ *  depends on each panel's geometry (its cell of the figure vs the
+ *  graph's own draw size), which this patch does not know — so the
+ *  harmonized sizes are nominal, and `auditFigureJournalCompliance`
+ *  on the composed figure is the check that counts (sweep 173 C7).
+ *  Non-finite/non-positive sizes and a graph appearing in two panels
+ *  (whose second patch would silently overwrite the first) throw. */
 export function harmonizeFigurePanels(
   panels: readonly FigurePanel[],
   graphsById: Record<string, GraphOptions>,
   opts: { fontFamily?: string; axisLabelPt: number; tickLabelPt: number; lineWidth?: number },
 ): Record<string, Partial<GraphOptions>> {
+  for (const [label, pt] of [
+    ["axisLabelPt", opts.axisLabelPt],
+    ["tickLabelPt", opts.tickLabelPt],
+  ] as const) {
+    if (!Number.isFinite(pt) || pt <= 0) {
+      throw new RangeError(`Harmonize ${label} must be a positive point size, not ${pt}.`);
+    }
+  }
+  if (opts.lineWidth !== undefined && (!Number.isFinite(opts.lineWidth) || opts.lineWidth <= 0)) {
+    throw new RangeError(`Harmonize lineWidth must be positive, not ${opts.lineWidth}.`);
+  }
   const patches: Record<string, Partial<GraphOptions>> = {};
   const tickPx = Math.round(journalLabelPx(opts.tickLabelPt) * 100) / 100;
   const axisPx = Math.round(journalLabelPx(opts.axisLabelPt) * 100) / 100;
@@ -910,21 +940,39 @@ export function harmonizeFigurePanels(
     };
     if (opts.fontFamily) patch.fontFamily = opts.fontFamily;
     if (opts.lineWidth !== undefined) patch.lineWidth = opts.lineWidth;
+    if (patches[panel.graphId] !== undefined) {
+      throw new Error(
+        `Graph "${panel.graphId}" appears in more than one panel; harmonizing would overwrite its own patch.`,
+      );
+    }
     patches[panel.graphId] = patch;
   }
   return patches;
 }
 
-/** Audit a figure's printed width and panel font sizes against a journal preset. */
+/** Audit a figure's printed width and panel font sizes against a journal preset.
+ *  `panelFontsPt` are the panels' tick-label sizes; `axisLabelFontsPt`,
+ *  when given, are audited against the preset's axis-label size too
+ *  (sweep 173 C7 — tick minimum alone let undersized axis labels pass).
+ *  Any non-finite input fails the audit: NaN comparisons are all false,
+ *  so a NaN width/font used to audit ok:true. */
 export function auditFigureJournalCompliance(
   figureSize: FigureSize,
   preset: JournalPreset,
   span: JournalSpan,
   panelFontsPt: readonly number[],
+  axisLabelFontsPt?: readonly number[],
 ): { ok: boolean; widthPt: number; targetWidthPt: number; warnings: string[] } {
   const widthPt = Math.round(figureSize.widthIn * PT_PER_INCH * 100) / 100;
   const targetWidthPt = Math.round(((journalWidthMm(preset, span) / MM_PER_INCH) * PT_PER_INCH) * 100) / 100;
   const warnings: string[] = [];
+
+  if (!Number.isFinite(figureSize.widthIn) || figureSize.widthIn <= 0) {
+    warnings.push(`Figure width (${figureSize.widthIn} in) is not a positive size.`);
+  }
+  if (!Number.isFinite(figureSize.heightIn) || figureSize.heightIn <= 0) {
+    warnings.push(`Figure height (${figureSize.heightIn} in) is not a positive size.`);
+  }
 
   if (Math.abs(widthPt - targetWidthPt) > 0.5) {
     warnings.push(
@@ -940,9 +988,20 @@ export function auditFigureJournalCompliance(
     }
   }
   for (const pt of panelFontsPt) {
-    if (pt < preset.tickLabelPt) {
+    if (!Number.isFinite(pt) || pt <= 0) {
+      warnings.push(`Panel font size (${pt} pt) is not a positive size.`);
+    } else if (pt < preset.tickLabelPt) {
       warnings.push(
         `Panel font size (${pt} pt) is below ${preset.label} minimum tick size (${preset.tickLabelPt} pt).`,
+      );
+    }
+  }
+  for (const pt of axisLabelFontsPt ?? []) {
+    if (!Number.isFinite(pt) || pt <= 0) {
+      warnings.push(`Axis label font size (${pt} pt) is not a positive size.`);
+    } else if (pt < preset.axisLabelPt) {
+      warnings.push(
+        `Axis label font size (${pt} pt) is below ${preset.label} axis label size (${preset.axisLabelPt} pt).`,
       );
     }
   }

@@ -16,10 +16,24 @@ export interface FunnelPlotData {
   funnel95: FunnelLine;
   funnel99?: FunnelLine;
   points: { name: string; x: number; y: number }[];
+  /** Studies left out because their effect/SE cannot be drawn (sweep 173
+   *  C8): a non-finite effect, or an SE that is not a positive finite
+   *  number. Named so the caller can say so instead of silently
+   *  dropping them. */
+  omittedStudies: string[];
+  /** False when there is nothing drawable: no valid studies, or a
+   *  non-finite pooled estimate. The geometry is then empty (no funnel
+   *  triangle around a meaningless centre) and the caller shows its
+   *  empty state. */
+  valid: boolean;
 }
 
 const Z_95 = 1.959963984540054;
 const Z_99 = 2.5758293035489004;
+
+/** A study that can be drawn: finite effect, positive finite SE. */
+export const isDrawableStudy = (s: MetaStudy): boolean =>
+  Number.isFinite(s.effect) && Number.isFinite(s.se) && s.se > 0;
 
 /** Build inverted-SE funnel plot geometry from studies and pooled meta result. */
 export function buildFunnelPlotData(
@@ -27,9 +41,21 @@ export function buildFunnelPlotData(
   meta: Pick<MetaAnalysisResult, "estimate">,
   opts?: { show99?: boolean },
 ): FunnelPlotData {
-  const maxSe = Math.max(0.01, ...studies.map((s) => s.se));
-  const yMax = maxSe * 1.1;
+  const drawable = studies.filter(isDrawableStudy);
+  const omittedStudies = studies.filter((s) => !isDrawableStudy(s)).map((s) => s.name);
   const est = meta.estimate;
+  if (!drawable.length || !Number.isFinite(est)) {
+    return {
+      yAxisRange: [0, 0],
+      centerLine: { x: [], y: [] },
+      funnel95: { x: [], y: [] },
+      points: [],
+      omittedStudies,
+      valid: false,
+    };
+  }
+  const maxSe = Math.max(0.01, ...drawable.map((s) => s.se));
+  const yMax = maxSe * 1.1;
 
   const data: FunnelPlotData = {
     yAxisRange: [yMax, 0],
@@ -38,7 +64,9 @@ export function buildFunnelPlotData(
       x: [est - Z_95 * yMax, est, est + Z_95 * yMax],
       y: [yMax, 0, yMax],
     },
-    points: studies.map((s) => ({ name: s.name, x: s.effect, y: s.se })),
+    points: drawable.map((s) => ({ name: s.name, x: s.effect, y: s.se })),
+    omittedStudies,
+    valid: true,
   };
 
   if (opts?.show99) {

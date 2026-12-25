@@ -76,5 +76,16 @@ check("docs/migrating-from-prism.md exists and documents key steps", () => {
   ok(guide.includes("REML"));
 });
 
+
+check("sweep173 C9: year derives from the current date; overrides are escaped", () => {
+  const year = new Date().getFullYear();
+  ok(formatCitation("apa").includes(`(${year})`));
+  ok(formatCitation("apa", { year: Number.NaN }).includes(`(${year})`));
+  const bib = formatCitation("bibtex", { version: "1.0}evil\\n@misc{x", rVersion: "4.4\nPY  - 1900" });
+  ok(!bib.includes("}evil"), "brace in override must not break BibTeX");
+  const ris = formatCitation("ris", { version: "1.0\nPY  - 1900" });
+  strictEqual((ris.match(/^PY  - /gm) ?? []).length, 1);
+});
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

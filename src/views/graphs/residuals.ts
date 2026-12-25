@@ -200,6 +200,14 @@ export function addMlrResiduals(
   const points = fittedLinear(columns, outcome, params);
   if (!points?.length) return;
   const kept = points.filter((pt) => Number.isFinite(pt.observed) && Number.isFinite(pt.fitted));
+  const dropped = points.length - kept.length;
+  if (dropped > 0) {
+    addNote(
+      fig,
+      `${dropped} row${dropped === 1 ? "" : "s"} omitted: the fitted value is not finite and cannot be drawn.`,
+      options,
+    );
+  }
   if (!kept.length) return;
   const residuals = kept.map((pt) => pt.observed - pt.fitted);
   if (options.residualsAs === "qq") {

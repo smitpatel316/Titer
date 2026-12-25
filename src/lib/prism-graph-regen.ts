@@ -1050,6 +1050,9 @@ export interface RegenDecision {
     name?: string;
     /** null clears the proposed link. */
     linkedAnalysisId?: string | null;
+    /** The second fitted curve's analysis; null clears it (sweep 173
+     *  C11 — it used to be invisible and uneditable in the dialog). */
+    secondLinkedAnalysisId?: string | null;
   };
 }
 
@@ -1212,22 +1215,26 @@ export function applyRegenDecisions(plans: GraphPlan[], decisions: RegenDecision
       linkId = linkedId;
     }
     let secondLinkId: string | undefined;
-    if (plan.secondLinkedAnalysisId) {
+    const secondLinkedId =
+      decision.overrides && "secondLinkedAnalysisId" in decision.overrides
+        ? decision.overrides.secondLinkedAnalysisId
+        : plan.secondLinkedAnalysisId;
+    if (secondLinkedId) {
       // Sweep 173: a graph-type override silently dropped the second
       // fitted curve; refuse like the first linked analysis instead.
       if (graphType !== plan.graphType || graphType !== "xy-scatter") {
         throw new Error(
-          `A second fitted curve only applies to the planned XY scatter graph — not to “${graphType}”. Skip the graph or keep its planned type so the second curve is not lost.`,
+          `A second fitted curve only applies to the planned XY scatter graph — not to \u201c${graphType}\u201d. Skip the graph or keep its planned type so the second curve is not lost.`,
         );
       }
-      const second = state.nodes[plan.secondLinkedAnalysisId];
+      const second = state.nodes[secondLinkedId];
       if (!second || second.type !== "analysis" || second.parentId !== tableId) {
         throw new Error(`The second fitted curve's analysis for “${plan.prismTitle}” is gone or belongs to another table.`);
       }
       // Duplicate owner guard (CodeRabbit #560): if Adjust picked the
       // second fit as the primary too, drawing it twice (solid +
       // dashed) is never intended — drop the second.
-      secondLinkId = plan.secondLinkedAnalysisId === linkId ? undefined : plan.secondLinkedAnalysisId;
+      secondLinkId = secondLinkedId === linkId ? undefined : secondLinkedId;
     }
     const tableError: TableErrorFormat | undefined = error === "sd" || error === "sem" ? error : undefined;
     const setsAnalysisId = linkId ?? (linkOption === "none" ? (linkedId ?? undefined) : undefined);

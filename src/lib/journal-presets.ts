@@ -94,7 +94,13 @@ export const JOURNAL_PRESETS: JournalPreset[] = [
 ];
 
 /** Additional publisher guidelines kept separate so `JOURNAL_PRESETS` keeps
- *  its exact pinned 5-journal order (`tests/plane26/seq942-copy-methods.ts`). */
+ *  its exact pinned 5-journal order (`tests/plane26/seq942-copy-methods.ts`).
+ *
+ *  UNVERIFIED (sweep 173 C7): unlike the five above, these widths and
+ *  type sizes were not checked against the publishers' author
+ *  guidelines when they landed — treat them as approximate starting
+ *  sizes, and verify against the journal's current guidelines before
+ *  relying on one for submission. */
 export const EXTENDED_JOURNAL_PRESETS: JournalPreset[] = [
   {
     id: "jama",
@@ -229,6 +235,10 @@ export function journalDrawSize(
 /** A point size in px at `dpi`: 7 pt labels are 7·dpi/72 px, so the vector
  *  exporters (which draw at 96 DPI) draw them at 7·96/72 px. */
 export function journalLabelPx(pt: number, dpi: number = PX_PER_INCH): number {
+  // Nominal conversion at the given DPI (96 by default): a label's
+  // printed size on a composed figure also depends on the panel's
+  // geometry — see harmonizeFigurePanels / the compliance audit.
+  if (!Number.isFinite(pt) || pt <= 0 || !Number.isFinite(dpi) || dpi <= 0) return NaN;
   return (pt * dpi) / PT_PER_INCH;
 }
 
@@ -238,6 +248,16 @@ export function journalLabelPx(pt: number, dpi: number = PX_PER_INCH): number {
  *  a px at the draw size is 72/96 pt at final size. Pure, so the checks
  *  pin the arithmetic the picker hint relies on. */
 export function journalEffectiveLabelPt(labelPx: number, ownWidthPx: number, finalWidthIn: number): number {
+  if (
+    !Number.isFinite(labelPx) ||
+    labelPx <= 0 ||
+    !Number.isFinite(ownWidthPx) ||
+    ownWidthPx <= 0 ||
+    !Number.isFinite(finalWidthIn) ||
+    finalWidthIn <= 0
+  ) {
+    return NaN;
+  }
   return (labelPx * finalWidthIn * PT_PER_INCH) / ownWidthPx;
 }
 

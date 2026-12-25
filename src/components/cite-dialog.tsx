@@ -13,14 +13,24 @@ import {
 export function CiteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [format, setFormat] = useState<CitationFormat>("apa");
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const text = formatCitation(format);
 
   useEffect(() => {
     setCopied(false);
+    setCopyFailed(false);
   }, [format, open]);
 
   const copy = async () => {
-    if (await copyTextToClipboard(text)) setCopied(true);
+    // Surface a clipboard failure instead of silently doing nothing
+    // (sweep 173 C12): the text above stays selectable to copy by hand.
+    if (await copyTextToClipboard(text)) {
+      setCopied(true);
+      setCopyFailed(false);
+    } else {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   };
 
   return (
@@ -64,6 +74,11 @@ export function CiteDialog({ open, onClose }: { open: boolean; onClose: () => vo
             <span className="font-mono">{TITER_VALIDATION_URL}</span>
           </span>
           <div className="flex items-center gap-2">
+            {copyFailed && (
+              <span className="text-small text-support-red">
+                Copying failed — select the citation above and copy it manually.
+              </span>
+            )}
             <Button data-testid="cite-copy" onClick={() => void copy()}>
               {copied ? "Copied" : "Copy citation"}
             </Button>
