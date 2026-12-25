@@ -207,7 +207,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     state.lock().dir = Some(dir.clone());
     let session2 = mcp_initialize(&client, &url).await;
     let names2 = mcp_list_tool_names(&client, &url, &session2).await;
-    assert_eq!(names2.len(), 13, "nine reads + four destructive tools: {names2:?}");
+    assert_eq!(names2.len(), 18, "twelve reads + six destructive tools: {names2:?}");
     assert!(names2.contains(&"titer_delete_node".to_string()), "delete appears: {names2:?}");
     assert!(names2.contains(&"titer_run_script".to_string()), "script appears: {names2:?}");
 
@@ -674,14 +674,15 @@ fn allowed_for(groups: &[&str]) -> HashSet<String> {
 #[test]
 fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-    // Read group only (the pre-2.16 default): exactly the eleven
-    // read tools — no titer_send_feedback, because the server does
+    // Read group only (the pre-2.16 default): exactly the twelve
+    // read tools (twelve since office inspection joined) — no titer_send_feedback, because the server does
     // not advertise it either.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
     assert_eq!(entry["command"], "/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
     assert_eq!(
         entry["enabledTools"],
         json!([
+            "titer_inspect_office_document",
             "titer_list_backups",
             "titer_list_gallery",
             "titer_list_plugin_analyses",
@@ -761,7 +762,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 9);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 12);
 }
 
 #[test]
