@@ -106,6 +106,9 @@ const PreferencesDialog = React.lazy(() =>
 const KeyboardShortcutsDialog = React.lazy(() =>
   import("./keyboard-shortcuts-dialog").then((m) => ({ default: m.KeyboardShortcutsDialog })),
 );
+const CiteDialog = React.lazy(() =>
+  import("./cite-dialog").then((m) => ({ default: m.CiteDialog })),
+);
 import { PRINT_SETTINGS_CHANGED_EVENT, loadPrintSettings, printPageCss } from "../lib/print-settings";
 import { useStartAnalysis } from "../views/analyses/use-analysis-launcher";
 import { FLOW_GRAPH_OPTIONS, graphOptions as graphOptionsForTable } from "../views/graphs";
@@ -179,6 +182,12 @@ export function AppShell() {
     const open = () => setShortcutsOpen(true);
     window.addEventListener("titer:open-shortcuts", open);
     return () => window.removeEventListener("titer:open-shortcuts", open);
+  }, []);
+  const [citeOpen, setCiteOpen] = React.useState(false);
+  React.useEffect(() => {
+    const open = () => setCiteOpen(true);
+    window.addEventListener("titer:open-cite", open);
+    return () => window.removeEventListener("titer:open-cite", open);
   }, []);
   const { linkedNotice, dismissLinkedNotice } = documentActions;
   const { sidebar, gallery, terminal, terminalHeight, setLayout } = useLayout();
@@ -783,6 +792,9 @@ export function AppShell() {
         )}
         {shortcutsOpen && (
           <KeyboardShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        )}
+        {citeOpen && (
+          <CiteDialog open={citeOpen} onClose={() => setCiteOpen(false)} />
         )}
       </React.Suspense>
 
