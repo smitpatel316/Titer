@@ -38,6 +38,7 @@ export interface CitationOptions {
 const cleanVersion = (v: string, fallback: string): string => {
   const cleaned = v
     .replace(/^v/i, "")
+    // eslint-disable-next-line no-control-regex -- stripping controls is the point
     .replace(/[\u0000-\u001f\u007f{}\\]/g, "")
     .trim();
   return cleaned || fallback.replace(/^v/i, "").trim();
