@@ -40,7 +40,7 @@ import {
   reorderDataSet,
 } from "../lib/dataset-manager";
 import { entryLevelKeys, isVariableType, setLevelOrder, setVariableType, variableTypesOf } from "../lib/variable-types";
-import { decimalPlacesOf, decimalsSupported, setDecimalPlaces } from "../lib/decimal-format";
+import { decimalPlacesOf, decimalsSupported, loadDecimalSeparator, setDecimalPlaces } from "../lib/decimal-format";
 import { SUMMARY_FORMATS, summaryFormatOf, type SummaryFormat } from "../lib/summary-format";
 import { CELL_BACKGROUND_COLORS, CELL_BACKGROUND_LABELS, isCellBackgroundColor } from "../lib/cell-colors";
 import { isDateUnit, isXColumnFormat, parseDateCell, type XColumnFormat, type XConversion } from "../lib/date-time";
@@ -794,10 +794,15 @@ export async function executeEditTable(job: McpJob, deps: JobDeps): Promise<JobC
       // Mirror of convert-comma-decimals for Excel thousands separators
       // ("10,000" -> "10000"): the grid banner/menu op (seq 951) had no
       // MCP surface, so an agent could not clear grouped cells that read
-      // as text under a period decimal separator.
-      if (!hasThousandsGrouped(data)) break; // nothing to convert: no-op success
+      // as text. Sweep 171: read the stored decimal-separator
+      // preference like the grid does — under a comma separator
+      // "10,000" is a decimal-comma number, not a grouped one, and
+      // only the alternate spellings (space/apostrophe grouping,
+      // typographic minus) convert.
+      const separator = loadDecimalSeparator();
+      if (!hasThousandsGrouped(data, separator)) break; // nothing to convert: no-op success
       label = "Convert Thousands Separators to Numbers";
-      next = convertThousandsGrouped(data);
+      next = convertThousandsGrouped(data, separator);
       break;
     }
     case "paste-link": {

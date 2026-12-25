@@ -1726,6 +1726,26 @@ async fn mcp_smoke_job_plumbing_over_http() {
     .await;
     assert_ne!(resp["result"]["isError"], true, "own project cancels (reports done): {}", call_raw_text(&resp));
 
+    // Sweep 171: read honours project_id the same way — an ordinary
+    // job read under a project that does not own it refuses, while
+    // its own project (or no project_id) still reads it.
+    let ordinary_job = state.enqueue_job("project-1", "noop", json!({}), json!({})).expect("enqueue");
+    let (resp, _) = mcp_post(
+        &client,
+        &url,
+        Some(&session),
+        tools_call(58, "titer_read_job", json!({ "job_id": ordinary_job.job_id, "project_id": "project-2" })),
+    )
+    .await;
+    assert_eq!(resp["result"]["isError"], true, "ordinary job read outside its project refuses");
+    for (id, args) in [
+        (59, json!({ "job_id": ordinary_job.job_id, "project_id": "project-1" })),
+        (60, json!({ "job_id": ordinary_job.job_id })),
+    ] {
+        let (resp, _) = mcp_post(&client, &url, Some(&session), tools_call(id, "titer_read_job", args)).await;
+        assert_ne!(resp["result"]["isError"], true, "own/unbound read answers: {}", call_raw_text(&resp));
+    }
+
     let resp = client
         .delete(&url)
         .header("Mcp-Session-Id", &session)

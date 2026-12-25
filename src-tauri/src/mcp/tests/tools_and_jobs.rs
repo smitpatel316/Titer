@@ -1039,8 +1039,32 @@ fn rejection_log_args_never_carry_script_text() {
     let run = rejection_log_args("titer_run_script", json!({ "script": "GoTo 1", "confirm": true }));
     assert!(run.get("script").is_none(), "no script text in the log args: {run}");
     assert_eq!(run["script_chars"], 6);
+    // Sweep 171: other tools log argument keys only — a rejected
+    // feedback call's summary/details and a rejected write-table's
+    // rows are user content and never reach the log verbatim.
     let other = rejection_log_args("titer_delete_node", json!({ "node_id": "n1" }));
-    assert_eq!(other["node_id"], "n1", "other tools log as before");
+    assert_eq!(other["arg_keys"], json!(["node_id"]), "other tools log keys only: {other}");
+    assert!(other.get("node_id").is_none(), "no arg values in the log args: {other}");
+    let feedback = rejection_log_args(
+        "titer_send_feedback",
+        json!({ "summary": "secret summary", "details": "secret details" }),
+    );
+    assert!(feedback.get("summary").is_none(), "no feedback summary in the log args: {feedback}");
+    assert!(feedback.get("details").is_none(), "no feedback details in the log args: {feedback}");
+    assert!(!feedback.to_string().contains("secret"), "no feedback text at all: {feedback}");
+    let keys = feedback["arg_keys"].as_array().expect("arg_keys list");
+    assert!(keys.iter().any(|k| k == "summary") && keys.iter().any(|k| k == "details"), "{feedback}");
+    let write = rejection_log_args(
+        "titer_write_table",
+        json!({ "table_id": "t1", "rows": [["secret cell"]] }),
+    );
+    assert!(write.get("rows").is_none(), "no write-table rows in the log args: {write}");
+    assert!(!write.to_string().contains("secret cell"), "no cell text at all: {write}");
+    assert_eq!(
+        rejection_log_args("titer_delete_node", json!(["secret"])),
+        json!({}),
+        "non-object args log nothing"
+    );
     // Sweep 170: a non-string text/script (object/array carrying
     // the script) is removed too, never logged verbatim.
     let obj = rejection_log_args(

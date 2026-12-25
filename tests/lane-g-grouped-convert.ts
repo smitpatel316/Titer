@@ -65,10 +65,45 @@ function harness(data: TableData) {
 }
 
 {
+  // Sweep 171: the op honours the stored decimal-separator
+  // preference. Under a comma separator "10,000" is a decimal-comma
+  // number (no-op), while the alternate spellings still convert:
+  // a typographic minus before a decimal comma, and space grouping
+  // with a decimal-comma fraction.
+  const g = globalThis as { localStorage?: unknown };
+  const real = g.localStorage;
+  g.localStorage = {
+    getItem: (k: string) => (k === "titer.decimal-separator" ? "," : null),
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  try {
+    const plain = harness({ columns: ["Title", "A"], rows: [["r1", "10,000"]] });
+    await executeEditTable(plain.job({ table_id: "t1", op: "convert-thousands-grouped" }), plain.deps);
+    strictEqual(plain.updates.length, 0, "comma separator: 10,000 is not a thousands cell");
+
+    const alt = harness({
+      columns: ["Title", "A", "B"],
+      rows: [["r1", "\u22121,234", "1 234,5"]],
+    });
+    await executeEditTable(alt.job({ table_id: "t1", op: "convert-thousands-grouped" }), alt.deps);
+    strictEqual(alt.updates.length, 1, "comma separator: alternate spellings convert");
+    deepStrictEqual(alt.node.data?.rows, [["r1", "-1.234", "1234.5"]],
+      "typographic minus and space grouping convert under a comma separator");
+  } finally {
+    if (real === undefined) delete g.localStorage;
+    else g.localStorage = real;
+  }
+  console.log("ok - convert-thousands-grouped honours the decimal-separator preference");
+}
+
+{
   const tools = readFileSync("src-tauri/src/mcp/tools_tables.rs", "utf8");
   ok(tools.includes('"convert-thousands-grouped",'), "Rust op allowlist registers the op");
-  ok(tools.includes("convert-thousands-grouped { } strips Excel thousands separators"),
+  ok(tools.includes("convert-thousands-grouped { } strips thousands separators"),
     "tool description documents the op");
+  ok(tools.includes("space- or apostrophe-grouped spellings and a typographic minus also convert"),
+    "tool description names the alternate spellings");
   const args = readFileSync("src-tauri/src/mcp/args.rs", "utf8");
   ok(args.includes("convert-thousands-grouped"), "args doc lists the op");
   console.log("ok - Rust registration pins");

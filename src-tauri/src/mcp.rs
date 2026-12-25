@@ -358,14 +358,23 @@ fn job_seq(job_id: &str) -> u64 {
 
 /// Activity-log args for an allowlist rejection: the same data
 /// minimization the handlers apply on the allowed path. A rejected
-/// save/run-script call never reaches its handler, so without this
-/// the raw script text would land in the Activity log (and be handed
-/// back by `titer_read_activity`) despite the metadata-only promise.
+/// call never reaches its handler, so without this its raw args
+/// would land in the Activity log (and be handed back by
+/// `titer_read_activity`) despite the metadata-only promise.
+/// Sweep 171: that held for every tool, not just the script tools —
+/// a rejected feedback call carried its summary/details and a
+/// rejected write-table its rows — so non-script tools log their
+/// argument keys only; the script tools keep the `_chars` count.
 fn rejection_log_args(tool: &str, args: serde_json::Value) -> serde_json::Value {
     let field = match tool {
         "titer_save_saved_script" => "text",
         "titer_run_script" => "script",
-        _ => return args,
+        _ => {
+            return match args.as_object() {
+                Some(obj) => serde_json::json!({ "arg_keys": obj.keys().collect::<Vec<_>>() }),
+                None => serde_json::json!({}),
+            };
+        }
     };
     let mut args = args;
     if let Some(obj) = args.as_object_mut() {

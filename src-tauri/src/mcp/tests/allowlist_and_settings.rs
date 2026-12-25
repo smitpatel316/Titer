@@ -1001,7 +1001,6 @@ fn export_extension_is_appended_when_the_dot_is_not_a_real_extension() {
     assert_eq!(ensure_export_extension("/tmp/figure.", "png"), "/tmp/figure.png");
 }
 
-
 #[test]
 fn allowlist_steady_state_read_takes_no_lock() {
     // Sweep 170: read_allowlist_groups runs on every tools/list and

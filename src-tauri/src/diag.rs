@@ -247,12 +247,9 @@ mod tests {
         Some((end, chars[start..end].iter().collect()))
     }
 
-    /// Whether the `write!`/`writeln!` whose delimiter opens at `open`
-    /// writes to stdout/stderr and unwraps/expects the result — the
-    /// same EPIPE panic as the print macros, spelled out. A write to a
-    /// file or a String, or one whose error is handled (`let _ =`,
-    /// `match`, `map_err`), is not an offender.
-    fn write_to_stdio_unwraps(chars: &[char], open: usize, delim: char) -> bool {
+    /// The index of the delimiter closing the one at `open`, or
+    /// None when it never closes.
+    fn matching_close(chars: &[char], open: usize, delim: char) -> Option<usize> {
         let close_delim = match delim {
             '(' => ')',
             '[' => ']',
@@ -262,18 +259,101 @@ mod tests {
         let mut close = open;
         loop {
             if close >= chars.len() {
-                return false;
+                return None;
             }
             if chars[close] == delim {
                 depth += 1;
             } else if chars[close] == close_delim {
                 depth -= 1;
                 if depth == 0 {
-                    break;
+                    return Some(close);
                 }
             }
             close += 1;
         }
+    }
+
+    /// Whether the expression ending at `close` (a closing
+    /// delimiter) is immediately `.unwrap()`/`.expect(..)`ed — or
+    /// `.ok().unwrap()`/`.ok().expect(..)`ed, the same panic on a
+    /// closed pipe through an Option (sweep 171).
+    fn trailing_unwrap(chars: &[char], close: usize) -> bool {
+        let dot = skip_ws(chars, close + 1);
+        if chars.get(dot) != Some(&'.') {
+            return false;
+        }
+        let Some((end, name)) = ident_at(chars, skip_ws(chars, dot + 1)) else {
+            return false;
+        };
+        let open = skip_ws(chars, end);
+        if chars.get(open) != Some(&'(') {
+            return false;
+        }
+        match name.as_str() {
+            "unwrap" | "expect" => true,
+            "ok" => matching_close(chars, open, '(').is_some_and(|ok_close| {
+                let dot = skip_ws(chars, ok_close + 1);
+                if chars.get(dot) != Some(&'.') {
+                    return false;
+                }
+                match ident_at(chars, skip_ws(chars, dot + 1)) {
+                    Some((end, name)) => {
+                        (name == "unwrap" || name == "expect")
+                            && chars.get(skip_ws(chars, end)) == Some(&'(')
+                    }
+                    None => false,
+                }
+            }),
+            _ => false,
+        }
+    }
+
+    /// Whether the `write_all`/`write_fmt` method call whose name
+    /// spans `start..end` is on a stdout/stderr receiver and
+    /// unwraps/expects the result — `io::stderr().write_all(..)
+    /// .unwrap()` is the same EPIPE panic spelled as a method
+    /// (sweep 171). The receiver is the stretch of the current
+    /// statement before the method name; a write to a file, or one
+    /// whose error is handled, is not an offender.
+    fn stdio_write_method_unwraps(chars: &[char], start: usize, end: usize) -> bool {
+        let open = skip_ws(chars, end);
+        if chars.get(open) != Some(&'(') {
+            return false;
+        }
+        let Some(close) = matching_close(chars, open, '(') else {
+            return false;
+        };
+        if !trailing_unwrap(chars, close) {
+            return false;
+        }
+        let mut stmt = start;
+        while stmt > 0 && !matches!(chars[stmt - 1], ';' | '{' | '}') {
+            stmt -= 1;
+        }
+        let mut m = stmt;
+        while m < start {
+            match ident_at(chars, m) {
+                Some((ident_end, name)) => {
+                    if name == "stderr" || name == "stdout" {
+                        return true;
+                    }
+                    m = ident_end;
+                }
+                None => m += 1,
+            }
+        }
+        false
+    }
+
+    /// Whether the `write!`/`writeln!` whose delimiter opens at `open`
+    /// writes to stdout/stderr and unwraps/expects the result — the
+    /// same EPIPE panic as the print macros, spelled out. A write to a
+    /// file or a String, or one whose error is handled (`let _ =`,
+    /// `match`, `map_err`), is not an offender.
+    fn write_to_stdio_unwraps(chars: &[char], open: usize, delim: char) -> bool {
+        let Some(close) = matching_close(chars, open, delim) else {
+            return false;
+        };
         // The first argument: up to the first top-level comma.
         let mut arg_end = open + 1;
         let mut nested = 0usize;
@@ -297,25 +377,18 @@ mod tests {
                 None => m += 1,
             }
         }
-        if !to_stdio {
-            return false;
-        }
-        let dot = skip_ws(chars, close + 1);
-        if chars.get(dot) != Some(&'.') {
-            return false;
-        }
-        let Some((end, name)) = ident_at(chars, skip_ws(chars, dot + 1)) else {
-            return false;
-        };
-        (name == "unwrap" || name == "expect") && chars.get(skip_ws(chars, end)) == Some(&'(')
+        to_stdio && trailing_unwrap(chars, close)
     }
 
     /// Every bare print/dbg macro invocation in `text`, and every
-    /// `write!`/`writeln!` to stdout/stderr that unwraps: (line,
-    /// trimmed source line). Sweep 170: the old line-substring pin
-    /// missed `dbg!(`, spaced `eprintln !(`, a macro split across
-    /// lines, and `writeln!(stderr, …).unwrap()`. Identifiers match
-    /// whole, so `diag_eprintln!`/`my_println!` never count, and
+    /// `write!`/`writeln!` or `write_all`/`write_fmt` method call
+    /// to stdout/stderr that unwraps (directly or through `.ok()`):
+    /// (line, trimmed source line). Sweep 170: the old
+    /// line-substring pin missed `dbg!(`, spaced `eprintln !(`, a
+    /// macro split across lines, and `writeln!(stderr, …).unwrap()`.
+    /// Sweep 171: it also missed the method spellings and
+    /// `.ok().unwrap()`. Identifiers match whole, so
+    /// `diag_eprintln!`/`my_println!` never count, and
     /// `println != x` is a comparison, not a macro (no delimiter
     /// after the `!`).
     fn bare_print_offenders(text: &str) -> Vec<(usize, String)> {
@@ -330,6 +403,12 @@ mod tests {
             };
             let is_print = matches!(name.as_str(), "println" | "eprintln" | "print" | "eprint" | "dbg");
             let is_write = matches!(name.as_str(), "write" | "writeln");
+            if matches!(name.as_str(), "write_all" | "write_fmt")
+                && stdio_write_method_unwraps(&chars, i, end)
+            {
+                let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
+                offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
+            }
             if is_print || is_write {
                 let bang = skip_ws(&chars, end);
                 if chars.get(bang) == Some(&'!') {
@@ -363,6 +442,12 @@ mod tests {
             ("writeln!(io::stderr(), \"x\")\n    .unwrap();", 1),
             (r##"write!(std::io::stdout().lock(), "x").expect("write");"##, 1),
             (r##"writeln!(&mut io::stderr(), "x").unwrap();"##, 1),
+            // Sweep 171: method spellings and `.ok().unwrap()`.
+            (r##"io::stderr().write_all(b"x").unwrap();"##, 1),
+            (r##"std::io::stdout().lock().write_fmt(args).expect("write");"##, 1),
+            ("io::stderr()\n    .lock()\n    .write_all(b\"x\")\n    .unwrap();", 1),
+            (r##"writeln!(io::stderr(), "x").ok().unwrap();"##, 1),
+            (r##"io::stderr().write_all(b"x").ok().expect("write");"##, 1),
             (r##"println!("a"); eprintln!("b");"##, 2),
             // Mentions and handled writes are not offenders.
             (r##"diag_eprintln!("x"); diag_eprint!("y");"##, 0),
@@ -378,6 +463,10 @@ mod tests {
             (r##"writeln!(file, "{line}").unwrap();"##, 0),
             (r##"writeln!(s, "x").unwrap();"##, 0),
             (r##"writeln!(io::stderr(), "x").unwrap_or_default();"##, 0),
+            (r##"file.write_all(b"x").unwrap();"##, 0),
+            (r##"let _ = io::stderr().write_all(b"x");"##, 0),
+            (r##"io::stderr().write_all(b"x").unwrap_or_default();"##, 0),
+            (r##"writeln!(file, "x").ok().unwrap();"##, 0),
             (r##"fn f<'a>(x: &'a str) { diag_eprintln!("{x}"); }"##, 0),
             // A quote char literal must not swallow the code after it.
             (r##"let q = '"'; println!("x");"##, 1),
