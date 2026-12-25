@@ -1460,6 +1460,7 @@ export function useAppMenu(doc: DocumentActions) {
     // so the menu reads the live state when clicked.
     [
       { text: "Keyboard Shortcuts…", action: () => window.dispatchEvent(new CustomEvent("titer:open-shortcuts")) },
+      { text: "Cite Titer…", action: () => window.dispatchEvent(new CustomEvent("titer:open-cite")) },
       { text: "Startup Guide…", action: () => latest.current.doc.openGuide() },
     ],
   );
