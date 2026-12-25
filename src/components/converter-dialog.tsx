@@ -43,7 +43,7 @@ import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { serializeProjectFile } from "../lib/project-file";
 import { fileTitle } from "../lib/paths";
 import { tccImportRecourse, withGuiReadTimeout } from "../lib/tcc-import";
-import { version as packageVersion } from "../../package.json";
+import { version as packageVersion } from "../../package.json" with { type: "json" };
 
 type Direction = "prism-to-hlx" | "hlx-to-prism" | "hlx-to-pzfx";
 

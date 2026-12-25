@@ -21,7 +21,7 @@ import {
   setRegenPlans,
 } from "../lib/prism-graph-regen";
 import { formatWriteReport, type PrismWriteIssue, type PrismWriteReport } from "../lib/prism-write-report";
-import { version as packageVersion } from "../../package.json";
+import { version as packageVersion } from "../../package.json" with { type: "json" };
 import { formatPzfxWriteReport, writePzfx } from "../lib/pzfx-write";
 import { parseProjectText, serializeProjectFile } from "../lib/project-file";
 import { isAbsolutePath, normalizePath, rebaseLinkedImageNodes } from "../lib/linked-image";

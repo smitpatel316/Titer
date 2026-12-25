@@ -24,7 +24,7 @@
 // tests/checks.ts, so a release can never again ship showing the
 // previous version's news (2.0.0 shipped with only the 1.9.0 entry).
 
-import { version } from "../../package.json";
+import { version } from "../../package.json" with { type: "json" };
 import { isNewer } from "./version";
 
 /** One release's news: the version it shipped in, a headline, and the

@@ -40,7 +40,7 @@ import {
 } from "../store/types";
 import { DEFAULT_AXIS_BREAK_GAP } from "../views/graphs/axis-breaks";
 import { infoSheetsOf, newConstantId } from "./info-sheets";
-import { version } from "../../package.json";
+import { version } from "../../package.json" with { type: "json" };
 
 /** The project as a script sees it: the file's content, plus the project
  *  name scripts can set. Info constants live in the project's info sheets

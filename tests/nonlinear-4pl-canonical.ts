@@ -93,7 +93,7 @@ async function fit(model: string, xs: number[], ys: number[]) {
   const coef = (term: string) => o.coefficients?.find((c) => c.term === term)?.estimate;
   check("sweep173 robust rising Bottom < Top", (coef("Bottom") ?? 0) < (coef("Top") ?? 0), JSON.stringify(o.coefficients));
   check("sweep173 robust rising Hill slope positive", (coef("Hill slope") ?? 0) > 0, JSON.stringify(o.coefficients));
-  // Tukey IRLS optimum on this noise pattern is EC50 3.495 (scipy-verified).
+  // Tukey IRLS optimum on this noise pattern is EC50 3.495 (independent IRLS verified).
   near("sweep173 robust rising EC50 near truth", coef("EC50"), EC, 0.2);
 }
 

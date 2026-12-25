@@ -495,6 +495,12 @@ export function applyMultiGridPlateToRows(
   const notes: string[] = [
     `Detected ${grids.length} microplate grid${grids.length === 1 ? "" : "s"} (${first.rowLetters.length} rows × ${first.columns.length} columns, ${wells.length} wells).`,
   ];
+  const blankCells = wellMaps.reduce(
+    (n, m) => n + wells.filter((w) => (m.get(w) ?? "") === "").length,
+    0,
+  );
+  if (blankCells > 0)
+    notes.push(`${blankCells} blank well reading${blankCells === 1 ? "" : "s"} imported blank.`);
   const geometries = new Set(grids.map((g) => `${g.rowLetters.length}×${g.columns.length}`));
   if (geometries.size > 1)
     notes.push(

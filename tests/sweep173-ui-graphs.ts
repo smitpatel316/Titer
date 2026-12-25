@@ -72,7 +72,7 @@ check("C2: unlinked notes name every driving analysis; residuals has a note", ()
 });
 
 check("C12: what's-new copy is qualified and complete; 2.0.18 history is the original wording", () => {
-  const newest = WHAT_S_NEW[0]!;
+  const newest = WHAT_S_NEW.find((e) => e.version === "2.21.0")!;
   const text = newest.items.join(" ");
   ok(text.includes("BibTeX") && text.includes("RIS"), "Cite entry must name BibTeX/RIS");
   ok(text.includes("supported analysis results"), "R script claim must be qualified");

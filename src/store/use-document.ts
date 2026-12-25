@@ -22,7 +22,7 @@ import { clearRegenPlans, getRegenPlans, setRegenPlans, type GraphPlan } from ".
 import { type ImportOffer } from "../lib/import-choices";
 import { isDataFilePath } from "../lib/tabular-import";
 import type { PrismWriteReport } from "../lib/prism-write-report";
-import { version as packageVersion } from "../../package.json";
+import { version as packageVersion } from "../../package.json" with { type: "json" };
 import { loadPrismSaveChoice, nextSaveAction, savePrismSaveChoice } from "../lib/prism-nudge";
 import { AUTOSAVE_DEBOUNCE_MS, isAutosaveEnabled } from "../lib/autosave";
 import { clearSaveFailure, noteSaveFailure } from "../lib/save-status";

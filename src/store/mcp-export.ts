@@ -84,7 +84,7 @@ import { isMacOs } from "../lib/channel";
 import { dialogGate } from "../lib/dialog-gate";
 import JSZip from "jszip";
 import { writePzfx } from "../lib/pzfx-write";
-import { version as appVersion } from "../../package.json";
+import { version as appVersion } from "../../package.json" with { type: "json" };
 import { planExportAll, sanitizeExportAllStem, type ExportAllItem, type ExportAllKind } from "../lib/export-all";
 import { parentDir } from "../lib/paths";
 import { serializeProjectFile } from "../lib/project-file";
