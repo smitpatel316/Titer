@@ -674,6 +674,7 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         body.push(`print(summary(fit${idx + 1}))`);
         body.push(`print(stats::confint(fit${idx + 1}))`);
       }
+      body.push("fit <- fit1");
       return finish(body);
     }
 

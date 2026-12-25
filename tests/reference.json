@@ -54712,7 +54712,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns).",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal.",
   "summary": "At least one of the 3 nested groups' means differs from the others (P = 0.0001041).",
   "checks": [
    {
@@ -54816,7 +54816,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Tukey's multiple comparisons test.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal. Followed by Tukey's multiple comparisons test.",
   "comparisons": [
    {
     "group1": "Control",
@@ -54941,7 +54941,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Bonferroni-corrected multiple comparisons.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal. Followed by Bonferroni-corrected multiple comparisons.",
   "comparisons": [
    {
     "group1": "Control",
@@ -55066,7 +55066,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns).",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal.",
   "summary": "At least one of the 3 nested groups' means differs from the others (P < 0.0001).",
   "checks": [
    {
@@ -55170,7 +55170,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Tukey's multiple comparisons test.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal. Followed by Tukey's multiple comparisons test.",
   "comparisons": [
    {
     "group1": "Control",
@@ -55295,7 +55295,7 @@
     "n": 3
    }
   ],
-  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). Followed by Bonferroni-corrected multiple comparisons.",
+  "notes": "Nested mixed-effects model fitted by REML with a random intercept per subcolumn for “Control” (3 subcolumns), “Treated” (3 subcolumns), “High” (3 subcolumns). SS between/within groups are on the subcolumn-means scale; F, P value and effect sizes are from the REML fit, so F need not equal (SS between/DFn)/(SS within/DFd) when the fit is singular or subcolumn sizes are unequal. Followed by Bonferroni-corrected multiple comparisons.",
   "comparisons": [
    {
     "group1": "Control",
