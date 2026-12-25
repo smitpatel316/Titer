@@ -237,11 +237,10 @@ Gaps found and closed in this lane:
 
 Still open (named, not hidden): Open Recent click-through for
 `.hlx`/`.csv` (route pinned, Welcome click only pinned for FCS);
-`.pzm` method apply and `.pzt` template open entry paths; graph
-export formats (PNG/PDF/TIFF…) through the UI save path (Plotly SVG
-determinism is pinned, format allowlist is node-pinned); MCP
-tools/list surface (cargo-pinned, not Playwright); AI-chat provider
-round-trip with a fake provider. The numeric pins duplicate node
+`.pzm` method apply and `.pzt` template open entry paths. (Lane F
+remainder closed in 2.20.0, #551 + #538: graph export formats
+PNG/PDF/TIFF through the UI save path, MCP tools/list surface in
+Playwright, and the AI-chat fake-provider round-trip are pinned.) The numeric pins duplicate node
 reference values by design (migration pins) — they prove the job
 path, not the math, and are the first candidates to thin if wall
 time forces it.
