@@ -267,7 +267,7 @@ impl TiterMcpServer {
     /// run-on-open/close hooks. Read-only.
     #[tool(
         name = "titer_list_saved_scripts",
-        description = "List the scripts saved in the project (File > Run Script's saved-scripts panel): each script's id, name, text, and whether it runs automatically when the project opens (runOnOpen) or closes (runOnClose). Read-only. Save or update one with titer_save_saved_script, remove one with titer_delete_saved_script (both destructive group, opt-in), run text now with titer_run_script.",
+        description = "List the scripts saved in the project (File > Run Script's saved-scripts panel): each script's id, name, text, and whether it runs automatically when the project opens (runOnOpen) or closes (runOnClose). Read-only. Save or update one with titer_save_saved_script, remove one with titer_delete_saved_script (both destructive group, opt-in), run text now with titer_run_script. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "List saved scripts",
             read_only_hint = true,

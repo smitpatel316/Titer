@@ -351,7 +351,7 @@ impl TiterMcpServer {
     /// `AnalysisResult`) or its error when it failed or was cancelled.
     #[tool(
         name = "titer_read_job",
-        description = "Read one dispatch job's state: queued, running, done, error or cancelled, with its result when done or its error when it failed or was cancelled. A saved-script job's result carries script text, so pass its project_id: that read only answers the job's own project.",
+        description = "Read one dispatch job's state: queued, running, done, error or cancelled, with its result when done or its error when it failed or was cancelled. Pass project_id to bind the read to that project: a job belonging to another project refuses, and a saved-script job (its result carries script text) only reads for its own project.",
         annotations(
             title = "Read job",
             read_only_hint = true,
@@ -369,12 +369,20 @@ impl TiterMcpServer {
             // job's own project may recover them (in-app chat is
             // pinned to its window, so another project's chat naming
             // this job id gets the generic miss, never the text).
+            // Sweep 171: mirror titer_cancel_job — a named project
+            // must own the job whatever its action, so a caller
+            // pinned to one project cannot read another project's
+            // ordinary job result by id either. Omitting project_id
+            // for an ordinary job keeps the unbound read.
             Some(job)
-                if matches!(job.action.as_str(), "list-saved-scripts" | "save-saved-script" | "delete-saved-script")
+                if (matches!(
+                    job.action.as_str(),
+                    "list-saved-scripts" | "save-saved-script" | "delete-saved-script"
+                ) || args.project_id.is_some())
                     && args.project_id.as_deref() != Some(job.project_id.as_str()) =>
             {
                 let e = format!(
-                    "No job with id \u{201c}{}\u{201d} in that project. A saved-script job is read with its own project_id.",
+                    "No job with id \u{201c}{}\u{201d} in that project. Read a job with its own project_id.",
                     args.job_id
                 );
                 self.state.log_call("titer_read_job", job_args, false, Some(&e));

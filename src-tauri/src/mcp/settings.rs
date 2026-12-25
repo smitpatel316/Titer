@@ -1833,7 +1833,7 @@ fn write_allowlist_file_locked(dir: &std::path::Path, groups: &HashSet<String>) 
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to the 93 default-on tools.
+/// an unknown directory must not widen to the 94 default-on tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

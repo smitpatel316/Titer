@@ -73,7 +73,11 @@ export function telemetryNoticeSettled(): boolean {
  *  seen at failure time. Cleared by the next verified write for
  *  that category, by a cross-window `storage` event for its key,
  *  or when the stored value changes underneath it (another
- *  window's persisted choice wins). */
+ *  window's persisted choice wins). A whole-storage clear
+ *  (storage event key null) does not clear them: it re-anchors
+ *  each override's raw-at-failure to absent, since the clear
+ *  removed the persisted value the override was recorded
+ *  against (sweep 171). */
 const sessionOverrides = new Map<
   TelemetryConsentCategory,
   { on: boolean; rawAtFailure: string | null | undefined }
@@ -88,6 +92,15 @@ export function clearTelemetrySessionOverride(key: string | null): void {
     // own unpersisted choice — dropping it here resolved an
     // explicit turn-off back ON under the never-asked default.
     // The override is now the only record of the choice; keep it.
+    // Sweep 171: keeping it verbatim was not enough when the
+    // override was recorded against a persisted value (e.g. an
+    // explicit "1" whose turn-off write threw): after the clear
+    // the raw value is absent, which no longer matched
+    // rawAtFailure, so the next read dropped the override as
+    // "stored value moved" and resolved back ON. Re-anchor each
+    // override to absent — the clear is what moved the value,
+    // and the session choice still stands over it.
+    for (const override of sessionOverrides.values()) override.rawAtFailure = null;
     return;
   }
   for (const category of ["usage", "reliability"] as const) {

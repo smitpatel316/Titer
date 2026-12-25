@@ -380,5 +380,45 @@ await check("sweep170: whole-storage clear elsewhere does not drop a session tur
   store.clear();
 });
 
+await check("sweep171: whole-storage clear does not defeat a turn-off recorded over a persisted on", () => {
+  // Persisted explicit "1"; the turn-off write throws (set and
+  // remove), so the off is held as a session override recorded
+  // against raw "1". Another window then clears storage: the raw
+  // value becomes absent. That move is the clear, not a persisted
+  // choice winning — the session off must still read OFF, not
+  // resolve back ON under the never-asked default.
+  store.clear();
+  store.set("titer.telemetry-usage", "1");
+  const real = (globalThis as { localStorage?: unknown }).localStorage;
+  Object.assign(globalThis, {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k === "titer.telemetry-usage") throw new Error("quota");
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        if (k === "titer.telemetry-usage") throw new Error("quota");
+        store.delete(k);
+      },
+    },
+  });
+  try {
+    consent.saveTelemetryUsage(false);
+    eq(store.get("titer.telemetry-usage"), "1", "persisted on untouched by the throwing write");
+    eq(consent.loadTelemetryUsage(), false, "session off held over the persisted on");
+    // The other window's clear lands, then its storage event.
+    store.clear();
+    clearTelemetrySessionOverride(null);
+    eq(consent.loadTelemetryUsage(), false, "session off survives the clear");
+  } finally {
+    Object.assign(globalThis, { localStorage: real });
+  }
+  store.clear();
+  // Reset the override for any later reader: a verified write clears it.
+  consent.saveTelemetryUsage(true);
+  store.clear();
+});
+
 process.stdout.write(`\n${pass} passed, ${failures.length} failed\n`);
 if (failures.length > 0) process.exit(1);
