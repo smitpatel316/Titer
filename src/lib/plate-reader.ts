@@ -245,6 +245,228 @@ function plateValueName(metadata: PlateMetadata[]): string {
   return "Value";
 }
 
+export interface PlateGridBlock {
+  /** 0-based grid index in file order. */
+  index: number;
+  /** 0-based index of the column-number header row. */
+  headerRow: number;
+  /** 0-based index of the first plate data row. */
+  firstDataRow: number;
+  /** One past the last plate data row. */
+  endRow: number;
+  /** 0-based column index of the plate row letter ("A", "B", ...). */
+  letterCol: number;
+  /** 0-based column index of well column 1. */
+  valueStart: number;
+  /** Consecutive column numbers (1..N, e.g. 1..12 for 96-well or 1..24 for 384-well). */
+  columns: number[];
+  /** Consecutive plate row letters (e.g. A–H for 96-well or A–P for 384-well). */
+  rowLetters: string[];
+  /** Metadata key/value lines in the preamble immediately above this grid. */
+  metadata: PlateMetadata[];
+  /** Title line immediately above this grid, if present. */
+  title: string | null;
+  /** Human-readable label for this read (title, wavelength, or "Read N"). */
+  label: string;
+}
+
+export const plateColumnCount = (block: PlateGridBlock): number => block.columns.length;
+
+function extractPreambleRange(
+  rows: string[][],
+  startRow: number,
+  endRow: number,
+): { metadata: PlateMetadata[]; title: string | null } {
+  const metadata: PlateMetadata[] = [];
+  let title: string | null = null;
+  for (let i = Math.max(0, startRow); i < endRow; i++) {
+    const cells = (rows[i] ?? []).filter((c) => c.trim() !== "");
+    if (cells.length === 0) continue;
+    let name = "";
+    let value = "";
+    if (cells.length === 1) {
+      const m = /^([^:]{1,60}):\s*(.+)$/.exec(cells[0].trim());
+      if (!m) {
+        if (title === null) title = cells[0].trim().slice(0, 200);
+        continue;
+      }
+      name = m[1];
+      value = m[2];
+    } else if (cells.length === 2) {
+      if (isNumericCell(cells[0])) continue;
+      name = cells[0];
+      value = cells[1];
+    } else {
+      continue;
+    }
+    name = cleanName(name);
+    value = value.trim().replace(/\s+/g, " ").slice(0, 500);
+    if (name === "" || value === "") continue;
+    const at = metadata.findIndex((f) => f.name.toLowerCase() === name.toLowerCase());
+    if (at === -1) metadata.push({ name, value });
+    else metadata[at] = { name, value };
+  }
+  return { metadata, title };
+}
+
+function readGridBody(
+  rows: string[][],
+  headerRow: number,
+  header: { count: number; start: number },
+): { rowLetters: string[]; endRow: number; letterCol: number; valueStart: number } | null {
+  const letterCol = header.start === 0 ? 0 : header.start - 1;
+  const valueStart = letterCol + 1;
+  const rowLetters: string[] = [];
+  let r = headerRow + 1;
+  while (r < rows.length) {
+    const cells = (rows[r] ?? []).map((c) => c.trim());
+    if (cells.every((c) => c === "")) break;
+    const expected = String.fromCharCode(65 + rowLetters.length);
+    if (rowLetterAt(cells[letterCol] ?? "") !== expected) break;
+    const values = cells.slice(valueStart, valueStart + header.count);
+    if (!values.every((c) => c === "" || isNumericCell(c))) break;
+    if (cells.slice(valueStart + header.count).some((c) => c !== "")) break;
+    rowLetters.push(expected);
+    r++;
+  }
+  if (rowLetters.length < MIN_PLATE_ROWS) return null;
+  return { rowLetters, endRow: r, letterCol, valueStart };
+}
+
+function gridLabel(metadata: PlateMetadata[], title: string | null, index: number): string {
+  const valueName = plateValueName(metadata);
+  if (valueName !== "Value") return valueName;
+  if (title) return title.slice(0, 60);
+  const time = metadata.find((m) => /time|read|cycle|plate/i.test(m.name));
+  if (time) return `${time.name}: ${time.value}`.slice(0, 60);
+  return `Read ${index + 1}`;
+}
+
+/** Detect EVERY microplate grid in a file (96-well 8×12, 384-well 16×24, or
+ *  subplates), supporting kinetic timepoints and multi-wavelength exports. */
+export function detectAllPlateGrids(rows: string[][]): PlateGridBlock[] {
+  const blocks: PlateGridBlock[] = [];
+  let cursor = 0;
+  let preambleStart = 0;
+  while (cursor < rows.length) {
+    const header = plateHeaderAt(rows[cursor] ?? []);
+    if (!header) {
+      cursor++;
+      continue;
+    }
+    const body = readGridBody(rows, cursor, header);
+    if (!body) {
+      cursor++;
+      continue;
+    }
+    const { metadata, title } = extractPreambleRange(rows, Math.max(preambleStart, cursor - MAX_HEADER_SEARCH), cursor);
+    const index = blocks.length;
+    blocks.push({
+      index,
+      headerRow: cursor,
+      firstDataRow: cursor + 1,
+      endRow: body.endRow,
+      letterCol: body.letterCol,
+      valueStart: body.valueStart,
+      columns: Array.from({ length: header.count }, (_, i) => i + 1),
+      rowLetters: body.rowLetters,
+      metadata,
+      title,
+      label: gridLabel(metadata, title, index),
+    });
+    preambleStart = body.endRow;
+    cursor = body.endRow;
+  }
+  return blocks;
+}
+
+export interface MultiGridPlateResult {
+  rows: string[][];
+  grids: PlateGridBlock[];
+  notes: string[];
+}
+
+/** Map all detected plate grids (kinetic or multi-wavelength) into a single
+ *  wide well table: `Well | <Read 1> | <Read 2> | …`, optionally appending
+ *  or replacing with reference-subtracted net values when `subtractGridIndex`
+ *  is given (e.g. OD450 − OD570). */
+export function applyMultiGridPlateToRows(
+  rows: string[][],
+  options: { subtractGridIndex?: number } = {},
+): MultiGridPlateResult {
+  const grids = detectAllPlateGrids(rows);
+  if (grids.length === 0) return { rows, grids: [], notes: [] };
+
+  // Deduplicate column headers cleanly if multiple reads share the same label.
+  const seen = new Map<string, number>();
+  const labels = grids.map((g) => {
+    const base = g.label;
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base} (${count})`;
+  });
+
+  // Collect ordered union of well IDs across all grids (row-major by plate letter/col).
+  const first = grids[0]!;
+  const wellMaps = grids.map((g) => {
+    const m = new Map<string, string>();
+    for (let li = 0; li < g.rowLetters.length; li++) {
+      const letter = g.rowLetters[li];
+      const row = rows[g.firstDataRow + li] ?? [];
+      for (let ci = 0; ci < g.columns.length; ci++) {
+        m.set(`${letter}${g.columns[ci]}`, (row[g.valueStart + ci] ?? "").trim());
+      }
+    }
+    return m;
+  });
+
+  const wells: string[] = [];
+  for (let li = 0; li < first.rowLetters.length; li++) {
+    for (let ci = 0; ci < first.columns.length; ci++) {
+      wells.push(`${first.rowLetters[li]}${first.columns[ci]}`);
+    }
+  }
+
+  const refIdx = options.subtractGridIndex;
+  const hasRef = refIdx !== undefined && refIdx >= 0 && refIdx < grids.length && grids.length >= 2;
+  const header: string[] = ["Well", ...labels];
+  if (hasRef) {
+    for (let gi = 0; gi < grids.length; gi++) {
+      if (gi !== refIdx) header.push(`Net (${labels[gi]} - ${labels[refIdx]})`);
+    }
+  }
+
+  const out: string[][] = [header];
+  for (const w of wells) {
+    const row: string[] = [w];
+    const rawCells = wellMaps.map((m) => m.get(w) ?? "");
+    row.push(...rawCells);
+    if (hasRef) {
+      const refRaw = rawCells[refIdx];
+      const refNum = refRaw !== "" ? parseCell(decimalCommaToPoint(refRaw) ?? refRaw) : null;
+      for (let gi = 0; gi < grids.length; gi++) {
+        if (gi === refIdx) continue;
+        const gRaw = rawCells[gi];
+        const gNum = gRaw !== "" ? parseCell(decimalCommaToPoint(gRaw) ?? gRaw) : null;
+        if (gNum !== null && refNum !== null && Number.isFinite(gNum) && Number.isFinite(refNum)) {
+          row.push(Number((gNum - refNum).toPrecision(12)).toString());
+        } else {
+          row.push("");
+        }
+      }
+    }
+    out.push(row);
+  }
+
+  const notes: string[] = [
+    `Detected ${grids.length} microplate grid${grids.length === 1 ? "" : "s"} (${first.rowLetters.length} rows × ${first.columns.length} columns, ${wells.length} wells).`,
+  ];
+  if (hasRef) {
+    notes.push(`Computed reference-subtracted net values using “${labels[refIdx]}”.`);
+  }
+  return { rows: out, grids, notes };
+}
+
 /** A plate file's rows, mapped to one row per well: the mapped rows
  *  (header first), the header metadata, and the notes. When the file
  *  is not a plate grid the rows come back untouched. */
