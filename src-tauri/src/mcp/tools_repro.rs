@@ -16,7 +16,6 @@ use std::time::Duration;
 // opt-in, like open/merge). Applying a selective merge can delete
 // sheets (destructive group, opt-in, confirm-first below).
 
-#[tool_router(router = tools_repro, vis = "pub(super)")]
 impl TiterMcpServer {
     /// Run one frontend job for a reproducibility tool and log the
     /// call: resolve the project, enqueue, wait, cap the payload,
@@ -55,6 +54,10 @@ impl TiterMcpServer {
         }
     }
 
+}
+
+#[tool_router(router = tools_repro, vis = "pub(super)")]
+impl TiterMcpServer {
     /// Read the project's provenance manifest: Titer/R/webR/package
     /// versions, per-table SHA-256 digests, excluded-cell counts and
     /// analysis parameters. Read-only.
