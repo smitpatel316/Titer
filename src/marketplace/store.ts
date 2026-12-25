@@ -11,7 +11,9 @@
 import { sha256Hex } from "./hash";
 import {
   DEFAULT_INDEX_URL,
+  MIRROR_INDEX_URL,
   listingVersionEntry,
+  mirrorMarketplaceUrl,
   parseMarketplaceIndex,
   searchListings,
   type MarketplaceIndex,
@@ -36,6 +38,27 @@ import { defaultStorage, type StorageLike } from "./storage";
 /** Installed records, as a JSON array of PluginRecord, in storage. */
 export const MARKETPLACE_INSTALLED_KEY = "titer.marketplace.installed.v1";
 
+/** The last successfully fetched index, persisted so a later launch
+ *  (or a refresh that hits a 503) still browses real listings instead
+ *  of only the bundled sample. */
+export const MARKETPLACE_INDEX_CACHE_KEY = "titer.marketplace.index-cache.v1";
+
+/** Backoff between index-fetch attempts (canonical, cache-busted
+ *  canonical, mirror). Short: the dialog is waiting, and a 503 edge
+ *  either clears or the mirror answers. */
+export const MARKETPLACE_INDEX_RETRY_DELAYS_MS: readonly number[] = [400, 1200];
+
+/** Where the loaded index came from — drives the stale notice wording. */
+export type MarketplaceIndexOrigin = "live" | "mirror" | "cache" | "bundled" | "managed" | "loaded";
+
+/** fetchIndex outcome: a fresh index, a stale-but-usable index with a
+ *  plain-language notice (never a red error when listings are on
+ *  screen), or errors when nothing usable is loaded. */
+export type FetchIndexResult =
+  | { index: MarketplaceIndex; stale?: false; notice?: string }
+  | { index: MarketplaceIndex; stale: true; notice: string }
+  | { errors: string[] };
+
 export interface MarketplaceStoreDeps {
   managed?: { listing: MarketplaceListing; allowed: readonly PluginPermission[]; incompatibility?: string };
   loader: PluginLoaderPort;
@@ -47,6 +70,9 @@ export interface MarketplaceStoreDeps {
   /** Load a bundled fixture zip by file name (offline sample). */
   loadBundledZip?: (name: string) => Promise<Uint8Array>;
   now?: () => number;
+  /** Delay between index-fetch retries. Default: setTimeout. Tests inject
+   *  an instant recorder so retry/backoff pins run offline and fast. */
+  sleep?: (ms: number) => Promise<void>;
   appVersion?: string;
   /** The host's open-project identity at launch (seq 756): every
    *  production launch site binds the plugin session to it as
@@ -118,15 +144,24 @@ export async function readResponseBytesCapped(
 }
 
 async function defaultFetchText(url: string): Promise<string> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(MARKETPLACE_INDEX_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Could not fetch the marketplace index (${res.status} ${url}).`);
+  // cache: "no-store" — a transient 503 must not be replayed from the
+  // WebView HTTP cache on every later refresh (the Dec 25 report: the
+  // installed app kept showing 503 while curl got 200).
+  const res = await fetch(url, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(MARKETPLACE_INDEX_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`the index host answered ${res.status} for ${url}`);
   const bytes = await readResponseBytesCapped(res, MAX_MARKETPLACE_INDEX_BYTES, "The marketplace index");
   return new TextDecoder().decode(bytes);
 }
 
 async function defaultFetchBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(PLUGIN_DOWNLOAD_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Could not download the plugin (${res.status} ${url}).`);
+  const res = await fetch(url, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(PLUGIN_DOWNLOAD_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`the download host answered ${res.status} for ${url}`);
   return readResponseBytesCapped(res, MAX_PLUGIN_DOWNLOAD_BYTES, "The plugin download");
 }
 
@@ -137,9 +172,11 @@ export class MarketplaceStore {
   private readonly fetchBytes: (url: string) => Promise<Uint8Array>;
   private readonly loadBundledZip?: (name: string) => Promise<Uint8Array>;
   private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
   private readonly appVersion: string;
   private readonly openProjectId?: () => string | undefined;
   private index: MarketplaceIndex | null = null;
+  private indexOrigin: MarketplaceIndexOrigin | null = null;
   private installed = new Map<string, PluginRecord>();
   private zipCache = new Map<string, Uint8Array>();
   // The entry source lives ON the installed record now (seq 598), not
@@ -154,15 +191,20 @@ export class MarketplaceStore {
 
   constructor(deps: MarketplaceStoreDeps) {
     this.managed = deps.managed;
-    if (deps.managed) this.index = { formatVersion: 1, updatedAt: "", listings: [deps.managed.listing] };
+    if (deps.managed) {
+      this.index = { formatVersion: 1, updatedAt: "", listings: [deps.managed.listing] };
+      this.indexOrigin = "managed";
+    }
     this.loader = deps.loader;
     this.storage = deps.storage ?? defaultStorage();
     this.fetchText = deps.fetchText ?? defaultFetchText;
     this.fetchBytes = deps.fetchBytes ?? defaultFetchBytes;
     this.loadBundledZip = deps.loadBundledZip;
     this.now = deps.now ?? (() => Date.now());
+    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.appVersion = deps.appVersion ?? "2.0.1";
     this.openProjectId = deps.openProjectId;
+    if (!deps.managed) this.loadCachedIndex();
     this.loadInstalled();
   }
 
@@ -188,6 +230,40 @@ export class MarketplaceStore {
   private boundLaunchOption(): { boundProjectId: string } | Record<string, never> {
     const boundProjectId = this.boundProjectId();
     return boundProjectId !== undefined ? { boundProjectId } : {};
+  }
+
+  /** Restore the last successfully fetched index, if one was persisted.
+   *  A corrupt or unparsable cache is ignored (the bundled sample then
+   *  loads in wiring); the stored sourceUrl goes through the same
+   *  publisherVerified trust boundary as a live fetch, so only a cache
+   *  of the canonical index confers verification. */
+  private loadCachedIndex(): void {
+    try {
+      const raw = this.storage.getItem(MARKETPLACE_INDEX_CACHE_KEY);
+      if (!raw) return;
+      const cached = JSON.parse(raw) as { text?: unknown; sourceUrl?: unknown; fetchedAt?: unknown };
+      if (typeof cached.text !== "string") return;
+      const parsed = parseMarketplaceIndex(
+        cached.text,
+        typeof cached.sourceUrl === "string" ? { sourceUrl: cached.sourceUrl } : undefined,
+      );
+      if ("errors" in parsed) return;
+      this.index = parsed.index;
+      this.indexOrigin = "cache";
+    } catch {
+      // A corrupt cache starts from the bundled sample, never a crash.
+    }
+  }
+
+  private persistIndexCache(text: string, sourceUrl: string): void {
+    try {
+      this.storage.setItem(
+        MARKETPLACE_INDEX_CACHE_KEY,
+        JSON.stringify({ text, sourceUrl, fetchedAt: this.now() }),
+      );
+    } catch {
+      // Cache persistence is best-effort (quota/denied storage).
+    }
   }
 
   private loadInstalled(): void {
@@ -290,23 +366,101 @@ export class MarketplaceStore {
    * verification — pass the URL the text was fetched from, or nothing
    * for the bundled offline sample (which never confers it).
    */
-  loadIndexFromText(text: string, sourceUrl?: string): { index: MarketplaceIndex } | { errors: string[] } {
+  loadIndexFromText(
+    text: string,
+    sourceUrl?: string,
+    origin: MarketplaceIndexOrigin = sourceUrl === undefined ? "bundled" : "loaded",
+  ): { index: MarketplaceIndex } | { errors: string[] } {
     if (this.managed) return { errors: ["The administrator controls this index."] };
     const parsed = parseMarketplaceIndex(text, sourceUrl === undefined ? undefined : { sourceUrl });
     if ("errors" in parsed) return parsed;
     this.index = parsed.index;
+    this.indexOrigin = origin;
     return parsed;
   }
 
-  async fetchIndex(url: string = DEFAULT_INDEX_URL): Promise<{ index: MarketplaceIndex } | { errors: string[] }> {
+  /** Where the loaded index came from (null when none is loaded). */
+  getIndexOrigin(): MarketplaceIndexOrigin | null {
+    return this.indexOrigin;
+  }
+
+  /**
+   * Fetch the index with retry/backoff and a mirror fallback.
+   *
+   * The canonical raw.githubusercontent.com URL intermittently
+   * answers 503 from some edges (Dec 25, 2026: the installed app
+   * showed 503 persistently while curl got 200), so one attempt on
+   * one host is not enough: canonical → cache-busted canonical (a
+   * cached 503 at the edge or in the WebView must not replay) →
+   * jsDelivr mirror of the same file. A custom URL retries itself
+   * with backoff and gets no mirror (it is not the marketplace repo).
+   *
+   * Success persists the index as the offline cache. Total failure
+   * with a usable index already loaded (cache or bundled sample)
+   * returns that index as `stale` with a subtle notice — listings on
+   * screen must never sit under a scary red error. Only with nothing
+   * loaded does it return errors, with the prefix stated once.
+   */
+  async fetchIndex(url: string = DEFAULT_INDEX_URL): Promise<FetchIndexResult> {
     if (this.managed) return { errors: ["This is an offline managed installation."] };
-    let text: string;
-    try {
-      text = await this.fetchText(url);
-    } catch (err) {
-      return { errors: [`Could not fetch the marketplace index: ${err instanceof Error ? err.message : String(err)}`] };
+    const canonical = url === DEFAULT_INDEX_URL;
+    const attempts: { fetchUrl: string; sourceUrl: string; origin: MarketplaceIndexOrigin }[] = canonical
+      ? [
+          { fetchUrl: DEFAULT_INDEX_URL, sourceUrl: DEFAULT_INDEX_URL, origin: "live" },
+          {
+            // Cache-buster changes the edge/WebView cache key; the
+            // trust source stays the canonical URL.
+            fetchUrl: `${DEFAULT_INDEX_URL}?titer-retry=${this.now()}`,
+            sourceUrl: DEFAULT_INDEX_URL,
+            origin: "live",
+          },
+          { fetchUrl: MIRROR_INDEX_URL, sourceUrl: MIRROR_INDEX_URL, origin: "mirror" },
+        ]
+      : [
+          { fetchUrl: url, sourceUrl: url, origin: "live" },
+          { fetchUrl: url, sourceUrl: url, origin: "live" },
+        ];
+    let lastError = "the index host did not answer";
+    for (let i = 0; i < attempts.length; i++) {
+      if (i > 0) await this.sleep(MARKETPLACE_INDEX_RETRY_DELAYS_MS[i - 1] ?? 1200);
+      const attempt = attempts[i]!;
+      let text: string;
+      try {
+        text = await this.fetchText(attempt.fetchUrl);
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        continue;
+      }
+      const loaded = this.loadIndexFromText(text, attempt.sourceUrl, attempt.origin);
+      if ("errors" in loaded) {
+        // A host that answers with a malformed index is not a
+        // transient failure of that host — but the mirror may still
+        // serve a good copy, so keep trying the remaining attempts.
+        lastError = loaded.errors.join(" ");
+        continue;
+      }
+      this.persistIndexCache(text, attempt.sourceUrl);
+      return {
+        index: loaded.index,
+        ...(attempt.origin === "mirror"
+          ? { notice: "Index loaded from the mirror — the main index host did not answer." }
+          : {}),
+      };
     }
-    return this.loadIndexFromText(text, url);
+    if (this.index) {
+      const what =
+        this.indexOrigin === "cache"
+          ? "the last downloaded listings"
+          : this.indexOrigin === "bundled"
+            ? "the bundled sample listings"
+            : "the listings already loaded";
+      return {
+        index: this.index,
+        stale: true,
+        notice: `Couldn’t refresh the marketplace index (${lastError}). Showing ${what} — try Refresh index again in a bit.`,
+      };
+    }
+    return { errors: [`Could not fetch the marketplace index: ${lastError}`] };
   }
 
   getIndex(): MarketplaceIndex | null {
@@ -316,6 +470,25 @@ export class MarketplaceStore {
   /** Browse/search the loaded index (empty query lists everything). */
   search(query: string): MarketplaceListing[] {
     return this.index ? searchListings(this.index, query) : [];
+  }
+
+  /** Download a plugin zip, falling back to the jsDelivr mirror when
+   *  the marketplace repo's raw host fails (the same 503 edge that
+   *  breaks the index). Safe: callers sha256-verify the bytes against
+   *  the index before anything installs. Non-marketplace URLs and a
+   *  mirror failure surface the original error. */
+  private async fetchDownload(url: string): Promise<Uint8Array> {
+    try {
+      return await this.fetchBytes(url);
+    } catch (err) {
+      const mirror = mirrorMarketplaceUrl(url);
+      if (!mirror) throw err;
+      try {
+        return await this.fetchBytes(mirror);
+      } catch {
+        throw err;
+      }
+    }
   }
 
   // ── Install ────────────────────────────────────────────────────────────
@@ -341,7 +514,7 @@ export class MarketplaceStore {
       bytes =
         entry.bundledFile && this.loadBundledZip
           ? await this.loadBundledZip(entry.bundledFile)
-          : await this.fetchBytes(entry.downloadUrl);
+          : await this.fetchDownload(entry.downloadUrl);
     } catch (err) {
       return {
         errors: [
@@ -578,7 +751,7 @@ export class MarketplaceStore {
       bytes =
         entry.bundledFile && this.loadBundledZip
           ? await this.loadBundledZip(entry.bundledFile)
-          : await this.fetchBytes(entry.downloadUrl);
+          : await this.fetchDownload(entry.downloadUrl);
     } catch (err) {
       return {
         error: `Could not recover “${record.manifest.name}”’s panel: the download failed (${err instanceof Error ? err.message : String(err)}). Reinstall the plugin to restore its panel.`,

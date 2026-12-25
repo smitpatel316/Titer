@@ -268,6 +268,58 @@ export function profileCiStatements(
  *  retry with its alternate Ki start). `extraAssignments` is R run after the
  *  `x`/`y` assignments and before the fit — a two-series binding fit's group
  *  indicator, or an association-then-dissociation fit's HotNM/Time0 constants. */
+/**
+ * Canonicalise a variable-slope 4PL fit to Prism's convention:
+ * Bottom is the LOWER plateau, Top the upper, and the Hill slope's
+ * sign carries the direction (positive rising, negative falling).
+ *
+ * The raw-concentration 4PL's Gauss-Newton path routinely lands on
+ * the swapped parameterisation — Bottom ≈ 2.5, Top ≈ 0.05,
+ * HillSlope ≈ −1.1 for a rising ELISA curve whose truth is
+ * Bottom 0.05 / Top 2.5 / HillSlope +1.1 (reproduced Dec 25, 2026;
+ * the log-X twin lands correctly). The curve is identical, but the
+ * reported plateaus and slope sign are backwards against every
+ * Prism result a user compares with.
+ *
+ * (Bottom, Top, HillSlope) → (Top, Bottom, −HillSlope) is the same
+ * curve exactly, so when a fit comes back Bottom > Top we refit
+ * warm-started from the swapped coefficients: the refit sits at the
+ * same optimum and its SEs/CIs/covariance are the correctly
+ * transformed ones, with no hand-transformed statistics. Only the
+ * exact 4-parameter shape qualifies (a fixed Bottom/Top/HillSlope
+ * drops out of `terms`, and the 5PL's asymmetry does not survive
+ * the swap). If the refit refuses — user bounds that force the
+ * swapped region — the original fit stands.
+ */
+export function canonicalizeSigmoidFit(spec: ModelSpec, templateFit: string): string {
+  const terms = spec.terms;
+  const is4pl =
+    spec.kind === "nls" &&
+    terms.length === 4 &&
+    terms[0] === "Bottom" &&
+    terms[1] === "Top" &&
+    terms[3] === "HillSlope" &&
+    ["EC50", "IC50", "LogEC50", "LogIC50"].includes(terms[2]!);
+  if (!is4pl || !templateFit.startsWith("m<-nls(")) return "";
+  const warm = warmStartFit(templateFit, "as.list(cf0)");
+  if (warm === templateFit) return "";
+  // Refit with the port optimizer: Gauss-Newton from the exact
+  // optimum stalls on noiseless data ("singular gradient" /
+  // minFactor — the same stall the retry ladder exists for), which
+  // would leave the swapped fit standing. Port converges at once
+  // from a zero-residual start. A template already on port (or with
+  // user bounds, which imply port) is used as-is.
+  const refit = warm.includes('algorithm="port"')
+    ? warm
+    : warm.replace(/,control=nls\.control\(maxiter=\d+(?:,tol=[^)]+)?\)\)$/, ',algorithm="port",control=nls.control(maxiter=200))');
+  return (
+    `cf0<-coef(m);if(isTRUE(all(is.finite(cf0)))&&isTRUE(cf0[["Bottom"]]>cf0[["Top"]])){` +
+    `tmp<-cf0[["Bottom"]];cf0[["Bottom"]]<-cf0[["Top"]];cf0[["Top"]]<-tmp;` +
+    `cf0[["HillSlope"]]<- -cf0[["HillSlope"]];` +
+    `tryCatch({${refit}},error=function(e)NULL)};`
+  );
+}
+
 export function fitStatementsForSpec(
   xs: number[],
   ys: number[],
@@ -277,8 +329,13 @@ export function fitStatementsForSpec(
   weighted = false,
   e?: [number, number],
 ): string {
+  const fit = fitOverride ?? spec.fit;
+  // The rescue (alternate-starts) fit is a loop, not an nls call —
+  // canonicalise through the spec's own fit string as the template.
+  const template = fit.startsWith("m<-nls(") ? fit : spec.fit;
   return (
-    `x<-${rVec(xs)};y<-${rVec(ys)};${extraAssignments}${fitOverride ?? spec.fit};` +
+    `x<-${rVec(xs)};y<-${rVec(ys)};${extraAssignments}${fit};` +
+    canonicalizeSigmoidFit(spec, template) +
     fitSummaryStatements(spec, weighted, e)
   );
 }
@@ -434,7 +491,7 @@ export interface NonlinearFit {
  *  the same order — so bounds (positional lower/upper vectors) stay
  *  aligned. Without this, the Poisson refit re-runs nls from its cold
  *  starts under the 1/fitted weights and stalls ("false convergence"). */
-export function warmStartFit(call: string): string {
+export function warmStartFit(call: string, startExpr = "as.list(coef(m))"): string {
   const yAt = call.indexOf("y~");
   const startAt = yAt < 0 ? -1 : call.indexOf(",start=", yAt);
   if (startAt < 0) return call;
@@ -451,7 +508,7 @@ export function warmStartFit(call: string): string {
   if (!rest.startsWith("list(") && !rest.startsWith("c(")) return call;
   const closeAt = matchParen(rest, rest.indexOf("("));
   if (closeAt < 0) return call;
-  return `${call.slice(0, startAt + 7)}as.list(coef(m))${rest.slice(closeAt + 1)}`;
+  return `${call.slice(0, startAt + 7)}${startExpr}${rest.slice(closeAt + 1)}`;
 }
 
 /** R that refits `m` by iteratively reweighted least squares (seq 200):
@@ -602,6 +659,7 @@ export async function fitModelSpec(
       // raw-Y SST here).
       rCode =
         `x<-${rVec(xs)};y<-${rVec(ys)};${extra}${initialFit};` +
+        canonicalizeSigmoidFit(eff, initialFit.startsWith("m<-nls(") ? initialFit : eff.fit) +
         irlsLoop(weightedFit, initialFit, method, options?.weights ? "wb<-w" : "wb<-rep(1,length(x))", eff.logY) +
         fitSummaryStatements(eff, false) +
         // Same R² denominator and constant-Y guard as

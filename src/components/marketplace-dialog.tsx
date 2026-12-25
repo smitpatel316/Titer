@@ -62,6 +62,24 @@ export function MarketplaceDialog() {
         if (cancelled) return;
         setStore(s);
         setListings(s.search(""));
+        // Refresh from the network on open (retry + mirror fallback in
+        // the store): the bundled sample alone must not be what the
+        // marketplace shows, and a failed refresh over usable listings
+        // is a subtle stale notice, never a red error. Not `busy` —
+        // closing the dialog must not wait on the network.
+        if (!s.managed) {
+          void s
+            .fetchIndex()
+            .then((fetched) => {
+              if (cancelled) return;
+              if ("errors" in fetched) setError(fetched.errors.join(" "));
+              else {
+                if (fetched.notice) setNotice(fetched.notice);
+                setListings(s.search(""));
+              }
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((err) => {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err));
@@ -205,7 +223,7 @@ export function MarketplaceDialog() {
       const fetched = await store.fetchIndex();
       if ("errors" in fetched) setError(fetched.errors.join(" "));
       else {
-        setNotice("Index refreshed.");
+        setNotice(fetched.notice ?? "Index refreshed.");
         refreshListings(store, query);
       }
     } catch (err) {

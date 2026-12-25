@@ -13,6 +13,36 @@ import type { ScorecardSummary } from "./scorecard";
 export const DEFAULT_INDEX_URL =
   "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/index.json";
 
+/**
+ * Mirror of the same index file on jsDelivr's GitHub CDN. raw.
+ * githubusercontent.com intermittently answers 503 from some edges
+ * (observed in the installed app while the same URL answered 200 to
+ * curl — Dec 25, 2026), and a single-host index made the whole
+ * marketplace read as broken. The store falls back to this mirror
+ * after retrying the canonical URL. Trust note: the mirror is NOT
+ * the canonical index, so `publisherVerified` is dropped from a
+ * mirror-fetched index (see parseMarketplaceIndex) — listings still
+ * install, and every plugin zip is sha256-verified against the index
+ * either way. The Tauri CSP connect-src must name this host or the
+ * fallback is blocked in the installed app (pinned in tests).
+ */
+export const MIRROR_INDEX_URL =
+  "https://cdn.jsdelivr.net/gh/smitpatel316/titer-marketplace@main/index.json";
+
+const RAW_MARKETPLACE_PREFIX =
+  "https://raw.githubusercontent.com/smitpatel316/titer-marketplace/main/";
+
+/**
+ * The jsDelivr mirror of a marketplace-repo raw URL (a plugin zip in
+ * the index), or null for any other URL. Zip downloads fall back to
+ * the mirror when raw answers 5xx; the sha256 check against the index
+ * makes the mirror trustless for downloads.
+ */
+export function mirrorMarketplaceUrl(url: string): string | null {
+  if (!url.startsWith(RAW_MARKETPLACE_PREFIX)) return null;
+  return `https://cdn.jsdelivr.net/gh/smitpatel316/titer-marketplace@main/${url.slice(RAW_MARKETPLACE_PREFIX.length)}`;
+}
+
 export interface MarketplaceVersionEntry {
   version: string;
   /** ISO 8601 — when this version shipped (drives the update delay). */
