@@ -2126,7 +2126,7 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
         data: { columns: ["Title", "Event", "NoEvent"], rows: [["A","10","20"],["B","15","5"]] } },
       t_mv: { id: "t_mv", type: "table", name: "MV", parentId: null, tableType: "multiple",
         data: { columns: ["Title", "Y", "X1", "X2", "Cat"],
-          rows: [["r1","3","1","2","a"],["r2","5","2","1","b"],["r3","7","3","4","a"],["r4","9","4","3","b"]] } },
+          rows: [["r1","0","1","2","a"],["r2","0","2","1","b"],["r3","1","3","4","a"],["r4","1","4","3","b"]] } },
       a_2way: { id: "a_2way", type: "analysis", name: "2way Sidak", parentId: "t_grp", analysisType: "two-way-anova",
         analysisParams: { design: "ordinary", posthoc: "sidak", posthocTarget: "groups", posthocFamily: "single", effectSizes: true } },
       a_2none: { id: "a_2none", type: "analysis", name: "2way none", parentId: "t_grp", analysisType: "two-way-anova",
@@ -3565,6 +3565,104 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     orphanWritten171.report.analyses.includes("corr170") &&
       !orphanWritten171.report.issues.some((i) => i.message.includes("nested table format")),
     `${orphanWritten171.report.analyses.join(",")} || ${orphanWritten171.report.analysesNotWritten.join(" | ")} || ${orphanWritten171.report.issues.map((i) => i.message).join(" | ")}`);
+}
+
+// Sweep 176 E4/E5/E13: logistic outcome values, malformed params,
+// Deming spread crash, logistic CI/model-comparison import warnings.
+{
+  const proj176 = {
+    nodes: {
+      t_mv176: { id: "t_mv176", type: "table", name: "MV176", parentId: null, tableType: "multiple",
+        data: { columns: ["Title", "Y01", "Y12", "Y0", "X1"],
+          rows: [["r1","0","1","0","1"],["r2","0","2","0","2"],["r3","1","1","0","3"],["r4","1","2","0","4"]] } },
+      logi_good176: { id: "logi_good176", type: "analysis", name: "logi_good176", parentId: "t_mv176",
+        analysisType: "multiple-logistic-regression",
+        analysisParams: { dependent: "Y01", predictors: ["X1"], ciMethod: "wald" } },
+      logi_12176: { id: "logi_12176", type: "analysis", name: "logi_12176", parentId: "t_mv176",
+        analysisType: "multiple-logistic-regression",
+        analysisParams: { dependent: "Y12", predictors: ["X1"] } },
+      logi_single176: { id: "logi_single176", type: "analysis", name: "logi_single176", parentId: "t_mv176",
+        analysisType: "multiple-logistic-regression",
+        analysisParams: { dependent: "Y0", predictors: ["X1"] } },
+      logi_ci176: { id: "logi_ci176", type: "analysis", name: "logi_ci176", parentId: "t_mv176",
+        analysisType: "multiple-logistic-regression",
+        analysisParams: { dependent: "Y01", predictors: ["X1"], ciMethod: "bogus" } },
+      t_xy176: { id: "t_xy176", type: "table", name: "XY176", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Y"],
+          rows: [["r1","1","2"],["r2","2","4"],["r3","3","6"],["r4","4","8"]] } },
+      deming_bad176: { id: "deming_bad176", type: "analysis", name: "deming_bad176", parentId: "t_xy176",
+        analysisType: "deming-regression", analysisParams: { y: "Y", lambda: "4" } },
+      auc_base176: { id: "auc_base176", type: "analysis", name: "auc_base176", parentId: "t_xy176",
+        analysisType: "area-under-curve", analysisParams: { baseline: "2" } },
+      auc_ignore176: { id: "auc_ignore176", type: "analysis", name: "auc_ignore176", parentId: "t_xy176",
+        analysisType: "area-under-curve", analysisParams: { ignorePeaksBelow: "10" } },
+      auc_peaks176: { id: "auc_peaks176", type: "analysis", name: "auc_peaks176", parentId: "t_xy176",
+        analysisType: "area-under-curve", analysisParams: { peaksAboveBaselineOnly: "yes" } },
+    },
+    rootOrder: ["t_mv176", "t_xy176"],
+    childOrder: {
+      t_mv176: ["logi_good176", "logi_12176", "logi_single176", "logi_ci176"],
+      t_xy176: ["deming_bad176", "auc_base176", "auc_ignore176", "auc_peaks176"],
+    },
+    activeNodeId: "t_mv176",
+  };
+  const written176 = await writePrism(proj176 as never, "2.24.0");
+  const notWritten176 = written176.report.analysesNotWritten.join("\n");
+  check("S176a logistic 1/2 and single-class outcomes register, 0/1 writes (E4)",
+    written176.report.analyses.includes("logi_good176") &&
+    !written176.report.analyses.includes("logi_12176") &&
+    !written176.report.analyses.includes("logi_single176") &&
+    notWritten176.includes("logi_12176") && notWritten176.includes("only 0 and 1") &&
+    notWritten176.includes("logi_single176"),
+    `${written176.report.analyses.join(",")} || ${notWritten176.replace(/\n/g, " | ")}`);
+  check("S176b malformed lambda/baseline/ignore/peaks/ciMethod register (E13)",
+    ["deming_bad176", "auc_base176", "auc_ignore176", "auc_peaks176", "logi_ci176"].every(
+      (n) => !written176.report.analyses.includes(n) && notWritten176.includes(n),
+    ),
+    notWritten176.replace(/\n/g, " | "));
+
+  // E5: mutate the written logistic sheet's confidence/modelComparison
+  // and read it back — every dropped setting must warn by name.
+  const z176 = await JSZip.loadAsync(written176.bytes);
+  for (const path of Object.keys(z176.files)) {
+    if (!path.startsWith("analyses/") || !path.endsWith("/sheet.json")) continue;
+    const sheet = JSON.parse(await z176.file(path)!.async("string"));
+    if (sheet.title !== "logi_good176") continue;
+    const uid = path.split("/")[1];
+    const params = JSON.parse(await z176.file(`analyses/${uid}/parameters.json`)!.async("string"));
+    params.content.confidence = { calcCI: false, ciMethod: "BOOTSTRAP", confidenceLevel: 99 };
+    params.content.modelComparison = { method: "LIKELIHOOD_RATIO", alpha: 0.05 };
+    z176.file(`analyses/${uid}/parameters.json`, JSON.stringify(params));
+  }
+  const back176 = await convertPrism(
+    await z176.generateAsync({ type: "uint8array" }),
+    "s176-logistic.prism",
+  );
+  const warnings176 = back176.report.issues.map((i) => i.message).join("\n");
+  check("S176c logistic CI level/method/calcCI/model-comparison warn on import (E5)",
+    warnings176.includes("99% confidence level") &&
+    warnings176.includes("BOOTSTRAP") &&
+    warnings176.includes("not calculated") &&
+    warnings176.includes("LIKELIHOOD_RATIO"),
+    warnings176.replace(/\n/g, " | "));
+
+  // E13: Deming on a 200k-row table must not spread-crash the export.
+  const bigRows176 = Array.from({ length: 200_001 }, (_, i) => [null, String(i), String(i % 97)]);
+  const projBig176 = {
+    nodes: {
+      t_big176: { id: "t_big176", type: "table", name: "Big176", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "Y"], rows: bigRows176 } },
+      deming_big176: { id: "deming_big176", type: "analysis", name: "deming_big176", parentId: "t_big176",
+        analysisType: "deming-regression", analysisParams: { y: "Y", lambda: 1 } },
+    },
+    rootOrder: ["t_big176"],
+    childOrder: { t_big176: ["deming_big176"] },
+    activeNodeId: "t_big176",
+  };
+  const writtenBig176 = await writePrism(projBig176 as never, "2.24.0");
+  check("S176d Deming writes on a 200k-row table (E13)",
+    writtenBig176.report.analyses.includes("deming_big176"),
+    writtenBig176.report.analysesNotWritten.join(" | "));
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

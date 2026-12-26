@@ -1,9 +1,9 @@
 /// <reference types="node" />
 // G3-1 regression tests: fontless PDF/EPS text-as-paths outlines + print preflight inspector.
 // Run: node --import tsx tests/vector-preflight.ts
-import { ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { tiffEncode } from "../src/lib/raster-export";
-import { glyphTextToPathSegs, inspectExportPreflight, measureGlyphTextWidth, svgToEps, svgToPdf } from "../src/lib/vector-export";
+import { glyphTextToPathSegs, inspectExportPreflight, measureGlyphTextWidth, svgToEps, svgToPdf, unmappedGlyphChars } from "../src/lib/vector-export";
 
 const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
   <rect x="0" y="0" width="480" height="320" fill="#ffffff"/>
@@ -87,6 +87,18 @@ check("journal max-width check flags oversized Nature PDF", () => {
   const report = inspectExportPreflight(pdf, "pdf", { journal: "nature" });
   strictEqual(report.ok, false);
   ok(report.warnings.some((w) => w.includes("NATURE")));
+});
+
+check("sweep176 E19: unmapped glyphs reported via callback; tab/combining normalized", () => {
+  deepStrictEqual(unmappedGlyphChars("a\tb\nc"), []);
+  deepStrictEqual(unmappedGlyphChars("Cafe\u0301"), []);
+  ok(unmappedGlyphChars("mean \u{1F600}").length === 1);
+  const reported: string[] = [];
+  svgToPdf(SAMPLE_SVG.replace("Dose α ± 0.5 µM (p ≤ 0.05)", "Dose \u{1F600}"), {
+    textAsPaths: true,
+    onUnmappedGlyphs: (chars) => reported.push(...chars),
+  });
+  strictEqual(reported.length, 1);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

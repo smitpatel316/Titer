@@ -111,4 +111,39 @@ check("diagnostic bundle leaks zero cell values, names, notes, paths, emails, or
   strictEqual(audit.clean, true, `Leaks detected: ${audit.leaks.join(", ")}`);
 });
 
+check("sweep176 E1: Basic auth, compound secret keys, sk_live/ya29 scrubbed", () => {
+  const clean = scrubSensitiveText(
+    [
+      "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+      "client_secret=cs-live-value-123 aws_secret_access_key=wJalrXUtnFEMIK7MDENG my_password=hunter2secret",
+      '{"client_secret": "json-secret-value", "note": "ok"}',
+      "stripe sk_live_51H7examplevalue google ya29.AHES6ZRexamplevalue",
+      "https://example.com/cb?client_secret=query-secret-value&ok=1",
+    ].join("\n"),
+  );
+  for (const leaked of [
+    "dXNlcjpwYXNzd29yZA==", "cs-live-value-123", "wJalrXUtnFEMIK7MDENG",
+    "hunter2secret", "json-secret-value", "sk_live_51H7examplevalue",
+    "ya29.AHES6ZRexamplevalue", "query-secret-value",
+  ])
+    ok(!clean.includes(leaked), `leaked ${leaked} in: ${clean}`);
+  ok(clean.includes("ok=1"));
+});
+
+check("sweep176 E2: forward-slash drive, UNC-forward, env-var, relative, spacey paths scrubbed", () => {
+  const clean = scrubSensitiveText(
+    [
+      "open D:/Projects/Patient Cohort.hlx failed",
+      "open //server/share/secret.hlx failed",
+      "open $HOME/Documents/secret.hlx failed",
+      String.raw`open %USERPROFILE%\Documents\secret.hlx failed`,
+      "open Documents/Patient Secret.hlx failed",
+      "open /Users/alice/My Documents/secret failed",
+      'open "/Users/alice/My Documents/secret file" failed',
+    ].join("\n"),
+  );
+  for (const leaked of ["Patient Cohort", "server/share", "secret.hlx", "Patient Secret", "My Documents", "alice"])
+    ok(!clean.includes(leaked), `leaked ${leaked} in: ${clean}`);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -204,6 +204,40 @@ function sanitizePalette(raw: unknown): GraphPalette | undefined {
   return { name, kind, colors };
 }
 
+/** Strict palette validation for parsing (E18): a present-but-invalid
+ *  palette (bad colors, wrong kind, unknown keys) rejects loudly
+ *  instead of being silently dropped or filtered to a subset.
+ *  Returns the palette, or an error message. */
+function validatePalette(raw: unknown): GraphPalette | string {
+  if (!isPlainObject(raw)) return "Style preset palette must be an object.";
+  for (const key of Object.keys(raw))
+    if (key !== "name" && key !== "kind" && key !== "colors")
+      return `Style preset palette has unknown field "${key}".`;
+  if (
+    raw.kind !== undefined &&
+    raw.kind !== "categorical" &&
+    raw.kind !== "sequential" &&
+    raw.kind !== "diverging"
+  )
+    return `Style preset palette kind "${String(raw.kind)}" is not a palette kind.`;
+  if (raw.name !== undefined && (typeof raw.name !== "string" || !raw.name.trim()))
+    return "Style preset palette name must be a non-empty string.";
+  if (!Array.isArray(raw.colors) || raw.colors.length === 0)
+    return "Style preset palette colors must be a non-empty array.";
+  if (raw.colors.length > 64) return "Style preset palette has more than 64 colors.";
+  const colors: string[] = [];
+  for (const c of raw.colors) {
+    if (typeof c !== "string" || !HEX_COLOR.test(c.trim()))
+      return `Style preset palette color ${JSON.stringify(c)} is not a hex color.`;
+    colors.push(c.trim());
+  }
+  return {
+    name: typeof raw.name === "string" ? raw.name.trim().slice(0, MAX_STRING_LEN) : "custom",
+    kind: (raw.kind as GraphPalette["kind"] | undefined) ?? "categorical",
+    colors,
+  };
+}
+
 function cloneJson<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
@@ -474,6 +508,19 @@ export function parseStylePreset(json: string): ParseStylePresetResult {
   if (!isPlainObject(raw.options)) {
     return { ok: false, error: "Style preset is missing an options object." };
   }
+  // Unknown top-level fields and non-string description/createdAt
+  // were silently ignored, so a round-trip could lose data with
+  // ok: true (E18).
+  const TOP_LEVEL_KEYS = new Set([
+    "schemaVersion", "id", "name", "description", "options", "palette", "createdAt", "graphType", "series",
+  ]);
+  for (const key of Object.keys(raw))
+    if (!TOP_LEVEL_KEYS.has(key))
+      return { ok: false, error: `Style preset has unknown field "${key}".` };
+  if (raw.description !== undefined && typeof raw.description !== "string")
+    return { ok: false, error: "Style preset description must be a string." };
+  if (raw.createdAt !== undefined && typeof raw.createdAt !== "string")
+    return { ok: false, error: "Style preset createdAt must be a string." };
 
   const options: Record<string, unknown> = {};
   for (const key of Object.keys(raw.options)) {
@@ -510,9 +557,13 @@ export function parseStylePreset(json: string): ParseStylePresetResult {
     return { ok: false, error: "Style preset series must be an array of strings." };
   }
 
-  const palette = raw.palette !== undefined
-    ? sanitizePalette(raw.palette)
-    : sanitizePalette(raw.options.palette);
+  let palette: GraphPalette | undefined;
+  for (const candidate of [raw.palette, raw.options.palette]) {
+    if (candidate === undefined) continue;
+    const validated = validatePalette(candidate);
+    if (typeof validated === "string") return { ok: false, error: validated };
+    palette ??= validated;
+  }
 
   return {
     ok: true,

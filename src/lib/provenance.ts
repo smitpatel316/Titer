@@ -9,7 +9,9 @@ const APP_VERSION = pkg.version;
 import { PACKAGE_REGISTRY, R_VERSION, WEBR_VERSION } from "../stats/webr";
 import type { ProjectNode, TableData } from "../store/types";
 
-export const PROVENANCE_SCHEMA_VERSION = 1 as const;
+// v2: otherNodes joined the manifest and the canonical array encoding
+// gained length/hole markers (E20) — strict consumers can now tell.
+export const PROVENANCE_SCHEMA_VERSION = 2 as const;
 export const TITER_DOI = "10.5281/zenodo.24569160";
 export const TITER_LICENSE = "GPL-3.0-or-later";
 
@@ -155,8 +157,14 @@ function encodeCanonical(value: unknown, seen: Set<object>): string {
   try {
     if (value instanceof Date) return `d:${value.getTime()}`;
     if (value instanceof RegExp) return `r:${JSON.stringify(value.source)}/${value.flags}`;
-    if (Array.isArray(value))
-      return `a:[${value.map((v) => encodeCanonical(v, seen)).join(",")}]`;
+    if (Array.isArray(value)) {
+      // Length + hole markers: value.map skips holes, so [,] and []
+      // both encoded a:[] and distinct data shared a hash (E20).
+      const items: string[] = [];
+      for (let i = 0; i < value.length; i++)
+        items.push(i in value ? encodeCanonical(value[i], seen) : "h");
+      return `a:${value.length}:[${items.join(",")}]`;
+    }
     if (value instanceof Set)
       return `e:{${[...value].map((v) => encodeCanonical(v, seen)).sort().join(",")}}`;
     if (value instanceof Map)

@@ -73,20 +73,27 @@ export function scrubSensitiveText(text: string): string {
   let out = text;
   // Credentials first, before path rules can mangle their context.
   out = out
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer <REDACTED_SECRET>")
+    // Basic as well as Bearer: the key=value rule below used to redact
+    // only the word "Basic" and leave the base64 credential (E1).
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "$1 <REDACTED_SECRET>")
     // JWTs (header.payload.signature, base64url).
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g, "<REDACTED_SECRET>")
-    .replace(/\b(?:github_pat_|glpat-|ghp_|gho_|ghu_|ghs_|ghr_|sk-|pk-|xox[bpar]-|AKIA)[A-Za-z0-9_-]{8,}\b/g, "<REDACTED_SECRET>")
+    .replace(/\b(?:github_pat_|glpat-|ghp_|gho_|ghu_|ghs_|ghr_|sk-|pk-|sk_live_|pk_live_|rk_live_|xox[bpar]-|AKIA)[A-Za-z0-9_-]{8,}\b/g, "<REDACTED_SECRET>")
+    .replace(/\bya29\.[A-Za-z0-9_-]{8,}\b/g, "<REDACTED_SECRET>")
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "<REDACTED_SECRET>")
     // key=value / key: value credential assignments (quoted or bare).
+    // Compound snake_case keys too (client_secret, my_password,
+    // aws_secret_access_key): "_" is a word character, so a \b before
+    // "secret" never matched inside them (E1). The optional quote
+    // between key and separator covers JSON "client_secret": "…".
     .replace(
-      /\b(api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]]+)/gi,
+      /([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)[A-Za-z0-9_-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]]+)/gi,
       "$1$2<REDACTED_SECRET>",
     )
     // URL userinfo and credential query parameters.
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1<REDACTED_SECRET>@")
     .replace(
-      /([?&](?:api[_-]?key|access[_-]?token|auth|password|secret|signature|sig|token|x-amz-signature|x-amz-credential)=)[^&\s"')]+/gi,
+      /([?&][A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth|password|secret|signature|sig|token|x-amz-signature|x-amz-credential)[A-Za-z0-9_-]*=)[^&\s"')]+/gi,
       "$1<REDACTED_SECRET>",
     )
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<REDACTED_EMAIL>");
@@ -95,14 +102,20 @@ export function scrubSensitiveText(text: string): string {
   // extension; then the no-space form for extensionless paths. Roots
   // cover /Volumes, /private, ~/ and ~user/, any Windows drive (D:\…),
   // and UNC shares — all leaked before (sweep 175 D7).
-  const roots = String.raw`(?:/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr/local)/|~[A-Za-z0-9._-]*/)`;
+  // Forward-slash drive (D:/…), //host/share, $HOME/ and %USERPROFILE%\
+  // roots, and bare Documents/Desktop/Downloads relative paths leaked
+  // too (E2). The lookbehinds keep "https://" and word-internal
+  // slashes from being read as a drive/UNC root.
+  const roots = String.raw`(?:/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr/local)/|~[A-Za-z0-9._-]*/|(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<![:/])//[A-Za-z0-9._-]+/|\$(?:HOME|\{HOME\})/|%(?:USERPROFILE|HOME|APPDATA|LOCALAPPDATA)%[\\/]|(?<![\w/])(?:Documents|Desktop|Downloads)/)`;
   out = out
+    // Quoted path: everything up to the closing quote, spaces included.
+    .replace(new RegExp(String.raw`(["'])${roots}[^"'\n]*\1`, "g"), "$1<REDACTED_PATH>$1")
     .replace(new RegExp(String.raw`${roots}[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])`, "g"), "<REDACTED_PATH>")
-    .replace(new RegExp(String.raw`${roots}[^\s"')\]]*`, "g"), "<REDACTED_PATH>")
-    .replace(/[A-Za-z]:\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")
-    .replace(/[A-Za-z]:\\[^\s"')\]]*/g, "<REDACTED_PATH>")
-    .replace(/\\\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")
-    .replace(/\\\\[^\s"')\]]+/g, "<REDACTED_PATH>");
+    // Extensionless with spaces inside a segment ("My Documents/secret"):
+    // a segment may contain spaces when a slash follows it, so the
+    // folder/file names do not survive past the first space (E2).
+    .replace(new RegExp(String.raw`${roots}(?:[^/"'\n;)\]]+/)+[^\s"'/)\]]*`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(String.raw`${roots}[^\s"')\]]*`, "g"), "<REDACTED_PATH>");
   return out;
 }
 

@@ -170,4 +170,19 @@ check("sweep173 C10: saved example export/import keeps type+series; savedAt/name
   ok(Number.isFinite(imported.savedAt) && Math.abs(imported.savedAt) <= 8.64e15);
 });
 
+check("sweep176 E18: invalid palette / unknown top-level fields rejected loudly", () => {
+  const base = { schemaVersion: 1, id: "x", name: "X", options: {} };
+  const parse = (extra: Record<string, unknown>) =>
+    parseStylePreset(JSON.stringify({ ...base, ...extra })).ok;
+  strictEqual(parse({ palette: { name: "p", kind: "categorical", colors: ["#ff0000", "not-a-color"] } }), false);
+  strictEqual(parse({ palette: { name: "p", kind: "rainbow", colors: ["#ff0000"] } }), false);
+  strictEqual(parse({ palette: { name: "p", kind: "categorical", colors: [] } }), false);
+  strictEqual(parse({ palette: "okabe-ito" }), false);
+  strictEqual(parse({ surprise: true }), false);
+  strictEqual(parse({ description: 42 }), false);
+  strictEqual(parse({ createdAt: 1700000000000 }), false);
+  strictEqual(parse({ palette: { name: "p", kind: "sequential", colors: ["#ff0000", "#00ff00"] } }), true);
+  strictEqual(parse({ description: "fine", createdAt: "2026-12-25T00:00:00Z" }), true);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -3526,6 +3526,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             );
           } else if (kind === "deming-regression") {
             if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+            if (params.lambda !== undefined && typeof params.lambda !== "number")
+              reasons.push("its error-variance ratio (lambda) is malformed");
             const lambda = typeof params.lambda === "number" ? params.lambda : 1;
             if (!Number.isFinite(lambda) || lambda <= 0) reasons.push("its error-variance ratio (lambda) must be a finite number greater than 0");
             const yTitle = typeof params.y === "string" ? params.y : undefined;
@@ -3533,10 +3535,15 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             const inputs = resolveInputs963(yTitle ? [yTitle] : defaultTitles963.slice(0, 1));
             if (!inputs.length && reasons.length === 0) reasons.push(`table “${table.name}” has no Y datasets`);
             // Regression line range: specimen carries the X data range.
-            const xVals: number[] = [];
+            // Loop for min/max: Math.min(...xVals) spread throws
+            // RangeError on ~200k-row tables, aborting the export (E13).
+            let xMin: number | undefined;
+            let xMax: number | undefined;
             for (let r = 0; r < rowCount963All; r++) {
               const v = parseCell(cell963(0, r));
-              if (v !== null) xVals.push(v);
+              if (v === null) continue;
+              if (xMin === undefined || v < xMin) xMin = v;
+              if (xMax === undefined || v > xMax) xMax = v;
             }
             if (reasons.length > 0) {
               report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
@@ -3562,8 +3569,8 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                 },
                 graph: {
                   regressionLineRange: {
-                    minX: { isAuto: true, value: xVals.length ? Math.min(...xVals) : 0 },
-                    maxX: { isAuto: true, value: xVals.length ? Math.max(...xVals) : 0 },
+                    minX: { isAuto: true, value: xMin ?? 0 },
+                    maxX: { isAuto: true, value: xMax ?? 0 },
                   },
                 },
                 output: output963,
@@ -3571,8 +3578,14 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
             );
           } else {
             if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+            if (params.baseline !== undefined && typeof params.baseline !== "number")
+              reasons.push("its baseline is malformed");
             const baseline = typeof params.baseline === "number" ? params.baseline : 0;
             if (!Number.isFinite(baseline)) reasons.push("its baseline must be a finite number");
+            if (params.ignorePeaksBelow !== undefined && typeof params.ignorePeaksBelow !== "number")
+              reasons.push("its ignore-peaks threshold is malformed");
+            if (params.peaksAboveBaselineOnly !== undefined && typeof params.peaksAboveBaselineOnly !== "boolean")
+              reasons.push("its peaks-above-baseline setting is malformed");
             const ignore = typeof params.ignorePeaksBelow === "number" ? params.ignorePeaksBelow : 0;
             if (!Number.isFinite(ignore) || ignore < 0 || ignore > 100)
               reasons.push("its ignore-peaks threshold must be between 0 and 100% of the Y range");
@@ -3715,6 +3728,30 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
           };
           if (depPos >= 0) checkVar963(depPos, info.datasetTitles[depPos], "dependent variable");
           for (const pred of predInputs) checkVar963(pred.pos, pred.title, "predictor");
+          if (kind === "multiple-logistic-regression") {
+            if (
+              params.ciMethod !== undefined &&
+              params.ciMethod !== "profile" &&
+              params.ciMethod !== "wald"
+            )
+              reasons.push(`its confidence-interval method “${String(params.ciMethod)}” is malformed`);
+            // The sheet hardcodes outcome0/outcome1 as "0"/"1": a
+            // dependent holding 1/2, 0/1/2, or a single class would
+            // make Prism fit a different (or empty) model silently
+            // (E4). Both 0 and 1 must be present, nothing else.
+            if (depPos >= 0) {
+              const outcomeLevels = new Set<number>();
+              for (const c of info.datasetColumns[depPos] ?? [])
+                for (let r = 0; r < rowCount963All; r++) {
+                  const v = parseCell(cell963(c, r));
+                  if (v !== null) outcomeLevels.add(v);
+                }
+              if (!(outcomeLevels.size === 2 && outcomeLevels.has(0) && outcomeLevels.has(1)))
+                reasons.push(
+                  `its outcome variable “${info.datasetTitles[depPos]}” must hold only 0 and 1 values, both present (found ${[...outcomeLevels].sort((a, b) => a - b).join(", ") || "none"})`,
+                );
+            }
+          }
           if (reasons.length > 0) {
             report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
             continue;

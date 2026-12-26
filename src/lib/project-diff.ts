@@ -31,6 +31,11 @@ export interface ProjectDiffInput {
  *  node order was reportable but unapplyable. */
 export const ORDER_DECISION_ID = "__order__";
 
+/** The reserved decision key that accepts/rejects folder-only changes
+ *  (added/removed/renamed table folders, E9). Without it, folder
+ *  additions ride only on an accepted node referencing the folder. */
+export const FOLDER_DECISION_ID = "__folders__";
+
 export interface CellDiff {
   row: number;
   col: number;
@@ -59,6 +64,8 @@ export interface ProjectDiffReport {
   nodes: NodeDiff[];
   /** rootOrder/childOrder sequence changed for nodes present on both sides. */
   orderChanged: boolean;
+  /** Table-folder changes by folder id (E9); absent when none. */
+  folderChanges?: { added: string[]; removed: string[]; modified: string[] };
   summary: {
     added: number;
     removed: number;
@@ -353,7 +360,25 @@ export function diffProjects(base: ProjectDiffInput, incoming: ProjectDiffInput)
       (id) => !stableEq(seq(base.childOrder[id] ?? []), seq(incoming.childOrder[id] ?? [])),
     );
 
-  return { nodes, orderChanged, summary: { added, removed, modified, unchanged } };
+  // Folder-only changes were invisible in the report (E9).
+  const baseFolders = new Map((base.tableFolders ?? []).map((fld) => [fld.id, fld]));
+  const incomingFolders = new Map((incoming.tableFolders ?? []).map((fld) => [fld.id, fld]));
+  const folderChanges = {
+    added: [...incomingFolders.keys()].filter((id) => !baseFolders.has(id)).sort(),
+    removed: [...baseFolders.keys()].filter((id) => !incomingFolders.has(id)).sort(),
+    modified: [...incomingFolders.keys()]
+      .filter((id) => baseFolders.has(id) && !stableEq(baseFolders.get(id), incomingFolders.get(id)))
+      .sort(),
+  };
+  const hasFolderChanges =
+    folderChanges.added.length > 0 || folderChanges.removed.length > 0 || folderChanges.modified.length > 0;
+
+  return {
+    nodes,
+    orderChanged,
+    ...(hasFolderChanges ? { folderChanges } : {}),
+    summary: { added, removed, modified, unchanged },
+  };
 }
 
 function removeFromOrders(state: ProjectDiffInput, id: string): void {
@@ -497,23 +522,32 @@ export function applySelectiveMerge(
   for (const node of Object.values(merged.nodes)) {
     insertIntoOrders(merged, node, incoming);
   }
-  // Sweep 175 C15: folders — union of both sides (incoming wins on
-  // a shared id only when an accepted node references it), then
-  // scrub any folderId that still dangles so no table points at a
-  // folder that does not exist in the merged project.
+  // Folders (E9): an incoming folder joins only when an accepted node
+  // references it (an all-reject merge is identity — empty incoming
+  // folders used to appear), or when the folder decision itself is
+  // accepted, in which case incoming folders win wholesale including
+  // deletions/renames. Then scrub any folderId that still dangles.
   const acceptedFolderIds = new Set(
     appliedIds
       .map((id) => merged.nodes[id]?.folderId)
       .filter((id): id is string => Boolean(id)),
   );
+  const foldersAccepted = decisions[FOLDER_DECISION_ID] === "accept";
+  if (report.folderChanges) {
+    if (foldersAccepted) appliedIds.push(FOLDER_DECISION_ID);
+    else rejectedIds.push(FOLDER_DECISION_ID);
+  }
   const folderById = new Map<string, TableFolder>();
-  for (const folder of base.tableFolders ?? []) folderById.set(folder.id, clone(folder));
-  for (const folder of incoming.tableFolders ?? []) {
-    if (!folderById.has(folder.id) || acceptedFolderIds.has(folder.id)) {
-      folderById.set(folder.id, clone(folder));
+  if (foldersAccepted) {
+    for (const folder of incoming.tableFolders ?? []) folderById.set(folder.id, clone(folder));
+  } else {
+    for (const folder of base.tableFolders ?? []) folderById.set(folder.id, clone(folder));
+    for (const folder of incoming.tableFolders ?? []) {
+      if (acceptedFolderIds.has(folder.id)) folderById.set(folder.id, clone(folder));
     }
   }
-  merged.tableFolders = [...folderById.values()];
+  if (base.tableFolders === undefined && folderById.size === 0) delete merged.tableFolders;
+  else merged.tableFolders = [...folderById.values()];
   for (const node of Object.values(merged.nodes)) {
     if (node.folderId && !folderById.has(node.folderId)) delete node.folderId;
   }
@@ -523,10 +557,14 @@ export function applySelectiveMerge(
   // never leave it pointing nowhere, and report each drop.
   const droppedRefs: string[] = [];
   const drop = (nodeId: string, refId: string) => droppedRefs.push(`${nodeId}:${refId}`);
+  // Refs are kind-checked, not just existence-checked (E10): a
+  // sourceTableId naming a graph is as dangling as a missing id.
+  const isKind = (id: string, ...types: string[]): boolean =>
+    merged.nodes[id] !== undefined && types.includes(merged.nodes[id]!.type);
   for (const node of Object.values(merged.nodes)) {
     if (node.sourceTableIds) {
       const kept = node.sourceTableIds.filter((id) => {
-        if (merged.nodes[id]) return true;
+        if (isKind(id, "table")) return true;
         drop(node.id, id);
         return false;
       });
@@ -535,24 +573,31 @@ export function applySelectiveMerge(
     }
     if (node.panels) {
       node.panels = node.panels.filter((panel) => {
+        // Free-placement graph reference (E10): scrub it when its
+        // target is gone or not a graph, keep the panel itself.
+        if (panel.graph && !isKind(panel.graph, "graph")) {
+          drop(node.id, panel.graph);
+          delete panel.graph;
+        }
         if (panel.kind === "blank" || panel.kind === "image") return true;
         const refId = panel.kind === "results" ? panel.analysisId : panel.graphId;
-        if (refId && merged.nodes[refId]) return true;
+        const wantKind = panel.kind === "results" ? "analysis" : "graph";
+        if (refId && isKind(refId, wantKind)) return true;
         if (refId) drop(node.id, refId);
         return false;
       });
     }
-    if (node.transform && !merged.nodes[node.transform.from]) {
+    if (node.transform && !isKind(node.transform.from, "table")) {
       drop(node.id, node.transform.from);
       delete node.transform;
     }
-    if (node.info?.linkedTableId && !merged.nodes[node.info.linkedTableId]) {
+    if (node.info?.linkedTableId && !isKind(node.info.linkedTableId, "table")) {
       drop(node.id, node.info.linkedTableId);
       node.info = { ...node.info, linkedTableId: null };
     }
     if (node.flowSourceSampleIds) {
       const kept = node.flowSourceSampleIds.filter((id) => {
-        if (merged.nodes[id]) return true;
+        if (isKind(id, "sample")) return true;
         drop(node.id, id);
         return false;
       });
@@ -563,7 +608,7 @@ export function applySelectiveMerge(
       const opts = node.graphOptions as unknown as Record<string, unknown>;
       for (const key of GRAPH_ANALYSIS_ID_KEYS) {
         const id = opts[key];
-        if (typeof id === "string" && id && !merged.nodes[id]) {
+        if (typeof id === "string" && id && !isKind(id, "analysis")) {
           drop(node.id, id);
           delete opts[key];
         }
@@ -571,7 +616,7 @@ export function applySelectiveMerge(
       const sig = node.graphOptions.sigAnalysisIds;
       if (sig) {
         const kept = sig.filter((id) => {
-          if (merged.nodes[id]) return true;
+          if (isKind(id, "analysis")) return true;
           drop(node.id, id);
           return false;
         });
@@ -579,16 +624,24 @@ export function applySelectiveMerge(
         else delete node.graphOptions.sigAnalysisIds;
       }
       const flowSampleId = node.graphOptions.flowSampleId;
-      if (flowSampleId && !merged.nodes[flowSampleId]) {
+      if (flowSampleId && !isKind(flowSampleId, "sample")) {
         drop(node.id, flowSampleId);
         delete node.graphOptions.flowSampleId;
       }
     }
-    if (node.frozenDataByTable) {
-      for (const id of Object.keys(node.frozenDataByTable)) {
-        if (!merged.nodes[id]) {
+    // Frozen snapshots keyed by target id (E10): stale frozen data
+    // survived when its table/graph/analysis was not taken.
+    const frozenMaps: [Record<string, unknown> | undefined, string][] = [
+      [node.frozenDataByTable, "table"],
+      [node.frozenDataByGraph, "graph"],
+      [node.frozenResultsByAnalysis, "analysis"],
+    ];
+    for (const [map, kind] of frozenMaps) {
+      if (!map) continue;
+      for (const id of Object.keys(map)) {
+        if (!isKind(id, kind)) {
           drop(node.id, id);
-          delete node.frozenDataByTable[id];
+          delete map[id];
         }
       }
     }
@@ -613,6 +666,15 @@ export function formatProjectDiffMarkdown(report: ProjectDiffReport): string {
     `- **Unchanged:** ${unchanged}`,
   ];
   if (report.orderChanged) lines.push("- **Order:** node order changed");
+  if (report.folderChanges) {
+    const fc = report.folderChanges;
+    const bits = [
+      ...(fc.added.length ? [`+${fc.added.length} added`] : []),
+      ...(fc.removed.length ? [`-${fc.removed.length} removed`] : []),
+      ...(fc.modified.length ? [`${fc.modified.length} modified`] : []),
+    ];
+    lines.push(`- **Folders:** ${bits.join(", ")}`);
+  }
   const changed = report.nodes.filter((n) => n.kind !== "unchanged");
   if (changed.length === 0) {
     lines.push("", "_No differences found._");
