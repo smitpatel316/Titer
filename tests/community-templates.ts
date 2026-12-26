@@ -36,10 +36,12 @@ check("all three issue form templates have required keys and privacy confirmatio
   }
 });
 
-check("SUPPORT.md links migration guide, redacted diagnostic bundle, and Discussions", () => {
+check("SUPPORT.md links migration guide, sanitized error log guidance, and Discussions", () => {
   const sup = readFileSync(`${ROOT}SUPPORT.md`, "utf8");
   ok(sup.includes("docs/migrating-from-prism.md"));
-  ok(sup.includes("redacted diagnostic bundle"));
+  ok(sup.includes("sanitized error log"));
+  ok(sup.includes("no in-app"));
+  ok(sup.includes("redacted-bundle export yet"));
   ok(sup.includes("https://github.com/smitpatel316/Titer/discussions"));
   ok(sup.includes("https://github.com/smitpatel316/Titer/issues"));
   ok(sup.includes("<smit@muse.ai>") || sup.includes("mailto:smit@muse.ai"));

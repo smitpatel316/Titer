@@ -421,7 +421,7 @@ to a small server that runs only on your machine.
 data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
 reconnect your assistant. It offers 141 tools: 42 only read, 99 that can change data or run actions
 (run an analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
-when it asks first. 98 of those tools are on by default; the destructive, export, cloud, project,
+when it asks first. 96 of those tools are on by default; the destructive, export, cloud, project,
 feedback and flow groups are opt-in in Settings → AI Connections, so enable the Project and Export
 groups for the examples above (open a project, export a PNG). Box cloud tools need a Box account connected in Settings → Connected
 Storage; without one they tell you to connect first.

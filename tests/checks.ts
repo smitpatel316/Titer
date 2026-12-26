@@ -74768,8 +74768,8 @@ check("mcp-readonly-split: 42 read-only / 99 mutating / 141 tools agree everywhe
   // Header comment + server instructions (both in mcp.rs).
   ok(mcp.includes("141 tools: 42 read-only"), "mcp.rs header must say 141 tools: 42 read-only");
   ok(
-    mcp.includes("most groups are on by default (98 tools)"),
-    "server instructions must say most groups are on by default (98 tools)",
+    mcp.includes("most groups are on by default (96 tools)"),
+    "server instructions must say most groups are on by default (96 tools)",
   );
   ok(
     mcp.includes("destructive, export, cloud, project,") &&
@@ -74805,12 +74805,12 @@ check("mcp-readonly-split: 42 read-only / 99 mutating / 141 tools agree everywhe
   // PNG) need opt-in groups — the section must say 96 tools are
   // default-on and name the opt-in groups + where to enable them.
   ok(
-    readme.includes("98 of those tools are on by default") &&
+    readme.includes("96 of those tools are on by default") &&
       readme.includes(
         "the destructive, export, cloud, project, feedback and flow groups are opt-in in Settings \u2192 AI Connections",
       ) &&
       readme.includes("enable the Project and Export groups for the examples above"),
-    "README MCP section must say 98 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
+    "README MCP section must say 96 tools default-on, name the opt-in groups, and tell readers to enable Project/Export for the examples",
   );
   // Inventory (§6 / §10 / §12 in the old contract doc) now read from the
   // allowlist groups and the per-tool annotations in mcp.rs — the same

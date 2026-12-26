@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.25.0",
+    title: "Titer 2.25.0 \u2014 sweep 175 correctness fixes; ELISA, diagnostic-accuracy, multiple-testing and serial-dilution engines",
+    items: [
+      "Sweep 175: a full correctness pass over statistics/import, graphs/export, publish/docs claims, reproducibility/Office export and MCP/AI consent \u2014 including quoted-field plate parsing, export-preflight and synergy-heatmap fixes, RO-Crate/provenance and Office-relink hardening, and publish fail-loud guards. Two MCP tools that read arbitrary paths or execute a script dry-run (inspect-office, preview-script) moved to opt-in groups: 141 MCP tools, 96 on by default.",
+      "New engines, honestly: ELISA 4PL standard-curve fit with recovery QC and interpolation, clinical diagnostic 2x2 accuracy with Bayes PPV/NPV, multiple-testing correction (BH/BY/Holm/Bonferroni/Sidak) with volcano-hit summary, and a serial-dilution recipe calculator with XY dose-response table generation land as tested libraries with panels \u2014 menu and MCP wiring follows in a later release, so they are not yet reachable from the Analyze picker.",
+    ],
+  },
+  {
     version: "2.24.0",
     title: "Titer 2.24.0 \u2014 meta-analysis, NCA and drug-synergy analyses, Prism round-trips, plate import and export preflight",
     items: [

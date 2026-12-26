@@ -51,8 +51,8 @@ const defaultGroups = [...settings.match(/ALLOWLIST_DEFAULT_GROUPS: &\[&str\] = 
 const defaultCount = groupBlocks
   .filter(([, id]) => defaultGroups.includes(id))
   .reduce((sum, [, , list]) => sum + [...list.matchAll(/"titer_/g)].length, 0);
-check("98 default-on tools (opt-in: destructive/export/cloud/project/feedback/flow)",
-  defaultCount === 98 && ["destructive", "export", "cloud", "project", "feedback", "flow"].every((g) => !defaultGroups.includes(g)),
+check("96 default-on tools (opt-in: destructive/export/cloud/project/feedback/flow)",
+  defaultCount === 96 && ["destructive", "export", "cloud", "project", "feedback", "flow"].every((g) => !defaultGroups.includes(g)),
   `${defaultCount} default-on, groups ${defaultGroups.join(",")}`);
 
 // ── 2. Dispatch cases + classification ───────────────────────────────
