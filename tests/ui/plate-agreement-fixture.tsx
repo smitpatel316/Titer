@@ -60,7 +60,7 @@ function Harness() {
 
   const confirm = (choices: ImportChoices) => {
     if (!offer) return;
-    setConfirmed(JSON.stringify(computeImport(offer, choices).rows.slice(0, 3)));
+    setConfirmed(JSON.stringify(computeImport(offer, choices).rows));
     setOffer(null);
   };
 

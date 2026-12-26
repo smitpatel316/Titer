@@ -29,7 +29,7 @@ import { formatMergeReport, mergeProjects } from "../lib/project-merge";
 import { convertPrism, formatReport, loadPrismZip } from "../lib/prism";
 import { formatImportSummaryHeadline, prismImportSummary, pzfxImportSummary } from "../lib/import-loss-summary";
 import { planGraphRegeneration, planPzfxGraphs, regenPlanCounts, type GraphPlan } from "../lib/prism-graph-regen";
-import { parseXlsxSheets, rowsToTable } from "../lib/tabular-import";
+import { listXlsxSheets, parseXlsx, parseXlsxSheets, rowsToTable } from "../lib/tabular-import";
 import {
   computeImport,
   dataColumnLetter,
@@ -603,7 +603,41 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
     if (!offer) return;
     let computed;
     try {
-      computed = computeImport(offer, choices);
+      // Sweep 175 A7: sheets beyond the first are parsed only now, for
+      // the selection actually confirmed — a corrupt unselected sheet
+      // neither blocks the import nor contributes parse notes.
+      let effectiveOffer = offer;
+      const selected = choices.xlsx?.selectedSheets;
+      if (offer.xlsxBytes && selected && selected.length > 0) {
+        const have = new Set((offer.xlsxSheets ?? []).map((sh) => sh.name));
+        if (selected.some((n) => !have.has(n))) {
+          const parsed = await parseXlsxSheets(offer.xlsxBytes, selected);
+          effectiveOffer = {
+            ...offer,
+            xlsxSheets: parsed.sheets,
+            parseNotes: parsed.notes,
+            sheetName: parsed.sheets[0]?.name ?? offer.sheetName,
+            otherSheets: (offer.xlsxSheetNames ?? []).filter((n) => !selected.includes(n)),
+          };
+        } else if (offer.xlsxSheetNames) {
+          // All selected already parsed; scope parse notes to them.
+          effectiveOffer = {
+            ...offer,
+            parseNotes: (offer.parseNotes ?? []).filter(
+              (n) => !n.startsWith("[") || selected.some((name) => n.startsWith(`[${name}]`)),
+            ),
+          };
+        }
+      }
+      computed = computeImport(effectiveOffer, choices);
+      // The lines below read offer.parseNotes/otherSheets; point them
+      // at the scoped offer.
+      if (effectiveOffer !== offer)
+        Object.assign(offer, {
+          parseNotes: effectiveOffer.parseNotes,
+          sheetName: effectiveOffer.sheetName,
+          otherSheets: effectiveOffer.otherSheets,
+        });
     } catch (err) {
       report();
       await native.alert(
@@ -756,10 +790,14 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         return;
       }
       let parsed;
+      let sheetNames: string[];
       try {
-        // Every sheet, for the dialog's sheet picker (sweep 173 B1);
-        // the first sheet stays the default selection.
-        parsed = await parseXlsxSheets(content);
+        // Sweep 175 A7: parse only the first sheet up front; the picker
+        // lists every name and confirm parses the selected sheets from
+        // the retained bytes. A corrupt unselected sheet no longer
+        // blocks importing the first, and its notes aren't reported.
+        sheetNames = await listXlsxSheets(content);
+        parsed = await parseXlsx(content);
       } catch (err) {
         report();
         await native.alert(
@@ -774,10 +812,12 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         name,
         path,
         text: null,
-        xlsxRows: parsed.sheets[0]!.rows,
-        sheetName: parsed.sheets[0]!.name,
-        otherSheets: parsed.sheets.slice(1).map((sh) => sh.name),
-        xlsxSheets: parsed.sheets,
+        xlsxRows: parsed.sheet.rows,
+        sheetName: parsed.sheet.name,
+        otherSheets: parsed.otherSheets,
+        xlsxSheets: [parsed.sheet],
+        xlsxSheetNames: sheetNames,
+        xlsxBytes: content,
         parseNotes: parsed.notes,
       });
       return;
@@ -1366,6 +1406,16 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         updates,
         info.hasEmbeddedProject ? officeProjectBytes(exportState) : undefined,
       );
+      // Sweep 175 A12: zero graphs actually replaced is a failure —
+      // don't rewrite the file (or report success) for a no-op.
+      if (updated.updatedCount === 0) {
+        await native.alert(
+          "Couldn't Update Graphs",
+          `None of this document's Titer graph pictures could be replaced in “${fileName(path)}”, so it was left untouched.`,
+          "error",
+        );
+        return;
+      }
       await native.writeFile(path, updated.bytes);
       const missed = [...unmatched, ...updated.unmatchedIds];
       await native.alert(

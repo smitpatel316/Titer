@@ -20,6 +20,11 @@ test("plate import dialog previews the well mapping and confirms it", async ({ p
   const confirmed = JSON.parse((await page.getByTestId("confirmed-rows").textContent()) ?? "[]") as string[][];
   expect(confirmed[0]).toEqual(["Well", "Absorbance (450 nm)"]);
   expect(confirmed[1]).toEqual(["A1", "0.052"]);
+  // Sweep 175 A13: restore the full-shape pin (was weakened to the
+  // first rows): header + all 48 wells, last well D12 included.
+  expect(confirmed).toHaveLength(49);
+  expect(confirmed[12]).toEqual(["A12", "0.050"]);
+  expect(confirmed[48]).toEqual(["D12", "0.052"]);
 });
 
 test("ICC wizard offers the rater columns and creates the analysis", async ({ page }) => {

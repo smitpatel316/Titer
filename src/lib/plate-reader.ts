@@ -492,16 +492,21 @@ export function applyMultiGridPlateToRows(
     out.push(row);
   }
 
+  const geometries = new Set(grids.map((g) => `${g.rowLetters.length}×${g.columns.length}`));
+  // Sweep 175 A9: with differing geometries the note claimed the first
+  // grid's size for the union table, and wells a grid doesn't have
+  // were counted as blank readings in it.
   const notes: string[] = [
-    `Detected ${grids.length} microplate grid${grids.length === 1 ? "" : "s"} (${first.rowLetters.length} rows × ${first.columns.length} columns, ${wells.length} wells).`,
+    geometries.size > 1
+      ? `Detected ${grids.length} microplate grids (${grids.map((g) => `${g.rowLetters.length} rows × ${g.columns.length} columns`).join(", ")}; ${wells.length} wells in the union).`
+      : `Detected ${grids.length} microplate grid${grids.length === 1 ? "" : "s"} (${first.rowLetters.length} rows × ${first.columns.length} columns, ${wells.length} wells).`,
   ];
   const blankCells = wellMaps.reduce(
-    (n, m) => n + wells.filter((w) => (m.get(w) ?? "") === "").length,
+    (n, m) => n + [...m.values()].filter((v) => v === "").length,
     0,
   );
   if (blankCells > 0)
     notes.push(`${blankCells} blank well reading${blankCells === 1 ? "" : "s"} imported blank.`);
-  const geometries = new Set(grids.map((g) => `${g.rowLetters.length}×${g.columns.length}`));
   if (geometries.size > 1)
     notes.push(
       `Grids differ in size (${[...geometries].join(", ")}); the table holds the union of all wells, blank where a grid has no such well.`,

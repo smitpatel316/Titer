@@ -646,6 +646,13 @@ export interface ImportOffer {
   /** Every sheet's parsed rows (.xlsx), for the sheet picker; absent on
    *  offers built before the picker, which read as first-sheet-only. */
   xlsxSheets?: { name: string; rows: string[][] }[];
+  /** Every sheet name in workbook order (sweep 175 A7), when only some
+   *  sheets' rows are parsed so far — the picker lists these, and the
+   *  selected sheets are parsed lazily from xlsxBytes on confirm. */
+  xlsxSheetNames?: string[];
+  /** The workbook bytes for lazy sheet parsing (sweep 175 A7): an
+   *  unselected corrupt sheet must not block importing the rest. */
+  xlsxBytes?: Uint8Array;
   /** Notes from the read itself (formula errors, skipped sheets) — the
    *  import notice reports them. */
   parseNotes?: string[];
@@ -672,6 +679,8 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
   // one table each — the first is the primary import (placement, info
   // sheets), the rest ride as extraTables the store creates beside it.
   const selected = choices.xlsx?.selectedSheets;
+  if (selected !== null && selected !== undefined && selected.length === 0)
+    throw new Error("No sheets were selected to import — pick at least one sheet.");
   if (offer.xlsxSheets && selected && selected.length > 0) {
     const picked = offer.xlsxSheets.filter((sh) => selected.includes(sh.name));
     if (picked.length === 0)
@@ -681,10 +690,20 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
     if (picked.length > 1 && choices.plate?.mapText)
       throw new Error("A plate map merges with one sheet at a time — select a single sheet, or remove the plate map.");
     const primary = computeImportRows({ ...offer, xlsxRows: picked[0]!.rows, sheetName: picked[0]!.name }, choices);
+    const extraNotes: string[] = [];
     const extraTables = picked.slice(1).map((sh) => {
       const c = computeImportRows({ ...offer, xlsxRows: sh.rows, sheetName: sh.name }, choices);
+      // Sweep 175 A6: extra sheets' info constants / notes text were
+      // dropped silently while their notes claimed they were taken.
+      if (c.infoConstants.length > 0 || c.notesText !== "")
+        extraNotes.push(
+          `Sheet “${sh.name}” also carried ${c.infoConstants.length} info constant${c.infoConstants.length === 1 ? "" : "s"}${c.notesText !== "" ? " and notes text" : ""}, which were not imported — only the first selected sheet's info/notes are.`,
+        );
       return { name: sh.name, rows: c.rows, notes: c.notes };
     });
+    // Sweep 175 A6: a partially-matching selection silently imported
+    // only the sheets that exist.
+    const missing = [...new Set(selected.filter((n) => !offer.xlsxSheets!.some((sh) => sh.name === n)))];
     return {
       ...primary,
       ...(extraTables.length ? { extraTables } : {}),
@@ -692,6 +711,10 @@ export function computeImport(offer: ImportOffer, choices: ImportChoices): Compu
         ...(picked.length > 1
           ? [`Imported ${picked.length} sheets (${picked.map((sh) => `“${sh.name}”`).join(", ")}), one table each.`]
           : []),
+        ...(missing.length > 0
+          ? [`Selected sheet(s) not in this workbook, not imported: ${missing.join(", ")}.`]
+          : []),
+        ...extraNotes,
         ...primary.notes,
       ],
     };
@@ -708,6 +731,12 @@ function computeImportRows(offer: ImportOffer, choices: ImportChoices): Computed
   // joins the info constants — so it lands in the info sheet the
   // "Import into:" popup names, like the <Info> section does. The
   // Filter tab counts the mapped rows, as the View tab previews them.
+  // Sweep 175 A6: an attached plate map was silently ignored when the
+  // FlowJo mapping was enabled (the plate block below is skipped).
+  if (choices.flowJo?.enabled && choices.plate?.mapText)
+    throw new Error(
+      "A plate map is attached but the FlowJo mapping is enabled, so the plate map would be ignored — remove the plate map or turn off the FlowJo mapping.",
+    );
   let rows = dataRows;
   let flowJoMetadata: { name: string; value: string }[] = [];
   const flowJoNotes: string[] = [];

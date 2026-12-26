@@ -43,8 +43,8 @@ await pin("CITATION.cff names the package version with a rolled release date", (
   const cffDate = cff.match(/^date-released: (\d{4}-\d{2}-\d{2})$/m)?.[1];
   ok(cffDate !== undefined, "CITATION.cff must carry a date-released");
   // A real calendar date (2026-02-30 must not pass a string compare),
-  // rolled for the current release: 2.21.0's roll is 2026-12-25
-  // (sweep 173 — bump this floor with
+  // rolled for the current release: 2.23.0's roll is 2026-12-25
+  // (sweep 175 A13 — bump this floor with
   // every release roll, or the pin goes stale-weak again).
   const parsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
   ok(
@@ -53,7 +53,7 @@ await pin("CITATION.cff names the package version with a rolled release date", (
   );
   ok(
     cffDate !== undefined && cffDate >= "2026-12-25" && cffDate !== "2026-12-24",
-    "date-released rolled for the current (2.21.0) release, not the prior one",
+    "date-released rolled for the current (2.23.0) release, not the prior one",
   );
 });
 

@@ -124,6 +124,7 @@
     "test:office-relink": "node --import tsx tests/office-relink.ts",
     "test:xlsx-multisheet": "node --import tsx tests/xlsx-multisheet.ts",
     "test:sweep173": "node --import tsx tests/sweep-173-import-repro.ts",
+    "test:sweep175": "node --import tsx tests/sweep-175-stats-import.ts",
     "test:b1-wiring": "node --import tsx tests/b1-wiring.ts",
     "test:plugin-reference-examples": "node --import tsx tests/plugin-reference-examples.ts",
     "test:hybrid-svg-export": "node --import tsx tests/hybrid-svg-export.ts",

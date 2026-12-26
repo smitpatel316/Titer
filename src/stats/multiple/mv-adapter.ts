@@ -196,6 +196,10 @@ export function adaptMvToXyTable(
   const xIdx = colIndex(data, roles.x);
   const yIdx = colIndex(data, roles.y);
   const sIdx = roles.seriesBy ? colIndex(data, roles.seriesBy) : -1;
+  // Sweep 175 A11: output is ["Title", roles.x, ...] — x="Title"
+  // duplicated the leading column.
+  if (roles.x === "Title")
+    return { error: `X column "Title" duplicates the output table's Title column; rename the X column.` };
   if (xIdx < 0) return { error: `X column "${roles.x}" not found.` };
   if (yIdx < 0) return { error: `Y column "${roles.y}" not found.` };
   if (roles.seriesBy && sIdx < 0) return { error: `Series column "${roles.seriesBy}" not found.` };
@@ -273,6 +277,10 @@ export function adaptMvToSurvivalTable(
   const tIdx = colIndex(data, roles.time);
   const eIdx = colIndex(data, roles.event);
   const gIdx = roles.group ? colIndex(data, roles.group) : -1;
+  // Sweep 175 A11: same reserved-name refusal for the survival time
+  // role ("Title" is the output's row-title column, not a time axis).
+  if (roles.time === "Title")
+    return { error: `Time column "Title" duplicates the output table's Title column; rename the time column.` };
   if (tIdx < 0) return { error: `Time column "${roles.time}" not found.` };
   if (eIdx < 0) return { error: `Event column "${roles.event}" not found.` };
   if (roles.group && gIdx < 0) return { error: `Group column "${roles.group}" not found.` };

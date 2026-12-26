@@ -1380,12 +1380,19 @@ export async function importTabularFileMulti(
     if (typeof content === "string") throw new Error(`“${name}” couldn't be read as an .xlsx file.`);
     if (options.sheets !== undefined && options.sheets.length > 1 && options.plateMapText !== undefined)
       throw new Error("A plate map merges with one sheet at a time — select a single sheet, or drop the plate map.");
-    const parsed = await parseXlsxSheets(content, options.sheets);
+    // Sweep 175 A1: omitted sheets means the first sheet only (as the
+    // option documents). parseXlsxSheets(undefined) parses every sheet,
+    // which made the MCP one-shot create a table per sheet while the
+    // note below claimed the others were not imported. parseXlsx reads
+    // sheet 0 by index (duplicate-name safe) and names the rest.
+    const firstOnly = options.sheets === undefined ? await parseXlsx(content) : null;
+    const parsed = firstOnly
+      ? { sheets: [firstOnly.sheet], skipped: [] as string[], notes: firstOnly.notes }
+      : await parseXlsxSheets(content, options.sheets);
     const tables: ImportedTabularTable[] = [];
     const notes: string[] = [...parsed.notes];
-    if (options.sheets === undefined) {
-      const all = await listXlsxSheets(content);
-      const other = all.slice(1);
+    if (firstOnly) {
+      const other = firstOnly.otherSheets;
       if (other.length > 0)
         notes.push(
           `Sheet “${parsed.sheets[0]!.name}” was imported; ${other.length} other sheet${other.length === 1 ? "" : "s"} (${other.map((s) => `“${s}”`).join(", ")}) ${other.length === 1 ? "was" : "were"} not imported — pass sheets to import them.`,
