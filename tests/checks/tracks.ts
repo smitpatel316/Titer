@@ -371,7 +371,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
       cffDate !== "2026-12-24",
       "CITATION.cff date must not be the 2.19.0 release date (2.22.0 ships 2026-12-25, same day as 2.20.0/2.21.0)",
     );
-    strictEqual(cffDate, "2026-12-25", "CITATION.cff date-released must be exactly the 2.25.0 publish date");
+    strictEqual(cffDate, "2026-12-26", "CITATION.cff date-released must be exactly the 2.25.0 publish date");
     const cffParsed = cffDate === undefined ? Number.NaN : Date.parse(`${cffDate}T00:00:00Z`);
     ok(
       !Number.isNaN(cffParsed) && new Date(cffParsed).toISOString().slice(0, 10) === cffDate,
