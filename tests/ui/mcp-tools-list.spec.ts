@@ -122,7 +122,7 @@ test("MCP tools/list surface: Permissions lists the real registry, 96 of 141 on 
 
   const dialog = await openPermissions(page, groups);
   await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("96 tools enabled");
-  await expect(dialog.getByText(/Most groups are on by default \(97 tools\)/)).toBeVisible();
+  await expect(dialog.getByText(/Most groups are on by default \(96 tools\)/)).toBeVisible();
 
   for (const group of groups) {
     const toggle = dialog.getByRole("switch", { name: group.label, exact: true });
