@@ -59,6 +59,12 @@ export function analyzeCalibrationCurve(
   if (standards.some((s) => !Number.isFinite(s.conc) || !Number.isFinite(s.response))) {
     return { error: "All concentrations and responses must be finite numbers." };
   }
+  if (standards.some((s) => s.conc < 0)) {
+    return { error: "Standard concentrations must be non-negative." };
+  }
+  if (opts?.unknownResponse !== undefined && !Number.isFinite(opts.unknownResponse)) {
+    return { error: "Unknown response must be a finite number when provided." };
+  }
   if (weighting !== "none" && standards.some((s) => s.conc <= 0)) {
     return { error: `Weighting "${weighting}" requires all standard concentrations to be strictly positive (> 0).` };
   }
@@ -70,9 +76,16 @@ export function analyzeCalibrationCurve(
     return { error: "Blank SD must be a non-negative finite number." };
   }
 
-  const weights = standards.map((s) =>
+  const rawWeights = standards.map((s) =>
     weighting === "1/x" ? 1 / s.conc : weighting === "1/x2" ? 1 / (s.conc * s.conc) : 1,
   );
+  const rawSumW = rawWeights.reduce((a, b) => a + b, 0);
+  // B2: normalize weights to mean 1 (w_i * n / sum w). Slope/intercept/SEs/R2
+  // are weight-scale-invariant, but syx = sqrt(sum w r^2/df) is not: with raw
+  // 1/x or 1/x^2 weights it carries concentration units, so LOD/LOQ depended
+  // on the concentration unit. Normalized, syx is a weighted RMS residual in
+  // response units and LOD/LOQ rescale exactly with the concentration unit.
+  const weights = rawWeights.map((w) => (w * standards.length) / rawSumW);
   const sumW = weights.reduce((a, b) => a + b, 0);
   const xBar = standards.reduce((acc, s, i) => acc + weights[i]! * s.conc, 0) / sumW;
   const yBar = standards.reduce((acc, s, i) => acc + weights[i]! * s.response, 0) / sumW;
@@ -88,12 +101,15 @@ export function analyzeCalibrationCurve(
     syy += w * dy * dy;
     sxy += w * dx * dy;
   }
+  if (![rawSumW, sumW, xBar, yBar, sxx, syy, sxy].every(Number.isFinite)) {
+    return { error: "Calibration inputs are too large in magnitude; derived quantities overflowed." };
+  }
   if (sxx <= 0) {
     return { error: "Weighted concentration variance is zero." };
   }
 
   const slope = sxy / sxx;
-  if (Math.abs(slope) < 1e-15) {
+  if (!Number.isFinite(slope) || Math.abs(slope) < 1e-15) {
     return { error: "Fitted calibration slope is effectively zero; LOD/LOQ undefined." };
   }
   const intercept = yBar - slope * xBar;
@@ -115,6 +131,13 @@ export function analyzeCalibrationCurve(
   const sigmaSource = useBlank ? "blank-sd" : "residual-syx";
   const lod = (3.3 * sigmaUsed) / Math.abs(slope);
   const loq = (10 * sigmaUsed) / Math.abs(slope);
+  if (
+    ![intercept, syx, rSquared, slopeSe, interceptSe, sigmaUsed, lod, loq].every(
+      Number.isFinite,
+    )
+  ) {
+    return { error: "Calibration inputs are too large in magnitude; derived quantities overflowed." };
+  }
 
   const positiveConcs = standards.filter((s) => s.conc > 0).map((s) => s.conc);
   const minPosConc = positiveConcs.length > 0 ? Math.min(...positiveConcs) : 0;
@@ -150,6 +173,17 @@ export function analyzeCalibrationCurve(
     };
   });
 
+  if (
+    backRows.some(
+      (r) =>
+        !Number.isFinite(r.weight) ||
+        (r.backCalcConc !== null && !Number.isFinite(r.backCalcConc)) ||
+        (r.percentRe !== null && !Number.isFinite(r.percentRe)),
+    )
+  ) {
+    return { error: "Calibration inputs are too large in magnitude; derived quantities overflowed." };
+  }
+
   if (rSquared < 0.99) {
     warnings.push(`Low weighted R² (${rSquared.toFixed(4)} < 0.99).`);
   }
@@ -157,13 +191,46 @@ export function analyzeCalibrationCurve(
   let unknownConc: number | null = null;
   let unknownCiLow: number | null = null;
   let unknownCiHigh: number | null = null;
-  if (opts?.unknownResponse !== undefined && Number.isFinite(opts.unknownResponse)) {
+  if (opts?.unknownResponse !== undefined) {
     const y0 = opts.unknownResponse;
     unknownConc = (y0 - intercept) / slope;
-    const tCrit = centralTQuantile(1 - alpha / 2, df);
-    const sePred = (syx / Math.abs(slope)) * Math.sqrt(1 + 1 / sumW + ((unknownConc - xBar) ** 2) / sxx);
-    unknownCiLow = unknownConc - tCrit * sePred;
-    unknownCiHigh = unknownConc + tCrit * sePred;
+    if (!Number.isFinite(unknownConc)) {
+      return { error: "Unknown concentration overflowed; check the unknown response magnitude." };
+    }
+    const minStdConc = Math.min(...standards.map((st) => st.conc));
+    const maxStdConc = Math.max(...standards.map((st) => st.conc));
+    if (unknownConc < minStdConc || unknownConc > maxStdConc) {
+      warnings.push(
+        `Unknown concentration ${unknownConc.toFixed(4)} is outside the standard range [${minStdConc}, ${maxStdConc}] (extrapolation).`,
+      );
+    }
+    if (unknownConc < loq) {
+      warnings.push(
+        unknownConc < lod
+          ? `Unknown concentration ${unknownConc.toFixed(4)} is below the LOD (${lod.toFixed(4)}).`
+          : `Unknown concentration ${unknownConc.toFixed(4)} is below the LOQ (${loq.toFixed(4)}).`,
+      );
+    }
+    if (weighting !== "none" && unknownConc <= 0) {
+      warnings.push(
+        "Weighted prediction interval is undefined for a non-positive unknown concentration; CI omitted.",
+      );
+    } else {
+      // B3: new-observation variance is sigma^2 / w0 (w0 = normalized weight
+      // at x0), not sigma^2. The leading 1 was only correct unweighted.
+      const rawW0 =
+        weighting === "1/x" ? 1 / unknownConc : weighting === "1/x2" ? 1 / (unknownConc * unknownConc) : 1;
+      const w0 = (rawW0 * standards.length) / rawSumW;
+      const tCrit = centralTQuantile(1 - alpha / 2, df);
+      const sePred =
+        (syx / Math.abs(slope)) *
+        Math.sqrt(1 / w0 + 1 / sumW + ((unknownConc - xBar) ** 2) / sxx);
+      unknownCiLow = unknownConc - tCrit * sePred;
+      unknownCiHigh = unknownConc + tCrit * sePred;
+      if (!Number.isFinite(sePred) || !Number.isFinite(unknownCiLow) || !Number.isFinite(unknownCiHigh)) {
+        return { error: "Unknown prediction interval overflowed; check input magnitudes." };
+      }
+    }
   }
 
   const table: TableData = {

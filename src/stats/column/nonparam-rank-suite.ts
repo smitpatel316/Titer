@@ -10,6 +10,8 @@ export interface MannWhitneyResult {
   uStat: number;
   z: number;
   pValue: number;
+  /** D2: "exact" = permutation p (small n); "asymptotic" = normal approx. */
+  pValueMethod: "exact" | "asymptotic";
   a12: number;
   rankBiserial: number;
   hlShift: number;
@@ -28,6 +30,8 @@ export interface WilcoxonSignedRankResult {
   wStat: number;
   z: number;
   pValue: number;
+  /** D2: "exact" = sign-flip p (small n); "asymptotic" = normal approx. */
+  pValueMethod: "exact" | "asymptotic";
   rankBiserial: number;
   pseudomedian: number;
   ciLow: number;
@@ -40,7 +44,7 @@ export interface WilcoxonSignedRankResult {
 function medianSorted(sorted: readonly number[]): number {
   const n = sorted.length;
   const mid = Math.floor(n / 2);
-  return n % 2 === 1 ? sorted[mid]! : 0.5 * (sorted[mid - 1]! + sorted[mid]!);
+  return n % 2 === 1 ? sorted[mid]! : 0.5 * sorted[mid - 1]! + 0.5 * sorted[mid]!;
 }
 
 function assignAverageRanks(values: readonly number[]): { ranks: number[]; tieSum: number } {
@@ -60,6 +64,48 @@ function assignAverageRanks(values: readonly number[]): { ranks: number[]; tieSu
   return { ranks, tieSum };
 }
 
+// D2: exact two-sided permutation p for Mann-Whitney, conditional on the
+// observed (average) ranks so ties are handled. Enumerates all C(N, nA)
+// assignments; only called for N <= 20 (<= 184756 assignments).
+function exactMannWhitneyP(ranks: readonly number[], nA: number, uA: number): number {
+  const N = ranks.length;
+  const mu = (nA * (N - nA)) / 2;
+  const observed = Math.abs(uA - mu);
+  const idx = Array.from({ length: nA }, (_, i) => i);
+  let extreme = 0;
+  let total = 0;
+  for (;;) {
+    let rankSum = 0;
+    for (const i of idx) rankSum += ranks[i]!;
+    const u = rankSum - (nA * (nA + 1)) / 2;
+    if (Math.abs(u - mu) >= observed - 1e-9) extreme++;
+    total++;
+    let i = nA - 1;
+    while (i >= 0 && idx[i] === N - nA + i) i--;
+    if (i < 0) break;
+    idx[i] = idx[i]! + 1;
+    for (let j = i + 1; j < nA; j++) idx[j] = idx[j - 1]! + 1;
+  }
+  return extreme / total;
+}
+
+// D2: exact two-sided sign-flip p for Wilcoxon signed-rank over the observed
+// (average) ranks. Only called for nNonZero <= 20 (<= 1048576 sign patterns).
+function exactWilcoxonP(ranks: readonly number[], wPlus: number): number {
+  const n = ranks.length;
+  const totalRank = ranks.reduce((a, b) => a + b, 0);
+  const mu = totalRank / 2;
+  const observed = Math.abs(wPlus - mu);
+  let extreme = 0;
+  const patterns = 2 ** n;
+  for (let mask = 0; mask < patterns; mask++) {
+    let w = 0;
+    for (let i = 0; i < n; i++) if (mask & (1 << i)) w += ranks[i]!;
+    if (Math.abs(w - mu) >= observed - 1e-9) extreme++;
+  }
+  return extreme / patterns;
+}
+
 export function runMannWhitneySuite(
   groupA: readonly number[],
   groupB: readonly number[],
@@ -77,6 +123,12 @@ export function runMannWhitneySuite(
 
   const nA = groupA.length;
   const nB = groupB.length;
+  // D5: Hodges-Lehmann materializes nA*nB pairwise differences; cap it.
+  if (nA * nB > 1_000_000) {
+    return {
+      error: `Groups too large (${nA} x ${nB}): pairwise-difference limit is 1,000,000; subsample or split the data.`,
+    };
+  }
   const N = nA + nB;
   const pooled = [...groupA, ...groupB];
   const { ranks, tieSum } = assignAverageRanks(pooled);
@@ -99,6 +151,9 @@ export function runMannWhitneySuite(
     z = cc / sd;
     pValue = Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
   }
+  // D2: exact permutation p at small n (asymptotic crosses alpha vs exact).
+  const pValueMethod: "exact" | "asymptotic" = N <= 20 ? "exact" : "asymptotic";
+  if (pValueMethod === "exact") pValue = exactMannWhitneyP(ranks, nA, uA);
 
   const a12 = uA / (nA * nB);
   const rankBiserial = 2 * a12 - 1;
@@ -107,7 +162,11 @@ export function runMannWhitneySuite(
   const diffs: number[] = [];
   for (const a of groupA) {
     for (const b of groupB) {
-      diffs.push(a - b);
+      const d = a - b;
+      if (!Number.isFinite(d)) {
+        return { error: "Pairwise differences overflow; observation magnitudes are too large." };
+      }
+      diffs.push(d);
     }
   }
   diffs.sort((x, y) => x - y);
@@ -119,6 +178,9 @@ export function runMannWhitneySuite(
   const kHigh = Math.max(0, Math.min(mTotal - 1, mTotal - 1 - kLow));
   const hlCiLow = diffs[kLow]!;
   const hlCiHigh = diffs[kHigh]!;
+  if (![uA, uB, z, pValue, hlShift, hlCiLow, hlCiHigh].every(Number.isFinite)) {
+    return { error: "Derived rank statistics overflowed; check observation magnitudes." };
+  }
   const significant = pValue < alpha;
 
   const summary =
@@ -134,6 +196,7 @@ export function runMannWhitneySuite(
     uStat,
     z,
     pValue,
+    pValueMethod,
     a12,
     rankBiserial,
     hlShift,
@@ -164,6 +227,9 @@ export function runWilcoxonSignedRank(
   }
 
   const diffs = after.map((v, i) => v - before[i]!);
+  if (diffs.some((d) => !Number.isFinite(d))) {
+    return { error: "Paired differences overflow; observation magnitudes are too large." };
+  }
   const nonZero = diffs.filter((d) => Math.abs(d) > 0);
   const nTotal = before.length;
   const nNonZero = nonZero.length;
@@ -177,6 +243,7 @@ export function runWilcoxonSignedRank(
       wStat: 0,
       z: 0,
       pValue: 1,
+      pValueMethod: "exact",
       rankBiserial: 0,
       pseudomedian: 0,
       ciLow: 0,
@@ -187,6 +254,12 @@ export function runWilcoxonSignedRank(
     };
   }
 
+  // D5: Walsh averages materialize n(n+1)/2 values; cap n accordingly.
+  if (nNonZero > 1400) {
+    return {
+      error: `Too many non-zero pairs (${nNonZero}): Walsh-average limit is 1400 pairs; subsample or split the data.`,
+    };
+  }
   const absVals = nonZero.map((d) => Math.abs(d));
   const { ranks, tieSum } = assignAverageRanks(absVals);
   let wPlus = 0;
@@ -210,12 +283,16 @@ export function runWilcoxonSignedRank(
     z = cc / sd;
     pValue = Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
   }
+  // D2: exact sign-flip p at small n (asymptotic crosses alpha vs exact,
+  // e.g. 5 tied positive diffs: asymptotic 0.037 vs exact 0.0625).
+  const pValueMethod: "exact" | "asymptotic" = nNonZero <= 20 ? "exact" : "asymptotic";
+  if (pValueMethod === "exact") pValue = exactWilcoxonP(ranks, wPlus);
 
   // Walsh averages for Hodges-Lehmann pseudomedian & 95% CI
   const walsh: number[] = [];
   for (let i = 0; i < nNonZero; i++) {
     for (let j = i; j < nNonZero; j++) {
-      walsh.push(0.5 * (nonZero[i]! + nonZero[j]!));
+      walsh.push(0.5 * nonZero[i]! + 0.5 * nonZero[j]!); // overflow-safe average
     }
   }
   walsh.sort((a, b) => a - b);
@@ -227,6 +304,9 @@ export function runWilcoxonSignedRank(
   const kHigh = Math.max(0, Math.min(mWalsh - 1, mWalsh - 1 - kLow));
   const ciLow = walsh[kLow]!;
   const ciHigh = walsh[kHigh]!;
+  if (![wPlus, wMinus, z, pValue, pseudomedian, ciLow, ciHigh].every(Number.isFinite)) {
+    return { error: "Derived rank statistics overflowed; check observation magnitudes." };
+  }
   const significant = pValue < alpha;
 
   const summary = `${significant ? "Significant" : "No significant"} paired shift (W = ${wStat.toFixed(1)}, p = ${pValue.toFixed(4)}, pseudomedian = ${pseudomedian.toFixed(3)}).`;
@@ -239,6 +319,7 @@ export function runWilcoxonSignedRank(
     wStat,
     z,
     pValue,
+    pValueMethod,
     rankBiserial,
     pseudomedian,
     ciLow,

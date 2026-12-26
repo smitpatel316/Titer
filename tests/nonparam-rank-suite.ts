@@ -45,4 +45,54 @@ check("refuses insufficient observations and mismatched paired lengths loudly", 
   assert.ok("error" in runWilcoxonSignedRank([1, 2, 3], [1, 2]));
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+
+// Sweep 178 D2 pins (hand-computed exact p-values).
+check("D2: exact small-n p-values (Wilcoxon 0.0625, Mann-Whitney 1/3)", () => {
+  const wx = runWilcoxonSignedRank([0, 0, 0, 0, 0], [5, 5, 5, 5, 5]);
+  assert.ok(!("error" in wx));
+  assert.equal(wx.pValueMethod, "exact");
+  assert.ok(Math.abs(wx.pValue - 0.0625) < 1e-12); // 2/32, not asymptotic 0.0369
+  assert.equal(wx.significant, false);
+
+  const mw = runMannWhitneySuite([3, 4], [1, 2]);
+  assert.ok(!("error" in mw));
+  assert.equal(mw.pValueMethod, "exact");
+  assert.ok(Math.abs(mw.pValue - 1 / 3) < 1e-12); // 2/6, not asymptotic 0.245
+
+  const mwBig = runMannWhitneySuite(
+    Array.from({ length: 11 }, (_, i) => i + 12),
+    Array.from({ length: 11 }, (_, i) => i + 1),
+  );
+  assert.ok(!("error" in mwBig));
+  assert.equal(mwBig.pValueMethod, "asymptotic");
+  assert.ok(mwBig.pValue < 0.001);
+
+  const wxBig = runWilcoxonSignedRank(
+    Array.from({ length: 21 }, () => 0),
+    Array.from({ length: 21 }, (_, i) => i + 1),
+  );
+  assert.ok(!("error" in wxBig));
+  assert.equal(wxBig.pValueMethod, "asymptotic");
+});
+
+check("D5: huge rank arrays are capped with a loud error", () => {
+  assert.ok("error" in runMannWhitneySuite(
+    Array.from({ length: 1001 }, () => 1),
+    Array.from({ length: 1000 }, () => 2),
+  ));
+  assert.ok("error" in runWilcoxonSignedRank(
+    Array.from({ length: 1401 }, () => 0),
+    Array.from({ length: 1401 }, () => 1),
+  ));
+});
+
+check("D6: overflow differences error; huge Walsh averages stay finite", () => {
+  assert.ok("error" in runMannWhitneySuite([1e308, 1e308], [-1e308, -1e308]));
+  assert.ok("error" in runWilcoxonSignedRank([-1e308, -1e308], [1e308, 1e308]));
+  const wx = runWilcoxonSignedRank([0, 0], [1e308, 1e308]);
+  assert.ok(!("error" in wx));
+  assert.equal(wx.pseudomedian, 1e308);
+  assert.ok(Math.abs(wx.pValue - 0.5) < 1e-12);
+});
+
+console.log(`\n${passed}/6 checks passed.`);
