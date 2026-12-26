@@ -5,6 +5,7 @@ pub(super) use serde_json::json;
 mod allowlist_and_settings;
 mod feedback_and_backup;
 mod http_smoke;
+mod prompts_and_resources;
 mod readers;
 mod tools_and_jobs;
 
