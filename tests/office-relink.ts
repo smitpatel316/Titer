@@ -12,6 +12,7 @@ import {
   TITER_PROJECT_FILE,
   updateOfficeDocumentGraphs,
 } from "../src/lib/office-relink";
+import { planOfficeRelink } from "../src/lib/office-relink-plan";
 
 let checks = 0;
 let failures = 0;
@@ -170,6 +171,56 @@ await check("loud refusals on corrupt ZIP, missing project, and non-PNG replacem
     err3 = (e as Error).message;
   }
   ok(err3.includes("not a valid PNG"), err3);
+});
+
+await check("sweep176 E11: ambiguous relink candidates are unmatched, not guessed", async () => {
+  const inspection = (graphs: unknown[]) =>
+    ({
+      format: "docx", manifest: null, graphs, hasEmbeddedProject: true, hashMismatches: [],
+    }) as never;
+  const entry = (imageIndex: number, title: string, graphId?: string) => ({
+    imageIndex,
+    mediaPath: `word/media/image${imageIndex}.png`,
+    title,
+    ...(graphId ? { graphId } : {}),
+  });
+  // Duplicate local ids.
+  const dupId = planOfficeRelink(inspection([entry(1, "Fig", "g1")]), [
+    { id: "g1", title: "Fig" },
+    { id: "g1", title: "Fig copy" },
+  ]);
+  strictEqual(dupId.rows[0]!.status, "unmatched");
+  strictEqual(dupId.rows[0]!.selectable, false);
+  ok(dupId.rows[0]!.reason?.includes("Multiple open local graphs share id"));
+  // Two embedded entries sharing a title, one local graph.
+  const sharedTitle = planOfficeRelink(inspection([entry(1, "Fig"), entry(2, "Fig")]), [
+    { id: "g1", title: "Fig" },
+  ]);
+  strictEqual(sharedTitle.selectableCount, 0);
+  ok(sharedTitle.rows.every((r) => r.status === "unmatched" && r.reason?.includes("share title")));
+});
+
+await check("sweep176 E12: empty-IDAT / second-IHDR / oversized-IEND PNGs refused", async () => {
+  const docx = await buildOfficeDocument("word", {
+    png: pngV1, title: "Figure 1", widthPx: 600, heightPx: 400, dpi: 300,
+    insert: "embed", graphId: "graph-abc", projectBytes: hlxV1,
+  });
+  const ihdr = chunk("IHDR", [0, 0, 0, 100, 0, 0, 0, 80, 8, 6, 0, 0, 0]);
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const badPngs = [
+    new Uint8Array([...sig, ...ihdr, ...chunk("IDAT", []), ...chunk("IEND", [])]),
+    new Uint8Array([...sig, ...ihdr, ...ihdr, ...chunk("IDAT", [0x78, 0x01, 1, 0]), ...chunk("IEND", [])]),
+    new Uint8Array([...sig, ...ihdr, ...chunk("IDAT", [0x78, 0x01, 1, 0]), ...chunk("IEND", [0])]),
+  ];
+  for (const bad of badPngs) {
+    let err = "";
+    try {
+      await updateOfficeDocumentGraphs(docx, [{ graphId: "graph-abc", png: bad }]);
+    } catch (e) {
+      err = (e as Error).message;
+    }
+    ok(err.includes("not a valid PNG"), err || "accepted a broken PNG");
+  }
 });
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

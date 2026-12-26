@@ -1,7 +1,7 @@
 // PDF vector backend, base-14 Type1 font + Symbol CMap text encoding, and multipage PDF assembly.
 import { deflate } from "pako";
 import { SOFTWARE } from "./image-stamp";
-import { glyphTextToPathSegs } from "./vector-glyph-paths";
+import { glyphTextToPathSegs, unmappedGlyphChars } from "./vector-glyph-paths";
 import { validateExportColorMode, VectorExportError, type ColorMode } from "./vector-export-color";
 import {
   DEFAULT_PRESENTATION,
@@ -170,6 +170,7 @@ function symbolToUnicodeCmap(): string {
 
 class PdfBackend implements Backend {
   ops: string[] = [];
+  unmappedGlyphs = new Set<string>();
   fonts = new Set<PdfFontKey>();
   usesSymbol = false;
   gsStates: { fill: number; stroke: number }[] = [];
@@ -259,6 +260,7 @@ class PdfBackend implements Backend {
     opacity: number,
   ): void {
     if (this.textAsPaths) {
+      for (const ch of unmappedGlyphChars(text)) this.unmappedGlyphs.add(ch);
       const segs = glyphTextToPathSegs(text, x, y, size, anchor);
       if (segs.length === 0) return;
       this.drawPath(
@@ -330,7 +332,13 @@ export interface PdfPageFragment {
 /** One SVG as a PDF page: the vector drawing, sized from the SVG itself. */
 export function renderVectorPdfPage(
   svg: string,
-  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+  opts?: {
+    colorMode?: ColorMode;
+    transparentBackground?: boolean;
+    textAsPaths?: boolean;
+    /** Text-as-paths characters with no glyph (rendered as boxes). */
+    onUnmappedGlyphs?: (chars: string[]) => void;
+  },
 ): PdfPageFragment {
   const colorMode = opts?.colorMode ?? "color";
   validateExportColorMode("pdf", colorMode);
@@ -342,6 +350,7 @@ export function renderVectorPdfPage(
   backend.ops.push(`q ${fmt(72 / 96)} 0 0 ${fmt(-72 / 96)} 0 ${fmt(hPt)} cm`);
   for (const child of root.children) walk(child, DEFAULT_PRESENTATION, rootViewBoxMatrix(root, width, height), state, backend, colorMode);
   backend.ops.push("Q");
+  if (backend.unmappedGlyphs.size) opts?.onUnmappedGlyphs?.([...backend.unmappedGlyphs]);
   const content = new TextEncoder().encode(backend.content());
   const compressed = deflate(content);
   const cmap = backend.usesSymbol ? new TextEncoder().encode(symbolToUnicodeCmap()) : null;
@@ -409,14 +418,24 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
 /** Several SVGs as one multipage vector PDF — one page per SVG, in order. */
 export function svgsToPdf(
   svgs: string[],
-  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+  opts?: {
+    colorMode?: ColorMode;
+    transparentBackground?: boolean;
+    textAsPaths?: boolean;
+    onUnmappedGlyphs?: (chars: string[]) => void;
+  },
 ): Uint8Array {
   return assemblePdf(svgs.map((svg) => renderVectorPdfPage(svg, opts)));
 }
 
 export function svgToPdf(
   svg: string,
-  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+  opts?: {
+    colorMode?: ColorMode;
+    transparentBackground?: boolean;
+    textAsPaths?: boolean;
+    onUnmappedGlyphs?: (chars: string[]) => void;
+  },
 ): Uint8Array {
   return assemblePdf([renderVectorPdfPage(svg, opts)]);
 }

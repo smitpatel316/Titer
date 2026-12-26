@@ -348,16 +348,26 @@ export function exportAndPreflightSvg(
   },
 ): { bytes: Uint8Array; preflight: PreflightReport } {
   const normalized = normalizePlotlySvg(svg);
+  // Unmapped text-as-paths glyphs box silently in the file; surface
+  // them in the preflight result instead of console.warn only (E19).
+  const unmappedGlyphs: string[] = [];
   const renderOpts = {
     colorMode: opts?.colorMode ?? "color",
     transparentBackground: opts?.transparentBackground ?? false,
     textAsPaths: opts?.textAsPaths ?? false,
+    onUnmappedGlyphs: (chars: string[]) => unmappedGlyphs.push(...chars),
   };
   const bytes = format === "pdf" ? svgToPdf(normalized, renderOpts) : svgToEps(normalized, renderOpts);
   const preflight = inspectExportPreflight(bytes, format, {
     journal: opts?.journal,
     requireOutlinedText: opts?.requireOutlinedText,
   });
+  if (unmappedGlyphs.length) {
+    preflight.warnings.push(
+      `Text-as-paths has no glyph for ${[...new Set(unmappedGlyphs)].map((c) => JSON.stringify(c)).join(", ")} — rendered as a box.`,
+    );
+    preflight.ok = false;
+  }
   return { bytes, preflight };
 }
 

@@ -61,14 +61,60 @@ function estimatedDecodedBytes(b64: string): number {
   return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
 }
 
-function hasValidPngMagic(b64: string): boolean {
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(bytes: Uint8Array, start: number, end: number): number {
+  let c = 0xffffffff;
+  for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Full PNG chunk walk (E16): magic alone let a truncated PNG compose
+ *  into a broken image. IHDR first (13 bytes, positive dimensions),
+ *  every chunk in bounds with a valid CRC, non-empty IDAT total, and
+ *  a zero-length IEND exactly at the end. */
+function hasValidPngStructure(b64: string): boolean {
+  let bytes: Uint8Array;
   try {
-    const prefix = decodeBase64Prefix(b64, 8);
-    if (prefix.length < 8) return false;
-    return PNG_MAGIC.every((byte, idx) => prefix[idx] === byte);
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    bytes = decodeBase64Prefix(padded, estimatedDecodedBytes(b64));
   } catch {
     return false;
   }
+  if (bytes.length < 8 + 25 + 12) return false;
+  if (!PNG_MAGIC.every((byte, idx) => bytes[idx] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let off = 8;
+  let idatBytes = 0;
+  let ihdrCount = 0;
+  for (;;) {
+    if (off + 12 > bytes.length) return false;
+    const len = view.getUint32(off);
+    const type = String.fromCharCode(bytes[off + 4]!, bytes[off + 5]!, bytes[off + 6]!, bytes[off + 7]!);
+    const dataStart = off + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > bytes.length) return false;
+    if (crc32(bytes, off + 4, dataEnd) !== view.getUint32(dataEnd)) return false;
+    if (type === "IHDR") {
+      ihdrCount++;
+      if (off !== 8 || len !== 13) return false;
+      if (view.getUint32(dataStart) === 0 || view.getUint32(dataStart + 4) === 0) return false;
+    }
+    if (type === "IDAT") idatBytes += len;
+    off = dataEnd + 4;
+    if (type === "IEND") {
+      if (len !== 0) return false;
+      break;
+    }
+  }
+  return ihdrCount === 1 && idatBytes > 0 && off === bytes.length;
 }
 
 function sanitizeClipId(raw: string): string {
@@ -120,24 +166,68 @@ function scanTags(svg: string): SvgTag[] {
  *  elements, on* event-handler attributes, and javascript:/vbscript:/
  *  data:text/html URLs in href-like attributes. Plain text that merely
  *  mentions "javascript:" is not an attribute and is allowed. */
+/** Decode XML character references / common named entities the way a
+ *  parser would before scheme checks: href="&#106;avascript:…" used to
+ *  sail past the ^javascript test (E8). */
+function decodeEntities(value: string): string {
+  const named: Record<string, string> = {
+    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", tab: "\t", newline: "\n", colon: ":",
+  };
+  return value
+    .replace(/&#x([0-9a-fA-F]+);?/g, (_, hex: string) => {
+      const cp = parseInt(hex, 16);
+      return cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);?/g, (_, dec: string) => {
+      const cp = parseInt(dec, 10);
+      return cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&([A-Za-z]+);/g, (whole, name: string) => named[name.toLowerCase()] ?? whole);
+}
+
+const localName = (name: string): string => name.split(":").pop() ?? name;
+
 function assertNoExecutableSvg(svg: string): void {
   if (/<!ENTITY/i.test(svg)) throw new Error("Refusing SVG containing <!ENTITY declarations.");
-  for (const tag of scanTags(svg)) {
-    if (["script", "foreignobject", "animate", "animatetransform", "animatemotion", "set"].includes(tag.name))
-      throw new Error(`Refusing SVG containing executable <${tag.name}> content.`);
+  const tags = scanTags(svg);
+  for (let ti = 0; ti < tags.length; ti++) {
+    const tag = tags[ti]!;
+    // Local name: <svg:script> is still a script element (E8).
+    const name = localName(tag.name);
+    if (
+      ["script", "foreignobject", "animate", "animatetransform", "animatemotion", "animatecolor",
+       "set", "object", "iframe", "embed", "form", "handler", "link", "meta", "base"].includes(name)
+    )
+      throw new Error(`Refusing SVG containing executable <${name}> content.`);
     if (tag.closing) continue;
+    if (name === "style" && !tag.selfClosing) {
+      // <style> content was never inspected: @import loads external
+      // CSS, expression() is legacy script (E8). Plain style rules pass.
+      const close = tags.slice(ti + 1).find((t) => localName(t.name) === "style" && t.closing);
+      const css = decodeEntities(svg.slice(tag.end, close ? close.start : svg.length));
+      if (/@import|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding/i.test(css))
+        throw new Error("Refusing SVG containing executable <style> content.");
+    }
     const attrRe = /([A-Za-z_:][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
     let m: RegExpExecArray | null;
     while ((m = attrRe.exec(tag.raw)) !== null) {
-      const name = m[1]!.toLowerCase();
+      const attrName = m[1]!.toLowerCase();
+      const attrLocal = localName(attrName);
       // eslint-disable-next-line no-control-regex -- stripping controls is the point
-      const value = (m[3] ?? m[4] ?? m[5] ?? "").replace(/[\u0000-\u0020]+/g, "");
-      if (/^on/.test(name))
-        throw new Error(`Refusing SVG containing event-handler attribute ${name}.`);
-      if ((name === "href" || name === "xlink:href" || name === "src") &&
-          /^(javascript|vbscript|data:text\/html)/i.test(value))
+      const value = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "").replace(/[\u0000-\u0020]+/g, "");
+      if (/^on/.test(attrLocal))
+        throw new Error(`Refusing SVG containing event-handler attribute ${attrName}.`);
+      if (attrLocal === "srcdoc")
+        throw new Error("Refusing SVG containing srcdoc content.");
+      if (
+        ["href", "src", "data", "formaction", "action", "poster", "background", "cite"].includes(attrLocal) &&
+        /^(javascript|vbscript|data:text\/html)/i.test(value)
+      )
         throw new Error("Refusing SVG containing javascript: URL content.");
-      if (name === "style" && /(expression\s*\(|javascript:)/i.test(value))
+      if (
+        attrLocal === "style" &&
+        /(expression\s*\(|javascript:|vbscript:|@import|behavior\s*:|-moz-binding)/i.test(value)
+      )
         throw new Error("Refusing SVG containing javascript: style content.");
     }
   }
@@ -151,7 +241,7 @@ function stripPointsGroups(svg: string): string {
   let cursor = 0;
   for (let i = 0; i < tags.length; i++) {
     const tag = tags[i]!;
-    if (tag.name !== "g" || tag.closing) continue;
+    if (localName(tag.name) !== "g" || tag.closing) continue;
     const cls = /\bclass\s*=\s*("([^"]*)"|'([^']*)')/.exec(tag.raw);
     const classes = (cls?.[2] ?? cls?.[3] ?? "").split(/\s+/);
     if (!classes.includes("points")) continue;
@@ -161,11 +251,15 @@ function stripPointsGroups(svg: string): string {
     let j = i + 1;
     for (; j < tags.length; j++) {
       const t = tags[j]!;
-      if (t.name !== "g") continue;
+      if (localName(t.name) !== "g") continue;
       if (t.closing) { depth--; if (depth === 0) break; }
       else if (!t.selfClosing) depth++;
     }
-    cursor = j < tags.length ? tags[j]!.end : svg.length;
+    // An unclosed points group used to truncate the whole document
+    // (cursor to end-of-string, </svg> included) instead of refusing.
+    if (j >= tags.length)
+      throw new Error('Refusing SVG with an unclosed <g class="points"> group.');
+    cursor = tags[j]!.end;
     i = j;
   }
   return out + svg.slice(cursor);
@@ -186,7 +280,7 @@ export function composeHybridVectorSvg(input: HybridSvgInput): HybridSvgResult {
   // quote in the payload used to break out of href="...".
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleanB64) || cleanB64.length % 4 === 1)
     throw new Error("Hybrid SVG raster layer must be a valid base64-encoded PNG image.");
-  if (!hasValidPngMagic(cleanB64)) {
+  if (!hasValidPngStructure(cleanB64)) {
     throw new Error("Hybrid SVG raster layer must be a valid base64-encoded PNG image.");
   }
 
@@ -200,7 +294,17 @@ export function composeHybridVectorSvg(input: HybridSvgInput): HybridSvgResult {
     svg = stripPointsGroups(svg);
   }
 
-  const clipId = sanitizeClipId(input.clipId ?? "titer-hybrid-clip");
+  // Uniquify against ids already in the SVG: a colliding clip id made
+  // clip-path:url(#…) resolve to the pre-existing element (E16).
+  let clipId = sanitizeClipId(input.clipId ?? "titer-hybrid-clip");
+  const existingIds = new Set<string>();
+  for (const m of svg.matchAll(/\bid\s*=\s*("([^"]*)"|'([^']*)')/g))
+    existingIds.add(decodeEntities(m[2] ?? m[3] ?? ""));
+  if (existingIds.has(clipId)) {
+    let n = 2;
+    while (existingIds.has(`${clipId}-${n}`)) n++;
+    clipId = `${clipId}-${n}`;
+  }
   const defsClip = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs>`;
   const rasterLayer =
     `<g data-titer-hybrid-layer="points" clip-path="url(#${clipId})">` +

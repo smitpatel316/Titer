@@ -87,7 +87,8 @@ function assertPng(bytes: Uint8Array, label: string): void {
   if (bytes.length < 8 + 25 + 12 || !PNG_MAGIC.every((b, i) => bytes[i] === b)) fail();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let off = 8;
-  let seenIdat = false;
+  let idatBytes = 0;
+  let ihdrCount = 0;
   let first = true;
   for (;;) {
     if (off + 12 > bytes.length) fail();
@@ -102,11 +103,17 @@ function assertPng(bytes: Uint8Array, label: string): void {
       if (view.getUint32(dataStart) === 0 || view.getUint32(dataStart + 4) === 0) fail();
       first = false;
     }
-    if (type === "IDAT") seenIdat = true;
+    // A zero-length IDAT, a second IHDR, or an oversized IEND passed
+    // before and wrote a broken image into the document (E12).
+    if (type === "IHDR") ihdrCount++;
+    if (type === "IDAT") idatBytes += len;
     off = dataEnd + 4;
-    if (type === "IEND") break;
+    if (type === "IEND") {
+      if (len !== 0) fail();
+      break;
+    }
   }
-  if (!seenIdat || off !== bytes.length) fail();
+  if (ihdrCount !== 1 || idatBytes === 0 || off !== bytes.length) fail();
 }
 
 /** A bare embeddings filename — never a path (sweep 173 B6: a manifest

@@ -33,5 +33,5 @@ export {
   type PdfPageObject,
 } from "./vector-export-pdf";
 export { svgToEps } from "./vector-export-eps";
-export { glyphTextToPathSegs, measureGlyphTextWidth, unmappedGlyphChars } from "./vector-glyph-paths";
+export { glyphTextToPathSegs, measureGlyphTextWidth, normalizeGlyphText, unmappedGlyphChars } from "./vector-glyph-paths";
 export { inspectExportPreflight, type PreflightFormat, type PreflightJournal, type PreflightOptions, type PreflightReport } from "./export-preflight";

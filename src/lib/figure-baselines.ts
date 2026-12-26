@@ -53,13 +53,25 @@ export function equalizeFigureBaselines(
   // fractional/zero grid used to produce NaN layouts silently.
   if (!Number.isInteger(opts.rows) || opts.rows < 1 || !Number.isInteger(opts.cols) || opts.cols < 1)
     throw new Error("Figure baselines rows/cols must be positive integers.");
+  // Uncapped, rows: 1e9 allocated billion-entry margin arrays (E21).
+  if (opts.rows > 64 || opts.cols > 64 || opts.rows * opts.cols > 4096)
+    throw new Error("Figure baselines grid is too large (max 64x64 / 4096 cells).");
   if (!Number.isFinite(opts.widthMm) || opts.widthMm <= 0 || !Number.isFinite(opts.heightMm) || opts.heightMm <= 0)
     throw new Error("Figure baselines widthMm/heightMm must be positive finite numbers.");
   const dpi = opts.dpi ?? 96;
   const gapMm = opts.gapMm ?? 4;
   if (!Number.isFinite(dpi) || dpi <= 0) throw new Error("Figure baselines dpi must be a positive finite number.");
   if (!Number.isFinite(gapMm) || gapMm < 0) throw new Error("Figure baselines gapMm must be a non-negative finite number.");
+  const seenPanelIds = new Set<string>();
+  const seenCells = new Set<string>();
   for (const spec of specs) {
+    if (seenPanelIds.has(spec.panelId))
+      throw new Error(`Figure baselines duplicate panelId "${spec.panelId}".`);
+    seenPanelIds.add(spec.panelId);
+    const cell = `${spec.row},${spec.col}`;
+    if (seenCells.has(cell))
+      throw new Error(`Figure baselines two panels share cell ${cell}.`);
+    seenCells.add(cell);
     if (!Number.isInteger(spec.row) || spec.row < 0 || spec.row >= opts.rows ||
         !Number.isInteger(spec.col) || spec.col < 0 || spec.col >= opts.cols)
       throw new Error(`Figure baselines panel "${spec.panelId}" row/col is outside the ${opts.rows}x${opts.cols} grid.`);
@@ -95,8 +107,10 @@ export function equalizeFigureBaselines(
     const marginRight = colRight[s.col] ?? s.rightPx;
     const marginTop = rowTop[s.row] ?? s.topPx;
     const marginBottom = rowBottom[s.row] ?? s.bottomPx;
-    const plotWidthPx = cellWidthPx - marginLeft - marginRight;
-    const plotHeightPx = cellHeightPx - marginTop - marginBottom;
+    // Clamp, never return a negative plot area (E21); the cramped
+    // warning below still fires on the clamped 0.
+    const plotWidthPx = Math.max(0, cellWidthPx - marginLeft - marginRight);
+    const plotHeightPx = Math.max(0, cellHeightPx - marginTop - marginBottom);
     if (plotWidthPx < 40 || plotHeightPx < 40) {
       warnings.push(
         `Panel “${s.panelId}” plot area is cramped (${Math.round(plotWidthPx)}×${Math.round(plotHeightPx)} px); reduce margins or widen figure.`,

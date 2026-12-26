@@ -253,16 +253,23 @@ Object.assign(GLYPHS, {
 const FALLBACK_GLYPH: Glyph = { w: 0.54, s: [p(0.08, 0.1, 0.46, 0.1, 0.46, 0.9, 0.08, 0.9, 0.08, 0.1)] };
 const TRACKING = 0.06;
 
+/** Text as the glyph renderer sees it: NFC-composed (a combining mark
+ *  joins its base letter instead of boxing) and tab/newline/CR read as
+ *  spaces (E19). */
+export function normalizeGlyphText(text: string): string {
+  return text.normalize("NFC").replace(/[\t\r\n]+/g, " ");
+}
+
 /** Characters in `text` with no glyph — they would render as the
  *  fallback box. Callers can surface these instead of shipping a
  *  silently-boxed label (sweep 175 B9). */
 export function unmappedGlyphChars(text: string): string[] {
-  return [...new Set([...text].filter((ch) => !(ch in GLYPHS)))];
+  return [...new Set([...normalizeGlyphText(text)].filter((ch) => !(ch in GLYPHS)))];
 }
 
 /** Estimate total width of stroked glyph text at `size` (px). */
 export function measureGlyphTextWidth(text: string, size: number): number {
-  const chars = [...text];
+  const chars = [...normalizeGlyphText(text)];
   if (!chars.length) return 0;
   let total = 0;
   chars.forEach((ch, idx) => {
@@ -282,9 +289,12 @@ export function glyphTextToPathSegs(
 ): PathSeg[] {
   const unmapped = unmappedGlyphChars(text);
   if (unmapped.length)
+    // Chars only, never the full label text (E19); callers surface
+    // unmappedGlyphChars through the export result / preflight.
     console.warn(
-      `text-as-paths: no glyph for ${unmapped.map((c) => JSON.stringify(c)).join(", ")} in ${JSON.stringify(text)} — rendered as a box.`,
+      `text-as-paths: no glyph for ${unmapped.map((c) => JSON.stringify(c)).join(", ")} — rendered as a box.`,
     );
+  text = normalizeGlyphText(text);
   const capH = size * 0.72;
   const totalW = measureGlyphTextWidth(text, size);
   let cursorX = anchor === "middle" ? x - totalW / 2 : anchor === "end" ? x - totalW : x;

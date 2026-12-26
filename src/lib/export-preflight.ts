@@ -64,8 +64,28 @@ function extractPdfContentOps(bytes: Uint8Array, rawText: string): string {
     let dataEnd = endIdx;
     if (rawText[dataEnd - 1] === "\n") dataEnd--;
     if (rawText[dataEnd - 1] === "\r") dataEnd--;
-    // The stream dictionary is the last << ... >> before the keyword.
-    const dictStart = rawText.lastIndexOf("<<", m.index);
+    // The stream dictionary is the OUTERMOST << ... >> before the
+    // keyword: a nested dict (DecodeParms << … >>) used to hide the
+    // outer /Subtype and /Filter, so image/font streams were scanned
+    // as page ops (E15). Match brackets backward from the dict end.
+    let dictStart = -1;
+    const dictEnd = rawText.lastIndexOf(">>", m.index);
+    if (dictEnd >= 0) {
+      let depth = 0;
+      for (let i = dictEnd; i >= 0; i--) {
+        if (rawText.startsWith(">>", i)) {
+          depth++;
+          i--;
+        } else if (rawText.startsWith("<<", i)) {
+          depth--;
+          if (depth === 0) {
+            dictStart = i;
+            break;
+          }
+          i--;
+        }
+      }
+    }
     const header = rawText.slice(dictStart >= 0 ? dictStart : Math.max(0, m.index - 200), m.index);
     streamRe.lastIndex = endIdx + "endstream".length;
     // Only page-content streams carry drawing ops (B7): skip object/
@@ -93,13 +113,50 @@ function extractPdfContentOps(bytes: Uint8Array, rawText: string): string {
   return chunks.join("\n");
 }
 
+/** Page dimensions in mm across every page (E15): CropBox wins over
+ *  MediaBox, /UserUnit scales, /Rotate 90/270 swaps, and the widest
+ *  page decides the journal-width check — the first /MediaBox in raw
+ *  text used to decide all of it. */
+function pdfPageDimensionsMm(text: string): { widthMm: number | null; heightMm: number | null } {
+  const boxOf = (obj: string, name: string): [number, number] | null => {
+    const m = new RegExp(`/${name}\\s*\\[\\s*([\\d.-]+)\\s+([\\d.-]+)\\s+([\\d.-]+)\\s+([\\d.-]+)\\s*\\]`).exec(obj);
+    if (!m) return null;
+    const w = Number(m[3]) - Number(m[1]);
+    const h = Number(m[4]) - Number(m[2]);
+    return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? [w, h] : null;
+  };
+  const dimsOf = (obj: string): [number, number] | null => {
+    const box = boxOf(obj, "CropBox") ?? boxOf(obj, "MediaBox");
+    if (!box) return null;
+    const unitMatch = /\/UserUnit\s+([\d.]+)/.exec(obj);
+    const unit = unitMatch ? Number(unitMatch[1]) : 1;
+    const rotateMatch = /\/Rotate\s+(-?\d+)/.exec(obj);
+    const rotate = rotateMatch ? ((Number(rotateMatch[1]) % 360) + 360) % 360 : 0;
+    const scale = (Number.isFinite(unit) && unit > 0 ? unit : 1) * PT_TO_MM;
+    const [w, h] = rotate === 90 || rotate === 270 ? [box[1], box[0]] : box;
+    return [w * scale, h * scale];
+  };
+  const pages: [number, number][] = [];
+  for (const m of text.matchAll(/\d+\s+\d+\s+obj\b([\s\S]*?)endobj/g)) {
+    const obj = m[1]!;
+    if (!/\/Type\s*\/Page(?![A-Za-z])/.test(obj)) continue;
+    const dims = dimsOf(obj);
+    if (dims) pages.push(dims);
+  }
+  if (pages.length === 0) {
+    const dims = dimsOf(text);
+    if (dims) pages.push(dims);
+  }
+  if (pages.length === 0) return { widthMm: null, heightMm: null };
+  return {
+    widthMm: Math.max(...pages.map((p) => p[0])),
+    heightMm: Math.max(...pages.map((p) => p[1])),
+  };
+}
+
 function inspectPdf(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok"> {
   const text = bytesToLatin1(bytes);
-  const mb = /\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/.exec(text);
-  const mbW = mb ? (Number(mb[3]) - Number(mb[1])) * PT_TO_MM : NaN;
-  const mbH = mb ? (Number(mb[4]) - Number(mb[2])) * PT_TO_MM : NaN;
-  const widthMm = Number.isFinite(mbW) && mbW > 0 ? mbW : null;
-  const heightMm = Number.isFinite(mbH) && mbH > 0 ? mbH : null;
+  const { widthMm, heightMm } = pdfPageDimensionsMm(text);
   const fontSet = new Set<string>();
   const fontRe = /\/BaseFont\s*\/([^\s/<>[\]()]+)/g;
   let m: RegExpExecArray | null;
