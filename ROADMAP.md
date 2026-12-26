@@ -38,7 +38,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 
 - **Motivation:** While Rust (`main.rs`, `mcp.rs`) had already been modularized, four frontend files exceeded 3,400 lines, headless `titer export` only handled single-table CSV, and OpenAI-compatible AI providers lacked `list_hosted_tool_models` dispatch.
 - **Delivered:**
-  - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 1,025 L, `nonlinear-helpers.ts` 2,211 L, `nonlinear-global.ts` 988 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 617–1,667 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,762 L + `document-helpers.ts` 226 L + `document-import.ts` 1,407 L), backed by `tests/ts-source.ts`.
+  - Decomposed `src/views/analyses/wizards.ts` (6,709 L → 9 domain modules under `src/views/analyses/wizards/` + 135 L barrel), `src/stats/xy/nonlinear-regression.ts` (3,772 L → 3 modules: `nonlinear-regression.ts` 1,025 L, `nonlinear-helpers.ts` 2,211 L, `nonlinear-global.ts` 988 L), `src/store/mcp-dispatch.ts` (3,425 L → 5 modules: 617–1,684 L), and `src/store/use-document.ts` (4,077 L → `use-document.ts` 3,762 L + `document-helpers.ts` 226 L + `document-import.ts` 1,457 L), backed by `tests/ts-source.ts`.
   - Expanded headless `titer export` (`src-tauri/src/cli.rs`, `src-tauri/tauri.conf.json`) to support `--format csv|tsv|json` and `--all` directory export with filename sanitization and deduplication.
   - Added `list_openai_compat_tool_models` in `src-tauri/src/ai_provider.rs`, enabling hosted AI chat tool calling for `DeepSeek`, `Qwen`, `Kimi`, `Glm`, and `Muse` alongside `OpenAI`, `Gemini`, `Anthropic`, and `OpenRouter`.
 
@@ -137,7 +137,7 @@ Planned on 2026-12-11 against `main` (`12534bd1`, v2.0.35), building on the comp
 ## Track 15 — Remaining Monolith & `tests/checks.ts` Modularization *(Completed, re-scoped — seq 741)*
 
 - **Delivered:**
-  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (183 L), `src/views/graphs/format-sections-stats.tsx` (1160 L), `src/views/graphs/format-sections-data.tsx` (816 L), and `src/views/graphs/format-sections-style.tsx` (1029 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
+  - Decomposed `src/views/graphs/format-sections.tsx` (2,302 L → 7-line barrel) into 4 cohesive domain modules: `src/views/graphs/format-sections-shared.tsx` (183 L), `src/views/graphs/format-sections-stats.tsx` (1158 L), `src/views/graphs/format-sections-data.tsx` (816 L), and `src/views/graphs/format-sections-style.tsx` (1029 L), wired into `readFormatSectionsSource()` in `tests/ts-source.ts`.
   - Extracted the self-contained headless CLI checks block from `tests/checks.ts` into `tests/checks/cli.ts` (125 L) (`registerCliChecks`) and added Track 15 verification pins in `tests/checks/tracks.ts`.
 - **Re-scope (seq 741):** the originally planned split of `src-tauri/src/mcp/tests.rs` into domain submodules was NOT delivered in this track — it was still a single file (4,875 L) at the time — and the earlier "(Completed)" marking silently omitted it. That split is moved to Track 20's scope below; Track 15 is completed only for the two items above.
 

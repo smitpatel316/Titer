@@ -1234,7 +1234,11 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(tools.includes("pub const CHAT_TOOL_CONFIRM_TIMEOUT_SECS: u64 = 60"), "unanswered confirm must time out at 60 s");
     ok(tools.includes('"titer_run_script"') && tools.includes('"titer_save_saved_script"') && tools.includes('"titer_delete_saved_script"') && tools.includes("CHAT_NEVER_OFFERED"), "run/save/delete saved-script tools must be in the never-offered list");
     ok(tools.includes("read_only_hint"), "the default set must be computed from the read-only annotations");
-    ok(tools.includes('CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback", "titer_diff_project"]'), "send_feedback must be excluded from the default set");
+    ok(tools.includes('CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &[
+    "titer_send_feedback",
+    "titer_diff_project",
+    "titer_inspect_office_document",
+]'), "send_feedback must be excluded from the default set");
     ok(tools.includes('obj.insert("project_id"'), "tool calls must be pinned to the chat window's project");
     ok(tools.includes("pub const CHAT_TOOL_RESULT_TRUNCATE_CHARS: usize = 8000"), "tool results must truncate at 8k chars");
     ok(!/always_allow|allow_always/i.test(tools), "there must be no always-allow setting in the chat tools module");

@@ -161,17 +161,33 @@ await check("one-shot import: plate map + multi-grid options", async () => {
   );
 });
 
-const makePng = (tag: number): Uint8Array => {
-  const bytes = new Uint8Array(32);
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(8, 13);
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
-  view.setUint32(16, 100);
-  view.setUint32(20, 80);
-  bytes[24] = tag;
-  return bytes;
+// Real PNG chunk stream (IHDR/tEXt/IDAT/IEND with CRCs): assertPng
+// walks it since sweep 175 D6; the tag rides the tEXt chunk.
+const crc32 = (bytes: Uint8Array): number => {
+  let c = 0xffffffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
 };
+const pngChunk = (type: string, data: number[]): number[] => {
+  const body = [...type].map((ch) => ch.charCodeAt(0)).concat(data);
+  const crc = crc32(new Uint8Array(body));
+  return [
+    (data.length >>> 24) & 0xff, (data.length >>> 16) & 0xff, (data.length >>> 8) & 0xff, data.length & 0xff,
+    ...body,
+    (crc >>> 24) & 0xff, (crc >>> 16) & 0xff, (crc >>> 8) & 0xff, crc & 0xff,
+  ];
+};
+const makePng = (tag: number): Uint8Array =>
+  new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...pngChunk("IHDR", [0, 0, 0, 100, 0, 0, 0, 80, 8, 6, 0, 0, 0]),
+    ...pngChunk("tEXt", [0x74, 0x61, 0x67, 0, tag]),
+    ...pngChunk("IDAT", [0x78, 0x01, 0x01, 0x01, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x01, 0x00, 0x01]),
+    ...pngChunk("IEND", []),
+  ]);
 
 await check("office picture send now emits the relink manifest (no project snapshot)", async () => {
   const docx = await buildOfficeDocument("word", {

@@ -95,11 +95,10 @@ export function scrubSensitiveText(text: string): string {
   // extension; then the no-space form for extensionless paths. Roots
   // cover /Volumes, /private, ~/ and ~user/, any Windows drive (D:\…),
   // and UNC shares — all leaked before (sweep 175 D7).
-  const roots =
-    "(?:\\/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr\\/local)\\/|~[A-Za-z0-9._-]*\\/)";
+  const roots = String.raw`(?:/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr/local)/|~[A-Za-z0-9._-]*/)`;
   out = out
-    .replace(new RegExp(`${roots}[^"'\\n;)\]]*?\\.[A-Za-z0-9]{1,10}(?=$|[\\s"'),;\\]])`, "g"), "<REDACTED_PATH>")
-    .replace(new RegExp(`${roots}[^\\s"')\\]]*`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(String.raw`${roots}[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(String.raw`${roots}[^\s"')\]]*`, "g"), "<REDACTED_PATH>")
     .replace(/[A-Za-z]:\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")
     .replace(/[A-Za-z]:\\[^\s"')\]]*/g, "<REDACTED_PATH>")
     .replace(/\\\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")

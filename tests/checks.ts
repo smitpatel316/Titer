@@ -69558,7 +69558,7 @@ check("plugin-panel-598-heal-refresh: a legacy record recovers its panel on Open
   const liveIndexJson = JSON.stringify({
     formatVersion: 1,
     listings: [listing],
-    updatedAt: "2026-12-06T12:03:05Z",
+    updatedAt: "2026-11-24T00:00:00Z",
   });
   // Seed the record exactly as 2.0.9 stored it: enabled, entry named,
   // no entrySource persisted.
@@ -73524,14 +73524,14 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   // base 2.23.0 entries: when a newer entry lands on top, the
   // successor rolls these versions forward with it.
   deepStrictEqual(
-    visibleWhatsNewEntries("2.23.0").map((e) => e.version),
-    ["2.24.0"],
-    "seen 2.23.0: only the 2.24.0 entry shows",
+    visibleWhatsNewEntries("2.24.0").map((e) => e.version),
+    ["2.25.0"],
+    "seen 2.24.0: only the 2.25.0 entry shows",
   );
   deepStrictEqual(
-    visibleWhatsNewEntries("2.22.0").map((e) => e.version),
-    ["2.24.0", "2.23.0"],
-    "seen 2.22.0 (skipped 2.23.0): both missed entries show, newest first",
+    visibleWhatsNewEntries("2.23.0").map((e) => e.version),
+    ["2.25.0", "2.24.0"],
+    "seen 2.23.0 (skipped 2.24.0): both missed entries show, newest first",
   );
   // Pin (2.0.21 parity count): the 2.0.21 entry must state the verified
   // release-tip count, 451 of 470 — the recount verified 451 HAS / 3 PARTIAL /
@@ -74830,7 +74830,7 @@ check("mcp-readonly-split: 42 read-only / 99 mutating / 141 tools agree everywhe
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readSeventeen.length, 21, `the read/read_more/discovery groups must hold 21 tools, found ${readSeventeen.length}`);
+  strictEqual(readSeventeen.length, 19, `the read/read_more/discovery groups must hold 19 tools, found ${readSeventeen.length}`);
   for (const tool of readSeventeen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);

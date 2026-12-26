@@ -756,22 +756,23 @@ function testPng(width: number, height: number): Uint8Array {
 {
   const png = testPng(600, 300);
   for (const target of ["word", "powerpoint"] as const) {
-    const bytes = await buildOfficeDocument(target, {
-      png,
-      title: "T",
-      widthPx: 600,
-      heightPx: 300,
-      dpi: 150,
-      insert: "embed",
-      embeddedData: [{ name: 'data.csv"\u0001', bytes: new Uint8Array([1, 2, 3]) }],
-    });
-    const zip = await JSZip.loadAsync(bytes);
-    const types = await zip.file("[Content_Types].xml")!.async("text");
-    check(
-      `6b ${target} embedded Extension is escaped and stripped of controls`,
-      types.includes('Extension="csv&quot;"') && !types.includes("\u0001"),
-      types.slice(0, 600),
-    );
+    // Sweep 175 D4: a non-bare embedded filename (quote/control char,
+    // traversal) is refused outright instead of escaped into the package.
+    let refused = false;
+    try {
+      await buildOfficeDocument(target, {
+        png,
+        title: "T",
+        widthPx: 600,
+        heightPx: 300,
+        dpi: 150,
+        insert: "embed",
+        embeddedData: [{ name: 'data.csv"\u0001', bytes: new Uint8Array([1, 2, 3]) }],
+      });
+    } catch (e) {
+      refused = /bare filename/.test(String(e));
+    }
+    check(`6b ${target} non-bare embedded filename is refused (sweep 175 D4)`, refused);
   }
 }
 

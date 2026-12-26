@@ -141,7 +141,7 @@ export function RegenerateGraphsDialog({
     const linkGraphTypes: Record<string, GraphType[]> = {
       regAnalysisId: ["xy-scatter", "logistic-curve", "roc-curve"],
       ttestAnalysisId: ["estimation-plot"],
-      mlrAnalysisId: ["multiple-regression"],
+      mlrAnalysisId: ["observed-fitted", "residuals", "covariance-heatmap"],
     };
     const firstApplies =
       plan.linkOption !== "none" &&

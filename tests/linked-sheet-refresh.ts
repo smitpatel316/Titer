@@ -56,6 +56,7 @@ const baseNodes: Record<string, ProjectNode> = {
   t1: { id: "t1", type: "table", name: "Plate 1", parentId: null, tableType: "column", data: { columns: ["Title", "Val"], rows: [["1", "10"]] } },
   t2: { id: "t2", type: "table", name: "Plate 2", parentId: null, tableType: "column", data: { columns: ["Title", "Val"], rows: [["1", "20"]] } },
   t3: { id: "t3", type: "table", name: "Meta", parentId: null, tableType: "column", data: { columns: ["Key", "Val"], rows: [["Lab", "Bio"]] } },
+  t4: { id: "t4", type: "table", name: "Deleted", parentId: null, tableType: "column", data: { columns: ["Title", "Val"], rows: [["1", "10"]] } },
 };
 
 const bindings: LinkedSheetBinding[] = [
@@ -88,7 +89,7 @@ await check("refreshLinkedXlsxBytes updates only changed sheet 2 and preserves s
 await check("missing sheet reports missing-sheet loudly and onlySheets filters scope", () => {
   const res = refreshLinkedWorkbookSheets(
     baseNodes,
-    [...bindings, { nodeId: "t1", sourcePath: "/lab/run.xlsx", sheetName: "Deleted" }],
+    [...bindings, { nodeId: "t4", sourcePath: "/lab/run.xlsx", sheetName: "Deleted" }],
     { Plate1: { columns: ["Title", "Val"], rows: [["1", "10"]] } },
     { onlySheets: ["Plate1", "Deleted"] },
   );

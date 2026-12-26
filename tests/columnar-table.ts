@@ -36,7 +36,7 @@ check("lossless round-trip preserves numbers, formatting, text, and blanks", () 
   strictEqual(round.rows[1]![1], "NA");
   strictEqual(round.rows[1]![2], null);
   strictEqual(round.rows[2]![1], "42");
-  strictEqual(round.rows[2]![2], null);
+  strictEqual(round.rows[2]![2], "", "empty string is a value distinct from null (sweep 175 D8)");
 });
 
 check("editColumnarCell uses structural sharing (untouched columns keep === identity)", () => {

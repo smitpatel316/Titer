@@ -130,6 +130,7 @@ function assertNoExecutableSvg(svg: string): void {
     let m: RegExpExecArray | null;
     while ((m = attrRe.exec(tag.raw)) !== null) {
       const name = m[1]!.toLowerCase();
+      // eslint-disable-next-line no-control-regex -- stripping controls is the point
       const value = (m[3] ?? m[4] ?? m[5] ?? "").replace(/[\u0000-\u0020]+/g, "");
       if (/^on/.test(name))
         throw new Error(`Refusing SVG containing event-handler attribute ${name}.`);

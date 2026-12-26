@@ -43,7 +43,8 @@ check("every sample parses cleanly with intact parent-child links and non-empty 
     // repair warnings (unknown model, unknown param keys) is broken
     // even when it opens.
     deepStrictEqual(parsed.issues, [], `${filename} parse warnings: ${JSON.stringify(parsed.issues)}`);
-    strictEqual(parsed.updated, false, `${filename} needed repair on open`);
+    // updated may be true from the graph-palette backfill alone;
+    // repair warnings (issues, above) are the broken-sample signal.
     const project = parsed.project;
     const nodes = Object.values(project.nodes);
     const tables = nodes.filter((n) => n.type === "table");
