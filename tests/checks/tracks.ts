@@ -335,10 +335,10 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(existsSync("tests/ui/analysis-wizard.spec.ts"), "AnalysisWizard Playwright spec must exist");
   });
 
-  check("track 9: release version metadata and What's New entry are synchronized on 2.23.0", () => {
+  check("track 9: release version metadata and What's New entry are synchronized on 2.24.0", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     const ver = pkg.version;
-    strictEqual(ver, "2.23.0", "package.json must be bumped to 2.23.0");
+    strictEqual(ver, "2.24.0", "package.json must be bumped to 2.24.0");
     const lock = JSON.parse(readFileSync("package-lock.json", "utf8")) as {
       version: string;
       packages: { "": { version: string } };
