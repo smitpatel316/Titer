@@ -35,11 +35,13 @@ import { detectOutliers } from "../stats/column/outlier-suite";
 import { computePlateQc } from "./plate-qc";
 import { formatManuscriptStats } from "./manuscript-stats-format";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("input must be a JSON object");
   return v as Obj;
 };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 const arr = (v: unknown, name: string): any[] => {
   if (!Array.isArray(v)) throw new Error(`input.${name} must be an array`);
   return v;

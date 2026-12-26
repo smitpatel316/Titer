@@ -70,7 +70,6 @@ export function VolcanoSummaryPanel({
   useEffect(() => {
     setText(seedText);
     // Content signature: an equivalent recreated prop must not clobber edits.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedText]);
 
   const [method, setMethod] = useState<PAdjustMethod>("bh");
