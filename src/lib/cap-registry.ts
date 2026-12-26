@@ -234,6 +234,8 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
  *  justification or declared in CAP_REGISTRY with a real cap. */
 export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/cell-colors.ts:parseResultCellBackgroundKey": "one result-cell key",
+  "src/lib/strict-numeric-list.ts:parseStrictNumberList": "one pasted panel list",
+  "src/lib/strict-numeric-list.ts:parseStrictNumber": "one panel field",
   "src/lib/columns.ts:parsePointKey": "one point key",
   "src/lib/date-time.ts:parseDateCell": "one cell",
   "src/lib/date-time.ts:parseElapsedCell": "one cell",

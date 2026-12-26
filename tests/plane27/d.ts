@@ -129,9 +129,9 @@ check(
       (recomputed?.note ?? "").includes((recomputed?.commit ?? "").slice(0, 8)) &&
       Number.isFinite(Date.parse(recomputed?.recomputedAt ?? "")) &&
       Date.parse(recomputed?.recomputedAt ?? "") > Date.parse(report.generatedAt ?? "") &&
-      recomputed?.commit === "bb481425a8f62474797abc6ab4efcdfa6b4a042f" &&
-      recomputed?.recomputedAt === "2026-12-25T19:20:23Z" &&
-      recomputed?.presentAtBase === "f4f4983483f09df540f4bd008d2f8e8b532afc33",
+      recomputed?.commit === "e4f818f52d1eb91501fbc9ef9534e50d2beca986" &&
+      recomputed?.recomputedAt === "2026-12-26T15:41:30Z" &&
+      recomputed?.presentAtBase === "cb5cfbccd89ae704f5f4aa3fdfb20dde8514b418",
     JSON.stringify(recomputed),
   );
 

@@ -10605,7 +10605,7 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
           graphType: "box-violin",
           graphOptions: {
             sigEnds: false,
-            sigShifts: { "A^@B": 2 },
+            sigShifts: { "A\u0000B": 2 },
           },
         },
       },
@@ -10614,9 +10614,9 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
   const { project } = read(JSON.stringify(file));
   const options = project.nodes.g1.graphOptions!;
   strictEqual(options.sigEnds, false);
-  deepStrictEqual(options.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(options.sigShifts, { "A\u0000B": 2 });
   const again = read(serializeProjectFile(project));
-  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A\u0000B": 2 });
 });
 
 check("cell colors from older files become their graphs' point colors", () => {
@@ -10914,8 +10914,8 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
   await agrees("streamed joined + frozen", payloadWith(bigRows, bigRows.slice(0, 9000)));
 
   // Separator/NUL/empty-string cells force the cloned-rows mode.
-  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a^_b", `${i}`]);
-  nastyRows[5] = ["x", "has^@nul", ""];
+  const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
+  nastyRows[5] = ["x", "has\u0000nul", ""];
   nastyRows[6] = ["y", "", "1"];
   await agrees("streamed cloned mode", payloadWith(nastyRows));
 
@@ -18465,13 +18465,13 @@ check("a significance bracket's shift follows a table rename", () => {
     graphType: "box-violin",
     graphOptions: {
       ...DEFAULT_GRAPH_OPTIONS,
-      sigPairs: ["A^@B"],
-      sigShifts: { "A^@B": 2 },
+      sigPairs: ["A\u0000B"],
+      sigShifts: { "A\u0000B": 2 },
     },
   };
   const o = followTable(node, { renamed: { A: "A2" } }, ["Title", "A2", "B"]).graphOptions!;
-  deepStrictEqual(o.sigPairs, ["A2^@B"]);
-  deepStrictEqual(o.sigShifts, { "A2^@B": 2 });
+  deepStrictEqual(o.sigPairs, ["A2\u0000B"]);
+  deepStrictEqual(o.sigShifts, { "A2\u0000B": 2 });
 });
 
 check("comparing groups asks equal SDs, then offers the comparisons that fit and a control", () => {
@@ -55808,7 +55808,7 @@ check("a Prism-native .pzt/.pzm is detected by content and explained (seq 702)",
   strictEqual(detectForeignTemplate(syntheticOle), "prism-container");
   // The same bytes as lossy text (the web build's readAsText): the ZIP
   // signature still leads.
-  strictEqual(detectForeignTemplate("PK^C^D^T^@garbage"), "prism-container");
+  strictEqual(detectForeignTemplate("PK\u0003\u0004\u0014\u0000garbage"), "prism-container");
   // Non-envelope content is foreign, whatever it is: other JSON, plain
   // text, empty, undecodable bytes.
   strictEqual(detectForeignTemplate('{"app":"prism","project":{}}'), "not-titer");
@@ -70909,7 +70909,7 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
     "TITER.READTABLE",
     " titer.readTable",
     "titer.readTable ",
-    "titer.readTable^@",
+    "titer.readTable\u0000",
     "__proto__",
     "constructor",
     "prototype",
@@ -74729,9 +74729,9 @@ check("mcp-readonly-split: 43 read-only / 99 mutating / 142 tools agree everywhe
   const mcp = readRustMcpSource();
   const trueCount = (mcp.match(/read_only_hint = true/g) ?? []).length;
   const falseCount = (mcp.match(/read_only_hint = false/g) ?? []).length;
-  strictEqual(trueCount, 42, `mcp.rs must mark 42 tools read_only_hint = true, found ${trueCount}`);
+  strictEqual(trueCount, 43, `mcp.rs must mark 43 tools read_only_hint = true, found ${trueCount}`);
   strictEqual(falseCount, 99, `mcp.rs must mark 99 tools read_only_hint = false, found ${falseCount}`);
-  strictEqual(trueCount + falseCount, 141, "every tool must carry exactly one read_only_hint");
+  strictEqual(trueCount + falseCount, 142, "every tool must carry exactly one read_only_hint");
   strictEqual(
     (mcp.match(/destructive_hint = true/g) ?? []).length,
     17,
@@ -74764,7 +74764,7 @@ check("mcp-readonly-split: 43 read-only / 99 mutating / 142 tools agree everywhe
     ok(name, "every read_only_hint = true must sit in a named tool attribute");
     found.push(name!);
   }
-  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 42 pinned here");
+  deepStrictEqual([...found].sort(), [...expectedReadOnly].sort(), "the read-only tool set must be exactly the 43 pinned here");
   // Header comment + server instructions (both in mcp.rs).
   ok(mcp.includes("142 tools: 43 read-only"), "mcp.rs header must say 142 tools: 43 read-only");
   ok(
@@ -74798,7 +74798,7 @@ check("mcp-readonly-split: 43 read-only / 99 mutating / 142 tools agree everywhe
   // the live permission groups so its counts follow the native server.
   const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
   ok(
-    readFileSync("README.md", "utf8").includes("42 only read, 99 that can change data or run actions"),
+    readFileSync("README.md", "utf8").includes("43 only read, 99 that can change data or run actions"),
     "README must say 142 tools: 43 only read, 99 that can change data or run actions",
   );
   // Sweep 163: the README MCP examples (open a project, export a
@@ -74838,7 +74838,7 @@ check("mcp-readonly-split: 43 read-only / 99 mutating / 142 tools agree everywhe
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readSeventeen.length, 19, `the read/read_more/discovery groups must hold 19 tools, found ${readSeventeen.length}`);
+  strictEqual(readSeventeen.length, 18, `the read/read_more/discovery groups must hold 18 tools, found ${readSeventeen.length}`);
   for (const tool of readSeventeen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
@@ -87830,11 +87830,11 @@ check("xlsx-fuzz: the writer strips XML-invalid characters instead of emitting i
   // Decision pinned: strip, never `_xHHHH_`-encode or substitute U+FFFD —
   // the re-imported text below is exactly the valid characters, with no
   // literal escape text where the invalid ones were (see mcp-export.ts).
-  const dirty = "a^Ab\u000Bc^Ld^_e\uFFFEf\uFFFFg\uD800h";
+  const dirty = "a\u0001b\u000Bc\u000cd\u001fe\uFFFEf\uFFFFg\uD800h";
   const bytes = await tableToXlsx({ columns: ["Title", "V"], rows: [["r", dirty]] }, "T");
   const zip = await JSZip.loadAsync(bytes);
   const sheetXml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
-  for (const bad of ["^A", "\u000B", "^L", "^_", "\uFFFE", "\uFFFF", "\uD800"]) {
+  for (const bad of ["\u0001", "\u000B", "\u000c", "\u001f", "\uFFFE", "\uFFFF", "\uD800"]) {
     ok(!sheetXml.includes(bad), `sheet XML holds a raw XML-invalid character (U+${bad.charCodeAt(0).toString(16)})`);
   }
   ok(!sheetXml.includes("_x0001_"), "invalid characters were _xHHHH_-encoded instead of stripped");

@@ -310,7 +310,7 @@ for (const [params, pattern] of bad) {
   ok(mcp.includes('"titer_sample_size_power",'), "the analyses allowlist group must include the new tool");
   ok(mcp.includes("assert_eq!(all.len(), 142,"), "the inventory pin must count 142 tools");
   ok(mcp.includes("assert_eq!(tools.len(), 142,"), "the tool-count pin must count 142 tools");
-  ok(mcp.includes("eighteen analysis tools (incl. three job tools)"), "the smoke-test breakdown must count eighteen analysis tools");
+  ok(mcp.includes("nineteen analysis tools (incl. three job tools)"), "the smoke-test breakdown must count nineteen analysis tools");
   const dispatch = readMcpDispatchSource();
   ok(dispatch.includes('case "sample-size-power":'), "the dispatcher must route sample-size-power");
   const coverage = readFileSync("tests/mcp-coverage-180.ts", "utf8");

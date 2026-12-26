@@ -49,7 +49,7 @@ check("synergy analysis reports four models", () => {
 check("synergy heatmap graph builds a heatmap trace", () => {
   const fig = synergyHeatmap.build(columns, {} as never, (() => "#000") as never, titles);
   strictEqual((fig.data[0] as { type: string }).type, "heatmap");
-  strictEqual(synergyHeatmap.label, "Synergy heatmap");
+  strictEqual(synergyHeatmap.label, "Synergy heatmap (Bliss)");
 });
 
 check("plate import dialog wired in shell + menu + selector", () => {

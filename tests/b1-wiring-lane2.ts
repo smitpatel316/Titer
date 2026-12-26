@@ -217,7 +217,7 @@ await check("MCP apply-selective-merge applies accepted only, one dispatch, keep
     deps,
   );
   deepStrictEqual((result.applied_ids as string[]).sort(), ["t1", "t3"]);
-  deepStrictEqual(result.rejected_ids, ["t2"]);
+  deepStrictEqual(result.rejected_ids, ["t2", "__folders__"]);
   ok(applied, "mergeProject dispatched");
   const doc = applied as unknown as {
     nodes: Record<string, ProjectNode>;

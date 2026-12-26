@@ -98,6 +98,7 @@ const legs = new Map([
   ["manuscript-stats", [npm, "run", "test:manuscript-stats"]],
   ["oligo-pcr", [npm, "run", "test:oligo-pcr"]],
   ["lab-workbench", [npm, "run", "test:lab-workbench"]],
+  ["workbench-calculator-mcp", [npm, "run", "test:workbench-calculator-mcp"]],
   ["dose-response-quick", [npm, "run", "test:dose-response-quick"]],
   ["km-logrank", [npm, "run", "test:km-logrank"]],
   ["plate-layout-designer", [npm, "run", "test:plate-layout-designer"]],

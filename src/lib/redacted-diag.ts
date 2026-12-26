@@ -87,7 +87,7 @@ export function scrubSensitiveText(text: string): string {
     // "secret" never matched inside them (E1). The optional quote
     // between key and separator covers JSON "client_secret": "…".
     .replace(
-      /([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)[A-Za-z0-9_-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]]+)/gi,
+      /([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)[A-Za-z0-9_-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]&]+)/gi,
       "$1$2<REDACTED_SECRET>",
     )
     // URL userinfo and credential query parameters.
@@ -114,8 +114,8 @@ export function scrubSensitiveText(text: string): string {
     // Extensionless with spaces inside a segment ("My Documents/secret"):
     // a segment may contain spaces when a slash follows it, so the
     // folder/file names do not survive past the first space (E2).
-    .replace(new RegExp(String.raw`${roots}(?:[^/"'\n;)\]]+/)+[^\s"'/)\]]*`, "g"), "<REDACTED_PATH>")
-    .replace(new RegExp(String.raw`${roots}[^\s"')\]]*`, "g"), "<REDACTED_PATH>");
+    .replace(new RegExp(String.raw`${roots}(?:[^/"'\n;)\]]+/)+[^\s"'/)\]&?]*`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(String.raw`${roots}[^\s"')\]&?]*`, "g"), "<REDACTED_PATH>");
   return out;
 }
 
