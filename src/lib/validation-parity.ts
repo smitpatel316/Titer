@@ -1,7 +1,9 @@
 // Clean-room validation parity catalog referencing repo-verified test suites (Roadmap S2-6).
 // Every entry cites an actual test file on disk — zero unverified claims.
+// Sweep 175 E10: tested library only — the viewer component is not
+// yet wired into the app or the validation site; do not claim it is.
 
-export type ParityOracle = "Prism 11.2" | "NIST StRD" | "R / CRAN";
+export type ParityOracle = "Prism 11.2" | "NIST StRD" | "R / CRAN" | "Analytic (closed-form)";
 export type ParityStatus = "exact-match" | "tolerance-match" | "documented-divergence";
 
 export interface ValidationParityEntry {
@@ -69,22 +71,22 @@ export const VALIDATION_PARITY_CATALOG: readonly ValidationParityEntry[] = [
   {
     id: "nca-pk",
     analysis: "Non-Compartmental PK (NCA)",
-    oracle: "R / CRAN",
+    oracle: "Analytic (closed-form)",
     metric: "Cmax, AUC, AUMC, MRTinf, Vss, λz",
     tolerance: "1e-6 rel",
     status: "tolerance-match",
     testFile: "tests/pharma-nca-synergy.ts",
-    notes: "Exact 1-compartment IV bolus and oral linear-up/log-down trapezoidal checks.",
+    notes: "Exact 1-compartment IV bolus and oral linear-up/log-down trapezoidal checks against closed-form values; no CRAN package is compared.",
   },
   {
     id: "drug-synergy",
     analysis: "Drug Synergy (Bliss, HSA, Loewe, ZIP)",
-    oracle: "R / CRAN",
+    oracle: "Analytic (closed-form)",
     metric: "Bliss independence, sham Loewe invariance, identifiability",
     tolerance: "1e-4 abs",
     status: "tolerance-match",
     testFile: "tests/pharma-nca-synergy.ts",
-    notes: "Refuses sparse <3 positive-dose grids loudly for Loewe/ZIP.",
+    notes: "Analytic invariance/identifiability checks only; no CRAN package is compared. Refuses sparse <3 positive-dose grids loudly for Loewe/ZIP.",
   },
   {
     id: "anova-effect-sizes",
@@ -145,9 +147,10 @@ export function formatParityCatalogMarkdown(entries: readonly ValidationParityEn
     "| Analysis | Oracle | Metric | Tolerance | Status | Test |",
     "| :--- | :--- | :--- | :--- | :--- | :--- |",
   ];
+  const cell = (v: string) => v.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
   for (const e of entries) {
     lines.push(
-      `| ${e.analysis} | ${e.oracle} | ${e.metric} | ${e.tolerance} | ${e.status} | \`${e.testFile}\` |`,
+      `| ${cell(e.analysis)} | ${cell(e.oracle)} | ${cell(e.metric)} | ${cell(e.tolerance)} | ${cell(e.status)} | \`${cell(e.testFile)}\` |`,
     );
   }
   return lines.join("\n");

@@ -34,8 +34,18 @@ check("filterParityCatalog and summarizeParityCatalog report exact counts", () =
   });
   strictEqual(prismNested.length, 2);
   const sum = summarizeParityCatalog(VALIDATION_PARITY_CATALOG);
-  strictEqual(sum.total, sum.exactMatch + sum.toleranceMatch + sum.documentedDivergence);
-  ok(sum.documentedDivergence >= 1);
+  // Sweep 175 E10: exact status counts, not inequalities.
+  strictEqual(sum.total, 10);
+  strictEqual(sum.exactMatch, 2);
+  strictEqual(sum.toleranceMatch, 7);
+  strictEqual(sum.documentedDivergence, 1);
+  strictEqual(new Set(VALIDATION_PARITY_CATALOG.map((e) => e.id)).size,
+    VALIDATION_PARITY_CATALOG.length, "parity entry ids must be unique");
+  // NCA/synergy are analytic checks, not R/CRAN comparisons.
+  for (const id of ["nca-pk", "drug-synergy"]) {
+    strictEqual(VALIDATION_PARITY_CATALOG.find((e) => e.id === id)?.oracle,
+      "Analytic (closed-form)");
+  }
 });
 
 check("formatParityCatalogMarkdown is deterministic and includes headers", () => {
@@ -44,6 +54,10 @@ check("formatParityCatalogMarkdown is deterministic and includes headers", () =>
   strictEqual(md1, md2);
   ok(md1.includes("| Analysis | Oracle | Metric | Tolerance | Status | Test |"));
   ok(md1.includes("`tests/nested-reml.ts`"));
+  const piped = formatParityCatalogMarkdown([{ ...VALIDATION_PARITY_CATALOG[0]!,
+    analysis: "A | B\nC", metric: "x|y" }]);
+  ok(piped.includes("A \\| B C") && piped.includes("x\\|y"),
+    "markdown cells must escape pipes and flatten newlines");
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

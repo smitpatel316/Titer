@@ -1,7 +1,6 @@
 name: Prism compatibility issue
 description: Report a .prism or .pzfx import/export discrepancy or round-trip gap.
 title: "[Prism]: "
-labels: ["prism-compat"]
 body:
   - type: markdown
     attributes:

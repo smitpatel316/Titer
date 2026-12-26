@@ -187,6 +187,19 @@ check("publish-failloud wired into npm test",
     scoped.includes("fingerprint: cache.fingerprint") &&
     !scoped.includes('writeFileSync(receipt, "passed'));
 }
+// Sweep 175 E5: every suite in the npm test chain has a scoped-gate
+// leg — derived from the chain itself, so a new suite without a leg
+// fails here instead of silently being un-gateable scoped.
+{
+  const scoped = readFileSync(join(ROOT, "scripts/scoped-gate.mjs"), "utf8");
+  const chain: string = pkg.scripts.test;
+  for (const m of chain.matchAll(/npm run (test:[\w:.-]+)/g)) {
+    check(`scoped leg for ${m[1]}`, scoped.includes(`"run", "${m[1]}"`));
+  }
+  for (const m of chain.matchAll(/node --import tsx (tests\/[\w./-]+\.ts)/g)) {
+    check(`scoped leg for ${m[1]}`, scoped.includes(`"${m[1]}"`));
+  }
+}
 check("wrong-leg/fingerprint receipt misses",
   !receiptValid(JSON.stringify({ leg: "lint", secs: 1, at: "t", fingerprint: fp }), "types", fp) &&
   !receiptValid(JSON.stringify({ leg: "types", secs: 1, at: "t", fingerprint: "other" }), "types", fp));
