@@ -18737,10 +18737,12 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
       "kappa",
       "linear-regression",
       "mcnemar",
+      "meta-analysis",
       "multifactor-anova",
       "multiple-logistic-regression",
       "multiple-regression",
       "multiple-t-tests",
+      "nca-pk",
       "nested-anova",
       "nested-t-test",
       "nonlinear-regression",
@@ -40718,12 +40720,12 @@ check("fraction-of-total wizard asks for the total and the format, and finishes 
     params: { ys: ["Y1", "Y2"], totalBy: "grand", format: "fraction" },
   });
   // The menu offers it after Frequency distribution on column tables, after
-  // Area under the curve on XY tables — and, seq 196, after Chi-square on
+  // NCA pharmacokinetics on XY tables — and, seq 196, after Chi-square on
   // Contingency tables, where Prism offers it.
   const columnOrder = analysisOptionsForTable("column").map((o) => o.value);
   strictEqual(columnOrder[columnOrder.indexOf("fraction-of-total") - 1], "frequency-distribution");
   const xyOrder = analysisOptionsForTable("xy").map((o) => o.value);
-  strictEqual(xyOrder[xyOrder.indexOf("fraction-of-total") - 1], "area-under-curve");
+  strictEqual(xyOrder[xyOrder.indexOf("fraction-of-total") - 1], "nca-pk");
   const contingencyOrder = analysisOptionsForTable("contingency").map((o) => o.value);
   deepStrictEqual(contingencyOrder, ["chi-square", "fraction-of-total", "plot-function", "mcnemar"]);
 });
