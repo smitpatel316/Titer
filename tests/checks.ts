@@ -17524,11 +17524,12 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     ],
   };
   const values = (data?: TableData) => analysisOptionsForTable("grouped", data).map((o) => o.value);
-  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(withBands), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "drug-synergy", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
   deepStrictEqual(values({ ...withBands, rowGroups: [{ name: "All rows", count: 2 }] }), [
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "drug-synergy",
     "outliers",
     "monte-carlo",
     "row-means-totals",
@@ -17539,6 +17540,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
     "two-way-anova",
     "mixed-effects",
     "multiple-t-tests",
+    "drug-synergy",
     "outliers",
     "monte-carlo",
     "row-means-totals",
@@ -17549,7 +17551,7 @@ check("the three-way ANOVA is offered with at least 2 row bands, and in data-les
   // at all), so it includes the three-way ANOVA like the nested tests —
   // otherwise tableTypesSupportingAnalysis("three-way-anova") is empty and
   // the advisor renders "needs: .".
-  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
+  deepStrictEqual(values(), ["two-way-anova", "mixed-effects", "three-way-anova", "multiple-t-tests", "drug-synergy", "outliers", "monte-carlo", "row-means-totals", "transform", "plot-function"]);
 });
 
 // The native Analysis menu's effect depends on this key, not on the table data
@@ -18733,6 +18735,7 @@ check("every analysis checklist is complete and the coverage boundary holds", ()
       "correlation-matrix",
       "cox-proportional-hazards",
       "deming-regression",
+      "drug-synergy",
       "icc",
       "kappa",
       "linear-regression",
@@ -74827,7 +74830,7 @@ check("mcp-readonly-split: 42 read-only / 99 mutating / 141 tools agree everywhe
     ...(groups.get("read_more") ?? []),
     ...(groups.get("discovery") ?? []),
   ];
-  strictEqual(readSeventeen.length, 20, `the read/read_more/discovery groups must hold 20 tools, found ${readSeventeen.length}`);
+  strictEqual(readSeventeen.length, 21, `the read/read_more/discovery groups must hold 21 tools, found ${readSeventeen.length}`);
   for (const tool of readSeventeen) {
     const ann = mcpToolAnnotations(mcp, tool);
     ok(ann.includes("read_only_hint = true"), `${tool} must be annotated read_only_hint = true`);
