@@ -290,17 +290,41 @@ import { computeDrugSynergy } from "../../stats/grouped/drug-synergy";
 import { synergyInputFromColumns } from "../../stats/grouped/drug-synergy-run";
 import type { GraphFigure, GraphModule } from ".";
 
+function errorFigure(message: string): GraphFigure {
+  // Sweep 176 C20: an unparseable dose matrix says why on the graph
+  // itself, instead of blank axes.
+  return {
+    data: [],
+    layout: {
+      xaxis: { title: { text: "Drug B dose" } },
+      yaxis: { title: { text: "Drug A dose" } },
+      annotations: [
+        {
+          text: message,
+          xref: "paper",
+          yref: "paper",
+          x: 0.5,
+          y: 0.5,
+          showarrow: false,
+        },
+      ],
+    },
+  };
+}
+
 function build(columns: Parameters<GraphModule["build"]>[0], _options: Parameters<GraphModule["build"]>[1], _paint: Parameters<GraphModule["build"]>[2], titles?: (string | null)[]): GraphFigure {
   const input = synergyInputFromColumns(columns, titles ?? []);
-  if ("error" in input) return { data: [], layout: { xaxis: { title: { text: "Drug B dose" } }, yaxis: { title: { text: "Drug A dose" } } } };
+  if ("error" in input) return errorFigure(input.error);
   const result = computeDrugSynergy(input);
-  if ("error" in result) return { data: [], layout: {} };
+  if ("error" in result) return errorFigure(result.error);
   const heat = buildSynergyHeatmapData(input, result, { model: "bliss" });
   return { data: heat.plotlyData, layout: heat.plotlyLayout };
 }
 
 export const synergyHeatmap: GraphModule = {
-  label: "Synergy heatmap",
+  // Bliss-only for now, and the picker says so (sweep 176 C20); the
+  // drug-synergy analysis offers Bliss/HSA/Loewe/ZIP.
+  label: "Synergy heatmap (Bliss)",
   family: "grouped",
   axes: () => ({ x: "labels", y: "labels" }),
   points: () => false,

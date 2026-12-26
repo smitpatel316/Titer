@@ -55,10 +55,19 @@ export function StylePresetPicker({
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
+  // Sweep 176 C7: reset the target selection only when the set of
+  // graph ids actually changes (or on open) — a host recreating the
+  // graphs array must not undo the user's tick choices. Undo is
+  // scoped to the open session: it never survives close/reopen into a
+  // different project or graph set.
+  const graphIdsKey = graphs.map((g) => g.id).join("\u0000");
   useEffect(() => {
-    if (!open) return;
-    setSelectedGraphIds(new Set(graphs.map((g) => g.id)));
-  }, [open, graphs]);
+    if (!open) {
+      setLastUndo(null);
+      return;
+    }
+    setSelectedGraphIds(new Set(graphIdsKey ? graphIdsKey.split("\u0000") : []));
+  }, [open, graphIdsKey]);
 
   useEffect(() => {
     setCopied(false);
@@ -113,6 +122,18 @@ export function StylePresetPicker({
     const parsed = parseStylePreset(importText);
     if (!parsed.ok) {
       setImportError(parsed.error);
+      return;
+    }
+    // Sweep 176 C7: an id colliding with a built-in or host-supplied
+    // preset would duplicate keys and shadow the import — refuse it
+    // by name instead. Re-importing a locally imported id replaces it.
+    const collision =
+      BUILTIN_STYLE_PRESETS.find((p) => p.id === parsed.preset.id) ??
+      customPresets.find((p) => p.id === parsed.preset.id);
+    if (collision) {
+      setImportError(
+        `A preset with id "${parsed.preset.id}" already exists ("${collision.name}") — rename the imported preset's id and try again.`,
+      );
       return;
     }
     setImportError(null);

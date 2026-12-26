@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap G3-3b unit tests: style preset picker logic (round-trip, batch + undo, strict rejection).
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   applyStylePresetBatch,
   BUILTIN_STYLE_PRESETS,
@@ -51,6 +52,13 @@ check("rejects prototype pollution and scale-bearing preset JSON loudly", () => 
   );
   strictEqual(scaleBad.ok, false);
   ok(scaleBad.error.includes("xScale"));
+});
+
+check("sweep176 C7: selection keyed by graph ids, undo session-scoped, import collisions refused", () => {
+  const src = readFileSync("src/components/style-preset-picker.tsx", "utf8");
+  ok(src.includes("graphIdsKey"));
+  ok(src.includes("setLastUndo(null)"));
+  ok(src.includes("already exists"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

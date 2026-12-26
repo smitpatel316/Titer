@@ -5,11 +5,11 @@ import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
 import {
   WORKBENCH_CATEGORIES,
+  WORKBENCH_TOOLS,
   searchWorkbenchTools,
   type WorkbenchCategory,
   type WorkbenchToolMeta,
 } from "../lib/lab-workbench-registry";
-import type { KineticsPoint } from "../stats/xy/enzyme-kinetics-summary";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -32,15 +32,15 @@ import { OligoPcrDialog } from "./oligo-pcr-dialog";
 import { CellSeedingDialog } from "./cell-seeding-dialog";
 import { SerialDilutionDialog } from "./serial-dilution-dialog";
 import { BioUnitConverterDialog } from "./bio-unit-converter-dialog";
-
-const SAMPLE_KINETICS: readonly KineticsPoint[] = [
-  { substrate: 1, velocity: 16.7 },
-  { substrate: 2, velocity: 28.6 },
-  { substrate: 5, velocity: 50.0 },
-  { substrate: 10, velocity: 66.7 },
-  { substrate: 25, velocity: 83.3 },
-  { substrate: 50, velocity: 90.9 },
-];
+import { DoseResponseQuickPanel } from "./dose-response-quick-panel";
+import { KmLogRankPanel } from "./km-logrank-panel";
+import { MetaDiagnosticsPanel } from "./meta-diagnostics-panel";
+import { VolcanoSummaryPanel } from "./volcano-summary-panel";
+import { PlateQcPanel } from "./plate-qc-panel";
+import { ElisaCurveDialog } from "./elisa-curve-dialog";
+import { QpcrDialog } from "./qpcr-dialog";
+import { WesternBlotDialog } from "./western-blot-dialog";
+import { PlateLayoutDialog } from "./plate-layout-dialog";
 
 export function LabWorkbenchDialog({
   open,
@@ -49,7 +49,8 @@ export function LabWorkbenchDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreateTable?: (table: TableData) => void;
+  /** Create a table from a tool's result, named for the tool. */
+  onCreateTable?: (table: TableData, name: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<WorkbenchCategory | "All">("All");
@@ -73,10 +74,20 @@ export function LabWorkbenchDialog({
     }
   };
 
+  // A tool's create-table action: hand the table to the host under the
+  // tool's name and close the tool dialog (the host closes the hub).
+  const createTable = (name: string) =>
+    onCreateTable
+      ? (table: TableData): void => {
+          onCreateTable(table, name);
+          setOpenDialogId(null);
+        }
+      : undefined;
+
   const renderInlinePanel = (id: string) => {
     switch (id) {
       case "enzyme-kinetics":
-        return <EnzymeKineticsPanel points={SAMPLE_KINETICS} />;
+        return <EnzymeKineticsPanel />;
       case "receptor-binding":
         return <ReceptorBindingPanel />;
       case "growth-kinetics":
@@ -105,6 +116,38 @@ export function LabWorkbenchDialog({
         return <BootstrapCiPanel />;
       case "outlier-suite":
         return <OutlierSuitePanel />;
+      case "dose-response-quick":
+        return <DoseResponseQuickPanel />;
+      case "km-logrank":
+        return <KmLogRankPanel />;
+      case "meta-diagnostics":
+        return <MetaDiagnosticsPanel />;
+      case "volcano-hits":
+        return (
+          <VolcanoSummaryPanel
+            onExportHits={
+              onCreateTable
+                ? (hits) =>
+                    onCreateTable(
+                      {
+                        columns: ["Title", "Feature", "log2FC", "P-value", "Adjusted P", "Class"],
+                        rows: hits.map((h, i) => [
+                          String(i + 1),
+                          h.feature,
+                          String(h.log2Fc),
+                          String(h.pValue),
+                          String(h.adjustedP),
+                          h.hitClass,
+                        ]),
+                      },
+                      "Volcano hits",
+                    )
+                : undefined
+            }
+          />
+        );
+      case "plate-qc":
+        return <PlateQcPanel />;
       default:
         return null;
     }
@@ -124,7 +167,7 @@ export function LabWorkbenchDialog({
             <input
               data-testid="wb-search"
               type="search"
-              placeholder="Search 22 tools (e.g. EC50, buffer, TOST, DeLong, primer)..."
+              placeholder={`Search ${WORKBENCH_TOOLS.length} tools (e.g. EC50, buffer, TOST, DeLong, primer)...`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-7 min-w-56 flex-1 rounded-md border border-separator bg-control px-2.5 text-primary"
@@ -202,22 +245,22 @@ export function LabWorkbenchDialog({
       <BufferCalculatorDialog
         open={openDialogId === "buffer-calculator"}
         onClose={() => setOpenDialogId(null)}
-        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+        onCreateTable={createTable("Buffer recipe")}
       />
       <ProteinAssayDialog
         open={openDialogId === "protein-assay"}
         onClose={() => setOpenDialogId(null)}
-        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+        onCreateTable={createTable("Protein assay")}
       />
       <ManuscriptStatsDialog
         open={openDialogId === "manuscript-stats"}
         onClose={() => setOpenDialogId(null)}
-        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+        onCreateTable={createTable("Manuscript stats")}
       />
       <OligoPcrDialog
         open={openDialogId === "oligo-pcr"}
         onClose={() => setOpenDialogId(null)}
-        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+        onCreateTable={createTable("PCR master mix")}
       />
       <CellSeedingDialog
         open={openDialogId === "cell-seeding"}
@@ -226,11 +269,31 @@ export function LabWorkbenchDialog({
       <SerialDilutionDialog
         open={openDialogId === "serial-dilution"}
         onClose={() => setOpenDialogId(null)}
-        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+        onCreateTable={createTable("Serial dilution")}
       />
       <BioUnitConverterDialog
         open={openDialogId === "bio-unit-converter"}
         onClose={() => setOpenDialogId(null)}
+      />
+      <ElisaCurveDialog
+        open={openDialogId === "elisa-4pl"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ELISA concentrations")}
+      />
+      <QpcrDialog
+        open={openDialogId === "qpcr-ddct"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("qPCR fold change")}
+      />
+      <WesternBlotDialog
+        open={openDialogId === "western-blot"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Western blot normalization")}
+      />
+      <PlateLayoutDialog
+        open={openDialogId === "plate-layout"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Plate map")}
       />
     </>
   );

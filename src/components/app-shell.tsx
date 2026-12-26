@@ -31,6 +31,9 @@ const PlateImportDialog = React.lazy(() =>
 const ExportPreflightDialog = React.lazy(() =>
   import("./export-preflight-dialog").then((m) => ({ default: m.ExportPreflightDialog })),
 );
+const LabWorkbenchDialog = React.lazy(() =>
+  import("./lab-workbench-dialog").then((m) => ({ default: m.LabWorkbenchDialog })),
+);
 const AiConnectionsDialog = React.lazy(() =>
   import("./ai-connections-dialog").then((m) => ({ default: m.AiConnectionsDialog })),
 );
@@ -154,6 +157,7 @@ const LAZY_DIALOG_KINDS = new Set([
   "project-diff",
   "plate-import",
   "export-preflight",
+  "lab-workbench",
   "ai-connections",
   "marketplace",
   "plugin-panel",
@@ -712,6 +716,16 @@ export function AppShell() {
         )}
         {keepMounted(selector?.kind === "export-preflight", "export-preflight") && (
           <ExportPreflightDialog open={selector?.kind === "export-preflight"} onClose={closeSelector} />
+        )}
+        {keepMounted(selector?.kind === "lab-workbench", "lab-workbench") && (
+          <LabWorkbenchDialog
+            open={selector?.kind === "lab-workbench"}
+            onClose={closeSelector}
+            onCreateTable={(table, name) => {
+              createTableWithData("column", table, name);
+              closeSelector();
+            }}
+          />
         )}
         {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
         {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}

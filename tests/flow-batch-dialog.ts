@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap D4-1c unit tests: buildFilteredBatchGateReport.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { BatchGateSample } from "../src/flow/batch-gate";
 import { buildFilteredBatchGateReport } from "../src/flow/batch-gate-report";
 
@@ -58,6 +59,18 @@ check("excluding bad tubes clears warnings and narrows summary rows", () => {
   strictEqual(report.summary.warnings.length, 0);
   strictEqual(report.summary.table.rows.length, 1);
   strictEqual(report.summary.table.rows[0]![0], "Ctrl_1");
+});
+
+check("sweep176 C15: batch identity is by index and blank min-events blocks create", () => {
+  const src = readFileSync("src/flow/flow-batch-dialog.tsx", "utf8");
+  ok(src.includes("useState<Set<number>>"));
+  ok(src.includes("buildFilteredBatchGateReport(includedSamples"));
+  ok(src.includes("flow-batch-min-events-error"));
+  ok(src.includes("duplicateName ? `-${i}`"));
+  const comp = readFileSync("src/flow/flow-comp-dialog.tsx", "utf8");
+  ok(comp.includes("flow-comp-dimension-warning"));
+  ok(comp.includes("hasInvalidCell"));
+  ok(!comp.includes("disabled={r === c}"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

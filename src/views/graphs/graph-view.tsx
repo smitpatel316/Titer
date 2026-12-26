@@ -40,6 +40,7 @@ import { addToLayout, axisKind, choosableSets, GRAPHS, grandStatValues, graphHas
 import { effectiveFlowParams, isFlowGraphType, withFlowPopulations } from "./flow-plots";
 import { FlowPlotBar } from "./flow-plot-bar";
 import { GraphA11ySummary } from "./graph-a11y-summary";
+import { drawnGraphSets } from "./graph-a11y";
 import { useFlowGateEdit } from "./flow-gate-edit";
 import {
   appendGatePopulation,
@@ -2472,7 +2473,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         if (textHit?.element === "legend" && plotEl && parent?.data && parent.tableType && !node.frozen && !parent.frozen) {
                           const entryEl = e.target instanceof Element ? e.target.closest(".legendtext") : null;
                           const entryText = entryEl?.textContent?.trim();
-                          if (entryEl && entryText && renameDataSetByName(parent.data, parent.tableType, entryText, " probe")) {
+                          if (entryEl && entryText && renameDataSetByName(parent.data, parent.tableType, entryText, "^@probe")) {
                             const r = entryEl.getBoundingClientRect();
                             const c = plotEl.getBoundingClientRect();
                             setLegendTyping({
@@ -2714,6 +2715,25 @@ export function GraphView({ node }: { node: ProjectNode }) {
             graphType={type}
             data={data}
             tableType={parent?.tableType}
+            xLabel={drawnTitles[titleKey("x")] || undefined}
+            yLabel={drawnTitles[titleKey("y")] || undefined}
+            rowCount={rowCount}
+            drawnSets={
+              drawDataset && parent?.tableType
+                ? drawnGraphSets(
+                    drawDataset,
+                    parent.tableType,
+                    shownSets,
+                    volcanoGroups
+                      ? volcanoColumns
+                      : type === "waterfall"
+                        ? // A waterfall draws one set; the other shown sets
+                          // ride along only for the builder's note.
+                          drawColumns.filter((c) => (c.set ?? c.name) === seriesNames[0])
+                        : drawColumns,
+                  )
+                : undefined
+            }
           />
         )}
         {/* The drawing bar, over the desk above the graph, on a graph with axes. */}

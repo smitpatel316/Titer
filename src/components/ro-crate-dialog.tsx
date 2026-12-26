@@ -1,5 +1,5 @@
 // FAIR RO-Crate 1.1 Archive Builder & Verifier dialog (Roadmap D4-5b).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Input } from "../ui/controls";
 import type { ProvenanceProjectInput } from "../lib/provenance";
@@ -50,6 +50,21 @@ export function RoCrateDialog({
     initialInspection ?? null,
   );
   const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+
+  // Sweep 176 C6/C16: a reused dialog starts fresh on open — no stale
+  // title, built summary or inspection from the previous project.
+  useEffect(() => {
+    if (!open) return;
+    setTitle(defaultTitle);
+    setDescription("");
+    setBuilt(null);
+    setBuildError(null);
+    setInspection(initialInspection ?? null);
+    setVerifyError(null);
+    // Only the open transition resets; prop identity churn must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const preview = useMemo(
     () =>
@@ -86,7 +101,19 @@ export function RoCrateDialog({
         extraFiles,
       });
       setBuilt(res);
-      onBuildComplete?.(res);
+      if (onBuildComplete) {
+        onBuildComplete(res);
+      } else {
+        // No host save handler: download the archive here rather than
+        // reporting a build that saved nothing (sweep 176 C6).
+        const blob = new Blob([res.bytes as BlobPart], { type: "application/zip" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "ro-crate.zip";
+        a.click();
+        URL.revokeObjectURL(url);
+      }
     } catch (err) {
       setBuildError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -97,12 +124,23 @@ export function RoCrateDialog({
   const handleFileChange = async (file: File | undefined) => {
     if (!file) return;
     setVerifying(true);
+    // Sweep 176 C6: a new file invalidates the old inspection at once,
+    // and a corrupt archive is an error the user sees — not an
+    // unhandled rejection beside the previous file's verdict.
+    setInspection(null);
+    setVerifyError(null);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const res = onVerifyBytes
         ? await onVerifyBytes(bytes)
         : await inspectRoCrateArchive(bytes);
       setInspection(res);
+    } catch (err) {
+      setVerifyError(
+        err instanceof Error
+          ? `Couldn't verify "${file.name}": ${err.message}`
+          : `Couldn't verify "${file.name}" — it may not be a RO-Crate .zip archive.`,
+      );
     } finally {
       setVerifying(false);
     }
@@ -156,7 +194,10 @@ export function RoCrateDialog({
               <Input
                 data-testid="ro-crate-title"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setBuilt(null);
+                }}
               />
             </label>
             <label className="flex flex-col gap-1 text-small">
@@ -164,7 +205,10 @@ export function RoCrateDialog({
               <Input
                 data-testid="ro-crate-description"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setBuilt(null);
+                }}
                 placeholder="Methods summary or dataset notes"
               />
             </label>
@@ -173,7 +217,10 @@ export function RoCrateDialog({
                 type="checkbox"
                 data-testid="ro-crate-include-scripts"
                 checked={includeScriptsReadme}
-                onChange={(e) => setIncludeScriptsReadme(e.target.checked)}
+                onChange={(e) => {
+                  setIncludeScriptsReadme(e.target.checked);
+                  setBuilt(null);
+                }}
               />
               Include R scripts summary (scripts/README.txt)
             </label>
@@ -228,6 +275,16 @@ export function RoCrateDialog({
                 className="text-small"
               />
             </label>
+
+            {verifyError && (
+              <p
+                role="alert"
+                data-testid="ro-crate-verify-error"
+                className="rounded-md border border-support-red/40 bg-support-red/10 p-2.5 text-small text-support-red"
+              >
+                {verifyError}
+              </p>
+            )}
 
             {verifySummary ? (
               <div className="flex flex-col gap-2.5">

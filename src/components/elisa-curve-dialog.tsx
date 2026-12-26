@@ -1,5 +1,5 @@
 // ELISA 4PL Standard-Curve Fit, Recovery QC & Unknown Interpolation dialog (Roadmap S2-8).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Input } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -10,6 +10,69 @@ import {
   type ElisaUnknownInput,
   type ElisaUnknownStatus,
 } from "../lib/elisa-standard-curve";
+import { SampleDataBanner, workbenchTextareaCls } from "./sample-data-banner";
+
+// Sweep 176 C1/C3: the dialog is reachable from the workbench hub with
+// no host data, so standards/unknowns are editable paste-in text seeded
+// from the props — or from a labelled sample when no props are given,
+// with create-table disabled until the sample is edited.
+const SAMPLE_STANDARDS_TEXT = [
+  "0, 0.05, 0.06",
+  "1, 0.12, 0.13",
+  "5, 0.35, 0.37",
+  "25, 0.95, 1.02",
+  "100, 1.85, 1.92",
+  "500, 2.45, 2.52",
+].join("\n");
+const SAMPLE_UNKNOWNS_TEXT = ["Sample A, Ctrl, 1, 0.62, 0.65", "Sample B, Treated, 10, 1.40, 1.44"].join("\n");
+
+const standardsToText = (standards: readonly ElisaStandardPoint[]): string =>
+  standards.map((s) => [s.concentration, ...s.signals].join(", ")).join("\n");
+const unknownsToText = (unknowns: readonly ElisaUnknownInput[]): string =>
+  unknowns
+    .map((u) => [u.sample, u.group, u.dilutionFactor ?? 1, ...u.signals].join(", "))
+    .join("\n");
+
+function parseStandardsText(text: string): { standards: ElisaStandardPoint[]; error: string | null } {
+  const standards: ElisaStandardPoint[] = [];
+  for (const line of text.split(/\n+/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const parts = t.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (parts.length < 2 || parts.some((v) => !Number.isFinite(v))) {
+      return { standards: [], error: `Standards line "${t}" is not "concentration, signal[, signal…]" with numeric values.` };
+    }
+    standards.push({ concentration: parts[0]!, signals: parts.slice(1) });
+  }
+  return { standards, error: null };
+}
+
+function parseUnknownsText(text: string): { unknowns: ElisaUnknownInput[]; error: string | null } {
+  const unknowns: ElisaUnknownInput[] = [];
+  for (const line of text.split(/\n+/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const fields = t.split(",").map((f) => f.trim());
+    const [sample, group, dilutionText, ...signalTexts] = fields;
+    const dilution = Number(dilutionText);
+    const signals = signalTexts.map(Number);
+    if (
+      !sample ||
+      !group ||
+      signalTexts.length === 0 ||
+      !Number.isFinite(dilution) ||
+      dilution <= 0 ||
+      signals.some((v) => !Number.isFinite(v))
+    ) {
+      return {
+        unknowns: [],
+        error: `Unknowns line "${t}" is not "sample, group, dilution, signal[, signal…]" with a positive dilution and numeric signals.`,
+      };
+    }
+    unknowns.push({ sample, group, dilutionFactor: dilution, signals });
+  }
+  return { unknowns, error: null };
+}
 
 const STATUS_BADGE: Record<ElisaUnknownStatus, { label: string; cls: string }> = {
   "in-range": { label: "In range", cls: "bg-accent/15 text-accent" },
@@ -21,30 +84,69 @@ const STATUS_BADGE: Record<ElisaUnknownStatus, { label: string; cls: string }> =
 export function ElisaCurveDialog({
   open,
   onClose,
-  standards,
-  unknowns = [],
+  standards: standardsProp,
+  unknowns: unknownsProp,
   onCreateTable,
 }: {
   open: boolean;
   onClose: () => void;
-  standards: readonly ElisaStandardPoint[];
+  standards?: readonly ElisaStandardPoint[];
   unknowns?: readonly ElisaUnknownInput[];
   onCreateTable?: (table: TableData, result: ElisaCurveResult) => void;
 }) {
+  const isSample = standardsProp === undefined;
+  const seedStandards = standardsProp ? standardsToText(standardsProp) : SAMPLE_STANDARDS_TEXT;
+  const seedUnknowns = unknownsProp
+    ? unknownsToText(unknownsProp)
+    : standardsProp
+      ? ""
+      : SAMPLE_UNKNOWNS_TEXT;
+  const [standardsText, setStandardsText] = useState(seedStandards);
+  const [unknownsText, setUnknownsText] = useState(seedUnknowns);
   const [dilutionOverride, setDilutionOverride] = useState("");
+  const sampleUnedited = isSample && standardsText === seedStandards && unknownsText === seedUnknowns;
 
-  const effectiveUnknowns = useMemo(() => {
-    const parsed = Number(dilutionOverride);
-    const hasOverride = dilutionOverride.trim() !== "" && Number.isFinite(parsed) && parsed > 0;
-    return unknowns.map((u) => ({
-      ...u,
-      dilutionFactor: hasOverride ? parsed : u.dilutionFactor ?? 1,
-    }));
-  }, [unknowns, dilutionOverride]);
+  // Resync when the host supplies different data (sweep 176 C16); the
+  // content signature keeps an equivalent recreated array from
+  // clobbering the user's edits.
+  const seedSignature = `${seedStandards}\u0000${seedUnknowns}`;
+  useEffect(() => {
+    setStandardsText(seedStandards);
+    setUnknownsText(seedUnknowns);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedSignature]);
 
+  const parsedStandards = useMemo(() => parseStandardsText(standardsText), [standardsText]);
+  const parsedUnknowns = useMemo(() => parseUnknownsText(unknownsText), [unknownsText]);
+
+  // Sweep 176 C4: an invalid dilution override is an error, never a
+  // silent fall-back to the per-sample dilution.
+  const overrideText = dilutionOverride.trim();
+  const overrideValue = Number(overrideText);
+  const overrideInvalid =
+    overrideText !== "" && (!Number.isFinite(overrideValue) || overrideValue <= 0);
+
+  const effectiveUnknowns = useMemo(
+    () =>
+      parsedUnknowns.unknowns.map((u) => ({
+        ...u,
+        dilutionFactor: overrideText !== "" && !overrideInvalid ? overrideValue : u.dilutionFactor ?? 1,
+      })),
+    [parsedUnknowns, overrideText, overrideInvalid, overrideValue],
+  );
+
+  const inputError =
+    parsedStandards.error ??
+    parsedUnknowns.error ??
+    (overrideInvalid
+      ? `Dilution override "${overrideText}" is not a positive number — clear it to use each sample's own dilution.`
+      : null);
   const result = useMemo(
-    () => fitAndInterpolateElisa4pl(standards, effectiveUnknowns),
-    [standards, effectiveUnknowns],
+    () =>
+      inputError
+        ? { error: inputError }
+        : fitAndInterpolateElisa4pl(parsedStandards.standards, effectiveUnknowns),
+    [inputError, parsedStandards, effectiveUnknowns],
   );
 
   return (
@@ -59,7 +161,7 @@ export function ElisaCurveDialog({
           <Button
             variant="accent"
             data-testid="elisa-create-table"
-            disabled={"error" in result}
+            disabled={"error" in result || sampleUnedited}
             onClick={() => {
               if (!("error" in result)) onCreateTable(result.table, result);
             }}
@@ -69,6 +171,30 @@ export function ElisaCurveDialog({
         ) : undefined
       }
     >
+      <div className="flex flex-col gap-3">
+        {sampleUnedited && <SampleDataBanner testId="elisa-sample-banner" />}
+        <div className="grid grid-cols-1 gap-2 text-small sm:grid-cols-2">
+          <label className="flex flex-col gap-1">
+            <span className="text-secondary">Standards — one per line: concentration, signal[, signal…]</span>
+            <textarea
+              data-testid="elisa-standards-input"
+              rows={5}
+              value={standardsText}
+              onChange={(e) => setStandardsText(e.target.value)}
+              className={workbenchTextareaCls}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-secondary">Unknowns — one per line: sample, group, dilution, signal[, signal…]</span>
+            <textarea
+              data-testid="elisa-unknowns-input"
+              rows={5}
+              value={unknownsText}
+              onChange={(e) => setUnknownsText(e.target.value)}
+              className={workbenchTextareaCls}
+            />
+          </label>
+        </div>
       {"error" in result ? (
         <div
           role="alert"
@@ -202,6 +328,7 @@ export function ElisaCurveDialog({
           )}
         </div>
       )}
+      </div>
     </Dialog>
   );
 }

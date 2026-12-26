@@ -2,7 +2,11 @@
 // Q6-5 regression tests: structured accessible graph summaries for screen readers.
 // Run: node --import tsx tests/graph-a11y-summary.ts
 import { ok, strictEqual } from "node:assert/strict";
-import { buildGraphSummaryRows, describeGraphForScreenReader } from "../src/views/graphs/graph-a11y";
+import {
+  buildGraphSummaryRows,
+  describeGraphForScreenReader,
+  drawnGraphSets,
+} from "../src/views/graphs/graph-a11y";
 import type { TableData } from "../src/store/types";
 
 let passed = 0;
@@ -80,6 +84,58 @@ check("sweep173 C5: XY summary excludes X; overflow-safe mean/median; maxSeries 
   ok(Number.isFinite(rows[0]!.median!), "median of two 1e308 must be finite");
   const desc = describeGraphForScreenReader({ graphType: "xy-scatter", data: xy, tableType: "xy", maxSeriesInSummary: -3 });
   strictEqual(desc.truncatedSeries, 1);
+});
+
+check("sweep176 C2: summary describes drawn sets, hidden series, derived columns, axes and row count", () => {
+  const data: TableData = {
+    columns: ["Title", "Control", "Treated", "Hidden"],
+    rows: [
+      ["1", "10", "2", "100"],
+      ["2", "20", "4", "200"],
+    ],
+  };
+  const column = (name: string, values: number[]) => ({
+    name,
+    cells: values.map(String),
+    byRow: values,
+    values,
+    rows: values.map((_, i) => i),
+  });
+  const control = column("Control", [10, 20]);
+  const treated = column("Treated", [2, 4]);
+  const hidden = column("Hidden", [100, 200]);
+  const dataset = {
+    titles: ["1", "2"],
+    columns: [control, treated, hidden],
+    numeric: [control, treated, hidden],
+    sets: [
+      { name: "Control", columns: [control] },
+      { name: "Treated", columns: [treated] },
+      { name: "Hidden", columns: [hidden] },
+    ],
+    nested: [],
+    summary: null,
+  } as never;
+  const drawn = drawnGraphSets(dataset, "column", ["Control", "Treated"], [control, treated]);
+  const desc = describeGraphForScreenReader({
+    title: "Drawn only",
+    graphType: "mean-error",
+    xLabel: "Group",
+    yLabel: "Signal",
+    data,
+    drawnSets: drawn,
+    rowCount: 2,
+  });
+  ok(desc.longDescription.includes("2 rows"));
+  ok(desc.longDescription.includes("X axis: Group"));
+  ok(desc.longDescription.includes("Y axis: Signal"));
+  ok(desc.longDescription.includes("Control"));
+  ok(!desc.longDescription.includes("Hidden"));
+
+  const derivedColumn = column("log2FC", [1.5, -2]);
+  const derived = drawnGraphSets(dataset, "column", ["log2FC"], [derivedColumn]);
+  strictEqual(derived.length, 1);
+  strictEqual(derived[0]!.name, "log2FC");
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

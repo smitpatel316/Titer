@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap D4-4b unit tests: buildProjectRScripts batch wrapper.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { buildProjectRScripts } from "../src/lib/r-script-batch";
 import { R_VERSION, WEBR_VERSION } from "../src/stats/webr";
 import type { AnalysisType } from "../src/stats/types";
@@ -67,6 +68,12 @@ check("surfaces explicit refusal reason for unsupported analysis types", () => {
   strictEqual(bundle.refusedCount, 1);
   strictEqual(bundle.entries[0]!.result.supported, false);
   ok(bundle.entries[0]!.result.reason.length > 0);
+});
+
+check("sweep176 C5: initial analysis applies once, tab clicks are not reset", () => {
+  const src = readFileSync("src/components/r-script-dialog.tsx", "utf8");
+  ok(src.includes("appliedInitialRef"));
+  ok(src.includes("appliedInitialRef.current !== initialKey"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

@@ -36,29 +36,72 @@ export function ExportPreflightDialog({ open, onClose }: { open: boolean; onClos
   const [requireOutlined, setRequireOutlined] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const report: PreflightReport | null = React.useMemo(() => {
-    if (!bytes || !format) return null;
+  // Sweep 176 C8: an inspect failure is shown, never swallowed into a
+  // blank report beside the filename.
+  const inspected = React.useMemo((): { report: PreflightReport | null; error: string | null } => {
+    if (!bytes || !format) return { report: null, error: null };
     try {
-      return inspectExportPreflight(bytes, format, {
-        journal: journal || undefined,
-        requireOutlinedText: requireOutlined,
-      });
-    } catch {
-      return null;
+      return {
+        report: inspectExportPreflight(bytes, format, {
+          journal: journal || undefined,
+          requireOutlinedText: requireOutlined,
+        }),
+        error: null,
+      };
+    } catch (err) {
+      return {
+        report: null,
+        error:
+          err instanceof Error
+            ? `Couldn't inspect ${fileName ?? "that file"}: ${err.message}`
+            : `Couldn't inspect ${fileName ?? "that file"} — it may be corrupt or not a real ${format.toUpperCase()} export.`,
+      };
     }
-  }, [bytes, format, journal, requireOutlined]);
+  }, [bytes, format, journal, requireOutlined, fileName]);
+  const report = inspected.report;
 
+  // A fresh dialog every time it opens (it stays mounted when closed).
+  React.useEffect(() => {
+    if (!open) return;
+    setFileName(null);
+    setBytes(null);
+    setFormat(null);
+    setError(null);
+  }, [open]);
+
+  const readTokenRef = React.useRef(0);
   const onFile = async (file: File | undefined) => {
+    const token = ++readTokenRef.current;
     setError(null);
     if (!file) return;
     const fmt = formatOf(file.name);
     if (!fmt) {
+      // An invalid pick clears the previous file's report too.
+      setFileName(null);
+      setBytes(null);
+      setFormat(null);
       setError("Choose a PDF, EPS or TIFF figure export.");
       return;
     }
-    setFileName(file.name);
-    setFormat(fmt);
-    setBytes(new Uint8Array(await file.arrayBuffer()));
+    // Clear first, then publish name/format/bytes together once read —
+    // picking A then B can never leave B's name over A's bytes.
+    setFileName(null);
+    setBytes(null);
+    setFormat(null);
+    try {
+      const nextBytes = new Uint8Array(await file.arrayBuffer());
+      if (readTokenRef.current !== token) return;
+      setFileName(file.name);
+      setFormat(fmt);
+      setBytes(nextBytes);
+    } catch (err) {
+      if (readTokenRef.current !== token) return;
+      setError(
+        err instanceof Error
+          ? `Couldn't read "${file.name}": ${err.message}`
+          : `Couldn't read "${file.name}".`,
+      );
+    }
   };
 
   return (
@@ -104,9 +147,9 @@ export function ExportPreflightDialog({ open, onClose }: { open: boolean; onClos
             Require outlined text (no font references)
           </label>
         </div>
-        {error && (
+        {(error || inspected.error) && (
           <p role="alert" className="text-red-700 dark:text-red-400">
-            {error}
+            {error ?? inspected.error}
           </p>
         )}
         {report && (

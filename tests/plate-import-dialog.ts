@@ -82,4 +82,26 @@ check("384-well subplate header (24 columns) parses and merges cleanly", () => {
   strictEqual(res.merged.data.rows.length, 22);
 });
 
+check("sweep176 C9: reference grid equal to primary is refused, not self-subtracted", () => {
+  const res = computePlateImportPreview({
+    readerText: EXAMPLE_96_READER,
+    mapText: EXAMPLE_96_MAP,
+    gridIndex: 0,
+    referenceGridIndex: 0,
+    subtractBlanks: true,
+    outputType: "xy",
+  });
+  strictEqual(res.merged, null);
+  ok(res.error !== null && res.error.includes("same read as the primary"));
+});
+
+check("sweep176 C9: over-cap reader text names the size limit instead of an empty preview", () => {
+  const res = computePlateImportPreview({
+    readerText: "x".repeat(64 * 1024 * 1024 + 1),
+    mapText: EXAMPLE_96_MAP,
+  });
+  strictEqual(res.merged, null);
+  ok(res.error !== null && res.error.includes("64 MB"));
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -51,6 +51,16 @@ export function parseDelimitedText(text: string): string[][] {
 
 /** Pure helper computing detected grids, parsed plate map, and pivoted table preview. */
 export function computePlateImportPreview(input: PlateImportPreviewInput): PlateImportPreview {
+  // Sweep 176 C9: over-cap text is an explicit error, not an empty
+  // preview that looks like no data.
+  if (input.readerText.length > MAX_PLATE_IMPORT_CHARS || input.mapText.length > MAX_PLATE_IMPORT_CHARS) {
+    return {
+      grids: [],
+      plateMap: null,
+      merged: null,
+      error: `That paste is larger than the ${Math.round(MAX_PLATE_IMPORT_CHARS / (1024 * 1024))} MB plate-import limit — split the reader export or trim it before importing.`,
+    };
+  }
   const readerRows = parseDelimitedText(input.readerText);
   if (readerRows.length === 0) {
     return { grids: [], plateMap: null, merged: null, error: null };
@@ -80,6 +90,17 @@ export function computePlateImportPreview(input: PlateImportPreviewInput): Plate
     };
   }
   const gridIndex = Math.min(Math.max(0, input.gridIndex ?? 0), grids.length - 1);
+  // Sweep 176 C9: the primary grid as its own reference subtracts the
+  // read from itself and zeroes every well — refuse it by name.
+  if (input.referenceGridIndex != null && input.referenceGridIndex === gridIndex) {
+    return {
+      grids,
+      plateMap,
+      merged: null,
+      error:
+        "The reference wavelength is the same read as the primary — subtracting it from itself would zero every well. Pick a different reference read, or None.",
+    };
+  }
   const subtractGridIndex =
     input.referenceGridIndex != null && input.referenceGridIndex >= 0 && input.referenceGridIndex < grids.length
       ? input.referenceGridIndex
@@ -162,6 +183,11 @@ export function PlateImportDialog({ open, onClose, onImport }: PlateImportDialog
     [readerText, mapText, gridIndex, refGridIndex, subtractBlanks, outputType],
   );
 
+  // The select shows the grid the preview actually uses, even after
+  // the reader text shrinks to fewer grids (sweep 176 C9).
+  const effectiveGridIndex =
+    preview.grids.length === 0 ? 0 : Math.min(gridIndex, preview.grids.length - 1);
+
   const loadExample = () => {
     setReaderText(EXAMPLE_96_READER);
     setMapText(EXAMPLE_96_MAP);
@@ -234,7 +260,7 @@ export function PlateImportDialog({ open, onClose, onImport }: PlateImportDialog
             <span>Primary read:</span>
             <select
               id="plate-primary-grid"
-              value={gridIndex}
+              value={effectiveGridIndex}
               onChange={(e) => setGridIndex(Number(e.target.value))}
               className="rounded border border-separator bg-control px-2 py-1"
             >
@@ -260,8 +286,13 @@ export function PlateImportDialog({ open, onClose, onImport }: PlateImportDialog
             >
               <option value="none">None</option>
               {preview.grids.map((g, i) => (
-                <option key={`ref-${g.label}-${i}`} value={String(i)}>
+                <option
+                  key={`ref-${g.label}-${i}`}
+                  value={String(i)}
+                  disabled={i === effectiveGridIndex}
+                >
                   {g.label || `Read ${i + 1}`}
+                  {i === effectiveGridIndex ? " (primary)" : ""}
                 </option>
               ))}
             </select>

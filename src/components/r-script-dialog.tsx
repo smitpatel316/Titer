@@ -1,5 +1,5 @@
 // Reproducible R Script Viewer & Project Script Exporter dialog (Roadmap D4-4b).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import { copyTextToClipboard } from "../lib/clipboard-text";
@@ -32,11 +32,24 @@ export function RScriptDialog({
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
+  // Sweep 176 C5: the initial analysis applies on open (or when the
+  // host changes it), never on every tab click — the old effect
+  // depended on activeId and reset the tab the user just chose.
+  const appliedInitialRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
-    if (initialAnalysisId && bundle.entries.some((e) => e.analysisId === initialAnalysisId)) {
-      setActiveId(initialAnalysisId);
-    } else if (!bundle.entries.some((e) => e.analysisId === activeId)) {
+    if (!open) {
+      appliedInitialRef.current = null;
+      return;
+    }
+    const initialKey = initialAnalysisId ?? "";
+    if (appliedInitialRef.current !== initialKey) {
+      appliedInitialRef.current = initialKey;
+      if (initialAnalysisId && bundle.entries.some((e) => e.analysisId === initialAnalysisId)) {
+        setActiveId(initialAnalysisId);
+        return;
+      }
+    }
+    if (!bundle.entries.some((e) => e.analysisId === activeId)) {
       setActiveId(bundle.entries[0]?.analysisId ?? "");
     }
   }, [open, initialAnalysisId, bundle.entries, activeId]);

@@ -1,21 +1,13 @@
 // Interactive Outlier Detection Suite Panel: Grubbs, Tukey IQR & Modified Z (Roadmap S2-17).
 import { useMemo, useState } from "react";
 import { detectOutliers, type OutlierMethod } from "../stats/column/outlier-suite";
+import { invalidTokensMessage, parseStrictNumberList } from "../lib/strict-numeric-list";
 
 const METHODS: { id: OutlierMethod; label: string }[] = [
   { id: "grubbs", label: "Grubbs" },
   { id: "tukey", label: "Tukey IQR" },
   { id: "modified-z", label: "Modified Z" },
 ];
-
-function parseNums(raw: string): number[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isFinite);
-}
 
 export function OutlierSuitePanel({
   initialValues = [10, 10.2, 9.8, 10.1, 9.9, 50],
@@ -25,9 +17,15 @@ export function OutlierSuitePanel({
   const [method, setMethod] = useState<OutlierMethod>("grubbs");
   const [text, setText] = useState(initialValues.join(", "));
 
+  // Sweep 176 C4: invalid tokens are named, never silently dropped.
+  const parsed = useMemo(() => parseStrictNumberList(text), [text]);
+  const inputError = invalidTokensMessage(parsed.invalid, "Values");
   const result = useMemo(
-    () => detectOutliers(parseNums(text), { method }),
-    [text, method],
+    () =>
+      inputError
+        ? { error: inputError }
+        : detectOutliers(parsed.values, { method }),
+    [inputError, parsed, method],
   );
 
   return (
