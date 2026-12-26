@@ -3937,6 +3937,120 @@ export async function convertPrism(
         report.analyses.push(name);
         await linkRocResultDatasets(sheet, analysisUid, rocParentId, node.id);
       }
+    } else if (
+      analysisClass === "BLAND_ALTMAN" ||
+      analysisClass === "DEMING_REGRESSION" ||
+      analysisClass === "AREA_UNDER_CURVE"
+    ) {
+      // Seq963d specimens (real Prism 11.2): Bland-Altman A_MINUS_B
+      // over two method datasets, Deming EQUAL_SD/DIFFERENT_SD over
+      // one Y dataset, AUC baseline/peak-height/calcPositivePeaksOnly
+      // over Y datasets. Unobserved variants register named.
+      const content = (params?.content ?? {}) as Record<string, any>;
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        return cols.length > 1 ? cols[0].replace(/_MEAN$/, "") : cols[0];
+      };
+      const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      const badInputs =
+        inputNames.some((n) => n === undefined) || new Set(inputNames).size !== inputNames.length;
+      if (analysisClass === "BLAND_ALTMAN") {
+        const aUid = content.data?.methodAID?.col?.uid;
+        const bUid = content.data?.methodBID?.col?.uid;
+        const aName = setNameOf(aUid);
+        const bName = setNameOf(bUid);
+        if (content.calc?.type !== "A_MINUS_B" || !aName || !bName || aName === bName) {
+          report.analysesUnsupported.push(
+            `${name} (BLAND_ALTMAN — calc type ${content.calc?.type ?? "unknown"} or method datasets missing/identical; only A_MINUS_B was captured, seq963d)`,
+          );
+          continue;
+        }
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId,
+          analysisType: "bland-altman",
+          analysisParams: { sets: [aName, bName] } as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(name);
+      } else if (analysisClass === "DEMING_REGRESSION") {
+        const sdType = content.model?.sdType;
+        const xSD = content.model?.xSD;
+        const ySD = content.model?.ySD;
+        if (
+          parentEntry?.format !== "xy" ||
+          inputs.length !== 1 ||
+          badInputs ||
+          (sdType !== "EQUAL_SD" && sdType !== "DIFFERENT_SD") ||
+          !(typeof xSD === "number" && xSD > 0) ||
+          !(typeof ySD === "number" && ySD > 0)
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (DEMING_REGRESSION — source table ${parentEntry?.format ?? "unknown"}, ${inputs.length} input dataset(s), sdType ${sdType ?? "unknown"}; captured shape is one Y dataset on an XY table with EQUAL_SD/DIFFERENT_SD, seq963d)`,
+          );
+          continue;
+        }
+        if (content.data?.handleReplicatesAs !== undefined && content.data.handleReplicatesAs !== "INDIVIDUAL")
+          warn(`handleReplicatesAs ${content.data.handleReplicatesAs} is not transferred — Titer treats each replicate as an individual point.`);
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId,
+          analysisType: "deming-regression",
+          analysisParams: {
+            y: inputNames[0],
+            lambda: sdType === "EQUAL_SD" ? 1 : (ySD / xSD) ** 2,
+          } as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(name);
+      } else {
+        const baseline = content.calc?.baseline;
+        const peak = content.calc?.peak;
+        if (
+          parentEntry?.format !== "xy" ||
+          inputs.length < 1 ||
+          badInputs ||
+          baseline?.useSpecificValue !== true ||
+          typeof baseline?.value !== "number" ||
+          !Number.isFinite(baseline.value) ||
+          peak?.height?.definePeakByAmplitudePercentage !== true ||
+          typeof peak?.height?.minimumAmplitudePercentage !== "number" ||
+          peak?.width?.ignoreNarrowPeak === true
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (AREA_UNDER_CURVE — source table ${parentEntry?.format ?? "unknown"} or baseline/peak options outside the captured shape: specific baseline value, peak height as % of Y range, no narrow-peak ignoring, seq963d)`,
+          );
+          continue;
+        }
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId,
+          analysisType: "area-under-curve",
+          analysisParams: {
+            baseline: baseline.value,
+            ignorePeaksBelow: peak.height.minimumAmplitudePercentage,
+            peaksAboveBaselineOnly: peak.calcPositivePeaksOnly === true,
+            sets: inputNames as string[],
+          } as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(name);
+      }
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);
     }

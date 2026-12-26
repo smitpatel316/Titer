@@ -369,7 +369,7 @@ check("union value lists stay in sync with the 66 analysis types and 69 graph ty
   strictEqual(ANALYSIS_TYPE_VALUES.length, 66);
   strictEqual(new Set(ANALYSIS_TYPE_VALUES).size, 66, "no duplicate analysis types");
   strictEqual(ANALYSIS_TYPE_VALUES[0], "descriptive-statistics");
-  strictEqual(ANALYSIS_TYPE_VALUES[63], "plot-function");
+  strictEqual(ANALYSIS_TYPE_VALUES[65], "plot-function");
   strictEqual(GRAPH_TYPE_VALUES.length, 69);
   strictEqual(new Set(GRAPH_TYPE_VALUES).size, 69, "no duplicate graph types");
   strictEqual(GRAPH_TYPE_VALUES[0], "individual");

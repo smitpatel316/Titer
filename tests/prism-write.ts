@@ -2157,12 +2157,22 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
         analysisParams: {} },
       a_roc: { id: "a_roc", type: "analysis", name: "ROC", parentId: "t_mv", analysisType: "roc-curve",
         analysisParams: {} },
+      t_xy963: { id: "t_xy963", type: "table", name: "XY963", parentId: null, tableType: "xy",
+        data: { columns: ["Title", "X", "MethodA:Y1", "MethodB:Y1"],
+          rows: [[null,"1","10.2","10.6"],[null,"2","20.1","20.9"],[null,"3","29.8","30.4"],[null,"4","40.3","41.2"]] } },
+      a_ba: { id: "a_ba", type: "analysis", name: "BA", parentId: "t_xy963", analysisType: "bland-altman",
+        analysisParams: { sets: ["MethodA", "MethodB"] } },
+      a_deming: { id: "a_deming", type: "analysis", name: "Deming", parentId: "t_xy963", analysisType: "deming-regression",
+        analysisParams: { y: "MethodB", lambda: 4 } },
+      a_auc: { id: "a_auc", type: "analysis", name: "AUC", parentId: "t_xy963", analysisType: "area-under-curve",
+        analysisParams: { baseline: 0, ignorePeaksBelow: 0, peaksAboveBaselineOnly: false } },
     },
-    rootOrder: ["t_grp", "t_cont", "t_mv"],
+    rootOrder: ["t_grp", "t_cont", "t_mv", "t_xy963"],
     childOrder: {
       t_grp: ["a_2way", "a_2none", "a_2rows", "a_2np", "a_2cells"],
       t_cont: ["a_fisher", "a_chi", "a_yates"],
       t_mv: ["a_corr", "a_spear", "a_mlr", "a_mlr_cat", "a_logi", "a_desc", "a_roc"],
+      t_xy963: ["a_ba", "a_deming", "a_auc"],
     },
     activeNodeId: "t_grp",
   };
@@ -2236,6 +2246,21 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     logi?.params.content.diagnostics.roc === true &&
     JSON.stringify(logi?.sheet.inputDataSets.map((i: any) => i.title)) === JSON.stringify(["Y", "X1", "X2"]),
     JSON.stringify(logi?.params.content.model ?? null));
+  const ba = byTitle.get("BA");
+  const dem = byTitle.get("Deming");
+  const auc963 = byTitle.get("AUC");
+  check("W18e3 BA/Deming/AUC write seq963d specimen shapes",
+    ba?.sheet.analysisClass === "BLAND_ALTMAN" &&
+    ba?.params.content.calc.type === "A_MINUS_B" &&
+    ba?.params.content.data.methodAID.col.title === "MethodA:Y1" &&
+    dem?.sheet.analysisClass === "DEMING_REGRESSION" &&
+    dem?.params.content.model.sdType === "DIFFERENT_SD" &&
+    dem?.params.content.model.ySD === 2 &&
+    dem?.params.content.graph.regressionLineRange.minX.value === 1 &&
+    auc963?.sheet.analysisClass === "AREA_UNDER_CURVE" &&
+    auc963?.params.content.calc.peak.height.minimumAmplitudePercentage === 0 &&
+    auc963?.params.content.calc.peak.calcPositivePeaksOnly === false,
+    JSON.stringify([ba?.params.content, dem?.params.content.model, auc963?.params.content.calc]));
   check("W18f unobserved variants register, not guessed (seq 963)",
     written.report.analysesNotWritten.some((x) => x.startsWith("2way nonparametric") && x.includes("nonparametric")) &&
     written.report.analysesNotWritten.some((x) => x.startsWith("2way cells") && x.includes("cells")) &&
@@ -2256,7 +2281,10 @@ const analyses = Object.values(project.nodes).filter((n) => n.type === "analysis
     backTypes.filter((x) => x.includes(":chi-square")).length === 3 &&
     backTypes.some((x) => x.includes(":correlation-matrix")) &&
     backTypes.some((x) => x.includes(":multiple-regression")) &&
-    backTypes.some((x) => x.includes(":multiple-logistic-regression")),
+    backTypes.some((x) => x.includes(":multiple-logistic-regression")) &&
+    backTypes.some((x) => x.includes(":bland-altman")) &&
+    backTypes.some((x) => x.includes(":deming-regression")) &&
+    backTypes.some((x) => x.includes(":area-under-curve")),
     backTypes.join("; "));
   const back2 = backNodes.find((n) => n.name === "2way Sidak");
   const backFisher = backNodes.find((n) => n.name === "Fisher BP");

@@ -2560,7 +2560,10 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
         node.analysisType === "descriptive-statistics" ||
         node.analysisType === "roc-curve" ||
         node.analysisType === "nested-t-test" ||
-        node.analysisType === "nested-anova"
+        node.analysisType === "nested-anova" ||
+        node.analysisType === "bland-altman" ||
+        node.analysisType === "deming-regression" ||
+        node.analysisType === "area-under-curve"
       ) {
         // Seq 963 tranches: two-way ANOVA (TWO_WAY_ANOVA),
         // contingency (CONTINGENCY_TABLE), correlation (CORRELATION),
@@ -3488,6 +3491,115 @@ export async function writePrism(project: ProjectFilePayload, appVersion: string
                   dfMethod: "KENWARD_ROGER",
                   swapDirection: true,
                   significanceLevel: 0.05,
+                },
+                output: output963,
+              },
+            );
+          }
+        } else if (kind === "bland-altman" || kind === "deming-regression" || kind === "area-under-curve") {
+          // Seq963d specimens captured Dec 25 2026 in real Prism 11.2
+          // (r1 starter): BLAND_ALTMAN A_MINUS_B, DEMING_REGRESSION
+          // EQUAL_SD / DIFFERENT_SD, AREA_UNDER_CURVE baseline +
+          // peak height % + calcPositivePeaksOnly true/false.
+          if (kind === "bland-altman") {
+            if (table.tableType !== "column" && table.tableType !== "xy")
+              reasons.push(`its table “${table.name}” is not a Column or XY table`);
+            const titles = setsParam963() ?? defaultTitles963.slice(0, 2);
+            if (titles.length !== 2) reasons.push(`needs exactly 2 data sets, found ${titles.length}`);
+            const inputs = resolveInputs963(titles);
+            if (reasons.length > 0) {
+              report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+              continue;
+            }
+            emit963(
+              "BLAND_ALTMAN",
+              "analyses/bland_altman/parameters.schema.json",
+              "0.0.0",
+              { major: 0, minor: 0, subminor: 0, build: 0 },
+              inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                data: { methodAID: colOf(inputs[0]), methodBID: colOf(inputs[1]) },
+                calc: { type: "A_MINUS_B" },
+                graph: { create: true },
+                output: output963,
+              },
+            );
+          } else if (kind === "deming-regression") {
+            if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+            const lambda = typeof params.lambda === "number" ? params.lambda : 1;
+            if (!Number.isFinite(lambda) || lambda <= 0) reasons.push("its error-variance ratio (lambda) must be a finite number greater than 0");
+            const yTitle = typeof params.y === "string" ? params.y : undefined;
+            if (params.y !== undefined && yTitle === undefined) reasons.push("its Y dataset name is malformed");
+            const inputs = resolveInputs963(yTitle ? [yTitle] : defaultTitles963.slice(0, 1));
+            if (!inputs.length && reasons.length === 0) reasons.push(`table “${table.name}” has no Y datasets`);
+            // Regression line range: specimen carries the X data range.
+            const xVals: number[] = [];
+            for (let r = 0; r < rowCount963All; r++) {
+              const v = parseCell(cell963(0, r));
+              if (v !== null) xVals.push(v);
+            }
+            if (reasons.length > 0) {
+              report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+              continue;
+            }
+            emit963(
+              "DEMING_REGRESSION",
+              "analyses/deming_regression/parameters.schema.json",
+              "0.0.0",
+              { major: 0, minor: 0, subminor: 0, build: 0 },
+              inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                data: { handleReplicatesAs: "INDIVIDUAL" },
+                model:
+                  lambda === 1
+                    ? { sdType: "EQUAL_SD", xSD: 1.0, ySD: 1.0 }
+                    : { sdType: "DIFFERENT_SD", xSD: 1.0, ySD: Math.sqrt(lambda) },
+                calc: {
+                  yCI: { enabled: true, x: 0.0 },
+                  interpolation: false,
+                  modelComparisonTest: false,
+                  departureFromLinearityTest: false,
+                },
+                graph: {
+                  regressionLineRange: {
+                    minX: { isAuto: true, value: xVals.length ? Math.min(...xVals) : 0 },
+                    maxX: { isAuto: true, value: xVals.length ? Math.max(...xVals) : 0 },
+                  },
+                },
+                output: output963,
+              },
+            );
+          } else {
+            if (table.tableType !== "xy") reasons.push(`its table “${table.name}” is not an XY table`);
+            const baseline = typeof params.baseline === "number" ? params.baseline : 0;
+            if (!Number.isFinite(baseline)) reasons.push("its baseline must be a finite number");
+            const ignore = typeof params.ignorePeaksBelow === "number" ? params.ignorePeaksBelow : 0;
+            if (!Number.isFinite(ignore) || ignore < 0 || ignore > 100)
+              reasons.push("its ignore-peaks threshold must be between 0 and 100% of the Y range");
+            const inputs = resolveInputs963(setsParam963() ?? defaultTitles963);
+            if (!inputs.length && reasons.length === 0) reasons.push(`table “${table.name}” has no Y datasets`);
+            if (reasons.length > 0) {
+              report.analysesNotWritten.push(`${node.name} (${kind} — ${reasons.join("; ")})`);
+              continue;
+            }
+            emit963(
+              "AREA_UNDER_CURVE",
+              "analyses/area_under_curve/parameters.schema.json",
+              "0.0.0",
+              { major: 0, minor: 0, subminor: 0, build: 0 },
+              inputs.map(({ uid, title, idx }) => ({ uid, title, idx })),
+              {
+                calc: {
+                  baseline: { useSpecificValue: true, value: baseline, firstRowsMeanCount: 1, lastRowsMeanCount: 0 },
+                  peak: {
+                    height: {
+                      definePeakByAmplitudePercentage: true,
+                      minimumAmplitudePercentage: ignore,
+                      minimumYUnitCount: 0.0,
+                    },
+                    width: { ignoreNarrowPeak: false, adjacentPointCount: 2 },
+                    calcPositivePeaksOnly: params.peaksAboveBaselineOnly === true,
+                  },
                 },
                 output: output963,
               },

@@ -81,6 +81,7 @@ const legs = new Map([
   ["plane30", [npm, "run", "test:plane30"]],
   ["plane31", [npm, "run", "test:plane31"]],
   ["fcs-open", [npm, "run", "test:fcs-open"]],
+  ["meta-nca-wiring", [npm, "run", "test:meta-nca-wiring"]],
   ["flow-axis-gate", [npm, "run", "test:flow-axis-gate"]],
   ["fcs-lane-a", [npm, "run", "test:fcs-lane-a"]],
   ["fcs-lane-c", [npm, "run", "test:fcs-lane-c"]],

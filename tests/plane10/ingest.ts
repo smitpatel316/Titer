@@ -145,7 +145,7 @@ check("validator key mirrors match the source unions exactly (drift pin)", () =>
     return [...m![1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]!);
   };
   deepStrictEqual([...ANALYSIS_TYPE_KEYS].sort(), extract("src/stats/types.ts", "AnalysisType").sort());
-  equal(ANALYSIS_TYPE_KEYS.length, 64);
+  equal(ANALYSIS_TYPE_KEYS.length, 66);
   deepStrictEqual([...GRAPH_TYPE_KEYS].sort(), extract("src/store/types.ts", "GraphType").sort());
 });
 

@@ -76,7 +76,7 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
   check("L6 ai starter prompt: 66 analysis types, 64 graph types plus flow, merge formats incl. .pzf (seq 787 decision), this machine", () => {
     const src = readFileSync("src/lib/ai-prompt.ts", "utf8");
     // 64 since ICC + kappa joined the union (plane30 lane D).
-    ok(src.includes("66 analysis types"), "the AnalysisType union and the params schema both hold 64");
+    ok(src.includes("66 analysis types"), "the AnalysisType union and the params schema both hold 66");
     ok(!src.includes("62 analysis types"), "62 is stale (pre ICC/kappa)");
     ok(!src.includes("61 analysis types"), "61 is stale (pre competing-risks)");
     ok(!src.includes("53 analysis types"), "53 is stale");
