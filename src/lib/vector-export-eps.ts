@@ -1,4 +1,5 @@
 // PostScript / EPS vector backend and WinAnsi re-encoding prolog.
+import { glyphTextToPathSegs } from "./vector-glyph-paths";
 import { validateExportColorMode, type ColorMode } from "./vector-export-color";
 import {
   DEFAULT_PRESENTATION,
@@ -59,6 +60,10 @@ function blendTowardWhite(p: Paint, opacity: number): Paint {
 
 class EpsBackend implements Backend {
   ops: string[] = [];
+  private textAsPaths: boolean;
+  constructor(textAsPaths = false) {
+    this.textAsPaths = textAsPaths;
+  }
   save(): void {
     this.ops.push("gsave");
   }
@@ -132,6 +137,23 @@ class EpsBackend implements Backend {
     fill: Paint,
     opacity: number,
   ): void {
+    if (this.textAsPaths) {
+      const segs = glyphTextToPathSegs(text, x, y, size, anchor);
+      if (segs.length === 0) return;
+      this.drawPath(
+        segs,
+        { kind: "none" },
+        opacity,
+        "nonzero",
+        fill,
+        size * (bold ? 0.115 : 0.08),
+        opacity,
+        undefined,
+        "round",
+        "round",
+      );
+      return;
+    }
     const f = fill.kind === "none" ? fill : blendTowardWhite(fill, opacity);
     if (f.kind === "none") return;
     const runs = pdfTextRuns(text, "EPS");
@@ -174,12 +196,16 @@ function psFontName(family: string, bold: boolean): string {
   }
 }
 
-export function svgToEps(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
+export function svgToEps(
+  svg: string,
+  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+): Uint8Array {
   const colorMode = opts?.colorMode ?? "color";
+  const textAsPaths = opts?.textAsPaths ?? false;
   validateExportColorMode("eps", colorMode);
   const { root, state, width, height } = prepare(svg);
   if (opts?.transparentBackground) stripBackgroundRect(root, width, height);
-  const backend = new EpsBackend();
+  const backend = new EpsBackend(textAsPaths);
   const wPt = (width * 72) / 96;
   const hPt = (height * 72) / 96;
   backend.ops.push(`0 ${fmt(hPt)} translate 0.75 -0.75 scale`);
@@ -190,7 +216,7 @@ export function svgToEps(svg: string, opts?: { colorMode?: ColorMode; transparen
     "%%Title: Titer graph export",
     `%%BoundingBox: 0 0 ${fmt(wPt)} ${fmt(hPt)}`,
     "%%EndComments",
-    ...epsFontProlog(),
+    ...(textAsPaths ? [] : epsFontProlog()),
     ...backend.ops,
     "%%EOF",
     "",
