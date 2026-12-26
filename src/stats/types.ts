@@ -1858,6 +1858,13 @@ export interface MixedEffectsParams {
    *  computed, otherwise Satterthwaite (Legacy only if Satterthwaite
    *  is unavailable), and the result notes say which it used. */
   dfMethod?: MixedEffectsDfMethod;
+  /** Optional post-hoc contrasts across the repeated-measure levels using a
+   *  factor-coded model (S2-3). Omitted or "none" leaves the continuous-time
+   *  fit and output completely untouched. */
+  posthoc?: "none" | "tukey" | "sidak" | "holm-sidak" | "bonferroni" | "dunnett" | "fdr";
+  /** Control level label used when `posthoc` is "dunnett" (defaults to the
+   *  first repeated-measure level). */
+  control?: string;
 }
 
 /** Params for "cox-proportional-hazards" (Multiple Variables table): which
