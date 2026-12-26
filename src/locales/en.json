@@ -1,0 +1,16 @@
+{
+  "menu.file": "File",
+  "menu.edit": "Edit",
+  "menu.insert": "Insert",
+  "menu.analyze": "Analyze",
+  "menu.help": "Help",
+  "action.save": "Save",
+  "action.cancel": "Cancel",
+  "action.close": "Close",
+  "action.copy": "Copy",
+  "action.export": "Export",
+  "action.import": "Import",
+  "status.ready": "Ready",
+  "status.running": "Running {name}…",
+  "status.error": "Error: {message}"
+}

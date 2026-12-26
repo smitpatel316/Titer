@@ -1,0 +1,15 @@
+{
+  "menu.file": "Datei",
+  "menu.edit": "Bearbeiten",
+  "menu.insert": "Einfügen",
+  "menu.analyze": "Analysieren",
+  "menu.help": "Hilfe",
+  "action.save": "Speichern",
+  "action.cancel": "Abbrechen",
+  "action.close": "Schließen",
+  "action.copy": "Kopieren",
+  "action.export": "Exportieren",
+  "action.import": "Importieren",
+  "status.ready": "Bereit",
+  "status.running": "{name} läuft…"
+}
