@@ -1146,7 +1146,6 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_read_graph",
             "titer_list_backups",
             "titer_list_plugin_analyses",
-            "titer_inspect_export_preflight",
             "titer_read_provenance",
         ],
     },
@@ -1171,7 +1170,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
     AllowlistGroup {
         id: "project",
         label: "Open and save projects",
-        description: "Create, open, save, close, import and merge projects; diff this project against another .hlx file; inspect the Titer graphs embedded in a Word/PowerPoint file at a path the assistant names.",
+        description: "Create, open, save, close, import and merge projects; diff this project against another .hlx file; inspect the Titer graphs embedded in a Word/PowerPoint file and the print readiness of a PDF/EPS/TIFF export, at paths the assistant names.",
         tools: &[
             "titer_create_project",
             "titer_open_project",
@@ -1182,6 +1181,7 @@ pub(crate) const ALLOWLIST_GROUPS: &[AllowlistGroup] = &[
             "titer_merge_project",
             "titer_diff_project",
             "titer_inspect_office_document",
+            "titer_inspect_export_preflight",
         ],
     },
     AllowlistGroup {
@@ -1669,7 +1669,7 @@ impl Drop for AllowlistFileLock {
 /// One-time migration (sweep 163): an unversioned (pre-2.16) record
 /// holding exactly the old `["read"]` default gains the default-on
 /// set and is rewritten stamped `ALLOWLIST_VERSION`, so existing
-/// installs get the 96 default-on tools instead
+/// installs get the 95 default-on tools instead
 /// of staying read-only forever. Any other unversioned set is an
 /// explicit custom choice: preserved exactly, only stamped. A
 /// versioned record (or one whose `version` is not a number) is
@@ -1841,7 +1841,7 @@ fn write_allowlist_file_locked(dir: &std::path::Path, groups: &HashSet<String>) 
 /// with nothing advertised (sweep 163, mirroring the chat side's
 /// sweep-117 rule): only a known directory with a genuinely
 /// missing record is a fresh install earning the default-on set —
-/// an unknown directory must not widen to the 96 default-on tools.
+/// an unknown directory must not widen to the 95 default-on tools.
 pub(super) fn load_allowlist(state: &McpState) -> HashSet<String> {
     match state.dir() {
         Some(dir) => allowed_tools(&read_allowlist_groups(&dir)),

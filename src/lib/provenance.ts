@@ -7,7 +7,7 @@
 import pkg from "../../package.json" with { type: "json" };
 const APP_VERSION = pkg.version;
 import { PACKAGE_REGISTRY, R_VERSION, WEBR_VERSION } from "../stats/webr";
-import type { ProjectNode, TableData } from "../store/types";
+import type { ProjectNode, ProjectScript, SavedLayout, TableData, TableFolder } from "../store/types";
 
 export const PROVENANCE_SCHEMA_VERSION = 1 as const;
 export const TITER_DOI = "10.5281/zenodo.24569160";
@@ -18,6 +18,17 @@ export interface ProvenanceProjectInput {
   nodes: Record<string, ProjectNode>;
   rootOrder: string[];
   childOrder: Record<string, string[]>;
+  /** Full-payload fields (sweep 176 D6): the RO-Crate's project.hlx
+   *  must carry them or the archive silently loses the project's
+   *  scripts, layouts, folders, name and unknown keys. The
+   *  provenance manifest itself ignores them. */
+  activeNodeId?: string | null;
+  projectName?: string;
+  scripts?: ProjectScript[];
+  savedLayouts?: SavedLayout[];
+  tableFolders?: TableFolder[];
+  fileUnknowns?: Record<string, unknown>;
+  projectUnknowns?: Record<string, unknown>;
 }
 
 export interface TableProvenanceEntry {

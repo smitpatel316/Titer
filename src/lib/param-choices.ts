@@ -73,6 +73,11 @@ export const PARAM_CHOICES: Record<string, Record<string, readonly string[]>> = 
   // analyses themselves offer it); the P-value stack only adjusts.
   "monte-carlo": { method: ["pearson", "spearman"] },
   "p-value-stack": { method: P_VALUE_STACK_METHODS },
+  // Meta-analysis only pools fixed/DL/REML (sweep 176 D8): the
+  // merged method list advertised 14 cross-family values in the
+  // generated schema. Its runner refuses the rest cleanly, so this
+  // pair is in LOAD_KEPT_CHOICES too.
+  "meta-analysis": { method: ["fixed", "dl", "reml"] },
   // Spline/Lowess only smooths: the merged `method` list also admits the
   // correlation, outliers and P-value-stack methods, which its runner
   // refuses cleanly ("Choose a smoothing method: Lowess or Spline"), so

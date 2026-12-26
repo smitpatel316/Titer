@@ -117,6 +117,9 @@ ENUM_OVERRIDES = {
     ("spline-lowess", "method"): ["spline", "lowess"],
     ("outliers", "method"): ["rout", "grubbs"],
     ("p-value-stack", "method"): ARRAYS["P_VALUE_STACK_METHODS"],
+    # Meta-analysis pools fixed/DL/REML only (sweep 176 D8;
+    # PARAM_CHOICES says the same).
+    ("meta-analysis", "method"): ["fixed", "dl", "reml"],
     ("shapiro-wilk", "test"): ARRAYS["NORMALITY_TESTS"],
     ("chi-square", "test"): ARRAYS["CONTINGENCY_TESTS"],
     ("chi-square", "oddsRatio"): ARRAYS["ODDS_RATIO_METHODS"],

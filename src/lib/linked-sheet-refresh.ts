@@ -55,6 +55,12 @@ function countTableDiffs(before: TableData | undefined, after: TableData): numbe
 
 function rowsToTableData(rows: string[][]): TableData {
   if (rows.length === 0) return { columns: [], rows: [] };
+  // Sweep 176 D4: emptiness is decided on the RAW rows, before
+  // header generation — a formatted-but-blank sheet (styled cells,
+  // a dimensioned range) used to gain generated "Column N" headers
+  // here, which defeated the empty-sheet guard below and wiped the
+  // linked table with headers + nulls.
+  if (rows.every((r) => r.every((cell) => cell.trim() === ""))) return { columns: [], rows: [] };
   // Rows wider than the header keep their extra cells under generated
   // headers instead of being truncated (sweep 175 D9).
   const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
@@ -112,6 +118,11 @@ export function refreshLinkedWorkbookSheets(
     // the linked table (D9).
     const incomingEmpty =
       incoming.columns.length === 0 ||
+      // Generated headers over all-blank rows are a formatted empty
+      // sheet that slipped past rowsToTableData (sweep 176 D4).
+      (incoming.rows.length > 0 &&
+        incoming.columns.every((c, i) => c === `Column ${i + 1}`) &&
+        incoming.rows.every((r) => r.every((v) => v == null || v.trim() === ""))) ||
       (incoming.rows.length === 0 && incoming.columns.every((c) => c.trim() === "")) ||
       (incoming.rows.length > 0 &&
         incoming.columns.every((c) => c.trim() === "") &&

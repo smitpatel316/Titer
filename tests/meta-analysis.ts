@@ -3,6 +3,8 @@
 // Benchmark: Colditz et al. (1994) BCG vaccine 13-trial dataset (metafor::dat.bcg).
 // Run: node --import tsx tests/meta-analysis.ts
 import { deepStrictEqual, ok, strictEqual, throws } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PARAM_CHOICES } from "../src/lib/param-choices";
 import {
   binary2x2ToLogOr,
   binary2x2ToLogRr,
@@ -260,6 +262,24 @@ check("CR563: uninformative study does not stop REML; Egger zero; disparate SEs 
   );
   ok(!("error" in h));
   ok(Number.isFinite(h.h2) && h.h2 > 1e19, `H2 finite, got ${h.h2}`);
+});
+
+check("agent-facing schema enums are narrowed per analysis (sweep 176 D8)", () => {
+  const schema = JSON.parse(readFileSync("src-tauri/src/analysis-params-schema.json", "utf8")) as Record<
+    string,
+    { params: { name: string; enum?: string[] }[] }
+  >;
+  const enumOf = (type: string, name: string) =>
+    schema[type]?.params.find((p) => p.name === name)?.enum;
+  deepStrictEqual(enumOf("meta-analysis", "method"), ["fixed", "dl", "reml"]);
+  deepStrictEqual(PARAM_CHOICES["meta-analysis"]?.method, ["fixed", "dl", "reml"]);
+  // The other new analyses' enums stay inside what their runners accept.
+  deepStrictEqual(enumOf("nca-pk", "aucMethod"), ["linear-up-log-down", "linear"]);
+  deepStrictEqual(enumOf("drug-synergy", "responseType"), ["inhibition", "viability"]);
+  // Cross-family method values stay narrowed everywhere else too.
+  deepStrictEqual(enumOf("correlation", "method"), ["pearson", "spearman", "kendall"]);
+  deepStrictEqual(enumOf("spline-lowess", "method"), ["spline", "lowess"]);
+  deepStrictEqual(enumOf("outliers", "method"), ["rout", "grubbs"]);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

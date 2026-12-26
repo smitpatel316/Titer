@@ -1,7 +1,11 @@
 /// <reference types="node" />
 // Standalone headless workflow CLI (Roadmap A5-4).
 // Usage:
-//   node --import tsx scripts/headless-runner.ts --project <in.hlx> [--data <in.csv>] [--table <id>] [--script <in.txt>] [--title <str>] --out <dir>
+//   node --import tsx scripts/headless-runner.ts --project <in.hlx> [--data <in.csv>] [--table <id>] [--script <in.txt>] [--title <str>] [--strict] --out <dir>
+// --strict: exit 2 when the run produced warnings (e.g. script
+// effects that headless mode did not execute), so automation does
+// not read an unexecuted export/save as success (sweep 176 D13).
+// Outputs are still written.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runHeadlessWorkflow } from "../src/lib/headless-runner";
@@ -10,7 +14,9 @@ function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i]!;
-    if (tok.startsWith("--") && i + 1 < argv.length) {
+    if (tok === "--strict") {
+      out.strict = "true";
+    } else if (tok.startsWith("--") && i + 1 < argv.length) {
       out[tok.slice(2)] = argv[i + 1]!;
       i++;
     }
@@ -21,7 +27,7 @@ function parseArgs(argv: string[]): Record<string, string> {
 const args = parseArgs(process.argv.slice(2));
 if (!args.project || !args.out) {
   console.error(
-    "Usage: node --import tsx scripts/headless-runner.ts --project <in.hlx> [--data <in.csv>] [--table <id>] [--script <in.txt>] [--title <str>] --out <dir>",
+    "Usage: node --import tsx scripts/headless-runner.ts --project <in.hlx> [--data <in.csv>] [--table <id>] [--script <in.txt>] [--title <str>] [--strict] --out <dir>",
   );
   process.exit(1);
 }
@@ -55,3 +61,4 @@ for (const warning of result.warnings) console.warn(`WARNING: ${warning}`);
 console.log(
   `Done: ${result.summary.tables} tables, ${result.summary.analyses} analyses, ${result.summary.graphs} graphs, ${result.summary.effectsCount} effects -> ${args.out}`,
 );
+if (args.strict && result.warnings.length > 0) process.exit(2);

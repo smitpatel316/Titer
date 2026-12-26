@@ -438,6 +438,26 @@ pub(crate) async fn read_data_bytes(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Extensions the export-preflight inspector reads (sweep 176 D2):
+/// exactly the formats `titer_inspect_export_preflight` accepts.
+/// Kept separate from `read_data_bytes` so widening preflight does
+/// not widen every data/office read to PDF/EPS/TIFF.
+pub(crate) const PREFLIGHT_READ_EXTENSIONS: &[&str] = &["pdf", "eps", "tif", "tiff"];
+
+/// An exported figure file's bytes for journal print-preflight
+/// inspection (`.pdf`/`.eps`/`.tif`/`.tiff` only), base64 like
+/// `read_data_bytes`, canonical-checked and capped the same way.
+/// Async, like `read_text` (seq 248).
+#[tauri::command]
+pub(crate) async fn read_preflight_bytes(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let canonical = canonical_checked_path(&path, PREFLIGHT_READ_EXTENSIONS)?;
+        read_capped_bytes(&canonical, &path).map(|bytes| BASE64.encode(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Extensions `write_file` may write: every format the app saves or
 /// exports, including the table-export formats the MCP tools advertise
 /// (csv/xlsx/txt/xml). A format missing here fails at the gate before its
@@ -464,13 +484,19 @@ fn check_write_payload(path: &str, data: &[u8]) -> Result<(), String> {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_ascii_lowercase())
                 .unwrap_or_default();
+            // Derived from the record constants themselves (sweep
+            // 176 D3): the hand-kept list missed the consent and
+            // discovery records, so an export could clobber them.
             const APP_RECORDS: &[&str] = &[
-                "auth.json",
-                "hosted-connection.json",
-                "chat-tools.json",
-                "legacy-keychain-cleanup.json",
-                "mcp-allowlist.json",
-                "mcp-opt-in.json",
+                crate::ai::HOSTED_CONNECTION_FILE,
+                crate::ai::LEGACY_HOSTED_CONNECTION_FILE,
+                crate::ai::LEGACY_KEYCHAIN_CLEANUP_FILE,
+                crate::ai_chat_tools::CHAT_TOOLS_FILE,
+                crate::mcp::ALLOWLIST_FILE,
+                crate::mcp::OPT_IN_FILE,
+                crate::mcp::DISCOVERY_FILE,
+                crate::mcp::FEEDBACK_CONSENT_FILE,
+                crate::mcp::ERROR_LOG_CONSENT_FILE,
             ];
             if APP_RECORDS.contains(&name.as_str()) {
                 return Err(format!(
@@ -884,6 +910,68 @@ mod fd_lane_tests {
         let leftovers: Vec<_> = fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(leftovers.len(), 1, "no temp file left: {leftovers:?}");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_payload_refuses_every_app_record_json() {
+        // Sweep 176 D3: every *_FILE json record the app owns —
+        // auth, consent, discovery (carries the MCP token),
+        // allowlist/opt-in, chat tools, legacy cleanup — is refused
+        // as an export target, case-insensitively, in any folder.
+        for name in [
+            crate::ai::HOSTED_CONNECTION_FILE,
+            crate::ai::LEGACY_HOSTED_CONNECTION_FILE,
+            crate::ai::LEGACY_KEYCHAIN_CLEANUP_FILE,
+            crate::ai_chat_tools::CHAT_TOOLS_FILE,
+            crate::mcp::ALLOWLIST_FILE,
+            crate::mcp::OPT_IN_FILE,
+            crate::mcp::DISCOVERY_FILE,
+            crate::mcp::FEEDBACK_CONSENT_FILE,
+            crate::mcp::ERROR_LOG_CONSENT_FILE,
+        ] {
+            assert!(
+                check_write_payload(&format!("/exports/{name}"), b"{\"sharing\":true}").is_err(),
+                "{name} must be refused"
+            );
+            assert!(
+                check_write_payload(&format!("/exports/{}", name.to_ascii_uppercase()), b"{}").is_err(),
+                "{name} must be refused case-insensitively"
+            );
+        }
+        // Ordinary exports still pass; non-JSON .json and non-ZIP
+        // .zip payloads stay refused.
+        assert!(check_write_payload("/exports/provenance.json", b"{\"ok\":true}").is_ok());
+        assert!(check_write_payload("/exports/provenance.json", b"not json").is_err());
+        assert!(check_write_payload("/exports/crate.zip", b"PK\x03\x04rest").is_ok());
+        assert!(check_write_payload("/exports/crate.zip", b"not zip").is_err());
+        assert!(check_write_payload("/exports/figure.pdf", b"%PDF").is_ok());
+    }
+
+    #[test]
+    fn preflight_reader_admits_exactly_the_preflight_formats() {
+        // Sweep 176 D2: every format titer_inspect_export_preflight
+        // accepts must pass its native reader, and nothing else may
+        // ride along (the data reader's formats stay refused here).
+        let dir = std::env::temp_dir().join(format!("titer-preflight-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for ext in PREFLIGHT_READ_EXTENSIONS {
+            let path = dir.join(format!("figure.{ext}"));
+            fs::write(&path, b"x").unwrap();
+            assert!(
+                canonical_checked_path(path.to_str().unwrap(), PREFLIGHT_READ_EXTENSIONS).is_ok(),
+                ".{ext} must be readable for preflight"
+            );
+        }
+        for ext in ["xlsx", "csv", "docx", "pptx", "hlx", "json"] {
+            let path = dir.join(format!("figure.{ext}"));
+            fs::write(&path, b"x").unwrap();
+            assert!(
+                canonical_checked_path(path.to_str().unwrap(), PREFLIGHT_READ_EXTENSIONS).is_err(),
+                ".{ext} must stay refused by the preflight reader"
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

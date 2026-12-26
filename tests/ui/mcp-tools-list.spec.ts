@@ -11,7 +11,7 @@
 // (src-tauri/src/mcp/settings.rs ALLOWLIST_GROUPS +
 // ALLOWLIST_DEFAULT_GROUPS) in the test process, not hand-copied: if a
 // tool/group/default changes in Rust, this spec's expectations move
-// with it, and the pinned totals (141 tools, 96 default-on) fail until
+// with it, and the pinned totals (141 tools, 95 default-on) fail until
 // the dialog copy and this pin are updated together.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "./fixtures";
@@ -107,7 +107,7 @@ async function setCalls(page: Page): Promise<string[][]> {
   );
 }
 
-test("MCP tools/list surface: Permissions lists the real registry, 96 of 141 on by default", async ({ page }) => {
+test("MCP tools/list surface: Permissions lists the real registry, 95 of 141 on by default", async ({ page }) => {
   const { groups, defaults } = parseRegistry();
   const allTools = groups.flatMap((g) => g.tools);
   // Registry invariants the advertised tools/list relies on: every tool
@@ -115,14 +115,14 @@ test("MCP tools/list surface: Permissions lists the real registry, 96 of 141 on 
   expect(new Set(allTools).size).toBe(allTools.length);
   expect(allTools.length).toBe(141);
   const defaultOn = groups.filter((g) => defaults.includes(g.id)).flatMap((g) => g.tools);
-  expect(defaultOn.length).toBe(96);
+  expect(defaultOn.length).toBe(95);
   for (const optIn of ["destructive", "export", "cloud", "project", "feedback", "flow"]) {
     expect(defaults).not.toContain(optIn);
   }
 
   const dialog = await openPermissions(page, groups);
-  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("96 tools enabled");
-  await expect(dialog.getByText(/Most groups are on by default \(96 tools\)/)).toBeVisible();
+  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("95 tools enabled");
+  await expect(dialog.getByText(/Most groups are on by default \(95 tools\)/)).toBeVisible();
 
   for (const group of groups) {
     const toggle = dialog.getByRole("switch", { name: group.label, exact: true });
@@ -138,7 +138,7 @@ test("MCP tools/list surface: toggling Export round-trips the exact group set th
   const dialog = await openPermissions(page, groups);
 
   await dialog.getByRole("switch", { name: exportGroup.label, exact: true }).click();
-  const expectedCount = 96 + exportGroup.tools.length;
+  const expectedCount = 95 + exportGroup.tools.length;
   await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText(
     `${expectedCount} tools enabled`,
   );

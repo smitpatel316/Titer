@@ -71,7 +71,7 @@ async fn mcp_smoke_job_plumbing_over_http() {
     assert_eq!(
         names.len(),
         141,
-        "thirteen read tools + four read-more tools + four discovery tools + seven project tools + five tab tools + twenty table tools + eighteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + eight export tools + nine cloud tools + five destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
+        "ten read tools + four read-more tools + four discovery tools + ten project tools + five tab tools + twenty table tools + eighteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + nine export tools + nine cloud tools + seven destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");

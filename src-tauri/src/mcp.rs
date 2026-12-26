@@ -82,14 +82,14 @@ const CELL_BACKGROUND_COLORS: &[&str] = &[
 /// The MCP endpoint path, and the file names under <app_data>/mcp/.
 const MCP_PATH: &str = "/mcp";
 const TOKEN_FILE: &str = "token";
-const DISCOVERY_FILE: &str = "discovery.json";
+pub(crate) const DISCOVERY_FILE: &str = "discovery.json";
 const ACTIVITY_FILE: &str = "activity.log";
 const FEEDBACK_FILE: &str = "feedback.jsonl";
 /// The user's feedback-sharing choice: `{"sharing": true|false, "ts": …}`.
 /// Missing, unreadable, or malformed means "no" — sharing stays off
 /// until the user explicitly opts in (first-run prompt, or the Settings
 /// toggle). Same 0700 directory as the token, so only this user reads it.
-const FEEDBACK_CONSENT_FILE: &str = "feedback-consent.json";
+pub(crate) const FEEDBACK_CONSENT_FILE: &str = "feedback-consent.json";
 
 /// The local error log (seq 452): `<app_data>/mcp/error-log.jsonl`, one
 /// JSON object per captured error. Same 0700 directory as the feedback
@@ -103,7 +103,7 @@ const ERROR_LOG_FILE: &str = "error-log.jsonl";
 /// change without the other. Missing, unreadable, or malformed means
 /// "no" — sharing stays off until the user explicitly opts in (first-run
 /// prompt alongside feedback, or the Settings toggle).
-const ERROR_LOG_CONSENT_FILE: &str = "error-log-consent.json";
+pub(crate) const ERROR_LOG_CONSENT_FILE: &str = "error-log-consent.json";
 
 /// The local error log never grows without bound: keep the newest entries.
 const MAX_ERROR_LOG_ENTRIES: usize = 200;
@@ -125,7 +125,7 @@ const MAX_ERROR_FIELD_CHARS: usize = 200;
 /// The persisted MCP opt-in record: `{"enabled": bool, "ts": <unix seconds>}`.
 /// Written by `mcp_set_enabled` every time the user flips the toggle, read
 /// once at launch by `mcp_autostart_if_opted_in`.
-const OPT_IN_FILE: &str = "mcp-opt-in.json";
+pub(crate) const OPT_IN_FILE: &str = "mcp-opt-in.json";
 
 /// The persisted tool-allowlist record: `{"groups": ["read", "analyses"],
 /// "ts": <unix seconds>, "version": 1}`. Written by `mcp_set_allowlist`
@@ -140,7 +140,7 @@ const OPT_IN_FILE: &str = "mcp-opt-in.json";
 /// malformed records fail closed with nothing enabled, and an
 /// unversioned pre-2.16 record holding exactly `["read"]` migrates
 /// once to the default-on set (sweep 163).
-const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
+pub(crate) const ALLOWLIST_FILE: &str = "mcp-allowlist.json";
 
 /// The feedback server: `POST {this}` with one saved entry's JSON, and it
 /// files a Plane issue for the Titer team. `TITER_FEEDBACK_URL` (when set,
@@ -1957,7 +1957,7 @@ impl ServerHandler for TiterMcpServer {
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
                 It exposes up to 141 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): most groups are on by default (96 tools); destructive, export, cloud, project, \
+                (contract §12): most groups are on by default (95 tools); destructive, export, cloud, project, \
                 feedback and flow groups are opt-in, and the user can change groups there — a tool that is not listed cannot be called. \
                 42 of the 141 are read-only and 99 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
@@ -1980,7 +1980,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the Preferences-dialog settings, object settings included, plus feedback sharing read-only), \
                 titer_list_ai_providers (configured AI provider and models; never keys), titer_list_templates (built-in and shared templates), \
-                titer_list_gallery (every graph in the project), titer_list_saved_scripts (scripts saved in the project, with their run-on-open/close hooks), titer_inspect_office_document (the Titer graphs embedded in a Word/PowerPoint file and whether they can be updated in place), titer_read_provenance (versions and per-table SHA-256 digests), titer_preview_script (dry-run a script: what it would change, nothing applied), titer_diff_project (compare against another .hlx file; project group), titer_inspect_export_preflight (journal print readiness of a PDF/EPS/TIFF export), and titer_update_status (running vs latest version; never installs). \
+                titer_list_gallery (every graph in the project), titer_list_saved_scripts (scripts saved in the project, with their run-on-open/close hooks), titer_inspect_office_document (the Titer graphs embedded in a Word/PowerPoint file and whether they can be updated in place; project group), titer_read_provenance (versions and per-table SHA-256 digests), titer_preview_script (dry-run a script: what it would change, nothing applied; destructive group), titer_diff_project (compare against another .hlx file; project group), titer_inspect_export_preflight (journal print readiness of a PDF/EPS/TIFF export; project group), and titer_update_status (running vs latest version; never installs). \
                 Mutating tools change the project: create/open/save/import/close projects, open/close/switch/reorder tabs, create/write/edit/freeze/ \
                 duplicate/rename/delete/reorder tables, organise tables into folders, update sheet metadata (note, tags, highlight), activate a sheet, paste a file as a link, refresh linked data, undo/redo, run, re-run and freeze analyses, build/update/clone/unify \
                 graphs, duplicate gallery graphs, save and apply graph layouts, make figures, info sheets, and floating notes, simulate data, apply methods and the wand, batch-run an analysis across tables, \

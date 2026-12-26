@@ -675,12 +675,18 @@ export class AiChatSession {
         this.toolsModels = connected.toolsModels;
         this.connection = "hosted";
         // Sweep 173 D2: the form promised the key is saved; say so
-        // plainly when it was not.
-        this.warning =
-          connected.persisted === false
-            ? "Connected, but Titer could not save this connection — it will not restore when you reopen Titer."
-            : null;
-        this.warningKind = connected.persisted === false ? "connection" : null;
+        // plainly when it was not. Sweep 176 D9: a clean reconnect
+        // clears only a connection warning — a standing consent /
+        // model / legacy warning is about another field and stays
+        // (the sweep 175 C11 cross-field rule).
+        if (connected.persisted === false) {
+          this.warning =
+            "Connected, but Titer could not save this connection — it will not restore when you reopen Titer.";
+          this.warningKind = "connection";
+        } else if (this.warningKind === null || this.warningKind === "connection") {
+          this.warning = null;
+          this.warningKind = null;
+        }
         void this.refreshLegacyCleanup();
       } catch {
         // Raw transport errors may include credential material.

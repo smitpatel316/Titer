@@ -419,7 +419,24 @@ mod tests {
                     && !matches!(name.as_str(), "let" | "mut" | "if" | "while" | "match" | "return")
                 {
                     let (is_stdio, _) = rhs_is_stdio(chars, eq + 1);
-                    bindings.push((i, name.clone(), is_stdio, stacks[i].clone()));
+                    // Sweep 176 D12: a plain assignment governs at
+                    // its DECLARATION's block, not the assignment's
+                    // enclosing block — `{ e = stderr(); }` rebinds
+                    // the outer `e`, and the value governs after the
+                    // block ends. The latest let-binding of the name
+                    // whose stack encloses this assignment is the
+                    // declaration (an inner shadow wins); with none
+                    // (a parameter), the assignment's own stack.
+                    let stack = bindings
+                        .iter()
+                        .rev()
+                        .find(|(_, bound, _, decl_stack)| {
+                            bound == &name
+                                && decl_stack.len() <= stacks[i].len()
+                                && stacks[i][..decl_stack.len()] == decl_stack[..]
+                        })
+                        .map_or_else(|| stacks[i].clone(), |(_, _, _, decl_stack)| decl_stack.clone());
+                    bindings.push((i, name.clone(), is_stdio, stack));
                 }
             }
             i = end;
@@ -647,6 +664,11 @@ mod tests {
             (r##"fn a() { let mut e = stderr(); } fn b() { let mut e = file; e.write_all(b"x").unwrap(); }"##, 0),
             (r##"fn a() { let mut e = stderr(); { let mut e = file; } e.write_all(b"x").unwrap(); }"##, 1),
             (r##"fn a() { { let mut e = stderr(); } let mut e = file; e.write_all(b"x").unwrap(); }"##, 0),
+            // Sweep 176 D12: a plain assignment inside a block
+            // rebinds the outer variable and governs after the block.
+            (r##"fn a() { let mut e = file; { e = stderr(); } e.write_all(b"x").unwrap(); }"##, 1),
+            (r##"fn a() { let mut e = stderr(); { e = file; } e.write_all(b"x").unwrap(); }"##, 0),
+            (r##"fn a() { let mut e = file; { let mut e = stderr(); e = file; } e.write_all(b"x").unwrap(); }"##, 0),
         ];
         for (sample, expected) in cases {
             assert_eq!(
