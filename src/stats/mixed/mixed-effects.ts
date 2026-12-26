@@ -18,6 +18,7 @@
 import type {
   AnalysisOutcome,
   Column,
+  ComparisonRow,
   GroupDescriptives,
   MixedEffectsDfMethod,
   MixedEffectsParams,
@@ -25,7 +26,7 @@ import type {
   StatRow,
   VarianceComponent,
 } from "../types";
-import { dataGroups, describe, rStr, rVec } from "../column/base";
+import { adjustFdrPValues, adjustPValues, dataGroups, describe, R_PTUKEY, rStr, rVec } from "../column/base";
 import { groupsOf } from "../../lib/dataset";
 import { ensurePackages, evalNamedVector, EvalCancelledError } from "../webr";
 import { num } from "../../lib/format";
@@ -171,6 +172,7 @@ export async function runMixedEffects(
   let grpLevels: string[] | undefined;
   let grpName = "";
   let timeName: string;
+  let timeLabels: string[];
   let interaction: boolean;
   let described: GroupDescriptives[];
   let thinLevels: { name: string; n: number }[] = [];
@@ -183,6 +185,7 @@ export async function runMixedEffects(
     obs = flat.obs;
     total = flat.total;
     subjectCount = flat.subjectRows.length;
+    timeLabels = cols.map((c) => c.name);
     // Per-column available-case descriptives (NOT pairedGroups): the old sync
     // describe ran per column over that column's own non-missing values, and
     // the lme4 fit uses all 23 observations. pairedGroups drops the whole
@@ -235,6 +238,8 @@ export async function runMixedEffects(
       .map((name) => ({ name, n: flat.perGroup.get(name) ?? 0 }))
       .filter((t) => t.n < 2);
     timeName = params?.fixedFactors?.[1] ?? "Row";
+    const uniqueTm = [...new Set(obs.map((o) => o.tm))].sort((a, b) => a - b);
+    timeLabels = uniqueTm.map((r) => `Row ${r + 1}`);
     interaction = params?.interaction ?? true;
   }
 
@@ -581,6 +586,174 @@ export async function runMixedEffects(
         `rank-deficient, so ${droppedTerms.length === 1 ? "it was" : "they were"} dropped from the fit.`,
     );
   }
+
+  // ── Optional post-hoc contrasts across repeated-measure levels (S2-3) ──
+  // Runs a separate factor-coded REML fit only when `params?.posthoc` is
+  // explicitly requested and !== "none", so the default continuous-time
+  // model and all saved analyses / reference pins remain byte-identical.
+  const posthoc = params?.posthoc;
+  let comparisons: ComparisonRow[] | undefined;
+  let comparisonsLabel: string | undefined;
+  let comparisonsQValues: boolean | undefined;
+  if (posthoc && posthoc !== "none") {
+    const tmLevels = [...new Set(obs.map((o) => o.tm))].sort((a, b) => a - b);
+    const k = tmLevels.length;
+    if (k < 2) {
+      return { error: "Post-hoc comparisons require at least 2 repeated-measure levels with observations." };
+    }
+    let pairs: [number, number][];
+    let controlLabel = timeLabels[0] ?? `Level ${tmLevels[0] + 1}`;
+    if (posthoc === "dunnett") {
+      let ctrlIdx = 0;
+      if (params?.control != null) {
+        const found = timeLabels.indexOf(params.control);
+        if (found < 0) {
+          return {
+            error: `Post-hoc control level “${params.control}” does not match any repeated-measure level (${timeLabels.join(", ")}).`,
+          };
+        }
+        ctrlIdx = found;
+      }
+      controlLabel = timeLabels[ctrlIdx]!;
+      pairs = [];
+      for (let i = 0; i < k; i++) {
+        if (i !== ctrlIdx) pairs.push([i, ctrlIdx]);
+      }
+    } else {
+      pairs = [];
+      for (let i = 0; i < k; i++) {
+        for (let j = i + 1; j < k; j++) pairs.push([i, j]);
+      }
+    }
+    const m = pairs.length;
+    const fFormula =
+      grpLevels == null ? "y~tmf+(1|subj)" : interaction ? "y~grp*tmf+(1|subj)" : "y~grp+tmf+(1|subj)";
+    const fDecl = [
+      ...decls,
+      `tmf<-factor(tm,levels=c(${tmLevels.join(",")}))`,
+    ];
+    const pairR = pairs.map(([i, j]) => `c(${i + 1},${j + 1})`).join(",");
+    const nGrp = grpLevels ? grpLevels.length : 1;
+    const fCode =
+      `${R_PTUKEY};` +
+      `${fDecl.join(";")};` +
+      `mf<-withCallingHandlers(lmerTest::lmer(${fFormula},REML=TRUE),warning=function(w)invokeRestart("muffleWarning"));` +
+      `fe<-lme4::fixef(mf);nm<-names(fe);nf<-length(fe);` +
+      `lv<-levels(tmf);ng<-${nGrp};` +
+      `glv<-${grpLevels ? `c(${grpLevels.map(rStr).join(",")})` : "character(0)"};` +
+      `makeL<-function(i,j){` +
+      `L<-rep(0,nf);names(L)<-nm;` +
+      `if(i>1){tn<-paste0("tmf",lv[i]);if(tn%in%nm)L[tn]<-L[tn]+1;` +
+      (interaction && grpLevels
+        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[i]);if(inm%in%nm)L[inm]<-L[inm]+1/ng};`
+        : "") +
+      `};` +
+      `if(j>1){tn<-paste0("tmf",lv[j]);if(tn%in%nm)L[tn]<-L[tn]-1;` +
+      (interaction && grpLevels
+        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[j]);if(inm%in%nm)L[inm]<-L[inm]-1/ng};`
+        : "") +
+      `};unname(L)};` +
+      `pairs<-list(${pairR});` +
+      `dfMode<-${rStr(dfMethod)};` +
+      `krOkF<-0;` +
+      (useKr && krAttempted
+        ? `krVaF<-tryCatch(withCallingHandlers(as.matrix(pbkrtest::vcovAdj(mf)),warning=function(w)invokeRestart("muffleWarning")),error=function(e)NULL);` +
+          `if(!is.null(krVaF))krOkF<-1;`
+        : `krVaF<-NULL;`) +
+      `vRaw<-as.matrix(stats::vcov(mf));` +
+      `legDfF<-nobs(mf)-nf-(length(unique(subj))-1);` +
+      `usedMode<-if(dfMode=="legacy")"legacy" else if(dfMode=="kenward-roger")if(krOkF==1)"kr" else "legacy" else if(dfMode=="auto")if(krOkF==1)"kr" else "satt" else "satt";` +
+      `out<-c(usedKr=as.numeric(usedMode=="kr"),usedSatt=as.numeric(usedMode=="satt"),usedLeg=as.numeric(usedMode=="legacy"));` +
+      `for(idx in seq_along(pairs)){` +
+      `ij<-pairs[[idx]];L<-makeL(ij[1],ij[2]);est<-sum(L*fe);` +
+      `if(usedMode=="kr"){` +
+      `se<-sqrt(as.numeric(t(L)%*%krVaF%*%L));` +
+      `dd<-tryCatch(withCallingHandlers(as.numeric(pbkrtest::get_Lb_ddf(mf,L)),warning=function(w)invokeRestart("muffleWarning")),error=function(e)NA_real_);` +
+      `if(!is.finite(dd)){se<-sqrt(as.numeric(t(L)%*%vRaw%*%L));dd<-legDfF};` +
+      `tv<-if(is.finite(se)&&se>0)est/se else NA_real_;` +
+      `pv<-if(is.finite(tv)&&is.finite(dd)&&dd>0)2*stats::pt(-abs(tv),dd) else NA_real_;` +
+      `}else if(usedMode=="satt"){` +
+      `ct<-tryCatch(withCallingHandlers(lmerTest::contest1D(mf,L,ddf="Satterthwaite"),warning=function(w)invokeRestart("muffleWarning")),error=function(e)NULL);` +
+      `if(!is.null(ct)){` +
+      `se<-as.numeric(ct[["Std. Error"]]);if(!length(se)||is.na(se))se<-sqrt(as.numeric(t(L)%*%vRaw%*%L));` +
+      `dd<-as.numeric(ct[["df"]]);tv<-as.numeric(ct[["t value"]]);pv<-as.numeric(ct[["Pr(>|t|)"]]);` +
+      `}else{` +
+      `se<-sqrt(as.numeric(t(L)%*%vRaw%*%L));dd<-legDfF;tv<-if(is.finite(se)&&se>0)est/se else NA_real_;` +
+      `pv<-if(is.finite(tv)&&is.finite(dd)&&dd>0)2*stats::pt(-abs(tv),dd) else NA_real_;` +
+      `}` +
+      `}else{` +
+      `se<-sqrt(as.numeric(t(L)%*%vRaw%*%L));dd<-legDfF;tv<-if(is.finite(se)&&se>0)est/se else NA_real_;` +
+      `pv<-if(is.finite(tv)&&is.finite(dd)&&dd>0)2*stats::pt(-abs(tv),dd) else NA_real_;` +
+      `};` +
+      // Method-specific simultaneous critical value (for 95% CI) and Tukey P
+      `pAdj<-NA_real_;hw<-NA_real_;` +
+      (posthoc === "tukey"
+        ? `if(is.finite(tv)&&is.finite(dd)&&dd>0){pAdj<-ptk(abs(tv)*sqrt(2),${k},dd);` +
+          `critQ<-tryCatch(if(dd>=2)stats::qtukey(0.95,${k},dd)/sqrt(2) else stats::uniroot(function(x)ptk(x*sqrt(2),${k},dd)-0.05,c(0,500))$root,error=function(e)NA_real_);` +
+          `hw<-critQ*se};`
+        : posthoc === "bonferroni"
+          ? `if(is.finite(pv)){pAdj<-min(1,${m}*pv)};` +
+            `if(is.finite(dd)&&dd>0&&is.finite(se)){hw<-stats::qt(1-0.05/(2*${m}),dd)*se};`
+          : posthoc === "sidak" || posthoc === "dunnett"
+            ? `if(is.finite(dd)&&dd>0&&is.finite(se)){a1<--expm1(log1p(-0.05)/${m});hw<-stats::qt(1-a1/2,dd)*se};`
+            : "") +
+      `out[paste0("d_",idx)]<-est;out[paste0("se_",idx)]<-se;out[paste0("t_",idx)]<-tv;` +
+      `out[paste0("df_",idx)]<-dd;out[paste0("rp_",idx)]<-pv;out[paste0("ap_",idx)]<-pAdj;` +
+      `out[paste0("hw_",idx)]<-hw};out`;
+
+    let cv: Awaited<ReturnType<typeof evalNamedVector>>;
+    try {
+      cv = await evalNamedVector(fCode);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return { error: `Post-hoc contrast calculation failed: ${detail}` };
+    }
+
+    const rawPs = pairs.map((_, idx) => cv[`rp_${idx + 1}`] ?? null);
+    let adjPs: (number | null)[];
+    if (posthoc === "tukey" || posthoc === "bonferroni") {
+      adjPs = pairs.map((_, idx) => cv[`ap_${idx + 1}`] ?? null);
+    } else if (posthoc === "sidak" || posthoc === "dunnett") {
+      adjPs = adjustPValues(rawPs, "sidak");
+    } else if (posthoc === "holm-sidak") {
+      adjPs = adjustPValues(rawPs, "holm-sidak");
+    } else {
+      adjPs = adjustFdrPValues(rawPs, "bh");
+      comparisonsQValues = true;
+    }
+
+    const hasCi = posthoc === "tukey" || posthoc === "bonferroni" || posthoc === "sidak" || posthoc === "dunnett";
+    comparisons = pairs.map(([i, j], idx) => {
+      const diff = cv[`d_${idx + 1}`] ?? null;
+      const hw = hasCi ? (cv[`hw_${idx + 1}`] ?? null) : null;
+      return {
+        group1: timeLabels[i]!,
+        group2: timeLabels[j]!,
+        diff,
+        ...(hasCi && diff != null && hw != null ? { low: diff - hw, high: diff + hw } : {}),
+        t: cv[`t_${idx + 1}`] ?? null,
+        df: cv[`df_${idx + 1}`] ?? null,
+        rawP: rawPs[idx],
+        p: adjPs[idx] ?? null,
+      };
+    });
+
+    const phMethodUsed =
+      cv.usedKr === 1 ? "Kenward-Roger" : cv.usedSatt === 1 ? "Satterthwaite" : "Legacy";
+    const phNames: Record<Exclude<typeof posthoc, "none">, string> = {
+      tukey: "Tukey",
+      sidak: "Šídák",
+      "holm-sidak": "Holm–Šídák",
+      bonferroni: "Bonferroni",
+      dunnett: `vs ${controlLabel} (Šídák-adjusted)`,
+      fdr: "FDR (Benjamini–Hochberg)",
+    };
+    comparisonsLabel = `Post-hoc contrasts across ${timeName} — ${phNames[posthoc]} (${phMethodUsed} DF)`;
+    notesParts.push(
+      `Post-hoc contrasts fit a factor-coded model across ${k} ${timeName} levels (${phMethodUsed} denominator DF, ${phNames[posthoc]} multiplicity adjustment).`,
+    );
+  }
+
   return {
     testType: "mixed-effects",
     subtitle: "Mixed-effects model (random intercept)",
@@ -590,5 +763,7 @@ export async function runMixedEffects(
     notes: notesParts.join(" "),
     coefficients,
     varianceComponents,
+    ...(comparisons ? { comparisons, comparisonsLabel } : {}),
+    ...(comparisonsQValues ? { comparisonsQValues: true } : {}),
   };
 }
