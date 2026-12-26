@@ -9,6 +9,9 @@ test("ProteinAssayDialog fits linear/quadratic curves, flags above-range, and em
   await page.getByTestId("pa-model-quadratic").click();
   await expect(page.getByTestId("pa-eq")).toContainText("x²");
 
+  await expect(page.getByTestId("pa-create-table")).toBeDisabled();
+  const input = page.getByTestId("pa-standards-input");
+  await input.fill(`${await input.inputValue()}\n`);
   await page.getByTestId("pa-create-table").click();
   await expect(page.locator("#created")).toHaveText(
     "Sample,Raw OD,Net OD,Interp Conc,Dilution,Final Conc,Flag",
