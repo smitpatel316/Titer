@@ -12,9 +12,9 @@ const check = (name: string, fn: () => void) => {
   console.log(`ok   ${name}`);
 };
 
-const VALID_PNG_B64 = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-]).toString("base64");
+// A real 1x1 PNG (sweep 176 validates full chunk structure + CRCs).
+const VALID_PNG_B64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 
 check("recommends pure vector for sparse plot and hybrid with large savings for dense plot", () => {
   const sparse = estimateHybridExport(500, 40_000, 2_000);

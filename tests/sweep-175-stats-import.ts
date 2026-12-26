@@ -54,7 +54,7 @@ await check("A2 non-estimable posthoc contrast is NA, not zero", () => {
 await check("A4 FlowCompDialog resets on open and blocks error QC", () => {
   const src = read("../src/flow/flow-comp-dialog.tsx");
   ok(src.includes("propsSignature"));
-  ok(src.includes("disabled={!report.invertible || hasError}"));
+  ok(src.includes("disabled={!report.invertible || hasError || hasInvalidCell}"));
 });
 await check("A7 document-import parses first sheet only up front", () => {
   const src = read("../src/store/document-import.ts");
