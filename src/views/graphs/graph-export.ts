@@ -20,12 +20,15 @@ import { largestAt, PX_PER_INCH, stamped, svgStamped } from "../../lib/image-sta
 import { bmpEncode, decodePng, pdfEncode, tiffEncode, type ColorDepth } from "../../lib/raster-export";
 import { prepareDrawingObjects, withDrawingObjects, type DrawingObjectsExport } from "../../lib/drawing-object-export";
 import {
+  inspectExportPreflight,
   recolorFigure,
   svgToEps,
   svgToPdf,
   validateExportColorMode,
   VectorExportError,
   type ColorMode,
+  type PreflightJournal,
+  type PreflightReport,
 } from "../../lib/vector-export";
 import { journalFinalWidthIn as journalWidthIn, parseJournalSizeValue } from "../../lib/journal-presets";
 import type { JournalId, JournalSpan } from "../../lib/journal-presets";
@@ -195,12 +198,13 @@ async function toImage(
   transparentBackground = false,
   objects?: DrawingObjectsExport,
   backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
+  textAsPaths = false,
 ) {
   // Busy span (seq 750): no native dialog presents over this draw's
   // layer commits. The span covers the draw only — the caller's
   // alerts and save panel run after it ends.
   return dialogGate.withRender("graph-toImage", () =>
-    toImageInner(el, size, format, dpi, colorMode, depth, transparentBackground, objects, backgrounds),
+    toImageInner(el, size, format, dpi, colorMode, depth, transparentBackground, objects, backgrounds, textAsPaths),
   );
 }
 
@@ -218,6 +222,7 @@ async function toImageInner(
   // Forced paper/plot backgrounds over the layout (the paste-ready PNG
   // copy's opaque-white default): undefined keeps exportLayout's choice.
   backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
+  textAsPaths = false,
 ) {
   validateExportColorMode(format, colorMode);
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
@@ -289,7 +294,7 @@ async function toImageInner(
   const bytes = new Uint8Array(await image.arrayBuffer());
   if (format === "eps")
     return {
-      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground }) as BlobPart], {
+      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths }) as BlobPart], {
         type: "application/postscript",
       }),
       vector: true,
@@ -297,7 +302,7 @@ async function toImageInner(
   if (format === "pdf") {
     try {
       return {
-        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground }) as BlobPart], { type: "application/pdf" }),
+        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths }) as BlobPart], { type: "application/pdf" }),
         vector: true,
       };
     } catch (err) {
@@ -328,6 +333,32 @@ async function toImageInner(
   return { blob: await stamped(bytes, format as "png" | "jpeg", Number(dpi)), vector: false };
 }
 
+/** Export a normalized SVG to PDF/EPS (optionally outlining text) and run print preflight. */
+export function exportAndPreflightSvg(
+  svg: string,
+  format: "pdf" | "eps",
+  opts?: {
+    colorMode?: ColorMode;
+    transparentBackground?: boolean;
+    textAsPaths?: boolean;
+    journal?: PreflightJournal;
+    requireOutlinedText?: boolean;
+  },
+): { bytes: Uint8Array; preflight: PreflightReport } {
+  const normalized = normalizePlotlySvg(svg);
+  const renderOpts = {
+    colorMode: opts?.colorMode ?? "color",
+    transparentBackground: opts?.transparentBackground ?? false,
+    textAsPaths: opts?.textAsPaths ?? false,
+  };
+  const bytes = format === "pdf" ? svgToPdf(normalized, renderOpts) : svgToEps(normalized, renderOpts);
+  const preflight = inspectExportPreflight(bytes, format, {
+    journal: opts?.journal,
+    requireOutlinedText: opts?.requireOutlinedText,
+  });
+  return { bytes, preflight };
+}
+
 export async function saveGraphImage(
   el: HTMLElement,
   size: Size,
@@ -338,13 +369,14 @@ export async function saveGraphImage(
   depth: ColorDepth = "24bit",
   transparentBackground = false,
   objects?: DrawingObjectsExport,
+  textAsPaths = false,
 ) {
   // Vector formats are DPI-less (drawn at 96 DPI): no size cap.
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const why = !vector && tooLarge(size, dpi);
   if (why) return alert("Couldn't Export the Graph", why, "error");
   try {
-    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground, objects);
+    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground, objects, undefined, textAsPaths);
     const ext = EXTENSION[format];
     // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
