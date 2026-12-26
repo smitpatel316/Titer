@@ -58,7 +58,7 @@ Managed/marketplace extensions use Ed25519 publisher attestation and SHA-256 has
 
 - [`src/plugins/examples/hello-analysis/`](../src/plugins/examples/hello-analysis/) — minimal R + TypeScript analyses.
 - [`src/plugins/examples/qpcr-ddct/`](../src/plugins/examples/qpcr-ddct/) — Livak $2^{-\Delta\Delta C_t}$ qPCR fold-change analysis.
-- [`src/plugins/examples/elisa-4pl-qc/`](../src/plugins/examples/elisa-4pl-qc/) — Zhang (1999) $Z'$-factor and S/B from the declarative `plugin.json` R compute (it returns exactly `z_prime` and `signal_to_background`); the TypeScript helper in the same folder additionally computes S/N, %CV, and a verdict, which the declarative plugin does not return.
+- [`src/plugins/examples/elisa-4pl-qc/`](../src/plugins/examples/elisa-4pl-qc/) — Zhang (1999) $Z'$-factor, S/B, S/N and %CV from the declarative `plugin.json` R compute (it returns exactly `z_prime`, `signal_to_background`, `signal_to_noise`, `cv_pos_pct` and `cv_neg_pct`); the TypeScript helper in the same folder additionally computes a verdict, which the declarative plugin does not return.
 - [`src/plugins/examples/flow-qc/`](../src/plugins/examples/flow-qc/) — flow cytometry QC example.
 
 ## 6. Licensing Boundary (GPL-3.0)

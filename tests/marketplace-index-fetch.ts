@@ -272,13 +272,44 @@ eq("mirrorMarketplaceUrl refuses other URLs", mirrorMarketplaceUrl("https://exam
     fetchText: async () =>
       JSON.stringify({ formatVersion: 1, updatedAt: "2026-12-21T00:00:00Z", listings: [listing({ name: "Sane" })] }),
   });
-  poisoned.store.loadIndexFromText(
+  // Sweep 176 F2: direct loads refuse future-dated text too, so a
+  // poisoned current index can no longer be planted this way.
+  const refused = poisoned.store.loadIndexFromText(
     JSON.stringify({ formatVersion: 1, updatedAt: "2999-01-01T00:00:00Z", listings: [listing({ name: "Poisoned" })] }),
     DEFAULT_INDEX_URL,
   );
+  check("future-dated direct load refused", "errors" in refused, JSON.stringify(refused));
+  eq("poisoned listings not loaded", poisoned.store.search("").length, 0);
   const r3 = await poisoned.store.fetchIndex();
-  check("sane index replaces poisoned future cache", !("errors" in r3) && !r3.stale, JSON.stringify(r3));
+  check("sane index loads after refused poison", !("errors" in r3) && !r3.stale, JSON.stringify(r3));
   eq("sane listings loaded", poisoned.store.search("").map((l) => l.name), ["Sane"]);
+}
+
+// 10. Sweep 176 F2: a future-dated index persisted in the cache
+// (poisoned before the C7 fetch guard, or via writable storage) is
+// refused on restore — no cache index served, and an offline fetch
+// keeps the bundled sample instead of the poisoned listings.
+{
+  const storage = createMemoryStorage();
+  storage.setItem(
+    MARKETPLACE_INDEX_CACHE_KEY,
+    JSON.stringify({
+      text: JSON.stringify({
+        formatVersion: 1, updatedAt: "2999-01-01T00:00:00Z",
+        listings: [listing({ name: "Poisoned Cache" })],
+      }),
+      sourceUrl: DEFAULT_INDEX_URL,
+      fetchedAt: 1798156800000,
+    }),
+  );
+  const { store } = makeStore({ storage });
+  eq("future-dated cache not served", store.search("").length, 0);
+  eq("future-dated cache origin is not cache", store.getIndexOrigin(), null);
+  store.loadIndexFromText(indexJson); // bundled sample, as wiring does
+  const result = await store.fetchIndex(); // fetchText throws: offline
+  check("offline fetch keeps bundled sample over poisoned cache",
+    !("errors" in result) && result.stale === true, JSON.stringify(result));
+  eq("bundled listings still browsable", store.search("").map((l) => l.name), ["Hello Analysis"]);
 }
 
 console.log(`\nmarketplace-index-fetch: ${pass} passed, ${fail} failed`);

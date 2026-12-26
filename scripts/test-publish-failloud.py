@@ -198,6 +198,12 @@ for label, entry in [
     ("missing-latestBuild", {k: v for k, v in LINUX_OK.items() if k != "latestBuild"}),
     ("floor-above-latest", dict(LINUX_OK, minVersion="2.21.0")),
     ("latest-above-release", dict(LINUX_OK, latestVersion="9.9.10")),
+    # Sweep 176 F3: latestBuild above the release build (119 here),
+    # and updateUrl off the channel host / not https / relative.
+    ("latestBuild-above-release", dict(LINUX_OK, latestBuild=999)),
+    ("http-updateUrl", dict(LINUX_OK, updateUrl="http://titer.smitpatel.net/downloads/x.AppImage")),
+    ("foreign-updateUrl", dict(LINUX_OK, updateUrl="https://example.com/downloads/x.AppImage")),
+    ("relative-updateUrl", dict(LINUX_OK, updateUrl="downloads/x.AppImage")),
 ]:
     with_linux(entry)
     check(f"sweep175 carried linux {label} aborts rc=2", run_nolinux()[0] == 2)
@@ -224,6 +230,64 @@ sys.argv = ["pub", "--version", "9.9.9", "--artifacts", art_zero, "--dry-run"]
 buf = io.StringIO()
 with redirect_stdout(buf):
     check("sweep175 zero-byte artifact aborts rc=1", pub.main() == 1)
+
+# 20. Sweep 176 F3: carried-Linux validation also runs on the staging
+# path (manifest construction carries the entry verbatim there too);
+# the latest-vs-release ceilings do not (staging build is fixed 0).
+def run_nolinux_staging():
+    sys.argv = ["pub", "--version", "9.9.9", "--artifacts", art_nolinux,
+                "--dry-run", "--staging"]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        return pub.main(), buf.getvalue()
+with_linux({"latestVersion": "2.20.0"})
+check("sweep176 staging malformed carried linux aborts rc=2",
+      run_nolinux_staging()[0] == 2)
+with_linux(dict(LINUX_OK, updateUrl="https://example.com/x.AppImage"))
+check("sweep176 staging foreign linux updateUrl aborts rc=2",
+      run_nolinux_staging()[0] == 2)
+with_linux(LINUX_OK)
+check("sweep176 staging good carried linux dry-runs rc=0",
+      run_nolinux_staging()[0] == 0)
+
+# 21. Sweep 176 F1: upload/verify failures exit 3 naming the phase —
+# never an uncaught traceback (rc=1 means local input error, nothing
+# uploaded). A manifest-verify failure says the manifest may be live.
+check("sweep176 exit-code contract documents rc=3 + fetched-before-rc1",
+      "3 publish/verify failure" in pub.__doc__
+      and "may already have been fetched" in pub.__doc__)
+pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())
+pub.cert_account_id = lambda: "acct"
+pub.set_upload_token = lambda *a, **k: None
+pub.wait_token_live = lambda *a, **k: None
+def run_live():
+    sys.argv = ["pub", "--version", "9.9.9", "--artifacts", art]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        return pub.main(), buf.getvalue()
+def _raise_upload(*a, **k):
+    raise RuntimeError("PUT failed: HTTP 500")
+pub.upload_file = _raise_upload
+pub.verify_stored = lambda *a, **k: None
+rc, out = run_live()
+check("sweep176 asset upload failure exits rc=3 naming phase",
+      rc == 3 and "publish FAILED during upload/verify of update zip" in out
+      and "manifest may already be live" in out)
+pub.upload_file = lambda *a, **k: None
+def _raise_manifest_verify(token, key, *a, **k):
+    if key.endswith("version.json"):
+        raise RuntimeError("VERIFY FAILED: size mismatch")
+pub.verify_stored = _raise_manifest_verify
+rc, out = run_live()
+check("sweep176 manifest verify failure exits rc=3, may-be-live named",
+      rc == 3 and "channel manifest verify" in out
+      and "may already be LIVE" in out)
+def _raise_token(*a, **k):
+    raise RuntimeError("set-token failed")
+pub.set_upload_token = _raise_token
+rc, out = run_live()
+check("sweep176 token rotation failure exits rc=3 naming phase",
+      rc == 3 and "publish FAILED during upload-token rotation" in out)
 
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)

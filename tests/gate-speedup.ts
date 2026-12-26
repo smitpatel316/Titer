@@ -187,17 +187,27 @@ check("publish-failloud wired into npm test",
     scoped.includes("fingerprint: cache.fingerprint") &&
     !scoped.includes('writeFileSync(receipt, "passed'));
 }
-// Sweep 175 E5: every suite in the npm test chain has a scoped-gate
-// leg — derived from the chain itself, so a new suite without a leg
-// fails here instead of silently being un-gateable scoped.
+// Sweep 175 E5 + sweep 176 F6: every suite in the npm test chain
+// has exactly one scoped-gate leg, and leg keys are unique —
+// derived by PARSING the leg entries, so a leg renamed/removed
+// while its string survives in a comment or a duplicate copy (the
+// old substring pin's blind spot; 18 legs were duplicated) fails.
 {
   const scoped = readFileSync(join(ROOT, "scripts/scoped-gate.mjs"), "utf8");
+  const legEntries = [...scoped.matchAll(/^\s*\["([^"]+)", \[(.*)\]\],/gm)];
+  const legKeys = legEntries.map((m) => m[1]!);
+  check("scoped-gate leg keys are unique",
+    new Set(legKeys).size === legKeys.length,
+    legKeys.filter((k, i) => legKeys.indexOf(k) !== i).join(","));
+  const legCommands = legEntries.map((m) => m[2]!);
   const chain: string = pkg.scripts.test;
   for (const m of chain.matchAll(/npm run (test:[\w:.-]+)/g)) {
-    check(`scoped leg for ${m[1]}`, scoped.includes(`"run", "${m[1]}"`));
+    const hits = legCommands.filter((c) => c.includes(`"run", "${m[1]}"`)).length;
+    check(`exactly one scoped leg for ${m[1]}`, hits === 1, `${hits} legs`);
   }
   for (const m of chain.matchAll(/node --import tsx (tests\/[\w./-]+\.ts)/g)) {
-    check(`scoped leg for ${m[1]}`, scoped.includes(`"${m[1]}"`));
+    const hits = legCommands.filter((c) => c.includes(`"${m[1]}"`)).length;
+    check(`exactly one scoped leg for ${m[1]}`, hits === 1, `${hits} legs`);
   }
 }
 check("wrong-leg/fingerprint receipt misses",

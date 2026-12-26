@@ -760,7 +760,7 @@ for typ, keys in sorted(KEYS_BY_TYPE.items()):
         out["gates"] = GATES[typ]
     schema[typ] = out
 
-# Sanity: 62 types (61 + competing-risks), every key accounted for, offered_on non-empty.
+# Sanity: 67 types, every key accounted for, offered_on non-empty.
 assert len(schema) == 67, f"{len(schema)} types, expected 67"
 for typ, entry in schema.items():
     assert entry["offered_on"], f"{typ} offered on no table type"
