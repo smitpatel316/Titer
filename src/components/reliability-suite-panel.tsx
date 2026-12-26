@@ -57,6 +57,13 @@ export function ReliabilitySuitePanel() {
     return computeCronbachAlpha(m);
   }, [alphaText]);
 
+  // warnings[] arrives with the sibling reliability-suite type change;
+  // optional access keeps this compiling before and after that lands.
+  const cronbachWarnings =
+    "error" in cronbach
+      ? undefined
+      : (cronbach as { warnings?: string[] }).warnings;
+
   const fleiss = useMemo(() => {
     const m = parseMatrix(fleissText);
     if ("error" in m) return m;
@@ -131,19 +138,26 @@ export function ReliabilitySuitePanel() {
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Mean inter-item r</div>
                   <div className="text-regular-strong text-primary">
-                    {cronbach.meanInterItemR.toFixed(3)}
+                    {cronbach.meanInterItemR !== null ? cronbach.meanInterItemR.toFixed(3) : "—"}
                   </div>
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Standardized α</div>
                   <div data-testid="rel-std-alpha" className="text-regular-strong text-primary">
-                    {cronbach.standardizedAlpha.toFixed(3)}
+                    {cronbach.standardizedAlpha !== null ? cronbach.standardizedAlpha.toFixed(3) : "—"}
                   </div>
                 </div>
               </div>
               <p data-testid="rel-summary" className="text-secondary">
                 {cronbach.summary}
               </p>
+              {cronbachWarnings && cronbachWarnings.length > 0 ? (
+                <ul data-testid="rel-warnings" className="list-disc pl-5 text-secondary">
+                  {cronbachWarnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              ) : null}
               <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-separator text-secondary">

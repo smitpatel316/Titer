@@ -39,6 +39,13 @@ export function NonparamRankPanel() {
     return runWilcoxonSignedRank(a, b);
   }, [aText, bText]);
 
+  // pValueMethod arrives with the sibling nonparam type change; optional
+  // access keeps this compiling before and after that lands.
+  const mwPValueMethod =
+    "error" in mw ? undefined : (mw as { pValueMethod?: string }).pValueMethod;
+  const wxPValueMethod =
+    "error" in wx ? undefined : (wx as { pValueMethod?: string }).pValueMethod;
+
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,6 +121,11 @@ export function NonparamRankPanel() {
                 <div data-testid="mw-p" className="text-regular-strong text-primary">
                   {mw.pValue < 0.0001 ? "< 0.0001" : mw.pValue.toFixed(4)}
                 </div>
+                {mwPValueMethod ? (
+                  <div data-testid="mw-p-method" className="text-secondary">
+                    {mwPValueMethod}
+                  </div>
+                ) : null}
               </div>
               <div className="rounded bg-control p-2">
                 <div className="text-secondary">HL shift (A−B, 95% CI)</div>
@@ -151,6 +163,11 @@ export function NonparamRankPanel() {
               <div data-testid="wx-p" className="text-regular-strong text-primary">
                 {wx.pValue < 0.0001 ? "< 0.0001" : wx.pValue.toFixed(4)}
               </div>
+              {wxPValueMethod ? (
+                <div data-testid="wx-p-method" className="text-secondary">
+                  {wxPValueMethod}
+                </div>
+              ) : null}
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Pseudomedian (95% CI)</div>
