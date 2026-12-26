@@ -89,13 +89,18 @@ export function computePowerSuite(input: PowerSuiteInput): PowerSuiteResult | { 
   if (!(targetPower > 0.05 && targetPower < 0.9999)) {
     return { error: "Target power must be strictly between 0.05 and 0.9999." };
   }
+  if (targetPower <= alpha) {
+    return { error: "Target power must exceed alpha (a target at or below the type-I rate needs no sample size)." };
+  }
 
   let minN = 2;
   let multiplier = 1;
   if (input.kind === "one-way-anova") {
-    const k = Math.round(input.groupsK ?? 3);
+    const k = input.groupsK ?? 3;
     const f = input.cohensF ?? 0.25;
-    if (k < 2) return { error: "One-way ANOVA requires at least 2 groups." };
+    if (!Number.isInteger(k) || k < 2) {
+      return { error: "One-way ANOVA requires an integer number of groups (at least 2)." };
+    }
     if (!(f > 0 && Number.isFinite(f))) return { error: "Cohen's f must be positive." };
     multiplier = k;
   } else if (input.kind === "two-proportion") {
@@ -144,7 +149,7 @@ export function computePowerSuite(input: PowerSuiteInput): PowerSuiteResult | { 
 
   const label =
     input.kind === "one-way-anova"
-      ? `One-way ANOVA (k=${Math.round(input.groupsK ?? 3)}, f=${input.cohensF ?? 0.25})`
+      ? `One-way ANOVA (k=${input.groupsK ?? 3}, f=${input.cohensF ?? 0.25})`
       : input.kind === "two-proportion"
         ? `Two-proportion z-test (${input.p1 ?? 0.5} vs ${input.p2 ?? 0.3})`
         : input.kind === "paired-t"

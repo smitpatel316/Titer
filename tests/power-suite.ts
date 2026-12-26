@@ -59,4 +59,13 @@ check("refuses invalid parameters loudly", () => {
   assert.ok("error" in computePowerSuite({ kind: "paired-t", cohensDz: 0 }));
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+check("sweep176 A7: fractional groupsK and targetPower <= alpha refused", () => {
+  assert.ok("error" in computePowerSuite({ kind: "one-way-anova", groupsK: 2.5, cohensF: 0.25 }));
+  assert.ok("error" in computePowerSuite({ kind: "one-way-anova", groupsK: 0, cohensF: 0.25 }));
+  assert.ok(
+    "error" in
+      computePowerSuite({ kind: "paired-t", cohensDz: 0.5, alpha: 0.2, targetPower: 0.1 }),
+  );
+});
+
+console.log(`\n${passed}/${passed} checks passed.`);

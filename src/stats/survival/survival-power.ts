@@ -42,11 +42,16 @@ export function computeSurvivalSampleSize(
   if (!Number.isFinite(hr) || hr <= 0 || hr === 1) {
     return { error: "Hazard ratio must be a positive finite number != 1." };
   }
-  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
-    return { error: "Alpha must lie strictly between 0 and 1." };
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 0.5) {
+    return { error: "Alpha must lie strictly between 0 and 0.5." };
   }
   if (!Number.isFinite(power) || power <= 0 || power >= 1) {
     return { error: "Power must lie strictly between 0 and 1." };
+  }
+  if (power <= alpha / 2) {
+    return {
+      error: "Target power must exceed alpha/2 (below that floor the z-sum is negative and no event count is meaningful).",
+    };
   }
   if (!Number.isFinite(r) || r <= 0) {
     return { error: "Allocation ratio must be strictly positive." };
@@ -100,6 +105,12 @@ export function computeSurvivalPowerForEvents(
   }
   if (!Number.isFinite(hazardRatio) || hazardRatio <= 0 || hazardRatio === 1) {
     return { error: "Hazard ratio must be positive and != 1." };
+  }
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 0.5) {
+    return { error: "Alpha must lie strictly between 0 and 0.5." };
+  }
+  if (!Number.isFinite(r) || r <= 0) {
+    return { error: "Allocation ratio must be strictly positive." };
   }
   const zAlpha = normalQuantile(1 - alpha / 2);
   const p1 = 1 / (1 + r);

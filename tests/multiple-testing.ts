@@ -57,4 +57,18 @@ check("classifies volcano hits and refuses out-of-range p-values loudly", () => 
   throws(() => adjustPValues([0.2, 1.5], "bh"));
 });
 
+check("sweep176 A14: zero fold-change is ns even at a 0 threshold", () => {
+  const res = classifyVolcanoHits(
+    [
+      { feature: "ZERO", log2Fc: 0, pValue: 0.0001 },
+      { feature: "UP", log2Fc: 0.5, pValue: 0.0001 },
+    ],
+    { method: "bh", alpha: 0.05, fcThreshold: 0 },
+  );
+  ok(!("error" in res));
+  strictEqual(res.rows.find((r) => r.feature === "ZERO")!.hitClass, "ns");
+  strictEqual(res.rows.find((r) => r.feature === "UP")!.hitClass, "up");
+  strictEqual(res.upCount, 1);
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

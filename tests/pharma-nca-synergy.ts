@@ -3,14 +3,17 @@
 // Run: node --import tsx tests/pharma-nca-synergy.ts
 import { ok, strictEqual } from "node:assert/strict";
 import { runNcaPk } from "../src/stats/xy/nca-pk";
+import { runNcaAnalysis } from "../src/stats/xy/nca-run";
 import { computeDrugSynergy } from "../src/stats/grouped/drug-synergy";
+import { synergyInputFromColumns } from "../src/stats/grouped/drug-synergy-run";
+import { conclusionOf } from "../src/stats/report/conclusion";
 
 let passed = 0;
-const check = (name: string, fn: () => void) => {
-  fn();
-  passed++;
-  console.log(`ok   ${name}`);
-};
+const check = (name: string, fn: () => void | Promise<void>) =>
+  Promise.resolve(fn()).then(() => {
+    passed++;
+    console.log(`ok   ${name}`);
+  });
 
 const close = (actual: number | undefined, expected: number, tol: number, label: string) => {
   ok(
@@ -210,6 +213,74 @@ check("sweep173 A7: synergy range/control validation and Loewe/ZIP identifiabili
   ok(!("error" in three));
   strictEqual(three.loewe.unidentifiable, undefined);
   strictEqual(three.zip.unidentifiable, undefined);
+});
+
+await check("sweep176 A11: multi-profile NCA conclusion, IV CL/Vz labels, PI mention only when present", async () => {
+  const col = (name: string, vals: number[]) => ({
+    name,
+    cells: vals.map(String),
+    byRow: vals,
+    values: vals,
+    rows: vals.map((_, i) => i),
+  });
+  const times = [0, 1, 2, 4, 8, 12];
+  const multi = await runNcaAnalysis(
+    [col("Time", times), col("Subject A", [0, 10, 8, 5, 2, 0.8]), col("Subject B", [0, 12, 9, 6, 3, 1])] as never,
+    { dose: 100 },
+  );
+  ok(!("error" in multi));
+  if (!("error" in multi)) {
+    const text = conclusionOf("nca-pk", undefined, multi as never, undefined, {} as never);
+    ok(text !== undefined && text.includes("Subject A") && text.includes("Subject B"), text);
+  }
+  const iv = await runNcaAnalysis(
+    [col("Time", times), col("Conc", [100, 80, 60, 35, 12, 4])] as never,
+    { dose: 1000, route: "iv-bolus" },
+  );
+  ok(!("error" in iv));
+  if (!("error" in iv)) {
+    ok(iv.stats.some((r) => r.label === "CL"), iv.stats.map((r) => r.label).join(","));
+    ok(iv.stats.some((r) => r.label === "Vz"));
+    ok(!iv.stats.some((r) => r.label === "CL/F" || r.label === "Vz/F"));
+  }
+  const metaStats = (pi: number | null) => ({
+    stats: [
+      { label: "Pooled effect", value: 0.5 },
+      { label: "Pooled effect 95% CI lower", value: 0.1 },
+      { label: "Pooled effect 95% CI upper", value: 0.9 },
+      { label: "Studies (k)", value: 2 },
+      { label: "I² (%)", value: 90 },
+      { label: "P value (pooled effect)", value: 0.01 },
+      { label: "Prediction interval lower", value: pi },
+      { label: "Prediction interval upper", value: pi === null ? null : 1.2 },
+    ],
+    groups: [],
+  });
+  const noPi = conclusionOf("meta-analysis", undefined, metaStats(null) as never, undefined, {} as never);
+  ok(noPi !== undefined && !noPi.includes("read the prediction interval"), noPi);
+  const withPi = conclusionOf("meta-analysis", undefined, metaStats(-0.2) as never, undefined, {} as never);
+  ok(withPi !== undefined && withPi.includes("read the prediction interval"), withPi);
+});
+
+await check("sweep176 A12: blank drug B group title refused, not read as dose 0", () => {
+  const col = (name: string, set: string, vals: number[]) => ({
+    name,
+    set,
+    cells: vals.map(String),
+    byRow: vals,
+    values: vals,
+    rows: vals.map((_, i) => i),
+  });
+  const blank = synergyInputFromColumns(
+    [col("A", "", [0, 20]), col("B", "10", [15, 45])] as never,
+    ["0", "10"],
+  );
+  ok("error" in blank && blank.error.includes("blank"), "error" in blank ? blank.error : "no error");
+  const spaces = synergyInputFromColumns(
+    [col("A", "  ", [0, 20]), col("B", "10", [15, 45])] as never,
+    ["0", "10"],
+  );
+  ok("error" in spaces);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

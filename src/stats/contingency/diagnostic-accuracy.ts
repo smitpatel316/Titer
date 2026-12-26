@@ -9,9 +9,10 @@ export interface DiagnosticCounts {
 }
 
 export interface ProportionCi {
-  value: number;
-  ciLow: number;
-  ciHigh: number;
+  /** Null when the proportion is undefined (zero denominator, sweep 176 A5). */
+  value: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
 }
 
 export interface RatioCi {
@@ -35,12 +36,13 @@ export interface DiagnosticAccuracyResult {
   youdenJ: number;
   f1Score: number;
   adjustedPrevalence: number;
-  adjustedPpv: number;
-  adjustedNpv: number;
+  /** Null when undefined (0/0: e.g. sensitivity 0 with specificity 1). */
+  adjustedPpv: number | null;
+  adjustedNpv: number | null;
 }
 
 function wilsonCi(k: number, n: number, z: number): ProportionCi {
-  if (n <= 0) return { value: 0, ciLow: 0, ciHigh: 0 };
+  if (n <= 0) return { value: null, ciLow: null, ciHigh: null };
   const p = k / n;
   const z2 = z * z;
   const denom = 1 + z2 / n;
@@ -93,8 +95,9 @@ export function computeDiagnosticAccuracy(
   const npv = wilsonCi(tn, tn + fn, z);
   const accuracy = wilsonCi(tp + tn, total, z);
 
-  const sens = sensitivity.value;
-  const spec = specificity.value;
+  // Diseased/healthy totals are > 0 above, so sens/spec are defined.
+  const sens = sensitivity.value ?? 0;
+  const spec = specificity.value ?? 0;
 
   const lrPosVal = 1 - spec > 0 ? sens / (1 - spec) : null;
   const lrPosSe =
@@ -127,8 +130,8 @@ export function computeDiagnosticAccuracy(
   }
   const ppvDenom = sens * adjustedPrevalence + (1 - spec) * (1 - adjustedPrevalence);
   const npvDenom = spec * (1 - adjustedPrevalence) + (1 - sens) * adjustedPrevalence;
-  const adjustedPpv = ppvDenom > 0 ? (sens * adjustedPrevalence) / ppvDenom : 0;
-  const adjustedNpv = npvDenom > 0 ? (spec * (1 - adjustedPrevalence)) / npvDenom : 0;
+  const adjustedPpv = ppvDenom > 0 ? (sens * adjustedPrevalence) / ppvDenom : null;
+  const adjustedNpv = npvDenom > 0 ? (spec * (1 - adjustedPrevalence)) / npvDenom : null;
 
   return {
     counts: { tp, fp, fn, tn },

@@ -78,6 +78,9 @@ function fitLmLogSpace(
   pts: readonly KineticsPoint[],
   initTheta: number[],
   evalFn: (s: number, theta: number[]) => number,
+  // Per-parameter |log-parameter| clamp, scaled to the data (below) so
+  // a Vmax/Km above e^20 is not silently capped (sweep 176 A13).
+  bounds: readonly number[],
 ): { theta: number[]; sse: number } {
   let theta = [...initTheta];
   const k = theta.length;
@@ -120,7 +123,9 @@ function fitLmLogSpace(
     const step = solveNxN(damped, Jtr);
     if (!step) break;
 
-    const cand = theta.map((v, j) => Math.max(-20, Math.min(20, v + step[j]!)));
+    const cand = theta.map((v, j) =>
+      Math.max(-bounds[j]!, Math.min(bounds[j]!, v + step[j]!)),
+    );
     const candSse = sseOf(cand);
     if (Number.isFinite(candSse) && candSse < curSse) {
       const delta = curSse - candSse;
@@ -173,10 +178,23 @@ export function analyzeEnzymeKinetics(
   const sst = valid.reduce((a, b) => a + (b.velocity - vMean) ** 2, 0);
   const vMaxGuess = Math.max(...posV) * 1.15;
   const kmGuess = posS[Math.floor(posS.length / 2)]!;
+  // Log-parameter clamp relative to the data scale: at least the old
+  // +/-20, widened past the largest/smallest positive velocity and
+  // substrate magnitudes so large- (or tiny-) scale data can fit.
+  let scaleBound = 20;
+  for (const scale of [Math.max(...posV), Math.max(...posS), Math.min(...posV), Math.min(...posS)]) {
+    if (scale > 0 && Number.isFinite(scale)) {
+      scaleBound = Math.max(scaleBound, Math.abs(Math.log(scale)) + 10);
+    }
+  }
+  scaleBound = Math.min(scaleBound, 100);
 
   // Fit Michaelis-Menten (ln Vmax, ln Km)
   const mmEval = (s: number, t: number[]) => evalMm(s, Math.exp(t[0]!), Math.exp(t[1]!));
-  const mmBest = fitLmLogSpace(valid, [Math.log(vMaxGuess), Math.log(kmGuess)], mmEval);
+  const mmBest = fitLmLogSpace(valid, [Math.log(vMaxGuess), Math.log(kmGuess)], mmEval, [
+    scaleBound,
+    scaleBound,
+  ]);
   const mmVmax = Math.exp(mmBest.theta[0]!);
   const mmKm = Math.exp(mmBest.theta[1]!);
 
@@ -188,9 +206,10 @@ export function analyzeEnzymeKinetics(
     [Math.log(vMaxGuess), Math.log(kmGuess), Math.log(2.5)],
     [Math.log(vMaxGuess), Math.log(kmGuess), Math.log(0.6)],
   ];
-  let hillBest = fitLmLogSpace(valid, hillStarts[0]!, hillEval);
+  const hillBounds = [scaleBound, scaleBound, 20];
+  let hillBest = fitLmLogSpace(valid, hillStarts[0]!, hillEval, hillBounds);
   for (let i = 1; i < hillStarts.length; i++) {
-    const cand = fitLmLogSpace(valid, hillStarts[i]!, hillEval);
+    const cand = fitLmLogSpace(valid, hillStarts[i]!, hillEval, hillBounds);
     if (cand.sse < hillBest.sse) hillBest = cand;
   }
   const hVmax = Math.exp(hillBest.theta[0]!);

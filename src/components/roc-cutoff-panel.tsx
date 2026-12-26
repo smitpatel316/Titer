@@ -152,6 +152,7 @@ export function RocCutoffPanel() {
           {cutoff.error}
         </p>
       ) : (
+        <>
         <div className="grid grid-cols-2 gap-2 text-small sm:grid-cols-4">
           <div className="rounded bg-control p-2">
             <div className="text-secondary">Cutoff</div>
@@ -178,6 +179,12 @@ export function RocCutoffPanel() {
             </div>
           </div>
         </div>
+        {cutoff.targetMet === false && (
+          <p data-testid="roc-target-unmet" className="text-small text-support-red">
+            Target not met by any cutoff — showing the closest achievable.
+          </p>
+        )}
+        </>
       )}
 
       {!("error" in delong) && (
@@ -187,7 +194,8 @@ export function RocCutoffPanel() {
         >
           Paired DeLong: ΔAUC = <strong className="text-primary">{delong.deltaAuc.toFixed(3)}</strong>{" "}
           (A {delong.aucA.toFixed(3)} vs B {delong.aucB.toFixed(3)}), 95% CI [
-          {delong.ciLow.toFixed(3)}, {delong.ciHigh.toFixed(3)}], z = {delong.z.toFixed(2)}, p ={" "}
+          {delong.ciLow.toFixed(3)}, {delong.ciHigh.toFixed(3)}], z ={" "}
+          {Number.isFinite(delong.z) ? delong.z.toFixed(2) : delong.z > 0 ? "∞" : "-∞"}, p ={" "}
           {delong.pValue < 0.0001 ? "< 0.0001" : delong.pValue.toFixed(4)}
         </div>
       )}

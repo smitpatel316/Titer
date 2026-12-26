@@ -86,11 +86,20 @@ export function computeBioequivalence(
         error: "Paired crossover design requires equal numbers of Test and Reference observations.",
       };
     }
+    if (lnT.length < 3) {
+      return {
+        error: "Paired 2x2 crossover design requires at least 3 subjects (residual df = n - 2).",
+      };
+    }
     const diffs = lnT.map((v, i) => v - lnR[i]!);
     const dStats = meanAndVar(diffs);
     diffMean = dStats.mean;
     se = Math.sqrt(dStats.variance / diffs.length);
-    df = diffs.length - 1;
+    // A 2x2 crossover estimates the sequence effect, so the residual
+    // df is n1 + n2 - 2 = n - 2, not the paired-t n - 1 (sweep 176 A4).
+    // No sequence input is taken, so the paired differences are not
+    // sequence-adjusted; n - 2 keeps the CI/TOST conservative.
+    df = diffs.length - 2;
     // Standard 2x2 crossover within-subject CV% = 100 * sqrt(exp(s_d^2 / 2) - 1)
     withinSubjectCvPct = 100 * Math.sqrt(Math.max(0, Math.exp(dStats.variance / 2) - 1));
   } else {
@@ -130,9 +139,10 @@ export function computeBioequivalence(
 
   const tostPValue = Math.max(pLower, pUpper);
   const bioequivalent = ci90LowPct >= lowerBoundPct && ci90HighPct <= upperBoundPct;
+  const ciLevelPct = Math.round((1 - 2 * alpha) * 1000) / 10;
   const summary = bioequivalent
-    ? `${input.parameterName}: Bioequivalent — GMR ${gmrPct.toFixed(2)}% (90% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) lies within ${lowerBoundPct}%–${upperBoundPct}%.`
-    : `${input.parameterName}: Not bioequivalent — GMR ${gmrPct.toFixed(2)}% (90% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) falls outside ${lowerBoundPct}%–${upperBoundPct}%.`;
+    ? `${input.parameterName}: Bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) lies within ${lowerBoundPct}%–${upperBoundPct}%.`
+    : `${input.parameterName}: Not bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) falls outside ${lowerBoundPct}%–${upperBoundPct}%.`;
 
   return {
     parameterName: input.parameterName,
