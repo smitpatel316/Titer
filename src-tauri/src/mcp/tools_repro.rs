@@ -63,7 +63,7 @@ impl TiterMcpServer {
     /// analysis parameters. Read-only.
     #[tool(
         name = "titer_read_provenance",
-        description = "Read the project's provenance manifest: Titer version, pinned R/webR/package versions, a SHA-256 per table over its full data (columns, rows, groups, exclusions, formulas), excluded-cell counts, and each analysis's type and parameters. Read-only. This is the same document File > Export Provenance Manifest writes and titer_export_ro_crate bundles as provenance.json. Oversized answers are truncated with truncated:true.",
+        description = "Read the project's provenance manifest: Titer version, pinned R/webR/package versions, a SHA-256 per table over its full data (columns, rows, groups, exclusions, formulas), excluded-cell counts, and each analysis's type and parameters. Read-only. This is the same document File > Export Provenance Manifest writes and titer_export_ro_crate bundles as provenance.json. Script text is capped at 256K characters and supplied Import contents at 1M characters in total. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "Read provenance manifest",
             read_only_hint = true,
@@ -275,6 +275,29 @@ impl TiterMcpServer {
             "script_chars": args.script.chars().count(),
             "files": args.files.as_ref().map(|f| f.keys().collect::<Vec<_>>()),
         });
+        // Sweep 175 C3: cap the dry-run input — a preview executes
+        // the script engine, so an unbounded script/files payload is
+        // an unbounded compute/memory ask from the client.
+        const PREVIEW_SCRIPT_MAX_CHARS: usize = 256 * 1024;
+        const PREVIEW_FILES_MAX_CHARS: usize = 1024 * 1024;
+        let files_chars: usize = args
+            .files
+            .as_ref()
+            .map(|f| f.values().map(|v| v.chars().count()).sum())
+            .unwrap_or(0);
+        if args.script.chars().count() > PREVIEW_SCRIPT_MAX_CHARS
+            || files_chars > PREVIEW_FILES_MAX_CHARS
+        {
+            let e = format!(
+                "script preview input is too large (script {} chars, files {} chars; limits {} and {}) — split the script or trim the Import contents.",
+                args.script.chars().count(),
+                files_chars,
+                PREVIEW_SCRIPT_MAX_CHARS,
+                PREVIEW_FILES_MAX_CHARS
+            );
+            self.state.log_call("titer_preview_script", call_args, false, Some(&e));
+            return Err(e);
+        }
         if args.script.trim().is_empty() {
             let e = "“script” is empty — pass the Prism script text to preview.".to_string();
             self.state.log_call("titer_preview_script", call_args, false, Some(&e));

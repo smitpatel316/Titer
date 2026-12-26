@@ -483,14 +483,33 @@ export class MarketplaceStore {
       // be compared and load as before.
       const candidateMs = Date.parse(parsed.index.updatedAt);
       const currentMs = this.index ? Date.parse(this.index.updatedAt) : Number.NaN;
+      // Sweep 175 C7: a future-dated index poisons the cache forever
+      // (every later real index reads as "older"), and a missing
+      // updatedAt must not bypass monotonicity against a dated
+      // current index. Allow a day of clock skew, no more.
+      const FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
+      if (Number.isFinite(candidateMs) && candidateMs > this.now() + FUTURE_SKEW_MS) {
+        lastError = "the fetched index is dated in the future and was refused";
+        continue;
+      }
       // The bundled sample never blocks a live index, however its
       // fixture date compares — monotonicity guards fetched/cached
       // listings against rollback, not the offline sample.
       const guardOrigin =
         this.indexOrigin === "cache" || this.indexOrigin === "live" ||
         this.indexOrigin === "mirror" || this.indexOrigin === "loaded";
-      if (guardOrigin && Number.isFinite(candidateMs) && Number.isFinite(currentMs) && candidateMs < currentMs) {
-        lastError = "the fetched index is older than the listings already loaded";
+      // A current index that is itself future-dated is poisoned
+      // cache, not a guard: a sane candidate replaces it.
+      const currentSane =
+        Number.isFinite(currentMs) && currentMs <= this.now() + FUTURE_SKEW_MS;
+      if (
+        guardOrigin &&
+        currentSane &&
+        (!Number.isFinite(candidateMs) || candidateMs < currentMs)
+      ) {
+        lastError = Number.isFinite(candidateMs)
+          ? "the fetched index is older than the listings already loaded"
+          : "the fetched index has no updatedAt date and cannot replace the dated listings already loaded";
         continue;
       }
       this.commitIndex(parsed.index, attempt.origin);

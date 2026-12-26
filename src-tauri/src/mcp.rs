@@ -1933,7 +1933,7 @@ impl ServerHandler for TiterMcpServer {
         _request: Option<rmcp::model::PaginatedRequestParams>,
         _context: rmcp::service::RequestContext<RoleServer>,
     ) -> Result<rmcp::model::ListResourcesResult, ErrorData> {
-        Ok(resources::list_resources())
+        Ok(resources::list_resources(&self.state))
     }
 
     async fn read_resource(
@@ -1957,7 +1957,7 @@ impl ServerHandler for TiterMcpServer {
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
                 It exposes up to 140 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): most groups are on by default (97 tools); destructive, export, cloud, project, \
+                (contract §12): most groups are on by default (95 tools); destructive, export, cloud, project, \
                 feedback and flow groups are opt-in, and the user can change groups there — a tool that is not listed cannot be called. \
                 41 of the 140 are read-only and 99 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \

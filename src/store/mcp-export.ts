@@ -101,8 +101,11 @@ import {
   DEFAULT_GRAPH_OPTIONS,
   GRAPH_LIMITS,
   type ProjectNode,
+  type ProjectScript,
   type Resolution,
+  type SavedLayout,
   type TableData,
+  type TableFolder,
 } from "./types";
 import {
   copyPngToClipboard,
@@ -127,6 +130,15 @@ export interface ExportJobState {
   activeNodeId: string | null;
   /** The project file's path (seq 725: resolves linked figure images). */
   filePath?: string | null;
+  /** Full-payload fields (sweep 175 C5): the embedded snapshot must
+   *  carry them or a relink overwrites the embedded project with a
+   *  lossy copy. Optional: hand-built harness states may omit them. */
+  projectName?: string;
+  scripts?: ProjectScript[];
+  savedLayouts?: SavedLayout[];
+  tableFolders?: TableFolder[];
+  fileUnknowns?: Record<string, unknown>;
+  projectUnknowns?: Record<string, unknown>;
 }
 
 /** The native IO an export job needs, injectable so the node test harness
@@ -1306,6 +1318,12 @@ export function officeProjectBytes(state: ExportJobState): Uint8Array {
       rootOrder: state.rootOrder,
       childOrder: state.childOrder,
       activeNodeId: state.activeNodeId,
+      ...(state.projectName ? { projectName: state.projectName } : {}),
+      ...(state.scripts?.length ? { scripts: state.scripts } : {}),
+      ...(state.savedLayouts?.length ? { savedLayouts: state.savedLayouts } : {}),
+      ...(state.tableFolders?.length ? { tableFolders: state.tableFolders } : {}),
+      ...(state.fileUnknowns ? { fileUnknowns: state.fileUnknowns } : {}),
+      ...(state.projectUnknowns ? { projectUnknowns: state.projectUnknowns } : {}),
     }),
   );
 }
@@ -1495,6 +1513,15 @@ export async function executeRelinkOffice(job: McpJob, deps: ExportJobDeps): Pro
   if (!io.readFileBytes) throw jobErr(job, "cannot read files in this window (no readFileBytes).");
   const bytes = await io.readFileBytes(path);
   const info = await inspectOfficeDocument(bytes);
+  // Sweep 175 C15: out_path must keep the document's format — writing
+  // .docx bytes to a .pptx name (or vice versa) produced a file no
+  // Office app would open, reported as success.
+  if (!outPath.toLowerCase().endsWith(`.${info.format}`)) {
+    throw jobErr(
+      job,
+      `out_path must end in .${info.format} to match the document at path — relinking never changes the format.`,
+    );
+  }
   if (!info.manifest)
     throw jobErr(
       job,

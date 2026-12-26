@@ -69,6 +69,10 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
   // pending, before anything is applied. Editing the script clears
   // it, so a stale preview never stands for the current text.
   const [preview, setPreview] = React.useState<ScriptDryRunPreview | null>(null);
+  // Sweep 175 C12: the document revision the preview ran against.
+  // If the project changes after previewing, the preview no longer
+  // describes what Run would do and must not claim otherwise.
+  const [previewRevision, setPreviewRevision] = React.useState<number | null>(null);
   const [title, setTitle] = React.useState("Run Script");
 
   if (selector?.kind !== "script") return null;
@@ -110,6 +114,7 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
     try {
       const loaded = await loadDocAndFiles();
       if (!loaded) return;
+      setPreviewRevision(get().revision);
       setPreview(previewScriptExecution(loaded.doc, script, loaded.files));
     } finally {
       setRunning(false);
@@ -216,7 +221,9 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
             <p role="status" className="text-regular">
               Dry-run preview: {preview.summary}{" "}
               {preview.ok
-                ? "Nothing has been applied — Run Script applies exactly this."
+                ? previewRevision !== null && previewRevision !== get().revision
+                  ? "Nothing has been applied — but the project changed since this preview, so it may no longer match. Preview again before running."
+                  : "Nothing has been applied — Run Script re-runs the script against the current project, then performs its effects (exports, saves, print)."
                 : "Fix the script and preview again."}
             </p>
             <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-small">

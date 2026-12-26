@@ -32,7 +32,7 @@
         "parentId": "t1",
         "analysisType": "nonlinear-regression",
         "analysisParams": {
-          "model": "sigmoidal-4pl"
+          "model": "sigmoidal-4pl-logx"
         }
       },
       "g1": {

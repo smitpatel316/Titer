@@ -852,6 +852,10 @@ pub fn ai_import_legacy_keychain_key(window: WebviewWindow) -> LegacyImportResul
             return LegacyImportResult::fail("save_failed");
         }
         let _ = std::fs::remove_file(&legacy);
+        // Sweep 175 C10: a plaintext legacy record never had a
+        // keychain copy, so any cleanup tombstone is settled too —
+        // leaving it offered a pointless keychain removal forever.
+        clear_legacy_keychain_cleanup(&path);
         return LegacyImportResult { imported: true, reason: "imported" };
     }
     let Some(key) = load_api_key_from_keychain() else {
@@ -895,6 +899,18 @@ fn mark_legacy_keychain_cleanup(auth_path: &Path, reason: &str) {
 
 fn legacy_keychain_cleanup_pending_at(auth_path: &Path) -> bool {
     legacy_keychain_cleanup_path(auth_path).exists()
+}
+
+/// Sweep 175 C10: whether superseding/deleting the legacy record at
+/// `legacy` can orphan a keychain credential. Only a keyless record
+/// (keychain era) can; a plaintext record carrying its key has no
+/// keychain copy, and marking it produced a false-positive cleanup
+/// offer. A malformed record is treated conservatively as keyless.
+fn legacy_record_may_orphan_keychain(legacy: &Path) -> bool {
+    match read_stored_connection_from(legacy) {
+        Some(record) => record.api_key.is_empty(),
+        None => true,
+    }
 }
 
 fn clear_legacy_keychain_cleanup(auth_path: &Path) {
@@ -997,8 +1013,11 @@ fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> b
         if let Some(parent) = path.parent() {
             let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
             if legacy.exists() {
+                let may_orphan = legacy_record_may_orphan_keychain(&legacy);
                 let _ = std::fs::remove_file(&legacy);
-                mark_legacy_keychain_cleanup(&path, "superseded");
+                if may_orphan {
+                    mark_legacy_keychain_cleanup(&path, "superseded");
+                }
             }
         }
     }
@@ -1065,8 +1084,11 @@ fn delete_stored_connection(app: &AppHandle) {
         if let Some(parent) = path.parent() {
             let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
             if legacy.exists() {
+                let may_orphan = legacy_record_may_orphan_keychain(&legacy);
                 delete_stored_connection_file(&legacy);
-                mark_legacy_keychain_cleanup(&path, "disconnected");
+                if may_orphan {
+                    mark_legacy_keychain_cleanup(&path, "disconnected");
+                }
             }
         }
     }

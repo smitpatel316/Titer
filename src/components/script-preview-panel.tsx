@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { ScriptDoc } from "../lib/prism-script";
 import { previewScriptExecution } from "../lib/script-preview";
+import type { ScriptEffect } from "../lib/prism-script";
 import {
   draftScriptFromPrompt,
   draftScriptFromTemplate,
@@ -18,7 +19,11 @@ export interface ScriptPreviewPanelProps {
   doc: ScriptDoc;
   files?: Record<string, string>;
   initialScript?: string;
-  onApply: (nextDoc: ScriptDoc, scriptText: string) => void;
+  /** Apply the previewed document. `effects` are the script's pending
+   *  side effects (exports, saves, print) — applying the document
+   *  alone does not perform them; the caller must execute or
+   *  explicitly decline them (sweep 175 C12). */
+  onApply: (nextDoc: ScriptDoc, scriptText: string, effects: ScriptEffect[]) => void;
   onSaveScript?: (scriptText: string) => void;
 }
 
@@ -119,7 +124,11 @@ export function ScriptPreviewPanel({
             <p>Deleted: {preview.deleted.map((n) => `${n.nodeType} “${n.name}”`).join(", ")}</p>
           )}
           {preview.effects.length > 0 && (
-            <p>Pending effects: {preview.effects.length}</p>
+            <p>
+              Pending effects: {preview.effects.length} (
+              {preview.effects.map((e) => e.type).join(", ")}) — Apply hands them to the
+              caller; they are not performed by applying the document alone.
+            </p>
           )}
         </div>
       )}
@@ -133,7 +142,7 @@ export function ScriptPreviewPanel({
         <Button
           variant="accent"
           disabled={!preview?.ok || !preview.previewDoc}
-          onClick={() => preview?.ok && preview.previewDoc && onApply(preview.previewDoc, scriptText)}
+          onClick={() => preview?.ok && preview.previewDoc && onApply(preview.previewDoc, scriptText, preview.effects)}
         >
           Apply Script
         </Button>

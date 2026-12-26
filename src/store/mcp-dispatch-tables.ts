@@ -384,8 +384,14 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
     // during settle stops further creation — the receipt says so
     // instead of writing into the wrong project.
     const extraReceipts: Record<string, unknown>[] = [];
+    // Sweep 175 C6: extra sheets skipped because the project changed
+    // mid-import are named in the receipt — never silently dropped.
+    const skippedExtras: string[] = [];
+    if (projectChanged) {
+      for (const extra of extraTables) skippedExtras.push(extra.suggestedName ?? "Sheet");
+    }
     if (!projectChanged) {
-      for (const extra of extraTables) {
+      for (const [extraIndex, extra] of extraTables.entries()) {
         const extraName = name?.trim() ? `${name.trim()} — ${extra.suggestedName ?? "Sheet"}` : (extra.suggestedName ?? tableName);
         const extraId = actions.createTableWithData(extra.tableType, extra.data, extraName);
         await settleAfterDispatch(deps, deps.getState().revision);
@@ -398,9 +404,19 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
           data_columns: extra.data.columns.length - 1,
           notes: extra.notes,
         });
-        if (contextProjectChanged(deps)) break;
+        if (contextProjectChanged(deps)) {
+          for (const rest of extraTables.slice(extraIndex + 1)) {
+            skippedExtras.push(rest.suggestedName ?? "Sheet");
+          }
+          break;
+        }
       }
     }
+    const importWarnings = skippedExtras.length
+      ? [
+          `The project changed during import, so ${skippedExtras.length} selected sheet(s) were not imported: ${skippedExtras.join(", ")}. Import the file again in the original project to add them.`,
+        ]
+      : [];
     // Saved-workflow library hookup (seq 94 remainder): every saved
     // workflow whose on-import trigger matches this import runs against
     // the imported table, in saved order. The outcome is always
@@ -442,6 +458,7 @@ export async function executeImportDataFile(job: McpJob, deps: JobDeps): Promise
           ...(created.releaseSource && { release_source: created.releaseSource }),
         } : captured),
         ...(extraReceipts.length ? { tables: extraReceipts } : {}),
+        ...(skippedExtras.length ? { tables_skipped: skippedExtras, warnings: importWarnings } : {}),
         workflow_outcome: workflowOutcome,
         ...(workflowReports ? { workflow_reports: workflowReports } : {}),
       },

@@ -2,7 +2,7 @@
   "analyses": [
     {
       "compute": {
-        "code": "mp <- mean(g0); sp <- sd(g0); mn <- mean(g1); sn <- sd(g1); z_prime <- 1 - (3 * (sp + sn)) / abs(mp - mn); c(z_prime = z_prime, signal_to_background = mp / mn)",
+        "code": "mp <- mean(g0); mn <- mean(g1); sp <- if (length(g0) > 1) sd(g0) else NA_real_; sn <- if (length(g1) > 1) sd(g1) else NA_real_; z_prime <- if (is.finite(sp) && is.finite(sn) && abs(mp - mn) > 1e-12) 1 - (3 * (sp + sn)) / abs(mp - mn) else NA_real_; signal_to_background <- if (is.finite(mn) && abs(mn) > 1e-12) mp / mn else NA_real_; signal_to_noise <- if (is.finite(sn) && sn > 1e-12) (mp - mn) / sn else NA_real_; cv_pos_pct <- if (is.finite(sp) && abs(mp) > 1e-12) 100 * sp / abs(mp) else NA_real_; cv_neg_pct <- if (is.finite(sn) && abs(mn) > 1e-12) 100 * sn / abs(mn) else NA_real_; c(z_prime = z_prime, signal_to_background = signal_to_background, signal_to_noise = signal_to_noise, cv_pos_pct = cv_pos_pct, cv_neg_pct = cv_neg_pct)",
         "kind": "r"
       },
       "description": "ELISA / plate-assay QC metrics: Zhang (1999) Z'-factor, signal-to-background (S/B), and signal-to-noise (S/N).",
@@ -12,7 +12,9 @@
       "notes": "Expects column 1 = Positive controls, column 2 = Negative controls.",
       "parameters": [],
       "questions": [],
-      "tableTypes": ["column"]
+      "tableTypes": [
+        "column"
+      ]
     }
   ],
   "apiVersion": "3.0",
@@ -21,6 +23,8 @@
   "id": "example.elisa-4pl-qc",
   "license": "MIT",
   "name": "ELISA Plate QC",
-  "permissions": ["read-table"],
+  "permissions": [
+    "read-table"
+  ],
   "version": "1.0.0"
 }

@@ -4,7 +4,7 @@
 // compare two `.hlx` snapshots at node and cell granularity, let the user
 // accept or reject individual nodes, and produce an undo snapshot. Never
 // mutates `base` or `incoming`.
-import type { ProjectNode } from "../store/types";
+import type { ProjectNode, TableFolder } from "../store/types";
 
 export const MAX_CELL_DIFFS_PER_TABLE = 5000;
 
@@ -12,7 +12,15 @@ export interface ProjectDiffInput {
   nodes: Record<string, ProjectNode>;
   rootOrder: string[];
   childOrder: Record<string, string[]>;
+  /** Table folders (sweep 175 C15): carried so merged tables never
+   *  keep a folderId pointing at a folder the merge didn't bring. */
+  tableFolders?: TableFolder[];
 }
+
+/** The reserved decision key that accepts/rejects an order-only
+ *  change (sweep 175 C15): without it, a diff whose only change is
+ *  node order was reportable but unapplyable. */
+export const ORDER_DECISION_ID = "__order__";
 
 export interface CellDiff {
   row: number;
@@ -396,8 +404,49 @@ export function applySelectiveMerge(
       );
     }
   }
+  // Sweep 175 C15: an accepted order change reorders the surviving
+  // nodes to the incoming sequence (nodes only on one side keep
+  // their relative place via insertIntoOrders below).
+  if (report.orderChanged && decisions[ORDER_DECISION_ID] === "accept") {
+    const reorder = (current: string[], incomingOrder: string[]) => {
+      const rank = new Map(incomingOrder.map((id, i) => [id, i]));
+      return [...current].sort(
+        (a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER),
+      );
+    };
+    merged.rootOrder = reorder(merged.rootOrder, incoming.rootOrder);
+    for (const parentId of Object.keys(merged.childOrder)) {
+      merged.childOrder[parentId] = reorder(
+        merged.childOrder[parentId] ?? [],
+        incoming.childOrder[parentId] ?? [],
+      );
+    }
+    appliedIds.push(ORDER_DECISION_ID);
+  } else if (report.orderChanged) {
+    rejectedIds.push(ORDER_DECISION_ID);
+  }
   for (const node of Object.values(merged.nodes)) {
     insertIntoOrders(merged, node, incoming);
+  }
+  // Sweep 175 C15: folders — union of both sides (incoming wins on
+  // a shared id only when an accepted node references it), then
+  // scrub any folderId that still dangles so no table points at a
+  // folder that does not exist in the merged project.
+  const acceptedFolderIds = new Set(
+    appliedIds
+      .map((id) => merged.nodes[id]?.folderId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const folderById = new Map<string, TableFolder>();
+  for (const folder of base.tableFolders ?? []) folderById.set(folder.id, clone(folder));
+  for (const folder of incoming.tableFolders ?? []) {
+    if (!folderById.has(folder.id) || acceptedFolderIds.has(folder.id)) {
+      folderById.set(folder.id, clone(folder));
+    }
+  }
+  merged.tableFolders = [...folderById.values()];
+  for (const node of Object.values(merged.nodes)) {
+    if (node.folderId && !folderById.has(node.folderId)) delete node.folderId;
   }
 
   return { merged, appliedIds, rejectedIds, reparentedIds, previousSnapshot };

@@ -3,9 +3,11 @@
 // wired to agents with the same semantics as the File menu entries.
 //
 // Safety split (the standing default-on policy): reading the provenance
-// manifest and previewing a script are read-only, so they live in the
-// default-on read group — a preview runs on a deep clone, executes no
-// effects and reads no files (Import contents are supplied inline).
+// manifest is read-only and lives in the default-on read group.
+// Previewing a script runs on a deep clone, executes no effects and
+// reads no files (Import contents are supplied inline) — but it does
+// execute the script engine, so since sweep 175 C3 it lives in the
+// opt-in destructive group with the other script tools, size-capped.
 // Exporting an RO-Crate writes a file (export group, opt-in). Diffing
 // reads another project file from disk (project group, opt-in, like
 // open/merge). Applying a selective merge can delete sheets, so it
@@ -18,6 +20,7 @@ import {
   applySelectiveMerge,
   diffProjects,
   formatProjectDiffMarkdown,
+  ORDER_DECISION_ID,
   type SelectiveMergeDecision,
 } from "../lib/project-diff";
 import { buildProjectProvenance } from "../lib/provenance";
@@ -64,7 +67,12 @@ function reqStringArg(job: McpJob, args: Record<string, unknown>, key: string): 
  *  source filePath is deliberately not passed: an exported archive
  *  must not leak the author's filesystem layout (sweep 173 B14). */
 function snapshotOf(state: DocumentState) {
-  return { nodes: state.nodes, rootOrder: state.rootOrder, childOrder: state.childOrder };
+  return {
+    nodes: state.nodes,
+    rootOrder: state.rootOrder,
+    childOrder: state.childOrder,
+    ...(state.tableFolders?.length ? { tableFolders: state.tableFolders } : {}),
+  };
 }
 
 /** `titer_read_provenance`: the deterministic provenance manifest —
@@ -144,6 +152,10 @@ export async function executeDiffProject(
       path,
       summary: report.summary,
       order_changed: report.orderChanged,
+      // Sweep 175 C15: how to apply an order-only change.
+      ...(report.orderChanged
+        ? { order_decision_id: ORDER_DECISION_ID }
+        : {}),
       nodes: report.nodes.filter((node) => node.kind !== "unchanged"),
       markdown: formatProjectDiffMarkdown(report),
       ...(warnings.length > 0 ? { warnings } : {}),
@@ -179,6 +191,7 @@ export async function executeApplySelectiveMerge(
   const changedIds = new Set(
     report.nodes.filter((node) => node.kind !== "unchanged").map((node) => node.id),
   );
+  if (report.orderChanged) changedIds.add(ORDER_DECISION_ID);
   const stale = Object.keys(decisions).filter((id) => !changedIds.has(id));
   if (stale.length > 0)
     throw jobErr(
@@ -196,7 +209,7 @@ export async function executeApplySelectiveMerge(
       rootOrder: merged.merged.rootOrder,
       childOrder: merged.merged.childOrder,
       activeNodeId,
-      tableFolders: state.tableFolders,
+      tableFolders: merged.merged.tableFolders ?? state.tableFolders,
     });
     await deps.flush?.();
   }
@@ -216,7 +229,8 @@ export async function executeApplySelectiveMerge(
 /** `titer_preview_script`: dry-run a Prism script on a deep clone and
  *  report what it would create, modify and delete, plus the effects
  *  it would pending (exports, saves, print) — nothing is applied and
- *  no effect executes. Read-only. `files` supplies Import contents
+ *  no effect executes. Destructive group (opt-in, sweep 175 C3): the
+ *  preview still executes the script engine on a clone. `files` supplies Import contents
  *  inline (name → text); the preview never reads the disk. A script
  *  that stops reports ok: false with the line, it does not error the
  *  job — the agent asked what would happen, and that is the answer. */

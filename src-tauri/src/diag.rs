@@ -316,7 +316,32 @@ mod tests {
     /// The old scanner only saw literal stderr/stdout at the write
     /// site, so `let mut e = stderr(); e.write_all(..).unwrap();`
     /// and `writeln!(e, ..).unwrap()` evaded it entirely.
-    fn stdio_bindings(chars: &[char]) -> Vec<(usize, String, bool)> {
+    /// The stack of enclosing `{` positions at each index (sweep 175
+    /// C16): a binding only governs uses inside its own block, so a
+    /// shadow in an inner block or a sibling function neither leaks
+    /// out (false positive) nor hides an outer binding (false
+    /// negative). Index `i` holds the stack BEFORE chars[i].
+    fn block_stacks(chars: &[char]) -> Vec<Vec<usize>> {
+        let mut stacks = Vec::with_capacity(chars.len() + 1);
+        let mut stack: Vec<usize> = Vec::new();
+        for (i, c) in chars.iter().enumerate() {
+            stacks.push(stack.clone());
+            match c {
+                '{' => stack.push(i),
+                '}' => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+        }
+        stacks.push(stack);
+        stacks
+    }
+
+    fn stdio_bindings(
+        chars: &[char],
+        stacks: &[Vec<usize>],
+    ) -> Vec<(usize, String, bool, Vec<usize>)> {
         fn rhs_is_stdio(chars: &[char], from: usize) -> (bool, usize) {
             // RHS runs to the statement's top-level ';'.
             let mut depth = 0usize;
@@ -379,7 +404,7 @@ mod tests {
                     }
                     if let Some(eq) = eq {
                         let (is_stdio, _) = rhs_is_stdio(chars, eq + 1);
-                        bindings.push((i, bound, is_stdio));
+                        bindings.push((i, bound, is_stdio, stacks[i].clone()));
                     }
                 }
             } else {
@@ -394,7 +419,7 @@ mod tests {
                     && !matches!(name.as_str(), "let" | "mut" | "if" | "while" | "match" | "return")
                 {
                     let (is_stdio, _) = rhs_is_stdio(chars, eq + 1);
-                    bindings.push((i, name.clone(), is_stdio));
+                    bindings.push((i, name.clone(), is_stdio, stacks[i].clone()));
                 }
             }
             i = end;
@@ -404,12 +429,23 @@ mod tests {
 
     /// Whether `name` is bound to a stdio handle by the latest
     /// simple binding before `at` (sweep 173 D11).
-    fn bound_to_stdio(bindings: &[(usize, String, bool)], name: &str, at: usize) -> bool {
+    fn bound_to_stdio(
+        bindings: &[(usize, String, bool, Vec<usize>)],
+        stacks: &[Vec<usize>],
+        name: &str,
+        at: usize,
+    ) -> bool {
+        let use_stack = &stacks[at];
         bindings
             .iter()
             .rev()
-            .find(|(pos, bound, _)| *pos < at && bound == name)
-            .is_some_and(|(_, _, is_stdio)| *is_stdio)
+            .find(|(pos, bound, _, stack)| {
+                *pos < at
+                    && bound == name
+                    && stack.len() <= use_stack.len()
+                    && use_stack[..stack.len()] == stack[..]
+            })
+            .is_some_and(|(_, _, is_stdio, _)| *is_stdio)
     }
 
     /// Whether the `write_all`/`write_fmt` method call whose name
@@ -423,7 +459,8 @@ mod tests {
         chars: &[char],
         start: usize,
         end: usize,
-        bindings: &[(usize, String, bool)],
+        bindings: &[(usize, String, bool, Vec<usize>)],
+        stacks: &[Vec<usize>],
     ) -> bool {
         let open = skip_ws(chars, end);
         if chars.get(open) != Some(&'(') {
@@ -445,7 +482,7 @@ mod tests {
                 Some((ident_end, name)) => {
                     if name == "stderr"
                         || name == "stdout"
-                        || bound_to_stdio(bindings, &name, start)
+                        || bound_to_stdio(bindings, stacks, &name, start)
                     {
                         return true;
                     }
@@ -466,7 +503,8 @@ mod tests {
         chars: &[char],
         open: usize,
         delim: char,
-        bindings: &[(usize, String, bool)],
+        bindings: &[(usize, String, bool, Vec<usize>)],
+        stacks: &[Vec<usize>],
     ) -> bool {
         let Some(close) = matching_close(chars, open, delim) else {
             return false;
@@ -490,7 +528,7 @@ mod tests {
                 Some((end, name)) => {
                     to_stdio |= name == "stderr"
                         || name == "stdout"
-                        || bound_to_stdio(bindings, &name, open);
+                        || bound_to_stdio(bindings, stacks, &name, open);
                     m = end;
                 }
                 None => m += 1,
@@ -512,7 +550,8 @@ mod tests {
     /// after the `!`).
     fn bare_print_offenders(text: &str) -> Vec<(usize, String)> {
         let chars = blank_comments_and_literals(text);
-        let bindings = stdio_bindings(&chars);
+        let stacks = block_stacks(&chars);
+        let bindings = stdio_bindings(&chars, &stacks);
         let lines: Vec<&str> = text.lines().collect();
         let mut offenders = Vec::new();
         let mut i = 0;
@@ -524,7 +563,7 @@ mod tests {
             let is_print = matches!(name.as_str(), "println" | "eprintln" | "print" | "eprint" | "dbg");
             let is_write = matches!(name.as_str(), "write" | "writeln");
             if matches!(name.as_str(), "write_all" | "write_fmt")
-                && stdio_write_method_unwraps(&chars, i, end, &bindings)
+                && stdio_write_method_unwraps(&chars, i, end, &bindings, &stacks)
             {
                 let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
                 offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
@@ -535,7 +574,7 @@ mod tests {
                     let open = skip_ws(&chars, bang + 1);
                     if let Some(&delim) = chars.get(open) {
                         if matches!(delim, '(' | '[' | '{')
-                            && (is_print || write_to_stdio_unwraps(&chars, open, delim, &bindings))
+                            && (is_print || write_to_stdio_unwraps(&chars, open, delim, &bindings, &stacks))
                         {
                             let line = chars[..i].iter().filter(|c| **c == '\n').count() + 1;
                             offenders.push((line, lines.get(line - 1).map_or("", |l| l.trim()).to_string()));
@@ -601,6 +640,13 @@ mod tests {
             // A quote char literal must not swallow the code after it.
             (r##"let q = '"'; println!("x");"##, 1),
             (r##"let q = '"'; diag_eprintln!("ok");"##, 0),
+            // Sweep 175 C16: bindings are block-scoped — an inner
+            // shadow must not leak out, a sibling function's binding
+            // must not govern, and an outer binding still governs
+            // after an inner shadow ends.
+            (r##"fn a() { let mut e = stderr(); } fn b() { let mut e = file; e.write_all(b"x").unwrap(); }"##, 0),
+            (r##"fn a() { let mut e = stderr(); { let mut e = file; } e.write_all(b"x").unwrap(); }"##, 1),
+            (r##"fn a() { { let mut e = stderr(); } let mut e = file; e.write_all(b"x").unwrap(); }"##, 0),
         ];
         for (sample, expected) in cases {
             assert_eq!(

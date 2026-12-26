@@ -34,6 +34,9 @@ export type HeadlessRunResult =
       reportMarkdown: string;
       summary: HeadlessRunSummary;
       effects: ScriptEffect[];
+      /** Script effects the headless runner did NOT execute (exports,
+       *  saves, print…), named loudly — never silently dropped. */
+      warnings: string[];
       log: string[];
     }
   | {
@@ -117,13 +120,32 @@ export function runHeadlessWorkflow(input: HeadlessRunInput): HeadlessRunResult 
     log = res.log;
   }
 
+  // Sweep 175 C4: carry the FULL parsed payload through — scripts,
+  // saved layouts, table folders, template block and unknown keys
+  // used to be dropped on every headless run, silently shrinking the
+  // project. The script doc only owns nodes/order/active/projectName.
+  const carried = parsed.project;
   const outJson = serializeProjectFile({
     nodes: doc.nodes,
     rootOrder: doc.rootOrder,
     childOrder: doc.childOrder,
     activeNodeId: doc.activeNodeId,
     ...(doc.projectName ? { projectName: doc.projectName } : {}),
+    ...(carried.template ? { template: carried.template } : {}),
+    ...(carried.scripts?.length ? { scripts: carried.scripts } : {}),
+    ...(carried.savedLayouts?.length ? { savedLayouts: carried.savedLayouts } : {}),
+    ...(carried.tableFolders?.length ? { tableFolders: carried.tableFolders } : {}),
+    ...(carried.fileUnknowns ? { fileUnknowns: carried.fileUnknowns } : {}),
+    ...(carried.projectUnknowns ? { projectUnknowns: carried.projectUnknowns } : {}),
   });
+  // Sweep 175 C4: script effects (exports, file writes, save, print,
+  // send-to-office) are NOT executed headlessly — say so per effect
+  // in warnings and the log instead of reporting silent success.
+  const warnings = effects.map((effect) => {
+    const target = "path" in effect && effect.path ? ` (${effect.path})` : "";
+    return `Script effect not executed in headless mode: ${effect.type}${target}. Run the script in Titer to perform it.`;
+  });
+  log = [...log, ...warnings.map((w) => `WARNING: ${w}`)];
 
   const reportMarkdown = formatProjectReportMarkdown(
     {
@@ -151,6 +173,7 @@ export function runHeadlessWorkflow(input: HeadlessRunInput): HeadlessRunResult 
       effectsCount: effects.length,
     },
     effects,
+    warnings,
     log,
   };
 }

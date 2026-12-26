@@ -447,6 +447,52 @@ pub(crate) const WRITE_FILE_EXTENSIONS: &[&str] = &[
     "xml", "docx", "pptx", "wsp", "fcs", "r", "zip", "json",
 ];
 
+/// Sweep 175 C14: `zip`/`json` joined WRITE_FILE_EXTENSIONS for the
+/// RO-Crate archive and provenance manifest, but that widened
+/// `write_file` to overwriting ANY .json (including the app's own
+/// auth.json / consent records) with arbitrary bytes. Scope the two:
+/// a .json write must carry JSON and must never name an app record;
+/// a .zip write must carry ZIP bytes. Other extensions are unchanged.
+fn check_write_payload(path: &str, data: &[u8]) -> Result<(), String> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("json") => {
+            let name = Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            const APP_RECORDS: &[&str] = &[
+                "auth.json",
+                "hosted-connection.json",
+                "chat-tools.json",
+                "legacy-keychain-cleanup.json",
+                "mcp-allowlist.json",
+                "mcp-opt-in.json",
+            ];
+            if APP_RECORDS.contains(&name.as_str()) {
+                return Err(format!(
+                    "refused: {name} is one of Titer's own records and can't be overwritten by an export"
+                ));
+            }
+            if serde_json::from_slice::<serde_json::Value>(data).is_err() {
+                return Err("refused: a .json export must contain JSON".to_string());
+            }
+            Ok(())
+        }
+        Some("zip") => {
+            if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") {
+                Ok(())
+            } else {
+                Err("refused: a .zip export must contain ZIP bytes".to_string())
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Create an export folder (and its parents) for a bulk export batch:
 /// the dialogs default to a `<project-stem> Exports` folder that may not
 /// exist yet, and `write_file` deliberately does not create parents
@@ -476,6 +522,7 @@ pub(crate) async fn write_file(request: Request<'_>) -> Result<(), String> {
     let path = percent_encoding::percent_decode_str(header).decode_utf8().map_err(|e| e.to_string())?.into_owned();
     check_extension(&path, WRITE_FILE_EXTENSIONS)?;
     let InvokeBody::Raw(data) = request.body() else { return Err("expected raw bytes".into()) };
+    check_write_payload(&path, data)?;
     let data = data.clone();
     tokio::task::spawn_blocking(move || write_atomically(Path::new(&path), &data))
         .await

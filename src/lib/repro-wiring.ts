@@ -34,9 +34,14 @@ export function parseIncomingProject(
     throw new Error(`“${sourceName}” is empty or isn't a valid Titer project.`);
   }
   if ("error" in parsed) throw new Error(`“${sourceName}”: ${parsed.error}`);
-  const { nodes, rootOrder, childOrder } = parsed.project;
+  const { nodes, rootOrder, childOrder, tableFolders } = parsed.project;
   return {
-    incoming: { nodes, rootOrder, childOrder },
+    incoming: {
+      nodes,
+      rootOrder,
+      childOrder,
+      ...(tableFolders?.length ? { tableFolders } : {}),
+    },
     warnings: parsed.issues.map((issue) => issue.message),
   };
 }

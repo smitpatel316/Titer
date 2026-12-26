@@ -74,6 +74,10 @@
     ],
     "resources": {
       "../samples/Titer Sample.hlx": "Titer Sample.hlx",
+      "../samples/Pharmacology IC50.hlx": "samples/Pharmacology IC50.hlx",
+      "../samples/Immunology Cytokine.hlx": "samples/Immunology Cytokine.hlx",
+      "../samples/Clinical Survival ROC.hlx": "samples/Clinical Survival ROC.hlx",
+      "../samples/Molecular qPCR ELISA.hlx": "samples/Molecular qPCR ELISA.hlx",
       "../LICENSE": "LICENSE",
       "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
       "Credits.rtf": "Credits.rtf"
