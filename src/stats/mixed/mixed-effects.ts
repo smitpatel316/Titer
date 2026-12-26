@@ -641,16 +641,21 @@ export async function runMixedEffects(
       `fe<-lme4::fixef(mf);nm<-names(fe);nf<-length(fe);` +
       `lv<-levels(tmf);ng<-${nGrp};` +
       `glv<-${grpLevels ? `c(${grpLevels.map(rStr).join(",")})` : "character(0)"};` +
+      // Sweep 175 A2: a term lmer dropped as rank-deficient is absent
+      // from fixef; silently leaving its contrast weight at 0 reported
+      // a fabricated estimate for a non-estimable contrast. Track it
+      // and report NA for that comparison instead.
+      `estimable<-TRUE;` +
       `makeL<-function(i,j){` +
       `L<-rep(0,nf);names(L)<-nm;` +
-      `if(i>1){tn<-paste0("tmf",lv[i]);if(tn%in%nm)L[tn]<-L[tn]+1;` +
+      `if(i>1){tn<-paste0("tmf",lv[i]);if(tn%in%nm)L[tn]<-L[tn]+1 else estimable<<-FALSE;` +
       (interaction && grpLevels
-        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[i]);if(inm%in%nm)L[inm]<-L[inm]+1/ng};`
+        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[i]);if(inm%in%nm)L[inm]<-L[inm]+1/ng else estimable<<-FALSE};`
         : "") +
       `};` +
-      `if(j>1){tn<-paste0("tmf",lv[j]);if(tn%in%nm)L[tn]<-L[tn]-1;` +
+      `if(j>1){tn<-paste0("tmf",lv[j]);if(tn%in%nm)L[tn]<-L[tn]-1 else estimable<<-FALSE;` +
       (interaction && grpLevels
-        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[j]);if(inm%in%nm)L[inm]<-L[inm]-1/ng};`
+        ? `if(ng>1)for(g in 2:ng){inm<-paste0("grp",glv[g],":tmf",lv[j]);if(inm%in%nm)L[inm]<-L[inm]-1/ng else estimable<<-FALSE};`
         : "") +
       `};unname(L)};` +
       `pairs<-list(${pairR});` +
@@ -665,8 +670,8 @@ export async function runMixedEffects(
       `usedMode<-if(dfMode=="legacy")"legacy" else if(dfMode=="kenward-roger")if(krOkF==1)"kr" else "legacy" else if(dfMode=="auto")if(krOkF==1)"kr" else "satt" else "satt";` +
       `out<-c(usedKr=as.numeric(usedMode=="kr"),usedSatt=as.numeric(usedMode=="satt"),usedLeg=as.numeric(usedMode=="legacy"));` +
       `for(idx in seq_along(pairs)){` +
-      `ij<-pairs[[idx]];L<-makeL(ij[1],ij[2]);est<-sum(L*fe);` +
-      `if(usedMode=="kr"){` +
+      `ij<-pairs[[idx]];estimable<-TRUE;L<-makeL(ij[1],ij[2]);est<-if(estimable)sum(L*fe) else NA_real_;` +
+      `if(!estimable){se<-NA_real_;dd<-NA_real_;tv<-NA_real_;pv<-NA_real_}else if(usedMode=="kr"){` +
       `se<-sqrt(as.numeric(t(L)%*%krVaF%*%L));` +
       `dd<-tryCatch(withCallingHandlers(as.numeric(pbkrtest::get_Lb_ddf(mf,L)),warning=function(w)invokeRestart("muffleWarning")),error=function(e)NA_real_);` +
       `if(!is.finite(dd)){se<-sqrt(as.numeric(t(L)%*%vRaw%*%L));dd<-legDfF};` +
@@ -752,6 +757,10 @@ export async function runMixedEffects(
     notesParts.push(
       `Post-hoc contrasts fit a factor-coded model across ${k} ${timeName} levels (${phMethodUsed} denominator DF, ${phNames[posthoc]} multiplicity adjustment).`,
     );
+    if (comparisons.some((c) => c.diff == null))
+      notesParts.push(
+        "Some post-hoc contrasts are not estimable (rank-deficient factor model — a level or interaction term was dropped) and are reported as missing, not as zero.",
+      );
   }
 
   return {

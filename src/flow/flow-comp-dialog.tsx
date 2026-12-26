@@ -1,5 +1,5 @@
 // Accessible flow cytometry compensation matrix editor with live QC audit (Roadmap D4-1b).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import { auditSpilloverMatrix, type SpilloverQcReport } from "./comp-qc";
@@ -21,7 +21,19 @@ export function FlowCompDialog({
 }: FlowCompDialogProps) {
   const [matrix, setMatrix] = useState<number[][]>(() => initialMatrix.map((row) => row.slice()));
 
+  // Sweep 175 A4: reset when (re)opened with a new matrix/channels —
+  // useState's initializer runs once, so a second open showed (and
+  // could apply) the previous file's edited matrix.
+  const propsSignature = JSON.stringify([channels, initialMatrix]);
+  useEffect(() => {
+    if (open) setMatrix(initialMatrix.map((row) => row.slice()));
+    // Content signature, not identity: an inline-literal matrix from
+    // the parent must not reset the user's edits on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, propsSignature]);
+
   const report = useMemo(() => auditSpilloverMatrix(channels, matrix), [channels, matrix]);
+  const hasError = report.issues.some((issue) => issue.severity === "error");
 
   const updateCell = (r: number, c: number, raw: string) => {
     const val = raw.trim() === "" ? 0 : Number(raw);
@@ -39,8 +51,10 @@ export function FlowCompDialog({
       footer={
         <Button
           variant="accent"
-          disabled={!report.invertible}
-          onClick={() => report.invertible && onApply(matrix.map((r) => r.slice()), report)}
+          disabled={!report.invertible || hasError}
+          onClick={() =>
+            report.invertible && !hasError && onApply(matrix.map((r) => r.slice()), report)
+          }
         >
           Apply Compensation
         </Button>

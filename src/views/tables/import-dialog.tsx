@@ -245,12 +245,37 @@ export function ImportDialog({
       placement: { ...loaded.placement, afterValues: loaded.placement.afterValues ?? null },
       // A choices object saved before TITER-460 has no flowJo section —
       // it reads as off, and a malformed one is replaced, never trusted.
+      // Sweep 175 A8: loaded.plate was spread unvalidated — a garbled
+      // save (string gridIndex, unknown outputType) flowed into the
+      // merge. Take each field only when its type/enum checks out.
       plate: {
-        ...defaultImportChoices().plate,
-        ...(loaded.plate && typeof loaded.plate === "object" ? loaded.plate : {}),
+        multiGrid:
+          typeof loaded.plate?.multiGrid === "boolean"
+            ? loaded.plate.multiGrid
+            : defaultImportChoices().plate.multiGrid,
+        subtractGridIndex:
+          typeof loaded.plate?.subtractGridIndex === "number" &&
+          Number.isInteger(loaded.plate.subtractGridIndex) &&
+          loaded.plate.subtractGridIndex >= 0
+            ? loaded.plate.subtractGridIndex
+            : null,
         // A plate map names one file's wells — never carried into the next.
         mapText: null,
         mapName: null,
+        outputType:
+          loaded.plate?.outputType === "xy" || loaded.plate?.outputType === "grouped"
+            ? loaded.plate.outputType
+            : "auto",
+        subtractBlanks:
+          typeof loaded.plate?.subtractBlanks === "boolean"
+            ? loaded.plate.subtractBlanks
+            : defaultImportChoices().plate.subtractBlanks,
+        gridIndex:
+          typeof loaded.plate?.gridIndex === "number" &&
+          Number.isInteger(loaded.plate.gridIndex) &&
+          loaded.plate.gridIndex >= 0
+            ? loaded.plate.gridIndex
+            : 0,
       },
       xlsx: { selectedSheets: null },
       flowJo:
@@ -307,17 +332,56 @@ export function ImportDialog({
   // sections taken out — the View tab shows what will be filtered
   // and placed, not the raw bytes.
   const sheetNames = React.useMemo(
-    () => offer.xlsxSheets?.map((sh) => sh.name) ?? (offer.sheetName ? [offer.sheetName, ...offer.otherSheets] : []),
+    () =>
+      offer.xlsxSheetNames ??
+      offer.xlsxSheets?.map((sh) => sh.name) ??
+      (offer.sheetName ? [offer.sheetName, ...offer.otherSheets] : []),
     [offer],
   );
   const selectedSheets = React.useMemo(
     () => choices.xlsx?.selectedSheets ?? (sheetNames.length ? [sheetNames[0]!] : []),
     [choices.xlsx?.selectedSheets, sheetNames],
   );
+  // Sweep 175 A7: preview parses a newly selected sheet on demand
+  // (only that selection), instead of every sheet up front.
+  const [lazySheets, setLazySheets] = React.useState<{ name: string; rows: string[][] }[]>([]);
+  const [lazyError, setLazyError] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!offer.xlsxBytes) return;
+    const have = new Set([...(offer.xlsxSheets ?? []), ...lazySheets].map((sh) => sh.name));
+    const missing = selectedSheets.filter((n) => !have.has(n));
+    if (missing.length === 0) {
+      setLazyError(null);
+      return;
+    }
+    let cancelled = false;
+    void import("../../lib/tabular-import")
+      .then(({ parseXlsxSheets }) => parseXlsxSheets(offer.xlsxBytes!, selectedSheets))
+      .then((parsed) => {
+        if (cancelled) return;
+        setLazyError(null);
+        setLazySheets((prev) => [
+          ...prev.filter((sh) => !parsed.sheets.some((p) => p.name === sh.name)),
+          ...parsed.sheets,
+        ]);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setLazyError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // lazySheets is read for `have` but must not retrigger the fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offer, selectedSheets]);
   const parsedRows = React.useMemo(() => {
-    if (offer.xlsxSheets?.length) {
-      const picked = offer.xlsxSheets.filter((sh) => selectedSheets.includes(sh.name));
-      return { dataRows: (picked[0] ?? offer.xlsxSheets[0]!).rows, error: null as string | null };
+    if (offer.xlsxSheets?.length || lazySheets.length) {
+      const all = [...(offer.xlsxSheets ?? []), ...lazySheets];
+      const picked = all.filter((sh) => selectedSheets.includes(sh.name));
+      return {
+        dataRows: (picked[0] ?? all[0]!).rows,
+        error: lazyError,
+      };
     }
     if (offer.xlsxRows) return { dataRows: offer.xlsxRows, error: null as string | null };
     if (offer.text === null) return { dataRows: [] as string[][], error: null as string | null };
@@ -327,7 +391,7 @@ export function ImportDialog({
     } catch (err) {
       return { dataRows: [] as string[][], error: err instanceof Error ? err.message : String(err) };
     }
-  }, [offer, ext, choices, selectedSheets]);
+  }, [offer, ext, choices, selectedSheets, lazySheets, lazyError]);
   const rawRows = parsedRows.dataRows;
   const parseError = parsedRows.error;
   // A FlowJo stats table (TITER-460), detected from the file itself —
@@ -360,6 +424,25 @@ export function ImportDialog({
   );
   const platePreview = React.useMemo((): { rows: string[][]; error: string | null } => {
     const pc = choices.plate ?? defaultImportChoices().plate;
+    // Sweep 175 A8: these combinations previously previewed as if the
+    // plate map weren't attached, then failed (or silently dropped
+    // the map) at confirm. Surface them as preview errors, which
+    // disable Import.
+    if (pc.mapText && choices.flowJo?.enabled)
+      return {
+        rows: rawRows,
+        error: "A plate map is attached but the FlowJo mapping is enabled, so the plate map would be ignored — remove the plate map or turn off the FlowJo mapping.",
+      };
+    if (pc.mapText && selectedSheets.length > 1)
+      return {
+        rows: rawRows,
+        error: "A plate map merges with one sheet at a time — select a single sheet, or remove the plate map.",
+      };
+    if (pc.mapText && plateGrids.length === 0)
+      return {
+        rows: rawRows,
+        error: "A plate map is attached but no microplate grid was detected in this file, so the plate map has nothing to merge with.",
+      };
     if (pc.mapText && plateGrids.length > 0) {
       try {
         const mapName = pc.mapName ?? "plate map";
@@ -387,7 +470,7 @@ export function ImportDialog({
       };
     if (plateDetection?.isPlate) return { rows: applyPlateToRows(plateRows).rows, error: null };
     return { rows: rawRows, error: null };
-  }, [plateRows, plateGrids, plateDetection, rawRows, choices.plate]);
+  }, [plateRows, plateGrids, plateDetection, rawRows, choices.plate, choices.flowJo?.enabled, selectedSheets]);
   const preview = React.useMemo(() => {
     if (choices.flowJo?.enabled) return applyFlowJoToRows(rawRows, choices.flowJo).rows;
     return platePreview.rows;

@@ -118,6 +118,15 @@ export function computeSpilloverFromControls(
       }
     }
   }
+  // Sweep 175 A10: duplicate single-stain tubes for one fluorochrome
+  // silently first-won via controls.find below.
+  const tubeNames = controls.map((t) => t.fluorochrome);
+  const dupTube = tubeNames.find((name, i) => tubeNames.indexOf(name) !== i);
+  if (dupTube !== undefined) {
+    return {
+      error: `Duplicate single-stain control tubes for fluorochrome "${dupTube}" — keep one tube per fluorochrome.`,
+    };
+  }
   const warnings: string[] = [];
   const diagnostics: CompChannelDiagnostic[] = [];
   const matrix: number[][] = Array.from({ length: n }, () => Array.from({ length: n }, () => 0));

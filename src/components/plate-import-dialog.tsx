@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button, Checkbox } from "../ui/controls";
 import { detectAllPlateGrids, type PlateGridBlock } from "../lib/plate-reader";
+import { detectDelimiter, parseDelimited } from "../lib/tabular-import";
 import {
   mergePlateWithMap,
   parsePlateMapGrid,
@@ -35,13 +36,17 @@ export interface PlateImportPreview {
 /** Hostile-input cap for pasted plate text (seq 925 registry). */
 export const MAX_PLATE_IMPORT_CHARS = 64 * 1024 * 1024;
 
-/** Parse CSV or TSV text into a 2D array of string cells. */
+/** Parse CSV or TSV text into a 2D array of string cells. Sweep 175
+ *  A5: use the importer's delimiter detection + quoted-field parser —
+ *  the naive first-line split read a TSV whose title line has no tab
+ *  as comma data, and split quoted CSV fields on their inner commas. */
 export function parseDelimitedText(text: string): string[][] {
   if (text.length > MAX_PLATE_IMPORT_CHARS) return [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return [];
-  const delim = lines[0]!.includes("\t") ? "\t" : ",";
-  return lines.map((line) => line.split(delim).map((cell) => cell.trim()));
+  if (text.trim().length === 0) return [];
+  const rows = parseDelimited(text, detectDelimiter(text), true);
+  return rows
+    .filter((row) => row.some((cell) => cell.trim().length > 0))
+    .map((row) => row.map((cell) => cell.trim()));
 }
 
 /** Pure helper computing detected grids, parsed plate map, and pivoted table preview. */
