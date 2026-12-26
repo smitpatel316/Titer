@@ -1,0 +1,28 @@
+name: Analysis or feature request
+description: Request a statistical analysis, graph type, or workflow capability.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the scientific workflow you are trying to complete. Public benchmark datasets and R package references help us validate accurately.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Lab use case
+      description: What experiment or publication task does this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Statistical reference, R package, or public benchmark dataset (optional)
+      placeholder: "e.g. R metafor::rma with BCG dataset, or FDA NCA example"
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation
+      options:
+        - label: I confirm this request contains no confidential or patient data.
+          required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Q&A and usage help (GitHub Discussions)
+    url: https://github.com/smitpatel316/Titer/discussions
+    about: Ask questions, share workflows, or search answers from other scientists.
+  - name: Security or private-data report
+    url: mailto:smit@muse.ai
+    about: Report vulnerabilities or sensitive data concerns privately instead of opening a public issue.
