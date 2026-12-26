@@ -43,6 +43,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.26.0 \u2014 Scientific Workbench hub wired for AI assistants; sweep 176 correctness fixes",
     items: [
       "Scientific Workbench & Calculators: the searchable hub of 31 tools is now reachable from Analysis, and AI assistants can run every one of those engines through a single read-only MCP tool (titer_run_workbench_calculator; call it with tool_id \"list\" for example inputs) \u2014 142 MCP tools, 96 on by default. Export-preflight inspection moved to the opt-in project group.",
+      "New analyses and lab calculators: paired proportions (McNemar exact/mid-p, Cochran Q), normality/variance assumption diagnostics, 1-compartment PK dosing simulator, molecular cloning ligation/Gibson calculator, nonparametric rank suite (Mann-Whitney, Wilcoxon, Hodges-Lehmann), analytical calibration with ICH Q2(R1) LOD/LOQ, internal consistency and inter-rater reliability (Cronbach alpha, Fleiss kappa), and a bench biophysics dialog (centrifuge, NanoDrop, Beer-Lambert).",
       "Sweep 176: correctness fixes across calculators, statistics, publish/marketplace claims, reproducibility/Office/Prism export, MCP/AI/store, and UI wiring \u2014 including ELISA dilution-override recovery, collision-free manuscript pair keys, and fail-loud validation throughout.",
     ],
   },
