@@ -42,6 +42,13 @@ check("both reference plugins have 0 findings under scanPluginRCodeRuntime", () 
   strictEqual(eFindings.length, 0, JSON.stringify(eFindings));
 });
 
+check("ELISA manifest R returns S/N and %CV with NA guards (sweep 175 C9)", () => {
+  const code = elisaManifest.analyses[0]!.compute.code;
+  for (const token of ["signal_to_noise", "cv_pos_pct", "cv_neg_pct", "NA_real_", "length(g0) > 1", "abs(mn) > 1e-12"]) {
+    ok(code.includes(token), `ELISA R missing ${token}`);
+  }
+});
+
 check("qPCR Livak 2^-ΔΔCt exact analytical calculation", () => {
   // ΔCt_ctrl = 25 - 20 = 5; ΔCt_treat = 23 - 20 = 3; ΔΔCt = -2; foldChange = 2^2 = 4.0
   const res = computeQpcrDdct({

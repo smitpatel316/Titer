@@ -135,6 +135,9 @@ export class AiChatSession {
   private pending = false;
   private error: string | null = null;
   private warning: string | null = null;
+  /** Which field the standing warning is about (sweep 175 C11): a
+   *  successful save of an unrelated field must not clear it. */
+  private warningKind: "consent" | "model" | "connection" | "legacy" | null = null;
   private legacyCleanupPending = false;
   /** Threads for this project + provider, newest first. The session
    *  is the store of record; the backend file is the durable copy. */
@@ -478,6 +481,7 @@ export class AiChatSession {
     // can still set its own error afterwards. (Sweep-85.)
     this.error = null;
     this.warning = null;
+    this.warningKind = null;
     this.restoreCancelled = true;
     if (this.provider !== "ollama-local") {
       void this.transport
@@ -527,11 +531,16 @@ export class AiChatSession {
 
   /** Sweep 173 D2: a consent/model change that did not persist
    *  warns instead of silently reverting on the next launch. */
-  private notePersistence(saved: boolean | void): void {
-    this.warning =
-      saved === false
-        ? "That change could not be saved — it may not restore when you reopen Titer."
-        : null;
+  private notePersistence(saved: boolean | void, kind: "consent" | "model"): void {
+    if (saved === false) {
+      this.warning =
+        "That change could not be saved — it may not restore when you reopen Titer.";
+      this.warningKind = kind;
+    } else if (this.warningKind === kind) {
+      // Only the same field's successful save clears its warning.
+      this.warning = null;
+      this.warningKind = null;
+    }
     this.onChange();
   }
 
@@ -554,12 +563,17 @@ export class AiChatSession {
     try {
       if (await this.transport.deleteLegacyKeychainKey()) {
         this.legacyCleanupPending = false;
-        this.warning = null;
+        if (this.warningKind === "legacy") {
+          this.warning = null;
+          this.warningKind = null;
+        }
       } else {
         this.warning = "The old keychain key could not be removed.";
+        this.warningKind = "legacy";
       }
     } catch {
       this.warning = "The old keychain key could not be removed.";
+      this.warningKind = "legacy";
     }
     this.onChange();
   }
@@ -570,8 +584,8 @@ export class AiChatSession {
     if (this.restoredConsent !== null) this.restoredConsent = allowed;
     void this.transport
       .setHostedConsent(allowed)
-      .then((saved) => this.notePersistence(saved))
-      .catch(() => this.notePersistence(false));
+      .then((saved) => this.notePersistence(saved, "consent"))
+      .catch(() => this.notePersistence(false, "consent"));
     this.onChange();
   }
 
@@ -666,6 +680,7 @@ export class AiChatSession {
           connected.persisted === false
             ? "Connected, but Titer could not save this connection — it will not restore when you reopen Titer."
             : null;
+        this.warningKind = connected.persisted === false ? "connection" : null;
         void this.refreshLegacyCleanup();
       } catch {
         // Raw transport errors may include credential material.
@@ -708,8 +723,8 @@ export class AiChatSession {
     else
       void this.transport
         .setHostedModel(name)
-        .then((saved) => this.notePersistence(saved))
-        .catch(() => this.notePersistence(false));
+        .then((saved) => this.notePersistence(saved, "model"))
+        .catch(() => this.notePersistence(false, "model"));
     this.onChange();
   }
 

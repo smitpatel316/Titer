@@ -69,7 +69,7 @@ function makeStore(over: Partial<MarketplaceStoreDeps> = {}) {
   const store = new MarketplaceStore({
     loader: stubLoader,
     storage: createMemoryStorage(),
-    now: () => 1_700_000_000_000,
+    now: () => 1798156800000, // 2026-12-25, after every fixture index date (sweep 175 C7 future guard)
     sleep: async (ms) => { sleeps.push(ms); },
     fetchText: async () => { throw new Error("no network in pin"); },
     fetchBytes: async () => { throw new Error("no network in pin"); },
@@ -94,7 +94,7 @@ function makeStore(over: Partial<MarketplaceStoreDeps> = {}) {
   check("mirror fallback loads the index", !("errors" in result), JSON.stringify(result));
   eq("attempt order canonical, cache-busted canonical, mirror", urls, [
     DEFAULT_INDEX_URL,
-    `${DEFAULT_INDEX_URL}?titer-retry=1700000000000`,
+    `${DEFAULT_INDEX_URL}?titer-retry=1798156800000`,
     MIRROR_INDEX_URL,
   ]);
   eq("backoff delays between attempts", sleeps, [400, 1200]);
@@ -245,6 +245,40 @@ eq("mirrorMarketplaceUrl refuses other URLs", mirrorMarketplaceUrl("https://exam
   const noDate = makeStore().store;
   const loaded = noDate.loadIndexFromText(JSON.stringify({ formatVersion: 1, listings: [listing()] }));
   check("missing updatedAt loads as unknown", !("errors" in loaded) && loaded.index.updatedAt === "");
+}
+
+// 9. Sweep 175 C7: missing updatedAt cannot replace a dated index;
+// a future-dated index is refused (cache poison), and a poisoned
+// future-dated current index does not block a sane candidate.
+{
+  const undated = makeStore({
+    fetchText: async () => JSON.stringify({ formatVersion: 1, listings: [listing({ name: "Undated" })] }),
+  });
+  undated.store.loadIndexFromText(indexJson, DEFAULT_INDEX_URL);
+  const r1 = await undated.store.fetchIndex();
+  check("undated index cannot replace dated", !("errors" in r1) && r1.stale === true, JSON.stringify(r1));
+  eq("dated listings kept", undated.store.search("").map((l) => l.name), ["Hello Analysis"]);
+
+  const future = makeStore({
+    fetchText: async () =>
+      JSON.stringify({ formatVersion: 1, updatedAt: "2999-01-01T00:00:00Z", listings: [listing({ name: "Future" })] }),
+  });
+  future.store.loadIndexFromText(indexJson, DEFAULT_INDEX_URL);
+  const r2 = await future.store.fetchIndex();
+  check("future-dated index refused", !("errors" in r2) && r2.stale === true, JSON.stringify(r2));
+  eq("future listings not loaded", future.store.search("").map((l) => l.name), ["Hello Analysis"]);
+
+  const poisoned = makeStore({
+    fetchText: async () =>
+      JSON.stringify({ formatVersion: 1, updatedAt: "2026-12-21T00:00:00Z", listings: [listing({ name: "Sane" })] }),
+  });
+  poisoned.store.loadIndexFromText(
+    JSON.stringify({ formatVersion: 1, updatedAt: "2999-01-01T00:00:00Z", listings: [listing({ name: "Poisoned" })] }),
+    DEFAULT_INDEX_URL,
+  );
+  const r3 = await poisoned.store.fetchIndex();
+  check("sane index replaces poisoned future cache", !("errors" in r3) && !r3.stale, JSON.stringify(r3));
+  eq("sane listings loaded", poisoned.store.search("").map((l) => l.name), ["Sane"]);
 }
 
 console.log(`\nmarketplace-index-fetch: ${pass} passed, ${fail} failed`);

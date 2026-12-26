@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test]
 async fn mcp_smoke_prompts_and_resources_over_http() {
     let state = job_state();
-    let allowlist_dir = allowlist_scratch_dir("prompts-res", &["core"]);
+    let allowlist_dir = allowlist_scratch_dir("prompts-res", &["read"]);
     state.lock().dir = Some(allowlist_dir);
     state.lock().token = Some(SMOKE_TOKEN.to_string());
     let cancel = CancellationToken::new();
@@ -127,7 +127,9 @@ async fn mcp_smoke_prompts_and_resources_over_http() {
                 "params": { "uri": "titer://projects/list" } }),
     )
     .await;
-    assert!(rproj["result"]["contents"][0]["text"].is_string());
+    let proj_text = rproj["result"]["contents"][0]["text"].as_str().expect("projects text");
+    // Sweep 175 C2: resources never expose filesystem paths.
+    assert!(!proj_text.contains("file_path"), "projects resource leaked file_path: {proj_text}");
 
     let (rbad, _) = mcp_post(
         &client,

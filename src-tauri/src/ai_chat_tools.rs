@@ -72,8 +72,15 @@ pub const CHAT_NEVER_OFFERED: &[&str] = &[
 /// Available only when its group is enabled, and still confirmed per
 /// call. `titer_send_feedback` files a Plane issue;
 /// `titer_diff_project` (sweep 173 B1) reads another project file
-/// from a path the model names.
-pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &["titer_send_feedback", "titer_diff_project"];
+/// from a path the model names, and `titer_inspect_office_document`
+/// (sweep 175 C3) reads an arbitrary Word/PowerPoint path the model
+/// names — both live in the opt-in project group and join the chat
+/// only when that group is enabled, confirmed per call.
+pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &[
+    "titer_send_feedback",
+    "titer_diff_project",
+    "titer_inspect_office_document",
+];
 
 /// Cloud writes leave the machine; always Tier 4 even when not
 /// annotated destructive.
@@ -1715,7 +1722,6 @@ mod tests {
                 "titer_get_analysis_params",
                 "titer_get_preferences",
                 "titer_inspect_export_preflight",
-                "titer_inspect_office_document",
                 "titer_list_ai_providers",
                 "titer_list_backups",
                 "titer_list_flow_gates",
@@ -1754,7 +1760,8 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 138 converts, and every converted schema is
+        // Every one of the 140 converts (136 offered with every group on:
+        // the four script tools are never offered), and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);

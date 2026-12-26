@@ -27,8 +27,9 @@
         "parentId": "t1",
         "analysisType": "two-way-anova",
         "analysisParams": {
+          "design": "ordinary",
           "posthoc": "tukey",
-          "interaction": true
+          "posthocTarget": "groups"
         }
       },
       "g1": {

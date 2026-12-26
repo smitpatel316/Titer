@@ -109,4 +109,35 @@ check("CLI scripts/headless-runner.ts writes project.hlx, report.md, and results
   }
 });
 
+check("full payload carried through and effects warn loudly (sweep 175 C4)", () => {
+  const rich = serializeProjectFile({
+    activeNodeId: "t1",
+    rootOrder: ["t1"],
+    childOrder: { t1: [] },
+    projectName: "Rich",
+    scripts: [{ id: "s1", name: "Saved", text: "GoTo D 1", runOnOpen: false, runOnClose: false }],
+    tableFolders: [{ id: "f1", name: "Folder", color: "blue" }],
+    projectUnknowns: { futureField: 42 },
+    nodes: {
+      t1: {
+        id: "t1", type: "table", name: "Assay", parentId: null, tableType: "column",
+        folderId: "f1",
+        data: { columns: ["Title", "Ctrl"], rows: [["1", "10"]] },
+      },
+    },
+  });
+  const res = runHeadlessWorkflow({
+    projectJson: rich,
+    scriptText: 'GoTo D 1\nSetPath "/lab/out"\nExportTable "plate.csv"',
+  });
+  strictEqual(res.ok, true, res.ok ? undefined : res.error);
+  if (!res.ok) return;
+  ok(res.projectJson.includes('"Saved"'), "saved scripts dropped");
+  ok(res.projectJson.includes('"Folder"'), "table folders dropped");
+  ok(res.projectJson.includes("futureField"), "unknown keys dropped");
+  strictEqual(res.warnings.length, 1);
+  ok(res.warnings[0]!.includes("not executed in headless mode"));
+  ok(res.log.some((l) => l.startsWith("WARNING:")));
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

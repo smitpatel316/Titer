@@ -39,6 +39,11 @@ check("every sample parses cleanly with intact parent-child links and non-empty 
     const parsed = parseProjectFile(JSON.parse(raw));
     ok(!("error" in parsed), `${filename} parse failed: ${"error" in parsed ? parsed.error : ""}`);
     if ("error" in parsed) continue;
+    // Sweep 175 C8: valid params only — a sample that parses with
+    // repair warnings (unknown model, unknown param keys) is broken
+    // even when it opens.
+    deepStrictEqual(parsed.issues, [], `${filename} parse warnings: ${JSON.stringify(parsed.issues)}`);
+    strictEqual(parsed.updated, false, `${filename} needed repair on open`);
     const project = parsed.project;
     const nodes = Object.values(project.nodes);
     const tables = nodes.filter((n) => n.type === "table");

@@ -51,7 +51,7 @@ function buildPharmacologyIc50(): ProjectFilePayload {
       name: "4PL IC50 Fit",
       parentId: "t1",
       analysisType: "nonlinear-regression",
-      analysisParams: { model: "sigmoidal-4pl" } as never,
+      analysisParams: { model: "sigmoidal-4pl-logx" },
     },
     g1: {
       id: "g1",
@@ -105,7 +105,7 @@ function buildImmunologyCytokine(): ProjectFilePayload {
       name: "Two-way ANOVA",
       parentId: "t1",
       analysisType: "two-way-anova",
-      analysisParams: { posthoc: "tukey", interaction: true } as never,
+      analysisParams: { design: "ordinary", posthoc: "tukey", posthocTarget: "groups" },
     },
     g1: {
       id: "g1",
@@ -147,7 +147,7 @@ function buildClinicalSurvivalRoc(): ProjectFilePayload {
       name: "Kaplan-Meier Log-Rank",
       parentId: "t1",
       analysisType: "survival",
-      analysisParams: { curveTest: "logrank", correction: "none" } as never,
+      analysisParams: { curveTest: "logrank", correction: "none" },
     },
     g1: {
       id: "g1",
@@ -171,7 +171,7 @@ function buildClinicalSurvivalRoc(): ProjectFilePayload {
       name: "ROC Curve",
       parentId: "t2",
       analysisType: "roc-curve",
-      analysisParams: { truth: "Outcome", score: "Score" } as never,
+      analysisParams: { truth: "Outcome", score: "Score" },
     },
     g2: {
       id: "g2",
@@ -250,7 +250,7 @@ function buildMolecularQpcrElisa(): ProjectFilePayload {
       name: "Standard Curve Linear Fit",
       parentId: "t2",
       analysisType: "linear-regression",
-      analysisParams: { forceOrigin: false } as never,
+      analysisParams: { forceOrigin: false },
     },
     g2: {
       id: "g2",

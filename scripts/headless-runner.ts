@@ -48,9 +48,10 @@ writeFileSync(join(args.out, "project.hlx"), result.projectJson, "utf8");
 writeFileSync(join(args.out, "report.md"), result.reportMarkdown, "utf8");
 writeFileSync(
   join(args.out, "results.json"),
-  JSON.stringify({ summary: result.summary, effects: result.effects, log: result.log }, null, 2),
+  JSON.stringify({ summary: result.summary, effects: result.effects, warnings: result.warnings, log: result.log }, null, 2),
   "utf8",
 );
+for (const warning of result.warnings) console.warn(`WARNING: ${warning}`);
 console.log(
   `Done: ${result.summary.tables} tables, ${result.summary.analyses} analyses, ${result.summary.graphs} graphs, ${result.summary.effectsCount} effects -> ${args.out}`,
 );
