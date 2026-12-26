@@ -232,7 +232,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     // the previously-rejected call passes the gate (seq 540: the
     // allowlist is live per request, not frozen per session).
     let names_again = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names_again.len(), 18, "existing session follows the toggle: {names_again:?}");
+    assert_eq!(names_again.len(), 19, "existing session follows the toggle: {names_again:?}");
     let (resp, _) = mcp_post(
         &client,
         &url,
@@ -710,7 +710,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .filter_map(|v| v.as_str())
         .collect();
     assert!(!tools.contains(&"titer_send_feedback"), "feedback is not a read tool: {tools:?}");
-    assert_eq!(tools.len(), 16, "twelve read + four read-more: {tools:?}");
+    assert_eq!(tools.len(), 17, "thirteen read + four read-more: {tools:?}");
     // feedback group on: the entry gains the two feedback tools.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read", "feedback"]));
     let tools: Vec<&str> = entry["enabledTools"]
@@ -721,7 +721,7 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         .collect();
     assert!(tools.contains(&"titer_send_feedback"), "feedback is in the entry: {tools:?}");
     assert!(tools.contains(&"titer_set_feedback_sharing"), "feedback sharing is in the entry: {tools:?}");
-    assert_eq!(tools.len(), 14, "twelve read + two feedback: {tools:?}");
+    assert_eq!(tools.len(), 15, "thirteen read + two feedback: {tools:?}");
     // All groups on: Antigravity gets everything the server offers —
     // all 141 tools, including the destructive ones (seq 540: the
     // allowlist is the only gate; the entry must not narrow it).
