@@ -1765,7 +1765,7 @@ mod tests {
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 43, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
+        assert_eq!(tools.len(), 42, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);

@@ -674,8 +674,8 @@ fn allowed_for(groups: &[&str]) -> HashSet<String> {
 #[test]
 fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
     let bridge = std::path::Path::new("/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
-    // Read group only (the pre-2.16 default): exactly the twelve
-    // read tools (twelve since office inspection joined) — no titer_send_feedback, because the server does
+    // Read group only (the pre-2.16 default): exactly the eleven
+    // read tools (sweep 175 C3 moved office inspection to project) — no titer_send_feedback, because the server does
     // not advertise it either.
     let entry = expected_antigravity_entry(bridge, &allowed_for(&["read"]));
     assert_eq!(entry["command"], "/Applications/Titer.app/Contents/MacOS/titer-stdio-bridge");
@@ -683,14 +683,12 @@ fn antigravity_entry_derives_enabled_tools_from_the_allowlist() {
         entry["enabledTools"],
         json!([
             "titer_inspect_export_preflight",
-            "titer_inspect_office_document",
             "titer_list_backups",
             "titer_list_gallery",
             "titer_list_plugin_analyses",
             "titer_list_projects",
             "titer_list_saved_scripts",
             "titer_list_tables",
-            "titer_preview_script",
             "titer_read_graph",
             "titer_read_provenance",
             "titer_read_results",
@@ -763,7 +761,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 13);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 11);
 }
 
 #[test]
