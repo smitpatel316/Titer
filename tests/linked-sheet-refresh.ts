@@ -10,7 +10,7 @@ import {
 } from "../src/lib/linked-sheet-refresh";
 import type { ProjectNode } from "../src/store/types";
 
-async function makeWorkbook(sheet2Val: string): Promise<Uint8Array> {
+async function makeWorkbook(sheet2Val: string, sheet1Rows: string[][] = [["Title", "Val"], ["1", "10"]]): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(
     "xl/workbook.xml",
@@ -46,7 +46,7 @@ async function makeWorkbook(sheet2Val: string): Promise<Uint8Array> {
       )
       .join("") +
     `</sheetData></worksheet>`;
-  zip.file("xl/worksheets/sheet1.xml", sheetXml([["Title", "Val"], ["1", "10"]]));
+  zip.file("xl/worksheets/sheet1.xml", sheetXml(sheet1Rows));
   zip.file("xl/worksheets/sheet2.xml", sheetXml([["Title", "Val"], ["1", sheet2Val]]));
   zip.file("xl/worksheets/sheet3.xml", sheetXml([["Key", "Val"], ["Lab", "Bio"]]));
   return zip.generateAsync({ type: "uint8array" });
@@ -96,6 +96,14 @@ await check("missing sheet reports missing-sheet loudly and onlySheets filters s
   strictEqual(res.unchangedCount, 1);
   strictEqual(res.missingCount, 1);
   strictEqual(res.deltas.length, 2);
+});
+
+await check("formatted-but-blank sheet is empty-sheet and leaves the table untouched (sweep 176 D4)", async () => {
+  const bytes = await makeWorkbook("20", [["", ""], ["", ""]]);
+  const res = await refreshLinkedXlsxBytes(baseNodes, bindings, bytes);
+  strictEqual(res.nodes.t1, baseNodes.t1, "blank formatted sheet must not wipe the linked table");
+  strictEqual(res.deltas.find((d) => d.nodeId === "t1")!.status, "empty-sheet");
+  strictEqual(res.updatedCount, 0);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

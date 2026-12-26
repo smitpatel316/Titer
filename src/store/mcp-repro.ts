@@ -71,7 +71,16 @@ function snapshotOf(state: DocumentState) {
     nodes: state.nodes,
     rootOrder: state.rootOrder,
     childOrder: state.childOrder,
+    // Sweep 176 D6: the full payload (minus filePath) — the
+    // RO-Crate project.hlx serialized from this snapshot dropped
+    // scripts/layouts/folders/projectName/unknowns.
+    activeNodeId: state.activeNodeId,
+    ...(state.projectName ? { projectName: state.projectName } : {}),
+    ...(state.scripts?.length ? { scripts: state.scripts } : {}),
+    ...(state.savedLayouts?.length ? { savedLayouts: state.savedLayouts } : {}),
     ...(state.tableFolders?.length ? { tableFolders: state.tableFolders } : {}),
+    ...(state.fileUnknowns ? { fileUnknowns: state.fileUnknowns } : {}),
+    ...(state.projectUnknowns ? { projectUnknowns: state.projectUnknowns } : {}),
   };
 }
 

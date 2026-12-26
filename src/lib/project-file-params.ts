@@ -341,6 +341,7 @@ export const LOAD_KEPT_CHOICES: Record<string, readonly string[]> = {
   "dose-response-special": ["model"],
   "plot-function": ["equation", "extra"],
   "p-value-stack": ["method"],
+  "meta-analysis": ["method"],
   "spline-lowess": ["method"],
   "transform-data": ["xFunction"],
   "two-way-anova": ["posthoc"],

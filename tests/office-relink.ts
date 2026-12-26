@@ -3,6 +3,7 @@
 // .hlx project snapshot + manifest + in-place PNG relink preserving every
 // byte of user-edited XML prose.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import JSZip from "jszip";
 import { buildOfficeDocument } from "../src/lib/office-export";
 import {
@@ -170,6 +171,15 @@ await check("loud refusals on corrupt ZIP, missing project, and non-PNG replacem
     err3 = (e as Error).message;
   }
   ok(err3.includes("not a valid PNG"), err3);
+});
+
+await check("GUI relink embeds the full payload like the MCP path (sweep 176 D7)", () => {
+  const gui = readFileSync("src/store/document-import.ts", "utf8");
+  const exportState = gui.slice(gui.indexOf("const exportState = {"), gui.indexOf("renderOfficeRelinkUpdates(exportState"));
+  for (const field of ["projectName", "scripts", "savedLayouts", "tableFolders", "fileUnknowns", "projectUnknowns"])
+    ok(exportState.includes(`${field}: state.${field}`), `GUI exportState must carry ${field} into officeProjectBytes`);
+  const mcp = readFileSync("src/store/mcp-export.ts", "utf8");
+  ok(mcp.includes("officeProjectBytes(state)"), "MCP relink embeds via the same officeProjectBytes");
 });
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

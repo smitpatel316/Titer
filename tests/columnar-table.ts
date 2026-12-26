@@ -98,4 +98,13 @@ check("100k-row x 10-col build < 800 ms and single-cell edit < 16 ms", () => {
   console.log(`     (100k x 10 build: ${buildMs.toFixed(1)} ms, edit: ${editMs.toFixed(2)} ms)`);
 });
 
+check("editing a ragged short row extends it and round-trips (sweep 176 D5)", () => {
+  const data: TableData = { columns: ["Title", "A", "B"], rows: [["only"], ["x", "1", "2"]] };
+  const cache = buildColumnarTable(data);
+  const edited = editColumnarCell(cache, 0, 2, "99");
+  const round = columnarToTableData(edited);
+  deepStrictEqual(round.rows[0], ["only", null, "99"], "edited cell past the ragged end must survive the round-trip");
+  deepStrictEqual(columnarToTableData(cache).rows[0], ["only"], "original cache keeps the ragged length");
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

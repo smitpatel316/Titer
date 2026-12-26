@@ -986,6 +986,7 @@ fn main() {
             read_prism_bytes,
             read_data_text,
             read_data_bytes,
+            read_preflight_bytes,
             read_image_bytes,
             app_current_dir,
             write_file,

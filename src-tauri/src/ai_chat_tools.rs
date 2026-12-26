@@ -72,14 +72,17 @@ pub const CHAT_NEVER_OFFERED: &[&str] = &[
 /// Available only when its group is enabled, and still confirmed per
 /// call. `titer_send_feedback` files a Plane issue;
 /// `titer_diff_project` (sweep 173 B1) reads another project file
-/// from a path the model names, and `titer_inspect_office_document`
+/// from a path the model names, `titer_inspect_office_document`
 /// (sweep 175 C3) reads an arbitrary Word/PowerPoint path the model
-/// names — both live in the opt-in project group and join the chat
-/// only when that group is enabled, confirmed per call.
+/// names, and `titer_inspect_export_preflight` (sweep 176 D1) reads
+/// an arbitrary PDF/EPS/TIFF path the model names — all three live
+/// in the opt-in project group and join the chat only when that
+/// group is enabled, confirmed per call.
 pub const CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &[
     "titer_send_feedback",
     "titer_diff_project",
     "titer_inspect_office_document",
+    "titer_inspect_export_preflight",
 ];
 
 /// Cloud writes leave the machine; always Tier 4 even when not
@@ -104,7 +107,7 @@ const CHAT_TIER4_TOOLS: &[&str] = &["titer_save_as_template", "titer_set_feedbac
 /// 3 (sweep 163) exists because `settings` joined the defaults
 /// while the version was still 2, so version-2 records holding
 /// exactly the previous default never gained it.
-const CHAT_TOOLS_FILE: &str = "chat-tools.json";
+pub(crate) const CHAT_TOOLS_FILE: &str = "chat-tools.json";
 const CHAT_TOOLS_VERSION: u64 = 3;
 
 /// The fresh-install defaults before Dec 14 2026. A saved record
@@ -272,8 +275,9 @@ pub fn tier_for(name: &str, annotations: Option<&rmcp::model::ToolAnnotations>) 
 ///
 /// NOTE (Dec 2, 2026): historical baseline was 29 default tools (26 read-only
 /// and 3 analysis), then 30 with titer_recommend_tests, 31 with
-/// titer_read_floating_notes, 32 with titer_draft_workflow, now 33
-/// default tools with titer_check_table_compatibility. The computed
+/// titer_read_floating_notes, 32 with titer_draft_workflow, now 41
+/// default tools (sweep 176 D1 moved the path-reading preflight
+/// inspection out of the default set). The computed
 /// set is authoritative.
 pub fn chat_default_tool_names(server: &TiterMcpServer) -> Vec<String> {
     let mut names: Vec<String> = server
@@ -1706,7 +1710,7 @@ mod tests {
         // read-only tool joins automatically — this pin fails loudly
         // when the set widens, so the widening is a decision, not an
         // accident. (2.4.0: titer_draft_workflow joined with the
-        // batch/workflow tools — 40 names below; seq 964 added the
+        // batch/workflow tools — 41 names below; seq 964 added the
         // read-only preference/update-status/AI-provider/template/gallery tools.)
         let names = chat_default_tool_names(&server());
         assert_eq!(
@@ -1721,7 +1725,6 @@ mod tests {
                 "titer_draft_workflow",
                 "titer_get_analysis_params",
                 "titer_get_preferences",
-                "titer_inspect_export_preflight",
                 "titer_list_ai_providers",
                 "titer_list_backups",
                 "titer_list_flow_gates",
@@ -1760,12 +1763,12 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 140 converts (136 offered with every group on:
+        // Every one of the 141 converts (137 offered with every group on:
         // the four script tools are never offered), and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 42, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
+        assert_eq!(tools.len(), 41, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1866,6 +1869,59 @@ mod tests {
                 tool.name
             );
         }
+    }
+
+    #[test]
+    fn no_path_reading_tool_is_default_on_or_in_the_chat_default_set() {
+        // Sweep 176 D1 (the sweep 175 C3 class): a tool that reads a
+        // file from a path the model names must not be default-on
+        // for external MCP clients, and must never auto-run in the
+        // chat default set. The disclosed exceptions are mutating
+        // tools whose path argument is the point of the call and
+        // which the chat confirms per call (apply a .pzm method,
+        // register a template folder, paste-link a data file) —
+        // none of them is read-only or in the chat default set.
+        const EXCEPTIONS: &[&str] = &[
+            "titer_apply_method",
+            "titer_manage_template_folders",
+            "titer_edit_table",
+        ];
+        const DEFAULT_GROUPS: &[&str] = &[
+            "read", "read_more", "discovery", "tabs", "tables", "analyses", "graphs", "settings",
+        ];
+        let default_on: HashSet<&str> = ALLOWLIST_GROUPS
+            .iter()
+            .filter(|g| DEFAULT_GROUPS.contains(&g.id))
+            .flat_map(|g| g.tools.iter().copied())
+            .collect();
+        let chat_default: HashSet<String> = chat_default_tool_names(&server()).into_iter().collect();
+        for tool in server().tool_router().list_all() {
+            let name = tool.name.as_ref();
+            let properties = tool
+                .input_schema
+                .get("properties")
+                .and_then(|p| p.as_object());
+            let takes_path = properties.is_some_and(|props| {
+                ["path", "out_path", "source_path", "folder"]
+                    .iter()
+                    .any(|key| props.contains_key(*key))
+            });
+            if !takes_path {
+                continue;
+            }
+            assert!(
+                !chat_default.contains(name),
+                "{name} takes a filesystem path but is in the chat default set"
+            );
+            assert!(
+                !default_on.contains(name) || EXCEPTIONS.contains(&name),
+                "{name} takes a filesystem path but is default-on; move it to an opt-in group or disclose it as an exception"
+            );
+        }
+        // The preflight inspector specifically: opt-in project group,
+        // chat-excluded, confirmed per call when enabled.
+        assert!(!default_on.contains("titer_inspect_export_preflight"));
+        assert!(CHAT_EXCLUDED_FROM_DEFAULT.contains(&"titer_inspect_export_preflight"));
     }
 
     #[test]

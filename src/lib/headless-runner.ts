@@ -46,10 +46,23 @@ export type HeadlessRunResult =
     };
 
 function csvToTableData(csv: string): TableData | null {
-  const rows = parseCsv(csv).filter((r) => r.some((cell) => cell.trim() !== ""));
-  if (rows.length === 0) return null;
-  const header = rows[0]!.map((c) => c.trim());
-  const dataRows = rows.slice(1).map((r) => header.map((_, i) => (r[i] ?? "") === "" ? null : r[i]!));
+  const parsed = parseCsv(csv);
+  const isBlank = (r: string[]) => r.every((cell) => cell.trim() === "");
+  const first = parsed.findIndex((r) => !isBlank(r));
+  if (first < 0) return null;
+  let last = parsed.length - 1;
+  while (last > first && isBlank(parsed[last]!)) last--;
+  // Interior blank rows keep their position as all-null rows
+  // (sweep 176 D13): filtering them shifted every later row up.
+  const rows = parsed.slice(first, last + 1);
+  // Rows wider than the header keep their extra cells under
+  // generated headers instead of being truncated (sweep 176 D13,
+  // the linked-refresh D9 pattern).
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const header = Array.from({ length: width }, (_, i) => (rows[0]![i] ?? "").trim() || `Column ${i + 1}`);
+  const dataRows = rows
+    .slice(1)
+    .map((r) => Array.from({ length: width }, (_, i) => ((r[i] ?? "") === "" ? null : r[i]!)));
   return { columns: header, rows: dataRows };
 }
 

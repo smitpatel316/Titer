@@ -1762,6 +1762,17 @@ export async function readDataBytes(path: string): Promise<Uint8Array> {
   return bytes;
 }
 
+/** An exported figure file's bytes for print-preflight inspection
+ *  (`.pdf`/`.eps`/`.tif`/`.tiff` only — sweep 176 D2: the dedicated
+ *  native reader, since `read_data_bytes` refuses those formats). */
+export async function readPreflightBytes(path: string): Promise<Uint8Array> {
+  const base64 = await invoke<string>("read_preflight_bytes", { path });
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 /** A linked-paste source file's contents (Prism 11, seq 168): bytes for an
  *  `.xlsx` workbook, text for a delimited file. */
 export async function readLinkedSource(sourcePath: string, kind: "csv" | "xlsx"): Promise<string | Uint8Array> {

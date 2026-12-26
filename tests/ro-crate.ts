@@ -141,4 +141,40 @@ await check("inspectRoCrateArchive detects tampered table bytes", async () => {
   strictEqual(inspection.mismatchedFiles[0]!.path, csvPath);
 });
 
+await check("crate project.hlx carries scripts/layouts/folders/name/unknowns (sweep 176 D6)", async () => {
+  const res = await buildRoCrateArchive(
+    {
+      ...SAMPLE_PROJECT,
+      activeNodeId: "t1",
+      projectName: "Assay 2026",
+      scripts: [{ id: "s1", name: "Saved", text: "GoTo D 1", runOnOpen: false, runOnClose: false }],
+      savedLayouts: [{ id: "l1", name: "Layout", style: { xLabel: "X", yLabel: "Y" } as never }],
+      tableFolders: [{ id: "f1", name: "Folder", color: "blue" }],
+      fileUnknowns: { futureFileField: 1 },
+      projectUnknowns: { futureField: 42 },
+    },
+    { generatedAt: "2026-12-25T00:00:00Z" },
+  );
+  const zip = await JSZip.loadAsync(res.bytes);
+  const hlx = JSON.parse(await zip.file("project.hlx")!.async("string")) as {
+    futureFileField?: number;
+    project: {
+      activeNodeId: string | null;
+      projectName?: string;
+      scripts?: { name: string }[];
+      savedLayouts?: { name: string }[];
+      tableFolders?: { name: string }[];
+      futureField?: number;
+    };
+  };
+  strictEqual(hlx.futureFileField, 1, "file unknowns dropped from crate project.hlx");
+  strictEqual(hlx.project.futureField, 42, "project unknowns dropped from crate project.hlx");
+  strictEqual(hlx.project.projectName, "Assay 2026");
+  strictEqual(hlx.project.scripts?.[0]?.name, "Saved", "saved scripts dropped from crate project.hlx");
+  strictEqual(hlx.project.savedLayouts?.[0]?.name, "Layout", "saved layouts dropped from crate project.hlx");
+  strictEqual(hlx.project.tableFolders?.[0]?.name, "Folder", "table folders dropped from crate project.hlx");
+  strictEqual(hlx.project.activeNodeId, "t1");
+  ok(!JSON.stringify(hlx).includes("/lab/assay-2026.hlx"), "source filePath must not leak into the archive");
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

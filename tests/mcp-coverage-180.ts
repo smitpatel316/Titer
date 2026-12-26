@@ -801,7 +801,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 141 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (96 tools; sweep 175 C3 moved inspect-office to project and preview-script to destructive).",
+    note: "14 groups covering all 141 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (95 tools; sweep 175 C3 moved inspect-office to project and preview-script to destructive, sweep 176 D1 moved inspect-export-preflight to project).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {

@@ -63,7 +63,7 @@ impl TiterMcpServer {
     /// analysis parameters. Read-only.
     #[tool(
         name = "titer_read_provenance",
-        description = "Read the project's provenance manifest: Titer version, pinned R/webR/package versions, a SHA-256 per table over its full data (columns, rows, groups, exclusions, formulas), excluded-cell counts, and each analysis's type and parameters. Read-only. This is the same document File > Export Provenance Manifest writes and titer_export_ro_crate bundles as provenance.json. Script text is capped at 256K characters and supplied Import contents at 1M characters in total. Oversized answers are truncated with truncated:true.",
+        description = "Read the project's provenance manifest: Titer version, pinned R/webR/package versions, a SHA-256 per table over its full data (columns, rows, groups, exclusions, formulas), excluded-cell counts, and each analysis's type and parameters. Read-only. This is the same document File > Export Provenance Manifest writes and titer_export_ro_crate bundles as provenance.json. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "Read provenance manifest",
             read_only_hint = true,
@@ -252,10 +252,11 @@ impl TiterMcpServer {
 
     /// Dry-run a Prism script: what it would create, modify and
     /// delete, and the effects it would pending — nothing applied,
-    /// no effect executed, no file read. Read-only.
+    /// no effect executed, no file read. Destructive group (opt-in):
+    /// it still executes the script engine on a copy.
     #[tool(
         name = "titer_preview_script",
-        description = "Dry-run a Prism script against this project without applying anything (the Run Script dialog's Preview): reports the sheets it would create, modify (with the changes) and delete, the pending effects (exports, saves, print — reported, never executed), the script log, and a Markdown summary. files supplies Import contents inline (name -> text); the preview never reads the disk. A script that stops reports ok:false with the error line instead of failing the call. Read-only: preview first, then titer_run_script (destructive group) to apply. Oversized answers are truncated with truncated:true.",
+        description = "Dry-run a Prism script against this project without applying anything (the Run Script dialog's Preview): reports the sheets it would create, modify (with the changes) and delete, the pending effects (exports, saves, print — reported, never executed), the script log, and a Markdown summary. files supplies Import contents inline (name -> text); the preview never reads the disk. A script that stops reports ok:false with the error line instead of failing the call. Nothing is applied, but the preview still executes the script engine on a copy, so it lives in the destructive group (opt-in) with the other script tools: preview first, then titer_run_script to apply. Script text is capped at 256K characters and supplied Import contents at 1M characters in total. Oversized answers are truncated with truncated:true.",
         annotations(
             title = "Preview script (dry run)",
             read_only_hint = true,

@@ -330,8 +330,8 @@ pub fn ai_set_hosted_model(window: WebviewWindow, model: Option<String>) -> bool
 // touches the keychain on launch/restore/disconnect. The legacy
 // metadata file is read only to offer an explicit, user-clicked
 // keychain import (ai_import_legacy_keychain_key).
-const HOSTED_CONNECTION_FILE: &str = "auth.json";
-const LEGACY_HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
+pub(crate) const HOSTED_CONNECTION_FILE: &str = "auth.json";
+pub(crate) const LEGACY_HOSTED_CONNECTION_FILE: &str = "hosted-connection.json";
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct StoredHostedConnection {
@@ -883,7 +883,7 @@ pub fn ai_import_legacy_keychain_key(window: WebviewWindow) -> LegacyImportResul
 /// prompt). Without it the orphaned keychain credential had no
 /// in-app removal path at all; with it the panel can offer an
 /// explicit, user-clicked cleanup. No key material, ever.
-const LEGACY_KEYCHAIN_CLEANUP_FILE: &str = "legacy-keychain-cleanup.json";
+pub(crate) const LEGACY_KEYCHAIN_CLEANUP_FILE: &str = "legacy-keychain-cleanup.json";
 
 fn legacy_keychain_cleanup_path(auth_path: &Path) -> PathBuf {
     auth_path.with_file_name(LEGACY_KEYCHAIN_CLEANUP_FILE)
@@ -915,6 +915,28 @@ fn legacy_record_may_orphan_keychain(legacy: &Path) -> bool {
 
 fn clear_legacy_keychain_cleanup(auth_path: &Path) {
     let _ = std::fs::remove_file(legacy_keychain_cleanup_path(auth_path));
+}
+
+/// Settle the legacy record beside `auth_path` after a connect
+/// superseded it or a disconnect deleted it: remove the record,
+/// then mark the cleanup tombstone only when it may have orphaned
+/// a keychain credential. Sweep 176 D10: a plaintext record also
+/// CLEARS a pre-existing tombstone (e.g. marked by the pre-C10
+/// false positive) — it never had a keychain copy, so the
+/// pointless keychain-removal offer must not persist.
+fn settle_legacy_record(auth_path: &Path, reason: &str) {
+    let Some(parent) = auth_path.parent() else { return };
+    let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
+    if !legacy.exists() {
+        return;
+    }
+    let may_orphan = legacy_record_may_orphan_keychain(&legacy);
+    let _ = std::fs::remove_file(&legacy);
+    if may_orphan {
+        mark_legacy_keychain_cleanup(auth_path, reason);
+    } else {
+        clear_legacy_keychain_cleanup(auth_path);
+    }
 }
 
 /// Whether an orphaned legacy keychain key is waiting for explicit
@@ -1010,16 +1032,7 @@ fn save_stored_connection(app: &AppHandle, record: &StoredHostedConnection) -> b
         // D4: superseding it may orphan a keychain credential this
         // path must not touch (it would prompt) — leave the cleanup
         // tombstone so the panel can offer explicit removal.
-        if let Some(parent) = path.parent() {
-            let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
-            if legacy.exists() {
-                let may_orphan = legacy_record_may_orphan_keychain(&legacy);
-                let _ = std::fs::remove_file(&legacy);
-                if may_orphan {
-                    mark_legacy_keychain_cleanup(&path, "superseded");
-                }
-            }
-        }
+        settle_legacy_record(&path, "superseded");
     }
     saved
 }
@@ -1081,16 +1094,7 @@ fn delete_stored_connection(app: &AppHandle) {
     // explicit removal instead of orphaning it forever.
     if let Some(path) = stored_connection_path(app) {
         delete_stored_connection_file(&path);
-        if let Some(parent) = path.parent() {
-            let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
-            if legacy.exists() {
-                let may_orphan = legacy_record_may_orphan_keychain(&legacy);
-                delete_stored_connection_file(&legacy);
-                if may_orphan {
-                    mark_legacy_keychain_cleanup(&path, "disconnected");
-                }
-            }
-        }
+        settle_legacy_record(&path, "disconnected");
     }
 }
 
@@ -3078,6 +3082,38 @@ mod tests {
         assert!(!raw.contains("test-only-key"), "marker carries no key material: {raw}");
         clear_legacy_keychain_cleanup(&path);
         assert!(!legacy_keychain_cleanup_pending_at(&path));
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// Sweep 176 D10: a pre-existing tombstone plus a plaintext
+    /// legacy record settles to no pending cleanup on supersede /
+    /// disconnect; a keyless record still marks the tombstone.
+    #[test]
+    fn plaintext_legacy_record_clears_preexisting_tombstone() {
+        let path = temp_hosted_connection_path("cleanup-plaintext");
+        let parent = path.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&parent).expect("scratch dir");
+        let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
+        // Plaintext record (carries its key) + stale tombstone.
+        std::fs::write(&legacy, encode_stored_connection(&stored_openrouter())).expect("legacy");
+        mark_legacy_keychain_cleanup(&path, "superseded");
+        assert!(legacy_keychain_cleanup_pending_at(&path));
+        settle_legacy_record(&path, "superseded");
+        assert!(!legacy.exists(), "legacy record removed");
+        assert!(
+            !legacy_keychain_cleanup_pending_at(&path),
+            "plaintext supersede clears the stale tombstone"
+        );
+        // Keyless record (keychain era): tombstone is marked.
+        let mut keyless = stored_openrouter();
+        keyless.api_key = String::new();
+        std::fs::write(&legacy, encode_stored_connection(&keyless)).expect("keyless legacy");
+        settle_legacy_record(&path, "disconnected");
+        assert!(!legacy.exists());
+        assert!(
+            legacy_keychain_cleanup_pending_at(&path),
+            "keyless disconnect still marks the tombstone"
+        );
         let _ = std::fs::remove_dir_all(&parent);
     }
 

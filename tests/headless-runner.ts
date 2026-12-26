@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // A5-4 regression tests: headless workflow engine & standalone Node CLI.
 // Run: node --import tsx tests/headless-runner.ts
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -138,6 +138,48 @@ check("full payload carried through and effects warn loudly (sweep 175 C4)", () 
   strictEqual(res.warnings.length, 1);
   ok(res.warnings[0]!.includes("not executed in headless mode"));
   ok(res.log.some((l) => l.startsWith("WARNING:")));
+});
+
+check("ragged CSV widens with generated headers; interior blank rows keep position (sweep 176 D13)", () => {
+  const res = runHeadlessWorkflow({
+    projectJson: BASE_PROJECT,
+    dataCsv: "Title,Ctrl\n1,10,extra\n\n2,20,more\n",
+  });
+  strictEqual(res.ok, true, res.ok ? undefined : res.error);
+  if (!res.ok) return;
+  const project = JSON.parse(res.projectJson) as {
+    project: { nodes: { t1: { data: { columns: string[]; rows: (string | null)[][] } } } };
+  };
+  const data = project.project.nodes.t1.data;
+  strictEqual(data.columns.length, 3);
+  strictEqual(data.columns[2], "Column 3");
+  strictEqual(data.rows.length, 3, "interior blank row must not shift later rows");
+  strictEqual(data.rows[0]![2], "extra", "cells wider than the header must not be dropped");
+  strictEqual(data.rows[1]![0], null);
+  strictEqual(data.rows[2]![2], "more");
+});
+
+check("CLI --strict exits 2 on unexecuted-effect warnings, outputs still written (sweep 176 D13)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "titer-headless-strict-"));
+  try {
+    const inProj = join(dir, "in.hlx");
+    const inScript = join(dir, "run.txt");
+    const outDir = join(dir, "out");
+    writeFileSync(inProj, BASE_PROJECT, "utf8");
+    writeFileSync(inScript, 'GoTo D 1\nSetPath "/lab/out"\nExportTable "plate.csv"\n', "utf8");
+    const run = (extra: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--import", "tsx", join(ROOT, "scripts/headless-runner.ts"), "--project", inProj, "--script", inScript, "--out", outDir, ...extra],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+    strictEqual(run([]).status, 0, "without --strict, warnings still exit 0");
+    const strict = run(["--strict"]);
+    strictEqual(strict.status, 2, `with --strict, warnings exit 2: ${strict.stderr}`);
+    ok(existsSync(join(outDir, "project.hlx")), "outputs are still written under --strict");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

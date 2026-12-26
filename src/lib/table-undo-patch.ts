@@ -12,6 +12,13 @@ export interface CellEdit {
   col: number;
   before: string | null;
   after: string | null;
+  /** The row's exact length before this edit (sweep 176 D5): a
+   *  ragged short row edited past its end grows, and undo must
+   *  restore the original length, not leave explicit nulls. */
+  rowLengthBefore?: number;
+  /** Applying this edit truncates the row back to this length
+   *  (set by invertTableEditPatch from rowLengthBefore). */
+  restoreRowLength?: number;
 }
 
 export interface TableEditPatch {
@@ -22,7 +29,7 @@ export interface TableEditPatch {
 /** Apply cell edits immutably using structural sharing and emit a reversible patch. */
 export function applyCellEditsImmutable(
   data: TableData,
-  edits: readonly { row: number; col: number; value: string | null }[],
+  edits: readonly { row: number; col: number; value: string | null; restoreRowLength?: number }[],
   cache?: ColumnarTableCache,
 ): { data: TableData; patch: TableEditPatch; cache?: ColumnarTableCache } {
   // Validate the whole batch before touching anything: out-of-bounds
@@ -68,10 +75,15 @@ export function applyCellEditsImmutable(
     const rowArr = nextRows[edit.row]!;
     const before = rowArr[edit.col] ?? null;
     const after = edit.value ?? null;
+    const rowLengthBefore = rowArr.length;
     rowArr[edit.col] = after;
-    recorded.push({ row: edit.row, col: edit.col, before, after });
+    // Undo of an edit that extended a ragged row truncates it back
+    // to its exact original length (sweep 176 D5).
+    if (edit.restoreRowLength !== undefined && edit.restoreRowLength < rowArr.length)
+      rowArr.length = edit.restoreRowLength;
+    recorded.push({ row: edit.row, col: edit.col, before, after, rowLengthBefore });
     if (nextCache) {
-      nextCache = editColumnarCell(nextCache, edit.row, edit.col, after);
+      nextCache = editColumnarCell(nextCache, edit.row, edit.col, after, edit.restoreRowLength);
     }
   }
 
@@ -90,7 +102,7 @@ export function applyTableEditPatch(
 ): { data: TableData; cache?: ColumnarTableCache } {
   const res = applyCellEditsImmutable(
     data,
-    patch.edits.map((e) => ({ row: e.row, col: e.col, value: e.after })),
+    patch.edits.map((e) => ({ row: e.row, col: e.col, value: e.after, restoreRowLength: e.restoreRowLength })),
     cache,
   );
   return {
@@ -109,6 +121,7 @@ export function invertTableEditPatch(patch: TableEditPatch): TableEditPatch {
       col: e.col,
       before: e.after,
       after: e.before,
+      ...(e.rowLengthBefore !== undefined ? { restoreRowLength: e.rowLengthBefore } : {}),
     });
   }
   return { edits: inverted, timestamp: Date.now() };
