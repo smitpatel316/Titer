@@ -1,0 +1,230 @@
+// Pure drug-combination synergy heatmap geometry & Plotly figure builder (Roadmap S2-4b).
+//
+// Zero React/Plotly runtime dependencies (mirrors src/views/graphs/funnel-plot.ts).
+// Transforms SynergyInput + DrugSynergyResult into centered diverging heatmap
+// coordinates, formatted cell annotations, peak synergy/antagonism markers,
+// Sweep 173 unidentifiability warnings, and ready-to-render Plotly traces/layout.
+import type { DrugSynergyResult, SynergyInput } from "../../stats/grouped/drug-synergy";
+
+export type SynergyModel = "bliss" | "hsa" | "loewe" | "zip";
+export type SynergyPalette = "rdbu-diverging" | "okabe-diverging";
+
+export interface SynergyHeatmapOptions {
+  model?: SynergyModel;
+  palette?: SynergyPalette;
+  drugAName?: string;
+  drugBName?: string;
+  unitA?: string;
+  unitB?: string;
+  title?: string;
+  showAnnotations?: boolean;
+}
+
+export interface SynergyPeakCell {
+  row: number;
+  col: number;
+  doseA: number;
+  doseB: number;
+  labelA: string;
+  labelB: string;
+  score: number;
+}
+
+export interface SynergyPlotlyAnnotation {
+  x: string;
+  y: string;
+  text: string;
+  showarrow: false;
+  font: { color: string; size: number };
+}
+
+export interface SynergyHeatmapData {
+  model: SynergyModel;
+  palette: SynergyPalette;
+  classification: "synergistic" | "additive" | "antagonistic";
+  meanScore: number;
+  maxScore: number;
+  minScore: number;
+  zMin: number;
+  zMax: number;
+  xLabels: string[];
+  yLabels: string[];
+  zMatrix: number[][];
+  textMatrix: string[][];
+  peakSynergy: SynergyPeakCell | null;
+  peakAntagonism: SynergyPeakCell | null;
+  unidentifiable: boolean;
+  warning: string | null;
+  colorscale: [number, string][];
+  plotlyData: Record<string, unknown>[];
+  plotlyLayout: Record<string, unknown>;
+}
+
+const MODEL_LABELS: Record<SynergyModel, string> = {
+  bliss: "Bliss Independence",
+  hsa: "Highest Single Agent (HSA)",
+  loewe: "Loewe Additivity",
+  zip: "Zero Interaction Potency (ZIP)",
+};
+
+const PALETTES: Record<SynergyPalette, [number, string][]> = {
+  "rdbu-diverging": [
+    [0, "#2166ac"],
+    [0.25, "#67a9cf"],
+    [0.5, "#f7f7f7"],
+    [0.75, "#ef8a62"],
+    [1, "#b2182b"],
+  ],
+  "okabe-diverging": [
+    [0, "#0072b2"],
+    [0.25, "#56b4e9"],
+    [0.5, "#f5f5f5"],
+    [0.75, "#f0a254"],
+    [1, "#d55e00"],
+  ],
+};
+
+function fmtDose(v: number): string {
+  if (!Number.isFinite(v)) return String(v);
+  if (v === 0) return "0";
+  if (Math.abs(v) >= 1000 || Math.abs(v) < 0.01) return v.toExponential(1);
+  return String(Number(v.toPrecision(4)));
+}
+
+function fmtSigned(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  const rounded = Math.abs(v) < 0.05 ? 0 : v;
+  const fixed = rounded.toFixed(1);
+  return rounded > 0 ? `+${fixed}` : fixed;
+}
+
+/** Build centered diverging synergy heatmap geometry and Plotly config. */
+export function buildSynergyHeatmapData(
+  input: SynergyInput,
+  result: DrugSynergyResult,
+  opts?: SynergyHeatmapOptions,
+): SynergyHeatmapData {
+  const model: SynergyModel = opts?.model ?? "bliss";
+  const palette: SynergyPalette = opts?.palette ?? "rdbu-diverging";
+  const drugAName = opts?.drugAName ?? "Drug A";
+  const drugBName = opts?.drugBName ?? "Drug B";
+  const unitA = opts?.unitA ? ` (${opts.unitA})` : "";
+  const unitB = opts?.unitB ? ` (${opts.unitB})` : "";
+  const showAnnotations = opts?.showAnnotations ?? true;
+
+  const summary = result[model];
+  const zMatrix = summary.deltaMatrix.map((row) => row.map((v) => (Number.isFinite(v) ? v : 0)));
+  const xLabels = input.dosesB.map(fmtDose);
+  const yLabels = input.dosesA.map(fmtDose);
+  const textMatrix = summary.deltaMatrix.map((row) => row.map(fmtSigned));
+
+  let maxAbs = 0;
+  let peakSynergy: SynergyPeakCell | null = null;
+  let peakAntagonism: SynergyPeakCell | null = null;
+
+  for (let r = 0; r < zMatrix.length; r++) {
+    for (let c = 0; c < (zMatrix[r]?.length ?? 0); c++) {
+      const raw = summary.deltaMatrix[r]?.[c];
+      if (raw == null || !Number.isFinite(raw)) continue;
+      const absVal = Math.abs(raw);
+      if (absVal > maxAbs) maxAbs = absVal;
+      const cell: SynergyPeakCell = {
+        row: r,
+        col: c,
+        doseA: input.dosesA[r]!,
+        doseB: input.dosesB[c]!,
+        labelA: yLabels[r]!,
+        labelB: xLabels[c]!,
+        score: raw,
+      };
+      if (!peakSynergy || raw > peakSynergy.score) peakSynergy = cell;
+      if (!peakAntagonism || raw < peakAntagonism.score) peakAntagonism = cell;
+    }
+  }
+
+  const zBound = Math.max(10, Math.ceil(maxAbs / 5) * 5);
+  const zMin = -zBound;
+  const zMax = zBound;
+  const colorscale = PALETTES[palette];
+  const unidentifiable = summary.unidentifiable === true;
+  const warning = unidentifiable
+    ? `${MODEL_LABELS[model]} is unidentifiable on this dose grid (requires >= 3 positive doses per drug to fit Hill curves). Scores should not be interpreted.`
+    : null;
+
+  const annotations: SynergyPlotlyAnnotation[] = [];
+  if (showAnnotations) {
+    for (let r = 0; r < zMatrix.length; r++) {
+      for (let c = 0; c < (zMatrix[r]?.length ?? 0); c++) {
+        const val = zMatrix[r]![c]!;
+        const dark = Math.abs(val) / zBound > 0.62;
+        annotations.push({
+          x: xLabels[c]!,
+          y: yLabels[r]!,
+          text: textMatrix[r]![c]!,
+          showarrow: false,
+          font: { color: dark ? "#ffffff" : "#111827", size: 11 },
+        });
+      }
+    }
+  }
+
+  const heatmapTrace: Record<string, unknown> = {
+    type: "heatmap",
+    x: xLabels,
+    y: yLabels,
+    z: zMatrix,
+    zmin: zMin,
+    zmax: zMax,
+    zmid: 0,
+    colorscale,
+    colorbar: { title: { text: `${MODEL_LABELS[model]} Δ` } },
+    hovertemplate: `${drugBName}: %{x}${unitB}<br>${drugAName}: %{y}${unitA}<br>Score: %{z:.2f}<extra></extra>`,
+  };
+
+  const plotlyData: Record<string, unknown>[] = [heatmapTrace];
+  if (peakSynergy && !unidentifiable && peakSynergy.score > 0) {
+    plotlyData.push({
+      type: "scatter",
+      mode: "markers",
+      name: "Peak synergy",
+      x: [peakSynergy.labelB],
+      y: [peakSynergy.labelA],
+      marker: { symbol: "star-open", size: 18, color: "#111827", line: { width: 2 } },
+      hovertemplate: `Peak synergy: ${fmtSigned(peakSynergy.score)}<br>${drugAName}: %{y}${unitA}, ${drugBName}: %{x}${unitB}<extra></extra>`,
+    });
+  }
+
+  const plotlyLayout: Record<string, unknown> = {
+    title: {
+      text:
+        opts?.title ??
+        `${drugAName} × ${drugBName} — ${MODEL_LABELS[model]} (${summary.classification}, mean ${fmtSigned(summary.meanScore)})`,
+    },
+    xaxis: { title: { text: `${drugBName}${unitB}` }, type: "category" },
+    yaxis: { title: { text: `${drugAName}${unitA}` }, type: "category" },
+    annotations,
+    margin: { t: 60, r: 90, b: 60, l: 70 },
+  };
+
+  return {
+    model,
+    palette,
+    classification: summary.classification,
+    meanScore: summary.meanScore,
+    maxScore: summary.maxScore,
+    minScore: summary.minScore,
+    zMin,
+    zMax,
+    xLabels,
+    yLabels,
+    zMatrix,
+    textMatrix,
+    peakSynergy,
+    peakAntagonism,
+    unidentifiable,
+    warning,
+    colorscale,
+    plotlyData,
+    plotlyLayout,
+  };
+}
