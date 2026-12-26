@@ -113,16 +113,16 @@ test("MCP tools/list surface: Permissions lists the real registry, 96 of 142 on 
   // Registry invariants the advertised tools/list relies on: every tool
   // in exactly one group, pinned totals matching the dialog copy.
   expect(new Set(allTools).size).toBe(allTools.length);
-  expect(allTools.length).toBe(141);
+  expect(allTools.length).toBe(142);
   const defaultOn = groups.filter((g) => defaults.includes(g.id)).flatMap((g) => g.tools);
-  expect(defaultOn.length).toBe(95);
+  expect(defaultOn.length).toBe(96);
   for (const optIn of ["destructive", "export", "cloud", "project", "feedback", "flow"]) {
     expect(defaults).not.toContain(optIn);
   }
 
   const dialog = await openPermissions(page, groups);
-  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("95 tools enabled");
-  await expect(dialog.getByText(/Most groups are on by default \(95 tools\)/)).toBeVisible();
+  await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText("96 tools enabled");
+  await expect(dialog.getByText(/Most groups are on by default \(96 tools\)/)).toBeVisible();
 
   for (const group of groups) {
     const toggle = dialog.getByRole("switch", { name: group.label, exact: true });
@@ -138,7 +138,7 @@ test("MCP tools/list surface: toggling Export round-trips the exact group set th
   const dialog = await openPermissions(page, groups);
 
   await dialog.getByRole("switch", { name: exportGroup.label, exact: true }).click();
-  const expectedCount = 95 + exportGroup.tools.length;
+  const expectedCount = 96 + exportGroup.tools.length;
   await expect(dialog.locator("summary", { hasText: "Permissions" })).toContainText(
     `${expectedCount} tools enabled`,
   );

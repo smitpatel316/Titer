@@ -11,6 +11,10 @@ test("ManuscriptStatsDialog switches adjustment/style, renders CLD, and emits ta
   await page.getByTestId("ms-adjustment").selectOption("none");
   await expect(page.getByTestId("ms-row-c2")).toContainText("p < .001");
 
+  // Sample data: create stays disabled until the sample is edited (C3).
+  await expect(page.getByTestId("ms-create-table")).toBeDisabled();
+  const input = page.getByTestId("ms-comparisons-input");
+  await input.fill(`${await input.inputValue()}\n`);
   await page.getByTestId("ms-create-table").click();
   await expect(page.locator("#created")).toHaveText(
     "Comparison,Raw p,Adj p (none),Formatted,Stars",

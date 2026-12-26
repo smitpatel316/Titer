@@ -1,8 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { HybridExportDialog } from "../../src/components/hybrid-export-dialog";
 
-// Minimal valid PNG header bytes encoded as base64.
-const PNG_B64 = "iVBORw0KGgoAAAANSUhEUg==";
+// A real 1x1 PNG (sweep 176 validates full chunk structure + CRCs).
+const PNG_B64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 const params = new URLSearchParams(window.location.search);
 const bad = params.get("mode") === "bad";
 
