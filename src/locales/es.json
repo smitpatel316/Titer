@@ -1,0 +1,22 @@
+{
+  "menu.file": "Archivo",
+  "menu.edit": "Editar",
+  "menu.insert": "Insertar",
+  "menu.analyze": "Analizar",
+  "menu.help": "Ayuda",
+  "action.save": "Guardar",
+  "action.cancel": "Cancelar",
+  "action.close": "Cerrar",
+  "action.copy": "Copiar",
+  "action.export": "Exportar",
+  "action.import": "Importar",
+  "status.ready": "Listo",
+  "status.running": "Ejecutando {name}…",
+  "status.error": "Error: {message}",
+  "dialog.exportTitle": "Exportar gráfico",
+  "dialog.importTitle": "Importar datos",
+  "dialog.preferencesTitle": "Preferencias",
+  "analysis.pValue": "Valor P",
+  "analysis.run": "Ejecutar análisis",
+  "locale.label": "Idioma"
+}

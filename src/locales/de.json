@@ -11,5 +11,11 @@
   "action.export": "Exportieren",
   "action.import": "Importieren",
   "status.ready": "Bereit",
-  "status.running": "{name} läuft…"
+  "status.running": "{name} läuft…",
+  "dialog.exportTitle": "Diagramm exportieren",
+  "dialog.importTitle": "Daten importieren",
+  "dialog.preferencesTitle": "Einstellungen",
+  "analysis.pValue": "P-Wert",
+  "analysis.run": "Analyse starten",
+  "locale.label": "Sprache"
 }
