@@ -61,20 +61,52 @@ export interface OfficeGraphUpdate {
 
 const PNG_MAGIC = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function assertPng(bytes: Uint8Array, label: string): void {
-  // Signature + a well-formed IHDR chunk (length 13, positive dimensions):
-  // a truncated file that merely starts with the PNG magic is refused
-  // (sweep 173 B7).
-  const ihdrOk =
-    bytes.length >= 24 &&
-    PNG_MAGIC.every((b, i) => bytes[i] === b) &&
-    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8) === 13 &&
-    bytes[12] === 0x49 && bytes[13] === 0x48 && bytes[14] === 0x44 && bytes[15] === 0x52 && // "IHDR"
-    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16) > 0 &&
-    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20) > 0;
-  if (!ihdrOk) {
-    throw new Error(`Replacement image for “${label}” is not a valid PNG file.`);
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
   }
+  return table;
+})();
+function crc32(bytes: Uint8Array, start: number, end: number): number {
+  let c = 0xffffffff;
+  for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function assertPng(bytes: Uint8Array, label: string): void {
+  // Walk the whole chunk stream: signature, IHDR first (13 bytes,
+  // positive dimensions), every chunk in bounds with a valid CRC, at
+  // least one IDAT, and IEND exactly at the end. A 24-byte header-only
+  // stub passed the old check (sweep 175 D6).
+  const fail = (): never => {
+    throw new Error(`Replacement image for “${label}” is not a valid PNG file.`);
+  };
+  if (bytes.length < 8 + 25 + 12 || !PNG_MAGIC.every((b, i) => bytes[i] === b)) fail();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let off = 8;
+  let seenIdat = false;
+  let first = true;
+  for (;;) {
+    if (off + 12 > bytes.length) fail();
+    const len = view.getUint32(off);
+    const type = String.fromCharCode(bytes[off + 4]!, bytes[off + 5]!, bytes[off + 6]!, bytes[off + 7]!);
+    const dataStart = off + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > bytes.length) fail();
+    if (crc32(bytes, off + 4, dataEnd) !== view.getUint32(dataEnd)) fail();
+    if (first) {
+      if (type !== "IHDR" || len !== 13) fail();
+      if (view.getUint32(dataStart) === 0 || view.getUint32(dataStart + 4) === 0) fail();
+      first = false;
+    }
+    if (type === "IDAT") seenIdat = true;
+    off = dataEnd + 4;
+    if (type === "IEND") break;
+  }
+  if (!seenIdat || off !== bytes.length) fail();
 }
 
 /** A bare embeddings filename — never a path (sweep 173 B6: a manifest
@@ -103,6 +135,10 @@ function validateManifest(
     return { error: "manifest titerVersion is not a string" };
   if (m.projectFile !== undefined && !isBareFilename(m.projectFile))
     return { error: `manifest projectFile ${String(m.projectFile)} is not a bare filename` };
+  // projectFile naming the manifest itself would make extract return
+  // the manifest as the "project" and update overwrite it (D6).
+  if (m.projectFile === TITER_MANIFEST_FILE)
+    return { error: `manifest projectFile must not be ${TITER_MANIFEST_FILE} itself` };
   if (m.projectSha256 !== undefined && !isSha256(m.projectSha256))
     return { error: "manifest projectSha256 is not a SHA-256 hex digest" };
   if (!Array.isArray(m.graphs)) return { error: "manifest graphs is not an array" };
@@ -118,7 +154,9 @@ function validateManifest(
     if (!Number.isInteger(g.imageIndex) || (g.imageIndex as number) < 1)
       return { error: `manifest graphs[${i}].imageIndex is not a positive integer` };
     const media = typeof g.mediaPath === "string" ? mediaRe.exec(g.mediaPath) : null;
-    if (!media || Number(media[1]) !== g.imageIndex)
+    // Canonical spelling only: image01.png parsed as index 1 but named
+    // a part that does not exist, so updates silently no-opped (D6).
+    if (!media || Number(media[1]) !== g.imageIndex || g.mediaPath !== `${root}/media/image${g.imageIndex}.png`)
       return {
         error: `manifest graphs[${i}].mediaPath ${String(g.mediaPath)} is not ${root}/media/image${String(g.imageIndex)}.png`,
       };
@@ -127,6 +165,8 @@ function validateManifest(
       return { error: `manifest graphs[${i}].graphId is not a string` };
     if (g.projectFile !== undefined && !isBareFilename(g.projectFile))
       return { error: `manifest graphs[${i}].projectFile is not a bare filename` };
+    if (g.projectFile === TITER_MANIFEST_FILE)
+      return { error: `manifest graphs[${i}].projectFile must not be ${TITER_MANIFEST_FILE} itself` };
     if (g.imageSha256 !== undefined && !isSha256(g.imageSha256))
       return { error: `manifest graphs[${i}].imageSha256 is not a SHA-256 hex digest` };
     if (seenIndex.has(g.imageIndex as number) || seenPath.has(g.mediaPath as string))
@@ -247,6 +287,14 @@ export async function extractTiterProjectFromOffice(
   bytes: Uint8Array,
 ): Promise<{ format: "docx" | "pptx"; projectBytes: Uint8Array; manifest: OfficeManifest | null }> {
   const info = await inspectOfficeDocument(bytes);
+  // A recorded project hash that no longer matches means the embedded
+  // project was swapped/corrupted — handing it back silently ignored
+  // the mismatch (sweep 175 D6).
+  const projectMismatch = info.hashMismatches.find((h) => h.startsWith("embedded project "));
+  if (projectMismatch)
+    throw new Error(
+      `The embedded Titer project no longer matches the hash recorded at export (${projectMismatch}); refusing to extract it.`,
+    );
   if (!info.projectBytes) {
     throw new Error(
       `This ${info.format.toUpperCase()} document does not contain an embedded Titer project (${TITER_PROJECT_FILE}). Export with “Embedded object” to enable round-trip editing.`,
@@ -288,6 +336,17 @@ export async function updateOfficeDocumentGraphs(
     manifest = { schema: 1, format, graphs: [] };
   }
 
+  // Same for update: never overwrite/refresh over a project whose
+  // recorded hash already mismatches the bytes in the document (D6).
+  if (manifest.projectSha256) {
+    const projectFile = manifest.projectFile ?? TITER_PROJECT_FILE;
+    const entry = zip.file(`${root}/embeddings/${projectFile}`);
+    const current = entry ? await entry.async("uint8array") : undefined;
+    if (!current || (await sha256Hex(current)) !== manifest.projectSha256)
+      throw new Error(
+        `The embedded project ${projectFile} no longer matches the hash recorded at export; refusing to update over it.`,
+      );
+  }
   let updatedCount = 0;
   const unmatchedIds: string[] = [];
   const targetedSlots = new Set<string>();
@@ -354,6 +413,12 @@ export async function updateOfficeDocumentGraphs(
     zip.file(manifestPath, JSON.stringify(manifest, null, 2));
   }
 
+  // Every update missing its slot is a failure, not a silent no-op
+  // success returning the document unchanged (sweep 175 D6).
+  if (updatedCount === 0 && updatedProjectBytes === undefined)
+    throw new Error(
+      `No graph update matched a media slot in this document (unmatched: ${unmatchedIds.join(", ") || "none"}); nothing was changed.`,
+    );
   const outBytes = await zip.generateAsync({ type: "uint8array" });
   return { bytes: outBytes, updatedCount, unmatchedIds, manifest };
 }

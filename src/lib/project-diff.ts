@@ -4,6 +4,15 @@
 // compare two `.hlx` snapshots at node and cell granularity, let the user
 // accept or reject individual nodes, and produce an undo snapshot. Never
 // mutates `base` or `incoming`.
+// GraphOptions fields naming an analysis by id — mirrors
+// GRAPH_ANALYSIS_ID_KEYS in lib/template.ts (not imported: template
+// pulls the views layer into this pure module).
+const GRAPH_ANALYSIS_ID_KEYS = [
+  "sigAnalysisId", "regAnalysisId", "regAnalysisId2", "demingAnalysisId",
+  "coxAnalysisId", "ttestAnalysisId", "poissonAnalysisId",
+  "multiLogisticAnalysisId", "mlrAnalysisId", "smoothAnalysisId",
+  "pcaAnalysisId", "kmeansAnalysisId", "hclustAnalysisId", "monteCarloAnalysisId",
+] as const;
 import type { ProjectNode } from "../store/types";
 
 export const MAX_CELL_DIFFS_PER_TABLE = 5000;
@@ -59,6 +68,10 @@ export interface SelectiveMergeResult {
   /** Nodes whose parent was absent after the merge, reparented to the root
    *  (visibly, never left dangling/invisible). */
   reparentedIds: string[];
+  /** References dropped because their target was not in the merged
+   *  project (sourceTableIds, figure panels, analysis links…), as
+   *  "nodeId:refId" strings (sweep 175 D12). */
+  droppedRefs: string[];
   previousSnapshot: ProjectDiffInput;
 }
 
@@ -68,26 +81,74 @@ const clone = <T>(v: T): T => structuredClone(v);
 
 /** Deep equality insensitive to object key order; NaN equals NaN, Infinity
  *  does not equal null, and an undefined-valued key differs from an absent
- *  one — all cases JSON.stringify comparison got wrong (sweep 173 B18). */
+ *  one — all cases JSON.stringify comparison got wrong (sweep 173 B18).
+ *  Date/RegExp compare by value, Set/Map members match deeply, and
+ *  circular structures terminate instead of overflowing (sweep 175 D11:
+ *  two different Dates/RegExps compared equal as empty objects, deep
+ *  Set/Map members compared unequal by identity). */
 export function stableEq(a: unknown, b: unknown): boolean {
+  return eq(a, b, new WeakMap());
+}
+
+function eq(a: unknown, b: unknown, seen: WeakMap<object, WeakSet<object>>): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
   if (typeof a !== "object") return false;
-  if (a instanceof Set && b instanceof Set) {
-    return a.size === b.size && [...a].every((v) => (b as Set<unknown>).has(v));
+  const ao = a as object;
+  const bo = b as object;
+  // Coinductive circular handling: a pair already being compared is
+  // assumed equal unless a difference is found on the way around.
+  let partners = seen.get(ao);
+  if (partners?.has(bo)) return true;
+  if (!partners) {
+    partners = new WeakSet();
+    seen.set(ao, partners);
   }
-  if (a instanceof Map && b instanceof Map) {
-    return (
-      a.size === b.size &&
-      [...a].every(([k, v]) => (b as Map<unknown, unknown>).has(k) && stableEq(v, (b as Map<unknown, unknown>).get(k)))
-    );
+  partners.add(bo);
+  if (a instanceof Date || b instanceof Date)
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  if (a instanceof RegExp || b instanceof RegExp)
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags;
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    const unmatched = [...b];
+    outer: for (const v of a) {
+      for (let i = 0; i < unmatched.length; i++) {
+        if (eq(v, unmatched[i], seen)) {
+          unmatched.splice(i, 1);
+          continue outer;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    const unmatched = [...b.entries()];
+    outer: for (const [k, v] of a) {
+      for (let i = 0; i < unmatched.length; i++) {
+        if (eq(k, unmatched[i]![0], seen) && eq(v, unmatched[i]![1], seen)) {
+          unmatched.splice(i, 1);
+          continue outer;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+    if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
+    const av = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    const bv = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+    return av.length === bv.length && av.every((v, i) => v === bv[i]);
   }
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      a.every((v, i) => stableEq(v, (b as unknown[])[i]))
+      a.every((v, i) => eq(v, (b as unknown[])[i], seen))
     );
   }
   const aRec = a as Record<string, unknown>;
@@ -96,7 +157,7 @@ export function stableEq(a: unknown, b: unknown): boolean {
   const bKeys = Object.keys(bRec);
   return (
     aKeys.length === bKeys.length &&
-    aKeys.every((k) => Object.prototype.hasOwnProperty.call(bRec, k) && stableEq(aRec[k], bRec[k]))
+    aKeys.every((k) => Object.prototype.hasOwnProperty.call(bRec, k) && eq(aRec[k], bRec[k], seen))
   );
 }
 
@@ -159,14 +220,16 @@ function diffTableData(
   const bRows = beforeNode.data?.rows ?? [];
   const aRows = afterNode.data?.rows ?? [];
   const maxRows = Math.max(bRows.length, aRows.length);
-  // Ragged rows: cells past the column list still diff (B18).
-  const maxCols = Math.max(
-    bCols.length,
-    aCols.length,
-    ...bRows.map((r) => r.length),
-    ...aRows.map((r) => r.length),
-    0,
-  );
+  // A trailing empty/null row added or removed, and ragged row-length
+  // changes, are changes even though every cell compares null (D11).
+  if (bRows.length !== aRows.length) dataChangedKeys.push("data.rows (row count)");
+  else if (bRows.some((r, i) => r.length !== aRows[i]!.length))
+    dataChangedKeys.push("data.rows (row lengths)");
+  // Ragged rows: cells past the column list still diff (B18). Loop, not
+  // Math.max(...rows): spreading 200k rows throws RangeError (D11).
+  let maxCols = Math.max(bCols.length, aCols.length);
+  for (const r of bRows) if (r.length > maxCols) maxCols = r.length;
+  for (const r of aRows) if (r.length > maxCols) maxCols = r.length;
 
   const cellDiffs: CellDiff[] = [];
   let truncatedCells = 0;
@@ -386,12 +449,18 @@ export function applySelectiveMerge(
       reparentedIds.push(node.id);
     }
   }
-  merged.rootOrder = merged.rootOrder.filter((id) => merged.nodes[id]);
+  // Duplicate order entries (a node twice in one list, or in root AND
+  // a child list) survived the merge (sweep 175 D12): dedupe, and a
+  // node with a surviving parent lives only in that parent's list.
+  const dedupe = (ids: string[]): string[] => [...new Set(ids)];
+  merged.rootOrder = dedupe(merged.rootOrder).filter(
+    (id) => merged.nodes[id] && !merged.nodes[id]!.parentId,
+  );
   for (const parentId of Object.keys(merged.childOrder)) {
     if (!merged.nodes[parentId]) {
       delete merged.childOrder[parentId];
     } else {
-      merged.childOrder[parentId] = (merged.childOrder[parentId] ?? []).filter(
+      merged.childOrder[parentId] = dedupe(merged.childOrder[parentId] ?? []).filter(
         (id) => merged.nodes[id] && merged.nodes[id]!.parentId === parentId,
       );
     }
@@ -400,7 +469,83 @@ export function applySelectiveMerge(
     insertIntoOrders(merged, node, incoming);
   }
 
-  return { merged, appliedIds, rejectedIds, reparentedIds, previousSnapshot };
+  // Dangling references (D12): a kept graph/figure/analysis pointing
+  // at a table/graph/analysis that was not taken. Drop the reference,
+  // never leave it pointing nowhere, and report each drop.
+  const droppedRefs: string[] = [];
+  const drop = (nodeId: string, refId: string) => droppedRefs.push(`${nodeId}:${refId}`);
+  for (const node of Object.values(merged.nodes)) {
+    if (node.sourceTableIds) {
+      const kept = node.sourceTableIds.filter((id) => {
+        if (merged.nodes[id]) return true;
+        drop(node.id, id);
+        return false;
+      });
+      if (kept.length) node.sourceTableIds = [...new Set(kept)];
+      else delete node.sourceTableIds;
+    }
+    if (node.panels) {
+      node.panels = node.panels.filter((panel) => {
+        if (panel.kind === "blank" || panel.kind === "image") return true;
+        const refId = panel.kind === "results" ? panel.analysisId : panel.graphId;
+        if (refId && merged.nodes[refId]) return true;
+        if (refId) drop(node.id, refId);
+        return false;
+      });
+    }
+    if (node.transform && !merged.nodes[node.transform.from]) {
+      drop(node.id, node.transform.from);
+      delete node.transform;
+    }
+    if (node.info?.linkedTableId && !merged.nodes[node.info.linkedTableId]) {
+      drop(node.id, node.info.linkedTableId);
+      node.info = { ...node.info, linkedTableId: null };
+    }
+    if (node.flowSourceSampleIds) {
+      const kept = node.flowSourceSampleIds.filter((id) => {
+        if (merged.nodes[id]) return true;
+        drop(node.id, id);
+        return false;
+      });
+      if (kept.length) node.flowSourceSampleIds = kept;
+      else delete node.flowSourceSampleIds;
+    }
+    if (node.graphOptions) {
+      const opts = node.graphOptions as unknown as Record<string, unknown>;
+      for (const key of GRAPH_ANALYSIS_ID_KEYS) {
+        const id = opts[key];
+        if (typeof id === "string" && id && !merged.nodes[id]) {
+          drop(node.id, id);
+          delete opts[key];
+        }
+      }
+      const sig = node.graphOptions.sigAnalysisIds;
+      if (sig) {
+        const kept = sig.filter((id) => {
+          if (merged.nodes[id]) return true;
+          drop(node.id, id);
+          return false;
+        });
+        if (kept.length) node.graphOptions.sigAnalysisIds = kept;
+        else delete node.graphOptions.sigAnalysisIds;
+      }
+      const flowSampleId = node.graphOptions.flowSampleId;
+      if (flowSampleId && !merged.nodes[flowSampleId]) {
+        drop(node.id, flowSampleId);
+        delete node.graphOptions.flowSampleId;
+      }
+    }
+    if (node.frozenDataByTable) {
+      for (const id of Object.keys(node.frozenDataByTable)) {
+        if (!merged.nodes[id]) {
+          drop(node.id, id);
+          delete node.frozenDataByTable[id];
+        }
+      }
+    }
+  }
+
+  return { merged, appliedIds, rejectedIds, reparentedIds, droppedRefs, previousSnapshot };
 }
 
 /** Escape user text for Markdown: names/ids must not inject markup. */

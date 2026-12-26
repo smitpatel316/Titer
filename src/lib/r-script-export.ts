@@ -149,8 +149,13 @@ function dataFrameBlock(cols: Column[]): { lines: string[]; names: string[] } {
   return { lines, names };
 }
 
-function altOf(tails?: string): string {
-  return tails === "less" ? "less" : tails === "greater" ? "greater" : "two.sided";
+/** R alternative for a tails value, or null for an invalid enum — an
+ *  unknown tails silently falling back to two-sided ran a different
+ *  test than the one saved (sweep 175 D2). */
+function altOf(tails?: string): string | null {
+  if (tails === undefined || tails === "two-sided") return "two.sided";
+  if (tails === "less" || tails === "greater") return tails;
+  return null;
 }
 
 /** A data set with its replicate columns pooled — what group analyses run
@@ -175,6 +180,22 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
   const cols = dataset.columns;
   const title = input.title ?? input.analysisType;
   const p = input.params;
+
+  // Summary tables hold means with SD/SEM + N, not raw values: running a
+  // raw test over the means (ignoring SD/N) is a different, wrong
+  // analysis (sweep 175 D1). Refuse rather than emit it.
+  if (input.data.summary || (input.data.summaryFormat && input.data.summaryFormat !== "replicates") || dataset.summary !== "replicates")
+    return refuse(
+      "R script export does not reproduce analyses of summary tables (mean / SD or SEM / N) yet — the entered summaries are not raw values.",
+    );
+  // Effect sizes / FDR-approach settings are not reproduced by any
+  // branch below; ignoring them silently dropped part of the saved
+  // analysis (sweep 175 D2).
+  const rawParams = (p ?? {}) as { effectSizes?: unknown; fdrMethod?: unknown; fdrQ?: unknown };
+  if (rawParams.effectSizes)
+    return refuse("R script export does not reproduce effect sizes yet.");
+  if (rawParams.fdrMethod !== undefined || rawParams.fdrQ !== undefined)
+    return refuse("R script export does not reproduce the FDR-approach settings (fdrMethod/fdrQ) yet.");
 
   const finish = (body: string[], packages: string[] = []): RScriptExportResult => ({
     supported: true,
@@ -217,8 +238,12 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
 
   switch (input.analysisType) {
     case "descriptive-statistics": {
-      const chosen = selectSets((p as WithSets<object> | undefined)?.sets);
+      const namedSets = (p as WithSets<object> | undefined)?.sets;
+      const chosen = selectSets(namedSets);
       if (isRefusal(chosen)) return chosen;
+      // A named-but-empty set was silently dropped (sweep 175 D3).
+      const emptyNamed = namedSets?.length ? chosen.find((s) => s.values.length === 0) : undefined;
+      if (emptyNamed) return refuse(`Data set “${emptyNamed.name}” has no numeric values.`);
       const selected = chosen.filter((s) => s.values.length > 0);
       if (selected.length === 0) return refuse("No numeric data sets found.");
       const body = ["# Descriptive statistics per data set (replicates pooled)"];
@@ -237,6 +262,9 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       if (cp.equivalenceLower !== undefined || cp.equivalenceUpper !== undefined)
         return refuse("R script export does not reproduce the TOST equivalence test yet.");
       const alt = altOf(cp.tails);
+      if (alt === null) return refuse(`Unknown tails value “${String(cp.tails)}”.`);
+      if ((cp.response || cp.groupBy) && cp.sets?.length)
+        return refuse("Compare-two-groups names both response/groupBy and data sets; refusing to ignore one.");
       const paired = cp.paired === true;
       const gaussian = cp.gaussian !== false;
       const equalVar = cp.equalVariance === true;
@@ -342,6 +370,7 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       if (op.lognormal && (!(mu > 0) || selected.some((s) => s.values.some((v) => !(v > 0)))))
         return refuse("The lognormal one-sample test needs a positive hypothetical value and positive data.");
       const alt = altOf(op.tails);
+      if (alt === null) return refuse(`Unknown tails value “${String(op.tails)}”.`);
       const body: string[] = [];
       // Every chosen set is tested, not just the first column (B10).
       selected.forEach((s, i) => {
@@ -539,8 +568,19 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
 
     case "correlation": {
       const cp = (p ?? {}) as WithSets<CorrelationParams & XYCorrelationParams>;
-      const method =
-        cp.method === "spearman" ? "spearman" : cp.method === "kendall" ? "kendall" : "pearson";
+      if (cp.method !== undefined && !["pearson", "spearman", "kendall"].includes(cp.method))
+        return refuse(`Unknown correlation method “${String(cp.method)}”.`);
+      if (cp.mode !== undefined && !["x-vs-every-y", "two-datasets", "matrix"].includes(cp.mode))
+        return refuse(`Unknown correlation mode “${String(cp.mode)}”.`);
+      const method = cp.method ?? "pearson";
+      // params.sets was ignored entirely (sweep 175 D2): validate it up
+      // front, then honor it as the Y/set selection in every mode.
+      let namedSets: GroupSet[] | undefined;
+      if (cp.sets?.length) {
+        const chosen = selectSets(cp.sets);
+        if (isRefusal(chosen)) return chosen;
+        namedSets = chosen;
+      }
       const pairsOf = (x: Column, set: GroupSet): [number, number][] => {
         const out: [number, number][] = [];
         for (const col of set.columns) {
@@ -551,6 +591,10 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         }
         return out;
       };
+      const pairProblem = (label: string, pairs: [number, number][]): string | null =>
+        pairs.length < 3
+          ? `Correlation “${label}” has ${pairs.length} complete pair(s); cor.test needs at least 3 — refusing to emit a script that errors.`
+          : null;
       const emitPair = (label: string, pairs: [number, number][], i: number): string[] => [
         `x${i} <- ${rNumVec(pairs.map((q) => q[0]))}`,
         `y${i} <- ${rNumVec(pairs.map((q) => q[1]))}  # ${rComment(label)}`,
@@ -561,9 +605,14 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         if (cp.mode === "x-vs-every-y") {
           const xCol = cols[0];
           if (!xCol) return refuse("Correlation needs an X column.");
-          const ySets = allSets.filter((s) => s.values.length > 0 && !s.columns.includes(xCol));
+          const ySets = (namedSets ?? allSets).filter((s) => s.values.length > 0 && !s.columns.includes(xCol));
           if (ySets.length === 0) return refuse("Correlation needs at least one Y data set.");
-          ySets.forEach((s, i) => body.push(...emitPair(`${xCol.name} vs ${s.name}`, pairsOf(xCol, s), i + 1)));
+          for (const [i, s] of ySets.entries()) {
+            const pairs = pairsOf(xCol, s);
+            const problem = pairProblem(`${xCol.name} vs ${s.name}`, pairs);
+            if (problem) return refuse(problem);
+            body.push(...emitPair(`${xCol.name} vs ${s.name}`, pairs, i + 1));
+          }
         } else {
           if (!cp.datasets?.length || cp.datasets.length !== 2)
             return refuse("Two-dataset correlation needs exactly two named data sets.");
@@ -575,15 +624,37 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
             return refuse("One of the named correlation data sets was not found in this table.");
           const xCol = colA ?? (setA!.columns.length === 1 ? setA!.columns[0]! : undefined);
           if (!xCol) return refuse("Two-dataset correlation needs single-column data sets.");
-          body.push(...emitPair(`${a} vs ${b}`, pairsOf(xCol, setB), 1));
+          if (namedSets && !namedSets.every((s) => s.name === a || s.name === b))
+            return refuse("Two-dataset correlation names data sets beyond its two datasets; refusing to ignore them.");
+          const pairs = pairsOf(xCol, setB);
+          const problem = pairProblem(`${a} vs ${b}`, pairs);
+          if (problem) return refuse(problem);
+          body.push(...emitPair(`${a} vs ${b}`, pairs, 1));
         }
         return finish(body);
       }
       // Plain correlation / matrix mode: pairwise over the data columns.
+      // The lead (X) column is never a matrix member — plain mode used
+      // to include it (sweep 175 D2). Named sets restrict the columns.
+      const namedCols = namedSets ? new Set(namedSets.flatMap((s) => s.columns)) : null;
       const matrixCols = cols.filter(
-        (c) => c.values.length > 0 && (cp.mode !== "matrix" || !leadColumns.has(c)),
+        (c) => c.values.length > 0 && !leadColumns.has(c) && (!namedCols || namedCols.has(c)),
       );
       if (matrixCols.length < 2) return refuse("Correlation needs at least two numeric columns.");
+      for (let i = 0; i < matrixCols.length; i++) {
+        for (let j = i + 1; j < matrixCols.length; j++) {
+          const a = matrixCols[i]!;
+          const b = matrixCols[j]!;
+          let overlap = 0;
+          a.byRow.forEach((v, r) => {
+            if (v != null && b.byRow[r] != null) overlap++;
+          });
+          if (overlap < 3)
+            return refuse(
+              `Correlation “${a.name} vs ${b.name}” has ${overlap} complete pair(s); cor.test needs at least 3 — refusing to emit a script that errors.`,
+            );
+        }
+      }
       const df = dataFrameBlock(matrixCols);
       return finish([
         ...df.lines,
@@ -604,6 +675,14 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       if (!xCol) return refuse("Linear regression needs an X column.");
       if (lp.x && !cols.some((c) => c.name === lp.x))
         return refuse(`X variable “${lp.x}” was not found in this table.`);
+      if (lp.ys?.length && (lp.y !== undefined || lp.yColumn !== undefined || lp.yReplicates !== undefined))
+        return refuse("Linear regression names both ys and y/yColumn; refusing to ignore one.");
+      if (lp.replicates !== undefined && lp.replicates !== "each" && lp.replicates !== "means")
+        return refuse(`Unknown replicates value “${String(lp.replicates)}”.`);
+      if (lp.weights !== undefined && !["none", "1/x", "1/x2", "1/y", "1/y2"].includes(lp.weights))
+        return refuse(`Unknown weighting “${String(lp.weights)}”.`);
+      if (lp.yReplicates !== undefined && lp.yColumn === undefined)
+        return refuse("Linear regression yReplicates without a pinned yColumn cannot be honored.");
       let ySets: GroupSet[];
       if (lp.ys?.length) {
         const chosen = selectSets(lp.ys);
@@ -613,7 +692,13 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         const col = cols[lp.yColumn];
         if (!col || (lp.y && col.name !== lp.y))
           return refuse("The pinned Y column has moved; refusing to fit a different column.");
-        ySets = [{ name: col.name, columns: [col], values: col.values }];
+        // yReplicates pins the replicate family starting at yColumn;
+        // ignoring it fit only the first replicate (sweep 175 D2).
+        const repCount = lp.yReplicates ?? 1;
+        if (!Number.isInteger(repCount) || repCount < 1 || lp.yColumn + repCount > cols.length)
+          return refuse("The pinned Y replicate family runs past the table's columns.");
+        const fam = cols.slice(lp.yColumn, lp.yColumn + repCount);
+        ySets = [{ name: col.name, columns: fam, values: fam.flatMap((c) => c.values) }];
       } else if (lp.y) {
         const set = allSets.find((s) => s.name === lp.y);
         const col = cols.find((c) => c.name === lp.y);
@@ -712,12 +797,22 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
 
     case "chi-square": {
       const cp = (p ?? {}) as WithSets<ChiSquareParams>;
+      if (cp.test !== undefined && !["fisher", "yates", "chi-square", "trend"].includes(cp.test))
+        return refuse(`Unknown chi-square test “${String(cp.test)}”.`);
+      if (cp.oddsRatio !== undefined && !["fisher", "baptista-pike"].includes(cp.oddsRatio))
+        return refuse(`Unknown odds-ratio method “${String(cp.oddsRatio)}”.`);
       if (cp.test === "trend")
         return refuse("R script export does not reproduce the chi-square trend test yet.");
       if (cp.trendOrdered)
         return refuse("R script export does not reproduce the ordered-trend chi-square yet.");
       if (cp.oddsRatio === "baptista-pike")
         return refuse("R script export does not reproduce the Baptista–Pike odds ratio yet.");
+      if (cp.sets?.length) {
+        for (const name of cp.sets) {
+          if (!cols.some((c) => (c.set ?? c.name) === name || c.name === name))
+            return refuse(`Data set “${name}” was not found in this table.`);
+        }
+      }
       const chosen = cp.sets?.length
         ? cols.filter((c) => cp.sets!.includes(c.set ?? c.name) || cp.sets!.includes(c.name))
         : cols.filter((c) => c.values.length > 0);
@@ -759,6 +854,12 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
 
     case "survival": {
       const sp = (p ?? {}) as WithSets<SurvivalParams>;
+      if (sp.curveTest !== undefined && !["logrank", "trend", "gehan"].includes(sp.curveTest))
+        return refuse(`Unknown survival curve test “${String(sp.curveTest)}”.`);
+      if (sp.correction !== undefined && !["holm", "fdr", "none"].includes(sp.correction))
+        return refuse(`Unknown survival correction “${String(sp.correction)}”.`);
+      if ((sp.time || sp.status || sp.groupBy) && sp.sets?.length)
+        return refuse("Survival names both time/status/groupBy and data sets; refusing to ignore one.");
       if (sp.curveTest === "trend")
         return refuse("R script export does not reproduce the survival trend test yet.");
       const rows: { time: number; event: number; group: string }[] = [];
@@ -869,6 +970,17 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
         return refuse("R script export does not reproduce nested post-hoc comparisons yet.");
       if (np.comparisonScope === "control" || np.comparisonScope === "selected" || np.control || np.compared?.length)
         return refuse("R script export does not reproduce nested control/selected comparisons yet.");
+      // Unknown named groups were silently filtered out (sweep 175 D2).
+      if (np.sets?.length) {
+        const known = new Set<string>(
+          dataset.nested.length > 0
+            ? dataset.nested.map((g) => g.name)
+            : cols.map((c) => c.name.split(":")[0]!).filter(Boolean),
+        );
+        for (const name of np.sets) {
+          if (!known.has(name)) return refuse(`Data set “${name}” was not found in this table.`);
+        }
+      }
       const observations: { name: string; sub: string; y: number }[] = [];
       if (dataset.nested.length > 0) {
         for (const g of dataset.nested) {
@@ -903,6 +1015,11 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
           "fit <- lme4::lmer(y ~ group + (1 | subcolumn), REML = TRUE)",
           "print(summary(fit))",
           "print(lme4::VarCorr(fit))",
+          // Group-effect P value: lmer's summary has none, so a
+          // likelihood-ratio test of ML refits (sweep 175 D3).
+          "fit_ml <- lme4::lmer(y ~ group + (1 | subcolumn), REML = FALSE)",
+          "fit0_ml <- lme4::lmer(y ~ 1 + (1 | subcolumn), REML = FALSE)",
+          "print(stats::anova(fit0_ml, fit_ml))  # group effect (likelihood-ratio test)",
         ],
         ["lme4"],
       );

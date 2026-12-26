@@ -34,6 +34,15 @@ export function ProjectDiffDialog() {
   const [error, setError] = React.useState<string | null>(null);
   const [warnings, setWarnings] = React.useState<string[]>([]);
   const [incoming, setIncoming] = React.useState<ProjectSnapshot | null>(null);
+  // The base the report was computed against, and the path it came
+  // from: apply must use this snapshot, not whatever the store holds
+  // by then (sweep 175 D12).
+  const [baseSnapshot, setBaseSnapshot] = React.useState<{
+    nodes: typeof nodes;
+    rootOrder: typeof rootOrder;
+    childOrder: typeof childOrder;
+  } | null>(null);
+  const [comparedPath, setComparedPath] = React.useState<string | null>(null);
   const [report, setReport] = React.useState<ProjectDiffReport | null>(null);
   const [decisions, setDecisions] = React.useState<SelectiveMergeDecision>({});
   const [done, setDone] = React.useState<string | null>(null);
@@ -48,6 +57,8 @@ export function ProjectDiffDialog() {
     setError(null);
     setWarnings([]);
     setIncoming(null);
+    setBaseSnapshot(null);
+    setComparedPath(null);
     setReport(null);
     setDecisions({});
     setDone(null);
@@ -70,7 +81,10 @@ export function ProjectDiffDialog() {
     try {
       const text = await readText(trimmed);
       const parsed = parseIncomingProject(text, fileName(trimmed));
-      const next = diffProjects({ nodes, rootOrder, childOrder }, parsed.incoming);
+      const base = { nodes, rootOrder, childOrder };
+      const next = diffProjects(base, parsed.incoming);
+      setBaseSnapshot(base);
+      setComparedPath(trimmed);
       setIncoming(parsed.incoming);
       setWarnings(parsed.warnings);
       setReport(next);
@@ -104,8 +118,18 @@ export function ProjectDiffDialog() {
   const acceptedCount = changed.filter((node) => decisions[node.id] === "accept").length;
 
   const apply = () => {
-    if (!report || !incoming || acceptedCount === 0) return;
-    const result = applySelectiveMerge({ nodes, rootOrder, childOrder }, incoming, decisions);
+    if (!report || !incoming || !baseSnapshot || acceptedCount === 0) return;
+    // The project changed since the compare: merging the snapshot
+    // would silently overwrite those edits. Compare again instead.
+    if (nodes !== baseSnapshot.nodes || rootOrder !== baseSnapshot.rootOrder || childOrder !== baseSnapshot.childOrder) {
+      setError("This project changed since the comparison — compare again before applying.");
+      setReport(null);
+      setIncoming(null);
+      setBaseSnapshot(null);
+      setComparedPath(null);
+      return;
+    }
+    const result = applySelectiveMerge(baseSnapshot, incoming, decisions);
     mergeProject({
       nodes: result.merged.nodes,
       rootOrder: result.merged.rootOrder,
@@ -120,11 +144,17 @@ export function ProjectDiffDialog() {
       result.reparentedIds.length > 0
         ? ` ${result.reparentedIds.length} sheet(s) whose parent was not taken moved to the top level.`
         : "";
+    const dropped =
+      result.droppedRefs.length > 0
+        ? ` ${result.droppedRefs.length} link(s) to sheets that were not taken were dropped.`
+        : "";
     setDone(
-      `Applied ${result.appliedIds.length} change(s) from “${fileName(path.trim())}” as one undo step.${reparented}`,
+      `Applied ${result.appliedIds.length} change(s) from “${fileName(comparedPath ?? path.trim())}” as one undo step.${reparented}${dropped}`,
     );
     setReport(null);
     setIncoming(null);
+    setBaseSnapshot(null);
+    setComparedPath(null);
   };
 
   return (
@@ -157,6 +187,16 @@ export function ProjectDiffDialog() {
                 setPath(e.target.value);
                 setError(null);
                 setDone(null);
+                // Editing the path invalidates the report on screen —
+                // it described a different file (sweep 175 D12).
+                if (comparedPath !== null && e.target.value.trim() !== comparedPath) {
+                  setReport(null);
+                  setIncoming(null);
+                  setBaseSnapshot(null);
+                  setComparedPath(null);
+                  setDecisions({});
+                  setWarnings([]);
+                }
               }}
             />
             {isNative && (

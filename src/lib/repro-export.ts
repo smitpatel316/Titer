@@ -4,7 +4,7 @@
 // a plain alert either way. The MCP twins are titer_export_ro_crate
 // and titer_read_provenance (src/store/mcp-repro.ts).
 import { alert, pickSavePath, writeFile } from "../native";
-import { fileTitle } from "./paths";
+import { fileTitle, sanitizeFileStem } from "./paths";
 import { provenanceJsonText, roCrateExport } from "./repro-wiring";
 import type { ProvenanceProjectInput } from "./provenance";
 
@@ -15,7 +15,11 @@ export interface ReproExportProject extends ProvenanceProjectInput {
 /** The archive/manifest title + default file stem: the script-set
  *  project name, else the saved file's title, else a plain default. */
 export function reproExportStem(project: ReproExportProject): string {
-  return project.projectName?.trim() || fileTitle(project.filePath ?? "") || "Titer Project";
+  // The stem becomes the save panel's default file name: a projectName
+  // like "../../etc/evil" must not inject a path, and the stem is
+  // capped (sanitizeFileStem slices to 200 chars) (sweep 175 D16).
+  const raw = project.projectName?.trim() || fileTitle(project.filePath ?? "") || "Titer Project";
+  return sanitizeFileStem(raw, "Titer Project");
 }
 
 /** File ▸ Export RO-Crate Archive…: a FAIR RO-Crate 1.1 ZIP bundling

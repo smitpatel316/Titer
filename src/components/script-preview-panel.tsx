@@ -3,7 +3,7 @@
 // Never auto-executes: edits and drafted scripts run only against a deep clone
 // via `previewScriptExecution`. Users must explicitly click "Apply Script" or
 // "Save Script".
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/controls";
 import type { ScriptDoc } from "../lib/prism-script";
 import { previewScriptExecution } from "../lib/script-preview";
@@ -32,27 +32,57 @@ export function ScriptPreviewPanel({
   const [templateId, setTemplateId] = useState<ScriptTemplateId>("duplicate-and-export-table");
   const [prompt, setPrompt] = useState("");
   const [scriptText, setScriptText] = useState(initialScript);
+  // Unique ids per panel instance (hardcoded ids collided when two
+  // panels mounted — sweep 175 D15).
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const templateSelectId = `script-template-select-${uid}`;
+  const promptInputId = `script-prompt-input-${uid}`;
+  const editorId = `script-editor-textarea-${uid}`;
+  // Follow a changed initialScript until the user edits: the panel
+  // used to keep showing the first script forever (D15).
+  const prevInitialRef = useRef(initialScript);
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    if (initialScript !== prevInitialRef.current) {
+      prevInitialRef.current = initialScript;
+      if (!dirtyRef.current) setScriptText(initialScript);
+    }
+  }, [initialScript]);
 
   const preview = useMemo(
     () => (scriptText.trim() ? previewScriptExecution(doc, scriptText, files) : null),
     [doc, scriptText, files],
   );
 
+  // Replacing a non-empty edited script asks first (D15).
+  const replaceScript = (next: string) => {
+    if (
+      scriptText.trim() &&
+      next !== scriptText &&
+      typeof globalThis.confirm === "function" &&
+      !globalThis.confirm("Replace the current script? Your edits will be lost.")
+    )
+      return;
+    dirtyRef.current = false;
+    prevInitialRef.current = next;
+    setScriptText(next);
+  };
+
   const handleUseTemplate = () => {
-    setScriptText(draftScriptFromTemplate(templateId));
+    replaceScript(draftScriptFromTemplate(templateId));
   };
 
   const handleDraftPrompt = () => {
-    setScriptText(draftScriptFromPrompt(prompt, doc));
+    replaceScript(draftScriptFromPrompt(prompt, doc));
   };
 
   return (
     <section aria-label="Script drafter and preview" className="flex flex-col gap-3 text-small">
       <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1" htmlFor="script-template-select">
+        <label className="flex flex-col gap-1" htmlFor={templateSelectId}>
           <span className="font-medium">Workflow template</span>
           <select
-            id="script-template-select"
+            id={templateSelectId}
             value={templateId}
             onChange={(e) => setTemplateId(e.target.value as ScriptTemplateId)}
             className="h-7 rounded border border-separator bg-control px-2"
@@ -68,10 +98,10 @@ export function ScriptPreviewPanel({
       </div>
 
       <div className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-60 flex-1 flex-col gap-1" htmlFor="script-prompt-input">
+        <label className="flex min-w-60 flex-1 flex-col gap-1" htmlFor={promptInputId}>
           <span className="font-medium">Describe workflow</span>
           <input
-            id="script-prompt-input"
+            id={promptInputId}
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -83,14 +113,17 @@ export function ScriptPreviewPanel({
       </div>
 
       <div className="flex flex-col gap-1">
-        <label htmlFor="script-editor-textarea" className="font-medium">
+        <label htmlFor={editorId} className="font-medium">
           Script (live dry-run preview below)
         </label>
         <textarea
-          id="script-editor-textarea"
+          id={editorId}
           rows={6}
           value={scriptText}
-          onChange={(e) => setScriptText(e.target.value)}
+          onChange={(e) => {
+            dirtyRef.current = true;
+            setScriptText(e.target.value);
+          }}
           placeholder="Draft a workflow above or paste Titer/Prism script commands…"
           className="rounded border border-separator bg-control p-2 font-mono text-small outline-none focus:ring-2 focus:ring-accent"
         />

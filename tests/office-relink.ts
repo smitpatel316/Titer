@@ -27,18 +27,36 @@ const check = async (name: string, fn: () => Promise<void> | void) => {
 };
 
 // Minimal valid 1x1 PNG buffers with distinct payload bytes so we can verify
-// exact image replacement.
-const makePng = (tag: number): Uint8Array => {
-  const bytes = new Uint8Array(32);
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(8, 13); // IHDR length
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12); // IHDR
-  view.setUint32(16, 100); // width
-  view.setUint32(20, 80); // height
-  bytes[24] = tag; // distinct byte
-  return bytes;
+// exact image replacement. Real chunk stream (IHDR/IDAT/IEND with CRCs) —
+// assertPng walks it since sweep 175 D6; the tag rides a tEXt chunk.
+const crc32 = (bytes: Uint8Array): number => {
+  let c = 0xffffffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
 };
+const chunk = (type: string, data: number[]): number[] => {
+  const body = [...type].map((ch) => ch.charCodeAt(0)).concat(data);
+  const len = data.length;
+  const crc = crc32(new Uint8Array(body));
+  return [
+    (len >>> 24) & 0xff, (len >>> 16) & 0xff, (len >>> 8) & 0xff, len & 0xff,
+    ...body,
+    (crc >>> 24) & 0xff, (crc >>> 16) & 0xff, (crc >>> 8) & 0xff, crc & 0xff,
+  ];
+};
+const makePng = (tag: number): Uint8Array =>
+  new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    // IHDR: 100x80, 8-bit RGBA
+    ...chunk("IHDR", [0, 0, 0, 100, 0, 0, 0, 80, 8, 6, 0, 0, 0]),
+    ...chunk("tEXt", [0x74, 0x61, 0x67, 0, tag]),
+    // IDAT: zlib stored block, one scanline-ish payload (CRC is what matters here)
+    ...chunk("IDAT", [0x78, 0x01, 0x01, 0x01, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x01, 0x00, 0x01]),
+    ...chunk("IEND", []),
+  ]);
 
 const pngV1 = makePng(1);
 const pngV2 = makePng(2);

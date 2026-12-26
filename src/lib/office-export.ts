@@ -292,8 +292,30 @@ async function collectOfficeEmbeddings(
   const sameBytes = (a: Uint8Array, b: Uint8Array) =>
     a.length === b.length && a.every((v, i) => v === b[i]);
   const embeddedByName = new Map<string, OfficeEmbeddedFile>();
+  // Duplicate graphIds would produce a manifest our own relink rejects
+  // (sweep 175 D5): refuse at export.
+  const seenGraphIds = new Set<string>();
   for (const image of images) {
+    if (image.insert !== "link" && image.graphId) {
+      if (seenGraphIds.has(image.graphId))
+        throw new Error(`Two graphs share graphId "${image.graphId}"; refusing to write a manifest relink would reject.`);
+      seenGraphIds.add(image.graphId);
+    }
+  }
+  for (const image of images) {
+    // embeddedData rides ONLY an embed send: collecting it regardless
+    // let a plain picture smuggle the source data (sweep 175 D4).
+    if (image.insert !== "embed") continue;
     for (const f of image.embeddedData ?? []) {
+      // Bare filename only: "../../document.xml" traversed out of
+      // embeddings/ and overwrote package parts, and
+      // "../titer-manifest.json" bypassed the reserved-name check.
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(f.name) || f.name.includes(".."))
+        throw new Error(`Embedded file name "${f.name}" is not a bare filename; refusing to embed it.`);
+      if (f.name === TITER_PROJECT_FILE || f.name === TITER_MANIFEST_FILE)
+        throw new Error(
+          `Embedded data already contains "${f.name}", which the generated Titer manifest owns; refusing to overwrite or be overwritten.`,
+        );
       const prior = embeddedByName.get(f.name);
       // Same name, different bytes: first-wins silently embedded the wrong
       // data (sweep 173 B8). Identical bytes dedupe, as before.

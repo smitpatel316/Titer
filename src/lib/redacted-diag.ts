@@ -70,20 +70,49 @@ export interface RedactedDiagnosticInput {
 
 /** Scrub filesystem paths, emails, and common credential patterns from free text. */
 export function scrubSensitiveText(text: string): string {
-  return text
+  let out = text;
+  // Credentials first, before path rules can mangle their context.
+  out = out
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer <REDACTED_SECRET>")
-    .replace(/\b(?:sk|pk|ghp|gho|xoxb|xoxp|AKIA)[-_A-Za-z0-9]{12,}\b/g, "<REDACTED_SECRET>")
+    // JWTs (header.payload.signature, base64url).
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g, "<REDACTED_SECRET>")
+    .replace(/\b(?:github_pat_|glpat-|ghp_|gho_|ghu_|ghs_|ghr_|sk-|pk-|xox[bpar]-|AKIA)[A-Za-z0-9_-]{8,}\b/g, "<REDACTED_SECRET>")
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "<REDACTED_SECRET>")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<REDACTED_EMAIL>")
-    .replace(/\/Users\/[^/\s"')]+(?:\/[^\s"')]+)*/g, "<REDACTED_PATH>")
-    .replace(/\/home\/[^/\s"')]+(?:\/[^\s"')]+)*/g, "<REDACTED_PATH>")
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"')]+(?:\\[^\s"')]+)*/gi, "<REDACTED_PATH>");
+    // key=value / key: value credential assignments (quoted or bare).
+    .replace(
+      /\b(api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]]+)/gi,
+      "$1$2<REDACTED_SECRET>",
+    )
+    // URL userinfo and credential query parameters.
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1<REDACTED_SECRET>@")
+    .replace(
+      /([?&](?:api[_-]?key|access[_-]?token|auth|password|secret|signature|sig|token|x-amz-signature|x-amz-credential)=)[^&\s"')]+/gi,
+      "$1<REDACTED_SECRET>",
+    )
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<REDACTED_EMAIL>");
+  // Paths. A path ending in a file extension may contain spaces in its
+  // segments ("My Documents/Secret Patient.hlx") — consume through the
+  // extension; then the no-space form for extensionless paths. Roots
+  // cover /Volumes, /private, ~/ and ~user/, any Windows drive (D:\…),
+  // and UNC shares — all leaked before (sweep 175 D7).
+  const roots =
+    "(?:\\/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr\\/local)\\/|~[A-Za-z0-9._-]*\\/)";
+  out = out
+    .replace(new RegExp(`${roots}[^"'\\n;)\]]*?\\.[A-Za-z0-9]{1,10}(?=$|[\\s"'),;\\]])`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(`${roots}[^\\s"')\\]]*`, "g"), "<REDACTED_PATH>")
+    .replace(/[A-Za-z]:\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")
+    .replace(/[A-Za-z]:\\[^\s"')\]]*/g, "<REDACTED_PATH>")
+    .replace(/\\\\[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])/g, "<REDACTED_PATH>")
+    .replace(/\\\\[^\s"')\]]+/g, "<REDACTED_PATH>");
+  return out;
 }
 
 function excludedCountOf(node: ProjectNode): number {
-  const ex = (node as { excluded?: unknown }).excluded;
+  // Exclusions live on the table data (`data.excluded`, "row,col" keys);
+  // reading node.excluded always counted 0 (sweep 175 D7). Unique keys.
+  const ex: unknown = node.data?.excluded;
   if (!ex) return 0;
-  if (Array.isArray(ex)) return ex.length;
+  if (Array.isArray(ex)) return new Set(ex).size;
   if (ex instanceof Set) return ex.size;
   if (typeof ex === "object") return Object.keys(ex as Record<string, unknown>).length;
   return 0;
