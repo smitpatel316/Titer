@@ -1,4 +1,5 @@
 // Filterable Prism 11.2 / NIST / R validation parity table (Roadmap S2-6).
+// Sweep 175 E10: not yet wired into the app/site — fixture-tested only.
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import {
@@ -10,7 +11,7 @@ import {
   type ValidationParityEntry,
 } from "../lib/validation-parity";
 
-const ORACLES: readonly (ParityOracle | "all")[] = ["all", "Prism 11.2", "R / CRAN", "NIST StRD"];
+const ORACLES: readonly (ParityOracle | "all")[] = ["all", "Prism 11.2", "R / CRAN", "NIST StRD", "Analytic (closed-form)"];
 
 const STATUS_BADGE: Record<ParityStatus, string> = {
   "exact-match": "bg-support-green/20 text-primary",
@@ -80,6 +81,13 @@ export function ValidationParityTable({
             </tr>
           </thead>
           <tbody>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={6} className="border-b border-separator/50 px-2 py-1 text-secondary">
+                  No parity entries match this filter.
+                </td>
+              </tr>
+            )}
             {filtered.map((e) => (
               <tr key={e.id}>
                 <td className="border-b border-separator/50 px-2 py-1 font-medium">{e.analysis}</td>

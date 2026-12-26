@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug! **Never upload patient data, unpublished confidential datasets, or personal paths.**
-        Attach a minimal synthetic `.hlx` file if possible, or use **Help → Send Feedback** to generate a redacted diagnostic bundle.
+        Attach a minimal synthetic `.hlx` file if possible, and paste only a sanitized error log (strip cell values and private paths yourself; there is no in-app redacted-bundle export yet).
   - type: dropdown
     id: os
     attributes:
@@ -42,7 +42,7 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Redacted diagnostic bundle / error log (optional)
+      label: Sanitized error log (optional)
       render: text
   - type: checkboxes
     id: privacy

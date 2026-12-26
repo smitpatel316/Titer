@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import { copyTextToClipboard } from "../lib/clipboard-text";
@@ -16,21 +16,24 @@ export function CiteDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const [copyFailed, setCopyFailed] = useState(false);
   const text = formatCitation(format);
 
+  // Sweep 175 E14: a copy resolving after the format/dialog changed
+  // must not mark the NEW text copied (or failed) — token per attempt,
+  // invalidated on format/open change.
+  const copyToken = useRef(0);
   useEffect(() => {
+    copyToken.current += 1;
     setCopied(false);
     setCopyFailed(false);
   }, [format, open]);
 
   const copy = async () => {
+    const token = ++copyToken.current;
     // Surface a clipboard failure instead of silently doing nothing
     // (sweep 173 C12): the text above stays selectable to copy by hand.
-    if (await copyTextToClipboard(text)) {
-      setCopied(true);
-      setCopyFailed(false);
-    } else {
-      setCopied(false);
-      setCopyFailed(true);
-    }
+    const ok = await copyTextToClipboard(text);
+    if (token !== copyToken.current) return;
+    setCopied(ok);
+    setCopyFailed(!ok);
   };
 
   return (

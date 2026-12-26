@@ -13,9 +13,10 @@ time and no service-level agreement.
 - **Reproducible bugs:** open an issue at
   <https://github.com/smitpatel316/Titer/issues> — choose the Bug Report or
   Prism Compatibility template, say what you did, what you expected, and what
-  happened, and include your Titer version and operating system. You can also
-  attach a **redacted diagnostic bundle** (via **Help → Send Feedback**), which
-  strips table cell values and private file paths automatically.
+  happened, and include your Titer version and operating system. You may
+  attach a sanitized error log — strip table cell values, private file
+  paths, and anything else private yourself first (there is no in-app
+  redacted-bundle export yet).
 - **Migrating from GraphPad Prism:** see the offline guide at
   `docs/migrating-from-prism.md` and the synthetic domain starter projects under
   `samples/`.

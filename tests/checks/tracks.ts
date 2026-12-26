@@ -353,6 +353,11 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     ok(cargoToml.includes(`version = "${ver}"`), "Cargo.toml must match package.json version");
     const cff = readFileSync("CITATION.cff", "utf8");
     ok(cff.includes(`version: ${ver}`), "CITATION.cff must match package.json version");
+    // Sweep 175 E11: exact 2.23.0 CITATION pin (was 2.22.0-era bounds).
+    strictEqual(ver, "2.23.0");
+    ok(cff.includes("version: 2.23.0"), "CITATION.cff version must be exactly 2.23.0");
+    ok(cff.includes("date-released: 2026-12-25"),
+      "CITATION.cff date-released must be exactly 2026-12-25");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place. Sweep 167: the same slip
     // again — 2.17.0 merged 2026-12-23 still carrying 2.16.0's

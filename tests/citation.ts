@@ -87,5 +87,21 @@ check("sweep173 C9: year derives from the current date; overrides are escaped", 
   strictEqual((ris.match(/^PY  - /gm) ?? []).length, 1);
 });
 
+check("sweep175 E1: cleanVersion strips controls/braces/backslash, exact output", () => {
+  // Overrides are mangled by nothing else: digits/dots/letters survive,
+  // C0 controls, DEL, braces and backslashes are removed (not negated).
+  strictEqual(
+    formatCitation("apa", { version: "v1.2.3\u0000\u001f\u007f{}\\x", year: 2026 }),
+    "Patel, S. (2026). Titer (Version 1.2.3x) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24569160",
+  );
+  strictEqual(
+    formatCitation("nature", { version: "2.0\u0007.1", rVersion: "4.4\u001b[31m", webrVersion: "0.5\\.0" }),
+    "Statistical analyses and graphs were generated using Titer v2.0.1 (https://titer.smitpatel.net; doi:10.5281/zenodo.24569160), backed by R v4.4[31m (webR v0.5.0).",
+  );
+  // An override that is only stripped characters falls back, exactly.
+  ok(formatCitation("apa", { version: "\u0000\u001f\u007f{}\\", year: 2026 })
+    .includes(`(Version ${pkg.version})`));
+});
+
 console.log(`\n${checks - failures}/${checks} checks passed.`);
 process.exit(failures ? 1 : 0);

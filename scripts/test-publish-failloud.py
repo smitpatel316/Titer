@@ -7,6 +7,7 @@ counter or guess the force-update floor. Run:
     python3 scripts/test-publish-failloud.py
 """
 import importlib.util, io, json, os, sys, tempfile
+sys.dont_write_bytecode = True  # sweep 175 E7: no scripts/__pycache__
 from contextlib import redirect_stdout
 
 # The publish script imports Hatch's dynamic_credentials helper;
@@ -153,7 +154,7 @@ for label, mutate in [
 ]:
     bad3 = json.loads(json.dumps(GOOD)); mutate(bad3)
     pub.http = lambda *a, _b=bad3, **k: (200, json.dumps(_b).encode())
-    check(f"sweep174 {label} aborts", run()[0] == (1 if label.startswith("list-") else 2))
+    check(f"sweep174 {label} aborts rc=2 (manifest-state)", run()[0] == 2)
 # 16. sweep-174: --min-reason alone / staging raise flags are not silently ignored
 pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())
 check("sweep174 min-reason alone aborts", run(("--min-reason", "broken"))[0] == 1)
@@ -172,6 +173,57 @@ check("sweep174 short pubkey aborts", run(("--publisher-pubkey", "AAAA"))[0] == 
 # keys with 400 before the head check, so a 404-only probe never passes)
 import inspect as _inspect
 check("token probe key is worker-legal", "__token_probe__" not in _inspect.getsource(pub.wait_token_live))
+
+# 19. Sweep 175 E3/E4/E13: carried-Linux validation, floor-above-release,
+# startup types, absent-asset signatures, zero-byte artifacts.
+art_nolinux = tempfile.mkdtemp()
+for n in ("Titer-9.9.9.zip", "Titer-9.9.9-aarch64.dmg"):
+    open(os.path.join(art_nolinux, n), "wb").write(b"x" * 100)
+def run_nolinux():
+    sys.argv = ["pub", "--version", "9.9.9", "--artifacts", art_nolinux, "--dry-run"]
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        return pub.main(), buf.getvalue()
+LINUX_OK = {"latestVersion": "2.20.0", "latestBuild": 118,
+            "minVersion": "2.7.3", "minBuild": 82,
+            "updateUrl": "https://titer.smitpatel.net/downloads/Titer-2.20.0-linux.AppImage"}
+def with_linux(entry):
+    m = json.loads(json.dumps(GOOD)); m["startup"]["platforms"]["linux"] = entry
+    pub.http = lambda *a, _m=m, **k: (200, json.dumps(_m).encode())
+with_linux(LINUX_OK)
+check("sweep175 carried linux full entry dry-runs rc=0", run_nolinux()[0] == 0)
+for label, entry in [
+    ("non-dict", "linux"), ("list", ["x"]), ("partial", {"latestVersion": "2.20.0"}),
+    ("missing-updateUrl", {k: v for k, v in LINUX_OK.items() if k != "updateUrl"}),
+    ("missing-latestBuild", {k: v for k, v in LINUX_OK.items() if k != "latestBuild"}),
+    ("floor-above-latest", dict(LINUX_OK, minVersion="2.21.0")),
+    ("latest-above-release", dict(LINUX_OK, latestVersion="9.9.10")),
+]:
+    with_linux(entry)
+    check(f"sweep175 carried linux {label} aborts rc=2", run_nolinux()[0] == 2)
+for label, mutate in [
+    ("floor version above release", lambda m: m["startup"]["platforms"]["mac"].update(minVersion="9.9.10")),
+    ("floor build above release", lambda m: m["startup"]["platforms"]["mac"].update(minBuild=999)),
+    ("startup enabled non-bool", lambda m: m["startup"].update(enabled="yes")),
+    ("startup message non-str", lambda m: m["startup"].update(message=3)),
+    ("startup schema non-int", lambda m: m["startup"].update(schema="1")),
+]:
+    bad4 = json.loads(json.dumps(GOOD)); mutate(bad4)
+    pub.http = lambda *a, _b=bad4, **k: (200, json.dumps(_b).encode())
+    check(f"sweep175 {label} aborts rc=2", run()[0] == 2)
+# Signature for an asset this publish does not carry (no x64 zip in art).
+pub.http = lambda *a, **k: (200, json.dumps(GOOD).encode())
+fd, path = _tf.mkstemp(suffix=".json"); os.write(fd, b'{"updateX64": "AAAA"}'); os.close(fd)
+check("sweep175 absent-asset signature aborts rc=1", run(("--signatures", path))[0] == 1)
+os.unlink(path)
+# Zero-byte artifact.
+art_zero = tempfile.mkdtemp()
+open(os.path.join(art_zero, "Titer-9.9.9.zip"), "wb").write(b"")
+open(os.path.join(art_zero, "Titer-9.9.9-aarch64.dmg"), "wb").write(b"x" * 100)
+sys.argv = ["pub", "--version", "9.9.9", "--artifacts", art_zero, "--dry-run"]
+buf = io.StringIO()
+with redirect_stdout(buf):
+    check("sweep175 zero-byte artifact aborts rc=1", pub.main() == 1)
 
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)

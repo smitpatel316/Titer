@@ -37,7 +37,10 @@ UPLOAD_TOKEN secret via the registered custom.cloudflare API token
 discards it. The token is never printed, logged, or written to disk.
 A run rotates the token, so do not run two publishes concurrently.
 
-Exit codes: 0 published + verified, 1 usage error, 2 publish/verify failure.
+Exit codes: 0 published + verified; 1 local input error (usage,
+artifacts, signatures — nothing fetched or uploaded); 2 current-manifest /
+channel-state error (unreadable or malformed live manifest, regressing
+version, carried floor/entry invalid — abort before any upload).
 """
 import argparse, base64, hashlib, json, os, re, secrets, sys, urllib.request, urllib.error
 
@@ -529,6 +532,9 @@ def main():
     specs = []
     for path, key, label in files + site_files:
         size = os.path.getsize(path)
+        if size == 0:
+            print(f"ERROR: {label} {key} is zero bytes; refusing to publish an empty artifact")
+            return 1
         specs.append({"path": path, "key": key, "label": label,
                       "size": size, "sha256": sha256_file(path)})
 
@@ -575,13 +581,23 @@ def main():
         prev_startup = {}
     if not isinstance(prev_startup, dict):
         print(f"ERROR: current manifest startup is {prev_startup!r}, expected an object; aborting before any upload")
-        return 1
+        return 2
+    # Sweep 175 E13: carried startup fields are republished verbatim,
+    # so their types are validated, not trusted.
+    for field, typ in (("enabled", bool), ("message", str), ("disabledMessage", str)):
+        if field in prev_startup and not isinstance(prev_startup[field], typ):
+            print(f"ERROR: current manifest startup.{field} is {prev_startup[field]!r}, expected {typ.__name__}; aborting before any upload")
+            return 2
+    if "schema" in prev_startup and (not isinstance(prev_startup["schema"], int)
+            or isinstance(prev_startup["schema"], bool)):
+        print(f"ERROR: current manifest startup.schema is {prev_startup['schema']!r}, expected an integer; aborting before any upload")
+        return 2
     prev_plats = prev_startup.get("platforms")
     if prev_plats is None:
         prev_plats = {}
     if not isinstance(prev_plats, dict):
         print(f"ERROR: current manifest startup.platforms is {prev_plats!r}, expected an object; aborting before any upload")
-        return 1
+        return 2
     if args.staging:
         build = 0
         min_version, min_build = "0.0.0", 0
@@ -624,7 +640,7 @@ def main():
             prev_mac = {}
         if not isinstance(prev_mac, dict):
             print(f"ERROR: current manifest mac platform is {prev_mac!r}, expected an object; aborting before any upload")
-            return 1
+            return 2
         raise_reason = (args.min_reason or "").strip()
         if raise_reason and not args.raise_min_to_latest:
             print("ERROR: --min-reason without --raise-min-to-latest would be silently ignored; pass both or neither")
@@ -649,20 +665,36 @@ def main():
                       "refusing to guess the force-update floor, aborting "
                       "before any upload")
                 return 2
+            # Sweep 175 E4: a carried floor above the release being
+            # published would force-update users past latest itself.
+            if parse_version(min_version) > parse_version(version) or min_build > build:
+                print(f"ERROR: carried min floor {min_version}/{min_build} is above "
+                      f"the release being published {version}/{build}; aborting before any upload")
+                return 2
             print(f"min floor carried forward: {min_version}/{min_build} "
                   f"(latest {version}/{build})")
         # A carried-over Linux entry is republished verbatim; its
         # floor/latest must be well-typed too (sweep 173 D7).
         prev_linux = prev_plats.get("linux")
-        if not linux and isinstance(prev_linux, dict) and prev_linux:
-            linux_min_build = prev_linux.get("minBuild")
-            if parse_version(prev_linux.get("minVersion")) is None \
+        if not linux and prev_linux:
+            # Sweep 175 E3: the carried entry is republished verbatim;
+            # a non-object or partial entry must abort, never ride
+            # through the old isinstance-dict guard into the manifest.
+            def _pos_int(v):
+                return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+            if not isinstance(prev_linux, dict) \
+                    or parse_version(prev_linux.get("minVersion")) is None \
                     or parse_version(prev_linux.get("latestVersion")) is None \
-                    or not isinstance(linux_min_build, int) \
-                    or isinstance(linux_min_build, bool) or linux_min_build < 1:
+                    or not _pos_int(prev_linux.get("minBuild")) \
+                    or not _pos_int(prev_linux.get("latestBuild")) \
+                    or not isinstance(prev_linux.get("updateUrl"), str) \
+                    or not prev_linux["updateUrl"].strip() \
+                    or parse_version(prev_linux["minVersion"]) > parse_version(prev_linux["latestVersion"]) \
+                    or prev_linux["minBuild"] > prev_linux["latestBuild"] \
+                    or parse_version(prev_linux["latestVersion"]) > parse_version(version):
                 print(f"ERROR: current manifest linux platform entry is "
                       f"{prev_linux!r}; refusing to carry a malformed "
-                      "floor forward, aborting before any upload")
+                      "entry forward, aborting before any upload")
                 return 2
     zip_spec = next(s for s in specs if s["label"] == "update zip")
     dmg_spec = next(s for s in specs if "dmg" in s["label"])  # aarch64 first
@@ -745,6 +777,12 @@ def main():
         print(f"ERROR: --publisher-pubkey must decode to 32 bytes, got {len(pubkey)}")
         return 1
     arch_labels = {"update": "legacy", "updateArm64": "arm64", "updateX64": "x64"}
+    # Sweep 175 E13: a signature naming an asset this publish does not
+    # carry is an operator error (wrong arch set signed), not a no-op.
+    for field in sorted(sigs):
+        if field not in manifest:
+            print(f"ERROR: --signatures has {field} but this publish carries no {field} asset; refusing to silently ignore it")
+            return 1
     for field, label in arch_labels.items():
         asset = manifest.get(field)
         if not asset:
