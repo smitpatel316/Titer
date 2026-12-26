@@ -1,5 +1,5 @@
 // Paired Proportions & Repeated Categorical Tests Panel: McNemar & Cochran's Q (Roadmap S2-27).
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { runCochransQ, runMcNemarTest } from "../stats/contingency/paired-proportions";
 
 function parseNonNegInt(raw: string): number {
@@ -41,6 +41,7 @@ const DEFAULT_COCHRAN = [
 ].join("\n");
 
 export function PairedProportionsPanel() {
+  const uid = useId().replace(/:/g, "");
   const [tab, setTab] = useState<"mcnemar" | "cochran">("mcnemar");
   const [bothPos, setBothPos] = useState("20");
   const [posToNeg, setPosToNeg] = useState("15");
@@ -82,6 +83,8 @@ export function PairedProportionsPanel() {
               key={id}
               type="button"
               role="tab"
+              id={`${uid}-tab-${id}`}
+              aria-controls={`${uid}-panel-${id}`}
               aria-selected={tab === id}
               data-testid={`pp-tab-${id}`}
               onClick={() => setTab(id)}
@@ -98,7 +101,7 @@ export function PairedProportionsPanel() {
       </div>
 
       {tab === "mcnemar" ? (
-        <div className="flex flex-col gap-3">
+        <div role="tabpanel" id={`${uid}-panel-mcnemar`} aria-labelledby={`${uid}-tab-mcnemar`} className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label className="flex flex-col gap-1 text-secondary">
               <span>Both + (a)</span>
@@ -139,7 +142,7 @@ export function PairedProportionsPanel() {
           </div>
 
           {"error" in mcnemar ? (
-            <p data-testid="mc-error" className="text-support-red">
+            <p data-testid="mc-error" role="alert" className="text-support-red">
               {mcnemar.error}
             </p>
           ) : (
@@ -160,13 +163,19 @@ export function PairedProportionsPanel() {
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Paired OR (b/c)</div>
                   <div data-testid="mc-or" className="text-regular-strong text-primary">
-                    {mcnemar.pairedOddsRatio !== null ? mcnemar.pairedOddsRatio.toFixed(2) : "—"}
+                    {mcnemar.pairedOddsRatio === null
+                      ? "—"
+                      : mcnemar.pairedOddsRatio === Infinity
+                        ? "∞"
+                        : mcnemar.pairedOddsRatio.toFixed(2)}
                   </div>
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Risk diff (95% CI)</div>
                   <div data-testid="mc-rd" className="text-regular-strong text-primary">
-                    {(mcnemar.riskDiff * 100).toFixed(1)}%
+                    {(mcnemar.riskDiff * 100).toFixed(1)}% (95% CI{" "}
+                    {(mcnemar.riskDiffCiLow * 100).toFixed(1)}% to{" "}
+                    {(mcnemar.riskDiffCiHigh * 100).toFixed(1)}%)
                   </div>
                 </div>
               </div>
@@ -177,7 +186,7 @@ export function PairedProportionsPanel() {
           )}
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div role="tabpanel" id={`${uid}-panel-cochran`} aria-labelledby={`${uid}-tab-cochran`} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-secondary">
             <span>Binary matrix (subjects × ≥3 conditions, 0/1 values per row)</span>
             <textarea
@@ -189,7 +198,7 @@ export function PairedProportionsPanel() {
             />
           </label>
           {"error" in cochran ? (
-            <p data-testid="cq-error" className="text-support-red">
+            <p data-testid="cq-error" role="alert" className="text-support-red">
               {cochran.error}
             </p>
           ) : (

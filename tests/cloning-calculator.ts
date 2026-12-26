@@ -72,4 +72,34 @@ check("computes transformation efficiency CFU/ug and rejects invalid inputs", ()
   );
 });
 
-console.log(`\n${passed}/2 checks passed.`);
+
+check("sweep178 C6/C7: fractional bp and overflow refused", () => {
+  assert.ok(
+    "error" in
+      computeLigationPlan({
+        vectorBp: 4000.5,
+        vectorMassNg: 50,
+        inserts: [{ name: "GFP", lengthBp: 1000, molarRatio: 3 }],
+      }),
+  );
+  assert.ok(
+    "error" in
+      computeLigationPlan({
+        vectorBp: 4000,
+        vectorMassNg: 50,
+        inserts: [{ name: "GFP", lengthBp: 0.5, molarRatio: 3 }],
+      }),
+  );
+  assert.ok(
+    "error" in
+      computeLigationPlan({
+        vectorBp: 4000,
+        vectorMassNg: 1e308,
+        vectorConcNgUl: 0.5,
+        totalVolumeUl: 20,
+        inserts: [{ name: "GFP", lengthBp: 1000, molarRatio: 3, concNgUl: 1 }],
+      }),
+  );
+});
+
+console.log(`\n${passed}/3 checks passed.`);

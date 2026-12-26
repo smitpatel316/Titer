@@ -48,4 +48,29 @@ check("Beer-Lambert computes µM and mg/mL accurately and refuses invalid inputs
   assert.ok("error" in computeBeerLambert({ absorbance: 0.5, extinctionCoeffM: 0 }));
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+
+check("sweep178 C2: missing or implausibly high ratios never grade pure", () => {
+  const missing = analyzeNucleicAcidUv({ kind: "dsdna", a260: 1, a280: 0, a230: 0 });
+  assert.ok(!("error" in missing));
+  assert.equal(missing.concNgUl, 50);
+  assert.equal(missing.purityGrade, "warning");
+  assert.equal(missing.warnings.length, 2);
+  const high = analyzeNucleicAcidUv({ kind: "dsdna", a260: 1, a280: 0.33, a230: 0.1 });
+  assert.ok(!("error" in high));
+  // Ratios 3.03 (>2.1) and 10 (>2.4).
+  assert.equal(high.purityGrade, "warning");
+  assert.equal(high.warnings.length, 2);
+});
+
+check("sweep178 C5/C6/C7: k-factor, overflow, and dilution guards", () => {
+  assert.ok("error" in convertCentrifuge({ radiusCm: 8.5, rpm: 1000, kFactorFrom: Infinity, kFactorTo: 200, timeMin: 30 }));
+  assert.ok("error" in convertCentrifuge({ radiusCm: 8.5, rpm: 1000, kFactorFrom: 100, timeMin: 30 }));
+  assert.ok("error" in convertCentrifuge({ radiusCm: 8.5, rpm: 1000, rcf: 9503 }));
+  assert.ok("error" in convertCentrifuge({ radiusCm: 8.5, rpm: 1e200 }));
+  assert.ok("error" in analyzeNucleicAcidUv({ kind: "dsdna", a260: 1e308, a280: 0.54, a230: 0.48 }));
+  assert.ok("error" in analyzeNucleicAcidUv({ kind: "dsdna", a260: 1, dilutionFactor: 0.5 }));
+  assert.ok("error" in computeBeerLambert({ absorbance: 0.75, extinctionCoeffM: 43824, dilutionFactor: 0.5 }));
+  assert.ok("error" in computeBeerLambert({ absorbance: 1e308, extinctionCoeffM: 1e-308 }));
+});
+
+console.log(`\n${passed}/5 checks passed.`);

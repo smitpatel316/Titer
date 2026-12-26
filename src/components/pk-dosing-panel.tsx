@@ -43,7 +43,7 @@ export function PkDosingPanel({
         <h2 className="text-regular-strong text-primary">
           1-Compartment PK Dosing &amp; Steady-State Simulator
         </h2>
-        <div className="flex gap-1" role="tablist" aria-label="Dosing route">
+        <div className="flex gap-1" role="group" aria-label="Dosing route">
           {(
             [
               ["oral", "Oral"],
@@ -53,8 +53,7 @@ export function PkDosingPanel({
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={route === id}
+              aria-pressed={route === id}
               data-testid={`pk-route-${id}`}
               onClick={() => setRoute(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
@@ -149,7 +148,7 @@ export function PkDosingPanel({
       </div>
 
       {"error" in result ? (
-        <p data-testid="pk-error" className="text-support-red">
+        <p data-testid="pk-error" role="alert" className="text-support-red">
           {result.error}
         </p>
       ) : (
