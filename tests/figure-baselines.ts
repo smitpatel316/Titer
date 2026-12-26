@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // G3-2b regression tests: multi-panel figure plot-area baseline equalizer.
 // Run: node --import tsx tests/figure-baselines.ts
-import { ok, strictEqual } from "node:assert/strict";
+import { ok, strictEqual, throws } from "node:assert/strict";
 import { equalizeFigureBaselines } from "../src/lib/figure-baselines";
 
 let passed = 0;
@@ -40,6 +40,34 @@ check("warns loudly when panel plot area shrinks below 40 px", () => {
     { rows: 1, cols: 1, widthMm: 60, heightMm: 45, dpi: 96 },
   );
   ok(res.warnings.length === 1 && res.warnings[0]!.includes("cramped"));
+});
+
+check("sweep176 E21: grid cap, duplicate panel/cell refused, plot area clamped", () => {
+  const spec = { panelId: "A", row: 0, col: 0, leftPx: 10, rightPx: 10, topPx: 10, bottomPx: 10 };
+  throws(
+    () => equalizeFigureBaselines([spec], { rows: 1_000_000_000, cols: 1, widthMm: 183, heightMm: 100 }),
+    /too large/,
+  );
+  throws(
+    () =>
+      equalizeFigureBaselines([spec, { ...spec, row: 0, col: 1 }], {
+        rows: 1, cols: 2, widthMm: 183, heightMm: 100,
+      }),
+    /duplicate panelId/,
+  );
+  throws(
+    () =>
+      equalizeFigureBaselines([spec, { ...spec, panelId: "B" }], {
+        rows: 1, cols: 1, widthMm: 183, heightMm: 100,
+      }),
+    /share cell/,
+  );
+  const cramped = equalizeFigureBaselines(
+    [{ panelId: "Tiny", row: 0, col: 0, leftPx: 500, rightPx: 500, topPx: 500, bottomPx: 500 }],
+    { rows: 1, cols: 1, widthMm: 60, heightMm: 45, dpi: 96 },
+  );
+  strictEqual(cramped.panels[0]!.plotWidthPx, 0);
+  strictEqual(cramped.panels[0]!.plotHeightPx, 0);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

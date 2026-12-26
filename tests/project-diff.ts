@@ -5,6 +5,7 @@ import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import {
   applySelectiveMerge,
   diffProjects,
+  FOLDER_DECISION_ID,
   formatProjectDiffMarkdown,
   type ProjectDiffInput,
 } from "../src/lib/project-diff";
@@ -137,6 +138,79 @@ check("applySelectiveMerge applies only accepted nodes without mutating inputs a
   strictEqual(base.nodes.t1!.data!.rows[0]![2], "20");
   strictEqual(res.previousSnapshot.nodes.t1!.data!.rows[0]![2], "20");
   strictEqual(res.previousSnapshot.nodes.t3, undefined);
+});
+
+check("sweep176 E9: all-reject merge is folder identity; folder changes reported/applied", () => {
+  const base = makeBase();
+  base.tableFolders = [{ id: "f1", name: "Old", color: "red" } as never];
+  const inc = JSON.parse(JSON.stringify(base)) as ProjectDiffInput;
+  inc.tableFolders = [
+    { id: "f1", name: "Renamed", color: "red" } as never,
+    { id: "f2", name: "Empty incoming", color: "blue" } as never,
+  ];
+  const report = diffProjects(base, inc);
+  deepStrictEqual(report.folderChanges, { added: ["f2"], removed: [], modified: ["f1"] });
+  const rejected = applySelectiveMerge(base, inc, {});
+  deepStrictEqual(rejected.merged.tableFolders, base.tableFolders);
+  ok(rejected.rejectedIds.includes(FOLDER_DECISION_ID));
+  const accepted = applySelectiveMerge(base, inc, { [FOLDER_DECISION_ID]: "accept" });
+  deepStrictEqual(
+    accepted.merged.tableFolders?.map((fld) => fld.name).sort(),
+    ["Empty incoming", "Renamed"],
+  );
+  // Folder deletion propagates only on the explicit decision.
+  const incDeleted = JSON.parse(JSON.stringify(base)) as ProjectDiffInput;
+  incDeleted.tableFolders = [];
+  deepStrictEqual(diffProjects(base, incDeleted).folderChanges?.removed, ["f1"]);
+  strictEqual(applySelectiveMerge(base, incDeleted, {}).merged.tableFolders?.length, 1);
+  strictEqual(
+    applySelectiveMerge(base, incDeleted, { [FOLDER_DECISION_ID]: "accept" }).merged.tableFolders?.length,
+    0,
+  );
+});
+
+check("sweep176 E10: frozen maps, panel graph, and kind-mismatched refs scrubbed", () => {
+  const base = makeBase();
+  const fig = {
+    id: "fig1", type: "figure", name: "Fig", parentId: null,
+    panels: [
+      { graphId: "g1", graph: "missing-graph", label: "A", title: "", row: 0, col: 0, rowSpan: 1, colSpan: 1 },
+      { graphId: "a1", label: "B", title: "", row: 0, col: 1, rowSpan: 1, colSpan: 1 },
+    ],
+    frozenDataByGraph: { g1: { columns: ["Title"], rows: [] }, gone: { columns: ["Title"], rows: [] } },
+    frozenResultsByAnalysis: { a1: { stats: [] }, t1: { stats: [] } },
+  } as unknown as ProjectNode;
+  const graph = {
+    id: "g1", type: "graph", name: "G", parentId: "t1", graphType: "mean-error",
+    sourceTableIds: ["t2", "a1"],
+    graphOptions: { sigAnalysisId: "t1", sigAnalysisIds: ["a1", "t2"] },
+    frozenDataByTable: { t2: { columns: ["Title"], rows: [] }, g1: { columns: ["Title"], rows: [] } },
+  } as unknown as ProjectNode;
+  base.nodes.fig1 = fig;
+  base.nodes.g1 = graph;
+  base.rootOrder.push("fig1");
+  base.childOrder.t1 = ["a1", "g1"];
+  const inc = JSON.parse(JSON.stringify(base)) as ProjectDiffInput;
+  // Force a merge pass over identical projects: scrub still applies.
+  const res = applySelectiveMerge(base, inc, {});
+  const mergedFig = res.merged.nodes.fig1 as unknown as {
+    panels: { graphId: string; graph?: string }[];
+    frozenDataByGraph: Record<string, unknown>;
+    frozenResultsByAnalysis: Record<string, unknown>;
+  };
+  strictEqual(mergedFig.panels.length, 1);
+  strictEqual(mergedFig.panels[0]!.graph, undefined);
+  deepStrictEqual(Object.keys(mergedFig.frozenDataByGraph), ["g1"]);
+  deepStrictEqual(Object.keys(mergedFig.frozenResultsByAnalysis), ["a1"]);
+  const mergedGraph = res.merged.nodes.g1 as unknown as {
+    sourceTableIds: string[];
+    graphOptions: { sigAnalysisId?: string; sigAnalysisIds?: string[] };
+    frozenDataByTable: Record<string, unknown>;
+  };
+  deepStrictEqual(mergedGraph.sourceTableIds, ["t2"]);
+  strictEqual(mergedGraph.graphOptions.sigAnalysisId, undefined);
+  deepStrictEqual(mergedGraph.graphOptions.sigAnalysisIds, ["a1"]);
+  deepStrictEqual(Object.keys(mergedGraph.frozenDataByTable), ["t2"]);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -637,8 +637,15 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
       // The lead (X) column is never a matrix member — plain mode used
       // to include it (sweep 175 D2). Named sets restrict the columns.
       const namedCols = namedSets ? new Set(namedSets.flatMap((s) => s.columns)) : null;
+      // Matrix mode implies an XY table whose first column is X, but a
+      // plain (non-replicate) XY table has no lead columns, so X used
+      // to join the matrix as a Y series (E6).
       const matrixCols = cols.filter(
-        (c) => c.values.length > 0 && !leadColumns.has(c) && (!namedCols || namedCols.has(c)),
+        (c) =>
+          c.values.length > 0 &&
+          !leadColumns.has(c) &&
+          !(cp.mode === "matrix" && c === cols[0]) &&
+          (!namedCols || namedCols.has(c)),
       );
       if (matrixCols.length < 2) return refuse("Correlation needs at least two numeric columns.");
       for (let i = 0; i < matrixCols.length; i++) {
@@ -765,19 +772,32 @@ export function formatAnalysisRScript(input: RScriptExportInput): RScriptExportR
     }
 
     case "multiple-regression": {
-      const mp = (p ?? {}) as Partial<MultipleRegressionParams>;
+      const mp = (p ?? {}) as WithSets<MultipleRegressionParams>;
       const depCol = cols.find((c) => c.name === mp.dependent);
       if (!depCol) return refuse("Multiple regression needs a dependent variable in this table.");
+      // params.sets scopes the runner: the fallback predictor list is
+      // drawn from it, and a dependent/predictor outside it refuses —
+      // ignoring sets fit extra predictors silently (E7).
+      let scopeCols: Column[] | null = null;
+      if (mp.sets?.length) {
+        const chosen = selectSets(mp.sets);
+        if (isRefusal(chosen)) return chosen;
+        scopeCols = chosen.flatMap((s) => s.columns);
+        if (!scopeCols.includes(depCol))
+          return refuse(`Dependent variable “${mp.dependent}” is outside the analysis data sets (sets).`);
+      }
       let predCols: Column[];
       if (mp.predictors?.length) {
         predCols = [];
         for (const name of mp.predictors) {
           const col = cols.find((c) => c.name === name);
           if (!col) return refuse(`Predictor “${name}” was not found in this table.`);
+          if (scopeCols && !scopeCols.includes(col))
+            return refuse(`Predictor “${name}” is outside the analysis data sets (sets).`);
           predCols.push(col);
         }
       } else {
-        predCols = cols.filter((c) => c !== depCol && c.values.length > 0);
+        predCols = (scopeCols ?? cols).filter((c) => c !== depCol && c.values.length > 0);
       }
       if (predCols.length === 0) return refuse("No predictor columns found.");
       const categorical = [depCol, ...predCols].find((c) =>

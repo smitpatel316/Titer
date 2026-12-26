@@ -5,9 +5,12 @@ import { ok, strictEqual } from "node:assert/strict";
 import JSZip from "jszip";
 import {
   buildProjectProvenance,
+  canonicalJson,
+  PROVENANCE_SCHEMA_VERSION,
   tableDataToCanonicalCsv,
   type ProvenanceProjectInput,
 } from "../src/lib/provenance";
+import { summarizeRoCrateProject } from "../src/lib/ro-crate-summary";
 import {
   buildRoCrateArchive,
   inspectRoCrateArchive,
@@ -139,6 +142,196 @@ await check("inspectRoCrateArchive detects tampered table bytes", async () => {
   strictEqual(inspection.valid, false);
   strictEqual(inspection.mismatchedFiles.length, 1);
   strictEqual(inspection.mismatchedFiles[0]!.path, csvPath);
+});
+
+// --- sweep 176 pins -------------------------------------------------
+const crc32Of = (bytes: Uint8Array): number => {
+  let c = 0xffffffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+};
+interface CraftedEntry { name: string; data: Uint8Array; unixMode?: number }
+/** Stored (uncompressed) ZIP writer for crafted inspect fixtures. */
+function craftZip(entries: CraftedEntry[], zip64 = false): Uint8Array {
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  const u16 = (v: number) => new Uint8Array([v & 0xff, (v >> 8) & 0xff]);
+  const u32 = (v: number) =>
+    new Uint8Array([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
+  const u64 = (v: number) => {
+    const out = new Uint8Array(8);
+    new DataView(out.buffer).setBigUint64(0, BigInt(v), true);
+    return out;
+  };
+  const join = (chunks: Uint8Array[]) => {
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
+  };
+  for (const entry of entries) {
+    const name = enc.encode(entry.name);
+    const crc = crc32Of(entry.data);
+    const local = join([
+      u32(0x04034b50), u16(20), u16(0x800), u16(0), u16(0), u16(0),
+      u32(crc), u32(entry.data.length), u32(entry.data.length),
+      u16(name.length), u16(0), name, entry.data,
+    ]);
+    const externalAttrs = entry.unixMode !== undefined ? (entry.unixMode << 16) >>> 0 : 0;
+    central.push(join([
+      u32(0x02014b50), u16((3 << 8) | 20), u16(20), u16(0x800), u16(0), u16(0), u16(0),
+      u32(crc), u32(entry.data.length), u32(entry.data.length),
+      u16(name.length), u16(0), u16(0), u16(0), u16(0),
+      u32(externalAttrs), u32(offset), name,
+    ]));
+    parts.push(local);
+    offset += local.length;
+  }
+  const cdStart = offset;
+  const cd = join(central);
+  parts.push(cd);
+  offset += cd.length;
+  if (zip64) {
+    const zip64Eocd = join([
+      u32(0x06064b50), u64(44), u16((3 << 8) | 45), u16(45),
+      u32(0), u32(0), u64(entries.length), u64(entries.length),
+      u64(cd.length), u64(cdStart),
+    ]);
+    const locator = join([u32(0x07064b50), u32(0), u64(offset), u32(1)]);
+    parts.push(zip64Eocd, locator);
+    parts.push(join([
+      u32(0x06054b50), u16(0), u16(0), u16(0xffff), u16(0xffff),
+      u32(0xffffffff), u32(0xffffffff), u16(0),
+    ]));
+  } else {
+    parts.push(join([
+      u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length),
+      u32(cd.length), u32(cdStart), u16(0),
+    ]));
+  }
+  return join(parts);
+}
+
+/** Rebuild a built crate with a mutated manifest + extra raw entries. */
+async function recraftCrate(
+  mutate: (manifest: any, addFile: (id: string, data: Uint8Array) => Promise<void>) => Promise<void>,
+  extra: CraftedEntry[] = [],
+  zip64 = false,
+): Promise<Uint8Array> {
+  const built = await buildRoCrateArchive(SAMPLE_PROJECT, { generatedAt: "2026-12-25T00:00:00Z" });
+  const zip = await JSZip.loadAsync(built.bytes);
+  const manifest = JSON.parse(await zip.file(RO_CRATE_METADATA_FILE)!.async("string"));
+  const { createHash } = await import("node:crypto");
+  const addFile = async (id: string, data: Uint8Array) => {
+    manifest["@graph"].push({
+      "@id": id, "@type": "File", name: id.split("/").pop(),
+      encodingFormat: "text/plain", contentSize: String(data.length),
+      sha256: createHash("sha256").update(data).digest("hex"),
+    });
+    manifest["@graph"].find((e: any) => e["@id"] === "./").hasPart.push({ "@id": id });
+  };
+  await mutate(manifest, addFile);
+  const entries: CraftedEntry[] = [];
+  for (const name of Object.keys(zip.files)) {
+    if (zip.files[name]!.dir) continue;
+    entries.push({
+      name,
+      data:
+        name === RO_CRATE_METADATA_FILE
+          ? new TextEncoder().encode(JSON.stringify(manifest, null, 2))
+          : await zip.file(name)!.async("uint8array"),
+    });
+  }
+  return craftZip([...entries, ...extra], zip64);
+}
+
+await check("sweep176 E3: absolute/drive/symlink/file-dir entries are invalid", async () => {
+  const enc = new TextEncoder();
+  // Absolute raw entry declared under its normalized name.
+  const absolute = await recraftCrate(
+    async (_m, add) => add("tmp/evil", enc.encode("evil")),
+    [{ name: "/tmp/evil", data: enc.encode("evil") }],
+  );
+  strictEqual((await inspectRoCrateArchive(absolute)).valid, false);
+  // Drive-letter declared @id + entry.
+  const drive = await recraftCrate(
+    async (_m, add) => add("C:/evil", enc.encode("evil")),
+    [{ name: "C:/evil", data: enc.encode("evil") }],
+  );
+  strictEqual((await inspectRoCrateArchive(drive)).valid, false);
+  // Symlink entry (Unix mode 0o120777).
+  const symlink = await recraftCrate(
+    async (_m, add) => add("link", enc.encode("/etc/passwd")),
+    [{ name: "link", data: enc.encode("/etc/passwd"), unixMode: 0o120777 }],
+  );
+  const symlinkResult = await inspectRoCrateArchive(symlink);
+  strictEqual(symlinkResult.valid, false, symlinkResult.errors.join("; "));
+  // File-vs-directory conflict, both declared.
+  const conflict = await recraftCrate(
+    async (_m, add) => { await add("a", enc.encode("x")); await add("a/b", enc.encode("y")); },
+    [
+      { name: "a", data: enc.encode("x") },
+      { name: "a/b", data: enc.encode("y") },
+    ],
+  );
+  strictEqual((await inspectRoCrateArchive(conflict)).valid, false);
+});
+
+await check("sweep176 E14: ZIP64 duplicate entries are detected", async () => {
+  // Duplicate the report entry in a ZIP64 archive.
+  const built = await buildRoCrateArchive(SAMPLE_PROJECT, { generatedAt: "2026-12-25T00:00:00Z" });
+  const zip = await JSZip.loadAsync(built.bytes);
+  const entries: CraftedEntry[] = [];
+  for (const name of Object.keys(zip.files)) {
+    if (zip.files[name]!.dir) continue;
+    entries.push({ name, data: await zip.file(name)!.async("uint8array") });
+  }
+  const report = entries.find((e) => e.name === "report.md")!;
+  const withDup = craftZip([...entries, { name: "report.md", data: report.data }], true);
+  const result = await inspectRoCrateArchive(withDup);
+  strictEqual(result.valid, false, result.errors.join("; "));
+  ok(result.errors.some((e) => e.includes("Duplicate")), result.errors.join("; "));
+});
+
+await check("sweep176 E17: preview sanitizes/rejects extras like the builder", () => {
+  const preview = summarizeRoCrateProject(SAMPLE_PROJECT, ["Figures/My Plot.SVG", "figures/my_plot.svg"]);
+  ok(preview.expectedFiles.includes("Figures/My_Plot.SVG"), preview.expectedFiles.join(","));
+  strictEqual(
+    preview.expectedFiles.filter((p) => p.toLowerCase() === "figures/my_plot.svg").length,
+    1,
+  );
+  let threw = false;
+  try {
+    summarizeRoCrateProject(SAMPLE_PROJECT, ["../../etc/passwd"]);
+  } catch {
+    threw = true;
+  }
+  ok(threw, "traversal extra must throw in preview");
+  threw = false;
+  try {
+    summarizeRoCrateProject(SAMPLE_PROJECT, ["a", "a/b"]);
+  } catch {
+    threw = true;
+  }
+  ok(threw, "file/dir conflict must throw in preview");
+});
+
+await check("sweep176 E20: sparse arrays hash distinctly, schema v2", async () => {
+  strictEqual(PROVENANCE_SCHEMA_VERSION, 2);
+  const sparse: unknown[] = [];
+  sparse.length = 1;
+  const sparseMid: unknown[] = [1, undefined, 3];
+  delete sparseMid[1];
+  ok(canonicalJson(sparse) !== canonicalJson([]));
+  ok(canonicalJson(sparse) !== canonicalJson([undefined]));
+  ok(canonicalJson(sparseMid) !== canonicalJson([1, undefined, 3]));
+  const provenance = await buildProjectProvenance(SAMPLE_PROJECT, { generatedAt: "2026-12-25T00:00:00Z" });
+  strictEqual(provenance.schemaVersion, 2);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

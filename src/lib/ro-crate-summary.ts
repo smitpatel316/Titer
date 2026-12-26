@@ -1,6 +1,6 @@
 // Pure preview & verification summarizers for FAIR RO-Crate 1.1 archives (Roadmap D4-5b).
 import { orderNodesDeterministic, type ProvenanceProjectInput } from "./provenance";
-import { safeArchiveSegment, type RoCrateInspectionResult } from "./ro-crate";
+import { safeArchiveSegment, sanitizeExtraPath, type RoCrateInspectionResult } from "./ro-crate";
 
 export interface RoCrateContentPreview {
   tableCount: number;
@@ -58,10 +58,19 @@ export function summarizeRoCrateProject(
   }
 
   for (const extra of extraPaths) {
-    if (!used.has(extra)) {
-      used.add(extra);
-      expectedFiles.push(extra);
+    // Same sanitize/conflict rules as the builder (E17): the preview
+    // used to echo "../../etc" or "my file.svg" verbatim, promising
+    // files the archive will not contain (or an export that fails).
+    const safePath = sanitizeExtraPath(extra);
+    if ([...used].some((u) => u.toLowerCase() === safePath.toLowerCase())) continue;
+    for (const u of used) {
+      const ul = u.toLowerCase();
+      const nl = safePath.toLowerCase();
+      if (ul.startsWith(`${nl}/`) || nl.startsWith(`${ul}/`))
+        throw new Error(`Archive path "${safePath}" conflicts with "${u}" (file vs directory).`);
     }
+    used.add(safePath);
+    expectedFiles.push(safePath);
   }
 
   return { tableCount, analysisCount, graphCount, expectedFiles };

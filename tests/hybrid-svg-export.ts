@@ -67,4 +67,66 @@ check("composeHybridVectorSvg rejects bad PNG magic, script injection, and inval
   throws(() => composeHybridVectorSvg({ ...base, plotBox: { x: 0, y: 0, width: -10, height: 50 } }), /plotBox/);
 });
 
+check("sweep176 E8: entity/namespaced/style/object SVG bypasses refused", () => {
+  const base = {
+    vectorSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    rasterPngBase64: TINY_PNG_B64,
+    plotBox: { x: 0, y: 0, width: 100, height: 100 },
+    pointCount: 10_000,
+  };
+  throws(
+    () => composeHybridVectorSvg({ ...base, vectorSvg: '<svg><a href="&#106;avascript:alert(1)"/></svg>' }),
+    /javascript/,
+  );
+  throws(
+    () => composeHybridVectorSvg({ ...base, vectorSvg: '<svg><svg:script>alert(1)</svg:script></svg>' }),
+    /script/,
+  );
+  throws(
+    () => composeHybridVectorSvg({ ...base, vectorSvg: '<svg><style>@import url("https://evil.example/x.css");</style></svg>' }),
+    /style/,
+  );
+  throws(
+    () => composeHybridVectorSvg({ ...base, vectorSvg: '<svg><object data="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="/></svg>' }),
+    /object/,
+  );
+  throws(
+    () => composeHybridVectorSvg({ ...base, vectorSvg: '<svg><iframe srcdoc="<script>alert(1)</script>"/></svg>' }),
+    /iframe|srcdoc/,
+  );
+  // Plain style rules still compose.
+  const okRes = composeHybridVectorSvg({
+    ...base,
+    vectorSvg: '<svg><style>.axis { stroke: #111; }</style><rect width="10" height="10"/></svg>',
+  });
+  ok(okRes.svg.includes(".axis"));
+});
+
+check("sweep176 E16: unclosed points group, clip-id collision, truncated PNG", () => {
+  const base = {
+    vectorSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    rasterPngBase64: TINY_PNG_B64,
+    plotBox: { x: 0, y: 0, width: 100, height: 100 },
+    pointCount: 10_000,
+  };
+  throws(
+    () =>
+      composeHybridVectorSvg({
+        ...base,
+        stripVectorPoints: true,
+        vectorSvg: '<svg><g class="points"><circle r="1"/><text>label</text></svg>',
+      }),
+    /unclosed/,
+  );
+  const collided = composeHybridVectorSvg({
+    ...base,
+    vectorSvg: '<svg><rect id="titer-hybrid-clip" width="5" height="5"/></svg>',
+  });
+  ok(collided.svg.includes('<clipPath id="titer-hybrid-clip-2">'), collided.svg);
+  ok(collided.svg.includes('clip-path="url(#titer-hybrid-clip-2)"'));
+  // PNG signature + partial IHDR only: magic passes, structure must not.
+  const truncated = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString("base64");
+  throws(() => composeHybridVectorSvg({ ...base, rasterPngBase64: truncated }), /PNG/);
+});
+
 console.log(`\n${passed}/${passed} checks passed.`);

@@ -36,16 +36,31 @@ export interface OfficeRelinkPlan {
 function findLocalCandidate(
   entry: OfficeManifestEntry,
   localGraphs: readonly LocalGraphCandidate[],
-): LocalGraphCandidate | undefined {
-  // Match by stable graphId first (exact).
+  entries: readonly OfficeManifestEntry[],
+): { local?: LocalGraphCandidate; ambiguous?: string } {
+  // Match by stable graphId first (exact). Duplicate local ids are
+  // ambiguous, never first-wins (E11).
   if (entry.graphId !== undefined) {
-    return localGraphs.find((g) => g.id === entry.graphId);
+    const matches = localGraphs.filter((g) => g.id === entry.graphId);
+    if (matches.length > 1)
+      return { ambiguous: `Multiple open local graphs share id "${entry.graphId}"; refusing to guess.` };
+    return { local: matches[0] };
   }
   // Fall back to exact unique title match ONLY when graphId is absent.
   const norm = entry.title.trim();
-  if (!norm) return undefined;
+  if (!norm) return {};
   const byTitle = localGraphs.filter((g) => g.title.trim() === norm);
-  return byTitle.length === 1 ? byTitle[0] : undefined;
+  if (byTitle.length > 1)
+    return { ambiguous: `Multiple open local graphs match title "${entry.title}"; refusing to guess.` };
+  if (byTitle.length === 0) return {};
+  // Two embedded entries sharing a title would both claim the single
+  // local graph, overwriting two distinct slots with one PNG (E11).
+  const sharing = entries.filter((e) => e.graphId === undefined && e.title.trim() === norm);
+  if (sharing.length > 1)
+    return {
+      ambiguous: `${sharing.length} embedded graphs share title "${entry.title}"; refusing to relink all of them to one local graph.`,
+    };
+  return { local: byTitle[0] };
 }
 
 export function planOfficeRelink(
@@ -61,7 +76,7 @@ export function planOfficeRelink(
   };
 
   const rows: OfficeRelinkRow[] = inspection.graphs.map((entry) => {
-    const local = findLocalCandidate(entry, localGraphs);
+    const { local, ambiguous } = findLocalCandidate(entry, localGraphs, inspection.graphs);
 
     if (mismatchSet.has(entry.mediaPath)) {
       counts["hash-mismatch"]++;
@@ -86,9 +101,11 @@ export function planOfficeRelink(
         ...(entry.graphId !== undefined ? { graphId: entry.graphId } : {}),
         status: "unmatched",
         selectable: false,
-        reason: entry.graphId
-          ? `No open local graph matches id "${entry.graphId}".`
-          : `No unique open local graph matches title "${entry.title}".`,
+        reason:
+          ambiguous ??
+          (entry.graphId
+            ? `No open local graph matches id "${entry.graphId}".`
+            : `No unique open local graph matches title "${entry.title}".`),
       };
     }
 

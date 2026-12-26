@@ -79,8 +79,9 @@ export function safeArchiveSegment(name: string, fallback = "item"): string {
   return RESERVED_SEGMENT.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
-/** Validate an extra archive path stays strictly relative with no `..` segments. */
-function sanitizeExtraPath(rawPath: string): string {
+/** Validate an extra archive path stays strictly relative with no `..` segments.
+ *  Exported so the preview summarizer applies the identical rules (E17). */
+export function sanitizeExtraPath(rawPath: string): string {
   // Absolute paths are rejected, not silently relativized (sweep 173 B16).
   if (/^(\/|\\|[A-Za-z]:)/.test(rawPath)) {
     throw new Error(`Unsafe archive path rejected: ${rawPath}`);
@@ -270,9 +271,17 @@ export async function buildRoCrateArchive(
   return { bytes, manifest, files: [RO_CRATE_METADATA_FILE, ...files] };
 }
 
-/** Entry names from the ZIP central directory, or null when it cannot
- *  be located (JSZip already validated the archive by then). */
-function centralDirectoryNames(bytes: Uint8Array): string[] | null {
+interface CentralEntry {
+  name: string;
+  /** Unix file mode from external attributes, when made by a Unix tool. */
+  unixMode: number | null;
+}
+
+/** Entries from the ZIP central directory, or null when it cannot be
+ *  located. ZIP64 sentinel values in the classic EOCD resolve through
+ *  the ZIP64 locator/record — before, the duplicate scan silently did
+ *  nothing on ZIP64 archives (E14). */
+function centralDirectoryEntries(bytes: Uint8Array): CentralEntry[] | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // End of central directory record: scan back over the max comment.
   let eocd = -1;
@@ -283,20 +292,37 @@ function centralDirectoryNames(bytes: Uint8Array): string[] | null {
     }
   }
   if (eocd < 0) return null;
-  const count = view.getUint16(eocd + 10, true);
-  let off = view.getUint32(eocd + 16, true);
-  const names: string[] = [];
+  let count: number = view.getUint16(eocd + 10, true);
+  let off: number = view.getUint32(eocd + 16, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  if (count === 0xffff || off === 0xffffffff || cdSize === 0xffffffff) {
+    // ZIP64 EOCD locator sits immediately before the classic EOCD.
+    const locator = eocd - 20;
+    if (locator < 0 || view.getUint32(locator, true) !== 0x07064b50) return null;
+    const zip64Off = Number(view.getBigUint64(locator + 8, true));
+    if (!Number.isSafeInteger(zip64Off) || zip64Off + 56 > bytes.length) return null;
+    if (view.getUint32(zip64Off, true) !== 0x06064b50) return null;
+    count = Number(view.getBigUint64(zip64Off + 32, true));
+    off = Number(view.getBigUint64(zip64Off + 48, true));
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(off)) return null;
+  }
+  const entries: CentralEntry[] = [];
   const decoder = new TextDecoder();
   for (let n = 0; n < count; n++) {
     if (off + 46 > bytes.length || view.getUint32(off, true) !== 0x02014b50) return null;
+    const versionMadeBy = view.getUint16(off + 4, true);
     const nameLen = view.getUint16(off + 28, true);
     const extraLen = view.getUint16(off + 30, true);
     const commentLen = view.getUint16(off + 32, true);
+    const externalAttrs = view.getUint32(off + 38, true);
     if (off + 46 + nameLen > bytes.length) return null;
-    names.push(decoder.decode(bytes.subarray(off + 46, off + 46 + nameLen)));
+    entries.push({
+      name: decoder.decode(bytes.subarray(off + 46, off + 46 + nameLen)),
+      unixMode: versionMadeBy >> 8 === 3 ? externalAttrs >>> 16 : null,
+    });
     off += 46 + nameLen + extraLen + commentLen;
   }
-  return names;
+  return entries;
 }
 
 /** Open and verify an RO-Crate 1.1 archive's metadata and SHA-256 digests. */
@@ -331,6 +357,9 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     } catch {
       return null;
     }
+    // Absolute/drive paths are unsafe, not relativized by dropping
+    // the empty leading segment ("/tmp/evil" -> "tmp/evil", E3).
+    if (/^(\/|\\|[A-Za-z]:)/.test(decoded)) return null;
     const parts = decoded.replace(/\\/g, "/").split("/");
     const out: string[] = [];
     for (const part of parts) {
@@ -340,15 +369,40 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     }
     return out.join("/");
   };
-  const rawNames = centralDirectoryNames(bytes);
-  if (rawNames) {
+  const centralEntries = centralDirectoryEntries(bytes);
+  if (!centralEntries) {
+    // Fail closed: an unlocatable central directory means the
+    // duplicate/symlink/absolute scans below cannot run (E14).
+    errors.push("Could not locate the ZIP central directory; archive cannot be verified.");
+  } else {
     const seenRaw = new Map<string, number>();
-    for (const name of rawNames) {
-      const key = name.toLowerCase();
+    for (const entry of centralEntries) {
+      const key = entry.name.toLowerCase();
       seenRaw.set(key, (seenRaw.get(key) ?? 0) + 1);
+      if (/^(\/|\\|[A-Za-z]:)/.test(entry.name))
+        errors.push(`Unsafe entry path in archive: ${entry.name}`);
+      // Symlink entries (Unix mode 0o120000): extracting a "verified"
+      // crate must not plant a link a later entry writes through (E3).
+      if (entry.unixMode !== null && (entry.unixMode & 0o170000) === 0o120000)
+        errors.push(`Symlink entry in archive: ${entry.name}`);
     }
     for (const [name, count] of seenRaw) {
       if (count > 1) errors.push(`Duplicate entry in archive: ${name}`);
+    }
+    // File-vs-directory conflicts over normalized entries ("a" beside
+    // "a/b" cannot both extract; the build side already refused, E3).
+    const normalizedNames = centralEntries
+      .filter((e) => !e.name.endsWith("/"))
+      .map((e) => normalizePath(e.name)?.toLowerCase())
+      .filter((n): n is string => Boolean(n));
+    const nameSet = new Set(normalizedNames);
+    for (const name of normalizedNames) {
+      const parts = name.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const prefix = parts.slice(0, i).join("/");
+        if (nameSet.has(prefix))
+          errors.push(`Archive entries conflict (file vs directory): ${prefix} / ${name}`);
+      }
     }
   }
   const entryByNormalized = new Map<string, JSZip.JSZipObject>();
@@ -430,7 +484,7 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     // invalid before); %-encoded traversal is still traversal (false
     // valid before) — normalize, then judge (sweep 175 D14).
     const path = normalizePath(rawPath);
-    if (path === null || path === "" || rawPath.startsWith("/") || rawPath.startsWith("\\")) {
+    if (path === null || path === "" || /^(\/|\\|[A-Za-z]:)/.test(rawPath)) {
       errors.push(`Unsafe File @id in manifest: ${rawPath}`);
       continue;
     }

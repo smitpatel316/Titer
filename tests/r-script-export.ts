@@ -401,6 +401,59 @@ try {
     }
   }
 
+  // Sweep 176 E6/E7 pins (script-shape only, no webR run needed).
+  {
+    const xyMatrix: TableData = {
+      columns: ["Title", "X", "Y1", "Y2"],
+      rows: [
+        ["1", "1", "2.1", "3.0"],
+        ["2", "2", "3.9", "5.1"],
+        ["3", "3", "6.2", "7.4"],
+        ["4", "4", "8.1", "9.0"],
+      ],
+    };
+    const matrix = formatAnalysisRScript({
+      analysisType: "correlation",
+      data: xyMatrix,
+      params: { method: "pearson", mode: "matrix" } as AnalysisParams,
+    });
+    check(
+      "sweep176 E6 plain-XY correlation matrix excludes X",
+      matrix.supported && matrix.script.includes("Y1") && matrix.script.includes("Y2") &&
+        !/^\s*X = c\(/m.test(matrix.script),
+      matrix.supported ? matrix.script : matrix.reason,
+    );
+    const singleY = formatAnalysisRScript({
+      analysisType: "correlation",
+      data: xyData,
+      params: { method: "pearson", mode: "matrix" } as AnalysisParams,
+    });
+    check("sweep176 E6 X + single Y matrix refuses", singleY.supported === false);
+
+    const scoped = formatAnalysisRScript({
+      analysisType: "multiple-regression",
+      data: mvData,
+      params: { dependent: "Y", sets: ["Y", "X1"] } as AnalysisParams,
+    });
+    check(
+      "sweep176 E7 multiple-regression fallback predictors drawn from sets",
+      scoped.supported && scoped.script.includes("X1") && !scoped.script.includes("X2"),
+      scoped.supported ? scoped.script : scoped.reason,
+    );
+    const outside = formatAnalysisRScript({
+      analysisType: "multiple-regression",
+      data: mvData,
+      params: { dependent: "Y", predictors: ["X2"], sets: ["Y", "X1"] } as AnalysisParams,
+    });
+    check("sweep176 E7 predictor outside sets refuses", outside.supported === false);
+    const depOutside = formatAnalysisRScript({
+      analysisType: "multiple-regression",
+      data: mvData,
+      params: { dependent: "Y", predictors: ["X1"], sets: ["X1", "X2"] } as AnalysisParams,
+    });
+    check("sweep176 E7 dependent outside sets refuses", depOutside.supported === false);
+  }
+
   console.log(`\n${checks - failures}/${checks} checks passed.`);
 } finally {
   server.close();

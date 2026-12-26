@@ -1,5 +1,5 @@
 // PostScript / EPS vector backend and WinAnsi re-encoding prolog.
-import { glyphTextToPathSegs } from "./vector-glyph-paths";
+import { glyphTextToPathSegs, unmappedGlyphChars } from "./vector-glyph-paths";
 import { validateExportColorMode, type ColorMode } from "./vector-export-color";
 import {
   DEFAULT_PRESENTATION,
@@ -60,6 +60,7 @@ function blendTowardWhite(p: Paint, opacity: number): Paint {
 
 class EpsBackend implements Backend {
   ops: string[] = [];
+  unmappedGlyphs = new Set<string>();
   private textAsPaths: boolean;
   constructor(textAsPaths = false) {
     this.textAsPaths = textAsPaths;
@@ -138,6 +139,7 @@ class EpsBackend implements Backend {
     opacity: number,
   ): void {
     if (this.textAsPaths) {
+      for (const ch of unmappedGlyphChars(text)) this.unmappedGlyphs.add(ch);
       const segs = glyphTextToPathSegs(text, x, y, size, anchor);
       if (segs.length === 0) return;
       this.drawPath(
@@ -198,7 +200,13 @@ function psFontName(family: string, bold: boolean): string {
 
 export function svgToEps(
   svg: string,
-  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+  opts?: {
+    colorMode?: ColorMode;
+    transparentBackground?: boolean;
+    textAsPaths?: boolean;
+    /** Text-as-paths characters with no glyph (rendered as boxes). */
+    onUnmappedGlyphs?: (chars: string[]) => void;
+  },
 ): Uint8Array {
   const colorMode = opts?.colorMode ?? "color";
   const textAsPaths = opts?.textAsPaths ?? false;
@@ -210,6 +218,7 @@ export function svgToEps(
   const hPt = (height * 72) / 96;
   backend.ops.push(`0 ${fmt(hPt)} translate 0.75 -0.75 scale`);
   for (const child of root.children) walk(child, DEFAULT_PRESENTATION, rootViewBoxMatrix(root, width, height), state, backend, colorMode);
+  if (backend.unmappedGlyphs.size) opts?.onUnmappedGlyphs?.([...backend.unmappedGlyphs]);
   const body = [
     "%!PS-Adobe-3.0 EPSF-3.0",
     "%%Creator: Titer",

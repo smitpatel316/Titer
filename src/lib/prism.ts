@@ -521,7 +521,7 @@ interface PrismAnalysisParameters {
   analysisClass?: string;
   content?: {
     model?: PrismFitModel;
-    modelComparison?: { type?: string; modelToCompare?: PrismFitModel };
+    modelComparison?: { type?: string; method?: string; alpha?: number; modelToCompare?: PrismFitModel };
     data?: {
       handleReplicatesAs?: string;
       /** ROC (seq963 specimen): the control/patient score datasets. */
@@ -620,7 +620,7 @@ interface PrismAnalysisParameters {
       };
     };
     /** Seq 705: nonlinear confidence-tab choices. */
-    confidence?: { ciMethod?: string; confidenceLevel?: number };
+    confidence?: { ciMethod?: string; confidenceLevel?: number; calcCI?: boolean };
   };
 }
 
@@ -3397,6 +3397,23 @@ export async function convertPrism(
             continue;
           }
           const ci = content.confidence?.ciMethod;
+          // CI level/method and model-comparison settings were dropped
+          // silently, importing as Wald/95% (E5) — warn like the
+          // nonlinear and correlation branches do.
+          if (ci !== undefined && ci !== "PROFILE_LIKELIHOOD" && ci !== "WALD")
+            warn(`the ${ci} confidence intervals are not transferred — Titer reports Wald intervals.`);
+          const logisticConfidenceLevel = content.confidence?.confidenceLevel;
+          if (
+            typeof logisticConfidenceLevel === "number" &&
+            Number.isFinite(logisticConfidenceLevel) &&
+            Math.abs(logisticConfidenceLevel - 95) > 1e-9
+          )
+            warn(`the ${logisticConfidenceLevel}% confidence level is not transferred — Titer reports 95% confidence intervals.`);
+          if (content.confidence?.calcCI === false)
+            warn("confidence intervals were not calculated in Prism — Titer calculates 95% confidence intervals.");
+          const comparisonMethod = content.modelComparison?.method;
+          if (comparisonMethod !== undefined && comparisonMethod !== "NO")
+            warn(`the ${comparisonMethod} model-comparison test is not transferred.`);
           [nodeType, nodeParams] = [
             "multiple-logistic-regression",
             {
