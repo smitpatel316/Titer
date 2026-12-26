@@ -212,6 +212,17 @@ export function analyzeProteinAssay(
     };
   });
 
+  for (const u of unknowns) {
+    if (
+      u.dilutionFactor !== undefined &&
+      (!Number.isFinite(u.dilutionFactor) || u.dilutionFactor <= 0)
+    ) {
+      return {
+        error: `Sample "${u.name}" has invalid dilution factor (${u.dilutionFactor}); must be finite and > 0.`,
+      };
+    }
+  }
+
   const samples: ProteinSampleResult[] = unknowns.map((u) => {
     const dilutionFactor = u.dilutionFactor ?? 1;
     const netOd = u.od - blankMean;
@@ -247,9 +258,10 @@ export function analyzeProteinAssay(
       s.name,
       s.rawOd.toFixed(4),
       s.netOd.toFixed(4),
-      s.rawConc !== null ? s.rawConc.toFixed(2) : "",
+      // Significant figures: toFixed(2) would export 0.004 mg/mL as "0.00".
+      s.rawConc !== null ? String(Number(s.rawConc.toPrecision(6))) : "",
       String(s.dilutionFactor),
-      s.finalConc !== null ? s.finalConc.toFixed(2) : "",
+      s.finalConc !== null ? String(Number(s.finalConc.toPrecision(6))) : "",
       s.flag,
     ]),
   };

@@ -64,4 +64,28 @@ check("scales PCR master mix with overage and refuses overflow volume", () => {
   );
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+
+check("sweep-176 B12: ambiguous/fractional inputs refused; U labelled as dU assumption", () => {
+  assert.ok(
+    "error" in convertNucleicAcid({ kind: "dsdna", length: 1000, massNg: 660, molesPmol: 1 }),
+  );
+  assert.ok("error" in convertNucleicAcid({ kind: "dsdna", length: 1000.5, massNg: 660 }));
+  assert.ok(
+    "error" in
+      computePcrMasterMix({
+        reactions: 10.5,
+        rxnVolumeUl: 25,
+        components: [{ name: "Mix", perRxnUl: 12.5 }],
+      }),
+  );
+  const withU = analyzeOligo("AUGCAUGCAUGCAUGCAUGC", 50);
+  assert.ok(!("error" in withU));
+  if ("error" in withU) return;
+  assert.ok(withU.warnings.some((w) => w.includes("deoxyuridine")));
+  const noU = analyzeOligo("ATGCATGCATGCATGCATGC", 50);
+  assert.ok(!("error" in noU));
+  if ("error" in noU) return;
+  assert.equal(noU.warnings.length, 0);
+});
+
+console.log(`\n${passed}/4 checks passed.`);

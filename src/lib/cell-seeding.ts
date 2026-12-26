@@ -50,6 +50,11 @@ export function computeCellSeedingPlan(
   if (deadCounts && deadCounts.some((v) => !Number.isFinite(v) || v < 0)) {
     return { error: "Dead cell square counts must be non-negative finite numbers." };
   }
+  if (deadCounts && deadCounts.length > 0 && deadCounts.length !== liveCounts.length) {
+    return {
+      error: `Dead cell counts must cover the same squares as live counts (got ${deadCounts.length} dead vs ${liveCounts.length} live); viability from mismatched squares would be wrong.`,
+    };
+  }
   if (!Number.isFinite(dilutionFactor) || dilutionFactor <= 0) {
     return { error: "Dilution factor must be strictly positive." };
   }

@@ -31,7 +31,8 @@ export type ElisaUnknownStatus =
   | "in-range"
   | "below-lloq"
   | "above-uloq"
-  | "out-of-asymptote";
+  | "out-of-asymptote"
+  | "no-valid-range";
 
 export interface ElisaUnknownResult {
   sample: string;
@@ -291,6 +292,21 @@ export function fitAndInterpolateElisa4pl(
   const passingPos = stdRows.filter((r) => r.concentration > 0 && r.pass).map((r) => r.concentration);
   const lloq = passingPos.length > 0 ? Math.min(...passingPos) : null;
   const uloq = passingPos.length > 0 ? Math.max(...passingPos) : null;
+  if (lloq === null || uloq === null) {
+    warnings.push(
+      "No standard passed recovery QC, so there is no valid quantification range (LLOQ/ULOQ undefined); unknown concentrations are not reportable as in-range.",
+    );
+  }
+  for (const u of unknowns) {
+    if (
+      u.dilutionFactor !== undefined &&
+      (!Number.isFinite(u.dilutionFactor) || u.dilutionFactor <= 0)
+    ) {
+      return {
+        error: `Unknown "${u.sample}" has invalid dilution factor (${u.dilutionFactor}); must be finite and > 0.`,
+      };
+    }
+  }
 
   const unknownResults: ElisaUnknownResult[] = unknowns.map((u) => {
     const st = meanAndCv(u.signals);
@@ -309,8 +325,9 @@ export function fitAndInterpolateElisa4pl(
     }
     const dilutedConc = rawConc * dilution;
     let status: ElisaUnknownStatus = "in-range";
-    if (lloq !== null && rawConc < lloq) status = "below-lloq";
-    else if (uloq !== null && rawConc > uloq) status = "above-uloq";
+    if (lloq === null || uloq === null) status = "no-valid-range";
+    else if (rawConc < lloq) status = "below-lloq";
+    else if (rawConc > uloq) status = "above-uloq";
     return {
       sample: u.sample,
       group: u.group,
@@ -328,7 +345,11 @@ export function fitAndInterpolateElisa4pl(
       byGroup.set(u.group, []);
       groups.push(u.group);
     }
-    byGroup.get(u.group)!.push(u.dilutedConc !== null ? u.dilutedConc.toFixed(4) : null);
+    // Significant figures, not fixed decimals: toFixed(4) would export a
+    // small-but-real concentration (e.g. 4e-5) as "0.0000".
+    byGroup
+      .get(u.group)!
+      .push(u.dilutedConc !== null ? String(Number(u.dilutedConc.toPrecision(6))) : null);
   }
   const maxRows = groups.length > 0 ? Math.max(...groups.map((g) => byGroup.get(g)!.length)) : 0;
   const rows: (string | null)[][] = Array.from({ length: maxRows }, (_, r) => [

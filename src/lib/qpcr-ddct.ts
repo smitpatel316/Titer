@@ -48,13 +48,16 @@ export interface QpcrResult {
   warnings: string[];
 }
 
-function statsOf(values: readonly (number | null)[]): { mean: number; sd: number | null } | null {
+function statsOf(
+  values: readonly (number | null)[],
+): { mean: number; sd: number | null; dropped: number } | null {
   const clean = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const dropped = values.length - clean.length;
   if (clean.length === 0) return null;
   const mean = clean.reduce((a, b) => a + b, 0) / clean.length;
-  if (clean.length < 2) return { mean, sd: null };
+  if (clean.length < 2) return { mean, sd: null, dropped };
   const ss = clean.reduce((acc, v) => acc + (v - mean) ** 2, 0);
-  return { mean, sd: Math.sqrt(ss / (clean.length - 1)) };
+  return { mean, sd: Math.sqrt(ss / (clean.length - 1)), dropped };
 }
 
 export function computeQpcrDdct(
@@ -78,6 +81,7 @@ export function computeQpcrDdct(
     }
   }
 
+  const warnings: string[] = [];
   const parsed: {
     sample: string;
     group: string;
@@ -93,6 +97,18 @@ export function computeQpcrDdct(
     const r = statsOf(row.referenceCts);
     if (!t || !r) {
       return { error: `Sample "${row.sample}" is missing valid positive target or reference Ct values.` };
+    }
+    // Undetermined replicates (null / Ct <= 0 / non-finite) must not vanish
+    // from the mean silently.
+    if (t.dropped > 0) {
+      warnings.push(
+        `Sample "${row.sample}": dropped ${t.dropped} undetermined/invalid target Ct replicate(s) (null, <= 0, or non-finite) before averaging.`,
+      );
+    }
+    if (r.dropped > 0) {
+      warnings.push(
+        `Sample "${row.sample}": dropped ${r.dropped} undetermined/invalid reference Ct replicate(s) (null, <= 0, or non-finite) before averaging.`,
+      );
     }
     parsed.push({
       sample: row.sample,
@@ -117,7 +133,6 @@ export function computeQpcrDdct(
   const controlMeanRefCt =
     controlSamples.reduce((a, b) => a + b.rMean, 0) / controlSamples.length;
 
-  const warnings: string[] = [];
   const samples: QpcrSampleResult[] = parsed.map((s) => {
     const deltaDeltaCt = s.deltaCt - controlMeanDeltaCt;
     const foldChange =
@@ -167,7 +182,8 @@ export function computeQpcrDdct(
     String(r + 1),
     ...groups.map((g) => {
       const val = byGroup.get(g)![r];
-      return val === undefined ? null : val.toFixed(6);
+      // Significant figures: toFixed(6) would export a 4e-7 fold as "0.000000".
+      return val === undefined ? null : String(Number(val.toPrecision(6)));
     }),
   ]);
 

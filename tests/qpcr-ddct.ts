@@ -54,4 +54,33 @@ check("flags high Ct > 35 and technical replicate SD > 0.5", () => {
   ok(res.warnings.length >= 2);
 });
 
+
+check("sweep-176 B7/B9: dropped Ct replicates warn; small fold survives table export", () => {
+  const dropped = computeQpcrDdct(
+    [
+      { sample: "Ctrl", group: "Control", targetCts: [20, 20], referenceCts: [20, 20] },
+      { sample: "Drug", group: "Treated", targetCts: [21, 0], referenceCts: [20, null] },
+    ],
+    { controlGroup: "Control" },
+  );
+  ok(!("error" in dropped));
+  if ("error" in dropped) return;
+  close(dropped.samples[1]!.targetMeanCt, 21, 1e-12, "mean over kept replicates");
+  ok(dropped.warnings.some((w) => w.includes("dropped 1") && w.includes("target")));
+  ok(dropped.warnings.some((w) => w.includes("dropped 1") && w.includes("reference")));
+
+  const tiny = computeQpcrDdct(
+    [
+      { sample: "Ctrl", group: "Control", targetCts: [20], referenceCts: [20] },
+      { sample: "Drug", group: "Treated", targetCts: [41], referenceCts: [20] },
+    ],
+    { controlGroup: "Control" },
+  );
+  ok(!("error" in tiny));
+  if ("error" in tiny) return;
+  close(tiny.samples[1]!.foldChange, 2 ** -21, 1e-15, "tiny fold");
+  const cell = tiny.table.rows[0]![2];
+  ok(cell !== null && Number.parseFloat(cell) > 0, `table cell=${cell} must not zero out`);
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

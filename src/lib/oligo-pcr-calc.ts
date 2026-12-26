@@ -26,8 +26,13 @@ export function convertNucleicAcid(input: {
   massNg?: number;
   molesPmol?: number;
 }): NucleicAcidConversion | { error: string } {
-  if (!Number.isFinite(input.length) || input.length <= 0) {
-    return { error: "Sequence length (bp/nt) must be greater than 0." };
+  if (!Number.isInteger(input.length) || input.length <= 0) {
+    return { error: "Sequence length (bp/nt) must be a positive integer." };
+  }
+  if (input.massNg !== undefined && input.molesPmol !== undefined) {
+    return {
+      error: "Provide only one of massNg or molesPmol, not both; the other is derived.",
+    };
   }
   const mwGPerMol = input.length * MW_PER_UNIT[input.kind];
   let massNg: number;
@@ -70,6 +75,7 @@ export interface OligoAnalysis {
   tmSaltAdjustedC: number;
   saltMm: number;
   method: "wallace" | "salt-adjusted";
+  warnings: string[];
 }
 
 export function analyzeOligo(
@@ -97,6 +103,15 @@ export function analyzeOligo(
   }
   const len = sequence.length;
   const gcPct = ((g + c) / len) * 100;
+  // Deoxy residue weights throughout: U is treated as deoxyuridine (dU) in a
+  // DNA oligo, NOT as ribo-U in an RNA sequence (which would be ~16 Da/base
+  // heavier). Label that assumption instead of silently understating RNA MW.
+  const warnings: string[] = [];
+  if (u > 0) {
+    warnings.push(
+      "Sequence contains U: treated as deoxyuridine (dU) in a DNA oligo, so MW uses deoxy residue weights. For an RNA sequence the true MW is ~16 Da per base higher.",
+    );
+  }
   const mwGPerMol = a * 313.21 + t * 304.2 + u * 290.17 + c * 289.18 + g * 329.21 - 61.96;
   const tmBasicC =
     len < 14
@@ -117,6 +132,7 @@ export function analyzeOligo(
     tmSaltAdjustedC,
     saltMm,
     method: len < 14 ? "wallace" : "salt-adjusted",
+    warnings,
   };
 }
 
@@ -143,8 +159,8 @@ export function computePcrMasterMix(input: {
   components: readonly PcrComponent[];
 }): PcrMasterMixResult | { error: string } {
   const overagePct = input.overagePct ?? 10;
-  if (!Number.isFinite(input.reactions) || input.reactions <= 0) {
-    return { error: "Number of reactions must be greater than 0." };
+  if (!Number.isInteger(input.reactions) || input.reactions <= 0) {
+    return { error: "Number of reactions must be a positive integer." };
   }
   if (!Number.isFinite(input.rxnVolumeUl) || input.rxnVolumeUl <= 0) {
     return { error: "Reaction volume (µL) must be greater than 0." };
