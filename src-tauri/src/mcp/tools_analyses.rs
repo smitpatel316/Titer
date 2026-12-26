@@ -980,6 +980,48 @@ impl TiterMcpServer {
         }
     }
 
+    /// Scientific Workbench calculators: one read-only tool for all
+    /// 31 hub engines (ELISA, serial dilution, buffer, qPCR, power,
+    /// ROC, plate layout, manuscript stats, ...), dispatched to the
+    /// same pure TypeScript engines the panels/dialogs use.
+    #[tool(
+        name = "titer_run_workbench_calculator",
+        description = "Run a Scientific Workbench & Calculators engine (31 tools: enzyme-kinetics, receptor-binding, growth-kinetics, bioequivalence, elisa-4pl, dose-response-quick, protein-assay, buffer-calculator, oligo-pcr, cell-seeding, serial-dilution, bio-unit-converter, qpcr-ddct, western-blot, plate-layout, passing-bablok, method-agreement, roc-cutoff, diagnostic-accuracy, risk-ratios, noninferiority-tost, power-suite, survival-power, effect-sizes, bootstrap-ci, km-logrank, meta-diagnostics, volcano-hits, outlier-suite, plate-qc, manuscript-stats). Pass tool_id and input (a JSON object mirroring the engine input; multi-mode tools take input.mode). Call with tool_id \"list\" first to get every tool with an example_input. Read-only pure computation; a project must be open because it runs as a job in a project window.",
+        annotations(
+            title = "Run workbench calculator",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn run_workbench_calculator(
+        &self,
+        Parameters(args): Parameters<WorkbenchCalculatorArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "tool_id": args.tool_id });
+        let result: Result<serde_json::Value, String> = async {
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            self.run_table_job(
+                &project_id,
+                "workbench-calculator",
+                serde_json::json!({ "tool_id": args.tool_id, "input": args.input.unwrap_or_else(|| serde_json::json!({})) }),
+            )
+            .await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_run_workbench_calculator", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_run_workbench_calculator", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Guided statistical test advisor ("Which test should I run?"):
     /// evaluates the guidance decision engine in TypeScript and optionally
     /// checks compatibility against an open table's type and data.

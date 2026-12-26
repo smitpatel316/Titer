@@ -222,6 +222,8 @@ await check("sweep176 E12: empty-IDAT / second-IHDR / oversized-IEND PNGs refuse
     }
     ok(err.includes("not a valid PNG"), err || "accepted a broken PNG");
   }
+});
+
 await check("GUI relink embeds the full payload like the MCP path (sweep 176 D7)", () => {
   const gui = readFileSync("src/store/document-import.ts", "utf8");
   const exportState = gui.slice(gui.indexOf("const exportState = {"), gui.indexOf("renderOfficeRelinkUpdates(exportState"));

@@ -196,6 +196,22 @@ export function ElisaCurveDialog({
             />
           </label>
         </div>
+        <div className="flex items-center justify-end gap-2 text-small">
+          <label className="flex items-center gap-2 text-secondary">
+            <span>Dilution override</span>
+            <Input
+              type="number"
+              min="0"
+              step="any"
+              placeholder="Per sample"
+              data-testid="elisa-dilution-override"
+              className="w-28"
+              value={dilutionOverride}
+              onChange={(e) => setDilutionOverride(e.target.value)}
+            />
+          </label>
+        </div>
+
       {"error" in result ? (
         <div
           role="alert"
@@ -233,22 +249,6 @@ export function ElisaCurveDialog({
                 {result.uloq ?? "—"}
               </div>
             </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 text-small">
-            <label className="flex items-center gap-2 text-secondary">
-              <span>Dilution override</span>
-              <Input
-                type="number"
-                min="0"
-                step="any"
-                placeholder="Per sample"
-                data-testid="elisa-dilution-override"
-                className="w-28"
-                value={dilutionOverride}
-                onChange={(e) => setDilutionOverride(e.target.value)}
-              />
-            </label>
           </div>
 
           <div className="overflow-x-auto rounded-md border border-separator">

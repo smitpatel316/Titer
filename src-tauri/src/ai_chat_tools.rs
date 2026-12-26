@@ -1,6 +1,6 @@
 // MCP tools in the in-app AI chat (2.0.20).
 //
-// The chat backend offers a subset of the 141 MCP tools to the model and
+// The chat backend offers a subset of the 142 MCP tools to the model and
 // executes the model's calls in-process against the shared `McpState` —
 // no HTTP round-trip to the MCP server. The dispatch question from the
 // design (MCP-TOOLS-IN-CHAT-DESIGN.md §3, "the one implementation
@@ -485,6 +485,9 @@ pub fn summarize_tool_call(name: &str, args: &serde_json::Value) -> (String, Str
         }
         "titer_sample_size_power" => {
             format!("Compute sample size / power ({})", arg_str(args, "test").unwrap_or("test"))
+        }
+        "titer_run_workbench_calculator" => {
+            format!("Run workbench calculator ({})", arg_str(args, "tool_id").unwrap_or("list"))
         }
         "titer_recommend_tests" => {
             format!("Recommend tests ({})", arg_str(args, "goal").unwrap_or("goal"))
@@ -1763,7 +1766,7 @@ mod tests {
 
     #[test]
     fn all_router_tools_convert_to_typed_genai_tools() {
-        // Every one of the 141 converts (137 offered with every group on:
+        // Every one of the 142 converts (138 offered with every group on:
         // the four script tools are never offered), and every converted schema is
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
@@ -1775,7 +1778,7 @@ mod tests {
         }
         // The full router converts too, not just the default set.
         let all = server().tool_router().list_all();
-        assert_eq!(all.len(), 141, "the router still carries 141 tools");
+        assert_eq!(all.len(), 142, "the router still carries 142 tools");
         for tool in &all {
             assert!(tool.input_schema.get("type").and_then(|v| v.as_str()) == Some("object"), "{}", tool.name);
         }

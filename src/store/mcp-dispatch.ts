@@ -69,6 +69,8 @@ import {
   executeExportFlowFcs,
 } from "./mcp-flow";
 import { executeActivateTab, executeCloseTab, executeListTabs, executeMoveTab, executeOpenTab } from "./mcp-tabs";
+import { runWorkbenchCalculator, WORKBENCH_MCP_EXAMPLES } from "../lib/workbench-calculator";
+import { WORKBENCH_TOOLS } from "../lib/lab-workbench-registry";
 import { executeActivateNode, executeUpdateSheetMetadata } from "./mcp-sheet-meta";
 import { executeGetPreferences, executeSetPreference, executeUpdateStatus } from "./mcp-preferences";
 import {
@@ -314,6 +316,7 @@ export const MCP_READONLY_ACTIONS: readonly string[] = [
   "list-saved-scripts",
   "draft-workflow",
   "sample-size-power",
+  "workbench-calculator",
   "recommend-tests",
   "read-provenance",
   "diff-project",
@@ -619,6 +622,16 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeCopyTable(job, toExportDeps(deps));
     case "sample-size-power":
       return executeSampleSizePower(job);
+    case "workbench-calculator": {
+      const args = (job.args ?? {}) as { tool_id?: unknown; input?: unknown };
+      const toolId = typeof args.tool_id === "string" ? args.tool_id : "";
+      if (!toolId || toolId === "list") {
+        return { result: { tools: WORKBENCH_TOOLS.map((t) => ({ id: t.id, title: t.title, category: t.category, description: t.description, example_input: WORKBENCH_MCP_EXAMPLES[t.id] })) } };
+      }
+      const result = runWorkbenchCalculator(toolId, args.input ?? {});
+      if (result && typeof result === "object" && "error" in result) throw new Error(String((result as { error: unknown }).error));
+      return { result: { tool_id: toolId, result } };
+    }
     case "recommend-tests":
       return executeRecommendTests(job, deps.getState);
     case "read-provenance":

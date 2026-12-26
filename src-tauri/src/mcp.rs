@@ -2,7 +2,7 @@
 //
 // The Rust core runs an MCP server on 127.0.0.1 (Streamable HTTP, rmcp +
 // axum), OFF by default: it starts only when the user opts in via
-// Settings → AI connections. 141 tools: 42 read-only (list/read/job/
+// Settings → AI connections. 142 tools: 43 read-only (list/read/job/
 // activity/error-log/cloud reads + the three 1.7.4 discovery tools + the 1.8 backup list + the plugin list + the 1.8.2 regenerable-graphs list + the 1.8.3 sample-size-power tool + the 2.0.38 recommend-tests tool + the Track 16 floating-notes read + the two FlowJo gate reads + the seq 634 layout list + the seq 468 tab list + the plane4 lane B draft-workflow validator + the seq 328 compatibility preflight + the seq 964 preferences read + update status + AI-provider list  + template list + gallery list  + saved-script list + provenance manifest + script dry-run preview + project diff)
 // and 99 mutating (incl. the plane4 lane B batch-run-analysis + run-workflow tools + the seq 763 titer_create_graph alias of titer_build_graph + the feedback tool + the 1.8.2 graph-regenerate pair + the 1.9 cell-background tool + the plugin run tool + the seq 450 convert-to-nested tool + the seq 305 convert-nested-import tool + the FlowJo import-fcs tool + the FlowJo apply-flow-compensation tool + the FlowJo transform-flow-parameter tool + the FlowJo population-stats tool + the FlowJo create-flow-gate tool + the FlowJo export-flow-workspace tool + the FlowJo export-flow-fcs tool + the seq 430 copy-table tool + the seq 634 layout tools + the seq 633 unify-graphs tool + the seq 468 tab tools + the floating-note tools + the seq 964 set-preference + feedback-sharing + template-folder + save-as-template + duplicate-gallery-graphs tools + the seq 964 saved-script save/delete tools + the sweep-173 RO-Crate export and selective-merge tools), via the L0 Rust→frontend dispatch + job queue —
 // run-analysis, build-graph, export and cloud tools included (Phase 2).
@@ -40,7 +40,7 @@
 //
 // BUILD VERIFICATION PENDING (v1 owns the box; no Rust toolchain here):
 // `cargo fmt --check`, `cargo test`, and a live smoke test against Claude
-// Code (initialize 2025-11-25, tools/list, tools/call on all 141 tools).
+// Code (initialize 2025-11-25, tools/list, tools/call on all 142 tools).
 // If rmcp 3.8.0 is not on the index at first build, fall back to 3.7 —
 // ServerConfig exists in both.
 use crate::diag::diag_eprintln;
@@ -1438,7 +1438,7 @@ async fn auth_middleware(
 /// the corruption hits every tool that returns non-ASCII text, not just
 /// transform-concentrations. Appending `; charset=utf-8` here, the one
 /// shared path every MCP response flows through, fixes the echo for all
-/// 141 tools. Returns the new header value, or `None` when the type is
+/// 142 tools. Returns the new header value, or `None` when the type is
 /// already labelled or is not one of the textual MCP response types.
 fn utf8_charset(content_type: &str) -> Option<String> {
     let lower = content_type.to_ascii_lowercase();
@@ -1956,10 +1956,10 @@ impl ServerHandler for TiterMcpServer {
             .with_server_info(Implementation::new("titer", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Titer is a local-only scientific data-analysis app (a GraphPad Prism alternative). \
-                It exposes up to 141 tools, gated by the allowlist in Settings → AI Connections \
-                (contract §12): most groups are on by default (95 tools); destructive, export, cloud, project, \
+                It exposes up to 142 tools, gated by the allowlist in Settings → AI Connections \
+                (contract §12): most groups are on by default (96 tools); destructive, export, cloud, project, \
                 feedback and flow groups are opt-in, and the user can change groups there — a tool that is not listed cannot be called. \
-                42 of the 141 are read-only and 99 are not (they change the project, write files, use the clipboard, or reach the network). \
+                43 of the 142 are read-only and 99 are not (they change the project, write files, use the clipboard, or reach the network). \
                 Read-only: titer_list_projects (projects, tables, analyses, graphs, figures, info sheets), \
                 titer_project_summary (the same discovery, as counts plus ids and names), \
                 titer_search (find a node by name), \
@@ -1975,7 +1975,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_layouts (the project's saved graph layouts, with the style each carries), \
                 titer_list_table_folders (the project's table folders and which tables sit in each), \
                 titer_list_tabs (the window's open tabs, with the active one), \
-                titer_sample_size_power (sample size & power math — pure computation, no data table), \
+                titer_sample_size_power (sample size & power math — pure computation, no data table), titer_run_workbench_calculator (all 31 Scientific Workbench calculators — ELISA, serial dilution, buffer, qPCR, ROC, plate layout and more; call with tool_id "list" for example inputs), \
                 titer_recommend_tests (guided test advisor — ranked statistical test recommendations with optional table compatibility), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the Preferences-dialog settings, object settings included, plus feedback sharing read-only), \

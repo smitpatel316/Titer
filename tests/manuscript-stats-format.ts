@@ -128,4 +128,16 @@ check("sweep-176 B11: exact CLD for 13 groups; >32 groups refused instead of ove
   assert.ok("error" in formatManuscriptStats(many, { adjustment: "none" }));
 });
 
-console.log(`\n${passed}/5 checks passed.`);
+check("CodeRabbit #639: NUL-containing group names do not collide pair keys", () => {
+  const groups = ["A", "A\u0000B", "B\u0000C", "C"];
+  const comparisons = [];
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      comparisons.push({ id: `nul-${i}-${j}`, groupA: groups[i]!, groupB: groups[j]!, pValue: 0.5 });
+    }
+  }
+  const res = formatManuscriptStats(comparisons, { adjustment: "none" });
+  assert.ok(!("error" in res));
+});
+
+console.log(`\n${passed}/6 checks passed.`);

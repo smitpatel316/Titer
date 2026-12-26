@@ -2170,6 +2170,18 @@ pub struct SampleSizePowerArgs {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct WorkbenchCalculatorArgs {
+    /// Window label of the project ("project-1"); omit for the front project. A project must be open — the calculation runs as a job in a project window.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// Scientific Workbench tool id (e.g. serial-dilution, elisa-4pl, buffer-calculator), or "list" to list all 31 tools with example inputs.
+    pub tool_id: String,
+    /// JSON object mirroring the tool engine's input fields. Use tool_id "list" for per-tool example inputs.
+    #[serde(default)]
+    pub input: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ApplyMethodArgs {
     /// Window label of the project ("project-1"); omit for the front project.
     #[serde(default)]

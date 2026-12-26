@@ -201,7 +201,7 @@ export function formatManuscriptStats(
     const seenPairs = new Set<string>();
     for (const c of comparisons) {
       const pairKey =
-        c.groupA < c.groupB ? `${c.groupA}\u0000${c.groupB}` : `${c.groupB}\u0000${c.groupA}`;
+        JSON.stringify(c.groupA < c.groupB ? [c.groupA, c.groupB] : [c.groupB, c.groupA]);
       if (seenPairs.has(pairKey)) {
         return {
           error: `Duplicate comparison for pair "${c.groupA}" vs "${c.groupB}"; supply each pair exactly once.`,
@@ -244,7 +244,7 @@ export function formatManuscriptStats(
     // treated as non-significant (and share a CLD letter) by omission.
     const supplied = new Set(
       comparisons.map((c) =>
-        c.groupA < c.groupB ? `${c.groupA}\u0000${c.groupB}` : `${c.groupB}\u0000${c.groupA}`,
+        JSON.stringify(c.groupA < c.groupB ? [c.groupA, c.groupB] : [c.groupB, c.groupA]),
       ),
     );
     const missing: string[] = [];
@@ -252,7 +252,7 @@ export function formatManuscriptStats(
       for (let j = i + 1; j < groups.length; j++) {
         const a = groups[i]!;
         const b = groups[j]!;
-        const pairKey = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+        const pairKey = JSON.stringify(a < b ? [a, b] : [b, a]);
         if (!supplied.has(pairKey)) missing.push(`${a} vs ${b}`);
       }
     }

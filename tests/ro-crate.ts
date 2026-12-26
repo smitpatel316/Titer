@@ -332,6 +332,8 @@ await check("sweep176 E20: sparse arrays hash distinctly, schema v2", async () =
   ok(canonicalJson(sparseMid) !== canonicalJson([1, undefined, 3]));
   const provenance = await buildProjectProvenance(SAMPLE_PROJECT, { generatedAt: "2026-12-25T00:00:00Z" });
   strictEqual(provenance.schemaVersion, 2);
+});
+
 await check("crate project.hlx carries scripts/layouts/folders/name/unknowns (sweep 176 D6)", async () => {
   const res = await buildRoCrateArchive(
     {

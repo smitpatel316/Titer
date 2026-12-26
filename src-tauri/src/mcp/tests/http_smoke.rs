@@ -17,7 +17,7 @@ use super::*;
 async fn mcp_smoke_job_plumbing_over_http() {
     let state = job_state();
     // The allowlist gates tools/list and tools/call (contract §12):
-    // this test drives all 141 tools, so it enables every group first.
+    // this test drives all 142 tools, so it enables every group first.
     // The default-allowlist behaviour is covered by
     // `mcp_smoke_allowlist_default_over_http` below.
     let allowlist_dir = allowlist_scratch_dir(
@@ -70,8 +70,8 @@ async fn mcp_smoke_job_plumbing_over_http() {
         list["result"]["tools"].as_array().expect("tools").iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        141,
-        "ten read tools + four read-more tools + four discovery tools + ten project tools + five tab tools + twenty table tools + eighteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + nine export tools + nine cloud tools + seven destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
+        142,
+        "ten read tools + four read-more tools + four discovery tools + ten project tools + five tab tools + twenty table tools + nineteen analysis tools (incl. three job tools) + twenty-nine graph/figure/info-sheet/drawing/floating-note/layout tools (incl. the titer_create_graph alias) + nine export tools + nine cloud tools + seven destructive tools + nine flow tools + five settings tools + two feedback tools: {names:?}"
     );
     assert!(names.contains(&"titer_list_backups"), "titer_list_backups missing from tools/list: {names:?}");
     assert!(names.contains(&"titer_repoint_analysis"), "titer_repoint_analysis missing from tools/list: {names:?}");
@@ -185,6 +185,7 @@ async fn mcp_smoke_job_plumbing_over_http() {
     for name in [
         "titer_simulate_data",
         "titer_sample_size_power",
+        "titer_run_workbench_calculator",
         "titer_recommend_tests",
         "titer_apply_method",
         "titer_apply_wand",

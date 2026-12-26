@@ -11,7 +11,7 @@
 // (src-tauri/src/mcp/settings.rs ALLOWLIST_GROUPS +
 // ALLOWLIST_DEFAULT_GROUPS) in the test process, not hand-copied: if a
 // tool/group/default changes in Rust, this spec's expectations move
-// with it, and the pinned totals (141 tools, 95 default-on) fail until
+// with it, and the pinned totals (142 tools, 96 default-on) fail until
 // the dialog copy and this pin are updated together.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "./fixtures";
@@ -107,7 +107,7 @@ async function setCalls(page: Page): Promise<string[][]> {
   );
 }
 
-test("MCP tools/list surface: Permissions lists the real registry, 95 of 141 on by default", async ({ page }) => {
+test("MCP tools/list surface: Permissions lists the real registry, 96 of 142 on by default", async ({ page }) => {
   const { groups, defaults } = parseRegistry();
   const allTools = groups.flatMap((g) => g.tools);
   // Registry invariants the advertised tools/list relies on: every tool

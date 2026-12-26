@@ -7,6 +7,7 @@ import {
 } from "../src/stats/survival/survival-power";
 
 let checks = 0;
+const hasError = (v: unknown): boolean => typeof v === "object" && v !== null && "error" in v;
 const check = (name: string, fn: () => void) => {
   fn();
   checks++;
@@ -48,9 +49,9 @@ check("refuses HR=1 and HR<=0 loudly", () => {
 check("sweep176 A7/A15: power at/below alpha/2 and unvalidated power-for-events refused", () => {
   ok("error" in computeSurvivalSampleSize({ hazardRatio: 0.5, alpha: 0.05, power: 0.01 }));
   ok("error" in computeSurvivalSampleSize({ hazardRatio: 0.5, alpha: 0.6, power: 0.8 }));
-  ok("error" in computeSurvivalPowerForEvents(66, 0.5, { allocationRatio: -1 }));
-  ok("error" in computeSurvivalPowerForEvents(66, 0.5, { alpha: 0 }));
-  ok("error" in computeSurvivalPowerForEvents(66, 0.5, { alpha: 1.5 }));
+  ok(hasError(computeSurvivalPowerForEvents(66, 0.5, { allocationRatio: -1 })));
+  ok(hasError(computeSurvivalPowerForEvents(66, 0.5, { alpha: 0 })));
+  ok(hasError(computeSurvivalPowerForEvents(66, 0.5, { alpha: 1.5 })));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

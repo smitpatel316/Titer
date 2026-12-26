@@ -35,16 +35,16 @@ const read = (rel: string) => readFileSync(join(REPO, rel), "utf8");
 const mcp = readRustMcpSource(REPO);
 const tools = [...mcp.matchAll(/name = "(titer_[a-z0-9_]+)"/g)].map((m) => m[1]);
 const uniqueTools = [...new Set(tools)];
-check("141 tools registered, no duplicates", tools.length === 141 && uniqueTools.length === 141, `${tools.length} names, ${uniqueTools.length} unique`);
+check("142 tools registered, no duplicates", tools.length === 142 && uniqueTools.length === 142, `${tools.length} names, ${uniqueTools.length} unique`);
 const readOnly = (mcp.match(/read_only_hint = true/g) ?? []).length;
 const mutating = (mcp.match(/read_only_hint = false/g) ?? []).length;
-check("42 read-only / 99 mutating", readOnly === 42 && mutating === 99, `${readOnly}/${mutating}`);
+check("43 read-only / 99 mutating", readOnly === 43 && mutating === 99, `${readOnly}/${mutating}`);
 
 const settings = read("src-tauri/src/mcp/settings.rs");
 const groupBlocks = [...settings.matchAll(/id: "([a-z_]+)",[\s\S]*?tools: &\[([\s\S]*?)\],\n    \}/g)];
 const grouped = groupBlocks.flatMap(([, , list]) => [...list.matchAll(/"(titer_[a-z0-9_]+)"/g)].map((m) => m[1]));
 check("14 allowlist groups cover every tool exactly once",
-  groupBlocks.length === 14 && grouped.length === 141 && new Set(grouped).size === 141 &&
+  groupBlocks.length === 14 && grouped.length === 142 && new Set(grouped).size === 142 &&
   [...grouped].sort().join() === [...uniqueTools].sort().join(),
   `${groupBlocks.length} groups, ${grouped.length} grouped`);
 const defaultGroups = [...settings.match(/ALLOWLIST_DEFAULT_GROUPS: &\[&str\] = &\[([\s\S]*?)\];/)![1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
@@ -58,7 +58,7 @@ check("96 default-on tools (opt-in: destructive/export/cloud/project/feedback/fl
 // ── 2. Dispatch cases + classification ───────────────────────────────
 const dispatch = read("src/store/mcp-dispatch.ts");
 const cases = [...dispatch.matchAll(/case "([a-z0-9-]+)":/g)].map((m) => m[1]);
-check("111 dispatch cases, no duplicates", cases.length === 111 && new Set(cases).size === 111, `${cases.length} cases`);
+check("112 dispatch cases, no duplicates", cases.length === 112 && new Set(cases).size === 112, `${cases.length} cases`);
 const classified = (pattern: RegExp) => [...dispatch.match(pattern)![1].matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
 const operations = [...dispatch.match(/MCP_ACTION_OPERATIONS[^=]*= \{([\s\S]*?)\n\};/)![1].matchAll(/^  "([a-z0-9-]+)":/gm)].map((m) => m[1]);
 const readonly = classified(/MCP_READONLY_ACTIONS[^=]*= \[([\s\S]*?)\];/);
@@ -81,7 +81,7 @@ const RUST_NATIVE_TOOLS = [
   "titer_cloud_download", "titer_cloud_upload", "titer_cloud_upload_new", "titer_cloud_create_folder",
   "titer_cloud_move", "titer_list_ai_providers", "titer_set_feedback_sharing",
 ];
-check("31 Rust-native tools; the other 109 dispatch to the frontend (110 cases incl. noop)",
+check("31 Rust-native tools; the other 110 dispatch to the frontend (111 cases incl. noop)",
   RUST_NATIVE_TOOLS.length === 31 && RUST_NATIVE_TOOLS.every((t) => uniqueTools.includes(t)) &&
   uniqueTools.length - RUST_NATIVE_TOOLS.length === cases.length - 1,
   `${uniqueTools.length - RUST_NATIVE_TOOLS.length} dispatched vs ${cases.length} cases`);
