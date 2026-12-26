@@ -60,7 +60,12 @@ export function detectOutliers(
     tukeyMultiplier?: number;
   },
 ): OutlierSuiteResult | { error: string } {
-  const clean = values.filter((v) => typeof v === "number" && Number.isFinite(v));
+  // Carry each value's index in the caller's array through the filter,
+  // so reported indices are not shifted by dropped non-finite values.
+  const entries = values
+    .map((v, index) => ({ v, index }))
+    .filter((e) => typeof e.v === "number" && Number.isFinite(e.v));
+  const clean = entries.map((e) => e.v);
   if (clean.length < 3) {
     return { error: "At least 3 finite numeric values are required for outlier detection." };
   }
@@ -112,7 +117,7 @@ export function detectOutliers(
     points = clean.map((v, i) => {
       const isOutlier = i === maxIdx && maxG > gCrit;
       return {
-        index: i,
+        index: entries[i]!.index,
         value: v,
         score: scores[i]!,
         isOutlier,
@@ -131,12 +136,24 @@ export function detectOutliers(
     thresholdLabel = `Fence [${loMild.toFixed(2)}, ${hiMild.toFixed(2)}] (${tukeyK}×IQR)`;
 
     points = clean.map((v, i) => {
-      const dist = v < q1 ? q1 - v : v > q3 ? v - q3 : 0;
-      const score = iqr > 0 ? dist / iqr : v < loMild || v > hiMild ? Infinity : 0;
+      // Signed distance beyond the quartiles, in IQR units; at IQR = 0
+      // the sign still says which side of the median the point is on.
+      const score =
+        iqr > 0
+          ? v < q1
+            ? -(q1 - v) / iqr
+            : v > q3
+              ? (v - q3) / iqr
+              : 0
+          : v < before.median
+            ? -Infinity
+            : v > before.median
+              ? Infinity
+              : 0;
       const isOutlier = iqr > 0 ? v < loMild || v > hiMild : v !== before.median;
       const extreme = iqr > 0 ? v < loExt || v > hiExt : isOutlier;
       return {
-        index: i,
+        index: entries[i]!.index,
         value: v,
         score,
         isOutlier,
@@ -155,10 +172,12 @@ export function detectOutliers(
           ? (0.6745 * (v - before.median)) / mad
           : v === before.median
             ? 0
-            : Infinity;
+            : v < before.median
+              ? -Infinity
+              : Infinity;
       const isOutlier = Math.abs(mScore) > modZThresh;
       return {
-        index: i,
+        index: entries[i]!.index,
         value: v,
         score: mScore,
         isOutlier,

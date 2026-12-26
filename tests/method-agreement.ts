@@ -48,4 +48,17 @@ check("proportional scaling detects significant proportional bias and refuses mi
   ok("error" in computeMethodAgreement([1, 2], [1, 2]));
 });
 
+check("sweep176 A8: CCC CI null (not NaN / zero-width) at r = 0 and n = 3", () => {
+  const zeroR = computeMethodAgreement([1, 2, 3, 4], [2, 4, 1, 3]);
+  ok(!("error" in zeroR));
+  strictEqual(zeroR.pearsonR, 0);
+  strictEqual(zeroR.linsCcc, 0);
+  strictEqual(zeroR.linsCccCiLow, null);
+  strictEqual(zeroR.linsCccCiHigh, null);
+  const n3 = computeMethodAgreement([1, 2, 3], [1, 2, 4]);
+  ok(!("error" in n3));
+  strictEqual(n3.linsCccCiLow, null);
+  strictEqual(n3.linsCccCiHigh, null);
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

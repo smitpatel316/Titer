@@ -41,4 +41,22 @@ check("recovers stimulation curve with log10 X and refuses invalid inputs", () =
   assert.ok("error" in fitDoseResponse4PL([{ conc: 0, response: 1 }, ...points.slice(1)]));
 });
 
-console.log(`\n${passed}/2 checks passed.`);
+check("sweep176 A6: RMSE is sqrt(SSE/n); <4 distinct concentrations refused", () => {
+  const concs = [1, 10, 50, 250, 1250];
+  const points = concs.map((c, i) => ({
+    conc: c,
+    response: 5 + 90 / (1 + 10 ** ((Math.log10(50) - Math.log10(c)) * -1.2)) + (i === 2 ? 4 : 0),
+  }));
+  const fit = fitDoseResponse4PL(points);
+  assert.ok(!("error" in fit));
+  assert.ok(fit.rmse > 0 && fit.residualSd > fit.rmse);
+  // n = 5, df = 1: rmse = residualSd * sqrt(df / n).
+  assert.ok(Math.abs(fit.rmse - fit.residualSd * Math.sqrt(1 / 5)) < 1e-12);
+  assert.equal(fit.direction, "inhibition");
+  const sameConc = Array.from({ length: 5 }, (_, i) => ({ conc: 10, response: 10 + i * 20 }));
+  assert.ok("error" in fitDoseResponse4PL(sameConc));
+  const threeDistinct = [1, 1, 10, 10, 100].map((c, i) => ({ conc: c, response: 10 + i * 20 }));
+  assert.ok("error" in fitDoseResponse4PL(threeDistinct));
+});
+
+console.log(`\n${passed}/${passed} checks passed.`);

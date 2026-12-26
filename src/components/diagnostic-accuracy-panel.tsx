@@ -6,7 +6,7 @@ import {
   type DiagnosticCounts,
 } from "../stats/contingency/diagnostic-accuracy";
 
-const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
 
 export function DiagnosticAccuracyPanel({
   initialCounts = { tp: 85, fn: 15, fp: 10, tn: 90 },

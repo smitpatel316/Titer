@@ -74,8 +74,13 @@ export async function runNcaAnalysis(
       row(`${p}AUC extrapolated (%)`, r.pctExtrapObs),
       row(`${p}MRT0-last`, r.mrtLast),
       row(`${p}MRT0-inf`, r.mrtInf),
-      ...(r.clObs !== undefined ? [row(`${p}CL/F`, r.clObs)] : []),
-      ...(r.vzObs !== undefined ? [row(`${p}Vz/F`, r.vzObs)] : []),
+      // IV bolus has no bioavailability factor: CL/Vz, not CL/F, Vz/F.
+      ...(r.clObs !== undefined
+        ? [row(`${p}${params.route === "iv-bolus" ? "CL" : "CL/F"}`, r.clObs)]
+        : []),
+      ...(r.vzObs !== undefined
+        ? [row(`${p}${params.route === "iv-bolus" ? "Vz" : "Vz/F"}`, r.vzObs)]
+        : []),
       ...(r.vssObs !== undefined ? [row(`${p}Vss`, r.vssObs)] : []),
     );
     notes.push(...r.notes.map((note) => (yCols.length > 1 ? `${y.name}: ${note}` : note)));
@@ -91,7 +96,7 @@ export async function runNcaAnalysis(
       " trapezoidal rule; lambda_z is the terminal log-linear slope chosen by adjusted R² (at least 3 points), " +
       "half-life = ln2/lambda_z, and AUC0-inf extrapolates Clast/lambda_z beyond the last sample. " +
       (params.dose === undefined
-        ? "Give a dose in the wizard to also get CL/F and Vz/F."
+        ? `Give a dose in the wizard to also get ${params.route === "iv-bolus" ? "CL and Vz" : "CL/F and Vz/F"}.`
         : `Dose ${params.dose} (${params.route === "iv-bolus" ? "IV bolus" : "extravascular"}).`) +
       (notes.length ? " " + notes.join(" ") : ""),
   };

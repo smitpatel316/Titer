@@ -23,7 +23,10 @@ export interface FourPlFitResult {
   logEC50CiLow: number | null;
   logEC50CiHigh: number | null;
   rSquared: number;
+  /** sqrt(SSE / n). */
   rmse: number;
+  /** sqrt(SSE / (n - 4)), the residual standard deviation. */
+  residualSd: number;
   iterations: number;
   converged: boolean;
 }
@@ -130,10 +133,17 @@ export function fitDoseResponse4PL(
     ys.push(pt.response);
   }
 
+  if (new Set(logXs).size < 4) {
+    return {
+      error: "At least 4 distinct concentrations are required for 4PL fitting (the curve is otherwise unidentifiable).",
+    };
+  }
   const order = logXs.map((x, i) => ({ x, y: ys[i]! })).sort((a, b) => a.x - b.x);
   const lowMean = (order[0]!.y + order[1]!.y) / 2;
   const highMean = (order[order.length - 1]!.y + order[order.length - 2]!.y) / 2;
-  const direction: "stimulation" | "inhibition" = highMean < lowMean ? "inhibition" : "stimulation";
+  // Seed only: the reported direction comes from the fitted Hill sign
+  // below, so noisy endpoints cannot mislabel the curve (sweep 176 A6).
+  const seedDirection: "stimulation" | "inhibition" = highMean < lowMean ? "inhibition" : "stimulation";
 
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
@@ -141,7 +151,7 @@ export function fitDoseResponse4PL(
     return { error: "Response values are constant; cannot fit a 4PL curve." };
   }
   const midX = order[Math.floor(order.length / 2)]!.x;
-  let params = [minY, maxY, midX, direction === "inhibition" ? -1.0 : 1.0];
+  let params = [minY, maxY, midX, seedDirection === "inhibition" ? -1.0 : 1.0];
   let sse = sseOf(params, logXs, ys);
   let lambda = 1e-2;
   let converged = false;
@@ -201,7 +211,9 @@ export function fitDoseResponse4PL(
   const ssTot = ys.reduce((acc, y) => acc + (y - meanY) ** 2, 0);
   const rSquared = ssTot > 0 ? Math.max(0, 1 - sse / ssTot) : 1;
   const df = n - 4;
-  const rmse = Math.sqrt(sse / df);
+  const rmse = Math.sqrt(sse / n);
+  const residualSd = Math.sqrt(sse / df);
+  const direction: "stimulation" | "inhibition" = hillSlope! < 0 ? "inhibition" : "stimulation";
 
   // Covariance matrix (J^T J)^-1 * (sse / df) for logEC50 SE & 95% CI
   let logEC50Se: number | null = null;
@@ -249,6 +261,7 @@ export function fitDoseResponse4PL(
     logEC50CiHigh,
     rSquared,
     rmse,
+    residualSd,
     iterations,
     converged,
   };

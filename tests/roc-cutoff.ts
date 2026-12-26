@@ -64,4 +64,44 @@ check("refuses single-class data, invalid prevalence, and mismatched DeLong leng
   assert.ok("error" in comparePairedRocCurves(["1", "0"], [1], [1, 2], "1"));
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+check("sweep176 A9: perfect vs perfectly-reversed DeLong z is +Infinity, p = 0", () => {
+  const labels = ["1", "1", "1", "0", "0", "0"];
+  const cmp = comparePairedRocCurves(labels, [9, 8, 7, 3, 2, 1], [1, 2, 3, 7, 8, 9], "1");
+  assert.ok(!("error" in cmp));
+  assert.equal(cmp.deltaAuc, 1);
+  assert.equal(cmp.seDelta, 0);
+  assert.equal(cmp.z, Infinity);
+  assert.equal(cmp.pValue, 0);
+});
+
+check("sweep176 A14: stray truth label, out-of-range target refused; unmet target flagged", () => {
+  const stray = [
+    { label: "1", score: 9 },
+    { label: "0", score: 2 },
+    { label: "2", score: 5 },
+  ];
+  assert.ok("error" in analyzeRocCutoffs(stray, "1"));
+  assert.ok(
+    "error" in comparePairedRocCurves(["1", "1", "0", "2"], [9, 8, 2, 5], [9, 8, 2, 5], "1"),
+  );
+  const pairs = [
+    { label: "1", score: 5 },
+    { label: "1", score: 4 },
+    { label: "0", score: 9 },
+    { label: "0", score: 1 },
+  ];
+  assert.ok(
+    "error" in analyzeRocCutoffs(pairs, "1", { criterion: "target-sensitivity", targetValue: 1.5 }),
+  );
+  const unmet = analyzeRocCutoffs(pairs, "1", {
+    criterion: "target-specificity",
+    targetValue: 1,
+  });
+  assert.ok(!("error" in unmet));
+  assert.equal(unmet.targetMet, false);
+  const youden = analyzeRocCutoffs(pairs, "1", { criterion: "youden" });
+  assert.ok(!("error" in youden));
+  assert.equal(youden.targetMet, null);
+});
+
+console.log(`\n${passed}/${passed} checks passed.`);

@@ -51,4 +51,30 @@ check("refuses < 4 points or negative substrate loudly", () => {
   ]));
 });
 
+check("sweep176 A13: large-scale Vmax/Km not capped at e^20", () => {
+  const sVals = [0, 2, 5, 10, 15, 30, 60, 120];
+  const bigV = sVals.map((s) => ({
+    substrate: s,
+    velocity: s === 0 ? 0 : (1.2e9 * s) / (15 + s),
+  }));
+  const resV = analyzeEnzymeKinetics(bigV);
+  ok(!("error" in resV));
+  ok(
+    Math.abs(resV.michaelisMenten.vmax - 1.2e9) / 1.2e9 < 0.001,
+    `Vmax ${resV.michaelisMenten.vmax}`,
+  );
+  close(resV.michaelisMenten.km, 15, 0.05, "MM Km (big Vmax)");
+  const bigS = sVals.map((s) => ({
+    substrate: s * 1e9,
+    velocity: s === 0 ? 0 : (120 * s) / (15 + s),
+  }));
+  const resS = analyzeEnzymeKinetics(bigS);
+  ok(!("error" in resS));
+  ok(
+    Math.abs(resS.michaelisMenten.km - 1.5e10) / 1.5e10 < 0.001,
+    `Km ${resS.michaelisMenten.km}`,
+  );
+  close(resS.michaelisMenten.vmax, 120, 0.05, "MM Vmax (big Km)");
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);
