@@ -52,6 +52,14 @@ import type { AiChatMessage } from "../lib/ai-chat-session";
 import { confirmDelete, openLink } from "../native";
 import { useAiChat, type AiChatContextValue } from "../store/use-ai-chat";
 import { useProjectStore } from "../store/use-project-store";
+import { AiTurnCard } from "./ai-turn-card";
+import {
+  captureAiTurnSnapshot,
+  restoreAiTurnSnapshot,
+  summarizeAiTurnDiff,
+  type AiTurnDiff,
+  type AiTurnSnapshot,
+} from "../lib/ai-chat-context";
 
 export function AiChatPanel() {
   const chat = useAiChat();
@@ -59,7 +67,41 @@ export function AiChatPanel() {
 }
 
 function AiChatThread({ chat }: { chat: AiChatContextValue }) {
-  const { activeNode } = useProjectStore();
+  const project = useProjectStore();
+  const { activeNode } = project;
+  // A5-2: snapshot the document before each AI turn; when the turn
+  // ends, summarize what it changed and offer a single-click revert
+  // (one undo step via applyScript) on the turn card.
+  const turnSnapshot = React.useRef<AiTurnSnapshot | null>(null);
+  const [turnCard, setTurnCard] = React.useState<{ diff: AiTurnDiff; snapshot: AiTurnSnapshot; reverted: boolean } | null>(null);
+  const captureTurn = () => {
+    turnSnapshot.current = captureAiTurnSnapshot({
+      nodes: project.nodes,
+      rootOrder: project.rootOrder,
+      childOrder: project.childOrder,
+      activeNodeId: project.activeNodeId,
+    });
+    setTurnCard(null);
+  };
+  const wasPendingTurn = React.useRef(false);
+  React.useEffect(() => {
+    if (chat.pending) {
+      wasPendingTurn.current = true;
+    } else if (wasPendingTurn.current && turnSnapshot.current) {
+      wasPendingTurn.current = false;
+      const snapshot = turnSnapshot.current;
+      turnSnapshot.current = null;
+      const diff = summarizeAiTurnDiff(snapshot.state, {
+        nodes: project.nodes,
+        rootOrder: project.rootOrder,
+        childOrder: project.childOrder,
+        activeNodeId: project.activeNodeId,
+      });
+      if (diff.totalChanges > 0) setTurnCard({ diff, snapshot, reverted: false });
+    }
+    // project identity changes every edit; the pending edge is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.pending]);
   const [preview, setPreview] = React.useState<ResultSnapshot | null>(null);
   const previewPanel = React.useRef<HTMLDivElement>(null);
   // The Add-result button unmounts while its preview is open, so the
@@ -216,9 +258,11 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
         .map((part) => part.text)
         .join("");
       if (text.trim() === "") return;
+      captureTurn();
       await chat.send(text);
     },
     onReload: async () => {
+      captureTurn();
       await chat.reload();
     },
     onCancel: async () => {
@@ -280,6 +324,18 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 );
               }}
             </ThreadPrimitive.Messages>
+            {turnCard && !chat.pending && (
+              <AiTurnCard
+                diff={turnCard.diff}
+                reverted={turnCard.reverted}
+                onFocusNode={(nodeId) => project.setActiveNode(nodeId)}
+                onRevert={() => {
+                  const restored = restoreAiTurnSnapshot(turnCard.snapshot);
+                  project.applyScript(restored);
+                  setTurnCard({ ...turnCard, reverted: true });
+                }}
+              />
+            )}
             {chat.pending && (
               <p role="status" className="flex items-center gap-2 text-small text-secondary">
                 <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true" />

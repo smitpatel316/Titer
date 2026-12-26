@@ -270,7 +270,7 @@ ok(graphsIndex.graphGlyph("competing-risks-cif") === "lines", "B6 glyph is lines
 ok(Object.keys(graphsIndex.GRAPHS).length === 69, `B6 registry count 69 (got ${Object.keys(graphsIndex.GRAPHS).length})`);
 const readme = readFileSync(fileURLToPath(new URL("../../README.md", import.meta.url)), "utf8");
 ok(
-  readme.includes("**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
+  readme.includes("**70 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
   "B6 README count 69/64 updated",
 );
 

@@ -1994,6 +1994,60 @@ impl TiterMcpServer {
         }
     }
 
+    /// Inspect an exported PDF/EPS/TIFF for journal print readiness
+    /// (G3-1) — read-only, the file is untouched.
+    #[tool(
+        name = "titer_inspect_export_preflight",
+        description = "Inspect an exported figure file (.pdf, .eps or .tiff) for journal print readiness: dimensions in mm, DPI, colour space, embedded/referenced fonts and whether text is outlined as paths. Optional journal (nature, science, cell, pnas, plos) checks the journal's max figure width; require_outlined_text warns when font references remain; TIFF below 300 DPI always warns. Read-only — the file is untouched. Returns the report with ok and warnings.",
+        annotations(
+            title = "Inspect export preflight",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn inspect_export_preflight(
+        &self,
+        Parameters(args): Parameters<ExportPreflightArgs>,
+    ) -> Result<Json<serde_json::Value>, String> {
+        let call_args = serde_json::json!({ "project_id": args.project_id, "path": args.path, "journal": args.journal });
+        let result: Result<serde_json::Value, String> = async {
+            let lower = args.path.to_lowercase();
+            if !(lower.ends_with(".pdf") || lower.ends_with(".eps") || lower.ends_with(".tif") || lower.ends_with(".tiff")) {
+                return Err(format!("Export preflight needs a .pdf, .eps or .tiff file — \u{201c}{}\u{201d} is none of those.", args.path));
+            }
+            if let Some(journal) = &args.journal {
+                if !["nature", "science", "cell", "pnas", "plos"].contains(&journal.as_str()) {
+                    return Err(format!("Unknown journal \u{201c}{journal}\u{201d} — use nature, science, cell, pnas or plos."));
+                }
+            }
+            if !std::path::Path::new(&args.path).is_file() {
+                return Err(format!("No file at \u{201c}{}\u{201d} — check the path and ask again.", args.path));
+            }
+            let project_id = self.state.resolve_project(args.project_id.as_deref())?;
+            let mut job_args = serde_json::json!({ "path": args.path });
+            if let Some(journal) = &args.journal {
+                job_args["journal"] = serde_json::Value::String(journal.clone());
+            }
+            if let Some(require) = args.require_outlined_text {
+                job_args["require_outlined_text"] = serde_json::Value::Bool(require);
+            }
+            self.run_export_job(&project_id, "export-preflight", job_args).await
+        }
+        .await;
+        match result {
+            Ok(out) => {
+                self.state.log_call("titer_inspect_export_preflight", call_args, true, None);
+                Ok(Json(out))
+            }
+            Err(e) => {
+                self.state.log_call("titer_inspect_export_preflight", call_args, false, Some(&e));
+                Err(e)
+            }
+        }
+    }
+
     /// Update a Word/PowerPoint document's Titer graph pictures in
     /// place from the open project. Destructive: it overwrites the
     /// document (unless out_path names a copy).

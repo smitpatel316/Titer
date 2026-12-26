@@ -156,7 +156,11 @@ type Selector =
   | { kind: "export-table-data"; tableId: string; format: TableDataFormat }
   // Compare with Project File (sweep 173 B1): diff against another
   // .hlx and selectively merge, opened from the File menu.
-  | { kind: "project-diff" };
+  | { kind: "project-diff" }
+  // Plate-map microplate import (D4-2b): reader grid + plate map paste-in.
+  | { kind: "plate-import" }
+  // Export print preflight (G3-1): inspect a PDF/EPS/TIFF before submission.
+  | { kind: "export-preflight" };
 
 /** An analysis made for a graph's stars: of the data sets it shows (its wizard's data set
  *  questions answered with them), then chosen for it, the graph staying in front. */

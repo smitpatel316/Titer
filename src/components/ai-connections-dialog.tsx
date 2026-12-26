@@ -644,7 +644,7 @@ export function AiConnectionsDialog() {
               <Disclosure label="Permissions" summary={allowlist ? `${enabledTools} tools enabled` : undefined}>
                 <p className="text-small text-secondary">
                   Most groups are on by default (97 tools). Destructive, export, cloud, project, feedback and
-                  flow stay off until you enable them. There are 41 read-only and 99 that can change data or
+                  flow stay off until you enable them. There are 42 read-only and 99 that can change data or
                   run actions.
                 </p>
                 {allowlist === null ? (

@@ -40,11 +40,13 @@ export interface WhatsNewEntry {
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
     version: "2.24.0",
-    title: "Titer 2.24.0 \u2014 meta-analysis and NCA pharmacokinetics analyses, Prism multiple-logistic round-trip, graph screen-reader summaries",
+    title: "Titer 2.24.0 \u2014 meta-analysis, NCA and drug-synergy analyses, Prism round-trips, plate import and export preflight",
     items: [
-      "New analyses: Meta-analysis pools one effect size + standard error per study (fixed-effects, DerSimonian-Laird or REML random-effects, with Cochran's Q, I\u00b2, tau\u00b2, prediction interval and Egger's asymmetry test) from a Column table; NCA pharmacokinetics summarises XY time\u2013concentration profiles (Cmax, Tmax, AUC/AUMC, lambda_z, half-life, MRT, and CL/F + Vz/F with a dose). Both are in the Analyze picker with checklists, and AI assistants can run them too (66 analysis types now).",
+      "New analyses: Meta-analysis pools one effect size + standard error per study (fixed-effects, DerSimonian-Laird or REML random-effects, with Cochran's Q, I\u00b2, tau\u00b2, prediction interval and Egger's asymmetry test) from a Column table; NCA pharmacokinetics summarises XY time\u2013concentration profiles (Cmax, Tmax, AUC/AUMC, lambda_z, half-life, MRT, and CL/F + Vz/F with a dose). Both are in the Analyze picker with checklists, and AI assistants can run them too (67 analysis types now, with drug-combination synergy below).",
       "Prism: multiple logistic regression, Bland-Altman, Deming regression and area under curve now write to .prism and import back \u2014 captured and proofed against real Prism 11.2 (converged logistic fit with profile-likelihood intervals, including on Column-format tables as Prism itself runs it).",
       "Accessibility: every graph now carries a visually hidden screen-reader summary \u2014 a per-series numeric table (N, min, max, mean, median) with no extra tab stops.",
+      "Drug combination synergy: a Grouped dose matrix (row titles = drug A doses, group titles = drug B doses) scores Bliss, HSA, Loewe and ZIP delta with a synergy heatmap graph; File \u25b8 Import Microplate with Plate Map merges reader grids with a plate map in one dialog; File \u25b8 Export Print Preflight checks a PDF/EPS/TIFF export against journal width, DPI and outlined-text rules; and AI chat turns now show a change card with one-click revert.",
+      "Also in this release: mixed-effects post-hoc contrasts (Kenward-Roger and Satterthwaite), MCP workflow prompts and read-only resources for AI assistants, fontless PDF/EPS text-as-paths export, four synthetic domain starter projects, and an i18n locale foundation.",
       "Gate hardening: the full E2E suite retries a load-flaked spec once and reports it as flaky instead of failing the release gate on a rotating timeout; targeted per-change runs stay strict.",
     ],
   },

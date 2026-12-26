@@ -228,3 +228,28 @@ export function buildSynergyHeatmapData(
     plotlyLayout,
   };
 }
+
+// Batch 7 wiring: the synergy heatmap as a first-class graph type on a
+// Grouped dose-matrix table (row titles = drug A doses, group titles =
+// drug B doses). Bliss delta by default; an unparseable matrix draws
+// empty axes rather than throwing (the analysis names the bad title).
+import { computeDrugSynergy } from "../../stats/grouped/drug-synergy";
+import { synergyInputFromColumns } from "../../stats/grouped/drug-synergy-run";
+import type { GraphFigure, GraphModule } from ".";
+
+function build(columns: Parameters<GraphModule["build"]>[0], _options: Parameters<GraphModule["build"]>[1], _paint: Parameters<GraphModule["build"]>[2], titles?: (string | null)[]): GraphFigure {
+  const input = synergyInputFromColumns(columns, titles ?? []);
+  if ("error" in input) return { data: [], layout: { xaxis: { title: { text: "Drug B dose" } }, yaxis: { title: { text: "Drug A dose" } } } };
+  const result = computeDrugSynergy(input);
+  if ("error" in result) return { data: [], layout: {} };
+  const heat = buildSynergyHeatmapData(input, result, { model: "bliss" });
+  return { data: heat.plotlyData, layout: heat.plotlyLayout };
+}
+
+export const synergyHeatmap: GraphModule = {
+  label: "Synergy heatmap",
+  family: "grouped",
+  axes: () => ({ x: "labels", y: "labels" }),
+  points: () => false,
+  build,
+};

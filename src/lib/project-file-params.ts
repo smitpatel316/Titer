@@ -310,6 +310,7 @@ export const PARAMS = {
   dose: "number",
   route: ["extravascular", "iv-bolus"],
   aucMethod: ["linear-up-log-down", "linear"],
+  responseType: ["inhibition", "viability"],
 } satisfies Record<ParamKey, ParamKind>;
 
 export const PARAM_DEFAULTS: Record<string, Record<string, unknown>> = {
@@ -546,6 +547,7 @@ export const PARAM_KEYS_BY_ANALYSIS: Record<string, readonly ParamKey[]> = {
   "bland-altman": ["sets"],
   "meta-analysis": ["method", "sets"],
   "nca-pk": ["dose", "route", "aucMethod", "sets"],
+  "drug-synergy": ["responseType", "sets"],
   icc: ["sets"],
   kappa: ["sets"],
   "roc-curve": ["truth", "score", "positive", "sets"],

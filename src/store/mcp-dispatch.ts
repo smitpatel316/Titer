@@ -53,6 +53,7 @@ import {
   executeExportGraph,
   executeExportOffice,
   executeInspectOffice,
+  executeExportPreflight,
   executeRelinkOffice,
   executeExportTableData,
 } from "./mcp-export";
@@ -293,6 +294,7 @@ export const MCP_ACTION_OPERATIONS: Readonly<Record<string, Operation>> = {
 export const MCP_READONLY_ACTIONS: readonly string[] = [
   "noop",
   "inspect-office",
+  "export-preflight",
   "list-plugin-analyses",
   "check-table-compatibility",
   "list-flow-gates",
@@ -605,6 +607,8 @@ export async function executeJob(job: McpJob, deps: JobDeps): Promise<JobComplet
       return executeExportOffice(job, toExportDeps(deps));
     case "inspect-office":
       return executeInspectOffice(job, toExportDeps(deps));
+    case "export-preflight":
+      return executeExportPreflight(job, toExportDeps(deps));
     case "relink-office":
       return executeRelinkOffice(job, toExportDeps(deps));
     case "export-table-data":

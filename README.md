@@ -133,7 +133,7 @@ And a spreadsheet that feels like one:
 
 ### Analyses
 
-**66 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
+**67 analyses**, together covering the analyses in GraphPad Prism 10's catalogue,
 and Titer adds a few of its own, like K-means clustering. The numbers themselves are checked against
 Prism's own saved results and against reference values: the main test suite
 alone runs over 2,100 checks — alongside Prism-format, Prism-write,
@@ -198,7 +198,7 @@ reference-result, parity and package suites — and is green.
 
 ### Graphs
 
-**69 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
+**70 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types), all drawn from your tables and analyses:
 
 - **Column and grouped data:** dot plots, before-and-after plots, box and violin plots,
   mean-with-error plots, grouped bars, grouped scatter, grouped before-and-after,
@@ -419,9 +419,9 @@ to a small server that runs only on your machine.
 
 **Good to know:** the server only listens on your own machine (`127.0.0.1`) and never sends your
 data anywhere. It uses a private token — keep it private, and if you regenerate it in Settings,
-reconnect your assistant. It offers 140 tools: 41 only read, 99 that can change data or run actions
+reconnect your assistant. It offers 141 tools: 42 only read, 99 that can change data or run actions
 (run an analysis, build a graph, export, save, delete) — your AI tool's own approval settings decide
-when it asks first. 97 of those tools are on by default; the destructive, export, cloud, project,
+when it asks first. 98 of those tools are on by default; the destructive, export, cloud, project,
 feedback and flow groups are opt-in in Settings → AI Connections, so enable the Project and Export
 groups for the examples above (open a project, export a PNG). Box cloud tools need a Box account connected in Settings → Connected
 Storage; without one they tell you to connect first.

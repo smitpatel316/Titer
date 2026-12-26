@@ -322,6 +322,11 @@ export function answersFromParams(
         route: storedString(p, "route") ?? "extravascular",
         aucMethod: storedString(p, "aucMethod") ?? "linear-up-log-down",
       };
+    case "drug-synergy":
+      return {
+        sets: storedStrings(p, "sets") ?? [],
+        responseType: storedString(p, "responseType") ?? "inhibition",
+      };
     case "roc-curve": {
       const out: Answers = {
         truth: storedString(p, "truth") ?? "",

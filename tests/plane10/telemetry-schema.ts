@@ -365,12 +365,12 @@ check("assertAllowlisted rejects every deviation and never echoes poisoned value
   }
 });
 
-check("union value lists stay in sync with the 66 analysis types and 69 graph types", () => {
-  strictEqual(ANALYSIS_TYPE_VALUES.length, 66);
+check("union value lists stay in sync with the 67 analysis types and 70 graph types", () => {
+  strictEqual(ANALYSIS_TYPE_VALUES.length, 67);
   strictEqual(new Set(ANALYSIS_TYPE_VALUES).size, 66, "no duplicate analysis types");
   strictEqual(ANALYSIS_TYPE_VALUES[0], "descriptive-statistics");
   strictEqual(ANALYSIS_TYPE_VALUES[65], "plot-function");
-  strictEqual(GRAPH_TYPE_VALUES.length, 69);
+  strictEqual(GRAPH_TYPE_VALUES.length, 70);
   strictEqual(new Set(GRAPH_TYPE_VALUES).size, 69, "no duplicate graph types");
   strictEqual(GRAPH_TYPE_VALUES[0], "individual");
   strictEqual(GRAPH_TYPE_VALUES[53], "radar");

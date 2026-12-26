@@ -581,6 +581,10 @@ export function useAppMenu(doc: DocumentActions) {
           { text: "Import Prism File…", action: () => void latest.current.doc.importPrism() },
           { text: "Import Data File…", action: () => void latest.current.doc.importData() },
           { text: "Import FCS File…", action: () => void latest.current.doc.importFcs() },
+          {
+            text: "Import Microplate with Plate Map…",
+            action: () => latest.current.store.openSelector({ kind: "plate-import" }),
+          },
           { text: "Import FlowJo Workspace…", action: () => void latest.current.doc.importWsp() },
           { text: "Update Graphs in Word/PowerPoint…", action: () => void latest.current.doc.updateOfficeGraphs() },
           { text: "Merge…", action: () => void latest.current.doc.mergeProject() },
@@ -697,6 +701,10 @@ export function useAppMenu(doc: DocumentActions) {
             action: () => latest.current.store.openSelector({ kind: "save-template", templateKind: "method" }),
           },
           sep,
+          {
+            text: "Export Print Preflight…",
+            action: () => latest.current.store.openSelector({ kind: "export-preflight" }),
+          },
           {
             text: "Export All Graphs…",
             enabled: Object.values(nodes).some((n) => n.type === "graph" || n.type === "figure"),

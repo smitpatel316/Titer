@@ -763,6 +763,30 @@
       "Every model needs X + at least 2 Y series (control + at least 1 shifted curve; full agonist + at least 1 partial agonist)"
     ]
   },
+  "drug-synergy": {
+    "label": "Drug combination synergy (Bliss / HSA / Loewe / ZIP)",
+    "min_columns": 2,
+    "offered_on": [
+      "grouped"
+    ],
+    "params": [
+      {
+        "name": "responseType",
+        "type": "string",
+        "enum": [
+          "inhibition",
+          "viability"
+        ],
+        "required": false
+      },
+      {
+        "name": "sets",
+        "type": "string[]",
+        "required": false,
+        "description": "Data sets (columns, or a grouped table's groups) the analysis runs on; omitted: all of them (the first two for a two-group test)."
+      }
+    ]
+  },
   "enzyme-inhibition": {
     "label": "Enzyme kinetics — Inhibition",
     "min_columns": 2,

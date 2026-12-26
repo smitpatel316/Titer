@@ -59,6 +59,7 @@ export type GraphType =
   | "roc-curve"
   | "observed-fitted"
   | "covariance-heatmap"
+  | "synergy-heatmap"
   | "smooth-curve"
   | "estimation-plot"
   | "scree-plot"

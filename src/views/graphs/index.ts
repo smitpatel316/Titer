@@ -55,6 +55,7 @@ import { blandAltmanGraph } from "./bland-altman";
 import { rocCurveGraph } from "./roc-curve";
 import { observedFitted, OBSERVED_FITTED_SERIES } from "./observed-fitted";
 import { covarianceHeatmap } from "./covariance-heatmap";
+import { synergyHeatmap } from "./synergy-heatmap";
 import { screePlot, SCREE_SERIES } from "./scree-plot";
 import { pcaBiplot, PCA_BIPLOT_SERIES } from "./pca-biplot";
 import { kmeansScatter } from "./kmeans-scatter";
@@ -369,6 +370,7 @@ export const GRAPHS: Record<GraphType, GraphModule> = {
   "roc-curve": rocCurveGraph,
   "observed-fitted": observedFitted,
   "covariance-heatmap": covarianceHeatmap,
+  "synergy-heatmap": synergyHeatmap,
   "scree-plot": screePlot,
   "pca-biplot": pcaBiplot,
   "kmeans-scatter": kmeansScatter,
@@ -813,6 +815,7 @@ export const GRAPH_OPTIONS_BY_TABLE: Record<TableType, SelectorOption<GraphType>
     "grouped-stacked",
     "grouped-hbars",
     "heatmap",
+    "synergy-heatmap",
     "volcano",
     "density-plot",
     "ridgeline-plot",

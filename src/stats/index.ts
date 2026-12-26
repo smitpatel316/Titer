@@ -47,6 +47,7 @@ import type {
   RocParams,
   MetaAnalysisParams,
   NcaParams,
+  DrugSynergyParams,
   ShapiroWilkParams,
   SplineLowessParams,
   SmoothDifferentiateIntegrateParams,
@@ -114,6 +115,7 @@ import { runSelectTransform } from "./multiple/select-transform";
 import { runMixedEffects } from "./mixed/mixed-effects";
 import { runBlandAltman } from "./column/bland-altman";
 import { runMetaAnalysisAnalysis } from "./column/meta-analysis-run";
+import { runDrugSynergyAnalysis } from "./grouped/drug-synergy-run";
 import { runNcaAnalysis } from "./xy/nca-run";
 import { runIcc } from "./column/icc";
 import { runKappa } from "./column/kappa";
@@ -494,6 +496,11 @@ export const ANALYSES: Record<AnalysisType, Analysis> = {
     label: "NCA pharmacokinetics (AUC, half-life, clearance)",
     minColumns: 2,
     run: (c, p) => runNcaAnalysis(c, p as NcaParams),
+  },
+  "drug-synergy": {
+    label: "Drug combination synergy (Bliss / HSA / Loewe / ZIP)",
+    minColumns: 2,
+    run: (c, p, t) => runDrugSynergyAnalysis(c, p as DrugSynergyParams, t),
   },
   icc: { label: "Intraclass correlation (ICC)", minColumns: 2, run: (c) => runIcc(c) },
   kappa: { label: "Kappa (categorical agreement)", minColumns: 2, run: (c) => runKappa(c) },

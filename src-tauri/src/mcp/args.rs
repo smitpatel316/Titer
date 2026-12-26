@@ -402,6 +402,7 @@ pub(super) const ANALYSIS_TYPES: &[&str] = &[
     "monte-carlo",
     "bland-altman",
     "meta-analysis",
+    "drug-synergy",
     "nca-pk",
     "icc",
     "kappa",
@@ -935,6 +936,22 @@ pub struct InspectOfficeArgs {
     pub project_id: Option<String>,
     /// A local .docx or .pptx file path. Never a URL.
     pub path: String,
+}
+
+/// An exported figure to inspect for journal print readiness (G3-1).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportPreflightArgs {
+    /// Window label of the project ("project-1"); omit for the front project.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// A local .pdf, .eps or .tiff file path. Never a URL.
+    pub path: String,
+    /// Journal whose max figure width applies: nature, science, cell, pnas or plos.
+    #[serde(default)]
+    pub journal: Option<String>,
+    /// Warn when PDF/EPS text is not outlined as paths (font references remain).
+    #[serde(default)]
+    pub require_outlined_text: Option<bool>,
 }
 
 /// A Word/PowerPoint document whose Titer graph pictures are updated
@@ -1516,7 +1533,7 @@ pub struct RunAnalysisArgs {
     pub project_id: Option<String>,
     /// The table to analyse, as shown by titer_list_tables.
     pub table_id: String,
-    /// One of the 66 analysis types — never "compare-many-groups" or
+    /// One of the 67 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Params for that analysis (the AnalysisParams member for the type);
@@ -1604,7 +1621,7 @@ pub struct RerunAnalysisArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetAnalysisParamsArgs {
-    /// One of the 66 analysis types — never "compare-many-groups" or
+    /// One of the 67 analysis types — never "compare-many-groups" or
     /// "interpolate" (pass a concrete type instead; see the tool text).
     pub analysis_type: String,
     /// Window label of the project ("project-1"); omit for the front project.

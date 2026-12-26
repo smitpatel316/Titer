@@ -282,8 +282,8 @@ const scopeText = (scope: string): string => {
   }
 };
 
-const EXPECTED_TOOL_COUNT = 140;
-const EXPECTED_ANALYSIS_TYPES = 66;
+const EXPECTED_TOOL_COUNT = 141;
+const EXPECTED_ANALYSIS_TYPES = 67;
 const META_OFFERINGS = new Set(["compare-many-groups", "interpolate", "transform"]);
 
 // ── Global invariants (run first; any failure is a regression) ──────────
@@ -801,7 +801,7 @@ const ROWS: Row[] = [
     item: "1.7.4 allowlist",
     title: "1.7.4 allowlist groups",
     status: "covered",
-    note: "14 groups covering all 140 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (97 tools).",
+    note: "14 groups covering all 141 tools exactly once; default-on except destructive/export/cloud/project/feedback/flow (98 tools).",
     checks: [{ kind: "invariant", name: "allowlist" }],
   },
   {

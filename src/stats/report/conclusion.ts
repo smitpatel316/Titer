@@ -645,6 +645,14 @@ export function conclusionOf(
       return `Peak concentration ${num(cmax)} at time ${num(tmax)}; total exposure AUC0-inf ${num(auc)} with a terminal half-life of ${num(half)} (same time unit as X).`;
     }
 
+    case "drug-synergy": {
+      const bliss = stat("Bliss mean synergy score");
+      const zip = stat("ZIP mean synergy score");
+      if (bliss == null) return undefined;
+      const cls = bliss > 10 ? "synergistic" : bliss < -10 ? "antagonistic" : "additive";
+      return `The combination is ${cls} by Bliss (mean delta ${num(bliss)}; ZIP mean delta ${num(zip)}). Scores above 10 are synergistic, below -10 antagonistic.`;
+    }
+
     case "icc": {
       const v = stat("ICC(2,1) two-way random, absolute agreement, single measure");
       const [lo, hi] = [stat("ICC(2,1) 95% CI lower"), stat("ICC(2,1) 95% CI upper")];

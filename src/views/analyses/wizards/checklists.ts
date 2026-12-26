@@ -41,6 +41,7 @@ export type ChecklistKey =
   | "bland-altman"
   | "meta-analysis"
   | "nca-pk"
+  | "drug-synergy"
   | "icc"
   | "kappa"
   | "roc-curve"
@@ -1194,6 +1195,28 @@ export const CHECKLISTS: Record<ChecklistKey, AnalysisChecklist> = {
         assumption:
           "Dose and route are right: extravascular gives CL/F and Vz/F (bioavailability unknown), IV bolus gives CL, Vz, Vss with C0 back-extrapolated.",
         ifNot: "Calling an oral CL/F 'clearance' without the /F overstates what is known when F is unknown.",
+      },
+    ],
+  },
+  "drug-synergy": {
+    title: "Drug combination synergy — checklist",
+    whenToUse:
+      "Use this for a two-drug dose matrix: row titles are drug A doses, group titles drug B doses (first of each 0, the single-agent edges), cells the response at each dose pair.",
+    items: [
+      {
+        assumption:
+          "Responses are percent inhibition (0-100), or percent viability with that scale chosen — one scale throughout, replicates averaged per dose pair.",
+        ifNot: "Mixing scales or entering raw absorbance makes every delta score meaningless; normalize to percent first.",
+      },
+      {
+        assumption:
+          "Loewe and ZIP need at least 3 positive doses of each drug to fit single-agent Hill curves; Bliss and HSA work on sparser grids.",
+        ifNot: "On a sparse grid Loewe/ZIP are flagged unidentifiable — read Bliss/HSA, or widen the dose range.",
+      },
+      {
+        assumption:
+          "Mean delta above 10 is synergistic, below -10 antagonistic; check the synergy heatmap for where in the matrix the effect lives.",
+        ifNot: "A mean near zero can hide strong synergy at low doses cancelled by antagonism at high doses.",
       },
     ],
   },

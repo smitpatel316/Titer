@@ -376,6 +376,24 @@ export const GROUPED_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
     },
   },
 
+  // Drug synergy: groups are drug B doses, row titles drug A doses.
+  "drug-synergy": {
+    questions: (_, table) => [
+      ...someSets(table, 2),
+      choice("responseType", "Response scale in the cells?", [
+        ["inhibition", "Percent inhibition (0 = no effect, 100 = full)"],
+        ["viability", "Percent viability (100 = no effect, 0 = full kill)"],
+      ]),
+    ],
+    finish: (a) => ({
+      type: "drug-synergy",
+      params: {
+        ...withSets(a),
+        responseType: (a.responseType as "inhibition" | "viability" | undefined) ?? "inhibition",
+      },
+    }),
+    checklist: () => CHECKLISTS["drug-synergy"],
+  },
   "chi-square": {
     questions: (_, table) => {
       // The trend test only has a direction on a 2×k / k×2 table (k ≥ 3):

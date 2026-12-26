@@ -25,6 +25,12 @@ const TableDataExportDialog = React.lazy(() =>
 const ProjectDiffDialog = React.lazy(() =>
   import("./project-diff-dialog").then((m) => ({ default: m.ProjectDiffDialog })),
 );
+const PlateImportDialog = React.lazy(() =>
+  import("./plate-import-dialog").then((m) => ({ default: m.PlateImportDialog })),
+);
+const ExportPreflightDialog = React.lazy(() =>
+  import("./export-preflight-dialog").then((m) => ({ default: m.ExportPreflightDialog })),
+);
 const AiConnectionsDialog = React.lazy(() =>
   import("./ai-connections-dialog").then((m) => ({ default: m.AiConnectionsDialog })),
 );
@@ -146,6 +152,8 @@ const LAZY_DIALOG_KINDS = new Set([
   "export-all-data",
   "export-table-data",
   "project-diff",
+  "plate-import",
+  "export-preflight",
   "ai-connections",
   "marketplace",
   "plugin-panel",
@@ -263,7 +271,7 @@ export function AppShell() {
     };
   }, [printFileName]);
   const hidden = HIDDEN_SIDEBAR[fullscreen ? "fullscreen" : "window"];
-  const { nodes, rootOrder, childOrder, selector, closeSelector, openSelector, createTable, createGraph, setActiveNode, isDirty, openTab } =
+  const { nodes, rootOrder, childOrder, selector, closeSelector, openSelector, createTable, createGraph, createTableWithData, setActiveNode, isDirty, openTab } =
     useProjectStore();
   const panels = useWorkspacePanels();
   const startAnalysis = useStartAnalysis();
@@ -692,6 +700,19 @@ export function AppShell() {
         {keepMounted(selector?.kind === "export-all-data", "export-all-data") && <ExportAllDataDialog />}
         {keepMounted(selector?.kind === "export-table-data", "export-table-data") && <TableDataExportDialog />}
         {keepMounted(selector?.kind === "project-diff", "project-diff") && <ProjectDiffDialog />}
+        {keepMounted(selector?.kind === "plate-import", "plate-import") && (
+          <PlateImportDialog
+            open={selector?.kind === "plate-import"}
+            onClose={closeSelector}
+            onImport={(result) => {
+              createTableWithData(result.tableType, result.data, "Microplate import");
+              closeSelector();
+            }}
+          />
+        )}
+        {keepMounted(selector?.kind === "export-preflight", "export-preflight") && (
+          <ExportPreflightDialog open={selector?.kind === "export-preflight"} onClose={closeSelector} />
+        )}
         {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
         {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}
         {keepMounted(selector?.kind === "plugin-panel", "plugin-panel") && <PluginPanelDialog />}

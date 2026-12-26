@@ -55,6 +55,7 @@ export type AnalysisType =
   | "bland-altman"
   | "meta-analysis"
   | "nca-pk"
+  | "drug-synergy"
   | "icc"
   | "kappa"
   | "roc-curve"
@@ -2273,6 +2274,7 @@ export type AnalysisParams = DataSetsParam &
     | RocParams
     | MetaAnalysisParams
     | NcaParams
+    | DrugSynergyParams
     | MonteCarloParams
     | TransformDataParams
     | TransformConcentrationsParams
@@ -2294,6 +2296,13 @@ export interface NcaParams {
   dose?: number;
   route?: "extravascular" | "iv-bolus";
   aucMethod?: "linear-up-log-down" | "linear";
+}
+
+/** Params for "drug-synergy" (Grouped table: row titles = drug A doses,
+ *  group titles = drug B doses, first of each 0; cells = responses). */
+export interface DrugSynergyParams {
+  /** Response scale; omitted = inhibition percent. */
+  responseType?: "inhibition" | "viability";
 }
 
 /** Params for "survival" (Survival table): the test comparing the curves — log-rank,

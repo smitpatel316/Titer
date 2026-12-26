@@ -30,6 +30,7 @@
 // (`overlays_missing`, with why), so a caller can tell an overlay-less
 // export from an overlay graph whose analysis simply hasn't run yet.
 import { buildGraphFigure, type AnalysisRunner, type GraphOverlayStatus } from "../views/graphs/graph-figure";
+import { inspectExportPreflight, type PreflightFormat, type PreflightJournal } from "../lib/export-preflight";
 import { renderFigureRaster, renderFigureSvg } from "../views/figures/figure-export";
 import { loadPlotly, normalizePlotlySvg } from "../views/graphs/plotly";
 import { revealDrawingsAfterReact } from "../views/graphs/drawings/drawings";
@@ -1434,6 +1435,27 @@ export async function executeInspectOffice(job: McpJob, deps: ExportJobDeps): Pr
       ...(info.manifestError ? { manifest_error: info.manifestError } : {}),
     },
   };
+}
+
+/** `export-preflight`: inspect an exported PDF/EPS/TIFF for journal
+ *  print readiness (G3-1) — read-only, the file is untouched. */
+export async function executeExportPreflight(job: McpJob, deps: ExportJobDeps): Promise<ExportJobOutcome> {
+  const args = argsOf(job);
+  const path = reqStr(job, args, "path");
+  const ext = path.toLowerCase().split(".").pop();
+  const format: PreflightFormat | null =
+    ext === "pdf" ? "pdf" : ext === "eps" ? "eps" : ext === "tif" || ext === "tiff" ? "tiff" : null;
+  if (!format) throw jobErr(job, `Export preflight needs a .pdf, .eps or .tiff file — "${path}" is none of those.`);
+  const journal = typeof args.journal === "string" ? (args.journal as PreflightJournal) : undefined;
+  if (journal && !["nature", "science", "cell", "pnas", "plos"].includes(journal))
+    throw jobErr(job, `Unknown journal "${journal}" — use nature, science, cell, pnas or plos.`);
+  const io = deps.io ?? defaultExportIo;
+  if (!io.readFileBytes) throw jobErr(job, "cannot read files in this window (no readFileBytes).");
+  const report = inspectExportPreflight(await io.readFileBytes(path), format, {
+    journal,
+    requireOutlinedText: args.require_outlined_text === true,
+  });
+  return { result: { project_id: job.project_id, path, ...report } };
 }
 
 /** Render fresh PNGs for every manifest entry whose graph/figure is in
