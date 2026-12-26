@@ -1,6 +1,7 @@
 // PDF vector backend, base-14 Type1 font + Symbol CMap text encoding, and multipage PDF assembly.
 import { deflate } from "pako";
 import { SOFTWARE } from "./image-stamp";
+import { glyphTextToPathSegs } from "./vector-glyph-paths";
 import { validateExportColorMode, VectorExportError, type ColorMode } from "./vector-export-color";
 import {
   DEFAULT_PRESENTATION,
@@ -172,6 +173,10 @@ class PdfBackend implements Backend {
   fonts = new Set<PdfFontKey>();
   usesSymbol = false;
   gsStates: { fill: number; stroke: number }[] = [];
+  private textAsPaths: boolean;
+  constructor(textAsPaths = false) {
+    this.textAsPaths = textAsPaths;
+  }
   private gsIndex(fill: number, stroke: number): number {
     const found = this.gsStates.findIndex((g) => g.fill === fill && g.stroke === stroke);
     if (found >= 0) return found;
@@ -253,6 +258,23 @@ class PdfBackend implements Backend {
     fill: Paint,
     opacity: number,
   ): void {
+    if (this.textAsPaths) {
+      const segs = glyphTextToPathSegs(text, x, y, size, anchor);
+      if (segs.length === 0) return;
+      this.drawPath(
+        segs,
+        { kind: "none" },
+        opacity,
+        "nonzero",
+        fill,
+        size * (bold ? 0.115 : 0.08),
+        opacity,
+        undefined,
+        "round",
+        "round",
+      );
+      return;
+    }
     const runs = pdfTextRuns(text);
     const widths = runs.map((r) =>
       measureTextWidth(r.text, size, r.symbol ? "Symbol" : family, r.symbol ? false : bold),
@@ -287,7 +309,9 @@ class PdfBackend implements Backend {
     const gs = this.gsStates
       .map((g, i) => `/GS${i} << /Type /ExtGState /ca ${fmt(g.fill)} /CA ${fmt(g.stroke)} >>`)
       .join(" ");
-    return `<< /Font << ${fonts} >>${gs ? ` /ExtGState << ${gs} >>` : ""} /ProcSet [/PDF /Text] >>`;
+    const fontPart = fonts ? `/Font << ${fonts} >> ` : "";
+    const gsPart = gs ? `/ExtGState << ${gs} >> ` : "";
+    return `<< ${fontPart}${gsPart}/ProcSet [/PDF /Text] >>`;
   }
 }
 
@@ -304,12 +328,15 @@ export interface PdfPageFragment {
 }
 
 /** One SVG as a PDF page: the vector drawing, sized from the SVG itself. */
-export function renderVectorPdfPage(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): PdfPageFragment {
+export function renderVectorPdfPage(
+  svg: string,
+  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+): PdfPageFragment {
   const colorMode = opts?.colorMode ?? "color";
   validateExportColorMode("pdf", colorMode);
   const { root, state, width, height } = prepare(svg);
   if (opts?.transparentBackground) stripBackgroundRect(root, width, height);
-  const backend = new PdfBackend();
+  const backend = new PdfBackend(opts?.textAsPaths ?? false);
   const wPt = (width * 72) / 96;
   const hPt = (height * 72) / 96;
   backend.ops.push(`q ${fmt(72 / 96)} 0 0 ${fmt(-72 / 96)} 0 ${fmt(hPt)} cm`);
@@ -380,10 +407,16 @@ export function assemblePdf(pages: PdfPageFragment[]): Uint8Array {
 }
 
 /** Several SVGs as one multipage vector PDF — one page per SVG, in order. */
-export function svgsToPdf(svgs: string[], opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
+export function svgsToPdf(
+  svgs: string[],
+  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+): Uint8Array {
   return assemblePdf(svgs.map((svg) => renderVectorPdfPage(svg, opts)));
 }
 
-export function svgToPdf(svg: string, opts?: { colorMode?: ColorMode; transparentBackground?: boolean }): Uint8Array {
+export function svgToPdf(
+  svg: string,
+  opts?: { colorMode?: ColorMode; transparentBackground?: boolean; textAsPaths?: boolean },
+): Uint8Array {
   return assemblePdf([renderVectorPdfPage(svg, opts)]);
 }
