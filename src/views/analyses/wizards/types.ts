@@ -28,8 +28,9 @@ export type Question = { id: string; ask: string } & (
     }
   /** Several of `options`, all ticked at first unless `initial` names the
    *  starting selection (an optional `min: 0` question may start empty):
-   *  at least `min` (1 by default). */
-  | { kind: "names"; options: string[]; min?: number; initial?: string[] }
+   *  at least `min` (1 by default), at most `max` when given (sweep 176
+   *  C17 — meta-analysis takes exactly an effect and an SE column). */
+  | { kind: "names"; options: string[]; min?: number; max?: number; initial?: string[] }
   /** Free text, a single line — the answer is the raw string. `parse` checks
    *  it before Next is allowed (blank counts as valid when `parse` says so);
    *  without it, the text must parse as comma-separated numbers. */

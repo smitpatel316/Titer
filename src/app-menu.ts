@@ -1044,6 +1044,14 @@ export function useAppMenu(doc: DocumentActions) {
             },
           },
           {
+            // Scientific Workbench & Calculators (sweep 176 C1): the hub
+            // cataloguing the lab calculators and stats panels (ELISA,
+            // qPCR, plate QC/layout, dose-response, log-rank, …). Like
+            // sample size & power it needs no table, so no gate.
+            text: "Scientific Workbench & Calculators…",
+            action: () => latest.current.store.openSelector({ kind: "lab-workbench" }),
+          },
+          {
             // Wand (plan 37): analyze + graph this table like another table.
             text: "Use Wand…",
             enabled: hasTable && wandAvailable,

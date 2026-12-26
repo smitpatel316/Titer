@@ -1237,6 +1237,8 @@ export const COLUMN_WIZARDS: Partial<Record<AnalysisPickerValue, Wizard>> = {
         kind: "names",
         options: dataNames(table),
         min: 2,
+        max: 2,
+        initial: dataNames(table).slice(0, 2),
       },
       choice("method", "Pooling model?", [
         ["reml", "Random-effects (REML) — recommended when studies differ"],

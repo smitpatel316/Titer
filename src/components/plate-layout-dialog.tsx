@@ -4,6 +4,7 @@ import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
 import {
+  assignWellRole,
   createPlateLayout,
   fillSerialDilutionStandards,
   plateLayoutToTableData,
@@ -11,7 +12,28 @@ import {
   toggleEdgeExclusion,
   type PlateFormat,
   type PlateLayout,
+  type WellRole,
 } from "../lib/plate-layout-designer";
+
+// Sweep 176 C3: the designer now renders the well grid it claimed —
+// click a well to cycle its role.
+const ROLE_CYCLE: WellRole[] = ["empty", "sample", "blank", "pos-ctrl", "neg-ctrl", "standard"];
+const ROLE_STYLE: Record<WellRole, string> = {
+  empty: "bg-control/40 text-secondary",
+  sample: "bg-accent/25 text-primary",
+  blank: "bg-control text-secondary",
+  "pos-ctrl": "bg-support-green/25 text-primary",
+  "neg-ctrl": "bg-support-red/20 text-primary",
+  standard: "bg-accent/50 text-primary",
+};
+const ROLE_SHORT: Record<WellRole, string> = {
+  empty: "·",
+  sample: "S",
+  blank: "B",
+  "pos-ctrl": "+",
+  "neg-ctrl": "−",
+  standard: "Std",
+};
 
 export function PlateLayoutDialog({
   open,
@@ -27,11 +49,30 @@ export function PlateLayoutDialog({
   const [message, setMessage] = useState("");
 
   const counts = useMemo(() => summarizePlateLayout(layout), [layout]);
+  const assignedCount = layout.wells.filter((w) => !w.excluded && w.role !== "empty").length;
 
   const handleFormatChange = (next: PlateFormat) => {
+    // Sweep 176 C3: clicking the active format used to silently reset
+    // the layout; switching format with wells assigned asks first.
+    if (next === format) return;
+    if (
+      assignedCount > 0 &&
+      !window.confirm(
+        `Switching to a ${next}-well plate clears the ${assignedCount} assigned well${assignedCount === 1 ? "" : "s"}. Continue?`,
+      )
+    ) {
+      return;
+    }
     setFormat(next);
     setLayout(createPlateLayout(next, layout.excludeEdgeWells));
     setMessage("");
+  };
+
+  const cycleWell = (wellId: string, role: WellRole) => {
+    const next = ROLE_CYCLE[(ROLE_CYCLE.indexOf(role) + 1) % ROLE_CYCLE.length]!;
+    // Clear first so a standard's concentration/replicate never rides
+    // along into its next role.
+    setLayout((prev) => assignWellRole(assignWellRole(prev, [wellId], "empty"), [wellId], next));
   };
 
   const handleFillStandards = () => {
@@ -64,6 +105,7 @@ export function PlateLayoutDialog({
           <Button
             variant="accent"
             data-testid="pl-create-table"
+            disabled={assignedCount === 0}
             onClick={() => onCreateTable(plateLayoutToTableData(layout), layout)}
           >
             Create Plate Map Table
@@ -127,6 +169,35 @@ export function PlateLayoutDialog({
             <div data-testid="pl-excluded" className="text-regular-strong text-primary">
               {counts.excluded}
             </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <p className="text-secondary">
+            Click a well to cycle its role: sample → blank → positive control → negative control →
+            standard → empty. {assignedCount} well{assignedCount === 1 ? "" : "s"} assigned.
+          </p>
+          <div
+            data-testid="pl-grid"
+            className="grid gap-0.5"
+            style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
+          >
+            {layout.wells.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                data-testid={`pl-well-${w.id}`}
+                disabled={w.excluded}
+                aria-label={`${w.id}: ${w.excluded ? "excluded edge well" : w.role}`}
+                title={`${w.id} — ${w.excluded ? "excluded" : w.role}${w.concentration !== null ? ` (${w.concentration})` : ""}`}
+                onClick={() => cycleWell(w.id, w.role)}
+                className={`rounded-sm px-0.5 py-1 text-[10px] leading-none ${
+                  w.excluded ? "bg-control/20 text-tertiary line-through" : ROLE_STYLE[w.role]
+                }`}
+              >
+                {w.excluded ? "×" : ROLE_SHORT[w.role]}
+              </button>
+            ))}
           </div>
         </div>
 

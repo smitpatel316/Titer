@@ -2,7 +2,15 @@
 //
 // Builds structured per-series statistics (n, min, max, mean, median) and concise
 // VoiceOver/NVDA descriptions without injecting any extra tab stops into GraphView.
-import { groupsOf, nestedGroupsOf, readTable, splitXY, type Column, type DataSet } from "../../lib/dataset";
+import {
+  groupsOf,
+  nestedGroupsOf,
+  readTable,
+  splitXY,
+  type Column,
+  type DataSet,
+  type Dataset,
+} from "../../lib/dataset";
 import { hasXColumn, type TableData, type TableType } from "../../store/types";
 
 export interface GraphSummaryRow {
@@ -27,6 +35,14 @@ export interface GraphScreenReaderInput {
    *  and drops row titles. */
   tableType?: TableType;
   maxSeriesInSummary?: number;
+  /** The series actually drawn (sweep 176 C2): the drawn dataset's sets
+   *  after shown/hidden selection, merged sources and derived columns.
+   *  When given, the summary describes these — never series the graph
+   *  does not plot. */
+  drawnSets?: readonly DataSet[];
+  /** Data rows drawn, when it differs from the source table's rows
+   *  (merged/derived datasets). */
+  rowCount?: number;
 }
 
 export interface GraphScreenReaderDescription {
@@ -129,7 +145,10 @@ function rowOf(set: DataSet): GraphSummaryRow {
  *  table's groups, else the numeric columns — a label variable is
  *  never a series. Mirrors `seriesOfDataset`. */
 function plottedSets(data: TableData, tableType?: TableType): DataSet[] {
-  const ds = readTable(data);
+  return plottedSetsOfDataset(readTable(data), tableType);
+}
+
+function plottedSetsOfDataset(ds: Dataset, tableType?: TableType): DataSet[] {
   if (tableType && hasXColumn(tableType)) return splitXY(ds.columns).ys;
   if (tableType === "grouped") return groupsOf(ds.numeric);
   if (tableType === "nested")
@@ -157,12 +176,40 @@ export function buildGraphSummaryRows(data: TableData, tableType?: TableType): G
   return plottedSets(data, tableType).map(rowOf);
 }
 
+/** The sets a graph actually draws, for its screen-reader summary
+ *  (sweep 176 C2): the drawn dataset's plotted sets, restricted to the
+ *  shown sets and to the columns the builder received — so a hidden
+ *  series, an unchosen Multiple Variables variable, or a series from a
+ *  merged source table is described exactly as plotted. Derived
+ *  columns that are not part of the dataset (a grouped volcano's
+ *  computed log2FC/P/FDR) summarize as their own flat series. */
+export function drawnGraphSets(
+  dataset: Dataset,
+  tableType: TableType | undefined,
+  shownSets: readonly string[] | undefined,
+  drawnColumns: readonly Column[],
+): DataSet[] {
+  const drawn = new Set(drawnColumns);
+  const derived = drawnColumns.filter((c) => !dataset.columns.includes(c));
+  if (derived.length > 0) {
+    return derived
+      .filter((c) => c.values.length > 0)
+      .map((c) => ({ name: c.name, columns: [c] }));
+  }
+  return plottedSetsOfDataset(dataset, tableType)
+    .filter((set) => !shownSets || shownSets.includes(set.name))
+    .map((set) => ({ name: set.name, columns: set.columns.filter((c) => drawn.has(c)) }))
+    .filter((set) => set.columns.length > 0);
+}
+
 /** Generate concise aria-label and rich screen-reader description for any chart. */
 export function describeGraphForScreenReader(
   input: GraphScreenReaderInput,
 ): GraphScreenReaderDescription {
-  const rows = buildGraphSummaryRows(input.data, input.tableType);
-  const rowCount = input.data.rows.length;
+  const rows = input.drawnSets
+    ? input.drawnSets.map(rowOf)
+    : buildGraphSummaryRows(input.data, input.tableType);
+  const rowCount = input.rowCount ?? input.data.rows.length;
   const maxSeries = clampMaxSeries(input.maxSeriesInSummary);
   const title = input.title?.trim() || "Untitled graph";
   const seriesCount = rows.length;

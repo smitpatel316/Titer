@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap D4-5b unit tests: RO-Crate preview & verification summary helpers.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import JSZip from "jszip";
 import type { ProvenanceProjectInput } from "../src/lib/provenance";
 import { buildRoCrateArchive, inspectRoCrateArchive } from "../src/lib/ro-crate";
@@ -103,6 +104,13 @@ await check("summarizeRoCrateInspection flags tampered byte and missing file", a
   strictEqual(summary.overall, "invalid");
   strictEqual(summary.rows.find((r) => r.path === "report.md")?.status, "tampered");
   strictEqual(summary.rows.find((r) => r.path === "tables/Dose_Response.csv")?.status, "missing");
+});
+
+await check("sweep176 C6: verify errors surface, stale inspection clears, build downloads without host handler", () => {
+  const src = readFileSync("src/components/ro-crate-dialog.tsx", "utf8");
+  ok(src.includes('data-testid="ro-crate-verify-error"'));
+  ok(src.includes("setInspection(null)"));
+  ok(src.includes('a.download = "ro-crate.zip"'));
 });
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);

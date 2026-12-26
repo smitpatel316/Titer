@@ -90,8 +90,14 @@ export function ProjectDiffDialog() {
       setReport(next);
       setDecisions(defaultMergeDecisions(next));
     } catch (err) {
+      // Sweep 176 C18: nothing from the previous compare may stand
+      // beside the new error.
       setIncoming(null);
       setReport(null);
+      setWarnings([]);
+      setDecisions({});
+      setBaseSnapshot(null);
+      setComparedPath(null);
       setError(
         err instanceof Error
           ? err.message
@@ -269,7 +275,9 @@ export function ProjectDiffDialog() {
                                 </li>
                               ))}
                               {node.cellDiffs.length > 100 && (
-                                <li>…and {node.cellDiffs.length - 100} more shown in the diff report</li>
+                                <li>
+                                  …and {node.cellDiffs.length - 100} more cell changes not shown here
+                                </li>
                               )}
                             </ul>
                           </details>

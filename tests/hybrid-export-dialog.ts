@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap G3-4b unit tests: estimateHybridExport & composeHybridVectorSvg safety.
 import { ok, strictEqual, throws } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { estimateHybridExport } from "../src/lib/hybrid-export-plan";
 import { composeHybridVectorSvg } from "../src/lib/hybrid-svg-export";
 
@@ -44,6 +45,14 @@ check("composeHybridVectorSvg composes valid SVG and rejects script injection", 
       pointCount: 100,
     }),
   );
+});
+
+check("sweep176 C11: compose and export are separate, result snapshots DPI", () => {
+  const src = readFileSync("src/components/hybrid-export-dialog.tsx", "utf8");
+  ok(src.includes('data-testid="hybrid-export-export"'));
+  ok(src.includes("onExportHybrid(result.composed, result.dpi)"));
+  ok(!src.includes("onExportHybrid?.(composed, dpi)"));
+  ok(src.includes("composed.byteLength - pngBytes"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

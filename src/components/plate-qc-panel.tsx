@@ -1,6 +1,7 @@
 // Interactive Microplate HTS / ELISA QC Panel (Roadmap D4-2c).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { computePlateQc, type PlateQcGrade, type PlateQcInput } from "../lib/plate-qc";
+import { invalidTokensMessage, parseStrictNumberList } from "../lib/strict-numeric-list";
 
 const GRADE_META: Record<PlateQcGrade, { label: string; cls: string }> = {
   excellent: { label: "Excellent assay (Z' >= 0.5)", cls: "bg-accent/15 text-accent" },
@@ -8,35 +9,41 @@ const GRADE_META: Record<PlateQcGrade, { label: string; cls: string }> = {
   unusable: { label: "Unusable assay (Z' < 0)", cls: "bg-support-red/15 text-support-red" },
 };
 
-function parseControlList(raw: string): number[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isFinite);
-}
-
 const fmt = (v: number | null, digits = 3): string =>
   v === null ? "—" : Number.isFinite(v) ? v.toFixed(digits) : String(v);
 
 export function PlateQcPanel({ input }: { input?: PlateQcInput }) {
-  const [posText, setPosText] = useState(
-    (input?.positiveControls ?? [980, 1010, 995, 1020]).join(", "),
-  );
-  const [negText, setNegText] = useState(
-    (input?.negativeControls ?? [48, 52, 50, 54]).join(", "),
-  );
+  const seedPos = (input?.positiveControls ?? [980, 1010, 995, 1020]).join(", ");
+  const seedNeg = (input?.negativeControls ?? [48, 52, 50, 54]).join(", ");
+  const [posText, setPosText] = useState(seedPos);
+  const [negText, setNegText] = useState(seedNeg);
 
+  // Sweep 176 C16: resync when the host supplies different controls
+  // (edge/interior already read live); signature, not identity.
+  const seedSignature = `${seedPos}\u0000${seedNeg}`;
+  useEffect(() => {
+    setPosText(seedPos);
+    setNegText(seedNeg);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedSignature]);
+
+  // Sweep 176 C4: invalid tokens are named, never silently dropped.
+  const pos = useMemo(() => parseStrictNumberList(posText), [posText]);
+  const neg = useMemo(() => parseStrictNumberList(negText), [negText]);
+  const inputError =
+    invalidTokensMessage(pos.invalid, "Positive controls") ??
+    invalidTokensMessage(neg.invalid, "Negative controls");
   const result = useMemo(
     () =>
-      computePlateQc({
-        positiveControls: parseControlList(posText),
-        negativeControls: parseControlList(negText),
-        edgeValues: input?.edgeValues,
-        interiorValues: input?.interiorValues,
-      }),
-    [posText, negText, input?.edgeValues, input?.interiorValues],
+      inputError
+        ? { error: inputError }
+        : computePlateQc({
+            positiveControls: pos.values,
+            negativeControls: neg.values,
+            edgeValues: input?.edgeValues,
+            interiorValues: input?.interiorValues,
+          }),
+    [inputError, pos, neg, input?.edgeValues, input?.interiorValues],
   );
 
   return (

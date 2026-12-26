@@ -6,15 +6,11 @@ import {
   runTwoGroupPermutationTest,
   type BootstrapStatistic,
 } from "../stats/column/bootstrap-ci";
-
-function parseNums(raw: string): number[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isFinite);
-}
+import {
+  invalidTokensMessage,
+  parseStrictNumber,
+  parseStrictNumberList,
+} from "../lib/strict-numeric-list";
 
 const STATS: { id: BootstrapStatistic; label: string }[] = [
   { id: "mean", label: "Mean" },
@@ -36,27 +32,47 @@ export function BootstrapCiPanel({
   const [textA, setTextA] = useState(initialGroupA.join(", "));
   const [textB, setTextB] = useState(initialGroupB.join(", "));
 
-  const groupA = useMemo(() => parseNums(textA), [textA]);
-  const groupB = useMemo(() => parseNums(textB), [textB]);
+  // Sweep 176 C4: invalid tokens and blank seed/resamples are errors,
+  // never silently dropped or coerced to 0.
+  const parsedA = useMemo(() => parseStrictNumberList(textA), [textA]);
+  const parsedB = useMemo(() => parseStrictNumberList(textB), [textB]);
+  const seedValue = parseStrictNumber(seed);
+  const resamplesValue = parseStrictNumber(resamples);
+  const inputError =
+    invalidTokensMessage(parsedA.invalid, "Group A") ??
+    invalidTokensMessage(parsedB.invalid, "Group B") ??
+    (seedValue === null
+      ? "Seed is required — enter an integer seed (blank is not seed 0)."
+      : resamplesValue === null
+        ? "Resamples is required — enter an integer between 100 and 20000."
+        : null);
 
   const bootRes = useMemo(
     () =>
-      computeBootstrapCi(groupA, {
-        statistic: stat,
-        resamples: Number(resamples),
-        seed: Number(seed),
-      }),
-    [groupA, stat, resamples, seed],
+      inputError
+        ? { error: inputError }
+        : computeBootstrapCi(parsedA.values, {
+            statistic: stat,
+            resamples: resamplesValue!,
+            seed: seedValue!,
+          }),
+    [inputError, parsedA, stat, resamplesValue, seedValue],
   );
 
+  // The permutation engine offers mean/median difference only; the
+  // label below names the statistic actually used (sweep 176 C4) —
+  // a trimmed/geometric bootstrap choice does not change it.
+  const permStatistic = stat === "median" ? "median-diff" : "mean-diff";
   const permRes = useMemo(
     () =>
-      runTwoGroupPermutationTest(groupA, groupB, {
-        statistic: stat === "median" ? "median-diff" : "mean-diff",
-        permutations: Number(resamples),
-        seed: Number(seed),
-      }),
-    [groupA, groupB, stat, resamples, seed],
+      inputError
+        ? { error: inputError }
+        : runTwoGroupPermutationTest(parsedA.values, parsedB.values, {
+            statistic: permStatistic,
+            permutations: resamplesValue!,
+            seed: seedValue!,
+          }),
+    [inputError, parsedA, parsedB, permStatistic, resamplesValue, seedValue],
   );
 
   return (
@@ -125,7 +141,9 @@ export function BootstrapCiPanel({
             <div className="font-mono text-primary">{bootRes.bootSe.toFixed(3)}</div>
           </div>
           <div>
-            <div className="text-secondary">Permutation P</div>
+            <div className="text-secondary">
+              Permutation P ({permStatistic === "median-diff" ? "median" : "mean"} difference)
+            </div>
             <div data-testid="bc-perm-p" className="font-mono text-primary">
               {"error" in permRes ? "—" : permRes.pValue.toFixed(4)}
             </div>

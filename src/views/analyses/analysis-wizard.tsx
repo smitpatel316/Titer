@@ -186,7 +186,10 @@ export function initialAnswer(q: Question, given: Answer | undefined): Answer | 
 export function namesShortfall(q: Question, value: Answer | null): string | null {
   if (q.kind !== "names" || !Array.isArray(value)) return null;
   const min = q.min ?? 1;
-  return value.length < min ? `Choose at least ${min} — ${value.length} chosen.` : null;
+  if (value.length < min) return `Choose at least ${min} — ${value.length} chosen.`;
+  if (q.max !== undefined && value.length > q.max)
+    return `Choose at most ${q.max} — ${value.length} chosen.`;
+  return null;
 }
 
 function Steps({
@@ -338,6 +341,7 @@ function Steps({
   const ready =
     value !== null &&
     !(Array.isArray(value) && value.length < (q?.kind === "names" ? (q.min ?? 1) : 1)) &&
+    !(Array.isArray(value) && q?.kind === "names" && q.max !== undefined && value.length > q.max) &&
     !(q?.kind === "text" && parseText(String(value ?? ""))) &&
     !numberError;
 

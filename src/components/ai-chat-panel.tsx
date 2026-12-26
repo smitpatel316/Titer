@@ -49,7 +49,7 @@ import { buildResultSnapshot, type ResultSnapshot } from "../lib/ai-chat-snapsho
 import { chatContextBytes, MAX_CHAT_CONTEXT_BYTES } from "../lib/ai-chat-threads";
 import { OLLAMA_MIN_VERSION, type AiChatToolCall } from "../lib/ollama";
 import type { AiChatMessage } from "../lib/ai-chat-session";
-import { confirmDelete, openLink } from "../native";
+import { confirmDelete, confirmRevert, openLink } from "../native";
 import { useAiChat, type AiChatContextValue } from "../store/use-ai-chat";
 import { useProjectStore } from "../store/use-project-store";
 import { AiTurnCard } from "./ai-turn-card";
@@ -73,7 +73,13 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
   // ends, summarize what it changed and offer a single-click revert
   // (one undo step via applyScript) on the turn card.
   const turnSnapshot = React.useRef<AiTurnSnapshot | null>(null);
-  const [turnCard, setTurnCard] = React.useState<{ diff: AiTurnDiff; snapshot: AiTurnSnapshot; reverted: boolean } | null>(null);
+  const [turnCard, setTurnCard] = React.useState<{
+    diff: AiTurnDiff;
+    snapshot: AiTurnSnapshot;
+    reverted: boolean;
+    /** Project revision when the turn ended (sweep 176 C10). */
+    revision: number;
+  } | null>(null);
   const captureTurn = () => {
     turnSnapshot.current = captureAiTurnSnapshot({
       nodes: project.nodes,
@@ -97,7 +103,8 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
         childOrder: project.childOrder,
         activeNodeId: project.activeNodeId,
       });
-      if (diff.totalChanges > 0) setTurnCard({ diff, snapshot, reverted: false });
+      if (diff.totalChanges > 0)
+        setTurnCard({ diff, snapshot, reverted: false, revision: project.revision });
     }
     // project identity changes every edit; the pending edge is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -318,7 +325,13 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                     providerLabel={provider.label}
                     toolCalls={original?.toolCalls}
                     canReload={original?.id === lastAssistantId && !chat.pending}
-                    onRetry={() => void chat.reload()}
+                    onRetry={() => {
+                      // Sweep 176 C10: retry captures a fresh turn
+                      // snapshot like onNew/onReload — bypassing it
+                      // left diff/revert describing the previous turn.
+                      captureTurn();
+                      void chat.reload();
+                    }}
                     onConfirm={(toolCallId, approved) => chat.confirmTool(toolCallId, approved)}
                   />
                 );
@@ -329,7 +342,19 @@ function AiChatThread({ chat }: { chat: AiChatContextValue }) {
                 diff={turnCard.diff}
                 reverted={turnCard.reverted}
                 onFocusNode={(nodeId) => project.setActiveNode(nodeId)}
-                onRevert={() => {
+                onRevert={async () => {
+                  // Sweep 176 C10: reverting restores the whole
+                  // pre-turn snapshot, so edits made after the turn
+                  // would be wiped too — say so and ask first.
+                  if (
+                    project.revision !== turnCard.revision &&
+                    !(await confirmRevert(
+                      "Revert this AI turn?",
+                      "The project changed after this turn. Reverting restores the project as it was before the turn, undoing those later edits as well (one Undo step brings everything back).",
+                    ))
+                  ) {
+                    return;
+                  }
                   const restored = restoreAiTurnSnapshot(turnCard.snapshot);
                   project.applyScript(restored);
                   setTurnCard({ ...turnCard, reverted: true });

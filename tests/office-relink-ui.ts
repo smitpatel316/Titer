@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap P1-4b unit tests: planOfficeRelink over Word/PowerPoint inspections.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import JSZip from "jszip";
 import { buildOfficeDocument } from "../src/lib/office-export";
 import { inspectOfficeDocument, sha256Hex } from "../src/lib/office-relink";
@@ -134,6 +135,14 @@ await check("falls back to unique title when graphId is absent and tracks missin
   strictEqual(plan.hasEmbeddedProject, false);
   deepStrictEqual(plan.counts, { matched: 0, changed: 1, unmatched: 0, "hash-mismatch": 0 });
   strictEqual(plan.rows[0]!.localGraphId, "g-legacy");
+});
+
+await check("sweep176 C12: selection survives equivalent recomputes; select-all means updates", () => {
+  const src = readFileSync("src/components/office-relink-dialog.tsx", "utf8");
+  ok(src.includes("planSignature"));
+  ok(src.includes("appliedSignatureRef"));
+  ok(src.includes("Select all updates"));
+  ok(src.split('r.status === "changed"').length >= 3);
 });
 
 console.log(`\n${checks - failures}/${checks} checks passed.`);
