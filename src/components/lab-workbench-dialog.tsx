@@ -32,6 +32,14 @@ import { OligoPcrDialog } from "./oligo-pcr-dialog";
 import { CellSeedingDialog } from "./cell-seeding-dialog";
 import { SerialDilutionDialog } from "./serial-dilution-dialog";
 import { BioUnitConverterDialog } from "./bio-unit-converter-dialog";
+import { PairedProportionsPanel } from "./paired-proportions-panel";
+import { AssumptionDiagnosticsPanel } from "./assumption-diagnostics-panel";
+import { PkDosingPanel } from "./pk-dosing-panel";
+import { CloningCalculatorDialog } from "./cloning-calculator-dialog";
+import { NonparamRankPanel } from "./nonparam-rank-panel";
+import { CalibrationLodPanel } from "./calibration-lod-panel";
+import { ReliabilitySuitePanel } from "./reliability-suite-panel";
+import { BenchBiophysicsDialog } from "./bench-biophysics-dialog";
 
 const SAMPLE_KINETICS: readonly KineticsPoint[] = [
   { substrate: 1, velocity: 16.7 },
@@ -105,6 +113,32 @@ export function LabWorkbenchDialog({
         return <BootstrapCiPanel />;
       case "outlier-suite":
         return <OutlierSuitePanel />;
+      case "paired-proportions":
+        return <PairedProportionsPanel />;
+      case "assumption-diagnostics":
+        return <AssumptionDiagnosticsPanel />;
+      case "pk-dosing":
+        return (
+          <PkDosingPanel
+            onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+          />
+        );
+      case "nonparam-rank":
+        return <NonparamRankPanel />;
+      case "calibration-lod":
+        return (
+          <>
+            <p data-testid="wb-calibration-demo-note" className="text-small text-secondary">
+              Demo calibration standards only — this panel has no standards
+              editor yet, so do not report these LOD/LOQ values as your own.
+            </p>
+            <CalibrationLodPanel
+              onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+            />
+          </>
+        );
+      case "reliability-suite":
+        return <ReliabilitySuitePanel />;
       default:
         return null;
     }
@@ -124,7 +158,7 @@ export function LabWorkbenchDialog({
             <input
               data-testid="wb-search"
               type="search"
-              placeholder="Search 22 tools (e.g. EC50, buffer, TOST, DeLong, primer)..."
+              placeholder="Search 30 tools (e.g. EC50, buffer, TOST, DeLong, primer)..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-7 min-w-56 flex-1 rounded-md border border-separator bg-control px-2.5 text-primary"
@@ -231,6 +265,16 @@ export function LabWorkbenchDialog({
       <BioUnitConverterDialog
         open={openDialogId === "bio-unit-converter"}
         onClose={() => setOpenDialogId(null)}
+      />
+      <CloningCalculatorDialog
+        open={openDialogId === "cloning-calculator"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
+      />
+      <BenchBiophysicsDialog
+        open={openDialogId === "bench-biophysics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={onCreateTable ? (t) => onCreateTable(t) : undefined}
       />
     </>
   );

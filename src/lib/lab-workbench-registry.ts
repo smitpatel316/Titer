@@ -66,6 +66,22 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Linear & quadratic standard curve interpolation with blank subtraction and dilution factors.",
     keywords: ["bca", "bradford", "protein", "bsa", "standard curve", "od", "dilution", "lysate"],
   },
+  {
+    id: "pk-dosing",
+    title: "PK Dosing Simulation (IV / Oral)",
+    category: "Pharmacology & Assays",
+    kind: "panel",
+    description: "Repeated-dose IV/oral concentration profile, steady-state peak/trough, accumulation and loading dose.",
+    keywords: ["pk", "pharmacokinetics", "dosing", "steady state", "accumulation", "loading dose", "half-life", "clearance"],
+  },
+  {
+    id: "calibration-lod",
+    title: "Calibration Curve & LOD/LOQ (ICH Q2)",
+    category: "Pharmacology & Assays",
+    kind: "panel",
+    description: "Weighted/unweighted calibration fit with ICH Q2 LOD/LOQ from demo standards.",
+    keywords: ["calibration", "lod", "loq", "ich", "q2", "standard curve", "weighted regression", "detection limit"],
+  },
   // Molecular & Wet Lab
   {
     id: "buffer-calculator",
@@ -106,6 +122,22 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     kind: "dialog",
     description: "Convert between molarity and mass concentration using molecular weight.",
     keywords: ["unit", "converter", "nm", "um", "mm", "mg/ml", "ug/ml", "mw", "molarity"],
+  },
+  {
+    id: "cloning-calculator",
+    title: "Cloning: Ligation & Transformation",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Insert mass for molar-ratio ligation plus transformation efficiency (CFU/µg).",
+    keywords: ["cloning", "ligation", "gibson", "insert", "vector", "transformation", "cfu", "molar ratio"],
+  },
+  {
+    id: "bench-biophysics",
+    title: "Bench Biophysics & Spectroscopy",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Centrifuge RCF/RPM, NanoDrop nucleic-acid quantification, and Beer-Lambert concentration.",
+    keywords: ["centrifuge", "rcf", "rpm", "nanodrop", "a260", "beer-lambert", "spectroscopy", "purity"],
   },
   // Clinical & Method Comparison
   {
@@ -188,6 +220,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     kind: "panel",
     description: "Deterministic seeded percentile bootstrap CIs and two-group permutation p-values.",
     keywords: ["bootstrap", "permutation", "nonparametric", "seed", "confidence interval", "resampling"],
+  },
+  {
+    id: "paired-proportions",
+    title: "Paired Proportions (McNemar & Cochran's Q)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "McNemar exact/asymptotic test for paired binary outcomes and Cochran's Q for repeated measures.",
+    keywords: ["mcnemar", "cochran", "paired", "proportions", "binary", "discordant", "repeated measures"],
+  },
+  {
+    id: "assumption-diagnostics",
+    title: "Assumption Diagnostics (Normality & Variance)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Normality (Jarque-Bera, D'Agostino) and equal-variance (Levene, Bartlett) checks with a test recommendation.",
+    keywords: ["normality", "jarque-bera", "dagostino", "levene", "bartlett", "variance", "assumptions", "diagnostics"],
+  },
+  {
+    id: "nonparam-rank",
+    title: "Nonparametric Rank Tests (Mann-Whitney & Wilcoxon)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Mann-Whitney U and Wilcoxon signed-rank with Hodges-Lehmann estimates and effect sizes.",
+    keywords: ["mann-whitney", "wilcoxon", "nonparametric", "rank", "hodges-lehmann", "signed-rank"],
+  },
+  {
+    id: "reliability-suite",
+    title: "Reliability (Cronbach's α & Fleiss' κ)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Internal consistency (Cronbach's alpha) and inter-rater agreement (Fleiss' kappa).",
+    keywords: ["cronbach", "alpha", "fleiss", "kappa", "reliability", "inter-rater", "internal consistency"],
   },
   // Publishing & QC
   {
