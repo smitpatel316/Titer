@@ -32,7 +32,7 @@ const memStorage = () => {
 };
 
 check("SUPPORTED_LOCALES and BCP-47 resolveLocale work cleanly", () => {
-  deepStrictEqual([...SUPPORTED_LOCALES], ["en", "de"]);
+  deepStrictEqual([...SUPPORTED_LOCALES], ["en", "de", "es", "zh"]);
   strictEqual(resolveLocale("en-US"), "en");
   strictEqual(resolveLocale("de-DE"), "de");
   strictEqual(resolveLocale("DE_AT"), "de");
