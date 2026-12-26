@@ -15,7 +15,7 @@ export interface LinkedSheetBinding {
 export interface SheetRefreshDelta {
   nodeId: string;
   sheetName: string;
-  status: "updated" | "unchanged" | "missing-sheet";
+  status: "updated" | "unchanged" | "missing-sheet" | "empty-sheet";
   changedCells: number;
   rowsBefore: number;
   rowsAfter: number;
@@ -35,7 +35,10 @@ export interface WorkbookRefreshResult {
 function countTableDiffs(before: TableData | undefined, after: TableData): number {
   if (!before) return after.rows.length * after.columns.length;
   let diffs = 0;
-  const maxCols = Math.max(before.columns.length, after.columns.length);
+  // Wide ragged rows count too — they were truncated from the diff (D9).
+  let maxCols = Math.max(before.columns.length, after.columns.length);
+  for (const r of before.rows) if (r.length > maxCols) maxCols = r.length;
+  for (const r of after.rows) if (r.length > maxCols) maxCols = r.length;
   for (let c = 0; c < maxCols; c++) {
     if ((before.columns[c] ?? "") !== (after.columns[c] ?? "")) diffs++;
   }
@@ -52,8 +55,13 @@ function countTableDiffs(before: TableData | undefined, after: TableData): numbe
 
 function rowsToTableData(rows: string[][]): TableData {
   if (rows.length === 0) return { columns: [], rows: [] };
-  const header = rows[0]!.map((c) => c.trim());
-  const dataRows = rows.slice(1).map((r) => header.map((_, i) => ((r[i] ?? "") === "" ? null : r[i]!)));
+  // Rows wider than the header keep their extra cells under generated
+  // headers instead of being truncated (sweep 175 D9).
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const header = Array.from({ length: width }, (_, i) => (rows[0]![i] ?? "").trim() || `Column ${i + 1}`);
+  const dataRows = rows
+    .slice(1)
+    .map((r) => Array.from({ length: width }, (_, i) => ((r[i] ?? "") === "" ? null : r[i]!)));
   return { columns: header, rows: dataRows };
 }
 
@@ -72,6 +80,13 @@ export function refreshLinkedWorkbookSheets(
   let unchangedCount = 0;
   let missingCount = 0;
 
+  // Duplicate bindings for one node were last-wins, silently (D9).
+  const boundNodes = new Set<string>();
+  for (const b of bindings) {
+    if (boundNodes.has(b.nodeId))
+      throw new Error(`Duplicate linked-sheet binding for node "${b.nodeId}"; refusing to let the last one win silently.`);
+    boundNodes.add(b.nodeId);
+  }
   for (const b of bindings) {
     if (onlySet && !onlySet.has(b.sheetName)) continue;
     const node = nodes[b.nodeId];
@@ -85,6 +100,28 @@ export function refreshLinkedWorkbookSheets(
         nodeId: b.nodeId,
         sheetName: b.sheetName,
         status: "missing-sheet",
+        changedCells: 0,
+        rowsBefore,
+        rowsAfter: rowsBefore,
+        colsBefore,
+        colsAfter: colsBefore,
+      });
+      continue;
+    }
+    // An empty sheet (no columns, or nothing but blanks) must not wipe
+    // the linked table (D9).
+    const incomingEmpty =
+      incoming.columns.length === 0 ||
+      (incoming.rows.length === 0 && incoming.columns.every((c) => c.trim() === "")) ||
+      (incoming.rows.length > 0 &&
+        incoming.columns.every((c) => c.trim() === "") &&
+        incoming.rows.every((r) => r.every((v) => v == null || v === "")));
+    if (incomingEmpty) {
+      missingCount++;
+      deltas.push({
+        nodeId: b.nodeId,
+        sheetName: b.sheetName,
+        status: "empty-sheet",
         changedCells: 0,
         rowsBefore,
         rowsAfter: rowsBefore,
@@ -111,7 +148,10 @@ export function refreshLinkedWorkbookSheets(
     updatedCount++;
     nextNodes[b.nodeId] = {
       ...node,
+      // Preserve the table's metadata (groups, excluded, formulas,
+      // summary…) — replacing with bare {columns, rows} dropped it (D9).
       data: {
+        ...node.data,
         columns: incoming.columns.slice(),
         rows: incoming.rows.map((r) => r.slice()),
       },
@@ -141,6 +181,8 @@ export async function refreshLinkedXlsxBytes(
   const parsed = await parseXlsxSheets(xlsxBytes, opts?.onlySheets);
   const incomingSheets: Record<string, TableData> = {};
   for (const sheet of parsed.sheets) {
+    if (sheet.name in incomingSheets)
+      throw new Error(`Workbook has two sheets named "${sheet.name}"; refusing to let the last one win silently.`);
     incomingSheets[sheet.name] = rowsToTableData(sheet.rows);
   }
   return refreshLinkedWorkbookSheets(nodes, bindings, incomingSheets, opts);

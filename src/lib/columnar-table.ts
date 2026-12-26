@@ -16,6 +16,15 @@ export interface ColumnarTableCache {
   rowCount: number;
   columns: readonly ColumnarColumn[];
   version: number;
+  /** Everything else on the source TableData (groups, excluded,
+   *  formulas, summary, widths…), carried so the round-trip is
+   *  lossless instead of dropping it (sweep 175 D8). */
+  meta?: Omit<TableData, "columns" | "rows">;
+  /** The source column names (cache columns may extend past them for
+   *  ragged rows wider than the header). */
+  tableColumns?: readonly string[];
+  /** Each source row's exact length, so ragged rows round-trip. */
+  rowLengths?: readonly number[];
 }
 
 export interface ColumnarSummary {
@@ -38,7 +47,8 @@ function parseNumericFast(raw: string | null | undefined): number {
 /** Parse a `TableData` snapshot into a columnar `Float64Array` cache in one pass. */
 export function buildColumnarTable(data: TableData, version = 1): ColumnarTableCache {
   const rowCount = data.rows.length;
-  const colCount = data.columns.length;
+  // Ragged rows wider than the header keep their extra cells (D8).
+  const colCount = data.rows.reduce((m, r) => Math.max(m, r.length), data.columns.length);
   const columns: ColumnarColumn[] = new Array(colCount);
 
   for (let c = 0; c < colCount; c++) {
@@ -47,9 +57,17 @@ export function buildColumnarTable(data: TableData, version = 1): ColumnarTableC
     const textOverrides = new Map<number, string>();
     for (let r = 0; r < rowCount; r++) {
       const raw = data.rows[r]?.[c] ?? null;
-      if (raw == null || raw === "") {
+      if (raw == null) {
         numeric[r] = NaN;
         hasNumeric[r] = 0;
+        continue;
+      }
+      if (raw === "") {
+        // "" is a value distinct from null; keep it as an override so
+        // it does not round-trip to null (D8).
+        numeric[r] = NaN;
+        hasNumeric[r] = 0;
+        textOverrides.set(r, "");
         continue;
       }
       const n = parseNumericFast(raw);
@@ -65,10 +83,18 @@ export function buildColumnarTable(data: TableData, version = 1): ColumnarTableC
         textOverrides.set(r, raw);
       }
     }
-    columns[c] = { name: data.columns[c]!, numeric, hasNumeric, textOverrides };
+    columns[c] = { name: data.columns[c] ?? "", numeric, hasNumeric, textOverrides };
   }
 
-  return { rowCount, columns, version };
+  const { columns: _cols, rows: _rows, ...meta } = data;
+  return {
+    rowCount,
+    columns,
+    version,
+    meta: structuredClone(meta),
+    tableColumns: data.columns.slice(),
+    rowLengths: data.rows.map((r) => r.length),
+  };
 }
 
 /** Immutable single-cell edit cloning ONLY the modified column (structural sharing). */
@@ -90,10 +116,14 @@ export function editColumnarCell(
   const hasNumeric = new Uint8Array(target.hasNumeric);
   const textOverrides = new Map(target.textOverrides);
 
-  if (rawValue == null || rawValue === "") {
+  if (rawValue == null) {
     numeric[row] = NaN;
     hasNumeric[row] = 0;
     textOverrides.delete(row);
+  } else if (rawValue === "") {
+    numeric[row] = NaN;
+    hasNumeric[row] = 0;
+    textOverrides.set(row, "");
   } else {
     const n = parseNumericFast(rawValue);
     if (Number.isFinite(n)) {
@@ -110,7 +140,7 @@ export function editColumnarCell(
 
   const nextColumns = cache.columns.slice();
   nextColumns[col] = { name: target.name, numeric, hasNumeric, textOverrides };
-  return { rowCount: cache.rowCount, columns: nextColumns, version: cache.version + 1 };
+  return { ...cache, rowCount: cache.rowCount, columns: nextColumns, version: cache.version + 1 };
 }
 
 /** Read a single cell back as its exact string (or null when empty). */
@@ -125,17 +155,17 @@ export function columnarCellText(cache: ColumnarTableCache, row: number, col: nu
 
 /** Lossless round-trip back to canonical `.hlx` JSON `TableData`. */
 export function columnarToTableData(cache: ColumnarTableCache): TableData {
-  const colCount = cache.columns.length;
-  const columns = cache.columns.map((c) => c.name);
+  const columns = cache.tableColumns ? cache.tableColumns.slice() : cache.columns.map((c) => c.name);
   const rows: (string | null)[][] = new Array(cache.rowCount);
   for (let r = 0; r < cache.rowCount; r++) {
-    const row: (string | null)[] = new Array(colCount);
-    for (let c = 0; c < colCount; c++) {
+    const len = cache.rowLengths?.[r] ?? cache.columns.length;
+    const row: (string | null)[] = new Array(len);
+    for (let c = 0; c < len; c++) {
       row[c] = columnarCellText(cache, r, c);
     }
     rows[r] = row;
   }
-  return { columns, rows };
+  return { ...(cache.meta ? structuredClone(cache.meta) : {}), columns, rows };
 }
 
 /** Single-pass Welford summary directly over a column's `Float64Array`. */

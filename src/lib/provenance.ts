@@ -46,6 +46,13 @@ export interface GraphProvenanceEntry {
   parentId: string | null;
 }
 
+export interface OtherNodeProvenanceEntry {
+  id: string;
+  name: string;
+  type: string;
+  parentId: string | null;
+}
+
 export interface ProjectProvenance {
   schemaVersion: typeof PROVENANCE_SCHEMA_VERSION;
   generatedAt: string;
@@ -63,21 +70,33 @@ export interface ProjectProvenance {
   tables: TableProvenanceEntry[];
   analyses: AnalysisProvenanceEntry[];
   graphs: GraphProvenanceEntry[];
+  /** Every other node (figures, info sheets, samples, tables with no
+   *  data) — they were silently omitted before (sweep 175 D13). */
+  otherNodes: OtherNodeProvenanceEntry[];
 }
 
-/** Escape one cell per RFC 4180. */
+/** Escape one cell per RFC 4180, defusing spreadsheet formula
+ *  injection: a cell starting with = + - @ (or whitespace then one)
+ *  is prefixed with a single quote unless it is a plain number —
+ *  opening the canonical CSV in a spreadsheet must not execute it
+ *  (sweep 175 D14). */
 export function csvEscape(value: string | null | undefined): string {
-  const s = value ?? "";
+  if (value == null) return "";
+  let s = value;
+  if (/^\s*[=+\-@|%]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s.trim()))
+    s = `'${s}`;
+  if (s === "") return '""';
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
-/** Serialize TableData to deterministic RFC 4180 CSV (`\n` line endings). */
+/** Serialize TableData to deterministic RFC 4180 CSV (`\n` line endings).
+ *  Ragged rows keep their exact field count (wider rows are not
+ *  truncated, shorter rows are not padded), and "" (quoted empty) is
+ *  distinct from null (bare empty) (sweep 175 D14). */
 export function tableDataToCanonicalCsv(data: TableData): string {
   const header = data.columns.map(csvEscape).join(",");
-  const rows = data.rows.map((row) =>
-    data.columns.map((_, i) => csvEscape(row[i] ?? "")).join(","),
-  );
+  const rows = data.rows.map((row) => row.map((cell) => csvEscape(cell)).join(","));
   return [header, ...rows].join("\n") + "\n";
 }
 
@@ -98,24 +117,63 @@ export async function sha256HexText(text: string): Promise<string> {
 function excludedCellCount(node: ProjectNode): number {
   // Exclusions live on the table data (`data.excluded`, "row,col" keys) —
   // reading `node.excluded` always counted 0 (sweep 173 B15).
-  return node.data?.excluded?.length ?? 0;
+  return new Set(node.data?.excluded ?? []).size;
 }
 
-/** Canonical JSON for hashing: sorted keys, undefined-valued keys kept
- *  distinct from absent ones, NaN/Infinity tagged instead of collapsing
- *  to null the way JSON.stringify does. */
+/** Canonical encoding for hashing: every value is type-tagged, so no
+ *  string can collide with a tagged non-string (the old "\0NaN" style
+ *  relied on JSON escaping), -0 differs from 0, and Date/RegExp/Set/Map/
+ *  BigInt/typed arrays encode by value instead of collapsing to {}
+ *  or throwing. Circular structures throw a clear error instead of
+ *  overflowing the stack (sweep 175 D13). */
 export function canonicalJson(value: unknown): string {
-  if (value === undefined) return '"\u0000undefined"';
-  if (typeof value === "number") {
-    if (Number.isNaN(value)) return '"\u0000NaN"';
-    if (!Number.isFinite(value)) return value > 0 ? '"\u0000Infinity"' : '"\u0000-Infinity"';
-    return JSON.stringify(value);
+  return encodeCanonical(value, new Set());
+}
+
+function encodeCanonical(value: unknown, seen: Set<object>): string {
+  if (value === undefined) return "u";
+  if (value === null) return "z";
+  switch (typeof value) {
+    case "number":
+      if (Number.isNaN(value)) return "n:NaN";
+      if (!Number.isFinite(value)) return value > 0 ? "n:Inf" : "n:-Inf";
+      if (Object.is(value, -0)) return "n:-0";
+      return `n:${value}`;
+    case "string":
+      return `s:${JSON.stringify(value)}`;
+    case "boolean":
+      return value ? "b:1" : "b:0";
+    case "bigint":
+      return `i:${value}`;
+    case "symbol":
+    case "function":
+      return `f:${JSON.stringify(String(value))}`;
   }
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? '""';
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const rec = value as Record<string, unknown>;
-  const keys = Object.keys(rec).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+  const obj = value as object;
+  if (seen.has(obj)) throw new Error("Cannot hash a circular structure for provenance.");
+  seen.add(obj);
+  try {
+    if (value instanceof Date) return `d:${value.getTime()}`;
+    if (value instanceof RegExp) return `r:${JSON.stringify(value.source)}/${value.flags}`;
+    if (Array.isArray(value))
+      return `a:[${value.map((v) => encodeCanonical(v, seen)).join(",")}]`;
+    if (value instanceof Set)
+      return `e:{${[...value].map((v) => encodeCanonical(v, seen)).sort().join(",")}}`;
+    if (value instanceof Map)
+      return `m:{${[...value.entries()]
+        .map(([k, v]) => `${encodeCanonical(k, seen)}=>${encodeCanonical(v, seen)}`)
+        .sort()
+        .join(",")}}`;
+    if (ArrayBuffer.isView(value)) {
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      return `y:${value.constructor.name}:[${[...bytes].join(",")}]`;
+    }
+    const rec = value as Record<string, unknown>;
+    const keys = Object.keys(rec).sort();
+    return `o:{${keys.map((k) => `${JSON.stringify(k)}:${encodeCanonical(rec[k], seen)}`).join(",")}}`;
+  } finally {
+    seen.delete(obj);
+  }
 }
 
 /** SHA-256 over the FULL canonical TableData — columns, ragged rows as
@@ -126,7 +184,9 @@ export async function tableDataSha256(data: TableData): Promise<string> {
   return sha256HexText(canonicalJson(data));
 }
 
-/** Order project nodes deterministically in outline order, then leftover IDs sorted. */
+/** Order project nodes deterministically in outline order (depth-first,
+ *  so grandchildren sit under their parent instead of falling into the
+ *  sorted leftover pile — sweep 175 D13), then leftover IDs sorted. */
 export function orderNodesDeterministic(project: ProvenanceProjectInput): ProjectNode[] {
   const ordered: ProjectNode[] = [];
   const seen = new Set<string>();
@@ -136,11 +196,9 @@ export function orderNodesDeterministic(project: ProvenanceProjectInput): Projec
     if (!node) return;
     seen.add(id);
     ordered.push(node);
+    for (const childId of project.childOrder[id] ?? []) push(childId);
   };
-  for (const rootId of project.rootOrder) {
-    push(rootId);
-    for (const childId of project.childOrder[rootId] ?? []) push(childId);
-  }
+  for (const rootId of project.rootOrder) push(rootId);
   for (const id of Object.keys(project.nodes).filter((k) => !seen.has(k)).sort()) {
     push(id);
   }
@@ -156,6 +214,7 @@ export async function buildProjectProvenance(
   const tables: TableProvenanceEntry[] = [];
   const analyses: AnalysisProvenanceEntry[] = [];
   const graphs: GraphProvenanceEntry[] = [];
+  const otherNodes: OtherNodeProvenanceEntry[] = [];
 
   for (const node of nodes) {
     if (node.type === "table" && node.data) {
@@ -184,6 +243,13 @@ export async function buildProjectProvenance(
         graphType: node.graphType ?? "unknown",
         parentId: node.parentId ?? null,
       });
+    } else {
+      otherNodes.push({
+        id: node.id,
+        name: node.name,
+        type: node.type,
+        parentId: node.parentId ?? null,
+      });
     }
   }
 
@@ -208,5 +274,6 @@ export async function buildProjectProvenance(
     tables,
     analyses,
     graphs,
+    otherNodes,
   };
 }

@@ -5,7 +5,7 @@
 // deep clones on every single edit and undo step. Optionally keeps a
 // `ColumnarTableCache` synchronized in O(1) per edited cell.
 import type { TableData } from "../store/types";
-import { editColumnarCell, type ColumnarTableCache } from "./columnar-table";
+import { columnarCellText, editColumnarCell, type ColumnarTableCache } from "./columnar-table";
 
 export interface CellEdit {
   row: number;
@@ -25,15 +25,42 @@ export function applyCellEditsImmutable(
   edits: readonly { row: number; col: number; value: string | null }[],
   cache?: ColumnarTableCache,
 ): { data: TableData; patch: TableEditPatch; cache?: ColumnarTableCache } {
+  // Validate the whole batch before touching anything: out-of-bounds
+  // edits were silently skipped, and a non-integer row/col threw
+  // mid-batch after earlier edits had already landed in the cache
+  // (sweep 175 D10). The batch is atomic now.
+  for (const edit of edits) {
+    if (!Number.isInteger(edit.row) || edit.row < 0 || edit.row >= data.rows.length)
+      throw new RangeError(`Row index ${edit.row} out of bounds [0, ${data.rows.length}).`);
+    if (!Number.isInteger(edit.col) || edit.col < 0 || edit.col >= data.columns.length)
+      throw new RangeError(`Column index ${edit.col} out of bounds [0, ${data.columns.length}).`);
+    if (edit.value !== null && edit.value !== undefined && typeof edit.value !== "string")
+      throw new TypeError(`Cell value at ${edit.row},${edit.col} must be a string or null.`);
+  }
+  if (cache) {
+    // Cache/data desync was unchecked: a stale cache silently diverged
+    // from the data it claimed to mirror (D10).
+    if (cache.rowCount !== data.rows.length || cache.columns.length < data.columns.length)
+      throw new Error("Columnar cache does not match the table shape; refusing to edit against a stale cache.");
+    for (let c = 0; c < data.columns.length; c++) {
+      if (cache.columns[c]!.name !== data.columns[c])
+        throw new Error("Columnar cache columns do not match the table; refusing to edit against a stale cache.");
+    }
+    const checkedCells = new Set<string>();
+    for (const edit of edits) {
+      const key = `${edit.row},${edit.col}`;
+      if (checkedCells.has(key)) continue;
+      checkedCells.add(key);
+      if (columnarCellText(cache, edit.row, edit.col) !== (data.rows[edit.row]?.[edit.col] ?? null))
+        throw new Error(`Columnar cache cell ${key} does not match the table; refusing to edit against a stale cache.`);
+    }
+  }
   const nextRows = data.rows.slice();
   const clonedRowSet = new Set<number>();
   const recorded: CellEdit[] = [];
   let nextCache = cache;
 
   for (const edit of edits) {
-    if (edit.row < 0 || edit.row >= nextRows.length || edit.col < 0 || edit.col >= data.columns.length) {
-      continue;
-    }
     if (!clonedRowSet.has(edit.row)) {
       nextRows[edit.row] = nextRows[edit.row]!.slice();
       clonedRowSet.add(edit.row);

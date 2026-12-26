@@ -48,8 +48,11 @@ check("diagnostic bundle leaks zero cell values, names, notes, paths, emails, or
             ["MRN-99887766", "42.1987", "999.1234"],
             ["MRN-11223344", "13.3700", "888.5678"],
           ],
+          // Real shape: exclusions live on data.excluded ("row,col"
+          // keys) — the old fixture put them on the node, masking the
+          // always-0 excludedCount (sweep 175 D7).
+          excluded: ["0,1"],
         },
-        excluded: { "0,1": true },
         floatingNotes: [{ id: "n1", text: "Confidential IRB note from Dr. Smith" }],
       } as unknown as ProjectNode,
       a1: {

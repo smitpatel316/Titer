@@ -215,6 +215,15 @@ export async function buildRoCrateArchive(
     if ([...usedPaths].some((u) => u.toLowerCase() === safePath.toLowerCase())) {
       throw new Error(`Duplicate archive path: ${safePath}`);
     }
+    // File/dir conflicts: an extra "a" beside "a/b", or "tables/x.csv"
+    // beside the generated tables/ — extraction cannot hold both
+    // (sweep 175 D14).
+    for (const used of usedPaths) {
+      const u = used.toLowerCase();
+      const n = safePath.toLowerCase();
+      if (u.startsWith(`${n}/`) || n.startsWith(`${u}/`))
+        throw new Error(`Archive path "${safePath}" conflicts with "${used}" (file vs directory).`);
+    }
     usedPaths.add(safePath);
     await addBundledFile(safePath, toBytes(extra.content), extra.encodingFormat, extra.description);
   }
@@ -261,6 +270,35 @@ export async function buildRoCrateArchive(
   return { bytes, manifest, files: [RO_CRATE_METADATA_FILE, ...files] };
 }
 
+/** Entry names from the ZIP central directory, or null when it cannot
+ *  be located (JSZip already validated the archive by then). */
+function centralDirectoryNames(bytes: Uint8Array): string[] | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // End of central directory record: scan back over the max comment.
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65536); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const count = view.getUint16(eocd + 10, true);
+  let off = view.getUint32(eocd + 16, true);
+  const names: string[] = [];
+  const decoder = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (off + 46 > bytes.length || view.getUint32(off, true) !== 0x02014b50) return null;
+    const nameLen = view.getUint16(off + 28, true);
+    const extraLen = view.getUint16(off + 30, true);
+    const commentLen = view.getUint16(off + 32, true);
+    if (off + 46 + nameLen > bytes.length) return null;
+    names.push(decoder.decode(bytes.subarray(off + 46, off + 46 + nameLen)));
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
+
 /** Open and verify an RO-Crate 1.1 archive's metadata and SHA-256 digests. */
 export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateInspectionResult> {
   const errors: string[] = [];
@@ -283,7 +321,51 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
     };
   }
 
-  const metaFile = zip.file(RO_CRATE_METADATA_FILE);
+  // Duplicate ZIP entries: JSZip collapses them on load, so scan the
+  // central directory in the raw bytes (sweep 175 D14). Also collect
+  // normalized entry names ("./x" === "x").
+  const normalizePath = (raw: string): string | null => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    const parts = decoded.replace(/\\/g, "/").split("/");
+    const out: string[] = [];
+    for (const part of parts) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") return null;
+      out.push(part);
+    }
+    return out.join("/");
+  };
+  const rawNames = centralDirectoryNames(bytes);
+  if (rawNames) {
+    const seenRaw = new Map<string, number>();
+    for (const name of rawNames) {
+      const key = name.toLowerCase();
+      seenRaw.set(key, (seenRaw.get(key) ?? 0) + 1);
+    }
+    for (const [name, count] of seenRaw) {
+      if (count > 1) errors.push(`Duplicate entry in archive: ${name}`);
+    }
+  }
+  const entryByNormalized = new Map<string, JSZip.JSZipObject>();
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir) continue;
+    const normalized = normalizePath(entry.name);
+    if (normalized === null) {
+      errors.push(`Unsafe entry path in archive: ${entry.name}`);
+      continue;
+    }
+    const prior = entryByNormalized.get(normalized.toLowerCase());
+    if (prior && prior.name !== entry.name)
+      errors.push(`Archive entries collide after normalization: ${prior.name} / ${entry.name}`);
+    else entryByNormalized.set(normalized.toLowerCase(), entry);
+  }
+  const metaEntry = entryByNormalized.get(RO_CRATE_METADATA_FILE);
+  const metaFile = metaEntry ?? zip.file(RO_CRATE_METADATA_FILE);
   if (!metaFile) {
     return {
       valid: false,
@@ -341,15 +423,23 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
 
   const fileEntities = graph.filter((e) => typesOf(e).includes("File"));
   const declaredPaths = new Set<string>();
+  const declaredLower = new Set<string>();
   for (const entity of fileEntities) {
-    const path = String(entity["@id"]);
-    if (declaredPaths.has(path)) errors.push(`Duplicate File @id in manifest: ${path}`);
-    declaredPaths.add(path);
-    if (path.includes("..") || path.startsWith("/") || path.includes("\\")) {
-      errors.push(`Unsafe File @id in manifest: ${path}`);
+    const rawPath = String(entity["@id"]);
+    // "./x" and %-encoded ids name the same file as "x" (false
+    // invalid before); %-encoded traversal is still traversal (false
+    // valid before) — normalize, then judge (sweep 175 D14).
+    const path = normalizePath(rawPath);
+    if (path === null || path === "" || rawPath.startsWith("/") || rawPath.startsWith("\\")) {
+      errors.push(`Unsafe File @id in manifest: ${rawPath}`);
       continue;
     }
-    const entry = zip.file(path);
+    if (declaredPaths.has(path)) errors.push(`Duplicate File @id in manifest: ${path}`);
+    if (declaredLower.has(path.toLowerCase()) && !declaredPaths.has(path))
+      errors.push(`File @ids collide case-insensitively: ${path}`);
+    declaredPaths.add(path);
+    declaredLower.add(path.toLowerCase());
+    const entry = entryByNormalized.get(path.toLowerCase());
     if (!entry) {
       missingFiles.push(path);
       continue;
@@ -377,6 +467,7 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
         .map((part) =>
           part && typeof part === "object" ? String((part as Record<string, unknown>)["@id"]) : String(part),
         )
+        .map((id) => normalizePath(id) ?? id)
         .filter(Boolean),
     );
     for (const id of partIds) {
@@ -388,7 +479,8 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
   }
   for (const entry of Object.values(zip.files)) {
     if (entry.dir) continue;
-    if (entry.name !== RO_CRATE_METADATA_FILE && !declaredPaths.has(entry.name)) {
+    const normalized = normalizePath(entry.name);
+    if (normalized !== RO_CRATE_METADATA_FILE && !(normalized && declaredLower.has(normalized.toLowerCase()))) {
       errors.push(`Undeclared file in archive: ${entry.name}`);
     }
   }
