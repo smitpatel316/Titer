@@ -179,8 +179,11 @@ export function hasRowGroups(data: TableData | undefined): boolean {
  *  from the picker the moment the plugin is disabled. */
 export function analysisOptionsForTable(tableType: TableType, data?: TableData): SelectorOption<AnalysisPickerValue>[] {
   // A table of summaries offers only the tests computed from means, SDs and Ns;
-  // the runners refuse the rest with a plain error either way.
-  if (data?.summary) return [...analysisOptions(tableType, data.summary), ...pluginAnalysisOptionsForTable(tableType)];
+  // the runners refuse the rest with a plain error either way. Plugin
+  // analyses declare no summary capability, so they are not offered
+  // here either — a plugin reading stored means as raw values would
+  // silently compute the wrong thing (sweep 176 C17).
+  if (data?.summary) return analysisOptions(tableType, data.summary);
   const firstParty = ANALYSIS_OPTIONS_BY_TABLE[tableType].filter((o) => {
     if (o.value === "three-way-anova") return data === undefined || hasRowGroups(data);
     if (o.value === "nested-t-test") return data === undefined || countDataGroups(data) >= 2;
@@ -207,7 +210,9 @@ export function isAnalysisOffered(value: AnalysisPickerValue, tableType: TableTy
   const plugin = parsePluginAnalysisId(value);
   if (plugin) {
     // A plugin analysis is offered when it is registered and its table
-    // types include this table's — the same table-type gate as above.
+    // types include this table's — the same table-type gate as above,
+    // including the summary-table exclusion (sweep 176 C17).
+    if (data?.summary) return false;
     return pluginAnalysesForTable(tableType).some((e) => e.id === value);
   }
   return analysisOptionsForTable(tableType, data).some((o) => o.value === value);

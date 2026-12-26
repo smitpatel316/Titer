@@ -125,6 +125,10 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
     if (running) return;
     setRunning(true);
     setLog([]);
+    // Sweep 176 C14: the dry-run preview's "nothing has been applied"
+    // must not survive the run it previewed.
+    setPreview(null);
+    setPreviewRevision(null);
     try {
       const loaded = await loadDocAndFiles();
       if (!loaded) return;
@@ -173,10 +177,21 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
       footer={
         <>
           <Button
+            disabled={running}
             onClick={() => {
+              // Sweep 176 C14: never silently overwrite the user's
+              // script (and never mid-run).
+              if (
+                script !== SAMPLE_SCRIPT &&
+                script.trim() !== "" &&
+                !window.confirm("Replace the current script with the sample? Your edits will be lost.")
+              ) {
+                return;
+              }
               setScript(SAMPLE_SCRIPT);
               setLog([]);
               setPreview(null);
+              setPreviewRevision(null);
             }}
           >
             Load sample

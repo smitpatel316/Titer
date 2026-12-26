@@ -1,5 +1,5 @@
 // Western Blot / Densitometry Lane Normalization Dialog (Roadmap D4-8).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -8,33 +8,106 @@ import {
   type WesternLaneInput,
   type WesternNormResult,
 } from "../lib/western-blot-norm";
+import { SampleDataBanner, workbenchTextareaCls } from "./sample-data-banner";
+
+// Sweep 176 C1/C3: reachable from the workbench hub with no host data,
+// so lanes are editable paste-in text seeded from the props — or a
+// labelled sample, with create-table disabled until it is edited.
+const SAMPLE_TEXT = [
+  "Lane 1, Ctrl, 1200, 3000, 100, 150",
+  "Lane 2, Ctrl, 1350, 3100, 110, 160",
+  "Lane 3, Treated, 2600, 2950, 105, 145",
+  "Lane 4, Treated, 2450, 3050, 95, 155",
+].join("\n");
+
+const lanesToText = (lanes: readonly WesternLaneInput[]): string =>
+  lanes
+    .map((l) =>
+      [l.lane, l.group, l.targetIntensity, l.loadingIntensity, l.targetBg ?? 0, l.loadingBg ?? 0].join(", "),
+    )
+    .join("\n");
+
+function parseLanesText(text: string): { lanes: WesternLaneInput[]; error: string | null } {
+  const lanes: WesternLaneInput[] = [];
+  for (const line of text.split(/\n+/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const fields = t.split(",").map((f) => f.trim());
+    const [lane, group, ...numTexts] = fields;
+    const nums = numTexts.map(Number);
+    if (
+      !lane ||
+      !group ||
+      (nums.length !== 2 && nums.length !== 4) ||
+      nums.some((v) => !Number.isFinite(v))
+    ) {
+      return {
+        lanes: [],
+        error: `Lane line "${t}" is not "lane, group, target, loading[, target background, loading background]" with numeric intensities.`,
+      };
+    }
+    lanes.push({
+      lane,
+      group,
+      targetIntensity: nums[0]!,
+      loadingIntensity: nums[1]!,
+      ...(nums.length === 4 ? { targetBg: nums[2]!, loadingBg: nums[3]! } : {}),
+    });
+  }
+  return { lanes, error: null };
+}
 
 export function WesternBlotDialog({
   open,
   onClose,
-  lanes,
+  lanes: lanesProp,
   defaultControlGroup,
   onCreateTable,
 }: {
   open: boolean;
   onClose: () => void;
-  lanes: readonly WesternLaneInput[];
+  lanes?: readonly WesternLaneInput[];
   defaultControlGroup?: string;
   onCreateTable?: (table: TableData, result: WesternNormResult) => void;
 }) {
+  const isSample = lanesProp === undefined;
+  const seedText = lanesProp ? lanesToText(lanesProp) : SAMPLE_TEXT;
+  const [text, setText] = useState(seedText);
+  const sampleUnedited = isSample && text === seedText;
+  useEffect(() => {
+    setText(seedText);
+    // Content signature: an equivalent recreated prop must not clobber edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedText]);
+
+  const parsed = useMemo(() => parseLanesText(text), [text]);
+  const lanes = parsed.lanes;
   const groups = useMemo(() => [...new Set(lanes.map((l) => l.group))], [lanes]);
   const [controlGroup, setControlGroup] = useState(
     defaultControlGroup ?? groups[0] ?? "",
   );
   const [subtractBg, setSubtractBg] = useState(true);
 
+  // Sweep 176 C16: never keep a calibrator group the lanes do not have.
+  useEffect(() => {
+    if (groups.length > 0 && !groups.includes(controlGroup)) {
+      setControlGroup(
+        defaultControlGroup && groups.includes(defaultControlGroup)
+          ? defaultControlGroup
+          : groups[0]!,
+      );
+    }
+  }, [groups, controlGroup, defaultControlGroup]);
+
   const result = useMemo(
     () =>
-      normalizeWesternBlot(lanes, {
-        controlGroup,
-        subtractBackground: subtractBg,
-      }),
-    [lanes, controlGroup, subtractBg],
+      parsed.error
+        ? { error: parsed.error }
+        : normalizeWesternBlot(lanes, {
+            controlGroup,
+            subtractBackground: subtractBg,
+          }),
+    [parsed, lanes, controlGroup, subtractBg],
   );
 
   return (
@@ -49,7 +122,7 @@ export function WesternBlotDialog({
           <Button
             variant="accent"
             data-testid="wb-create-table"
-            disabled={"error" in result}
+            disabled={"error" in result || sampleUnedited}
             onClick={() => {
               if (!("error" in result)) onCreateTable(result.table, result);
             }}
@@ -60,6 +133,19 @@ export function WesternBlotDialog({
       }
     >
       <div className="flex flex-col gap-3">
+        {sampleUnedited && <SampleDataBanner testId="wb-sample-banner" />}
+        <label className="flex flex-col gap-1 text-small">
+          <span className="text-secondary">
+            Lanes — one per line: lane, group, target, loading[, target background, loading background]
+          </span>
+          <textarea
+            data-testid="wb-lanes-input"
+            rows={5}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className={workbenchTextareaCls}
+          />
+        </label>
         <div className="flex flex-wrap items-center justify-between gap-2 text-small">
           <label className="flex items-center gap-2 text-secondary">
             <span>Calibrator group</span>

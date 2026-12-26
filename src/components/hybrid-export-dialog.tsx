@@ -1,5 +1,5 @@
 // Hybrid dense-scatter vector SVG export preview & inspector dialog (Roadmap G3-4b).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import {
@@ -38,14 +38,39 @@ export function HybridExportDialog({
 }) {
   const [dpi, setDpi] = useState<HybridExportDpi>(600);
   const [stripVectorPoints, setStripVectorPoints] = useState(true);
-  const [result, setResult] = useState<HybridSvgResult | null>(null);
+  // The composed result snapshots the DPI/strip choices it was made
+  // with; changing any input clears it (sweep 176 C11).
+  const [result, setResult] = useState<{ composed: HybridSvgResult; dpi: HybridExportDpi } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setResult(null);
+    setError(null);
+  }, [dpi, stripVectorPoints, vectorSvg, rasterPngBase64, plotBox, pointCount]);
+
   const estimate = useMemo(() => {
-    const shellBytes = new TextEncoder().encode(vectorSvg).byteLength;
+    // Estimate the stripped shell when stripping is on — the full
+    // vector SVG overstates the hybrid size it claims to predict.
     const pngBytes = estimatedPngBytesFromBase64(rasterPngBase64);
+    let shellBytes = new TextEncoder().encode(vectorSvg).byteLength;
+    if (stripVectorPoints) {
+      try {
+        const composed = composeHybridVectorSvg({
+          vectorSvg,
+          rasterPngBase64,
+          plotBox,
+          pointCount,
+          stripVectorPoints,
+        });
+        shellBytes = Math.max(0, composed.byteLength - pngBytes);
+      } catch {
+        // Keep the unstripped estimate; Compose will name the error.
+      }
+    }
     return estimateHybridExport(pointCount, pngBytes, shellBytes);
-  }, [pointCount, vectorSvg, rasterPngBase64]);
+  }, [pointCount, vectorSvg, rasterPngBase64, stripVectorPoints, plotBox]);
 
   const handleCompose = () => {
     setError(null);
@@ -57,8 +82,7 @@ export function HybridExportDialog({
         pointCount,
         stripVectorPoints,
       });
-      setResult(composed);
-      onExportHybrid?.(composed, dpi);
+      setResult({ composed, dpi });
     } catch (err) {
       setResult(null);
       setError(err instanceof Error ? err.message : String(err));
@@ -73,13 +97,21 @@ export function HybridExportDialog({
       size="wide"
       dismissLabel="Close"
       footer={
-        <Button
-          variant="accent"
-          data-testid="hybrid-export-compose"
-          onClick={handleCompose}
-        >
-          Compose Hybrid SVG
-        </Button>
+        <>
+          <Button data-testid="hybrid-export-compose" onClick={handleCompose}>
+            Compose Hybrid SVG
+          </Button>
+          {onExportHybrid && (
+            <Button
+              variant="accent"
+              data-testid="hybrid-export-export"
+              disabled={!result}
+              onClick={() => result && onExportHybrid(result.composed, result.dpi)}
+            >
+              Export Hybrid SVG
+            </Button>
+          )}
+        </>
       }
     >
       <div className="flex flex-col gap-3">
@@ -164,7 +196,8 @@ export function HybridExportDialog({
             data-testid="hybrid-export-result"
             className="rounded-md border border-separator bg-control p-2.5 font-mono text-small text-primary"
           >
-            Composed {result.byteLength} bytes (embedded raster: {result.embeddedRasterBytes} bytes, {dpi} DPI)
+            Composed {result.composed.byteLength} bytes (embedded raster:{" "}
+            {result.composed.embeddedRasterBytes} bytes, {result.dpi} DPI)
           </div>
         )}
       </div>

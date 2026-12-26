@@ -353,7 +353,12 @@ export function statisticsControls(c: SectionContext): React.ReactNode {
           <NumRow
             label="X cutoff"
             value={options.volcanoFcThreshold}
-            onChange={(v) => set({ volcanoFcThreshold: Math.abs(v ?? 0) })}
+            onChange={(v) => {
+              // Blank keeps the prior cutoff (sweep 176 C20) — clearing
+              // the field must not silently broaden it to 0.
+              if (v === undefined) return;
+              set({ volcanoFcThreshold: Math.abs(v) });
+            }}
           />
           <NumRow
             label="Y cutoff"

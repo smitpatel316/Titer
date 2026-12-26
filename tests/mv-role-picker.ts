@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap S2-2b unit tests: runMvRoleMapping across all 4 modes.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { TableData } from "../src/store/types";
 import { runMvRoleMapping } from "../src/views/analyses/wizards/mv-role-picker";
 
@@ -65,6 +66,12 @@ check("survival mode succeeds on 0/1 events and rejects invalid text events", ()
   });
   strictEqual(badRes.ok, false);
   ok(badRes.error.length > 0);
+});
+
+check("sweep176 C16: roles naming vanished columns reset on table change", () => {
+  const src = readFileSync("src/views/analyses/wizards/mv-role-picker.tsx", "utf8");
+  ok(src.includes("colsKey"));
+  ok(src.includes("current.includes(value)"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);

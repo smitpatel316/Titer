@@ -1,5 +1,5 @@
 // Inspector & batch updater dialog for Word/PowerPoint embedded-.hlx graphs (Roadmap P1-4b).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { OfficeDocumentInspection } from "../lib/office-relink";
@@ -43,13 +43,27 @@ export function OfficeRelinkDialog({
 
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
 
+  // Sweep 176 C12: preselect only rows with an available update, and
+  // only when the plan's content actually changes — an equivalent
+  // recompute (parent recreating arrays) must not reset the user's
+  // checkbox choices while the dialog is open.
+  const planSignature = plan.rows
+    .map((r) => `${r.mediaPath}:${r.status}:${r.selectable ? 1 : 0}`)
+    .join("\u0000");
+  const appliedSignatureRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
-    // Preselect only rows with an available update (never hash-mismatch or unmatched).
+    if (!open) {
+      appliedSignatureRef.current = null;
+      return;
+    }
+    if (appliedSignatureRef.current === planSignature) return;
+    appliedSignatureRef.current = planSignature;
     setSelectedPaths(
       new Set(plan.rows.filter((r) => r.selectable && r.status === "changed").map((r) => r.mediaPath)),
     );
-  }, [open, plan]);
+    // plan.rows is read through its content signature above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, planSignature]);
 
   const selectedRows = useMemo(
     () => plan.rows.filter((r) => r.selectable && selectedPaths.has(r.mediaPath)),
@@ -66,8 +80,16 @@ export function OfficeRelinkDialog({
     });
   };
 
+  // "Select all" means all rows with an update available — matched
+  // (unchanged) graphs are never swept into the update (sweep 176 C12).
   const selectAll = () => {
-    setSelectedPaths(new Set(plan.rows.filter((r) => r.selectable).map((r) => r.mediaPath)));
+    setSelectedPaths(
+      new Set(
+        plan.rows
+          .filter((r) => r.selectable && r.status === "changed")
+          .map((r) => r.mediaPath),
+      ),
+    );
   };
 
   const clearAll = () => setSelectedPaths(new Set());
@@ -126,7 +148,7 @@ export function OfficeRelinkDialog({
               disabled={plan.selectableCount === 0 || busy}
               onClick={selectAll}
             >
-              Select all
+              Select all updates
             </Button>
             <Button
               size="small"

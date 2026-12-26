@@ -138,8 +138,12 @@ export function RedactedDiagDialog({
           }`}
         >
           {audit.clean
-            ? "Privacy audit passed — 0 sensitive tokens leaked"
-            : `Privacy audit failed — leaked token(s): ${audit.leaks.join(", ")}`}
+            ? forbiddenTokens.length === 0
+              ? "Privacy audit: no sensitive tokens were supplied to check — the bundle was still scrubbed, but nothing was verified against your project"
+              : `Privacy audit passed — none of the ${forbiddenTokens.length} supplied sensitive token${forbiddenTokens.length === 1 ? "" : "s"} appear in the bundle`
+            : // Never print the leaked tokens themselves (sweep 176
+              // C13): this dialog is what gets screenshotted for support.
+              `Privacy audit failed — ${audit.leaks.length} sensitive token${audit.leaks.length === 1 ? "" : "s"} still appear${audit.leaks.length === 1 ? "s" : ""} in the bundle (values withheld). Do not send it.`}
         </div>
 
         <pre

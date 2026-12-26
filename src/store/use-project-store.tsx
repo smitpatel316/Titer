@@ -160,7 +160,11 @@ type Selector =
   // Plate-map microplate import (D4-2b): reader grid + plate map paste-in.
   | { kind: "plate-import" }
   // Export print preflight (G3-1): inspect a PDF/EPS/TIFF before submission.
-  | { kind: "export-preflight" };
+  | { kind: "export-preflight" }
+  // Scientific Workbench & Calculators hub (sweep 176 C1): the searchable
+  // catalog of lab calculators/panels — no table needed, like
+  // sample-size-power, so it opens from a blank window too.
+  | { kind: "lab-workbench" };
 
 /** An analysis made for a graph's stars: of the data sets it shows (its wizard's data set
  *  questions answered with them), then chosen for it, the graph staying in front. */
@@ -1260,7 +1264,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 }
                 // Significance pair selections scoped to a removed
                 // analysis go with it (sweep 117): scoped keys are
-                // "<analysisId>\u0001<pair>", so dead entries otherwise
+                // "<analysisId>^A<pair>", so dead entries otherwise
                 // persist in the file forever. Unscoped pairs belong
                 // to the singular link — when that link was just
                 // removed and no list remains, they would resurface
@@ -1273,7 +1277,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                     Array.isArray(options.sigAnalysisIds) && options.sigAnalysisIds.length > 0;
                   const kept = (options.sigPairs as unknown[]).filter((v) => {
                     if (typeof v !== "string") return true;
-                    const scoped = v.indexOf("\u0001");
+                    const scoped = v.indexOf("^A");
                     if (scoped >= 0) return !remove.has(v.slice(0, scoped));
                     return !(singularRemoved && !listRemains);
                   });

@@ -161,7 +161,11 @@ export function RegenerateGraphsDialog({
     setApplyError(null);
     const decisions: RegenDecision[] = plans.map((plan, i) => {
       const row = rows[i];
-      if (!plan.reconstructible || row.decision === "skip") return { proposalId: plan.proposalId, action: "skip" };
+      // Sweep 176 C18: a row whose source table is gone is skipped,
+      // matching the confirm count and the row's own "can't be built"
+      // note — never sent as a confirm the engine must reject.
+      if (!plan.reconstructible || row.decision === "skip" || !tableLive(plan))
+        return { proposalId: plan.proposalId, action: "skip" };
       // A link the chosen type can't carry builds without it (the row
       // warned so); it stays in the row if the type switches back.
       const linkGraphTypes: Record<string, GraphType[]> = {

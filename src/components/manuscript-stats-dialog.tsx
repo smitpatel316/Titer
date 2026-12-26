@@ -1,5 +1,5 @@
 // Publication P-Value, FDR & Compact Letter Display Dialog (Roadmap S2-24).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -10,6 +10,7 @@ import {
   type ManuscriptStatsResult,
   type PairwiseComparisonInput,
 } from "../lib/manuscript-stats-format";
+import { SampleDataBanner, workbenchTextareaCls } from "./sample-data-banner";
 
 const DEFAULT_COMPARISONS: PairwiseComparisonInput[] = [
   { id: "c1", groupA: "Ctrl", groupB: "Low", pValue: 0.24 },
@@ -17,10 +18,37 @@ const DEFAULT_COMPARISONS: PairwiseComparisonInput[] = [
   { id: "c3", groupA: "Low", groupB: "High", pValue: 0.018 },
 ];
 
+// Sweep 176 C3: comparisons are editable paste-in text seeded from the
+// props — or the labelled sample above, with create-table disabled
+// until the sample is edited.
+const comparisonsToText = (comparisons: readonly PairwiseComparisonInput[]): string =>
+  comparisons.map((c) => `${c.groupA}, ${c.groupB}, ${c.pValue}`).join("\n");
+
+function parseComparisonsText(
+  text: string,
+): { comparisons: PairwiseComparisonInput[]; error: string | null } {
+  const comparisons: PairwiseComparisonInput[] = [];
+  for (const line of text.split(/\n+/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const fields = t.split(",").map((f) => f.trim());
+    const [groupA, groupB, pText, ...extra] = fields;
+    const pValue = Number(pText);
+    if (!groupA || !groupB || extra.length > 0 || !Number.isFinite(pValue)) {
+      return {
+        comparisons: [],
+        error: `Comparison line "${t}" is not "group A, group B, p-value" with a numeric p-value.`,
+      };
+    }
+    comparisons.push({ id: `c${comparisons.length + 1}`, groupA, groupB, pValue });
+  }
+  return { comparisons, error: null };
+}
+
 export function ManuscriptStatsDialog({
   open,
   onClose,
-  comparisons = DEFAULT_COMPARISONS,
+  comparisons: comparisonsProp,
   onCreateTable,
 }: {
   open: boolean;
@@ -28,12 +56,26 @@ export function ManuscriptStatsDialog({
   comparisons?: readonly PairwiseComparisonInput[];
   onCreateTable?: (table: TableData, result: ManuscriptStatsResult) => void;
 }) {
+  const isSample = comparisonsProp === undefined;
+  const seedText = comparisonsToText(comparisonsProp ?? DEFAULT_COMPARISONS);
+  const [text, setText] = useState(seedText);
+  const sampleUnedited = isSample && text === seedText;
+  useEffect(() => {
+    setText(seedText);
+    // Content signature: an equivalent recreated prop must not clobber edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedText]);
+
   const [adjustment, setAdjustment] = useState<AdjustmentMethod>("bh");
   const [style, setStyle] = useState<CitationStyle>("nature");
 
+  const parsed = useMemo(() => parseComparisonsText(text), [text]);
   const result = useMemo(
-    () => formatManuscriptStats(comparisons, { adjustment, style }),
-    [comparisons, adjustment, style],
+    () =>
+      parsed.error
+        ? { error: parsed.error }
+        : formatManuscriptStats(parsed.comparisons, { adjustment, style }),
+    [parsed, adjustment, style],
   );
 
   return (
@@ -48,7 +90,7 @@ export function ManuscriptStatsDialog({
           <Button
             variant="accent"
             data-testid="ms-create-table"
-            disabled={"error" in result}
+            disabled={"error" in result || sampleUnedited}
             onClick={() => {
               if (!("error" in result)) onCreateTable(result.table, result);
             }}
@@ -59,6 +101,19 @@ export function ManuscriptStatsDialog({
       }
     >
       <div className="flex flex-col gap-3 text-small">
+        {sampleUnedited && <SampleDataBanner testId="ms-sample-banner" />}
+        <label className="flex flex-col gap-1">
+          <span className="text-secondary">
+            Comparisons — one per line: group A, group B, p-value (every pair, for the letter display)
+          </span>
+          <textarea
+            data-testid="ms-comparisons-input"
+            rows={4}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className={workbenchTextareaCls}
+          />
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-1.5 text-secondary">
             <span>Adjustment</span>

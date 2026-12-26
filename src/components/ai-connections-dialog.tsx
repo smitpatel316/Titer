@@ -174,9 +174,14 @@ export function AiConnectionsDialog() {
 
   const openRef = React.useRef(false);
   const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const regenTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackCopyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearCopyTimers = React.useCallback(() => {
+    if (regenTimerRef.current !== null) {
+      clearTimeout(regenTimerRef.current);
+      regenTimerRef.current = null;
+    }
     if (copyTimerRef.current !== null) {
       clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
@@ -189,40 +194,30 @@ export function AiConnectionsDialog() {
 
   const refresh = React.useCallback(async () => {
     if (!isNative) return;
-    try {
-      const nextStatus = await mcpStatus();
-      if (!openRef.current) return;
-      setStatus(nextStatus);
-      setError("");
-      const [
-        nextAllowlist,
-        nextChatTools,
-        nextActivity,
-        nextFeedback,
-        nextFeedbackSharing,
-        nextErrorLog,
-        nextErrorLogSharing,
-      ] = await Promise.all([
-        mcpAllowlist(),
-        aiChatToolsSettings(),
-        mcpActivity(10),
-        mcpFeedback(),
-        mcpFeedbackConsent(),
-        mcpErrorLog(),
-        mcpErrorLogConsent(),
-      ]);
-      if (!openRef.current) return;
-      setAllowlist(nextAllowlist);
-      setChatTools(nextChatTools);
-      setActivity(nextActivity);
-      setFeedback(nextFeedback);
-      setFeedbackSharing(nextFeedbackSharing);
-      setErrorLog(nextErrorLog);
-      setErrorLogSharing(nextErrorLogSharing);
-    } catch (err) {
-      if (!openRef.current) return;
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    // Sweep 176 C19: each section settles independently — one failing
+    // call must not leave every other section stale or its toggles
+    // disabled. Failures are named together in the error line.
+    const failures: string[] = [];
+    const settle = async <T,>(label: string, load: () => Promise<T>, apply: (v: T) => void) => {
+      try {
+        const value = await load();
+        if (openRef.current) apply(value);
+      } catch (err) {
+        failures.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+    await settle("status", mcpStatus, setStatus);
+    await Promise.all([
+      settle("permissions", mcpAllowlist, setAllowlist),
+      settle("chat tools", aiChatToolsSettings, setChatTools),
+      settle("activity", () => mcpActivity(10), setActivity),
+      settle("feedback", mcpFeedback, setFeedback),
+      settle("feedback sharing", mcpFeedbackConsent, setFeedbackSharing),
+      settle("error log", mcpErrorLog, setErrorLog),
+      settle("error-log sharing", mcpErrorLogConsent, setErrorLogSharing),
+    ]);
+    if (!openRef.current) return;
+    setError(failures.length ? `Some sections couldn't refresh — ${failures.join("; ")}` : "");
   }, []);
 
   React.useEffect(() => {
@@ -233,6 +228,7 @@ export function AiConnectionsDialog() {
     }
     setVisibleToken(null);
     setConfirmRegen(false);
+    setSentFeedback([]);
     setCopied(null);
     setCopiedFeedback(null);
     setFlushMessage("");
@@ -307,7 +303,10 @@ export function AiConnectionsDialog() {
   const sendSavedFeedback = async (entry: FeedbackEntry) => {
     try {
       const out = await mcpSendSavedFeedback(entry.feedback_id);
-      if (out.sent) setSentFeedback((sent) => [...sent, entry.feedback_id]);
+      if (out.sent)
+        setSentFeedback((sent) =>
+          sent.includes(entry.feedback_id) ? sent : [...sent, entry.feedback_id],
+        );
       else setError(out.error ?? out.note ?? "Sharing is off, so the report stays on this computer.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -410,8 +409,18 @@ export function AiConnectionsDialog() {
   const regenerate = async () => {
     if (!confirmRegen) {
       setConfirmRegen(true);
-      setTimeout(() => setConfirmRegen(false), 4000);
+      // Stored and cleared on close (sweep 176 C19): an old timer must
+      // not clear a fresh confirmation after reopening.
+      if (regenTimerRef.current !== null) clearTimeout(regenTimerRef.current);
+      regenTimerRef.current = setTimeout(() => {
+        regenTimerRef.current = null;
+        if (openRef.current) setConfirmRegen(false);
+      }, 4000);
       return;
+    }
+    if (regenTimerRef.current !== null) {
+      clearTimeout(regenTimerRef.current);
+      regenTimerRef.current = null;
     }
     setConfirmRegen(false);
     setBusy(true);

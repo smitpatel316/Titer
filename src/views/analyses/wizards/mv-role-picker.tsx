@@ -1,5 +1,5 @@
 // Multiple-Variables role picker & live canonical table preview (Roadmap S2-2b).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../../../ui/dialog";
 import { Button } from "../../../ui/controls";
 import type { TableData } from "../../../store/types";
@@ -123,6 +123,25 @@ export function MvRolePicker({
   const [seriesBy, setSeriesBy] = useState(initialRoles?.seriesBy ?? "");
   const [time, setTime] = useState(initialRoles?.time ?? cols[0] ?? "");
   const [event, setEvent] = useState(initialRoles?.event ?? cols[1] ?? "");
+
+  // Sweep 176 C16: when the picker is reused with a different table,
+  // roles naming columns that no longer exist reset to the defaults
+  // instead of silently mapping the old table's columns.
+  const colsKey = cols.join("\u0000");
+  useEffect(() => {
+    const current = colsKey ? colsKey.split("\u0000") : [];
+    const fix = (value: string, fallback: string) =>
+      value === "" || current.includes(value) ? value : fallback;
+    setResponse((v) => fix(v, current[0] ?? ""));
+    setGroup((v) => fix(v, current[1] ?? current[0] ?? ""));
+    setRowFactor((v) => fix(v, current[1] ?? ""));
+    setColFactor((v) => fix(v, current[2] ?? ""));
+    setX((v) => fix(v, current[0] ?? ""));
+    setY((v) => fix(v, current[1] ?? current[0] ?? ""));
+    setSeriesBy((v) => fix(v, ""));
+    setTime((v) => fix(v, current[0] ?? ""));
+    setEvent((v) => fix(v, current[1] ?? ""));
+  }, [colsKey]);
 
   const outcome = useMemo(
     () =>

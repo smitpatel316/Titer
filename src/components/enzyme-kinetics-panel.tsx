@@ -1,29 +1,71 @@
 // Michaelis-Menten & Allosteric Hill Enzyme Kinetics Comparison Panel (Roadmap S2-11).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Input } from "../ui/controls";
 import {
   analyzeEnzymeKinetics,
   type KineticsPoint,
 } from "../stats/xy/enzyme-kinetics-summary";
+import { SampleDataBanner, workbenchTextareaCls } from "./sample-data-banner";
+
+// Sweep 176 C3: the hub used to feed this panel hardcoded sample points
+// with no input and no label. Points are now editable paste-in text,
+// seeded from the props — or a labelled sample.
+const SAMPLE_TEXT = [
+  "1, 16.7",
+  "2, 28.6",
+  "5, 50.0",
+  "10, 66.7",
+  "25, 83.3",
+  "50, 90.9",
+].join("\n");
+
+const pointsToText = (points: readonly KineticsPoint[]): string =>
+  points.map((p) => `${p.substrate}, ${p.velocity}`).join("\n");
+
+function parsePointsText(text: string): { points: KineticsPoint[]; error: string | null } {
+  const points: KineticsPoint[] = [];
+  for (const line of text.split(/\n+/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const parts = t.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (parts.length !== 2 || parts.some((v) => !Number.isFinite(v))) {
+      return { points: [], error: `Point line "${t}" is not "substrate, velocity" with numeric values.` };
+    }
+    points.push({ substrate: parts[0]!, velocity: parts[1]! });
+  }
+  return { points, error: null };
+}
 
 const fmt = (v: number | null, d = 3) => (v === null ? "—" : v.toFixed(d));
 
 export function EnzymeKineticsPanel({
-  points,
+  points: pointsProp,
   initialEnzymeConc,
 }: {
-  points: readonly KineticsPoint[];
+  points?: readonly KineticsPoint[];
   initialEnzymeConc?: number;
 }) {
+  const isSample = pointsProp === undefined;
+  const seedText = pointsProp ? pointsToText(pointsProp) : SAMPLE_TEXT;
+  const [text, setText] = useState(seedText);
+  const sampleUnedited = isSample && text === seedText;
+  useEffect(() => {
+    setText(seedText);
+    // Content signature: an equivalent recreated prop must not clobber edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedText]);
+
   const [eText, setEText] = useState(
     initialEnzymeConc !== undefined ? String(initialEnzymeConc) : "",
   );
 
+  const parsedPoints = useMemo(() => parsePointsText(text), [text]);
   const result = useMemo(() => {
+    if (parsedPoints.error) return { error: parsedPoints.error };
     const parsed = Number(eText);
     const enzymeConc = eText.trim() !== "" && Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-    return analyzeEnzymeKinetics(points, { enzymeConc });
-  }, [points, eText]);
+    return analyzeEnzymeKinetics(parsedPoints.points, { enzymeConc });
+  }, [parsedPoints, eText]);
 
   const cooperativityNote =
     "error" in result
@@ -49,6 +91,18 @@ export function EnzymeKineticsPanel({
           </span>
         )}
       </div>
+
+      {sampleUnedited && <SampleDataBanner testId="ek-sample-banner" />}
+      <label className="flex flex-col gap-1 text-small">
+        <span className="text-secondary">Points — one per line: substrate, velocity</span>
+        <textarea
+          data-testid="ek-points-input"
+          rows={5}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className={workbenchTextareaCls}
+        />
+      </label>
 
       <label className="flex flex-wrap items-center gap-2 text-small text-secondary">
         <span>Total enzyme [E]t (optional)</span>

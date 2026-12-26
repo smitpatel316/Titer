@@ -9,15 +9,7 @@ import {
   solveC1V1,
   type ConcUnit,
 } from "../lib/bio-unit-converter";
-
-function parseNums(raw: string): number[] {
-  return raw
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(Number)
-    .filter(Number.isFinite);
-}
+import { invalidTokensMessage, parseStrictNumberList } from "../lib/strict-numeric-list";
 
 const fmt = (v: number): string => {
   if (v === 0) return "0";
@@ -49,10 +41,16 @@ export function BioUnitConverterDialog({
   const [v2Ul, setV2Ul] = useState("500");
 
   const mwDa = mwText.trim() === "" ? undefined : Number(mwText);
-  const inputNums = useMemo(() => parseNums(valuesText), [valuesText]);
+  // Sweep 176 C4: invalid tokens are named and block Apply — a
+  // shortened series must never be applied as if it were the input.
+  const parsedValues = useMemo(() => parseStrictNumberList(valuesText), [valuesText]);
+  const valuesError = invalidTokensMessage(parsedValues.invalid, "Values");
   const converted = useMemo(
-    () => convertConcentrationSeries(inputNums, fromUnit, toUnit, mwDa),
-    [inputNums, fromUnit, toUnit, mwDa],
+    () =>
+      valuesError
+        ? { error: valuesError }
+        : convertConcentrationSeries(parsedValues.values, fromUnit, toUnit, mwDa),
+    [valuesError, parsedValues, fromUnit, toUnit, mwDa],
   );
 
   const stockRes = useMemo(
@@ -184,7 +182,7 @@ export function BioUnitConverterDialog({
                     </tr>
                   </thead>
                   <tbody className="font-mono">
-                    {inputNums.map((v, i) => (
+                    {parsedValues.values.map((v, i) => (
                       <tr key={i} className="border-t border-separator">
                         <td className="px-2 py-1 text-secondary">{fmt(v)}</td>
                         <td data-testid={`bu-out-${i}`} className="px-2 py-1 text-primary">

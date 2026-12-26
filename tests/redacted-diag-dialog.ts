@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // Roadmap M7-3c unit tests: diagnostic bundle section toggles & redaction audit.
 import { ok, strictEqual } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   buildRedactedDiagnosticBundle,
   verifyBundleRedaction,
@@ -68,6 +69,13 @@ check("omitting project or errorLog produces clean minimal bundle", () => {
   strictEqual(bundle.projectSummary.hasProject, false);
   strictEqual(bundle.projectSummary.tables.length, 0);
   strictEqual(bundle.errorLog.length, 0);
+});
+
+check("sweep176 C13: audit claim is honest and never prints leaked tokens", () => {
+  const src = readFileSync("src/components/redacted-diag-dialog.tsx", "utf8");
+  ok(src.includes("no sensitive tokens were supplied to check"));
+  ok(src.includes("values withheld"));
+  ok(!src.includes("audit.leaks.join"));
 });
 
 console.log(`\n${checks}/${checks} checks passed.`);
