@@ -65,4 +65,21 @@ check("flags edge-effect drift > 10% and refuses insufficient or zero-separation
   ok("error" in computePlateQc({ positiveControls: [50, 50], negativeControls: [50, 50] }));
 });
 
+
+check("sweep-176 B9: dropped non-finite controls and edge values warn loudly", () => {
+  const res = computePlateQc({
+    positiveControls: [100, 102, NaN],
+    negativeControls: [8, 10, 12, Infinity],
+    edgeValues: [80, NaN],
+    interiorValues: [100, 100],
+  });
+  ok(!("error" in res));
+  if ("error" in res) return;
+  strictEqual(res.nPos, 2);
+  strictEqual(res.nNeg, 3);
+  ok(res.warnings.some((w) => w.includes("Dropped 1") && w.includes("positive-control")));
+  ok(res.warnings.some((w) => w.includes("Dropped 1") && w.includes("negative-control")));
+  ok(res.warnings.some((w) => w.includes("Dropped 1") && w.includes("edge-well")));
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

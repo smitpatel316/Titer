@@ -45,6 +45,9 @@ export function normalizeWesternBlot(
   }
   const subBg = opts.subtractBackground ?? true;
   const maxCv = opts.maxLoadingCvPct ?? 25;
+  if (!Number.isFinite(maxCv) || maxCv < 0) {
+    return { error: `maxLoadingCvPct must be a finite number >= 0 (got ${opts.maxLoadingCvPct}).` };
+  }
 
   const parsed: {
     lane: string;
@@ -58,8 +61,18 @@ export function normalizeWesternBlot(
     if (!Number.isFinite(row.targetIntensity) || !Number.isFinite(row.loadingIntensity)) {
       return { error: `Lane "${row.lane}" has non-finite intensity values.` };
     }
+    if (
+      subBg &&
+      ((row.targetBg !== undefined && !Number.isFinite(row.targetBg)) ||
+        (row.loadingBg !== undefined && !Number.isFinite(row.loadingBg)))
+    ) {
+      return { error: `Lane "${row.lane}" has non-finite background values.` };
+    }
     const netTarget = subBg ? row.targetIntensity - (row.targetBg ?? 0) : row.targetIntensity;
     const netLoading = subBg ? row.loadingIntensity - (row.loadingBg ?? 0) : row.loadingIntensity;
+    if (!Number.isFinite(netTarget) || !Number.isFinite(netLoading)) {
+      return { error: `Lane "${row.lane}" has non-finite net intensity values.` };
+    }
     if (netTarget < 0) {
       return { error: `Lane "${row.lane}" has negative net target intensity (${netTarget}).` };
     }
@@ -81,7 +94,7 @@ export function normalizeWesternBlot(
   }
   const controlMeanRatio =
     ctrlLanes.reduce((acc, l) => acc + l.ratio, 0) / ctrlLanes.length;
-  if (controlMeanRatio <= 0) {
+  if (!(controlMeanRatio > 0)) {
     return { error: "Control group mean target/loading ratio must be > 0." };
   }
 
@@ -127,7 +140,8 @@ export function normalizeWesternBlot(
     String(r + 1),
     ...groups.map((g) => {
       const val = byGroup.get(g)![r];
-      return val === undefined ? null : val.toFixed(6);
+      // Significant figures: toFixed(6) would export a 4e-7 fold as "0.000000".
+      return val === undefined ? null : String(Number(val.toPrecision(6)));
     }),
   ]);
 

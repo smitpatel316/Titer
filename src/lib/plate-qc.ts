@@ -50,6 +50,17 @@ function filterFinite(values: readonly number[]): number[] {
 export function computePlateQc(input: PlateQcInput): PlateQcMetrics | { error: string } {
   const pos = filterFinite(input.positiveControls);
   const neg = filterFinite(input.negativeControls);
+  const droppedWarnings: string[] = [];
+  const noteDropped = (label: string, total: number, kept: number) => {
+    const dropped = total - kept;
+    if (dropped > 0) {
+      droppedWarnings.push(
+        `Dropped ${dropped} non-finite ${label} value(s) before computing plate QC; metrics use the remaining ${kept} value(s).`,
+      );
+    }
+  };
+  noteDropped("positive-control", input.positiveControls.length, pos.length);
+  noteDropped("negative-control", input.negativeControls.length, neg.length);
 
   if (pos.length < 2) {
     return { error: "At least 2 finite positive control values are required." };
@@ -77,7 +88,7 @@ export function computePlateQc(input: PlateQcInput): PlateQcMetrics | { error: s
   const grade: PlateQcGrade =
     zPrime >= 0.5 ? "excellent" : zPrime >= 0 ? "marginal" : "unusable";
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...droppedWarnings];
   if (cvPosPct !== null && cvPosPct > 20) {
     warnings.push(`High positive-control variability (%CV = ${cvPosPct.toFixed(1)}%).`);
   }
@@ -89,6 +100,18 @@ export function computePlateQc(input: PlateQcInput): PlateQcMetrics | { error: s
   if (input.edgeValues && input.interiorValues) {
     const edge = filterFinite(input.edgeValues);
     const interior = filterFinite(input.interiorValues);
+    const droppedEdge = input.edgeValues.length - edge.length;
+    const droppedInterior = input.interiorValues.length - interior.length;
+    if (droppedEdge > 0) {
+      warnings.push(
+        `Dropped ${droppedEdge} non-finite edge-well value(s) before computing edge drift.`,
+      );
+    }
+    if (droppedInterior > 0) {
+      warnings.push(
+        `Dropped ${droppedInterior} non-finite interior-well value(s) before computing edge drift.`,
+      );
+    }
     if (edge.length >= 1 && interior.length >= 1) {
       const eMean = edge.reduce((a, b) => a + b, 0) / edge.length;
       const iMean = interior.reduce((a, b) => a + b, 0) / interior.length;

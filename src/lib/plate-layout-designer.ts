@@ -64,10 +64,21 @@ export function toggleEdgeExclusion(layout: PlateLayout, exclude: boolean): Plat
   return {
     ...layout,
     excludeEdgeWells: exclude,
-    wells: layout.wells.map((w) => ({
-      ...w,
-      excluded: exclude && w.isEdge,
-    })),
+    wells: layout.wells.map((w) => {
+      if (exclude && w.isEdge) {
+        // Excluding an edge well clears its assignment: an excluded standard
+        // must not keep its role/concentration in summaries or exports.
+        return {
+          ...w,
+          excluded: true,
+          role: "empty" as WellRole,
+          label: "",
+          concentration: null,
+          replicate: null,
+        };
+      }
+      return { ...w, excluded: exclude && w.isEdge };
+    }),
   };
 }
 
@@ -86,8 +97,11 @@ export function assignWellRole(
             ...w,
             role,
             label: label || (role === "empty" ? "" : role),
-            concentration: role === "empty" ? null : w.concentration,
-            replicate: role === "empty" ? null : w.replicate,
+            // A role change clears the previous assignment's concentration /
+            // replicate (e.g. standard -> blank must not export the standard
+            // concentration); re-assigning the same role keeps them.
+            concentration: role === w.role ? w.concentration : null,
+            replicate: role === w.role ? w.replicate : null,
           }
         : w,
     ),
@@ -113,8 +127,21 @@ export function fillSerialDilutionStandards(
   if (!(opts.foldDilution > 1) || !Number.isFinite(opts.foldDilution)) {
     return { error: "Fold dilution must be greater than 1." };
   }
+  if (
+    !Number.isInteger(opts.steps) ||
+    !Number.isInteger(opts.replicates) ||
+    !Number.isInteger(opts.startRow) ||
+    !Number.isInteger(opts.startCol)
+  ) {
+    return {
+      error: "Steps, replicates, startRow, and startCol must all be integers.",
+    };
+  }
   if (opts.steps < 1 || opts.replicates < 1) {
     return { error: "Steps and replicates must both be at least 1." };
+  }
+  if (opts.direction !== "row" && opts.direction !== "col") {
+    return { error: 'Direction must be "row" or "col".' };
   }
 
   const updates = new Map<string, Partial<PlateWell>>();
@@ -128,6 +155,11 @@ export function fillSerialDilutionStandards(
         return { error: `Serial dilution exceeds plate bounds at row ${r + 1}, col ${c + 1}.` };
       }
       const id = `${rowLetter(r)}${c + 1}`;
+      if (layout.wells.find((w) => w.id === id)?.excluded) {
+        return {
+          error: `Serial dilution targets excluded well ${id}; un-exclude edge wells or choose a different start position.`,
+        };
+      }
       updates.set(id, {
         role: "standard",
         label: `${prefix}${s + 1}`,
@@ -154,8 +186,10 @@ export function summarizePlateLayout(layout: PlateLayout): Record<WellRole | "ex
     excluded: 0,
   };
   for (const w of layout.wells) {
+    // Partition: an excluded well counts only as excluded, not also under
+    // its (stale) role, so the counts sum to the number of wells.
     if (w.excluded) counts.excluded++;
-    counts[w.role]++;
+    else counts[w.role]++;
   }
   return counts;
 }

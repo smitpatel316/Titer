@@ -51,4 +51,38 @@ check("refuses fewer than 4 distinct standard concentrations loudly", () => {
   ok("error" in res);
 });
 
+
+check("sweep-176 B2: no standard passing recovery QC means no unknown is in-range", () => {
+  // Exact-curve standards recover ~100%, so a 101-102% window passes none:
+  // LLOQ/ULOQ are null and unknowns must not fall through to "in-range".
+  const res = fitAndInterpolateElisa4pl(
+    STANDARDS,
+    [{ sample: "U1", group: "Treated", signals: [yOf(50)] }],
+    { recoveryMinPct: 101, recoveryMaxPct: 102 },
+  );
+  ok(!("error" in res));
+  if ("error" in res) return;
+  strictEqual(res.lloq, null);
+  strictEqual(res.uloq, null);
+  strictEqual(res.unknowns[0]!.status, "no-valid-range");
+  ok(res.warnings.some((w) => w.includes("no valid quantification range")));
+});
+
+check("sweep-176 B6/B7: invalid dilutionFactor refused; small conc survives table export", () => {
+  for (const dilutionFactor of [-1, 0, NaN]) {
+    const bad = fitAndInterpolateElisa4pl(STANDARDS, [
+      { sample: "Bad", group: "Treated", signals: [yOf(50)], dilutionFactor },
+    ]);
+    ok("error" in bad, `dilutionFactor=${dilutionFactor} must error`);
+  }
+  const res = fitAndInterpolateElisa4pl(STANDARDS, [
+    { sample: "Tiny", group: "Treated", signals: [yOf(0.00004)] },
+  ]);
+  ok(!("error" in res));
+  if ("error" in res) return;
+  const cell = res.table.rows[0]![1];
+  ok(cell !== null && Number.parseFloat(cell) > 0, `table cell=${cell} must not zero out`);
+  ok(Number.parseFloat(cell!) < 0.0001, `table cell=${cell}`);
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

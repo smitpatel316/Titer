@@ -16,6 +16,7 @@ const STATUS_BADGE: Record<ElisaUnknownStatus, { label: string; cls: string }> =
   "below-lloq": { label: "< LLOQ", cls: "bg-control text-secondary" },
   "above-uloq": { label: "> ULOQ", cls: "bg-support-red/15 text-support-red" },
   "out-of-asymptote": { label: "Out of range", cls: "bg-support-red/15 text-support-red" },
+  "no-valid-range": { label: "No valid range", cls: "bg-support-red/15 text-support-red" },
 };
 
 export function ElisaCurveDialog({

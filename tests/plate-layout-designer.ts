@@ -66,4 +66,70 @@ check("fills serial-dilution standards, assigns controls, and exports TableData"
   );
 });
 
-console.log(`\n${passed}/2 checks passed.`);
+
+check("sweep-176 B10: exclusion clears assignments, role change clears conc, fill params validated", () => {
+  const filled = fillSerialDilutionStandards(createPlateLayout(96, false), {
+    startRow: 0,
+    startCol: 0,
+    direction: "row",
+    topConc: 1000,
+    foldDilution: 2,
+    steps: 4,
+    replicates: 2,
+  });
+  assert.ok(!("error" in filled));
+  if ("error" in filled) return;
+
+  const excluded = toggleEdgeExclusion(filled, true);
+  const a1 = excluded.wells.find((w) => w.id === "A1")!;
+  assert.equal(a1.excluded, true);
+  assert.equal(a1.role, "empty");
+  assert.equal(a1.concentration, null);
+  assert.equal(a1.replicate, null);
+  const counts = summarizePlateLayout(excluded);
+  // Only B2..B4 standards survive exclusion (A row + B1 are edge wells).
+  assert.equal(counts.standard, 3);
+  assert.equal(counts.excluded, 36);
+  assert.equal(
+    counts.empty + counts.blank + counts["pos-ctrl"] + counts["neg-ctrl"] +
+      counts.standard + counts.sample + counts.excluded,
+    96,
+  );
+  const tbl = plateLayoutToTableData(excluded);
+  const a1Row = tbl.rows.find((r) => r[0] === "A1")!;
+  assert.equal(a1Row[3], "empty");
+  assert.equal(a1Row[5], "");
+
+  // standard -> blank clears concentration/replicate; same-role keeps them.
+  const blanked = assignWellRole(filled, ["A1"], "blank", "Buffer");
+  const blankA1 = blanked.wells.find((w) => w.id === "A1")!;
+  assert.equal(blankA1.concentration, null);
+  assert.equal(blankA1.replicate, null);
+  const relabelled = assignWellRole(filled, ["A1"], "standard", "Std1");
+  assert.equal(relabelled.wells.find((w) => w.id === "A1")!.concentration, 1000);
+
+  const base = createPlateLayout(96, false);
+  for (const opts of [
+    { startRow: 0, startCol: 0, direction: "row" as const, topConc: 100, foldDilution: 2, steps: NaN, replicates: 1 },
+    { startRow: 0, startCol: 0.5, direction: "row" as const, topConc: 100, foldDilution: 2, steps: 2, replicates: 1 },
+    { startRow: 0, startCol: 0, direction: "row" as const, topConc: 100, foldDilution: 2, steps: 2, replicates: 1.5 },
+    { startRow: 1.5, startCol: 0, direction: "col" as const, topConc: 100, foldDilution: 2, steps: 2, replicates: 1 },
+  ]) {
+    assert.ok("error" in fillSerialDilutionStandards(base, opts), JSON.stringify(opts));
+  }
+  // Filling onto excluded edge wells is refused, not silently excluded.
+  assert.ok(
+    "error" in
+      fillSerialDilutionStandards(createPlateLayout(96, true), {
+        startRow: 0,
+        startCol: 0,
+        direction: "row",
+        topConc: 100,
+        foldDilution: 2,
+        steps: 2,
+        replicates: 1,
+      }),
+  );
+});
+
+console.log(`\n${passed}/3 checks passed.`);

@@ -85,55 +85,71 @@ export function adjustPValues(raw: readonly number[], method: AdjustmentMethod):
   return out;
 }
 
+/** Exact CLD is capped: maximal-clique enumeration is exponential in the
+ * worst case, and a greedy fallback can deny a shared letter to a
+ * non-significant pair (falsely implying significance). Above this many
+ * groups we refuse loudly instead of emitting wrong letters. */
+export const MAX_CLD_GROUPS = 32;
+
 function computeCld(
   groups: readonly string[],
   sigPairs: ReadonlySet<string>,
 ): Record<string, string> {
   const g = groups.length;
   const key = (i: number, j: number) => (i < j ? `${i}:${j}` : `${j}:${i}`);
-  const adj: number[] = Array.from({ length: g }, (_, i) => {
-    let mask = 0;
+  // BigInt masks: 32-bit `1 << j` shifts alias/overflow for j >= 31.
+  const adj: bigint[] = Array.from({ length: g }, (_, i) => {
+    let mask = 0n;
     for (let j = 0; j < g; j++) {
-      if (i !== j && !sigPairs.has(key(i, j))) mask |= 1 << j;
+      if (i !== j && !sigPairs.has(key(i, j))) mask |= 1n << BigInt(j);
     }
     return mask;
   });
 
-  // Maximal cliques of non-significantly-different groups
-  const cliques: number[] = [];
-  if (g <= 12) {
-    const bronKerbosch = (r: number, p: number, x: number) => {
-      if (p === 0 && x === 0) {
-        cliques.push(r);
-        return;
-      }
-      let pLocal = p;
-      let xLocal = x;
-      for (let v = 0; v < g; v++) {
-        const bit = 1 << v;
-        if ((pLocal & bit) === 0) continue;
-        bronKerbosch(r | bit, pLocal & adj[v]!, xLocal & adj[v]!);
-        pLocal &= ~bit;
-        xLocal |= bit;
-      }
-    };
-    bronKerbosch(0, (1 << g) - 1, 0);
-  } else {
-    // Greedy fallback for large group counts
-    for (let i = 0; i < g; i++) {
-      let clique = 1 << i;
-      for (let j = 0; j < g; j++) {
-        if (i !== j && (adj[j]! & clique) === clique) clique |= 1 << j;
-      }
-      if (!cliques.includes(clique)) cliques.push(clique);
+  // Maximal cliques of non-significantly-different groups, exact
+  // Bron-Kerbosch with pivoting for every supported group count.
+  const cliques: bigint[] = [];
+  const bronKerbosch = (r: bigint, p: bigint, x: bigint) => {
+    if (p === 0n && x === 0n) {
+      cliques.push(r);
+      return;
     }
-  }
+    // Pivot: vertex in P union X with the most neighbours in P.
+    let pivot = -1;
+    let pivotNeighbours = -1;
+    for (let v = 0; v < g; v++) {
+      const bit = 1n << BigInt(v);
+      if (((p | x) & bit) === 0n) continue;
+      let count = 0;
+      let rest = p & adj[v]!;
+      while (rest !== 0n) {
+        rest &= rest - 1n;
+        count++;
+      }
+      if (count > pivotNeighbours) {
+        pivotNeighbours = count;
+        pivot = v;
+      }
+    }
+    const candidates = pivot >= 0 ? p & ~adj[pivot]! : p;
+    let pLocal = p;
+    let xLocal = x;
+    for (let v = 0; v < g; v++) {
+      const bit = 1n << BigInt(v);
+      if ((candidates & bit) === 0n) continue;
+      bronKerbosch(r | bit, pLocal & adj[v]!, xLocal & adj[v]!);
+      pLocal &= ~bit;
+      xLocal |= bit;
+    }
+  };
+  bronKerbosch(0n, (1n << BigInt(g)) - 1n, 0n);
 
   // Sort cliques deterministically by earliest member index
   cliques.sort((a, b) => {
     for (let i = 0; i < g; i++) {
-      const ba = (a >> i) & 1;
-      const bb = (b >> i) & 1;
+      const bit = 1n << BigInt(i);
+      const ba = (a & bit) !== 0n ? 1 : 0;
+      const bb = (b & bit) !== 0n ? 1 : 0;
       if (ba !== bb) return bb - ba;
     }
     return 0;
@@ -142,9 +158,10 @@ function computeCld(
   const letters = "abcdefghijklmnopqrstuvwxyz";
   const result: Record<string, string> = {};
   for (let i = 0; i < g; i++) {
+    const bit = 1n << BigInt(i);
     let label = "";
     for (let c = 0; c < cliques.length; c++) {
-      if (((cliques[c]! >> i) & 1) === 1) {
+      if ((cliques[c]! & bit) !== 0n) {
         label += letters[c] ?? `(${c})`;
       }
     }
@@ -172,6 +189,26 @@ export function formatManuscriptStats(
     if (!c.groupA.trim() || !c.groupB.trim()) {
       return { error: `Comparison "${c.id}" is missing a group name.` };
     }
+    if (c.groupA === c.groupB) {
+      return {
+        error: `Comparison "${c.id}" compares group "${c.groupA}" with itself; self-comparisons are not allowed.`,
+      };
+    }
+  }
+  {
+    // Reject duplicate (including reversed) pairs: they would double-count
+    // in Holm/BH adjustment and silently overwrite each other in the CLD.
+    const seenPairs = new Set<string>();
+    for (const c of comparisons) {
+      const pairKey =
+        c.groupA < c.groupB ? `${c.groupA}\u0000${c.groupB}` : `${c.groupB}\u0000${c.groupA}`;
+      if (seenPairs.has(pairKey)) {
+        return {
+          error: `Duplicate comparison for pair "${c.groupA}" vs "${c.groupB}"; supply each pair exactly once.`,
+        };
+      }
+      seenPairs.add(pairKey);
+    }
   }
   const adjustment = opts?.adjustment ?? "bh";
   const style = opts?.style ?? "nature";
@@ -196,6 +233,37 @@ export function formatManuscriptStats(
         ...discovered.filter((g) => !opts.groupOrder!.includes(g)),
       ]
     : discovered;
+
+  if (groups.length > MAX_CLD_GROUPS) {
+    return {
+      error: `Compact letter display supports at most ${MAX_CLD_GROUPS} groups (got ${groups.length}); split the comparisons or report adjusted p-values without letters.`,
+    };
+  }
+  {
+    // Require the complete pairwise matrix: an untested pair must not be
+    // treated as non-significant (and share a CLD letter) by omission.
+    const supplied = new Set(
+      comparisons.map((c) =>
+        c.groupA < c.groupB ? `${c.groupA}\u0000${c.groupB}` : `${c.groupB}\u0000${c.groupA}`,
+      ),
+    );
+    const missing: string[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++) {
+        const a = groups[i]!;
+        const b = groups[j]!;
+        const pairKey = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+        if (!supplied.has(pairKey)) missing.push(`${a} vs ${b}`);
+      }
+    }
+    if (missing.length > 0) {
+      const shown = missing.slice(0, 10).join(", ");
+      const extra = missing.length > 10 ? `, and ${missing.length - 10} more` : "";
+      return {
+        error: `Incomplete pairwise comparisons: missing ${missing.length} pair(s) (${shown}${extra}). Every pair of groups must be supplied exactly once; untested pairs cannot be assumed non-significant.`,
+      };
+    }
+  }
 
   const groupIndex = new Map(groups.map((g, i) => [g, i]));
   const sigPairs = new Set<string>();

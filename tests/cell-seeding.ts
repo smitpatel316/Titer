@@ -59,4 +59,26 @@ check("flags too-dilute stock, low viability, and refuses zero live count", () =
   }));
 });
 
+
+check("sweep-176 B8: mismatched live/dead square counts are refused", () => {
+  ok("error" in computeCellSeedingPlan({
+    liveCounts: [50, 50, 50, 50],
+    deadCounts: [5],
+    dilutionFactor: 2,
+    stockVolumeMl: 10,
+    targetCellsPerWell: 5000,
+    wellCount: 96,
+    wellVolumeUl: 100,
+  }));
+  ok("error" in computeCellSeedingPlan({
+    liveCounts: [50, 50],
+    deadCounts: [5, 5, 5],
+    dilutionFactor: 2,
+    stockVolumeMl: 10,
+    targetCellsPerWell: 5000,
+    wellCount: 96,
+    wellVolumeUl: 100,
+  }));
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

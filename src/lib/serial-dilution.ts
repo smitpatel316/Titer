@@ -85,8 +85,12 @@ export function buildSerialDilutionRecipe(
 
   for (let i = 0; i < steps; i++) {
     const conc = topConcentration / dilutionFactor ** i;
-    const isLast = i === steps - 1;
-    const finalPrepUl = isLast ? useVol : useVol + carryVol;
+    // Every step (including the last) preps useVol + carryVol: the transfer
+    // into a step is carryVol, so carryVol / (useVol + carryVol) = 1/DF.
+    // Prepping only useVol for the last step would make its ratio 1/(DF-1)
+    // and its actual concentration DF/(DF-1)x the stated value; the excess
+    // carryVol in the final step is simply discarded.
+    const finalPrepUl = useVol + carryVol;
     const transferUl =
       i === 0 ? (finalPrepUl * topConcentration) / stockConcentration : carryVol;
     const diluentUl = finalPrepUl - transferUl;

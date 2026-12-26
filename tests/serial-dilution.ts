@@ -71,4 +71,30 @@ check("flags < 1 uL pipetting warning and refuses invalid stock/factor loudly", 
   }));
 });
 
+
+check("sweep-176 B1: every step's transfer/finalPrep ratio is exactly 1/DF, including the last", () => {
+  const res = buildSerialDilutionRecipe({
+    topConcentration: 90,
+    stockConcentration: 9000,
+    dilutionFactor: 3,
+    steps: 4,
+    replicates: 3,
+    wellVolumeUl: 100,
+    overagePct: 10,
+    unit: "nM",
+    includeZeroControl: true,
+  });
+  ok(!("error" in res));
+  if ("error" in res) return;
+  // Rows D2..D4 (index 1..3) each receive carryVol from the previous step.
+  for (let i = 1; i < 4; i++) {
+    close(res.rows[i]!.transferUl / res.rows[i]!.finalPrepUl, 1 / 3, 1e-12, `ratio D${i + 1}`);
+  }
+  // D4 concentration implied by the pipetting volumes: D3 (10 nM) / 3.
+  const impliedD4 =
+    res.rows[2]!.concentration * (res.rows[3]!.transferUl / res.rows[3]!.finalPrepUl);
+  close(impliedD4, 10 / 3, 1e-12, "implied D4");
+  close(res.rows[3]!.concentration, 10 / 3, 1e-12, "stated D4");
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);
