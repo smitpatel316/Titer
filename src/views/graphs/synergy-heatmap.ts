@@ -4,6 +4,7 @@
 // Transforms SynergyInput + DrugSynergyResult into centered diverging heatmap
 // coordinates, formatted cell annotations, peak synergy/antagonism markers,
 // Sweep 173 unidentifiability warnings, and ready-to-render Plotly traces/layout.
+// Not yet wired into a graph view (sweep 175 B1) — tested library only.
 import type { DrugSynergyResult, SynergyInput } from "../../stats/grouped/drug-synergy";
 
 export type SynergyModel = "bliss" | "hsa" | "loewe" | "zip";
@@ -49,7 +50,8 @@ export interface SynergyHeatmapData {
   zMax: number;
   xLabels: string[];
   yLabels: string[];
-  zMatrix: number[][];
+  /** null = non-finite/missing delta: a gap, never plotted as 0/additive (B5). */
+  zMatrix: (number | null)[][];
   textMatrix: string[][];
   peakSynergy: SynergyPeakCell | null;
   peakAntagonism: SynergyPeakCell | null;
@@ -84,11 +86,22 @@ const PALETTES: Record<SynergyPalette, [number, string][]> = {
   ],
 };
 
-function fmtDose(v: number): string {
+function fmtDose(v: number, sigFigs = 4): string {
   if (!Number.isFinite(v)) return String(v);
   if (v === 0) return "0";
-  if (Math.abs(v) >= 1000 || Math.abs(v) < 0.01) return v.toExponential(1);
-  return String(Number(v.toPrecision(4)));
+  if (Math.abs(v) >= 1000 || Math.abs(v) < 0.01) return v.toExponential(Math.max(1, sigFigs - 3));
+  return String(Number(v.toPrecision(sigFigs)));
+}
+
+/** Dose labels that never collide (sweep 175 B6): 4 sig figs merged
+ *  e.g. 1.0001/1.0002 into one category; raise precision until the
+ *  labels are unique, falling back to the exact value. */
+function uniqueDoseLabels(doses: readonly number[]): string[] {
+  for (const sig of [4, 6, 8, 10, 12, 15]) {
+    const labels = doses.map((v) => fmtDose(v, sig));
+    if (new Set(labels).size === labels.length) return labels;
+  }
+  return doses.map((v) => String(v));
 }
 
 function fmtSigned(v: number): string {
@@ -113,9 +126,19 @@ export function buildSynergyHeatmapData(
   const showAnnotations = opts?.showAnnotations ?? true;
 
   const summary = result[model];
-  const zMatrix = summary.deltaMatrix.map((row) => row.map((v) => (Number.isFinite(v) ? v : 0)));
-  const xLabels = input.dosesB.map(fmtDose);
-  const yLabels = input.dosesA.map(fmtDose);
+  // Dimension check (sweep 175 B6): a delta matrix that does not match
+  // the dose grid used to read doses/labels out of bounds silently.
+  if (
+    summary.deltaMatrix.length !== input.dosesA.length ||
+    summary.deltaMatrix.some((row) => !Array.isArray(row) || row.length !== input.dosesB.length)
+  )
+    throw new Error(
+      `Synergy delta matrix dimensions (${summary.deltaMatrix.length}x${summary.deltaMatrix[0]?.length ?? 0}) ` +
+        `do not match the dose grid (${input.dosesA.length}x${input.dosesB.length}).`,
+    );
+  const zMatrix = summary.deltaMatrix.map((row) => row.map((v) => (Number.isFinite(v) ? v : null)));
+  const xLabels = uniqueDoseLabels(input.dosesB);
+  const yLabels = uniqueDoseLabels(input.dosesA);
   const textMatrix = summary.deltaMatrix.map((row) => row.map(fmtSigned));
 
   let maxAbs = 0;
@@ -145,7 +168,8 @@ export function buildSynergyHeatmapData(
   const zBound = Math.max(10, Math.ceil(maxAbs / 5) * 5);
   const zMin = -zBound;
   const zMax = zBound;
-  const colorscale = PALETTES[palette];
+  // Copy: callers mutating the returned scale must not corrupt the shared constant (B6).
+  const colorscale: [number, string][] = PALETTES[palette].map(([stop, color]) => [stop, color]);
   const unidentifiable = summary.unidentifiable === true;
   const warning = unidentifiable
     ? `${MODEL_LABELS[model]} is unidentifiable on this dose grid (requires >= 3 positive doses per drug to fit Hill curves). Scores should not be interpreted.`
@@ -156,6 +180,7 @@ export function buildSynergyHeatmapData(
     for (let r = 0; r < zMatrix.length; r++) {
       for (let c = 0; c < (zMatrix[r]?.length ?? 0); c++) {
         const val = zMatrix[r]![c]!;
+        if (val === null) continue; // gap cell: no score annotation (B5)
         const dark = Math.abs(val) / zBound > 0.62;
         annotations.push({
           x: xLabels[c]!,
@@ -194,11 +219,39 @@ export function buildSynergyHeatmapData(
     });
   }
 
+  if (peakAntagonism && !unidentifiable && peakAntagonism.score < 0) {
+    plotlyData.push({
+      type: "scatter",
+      mode: "markers",
+      name: "Peak antagonism",
+      x: [peakAntagonism.labelB],
+      y: [peakAntagonism.labelA],
+      marker: { symbol: "diamond-open", size: 16, color: "#111827", line: { width: 2 } },
+      hovertemplate: `Peak antagonism: ${fmtSigned(peakAntagonism.score)}<br>${drugAName}: %{y}${unitA}, ${drugBName}: %{x}${unitB}<extra></extra>`,
+    });
+  }
+  if (warning) {
+    // The warning must reach the rendered figure, not just the data
+    // object (sweep 175 B5): a paper-space annotation above the plot,
+    // plus the title suffix below.
+    (annotations as unknown[]).push({
+      xref: "paper",
+      yref: "paper",
+      x: 0,
+      y: 1.06,
+      xanchor: "left",
+      text: `⚠ ${warning}`,
+      showarrow: false,
+      font: { color: "#b2182b", size: 11 },
+    });
+  }
+
   const plotlyLayout: Record<string, unknown> = {
     title: {
       text:
-        opts?.title ??
-        `${drugAName} × ${drugBName} — ${MODEL_LABELS[model]} (${summary.classification}, mean ${fmtSigned(summary.meanScore)})`,
+        (opts?.title ??
+          `${drugAName} × ${drugBName} — ${MODEL_LABELS[model]} (${summary.classification}, mean ${fmtSigned(summary.meanScore)})`) +
+        (unidentifiable ? " — ⚠ unidentifiable, do not interpret" : ""),
     },
     xaxis: { title: { text: `${drugBName}${unitB}` }, type: "category" },
     yaxis: { title: { text: `${drugAName}${unitA}` }, type: "category" },

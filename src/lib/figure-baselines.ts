@@ -1,4 +1,5 @@
 // Pure plot-area baseline & margin equalizer for multi-panel publication figures (Roadmap G3-2b).
+// Not yet wired into the figure UI (sweep 175 B1) — tested library only.
 
 export interface PanelMarginSpec {
   panelId: string;
@@ -48,8 +49,24 @@ export function equalizeFigureBaselines(
     journalId?: string;
   },
 ): FigureBaselineResult {
+  // Validate inputs (sweep 175 B10): NaN/negative margins or a
+  // fractional/zero grid used to produce NaN layouts silently.
+  if (!Number.isInteger(opts.rows) || opts.rows < 1 || !Number.isInteger(opts.cols) || opts.cols < 1)
+    throw new Error("Figure baselines rows/cols must be positive integers.");
+  if (!Number.isFinite(opts.widthMm) || opts.widthMm <= 0 || !Number.isFinite(opts.heightMm) || opts.heightMm <= 0)
+    throw new Error("Figure baselines widthMm/heightMm must be positive finite numbers.");
   const dpi = opts.dpi ?? 96;
   const gapMm = opts.gapMm ?? 4;
+  if (!Number.isFinite(dpi) || dpi <= 0) throw new Error("Figure baselines dpi must be a positive finite number.");
+  if (!Number.isFinite(gapMm) || gapMm < 0) throw new Error("Figure baselines gapMm must be a non-negative finite number.");
+  for (const spec of specs) {
+    if (!Number.isInteger(spec.row) || spec.row < 0 || spec.row >= opts.rows ||
+        !Number.isInteger(spec.col) || spec.col < 0 || spec.col >= opts.cols)
+      throw new Error(`Figure baselines panel "${spec.panelId}" row/col is outside the ${opts.rows}x${opts.cols} grid.`);
+    for (const [k, v] of [["leftPx", spec.leftPx], ["rightPx", spec.rightPx], ["topPx", spec.topPx], ["bottomPx", spec.bottomPx]] as const)
+      if (!Number.isFinite(v) || v < 0)
+        throw new Error(`Figure baselines panel "${spec.panelId}" ${k} must be a non-negative finite number.`);
+  }
   const mmToPx = (mm: number) => (mm / MM_PER_IN) * dpi;
   const figureWidthPt = Math.round(((opts.widthMm * PT_PER_IN) / MM_PER_IN) * 100) / 100;
 

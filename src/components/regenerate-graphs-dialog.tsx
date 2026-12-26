@@ -135,11 +135,26 @@ export function RegenerateGraphsDialog({
   const staleLinks = plans.flatMap((plan, i) => {
     const row = rows[i];
     if (!row || row.decision !== "confirm" || !plan.reconstructible || !tableLive(plan)) return [];
+    // A stale link only blocks Confirm when the chosen type can carry
+    // it (sweep 175 B3): an inapplicable link builds without it (and
+    // is kept if the type switches back), so it must not block.
+    const linkGraphTypes: Record<string, GraphType[]> = {
+      regAnalysisId: ["xy-scatter", "logistic-curve", "roc-curve"],
+      ttestAnalysisId: ["estimation-plot"],
+      mlrAnalysisId: ["multiple-regression"],
+    };
+    const firstApplies =
+      plan.linkOption !== "none" &&
+      (linkGraphTypes[plan.linkOption ?? "regAnalysisId"] ?? []).includes(row.graphType);
+    const secondApplies = row.graphType === "xy-scatter" && plan.graphType === "xy-scatter";
     const stale = (id: string | null, which: string) =>
       id !== null && (nodes[id]?.type !== "analysis" || nodes[id]?.parentId !== plan.sourceTableId)
         ? [`“${plan.prismTitle}”: its ${which} linked analysis is gone or belongs to another table — pick another or None in Adjust, or Skip the row.`]
         : [];
-    return [...stale(row.linkedAnalysisId, "first"), ...stale(row.secondLinkedAnalysisId, "second")];
+    return [
+      ...(firstApplies ? stale(row.linkedAnalysisId, "first") : []),
+      ...(secondApplies ? stale(row.secondLinkedAnalysisId, "second") : []),
+    ];
   });
 
   const confirmSelected = () => {
@@ -299,7 +314,8 @@ export function RegenerateGraphsDialog({
                     (n) =>
                       n?.type === "analysis" &&
                       n.parentId === plan.sourceTableId &&
-                      linkTypes.includes(n.analysisType ?? ""),
+                      linkTypes.includes(n.analysisType ?? "") &&
+                      n.id !== row.secondLinkedAnalysisId,
                   )
                   .map((n) => ({ value: n!.id, label: n!.name }));
           const linkGraphTypes: Record<string, GraphType[]> = {
@@ -363,8 +379,8 @@ export function RegenerateGraphsDialog({
                   you switch the type back.
                 </p>
               ) : null}
-              {(plan.layouts ?? []).map((l) => (
-                <p key={l.layoutUid} className="text-small text-secondary">
+              {(plan.layouts ?? []).map((l, li) => (
+                <p key={`${l.layoutUid}-${li}`} className="text-small text-secondary">
                   • In Prism layout “{l.title}” — confirming rebuilds it as a figure.
                 </p>
               ))}
@@ -461,8 +477,8 @@ export function RegenerateGraphsDialog({
           );
         })}
       </div>
-      {staleLinks.map((w) => (
-        <p key={w} className="text-regular text-support-red">
+      {staleLinks.map((w, wi) => (
+        <p key={`${wi}-${w}`} className="text-regular text-support-red">
           {w}
         </p>
       ))}

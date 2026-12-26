@@ -3,6 +3,7 @@
 // Parses dimensions (mm), DPI, color space, embedded/referenced fonts, and
 // whether text is converted to vector paths, then checks journal submission
 // constraints (max width, minimum 300 DPI for TIFF, optional outlined text).
+// exportAndPreflightSvg/textAsPaths are not yet enabled in the export UI (B1).
 import { inflate } from "pako";
 
 export type PreflightFormat = "pdf" | "eps" | "tiff";
@@ -51,28 +52,43 @@ function detectColorSpaceFromOps(opsText: string): PreflightReport["colorSpace"]
 
 function extractPdfContentOps(bytes: Uint8Array, rawText: string): string {
   const chunks: string[] = [];
-  const marker = "stream\n";
-  const endMarker = "\nendstream";
-  let pos = 0;
-  while (pos < rawText.length) {
-    const start = rawText.indexOf(marker, pos);
-    if (start < 0) break;
-    const headerStart = Math.max(0, start - 200);
-    const header = rawText.slice(headerStart, start);
-    const dataStart = start + marker.length;
-    const dataEnd = rawText.indexOf(endMarker, dataStart);
-    if (dataEnd < 0) break;
+  // stream may be followed by CRLF, LF, or CR (sweep 175 B7: CRLF
+  // streams were missed entirely); "endstream" is not a stream start.
+  const streamRe = /(?<!end)stream(\r\n|\n|\r)/g;
+  let m: RegExpExecArray | null;
+  while ((m = streamRe.exec(rawText)) !== null) {
+    const dataStart = m.index + m[0].length;
+    const endIdx = rawText.indexOf("endstream", dataStart);
+    if (endIdx < 0) break;
+    // Stream data ends before the EOL preceding endstream.
+    let dataEnd = endIdx;
+    if (rawText[dataEnd - 1] === "\n") dataEnd--;
+    if (rawText[dataEnd - 1] === "\r") dataEnd--;
+    // The stream dictionary is the last << ... >> before the keyword.
+    const dictStart = rawText.lastIndexOf("<<", m.index);
+    const header = rawText.slice(dictStart >= 0 ? dictStart : Math.max(0, m.index - 200), m.index);
+    streamRe.lastIndex = endIdx + "endstream".length;
+    // Only page-content streams carry drawing ops (B7): skip object/
+    // xref streams, images, metadata, embedded files, and font files,
+    // whose bytes could fake color/path operators.
+    if (/\/Type\s*\/(ObjStm|XRef|Metadata)\b/.test(header)) continue;
+    if (/\/Subtype\s*\/(Image|XML|EmbeddedFile)\b/.test(header)) continue;
+    if (/\/(Length1|FontFile|FontFile2|FontFile3)\b/.test(header)) continue;
     const slice = bytes.subarray(dataStart, dataEnd);
-    if (/\/Filter\s*\/FlateDecode/.test(header)) {
+    // /Filter may be a name or an array of names (B7), FlateDecode or /Fl.
+    if (/\/Filter\s*(\/(FlateDecode|Fl)\b|\[[^\]]*\/(FlateDecode|Fl)\b)/.test(header)) {
       try {
         chunks.push(bytesToLatin1(inflate(slice)));
       } catch {
         // Ignore non-stream or malformed compressed object
       }
+    } else if (/\/Filter\b/.test(header)) {
+      // Some other filter (DCTDecode etc.): not readable ops; skip
+      // rather than scanning compressed bytes as operators.
+      continue;
     } else {
       chunks.push(bytesToLatin1(slice));
     }
-    pos = dataEnd + endMarker.length;
   }
   return chunks.join("\n");
 }
@@ -80,8 +96,10 @@ function extractPdfContentOps(bytes: Uint8Array, rawText: string): string {
 function inspectPdf(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok"> {
   const text = bytesToLatin1(bytes);
   const mb = /\/MediaBox\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/.exec(text);
-  const widthMm = mb ? (Number(mb[3]) - Number(mb[1])) * PT_TO_MM : null;
-  const heightMm = mb ? (Number(mb[4]) - Number(mb[2])) * PT_TO_MM : null;
+  const mbW = mb ? (Number(mb[3]) - Number(mb[1])) * PT_TO_MM : NaN;
+  const mbH = mb ? (Number(mb[4]) - Number(mb[2])) * PT_TO_MM : NaN;
+  const widthMm = Number.isFinite(mbW) && mbW > 0 ? mbW : null;
+  const heightMm = Number.isFinite(mbH) && mbH > 0 ? mbH : null;
   const fontSet = new Set<string>();
   const fontRe = /\/BaseFont\s*\/([^\s/<>[\]()]+)/g;
   let m: RegExpExecArray | null;
@@ -106,8 +124,10 @@ function inspectPdf(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok">
 function inspectEps(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok"> {
   const text = bytesToLatin1(bytes);
   const bb = /%%BoundingBox:\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)/.exec(text);
-  const widthMm = bb ? (Number(bb[3]) - Number(bb[1])) * PT_TO_MM : null;
-  const heightMm = bb ? (Number(bb[4]) - Number(bb[2])) * PT_TO_MM : null;
+  const bbW = bb ? (Number(bb[3]) - Number(bb[1])) * PT_TO_MM : NaN;
+  const bbH = bb ? (Number(bb[4]) - Number(bb[2])) * PT_TO_MM : NaN;
+  const widthMm = Number.isFinite(bbW) && bbW > 0 ? bbW : null;
+  const heightMm = Number.isFinite(bbH) && bbH > 0 ? bbH : null;
   const fontSet = new Set<string>();
   const fontRe = /\/([A-Za-z0-9._-]+)\s+findfont\b/g;
   let m: RegExpExecArray | null;
@@ -142,6 +162,10 @@ function inspectTiff(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok"
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (off: number) => view.getUint16(off, le);
   const u32 = (off: number) => view.getUint32(off, le);
+  // Magic 42 (sweep 175 B8): II/MM alone is not a TIFF.
+  if (u16(2) !== 42) {
+    return { format: "tiff", widthMm: null, heightMm: null, dpi: null, colorSpace: "Unknown", fonts: [], fontCount: 0, textAsPaths: false };
+  }
   const ifdOff = u32(4);
   if (ifdOff + 2 > bytes.length) {
     return { format: "tiff", widthMm: null, heightMm: null, dpi: null, colorSpace: "Unknown", fonts: [], fontCount: 0, textAsPaths: false };
@@ -189,9 +213,16 @@ function inspectTiff(bytes: Uint8Array): Omit<PreflightReport, "warnings" | "ok"
     } else if (tag === 296) resUnit = readVal(type, valOff);
   }
 
-  const dpi = xRes != null ? (resUnit === 3 ? xRes * 2.54 : xRes) : yRes != null ? (resUnit === 3 ? yRes * 2.54 : yRes) : null;
-  const widthMm = widthPx != null && dpi != null && dpi > 0 ? (widthPx / dpi) * 25.4 : null;
-  const heightMm = heightPx != null && dpi != null && dpi > 0 ? (heightPx / dpi) * 25.4 : null;
+  // ResolutionUnit 1 = no absolute unit (B8): not inches, so no DPI.
+  // Anisotropic resolutions keep their own axis (B8); the reported
+  // DPI is the smaller, the one print quality is limited by.
+  const toDpi = (res: number | null): number | null =>
+    res == null || !Number.isFinite(res) || res <= 0 ? null : resUnit === 3 ? res * 2.54 : resUnit === 2 ? res : null;
+  const xDpi = toDpi(xRes);
+  const yDpi = toDpi(yRes);
+  const dpi = xDpi != null && yDpi != null ? Math.min(xDpi, yDpi) : (xDpi ?? yDpi);
+  const widthMm = widthPx != null && (xDpi ?? dpi) != null ? (widthPx / (xDpi ?? dpi)!) * 25.4 : null;
+  const heightMm = heightPx != null && (yDpi ?? dpi) != null ? (heightPx / (yDpi ?? dpi)!) * 25.4 : null;
   let colorSpace: PreflightReport["colorSpace"] = "Unknown";
   if (photometric === 5) colorSpace = "CMYK";
   else if (photometric === 2) colorSpace = "RGB";
@@ -222,7 +253,12 @@ export function inspectExportPreflight(
 
   if (opts?.journal) {
     const maxW = JOURNAL_MAX_WIDTH_MM[opts.journal];
-    if (base.widthMm != null && base.widthMm > maxW + 0.05) {
+    if (base.widthMm == null || !Number.isFinite(base.widthMm)) {
+      // Unknown/NaN width must not pass as ok (sweep 175 B7).
+      warnings.push(
+        `Figure width could not be determined, so the ${opts.journal.toUpperCase()} max width (${maxW} mm) cannot be verified.`,
+      );
+    } else if (base.widthMm > maxW + 0.05) {
       warnings.push(
         `Figure width (${base.widthMm.toFixed(1)} mm) exceeds ${opts.journal.toUpperCase()} max width (${maxW} mm).`,
       );
@@ -233,9 +269,13 @@ export function inspectExportPreflight(
       `TIFF resolution (${base.dpi ?? "missing"} DPI) is below the 300 DPI print publication minimum.`,
     );
   }
-  if (opts?.requireOutlinedText && (format === "pdf" || format === "eps") && base.fontCount > 0) {
+  if (opts?.requireOutlinedText && (format === "pdf" || format === "eps") && !base.textAsPaths) {
+    // fontCount 0 alone is not outlined text (B7): an empty/contentless
+    // file has no fonts and no path ops and used to pass.
     warnings.push(
-      `Text is not outlined: ${base.fontCount} font reference(s) found (${base.fonts.join(", ")}). Enable textAsPaths to prevent font substitution.`,
+      base.fontCount > 0
+        ? `Text is not outlined: ${base.fontCount} font reference(s) found (${base.fonts.join(", ")}). Enable textAsPaths to prevent font substitution.`
+        : "Text is not outlined: no outlined-text path operators were found. Enable textAsPaths to prevent font substitution.",
     );
   }
 

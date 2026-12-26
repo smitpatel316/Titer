@@ -16,6 +16,14 @@ import { PALETTES } from "./palettes";
 
 export const STYLE_PRESET_SCHEMA_VERSION = 1 as const;
 const MAX_STRING_LEN = 200;
+/** One series-name cap everywhere (sweep 175 B13): presets truncated
+ *  series names at 200 while saved examples truncated at 120, so a
+ *  round-trip silently shortened them. 120 is the saved-example cap. */
+export const MAX_SERIES_NAME_CHARS = 120;
+export const MAX_SERIES_COUNT = 200;
+/** #RGB, #RGBA, #RRGGBB, or #RRGGBBAA only (sweep 175 B12): {3,8}
+ *  also accepted invalid 5/7-digit hex. */
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const MAX_JSON_BYTES = 256_000;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -185,7 +193,7 @@ function sanitizePalette(raw: unknown): GraphPalette | undefined {
   const kind = raw.kind === "sequential" || raw.kind === "diverging" ? raw.kind : "categorical";
   if (!Array.isArray(raw.colors)) return undefined;
   const colors = raw.colors
-    .filter((c): c is string => typeof c === "string" && /^#[0-9a-fA-F]{3,8}$/.test(c.trim()))
+    .filter((c): c is string => typeof c === "string" && HEX_COLOR.test(c.trim()))
     .map((c) => c.trim())
     .slice(0, 64);
   if (colors.length === 0) return undefined;
@@ -209,7 +217,6 @@ function cloneJson<T>(v: T): T {
 // unsanitized nested xLabelStyle all used to parse clean).
 type OptionValidator = (v: unknown) => unknown; // cleaned value, or undefined = invalid
 
-const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const choiceOf = (list: readonly string[]): OptionValidator =>
   (v) => (typeof v === "string" && list.includes(v) ? v : undefined);
 const numberIn = (min: number, max: number): OptionValidator =>
@@ -407,7 +414,7 @@ export function extractStylePreset(
     ...(opts?.createdAt ? { createdAt: opts.createdAt } : {}),
     ...(opts?.graphType ? { graphType: opts.graphType.slice(0, MAX_STRING_LEN) } : {}),
     ...(opts?.series
-      ? { series: opts.series.filter((x) => typeof x === "string").map((x) => x.slice(0, MAX_STRING_LEN)).slice(0, 200) }
+      ? { series: opts.series.filter((x) => typeof x === "string").map((x) => x.slice(0, MAX_SERIES_NAME_CHARS)).slice(0, MAX_SERIES_COUNT) }
       : {}),
   };
 }
@@ -423,9 +430,13 @@ export function serializeStylePreset(preset: GraphStylePreset): string {
     ...(preset.palette ? { palette: cloneJson(preset.palette) } : {}),
     ...(preset.createdAt ? { createdAt: preset.createdAt } : {}),
     ...(preset.graphType ? { graphType: preset.graphType.slice(0, MAX_STRING_LEN) } : {}),
-    ...(preset.series ? { series: preset.series.slice(0, 200) } : {}),
+    ...(preset.series ? { series: preset.series.map((x) => x.slice(0, MAX_SERIES_NAME_CHARS)).slice(0, MAX_SERIES_COUNT) } : {}),
   };
-  return JSON.stringify(normalized, null, 2);
+  // Serialize must not emit a preset its own parser rejects (B12):
+  // validate the normalized form and emit the cleaned parse result.
+  const parsed = parseStylePreset(JSON.stringify(normalized));
+  if (!parsed.ok) throw new Error(`Cannot serialize invalid style preset: ${parsed.error}`);
+  return JSON.stringify(parsed.preset, null, 2);
 }
 
 /** Parse and strictly validate a `.titer-style.json` string. */
@@ -521,7 +532,7 @@ export function parseStylePreset(json: string): ParseStylePresetResult {
         ? { graphType: raw.graphType.trim().slice(0, MAX_STRING_LEN) }
         : {}),
       ...(Array.isArray(raw.series)
-        ? { series: (raw.series as string[]).map((x) => x.slice(0, MAX_STRING_LEN)).slice(0, 200) }
+        ? { series: (raw.series as string[]).map((x) => x.slice(0, MAX_SERIES_NAME_CHARS)).slice(0, MAX_SERIES_COUNT) }
         : {}),
     },
   };

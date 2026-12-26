@@ -4,7 +4,10 @@
 // export ("text as paths") so Illustrator, Inkscape, and journal print
 // preflight never substitute or drop fonts. Covers printable ASCII (0x20–0x7E),
 // Greek letters (Α–Ω, α–ω, ς, ϑ, ϕ), and common scientific symbols
-// (±, ×, ÷, ≤, ≥, −, °, µ). Zero external font dependencies.
+// (±, ×, ÷, ≤, ≥, −, °, µ, ≈, ≠, ∞, √, arrows, dashes, quotes, …,
+// superscripts, Å, é and kin). Zero external font dependencies.
+// Unmapped characters are reported (unmappedGlyphChars + a console
+// warning from glyphTextToPathSegs), never silently boxed (sweep 175 B9).
 import type { PathSeg } from "./vector-export-svg";
 
 // Each glyph is a list of polylines in a normalized 0..1 width × 0..1 height box,
@@ -195,8 +198,67 @@ const GLYPHS: Record<string, Glyph> = {
   "Ω": { w: 0.66, s: [p(0.06, 1, 0.22, 1, 0.22, 0.8), arc(0.33, 0.44, 0.24, 0.42, Math.PI * 0.72, Math.PI * 2.28), p(0.44, 0.8, 0.44, 1, 0.6, 1)] },
 };
 
+
+// Common scientific/typographic glyphs (sweep 175 B9): these used to
+// fall through to the silent fallback box.
+Object.assign(GLYPHS, {
+  "≈": { w: 0.58, s: [p(0.06, 0.34, 0.2, 0.22, 0.36, 0.4, 0.52, 0.28), p(0.06, 0.68, 0.2, 0.56, 0.36, 0.74, 0.52, 0.62)] },
+  "≠": { w: 0.58, s: [p(0.08, 0.38, 0.48, 0.38), p(0.08, 0.66, 0.48, 0.66), p(0.4, 0.14, 0.16, 0.9)] },
+  "∞": { w: 0.72, s: [circle(0.2, 0.52, 0.14, 0.2), circle(0.52, 0.52, 0.14, 0.2), p(0.3, 0.38, 0.42, 0.66), p(0.42, 0.38, 0.3, 0.66)] },
+  "√": { w: 0.62, s: [p(0.04, 0.62, 0.16, 0.62, 0.26, 0.92, 0.42, 0.08, 0.58, 0.08)] },
+  "→": { w: 0.66, s: [p(0.06, 0.52, 0.56, 0.52), p(0.4, 0.3, 0.58, 0.52, 0.4, 0.74)] },
+  "←": { w: 0.66, s: [p(0.6, 0.52, 0.1, 0.52), p(0.26, 0.3, 0.08, 0.52, 0.26, 0.74)] },
+  "↑": { w: 0.44, s: [p(0.22, 1, 0.22, 0.1), p(0.06, 0.28, 0.22, 0.06, 0.38, 0.28)] },
+  "↓": { w: 0.44, s: [p(0.22, 0, 0.22, 0.9), p(0.06, 0.72, 0.22, 0.94, 0.38, 0.72)] },
+  "↔": { w: 0.72, s: [p(0.1, 0.52, 0.62, 0.52), p(0.24, 0.3, 0.08, 0.52, 0.24, 0.74), p(0.48, 0.3, 0.64, 0.52, 0.48, 0.74)] },
+  "·": { w: 0.28, s: [circle(0.14, 0.52, 0.035, 0.05)] },
+  "•": { w: 0.36, s: [circle(0.18, 0.52, 0.09, 0.13)] },
+  "–": { w: 0.5, s: [p(0.06, 0.54, 0.44, 0.54)] },
+  "—": { w: 0.78, s: [p(0.04, 0.54, 0.74, 0.54)] },
+  "‘": { w: 0.3, s: [p(0.22, 0.02, 0.1, 0.16, 0.12, 0.34)] },
+  "’": { w: 0.3, s: [p(0.2, 0.02, 0.1, 0.2, 0.12, 0.36)] },
+  "“": { w: 0.44, s: [p(0.2, 0.02, 0.08, 0.16, 0.1, 0.34), p(0.38, 0.02, 0.26, 0.16, 0.28, 0.34)] },
+  "”": { w: 0.44, s: [p(0.18, 0.02, 0.08, 0.2, 0.1, 0.36), p(0.36, 0.02, 0.26, 0.2, 0.28, 0.36)] },
+  "…": { w: 0.62, s: [p(0.1, 0.94, 0.1, 1), p(0.3, 0.94, 0.3, 1), p(0.5, 0.94, 0.5, 1)] },
+  "²": { w: 0.36, s: [arc(0.18, 0.16, 0.11, 0.13, Math.PI, Math.PI * 2.1), p(0.28, 0.2, 0.07, 0.46, 0.3, 0.46)] },
+  "³": { w: 0.36, s: [arc(0.17, 0.13, 0.11, 0.12, -Math.PI * 0.8, Math.PI * 0.5), arc(0.17, 0.36, 0.12, 0.12, -Math.PI * 0.5, Math.PI * 0.85)] },
+  "¹": { w: 0.3, s: [p(0.08, 0.14, 0.17, 0.02, 0.17, 0.46), p(0.08, 0.46, 0.26, 0.46)] },
+  "⁻": { w: 0.34, s: [p(0.05, 0.22, 0.29, 0.22)] },
+  "⁺": { w: 0.36, s: [p(0.18, 0.06, 0.18, 0.38), p(0.05, 0.22, 0.31, 0.22)] },
+  "∝": { w: 0.62, s: [p(0.56, 0.3, 0.4, 0.3, 0.24, 0.78, 0.08, 0.78), circle(0.42, 0.54, 0.14, 0.24)] },
+  "∑": { w: 0.62, s: [p(0.54, 0.04, 0.1, 0.04, 0.36, 0.52, 0.1, 1, 0.54, 1)] },
+  "∫": { w: 0.4, s: [p(0.3, 0.02, 0.18, 0.14, 0.22, 0.5, 0.18, 0.9, 0.08, 1.02)] },
+  "∂": { w: 0.54, s: [arc(0.3, 0.62, 0.18, 0.34, Math.PI * 0.1, Math.PI * 1.9), p(0.44, 0.34, 0.3, 0.12, 0.14, 0.2)] },
+  "∇": { w: 0.62, s: [p(0.06, 0.08, 0.56, 0.08, 0.31, 0.92, 0.06, 0.08)] },
+  "∈": { w: 0.54, s: [p(0.48, 0.14, 0.16, 0.14, 0.16, 0.86, 0.48, 0.86), p(0.16, 0.5, 0.4, 0.5)] },
+  "∅": { w: 0.62, s: [circle(0.31, 0.5, 0.22, 0.44), p(0.12, 0.94, 0.5, 0.06)] },
+  "Å": { w: 0.62, s: [...GLYPHS.A!.s, circle(0.31, -0.14, 0.09, 0.11)] },
+  "é": { w: 0.5, s: [...GLYPHS.e!.s, p(0.18, 0.28, 0.32, 0.08)] },
+  "è": { w: 0.5, s: [...GLYPHS.e!.s, p(0.32, 0.28, 0.18, 0.08)] },
+  "ê": { w: 0.5, s: [...GLYPHS.e!.s, p(0.14, 0.24, 0.26, 0.08, 0.38, 0.24)] },
+  "ë": { w: 0.5, s: [...GLYPHS.e!.s, p(0.16, 0.14, 0.16, 0.2), p(0.36, 0.14, 0.36, 0.2)] },
+  "à": { w: 0.52, s: [...GLYPHS.a!.s, p(0.34, 0.24, 0.2, 0.04)] },
+  "á": { w: 0.52, s: [...GLYPHS.a!.s, p(0.2, 0.24, 0.34, 0.04)] },
+  "ä": { w: 0.52, s: [...GLYPHS.a!.s, p(0.16, 0.14, 0.16, 0.2), p(0.36, 0.14, 0.36, 0.2)] },
+  "ö": { w: 0.52, s: [...GLYPHS.o!.s, p(0.16, 0.14, 0.16, 0.2), p(0.36, 0.14, 0.36, 0.2)] },
+  "ü": { w: 0.52, s: [...GLYPHS.u!.s, p(0.16, 0.14, 0.16, 0.2), p(0.36, 0.14, 0.36, 0.2)] },
+  "ß": { w: 0.54, s: [p(0.14, 1, 0.14, 0.14, 0.3, 0, 0.44, 0.14, 0.4, 0.4, 0.2, 0.48, 0.46, 0.66, 0.42, 0.92, 0.24, 1, 0.14, 0.9)] },
+  "ç": { w: 0.48, s: [...GLYPHS.c!.s, p(0.28, 1.02, 0.2, 1.16, 0.32, 1.24)] },
+  "ñ": { w: 0.52, s: [...GLYPHS.n!.s, p(0.12, 0.24, 0.24, 0.12, 0.38, 0.26)] },
+  "ø": { w: 0.52, s: [...GLYPHS.o!.s, p(0.1, 0.98, 0.42, 0.4)] },
+  "æ": { w: 0.68, s: [...GLYPHS.a!.s, p(0.44, 0.66, 0.64, 0.66), arc(0.54, 0.68, 0.12, 0.3, Math.PI * 0.2, Math.PI * 1.9)] },
+  "œ": { w: 0.68, s: [circle(0.2, 0.68, 0.14, 0.3), circle(0.5, 0.68, 0.14, 0.3)] },
+} satisfies Record<string, Glyph>);
+
 const FALLBACK_GLYPH: Glyph = { w: 0.54, s: [p(0.08, 0.1, 0.46, 0.1, 0.46, 0.9, 0.08, 0.9, 0.08, 0.1)] };
 const TRACKING = 0.06;
+
+/** Characters in `text` with no glyph — they would render as the
+ *  fallback box. Callers can surface these instead of shipping a
+ *  silently-boxed label (sweep 175 B9). */
+export function unmappedGlyphChars(text: string): string[] {
+  return [...new Set([...text].filter((ch) => !(ch in GLYPHS)))];
+}
 
 /** Estimate total width of stroked glyph text at `size` (px). */
 export function measureGlyphTextWidth(text: string, size: number): number {
@@ -218,6 +280,11 @@ export function glyphTextToPathSegs(
   size: number,
   anchor: "start" | "middle" | "end" = "start",
 ): PathSeg[] {
+  const unmapped = unmappedGlyphChars(text);
+  if (unmapped.length)
+    console.warn(
+      `text-as-paths: no glyph for ${unmapped.map((c) => JSON.stringify(c)).join(", ")} in ${JSON.stringify(text)} — rendered as a box.`,
+    );
   const capH = size * 0.72;
   const totalW = measureGlyphTextWidth(text, size);
   let cursorX = anchor === "middle" ? x - totalW / 2 : anchor === "end" ? x - totalW : x;

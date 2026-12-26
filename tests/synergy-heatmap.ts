@@ -76,7 +76,7 @@ check("synergistic matrix detects positive peak synergy and marker trace", () =>
   ok(hm.peakSynergy !== null && hm.peakSynergy.score > 10);
   strictEqual(hm.unidentifiable, false);
   strictEqual(hm.warning, null);
-  strictEqual(hm.plotlyData.length, 2, "expected heatmap + peak synergy marker trace");
+  ok(hm.plotlyData.some((t) => t.name === "Peak synergy"), "expected peak synergy marker trace (sweep 175 B5: antagonism marker may also ride)");
   ok(hm.textMatrix[hm.peakSynergy.row]![hm.peakSynergy.col]!.startsWith("+"));
 });
 
