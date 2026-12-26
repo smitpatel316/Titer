@@ -1,28 +1,38 @@
-// Lightweight zero-dependency i18n foundation (Roadmap Q6-6 Phase 1).
+// Lightweight zero-dependency i18n foundation (Roadmap Q6-6 Phases 1–2).
 //
 // Keeps English as the authoritative fallback catalog so untranslated keys
-// cleanly fall back to `en` and missing keys pass through verbatim. Does not
-// mutate or rewrite existing UI components.
+// cleanly fall back to `en` and missing keys pass through verbatim.
 import enCatalog from "../locales/en.json";
 import deCatalog from "../locales/de.json";
+import esCatalog from "../locales/es.json";
+import zhCatalog from "../locales/zh.json";
 
-export type LocaleCode = "en" | "de";
-export const SUPPORTED_LOCALES: readonly LocaleCode[] = ["en", "de"];
+export type LocaleCode = "en" | "de" | "es" | "zh";
+export const SUPPORTED_LOCALES: readonly LocaleCode[] = ["en", "de", "es", "zh"];
+export const LOCALE_LABELS: Record<LocaleCode, string> = {
+  en: "English",
+  de: "Deutsch",
+  es: "Español",
+  zh: "简体中文",
+};
 export const LOCALE_STORAGE_KEY = "titer.ui.locale";
 
 const CATALOGS: Record<LocaleCode, Record<string, string>> = {
   en: enCatalog,
   de: deCatalog,
+  es: esCatalog,
+  zh: zhCatalog,
 };
 
 let currentLocale: LocaleCode = "en";
 const listeners = new Set<(locale: LocaleCode) => void>();
 
-/** Normalize BCP-47 locale tags ("de-DE" -> "de", unknown -> "en"). */
+/** Normalize BCP-47 locale tags ("de-DE" -> "de", "zh-CN" -> "zh", unknown -> "en"). */
 export function resolveLocale(input?: string | null): LocaleCode {
   if (!input) return "en";
   const base = input.trim().toLowerCase().split(/[-_]/)[0];
-  return base === "de" ? "de" : "en";
+  if (base === "de" || base === "es" || base === "zh") return base;
+  return "en";
 }
 
 /** Return the active UI locale. */
