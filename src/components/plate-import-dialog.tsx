@@ -32,8 +32,12 @@ export interface PlateImportPreview {
   error: string | null;
 }
 
+/** Hostile-input cap for pasted plate text (seq 925 registry). */
+export const MAX_PLATE_IMPORT_CHARS = 64 * 1024 * 1024;
+
 /** Parse CSV or TSV text into a 2D array of string cells. */
 export function parseDelimitedText(text: string): string[][] {
+  if (text.length > MAX_PLATE_IMPORT_CHARS) return [];
   const lines = text.replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim().length > 0);
   if (lines.length === 0) return [];
   const delim = lines[0]!.includes("\t") ? "\t" : ",";

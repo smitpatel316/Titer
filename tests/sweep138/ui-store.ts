@@ -158,8 +158,8 @@ await test("compare-two-groups finish drops stale Bayes/TOST params", () => {
 });
 
 // ── Graph registry count ─────────────────────────────────────────────
-await test("graph registry holds 69 kinds, radar + venn + upset included", () => {
-  assert.equal(Object.keys(GRAPHS).length, 69);
+await test("graph registry holds 70 kinds, radar + venn + upset included", () => {
+  assert.equal(Object.keys(GRAPHS).length, 70);
   assert.ok(GRAPHS.venn && GRAPHS.upset, "set diagrams registered");
 });
 

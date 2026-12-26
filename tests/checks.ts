@@ -83657,7 +83657,7 @@ check("README and repo docs state counts, formats and licence that match the cod
   const root = fileURLToPath(new URL("../", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   ok(
-    readme.includes("**70 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    readme.includes("**70 graph types** (65 in the standard pickers, plus 5 opt-in FlowJo types)"),
     "README graph-type count must match GRAPHS in src/views/graphs/index.ts (69; Round 30 radar)",
   );
   ok(

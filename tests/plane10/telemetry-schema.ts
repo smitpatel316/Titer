@@ -367,16 +367,16 @@ check("assertAllowlisted rejects every deviation and never echoes poisoned value
 
 check("union value lists stay in sync with the 67 analysis types and 70 graph types", () => {
   strictEqual(ANALYSIS_TYPE_VALUES.length, 67);
-  strictEqual(new Set(ANALYSIS_TYPE_VALUES).size, 66, "no duplicate analysis types");
+  strictEqual(new Set(ANALYSIS_TYPE_VALUES).size, 67, "no duplicate analysis types");
   strictEqual(ANALYSIS_TYPE_VALUES[0], "descriptive-statistics");
-  strictEqual(ANALYSIS_TYPE_VALUES[65], "plot-function");
+  strictEqual(ANALYSIS_TYPE_VALUES[66], "plot-function");
   strictEqual(GRAPH_TYPE_VALUES.length, 70);
-  strictEqual(new Set(GRAPH_TYPE_VALUES).size, 69, "no duplicate graph types");
+  strictEqual(new Set(GRAPH_TYPE_VALUES).size, 70, "no duplicate graph types");
   strictEqual(GRAPH_TYPE_VALUES[0], "individual");
-  strictEqual(GRAPH_TYPE_VALUES[53], "radar");
-  strictEqual(GRAPH_TYPE_VALUES[54], "venn");
-  strictEqual(GRAPH_TYPE_VALUES[55], "upset");
-  strictEqual(GRAPH_TYPE_VALUES[68], "flow-histogram");
+  strictEqual(GRAPH_TYPE_VALUES[54], "radar");
+  strictEqual(GRAPH_TYPE_VALUES[55], "venn");
+  strictEqual(GRAPH_TYPE_VALUES[56], "upset");
+  strictEqual(GRAPH_TYPE_VALUES[69], "flow-histogram");
 });
 
 check("bucket helpers hit their boundaries; provider classes map the shipped provider ids", () => {

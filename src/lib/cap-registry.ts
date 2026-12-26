@@ -44,6 +44,7 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
   parser("src/lib/tabular-import.ts:parseXlsxSheets", "zip entry <= 256 MiB decompressed (loadXlsxWorkbook)", "MAX_ZIP_ENTRY_BYTES"),
   parser("src/lib/graph-style-presets.ts:parseStylePreset", "256 KB JSON, strings capped at 200 chars", "MAX_JSON_BYTES"),
   parser("src/lib/saved-graph-examples.ts:importPresetJsonAsSavedExample", "delegates to parseStylePreset 256 KB cap", "parseStylePreset"),
+  parser("src/components/plate-import-dialog.tsx:parseDelimitedText", "pasted text <= MAX_PLATE_IMPORT_CHARS (64 Mi chars)", "MAX_PLATE_IMPORT_CHARS"),
   parser("src/lib/plate-map.ts:parsePlateMapGrid", "rows from capped tabular import (64 Mi chars / 1M rows)", "parsePlateMapGrid"),
   parser("src/lib/tabular-import.ts:importTabularFile", "delegates to parseDelimited/parseXlsx caps", "MAX_IMPORT_CHARS"),
   parser("src/lib/tabular-import.ts:importTabularFileMulti", "delegates to parseDelimited/parseXlsx caps", "MAX_IMPORT_CHARS"),

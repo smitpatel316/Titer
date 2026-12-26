@@ -37,7 +37,7 @@ await pin("67 analyses / 70 graph types consistent on public surfaces", () => {
   const readme = read("../../README.md");
   ok(readme.includes("**67 analyses**"), "README analysis count 67 (ICC + kappa)");
   ok(
-    readme.includes("**70 graph types** (64 in the standard pickers, plus 5 opt-in FlowJo types)"),
+    readme.includes("**70 graph types** (65 in the standard pickers, plus 5 opt-in FlowJo types)"),
     "README graph count 69 (radar)",
   );
   const prompt = read("../../src/lib/ai-prompt.ts");
