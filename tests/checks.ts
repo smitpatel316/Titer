@@ -73670,12 +73670,12 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
   const shownVersions = (entries: { version: string }[]) => entries.map((e) => e.version);
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("2.0.0")),
-    ["2.24.0", "2.23.0", "2.22.0"],
+    ["2.25.0", "2.24.0", "2.23.0"],
     "prev 2.0.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("1.9.0")),
-    ["2.24.0", "2.23.0", "2.22.0"],
+    ["2.25.0", "2.24.0", "2.23.0"],
     "prev 1.9.0 sees the three newest, capped at 3",
   );
   deepStrictEqual(
