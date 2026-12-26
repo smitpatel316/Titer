@@ -2,8 +2,8 @@
 // Q6-4b regression tests: structural-sharing 100k-row table undo/redo patch engine.
 // Run: node --import tsx tests/table-undo-patch.ts
 import { performance } from "node:perf_hooks";
-import { ok, strictEqual } from "node:assert/strict";
-import { buildColumnarTable, columnarCellText } from "../src/lib/columnar-table";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { buildColumnarTable, columnarCellText, columnarToTableData } from "../src/lib/columnar-table";
 import {
   applyCellEditsImmutable,
   applyTableEditPatch,
@@ -75,6 +75,21 @@ check("100k x 10 single cell edit + undo + redo completes in <50ms with synced C
   strictEqual(undone.data.rows[54_321]![3], table.rows[54_321]![3]);
   strictEqual(columnarCellText(undone.cache!, 54_321, 3), table.rows[54_321]![3]);
   console.log(`     (100k×10 structural edit: ${dt.toFixed(2)} ms)`);
+});
+
+check("ragged short-row edit round-trips and undo restores the exact row (sweep 176 D5)", () => {
+  const base: TableData = { columns: ["Title", "A", "B"], rows: [["only"], ["x", "1", "2"]] };
+  const cache = buildColumnarTable(base);
+  const edited = applyCellEditsImmutable(base, [{ row: 0, col: 2, value: "99" }], cache);
+  strictEqual(edited.data.rows[0]!.length, 3);
+  strictEqual(edited.data.rows[0]![2], "99");
+  deepStrictEqual(columnarToTableData(edited.cache!).rows[0], ["only", null, "99"]);
+  const undone = applyTableEditPatch(edited.data, invertTableEditPatch(edited.patch), edited.cache);
+  deepStrictEqual(undone.data.rows[0], ["only"], "undo restores the exact ragged row, no explicit nulls");
+  deepStrictEqual(columnarToTableData(undone.cache!).rows[0], ["only"]);
+  const redone = applyTableEditPatch(undone.data, edited.patch, undone.cache);
+  strictEqual(redone.data.rows[0]![2], "99");
+  deepStrictEqual(columnarToTableData(redone.cache!).rows[0], ["only", null, "99"]);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);

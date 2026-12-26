@@ -1389,23 +1389,9 @@
         "name": "method",
         "type": "string",
         "enum": [
-          "pearson",
-          "spearman",
-          "kendall",
-          "spline",
-          "lowess",
-          "rout",
-          "grubbs",
           "fixed",
           "dl",
-          "reml",
-          "bonferroni",
-          "sidak",
-          "holm",
-          "holm-sidak",
-          "bh",
-          "bky",
-          "by"
+          "reml"
         ],
         "required": false
       },

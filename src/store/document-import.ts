@@ -1391,6 +1391,15 @@ export function createDocumentImportActions(ctx: DocumentImportContext) {
         childOrder: state.childOrder,
         activeNodeId: state.activeNodeId,
         filePath: state.filePath,
+        // Sweep 176 D7: the full payload, like the MCP relink path —
+        // without these the GUI "Update Graphs" rewrote the embedded
+        // snapshot without scripts/layouts/folders/name/unknowns.
+        projectName: state.projectName,
+        scripts: state.scripts,
+        savedLayouts: state.savedLayouts,
+        tableFolders: state.tableFolders,
+        fileUnknowns: state.fileUnknowns,
+        projectUnknowns: state.projectUnknowns,
       };
       const { updates, unmatched } = await renderOfficeRelinkUpdates(exportState, info.manifest.graphs, "300", {});
       if (updates.length === 0) {

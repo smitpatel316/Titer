@@ -73,6 +73,25 @@ export function registerAiMcpDescriptionChecks(check: CheckRegistrar): void {
     ok(!src.includes("saved on this Mac"), "allowlist copy must not claim a Mac");
   });
 
+  check("sweep176 D1/D2: preflight is project-group, chat-excluded, and reads via its own native reader", () => {
+    const settings = readFileSync("src-tauri/src/mcp/settings.rs", "utf8");
+    const projectGroup = settings.slice(settings.indexOf('id: "project"'), settings.indexOf('id: "tabs"'));
+    ok(projectGroup.includes('"titer_inspect_export_preflight"'), "preflight lives in the opt-in project group");
+    const readGroup = settings.slice(settings.indexOf('id: "read"'), settings.indexOf('id: "read_more"'));
+    ok(!readGroup.includes('"titer_inspect_export_preflight"'), "preflight is not default-on read");
+    const chat = readFileSync("src-tauri/src/ai_chat_tools.rs", "utf8");
+    ok(chat.includes('CHAT_EXCLUDED_FROM_DEFAULT: &[&str] = &['), "chat exclusion list exists");
+    ok(chat.slice(chat.indexOf("CHAT_EXCLUDED_FROM_DEFAULT"), chat.indexOf("CHAT_CLOUD_WRITE_TOOLS")).includes('"titer_inspect_export_preflight"'), "preflight is chat-excluded from the default set");
+    const fileIo = readFileSync("src-tauri/src/file_io.rs", "utf8");
+    ok(fileIo.includes('PREFLIGHT_READ_EXTENSIONS: &[&str] = &["pdf", "eps", "tif", "tiff"]'), "native preflight reader admits exactly the preflight formats");
+    ok(fileIo.includes("pub(crate) async fn read_preflight_bytes"), "dedicated native preflight read exists");
+    const native = readFileSync("src/native.ts", "utf8");
+    ok(native.includes('invoke<string>("read_preflight_bytes"'), "native.ts calls the preflight reader");
+    const mcpExport = readFileSync("src/store/mcp-export.ts", "utf8");
+    ok(mcpExport.includes("readPreflightBytes: nativeReadPreflightBytes"), "default export IO wires the preflight reader");
+    ok(mcpExport.includes("io.readPreflightBytes ?? io.readFileBytes"), "preflight job prefers the dedicated reader");
+  });
+
   check("L6 ai starter prompt: 67 analysis types, 65 graph types plus flow, merge formats incl. .pzf (seq 787 decision), this machine", () => {
     const src = readFileSync("src/lib/ai-prompt.ts", "utf8");
     // 67 analysis types in the union (ICC + kappa joined at 64, plane30 lane D).

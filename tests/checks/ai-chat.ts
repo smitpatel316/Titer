@@ -892,6 +892,33 @@ export function registerAiChatChecks(check: CheckRegistrar, payload: ProjectFile
     ok(gated.getSnapshot().error?.includes("No key was found in the keychain"), "import reason shown");
   });
 
+  check("sweep176 D9: a clean reconnect does not clear a consent warning", async () => {
+    const transport = new MockAiTransport();
+    const session = mockAiSession(transport);
+    session.selectProvider("openai");
+    await session.connect("test-key");
+    transport.consentPersisted = false;
+    session.setAllowHosted(true);
+    await Promise.resolve();
+    ok(session.getSnapshot().warning?.includes("could not be saved"), "unsaved consent warns");
+    transport.persistedResult = true;
+    await session.connect("test-key");
+    ok(
+      session.getSnapshot().warning?.includes("could not be saved"),
+      "consent warning survives a clean reconnect",
+    );
+    // A connection warning, by contrast, clears on a clean reconnect.
+    const transport2 = new MockAiTransport();
+    transport2.persistedResult = false;
+    const session2 = mockAiSession(transport2);
+    session2.selectProvider("openai");
+    await session2.connect("test-key");
+    ok(session2.getSnapshot().warning?.includes("could not save"), "unsaved connect warns");
+    transport2.persistedResult = true;
+    await session2.connect("test-key");
+    strictEqual(session2.getSnapshot().warning, null, "connection warning clears on clean reconnect");
+  });
+
   check("seq 462 storage: no transcript reaches project storage or logs", async () => {
     const transport = new MockAiTransport();
     const session = await connectMock(transport);

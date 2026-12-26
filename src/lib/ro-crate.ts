@@ -146,7 +146,16 @@ export async function buildRoCrateArchive(
     nodes: project.nodes,
     rootOrder: project.rootOrder,
     childOrder: project.childOrder,
-    activeNodeId: null,
+    activeNodeId: project.activeNodeId ?? null,
+    // Sweep 176 D6: thread the full payload (minus filePath) —
+    // scripts/layouts/folders/projectName/unknowns used to be
+    // dropped, dangling node folderIds in the archive.
+    ...(project.projectName ? { projectName: project.projectName } : {}),
+    ...(project.scripts?.length ? { scripts: project.scripts } : {}),
+    ...(project.savedLayouts?.length ? { savedLayouts: project.savedLayouts } : {}),
+    ...(project.tableFolders?.length ? { tableFolders: project.tableFolders } : {}),
+    ...(project.fileUnknowns ? { fileUnknowns: project.fileUnknowns } : {}),
+    ...(project.projectUnknowns ? { projectUnknowns: project.projectUnknowns } : {}),
   });
 
   const zip = new JSZip();

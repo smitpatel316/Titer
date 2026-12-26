@@ -112,6 +112,7 @@ import {
   copyPngToClipboard,
   copyTableToClipboard,
   readDataBytes as nativeReadDataBytes,
+  readPreflightBytes as nativeReadPreflightBytes,
   createExportDir,
   ensureSaveExtension,
   handoffPngsToKeynote,
@@ -151,6 +152,10 @@ export interface ExportIo {
   /** A .docx/.pptx document's bytes, for inspect/relink. Optional: a
    *  harness stubbing only writes need not model reads. */
   readFileBytes?: (path: string) => Promise<Uint8Array>;
+  /** A .pdf/.eps/.tiff export's bytes, for print preflight (sweep
+   *  176 D2). Optional: a harness stubbing `readFileBytes` alone
+   *  still drives preflight through the fallback. */
+  readPreflightBytes?: (path: string) => Promise<Uint8Array>;
   /** Create the batch folder (and parents) before writing into it. The
    *  dialogs default to a `<project-stem> Exports` folder that may not
    *  exist yet, and `write_file` does not create parents — without this
@@ -160,7 +165,7 @@ export interface ExportIo {
   ensureDir?: (folder: string) => Promise<unknown>;
 }
 
-export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile, ensureDir: createExportDir, readFileBytes: nativeReadDataBytes };
+export const defaultExportIo: ExportIo = { writeFile: nativeWriteFile, ensureDir: createExportDir, readFileBytes: nativeReadDataBytes, readPreflightBytes: nativeReadPreflightBytes };
 
 /** A batch folder as the runners use it: trimmed, trailing slashes gone —
  *  but a folder that is only slashes is the filesystem root the user
@@ -1468,8 +1473,13 @@ export async function executeExportPreflight(job: McpJob, deps: ExportJobDeps): 
   if (journal && !["nature", "science", "cell", "pnas", "plos"].includes(journal))
     throw jobErr(job, `Unknown journal "${journal}" — use nature, science, cell, pnas or plos.`);
   const io = deps.io ?? defaultExportIo;
-  if (!io.readFileBytes) throw jobErr(job, "cannot read files in this window (no readFileBytes).");
-  const report = inspectExportPreflight(await io.readFileBytes(path), format, {
+  // Sweep 176 D2: preflight formats (.pdf/.eps/.tiff) go through the
+  // dedicated native reader — `read_data_bytes` refuses them, so
+  // routing preflight through `readFileBytes` failed every native
+  // call. Stub IO that only models `readFileBytes` still works.
+  const readPreflight = io.readPreflightBytes ?? io.readFileBytes;
+  if (!readPreflight) throw jobErr(job, "cannot read files in this window (no readPreflightBytes).");
+  const report = inspectExportPreflight(await readPreflight(path), format, {
     journal,
     requireOutlinedText: args.require_outlined_text === true,
   });

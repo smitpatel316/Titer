@@ -103,6 +103,7 @@ export function editColumnarCell(
   row: number,
   col: number,
   rawValue: string | null,
+  rowLength?: number,
 ): ColumnarTableCache {
   if (!Number.isInteger(row) || row < 0 || row >= cache.rowCount) {
     throw new RangeError(`Row index ${row} out of bounds [0, ${cache.rowCount}).`);
@@ -140,7 +141,24 @@ export function editColumnarCell(
 
   const nextColumns = cache.columns.slice();
   nextColumns[col] = { name: target.name, numeric, hasNumeric, textOverrides };
-  return { ...cache, rowCount: cache.rowCount, columns: nextColumns, version: cache.version + 1 };
+  // Sweep 176 D5: editing past a ragged short row's end extends its
+  // recorded length (copy-on-write), or columnarToTableData would
+  // drop the edited cell. An explicit rowLength (undo restoring
+  // the original ragged length) wins over the extension.
+  let rowLengths = cache.rowLengths;
+  const wanted = rowLength ?? Math.max(cache.rowLengths?.[row] ?? cache.columns.length, col + 1);
+  if (cache.rowLengths && cache.rowLengths[row] !== wanted) {
+    const next = cache.rowLengths.slice();
+    next[row] = wanted;
+    rowLengths = next;
+  }
+  return {
+    ...cache,
+    rowCount: cache.rowCount,
+    columns: nextColumns,
+    version: cache.version + 1,
+    ...(rowLengths ? { rowLengths } : {}),
+  };
 }
 
 /** Read a single cell back as its exact string (or null when empty). */
