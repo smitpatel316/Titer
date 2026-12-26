@@ -3946,7 +3946,19 @@ export async function convertPrism(
       // over two method datasets, Deming EQUAL_SD/DIFFERENT_SD over
       // one Y dataset, AUC baseline/peak-height/calcPositivePeaksOnly
       // over Y datasets. Unobserved variants register named.
-      const content = (params?.content ?? {}) as Record<string, any>;
+      const content = (params?.content ?? {}) as {
+        data?: { methodAID?: { col?: { uid?: string } }; methodBID?: { col?: { uid?: string } }; handleReplicatesAs?: string };
+        calc?: {
+          type?: string;
+          baseline?: { useSpecificValue?: boolean; value?: number };
+          peak?: {
+            height?: { definePeakByAmplitudePercentage?: boolean; minimumAmplitudePercentage?: number };
+            width?: { ignoreNarrowPeak?: boolean };
+            calcPositivePeaksOnly?: boolean;
+          };
+        };
+        model?: { sdType?: string; xSD?: number; ySD?: number };
+      };
       const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
       const inputs = sheet.inputDataSets ?? [];
       const setNameOf = (uid: string | undefined): string | undefined => {
