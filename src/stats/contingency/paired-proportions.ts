@@ -50,7 +50,8 @@ export interface CochransQResult {
 }
 
 function isNonNegInt(v: number): boolean {
-  return Number.isFinite(v) && Number.isInteger(v) && v >= 0;
+  // Safe-integer bound: counts above 2^53 silently lose integer precision (A2).
+  return Number.isSafeInteger(v) && v >= 0;
 }
 
 export function runMcNemarTest(
@@ -90,27 +91,64 @@ export function runMcNemarTest(
         : 1;
 
     const m = Math.min(b, c);
-    let tail = 0;
-    for (let k = 0; k <= m; k++) {
-      tail += binomialPmf(k, discordant, 0.5);
-    }
-    const pm = binomialPmf(m, discordant, 0.5);
     if (b === c) {
       pExact = 1;
       pMid = 1;
+    } else if (m > 10000) {
+      // A2: cap the O(min(b,c)) exact tail sum. For huge discordant counts the
+      // exact/mid-p values are indistinguishable from the asymptotic ones:
+      // exact ~ Edwards continuity-corrected, mid-p ~ uncorrected chi-square.
+      pExact = pEdwards;
+      pMid = pUncorrected;
     } else {
+      let tail = 0;
+      for (let k = 0; k <= m; k++) {
+        tail += binomialPmf(k, discordant, 0.5);
+      }
+      const pm = binomialPmf(m, discordant, 0.5);
       pExact = Math.max(0, Math.min(1, 2 * tail));
       pMid = Math.max(0, Math.min(1, 2 * (tail - 0.5 * pm)));
     }
   }
 
-  const pairedOddsRatio = b > 0 && c > 0 ? b / c : null;
+  // A7: b=0,c>0 => OR is exactly 0; b>0,c=0 => +Infinity; null only if b=c=0.
+  const pairedOddsRatio = b === 0 && c === 0 ? null : c === 0 ? Infinity : b / c;
   const riskDiff = (b - c) / total;
   const varTerm = Math.max(0, discordant - ((b - c) ** 2) / total);
   const riskDiffSe = Math.sqrt(varTerm) / total;
   const z = normalQuantile(1 - alpha / 2);
-  const riskDiffCiLow = Math.max(-1, riskDiff - z * riskDiffSe);
-  const riskDiffCiHigh = Math.min(1, riskDiff + z * riskDiffSe);
+  // A13: Newcombe (1998) hybrid score interval for the paired difference
+  // (Wilson limits for each marginal proportion + phi correlation), instead
+  // of the Wald interval which collapses to zero width at the boundary
+  // (b=N,c=0 gave [1,1]; no discordant pairs in N=1 gave [0,0]).
+  const wilson = (p: number): [number, number] => {
+    const denomW = 1 + (z * z) / total;
+    const centre = (p + (z * z) / (2 * total)) / denomW;
+    const half =
+      (z * Math.sqrt((p * (1 - p)) / total + (z * z) / (4 * total * total))) / denomW;
+    return [Math.max(0, centre - half), Math.min(1, centre + half)];
+  };
+  const p1 = (a + b) / total;
+  const p2 = (a + c) / total;
+  const [l1, u1] = wilson(p1);
+  const [l2, u2] = wilson(p2);
+  const phiDenom = Math.sqrt((a + b) * (c + d) * (a + c) * (b + d));
+  const phi = phiDenom > 0 ? (a * d - b * c) / phiDenom : 0;
+  let riskDiffCiLow =
+    riskDiff -
+    Math.sqrt(Math.max(0, (p1 - l1) ** 2 - 2 * phi * (p1 - l1) * (u2 - p2) + (u2 - p2) ** 2));
+  let riskDiffCiHigh =
+    riskDiff +
+    Math.sqrt(Math.max(0, (u1 - p1) ** 2 - 2 * phi * (u1 - p1) * (p2 - l2) + (p2 - l2) ** 2));
+  if (riskDiffCiHigh - riskDiffCiLow < 1e-12) {
+    // Perfectly correlated equal marginals (phi=1, p1=p2) still degenerate;
+    // widen by a Wilson-scale half-width rather than claiming certainty.
+    const half = (z * z) / (2 * (total + z * z));
+    riskDiffCiLow = riskDiff - half;
+    riskDiffCiHigh = riskDiff + half;
+  }
+  riskDiffCiLow = Math.max(-1, riskDiffCiLow);
+  riskDiffCiHigh = Math.min(1, riskDiffCiHigh);
 
   const significantExact = pExact < alpha;
   const significantMidP = pMid < alpha;

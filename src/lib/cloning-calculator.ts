@@ -43,8 +43,8 @@ const DS_DNA_MW_PER_BP = 660;
 export function computeLigationPlan(
   input: LigationPlanInput,
 ): LigationPlanResult | { error: string } {
-  if (!(input.vectorBp > 0) || !Number.isFinite(input.vectorBp)) {
-    return { error: "Vector length (bp) must be greater than 0." };
+  if (!(input.vectorBp > 0) || !Number.isInteger(input.vectorBp)) {
+    return { error: "Vector length (bp) must be a positive integer." };
   }
   if (!(input.vectorMassNg > 0) || !Number.isFinite(input.vectorMassNg)) {
     return { error: "Vector mass (ng) must be greater than 0." };
@@ -60,8 +60,8 @@ export function computeLigationPlan(
   }
 
   for (const ins of input.inserts) {
-    if (!(ins.lengthBp > 0) || !Number.isFinite(ins.lengthBp)) {
-      return { error: `Insert "${ins.name}" length (bp) must be greater than 0.` };
+    if (!(ins.lengthBp > 0) || !Number.isInteger(ins.lengthBp)) {
+      return { error: `Insert "${ins.name}" length (bp) must be a positive integer.` };
     }
     if (!(ins.molarRatio > 0) || !Number.isFinite(ins.molarRatio)) {
       return { error: `Insert "${ins.name}" molar ratio must be greater than 0.` };
@@ -99,6 +99,17 @@ export function computeLigationPlan(
       ? totalVolumeUl - totalDnaVolumeUl
       : null;
 
+  // C6: finite inputs can overflow (e.g. vectorMassNg=1e308, ratio 3).
+  const headline = [
+    vectorPmol,
+    vectorVolumeUl,
+    totalDnaVolumeUl,
+    waterVolumeUl,
+    ...inserts.flatMap((i) => [i.massNg, i.molesPmol, i.volumeUl]),
+  ];
+  if (headline.some((v) => v !== null && !Number.isFinite(v))) {
+    return { error: "Ligation result is out of range (overflow); check input magnitudes." };
+  }
   const warnings: string[] = [];
   if (waterVolumeUl !== null && waterVolumeUl < -1e-9) {
     warnings.push(
@@ -186,6 +197,9 @@ export function computeTransformationEfficiency(
 
   const dnaPlatedUg = ((input.dnaNg / 1000) * (input.platedVolUl / input.recoveryVolUl)) / dilution;
   const cfuPerUg = input.colonies / dnaPlatedUg;
+  if (!Number.isFinite(dnaPlatedUg) || dnaPlatedUg <= 0 || !Number.isFinite(cfuPerUg)) {
+    return { error: "Transformation result is out of range (overflow/underflow); check input magnitudes." };
+  }
   const competenceTier: TransformationResult["competenceTier"] =
     cfuPerUg >= 1e8 ? "high" : cfuPerUg >= 1e6 ? "moderate" : "low";
 

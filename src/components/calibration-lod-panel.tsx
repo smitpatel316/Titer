@@ -44,7 +44,7 @@ export function CalibrationLodPanel({
         <h2 className="text-regular-strong text-primary">
           Calibration Curve &amp; ICH Q2(R1) LOD / LOQ
         </h2>
-        <div className="flex gap-1" role="tablist" aria-label="Regression weighting">
+        <div className="flex gap-1" role="group" aria-label="Regression weighting">
           {(
             [
               ["none", "Unweighted"],
@@ -55,8 +55,7 @@ export function CalibrationLodPanel({
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={weighting === id}
+              aria-pressed={weighting === id}
               data-testid={`cal-w-${id.replace("/", "")}`}
               onClick={() => setWeighting(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
@@ -98,7 +97,7 @@ export function CalibrationLodPanel({
       </div>
 
       {"error" in result ? (
-        <p data-testid="cal-error" className="text-support-red">
+        <p data-testid="cal-error" role="alert" className="text-support-red">
           {result.error}
         </p>
       ) : (
@@ -129,6 +128,53 @@ export function CalibrationLodPanel({
               </div>
             </div>
           </div>
+
+          {/* B5: surface warnings, intercept/SEs, unknown CI, back-calc rows. */}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-secondary">
+            <span data-testid="cal-intercept">
+              Intercept {result.intercept.toFixed(4)} ± {result.interceptSe.toFixed(4)} (SE)
+            </span>
+            <span>Slope SE {result.slopeSe.toFixed(4)}</span>
+            {result.unknownConc !== null &&
+              result.unknownCiLow !== null &&
+              result.unknownCiHigh !== null && (
+                <span data-testid="cal-unk-ci">
+                  Unknown 95% CI [{result.unknownCiLow.toFixed(2)},{" "}
+                  {result.unknownCiHigh.toFixed(2)}]
+                </span>
+              )}
+          </div>
+          {result.warnings.length > 0 && (
+            <ul data-testid="cal-warnings" role="alert" className="list-disc pl-5 text-support-red">
+              {result.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-separator text-secondary">
+                <th scope="col" className="py-1">Nominal</th>
+                <th scope="col" className="py-1">Response</th>
+                <th scope="col" className="py-1">Back-calc</th>
+                <th scope="col" className="py-1">%RE</th>
+                <th scope="col" className="py-1">Flag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.standards.map((s, i) => (
+                <tr key={i} className="border-b border-separator/50">
+                  <td className="py-1 text-primary">{s.conc}</td>
+                  <td className="py-1">{s.response.toFixed(3)}</td>
+                  <td className="py-1">{s.backCalcConc !== null ? s.backCalcConc.toFixed(3) : "—"}</td>
+                  <td className="py-1">{s.percentRe !== null ? `${s.percentRe.toFixed(1)}%` : "—"}</td>
+                  <td className={s.flag === "out-of-spec" ? "py-1 text-support-red" : "py-1"}>
+                    {s.flag}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
           <div className="flex items-center justify-between gap-2 text-secondary">
             <span>Sigma source: {result.sigmaSource} ({result.sigmaUsed.toFixed(4)})</span>
