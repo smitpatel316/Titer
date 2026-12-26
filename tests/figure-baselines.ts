@@ -1,0 +1,45 @@
+/// <reference types="node" />
+// G3-2b regression tests: multi-panel figure plot-area baseline equalizer.
+// Run: node --import tsx tests/figure-baselines.ts
+import { ok, strictEqual } from "node:assert/strict";
+import { equalizeFigureBaselines } from "../src/lib/figure-baselines";
+
+let passed = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  passed++;
+  console.log(`ok   ${name}`);
+};
+
+check("equalizes per-column and per-row margins to zero baseline delta on Nature 183 mm 2x2 grid", () => {
+  const res = equalizeFigureBaselines(
+    [
+      { panelId: "A", row: 0, col: 0, leftPx: 40, rightPx: 12, topPx: 20, bottomPx: 30 },
+      { panelId: "B", row: 0, col: 1, leftPx: 50, rightPx: 16, topPx: 26, bottomPx: 58 },
+      { panelId: "C", row: 1, col: 0, leftPx: 72, rightPx: 10, topPx: 18, bottomPx: 40 },
+      { panelId: "D", row: 1, col: 1, leftPx: 44, rightPx: 20, topPx: 22, bottomPx: 36 },
+    ],
+    { rows: 2, cols: 2, widthMm: 183, heightMm: 140, dpi: 96, gapMm: 4, journalId: "nature" },
+  );
+  strictEqual(res.figureWidthPt, 518.74);
+  strictEqual(res.maxRowBaselineDeltaPx, 0);
+  strictEqual(res.warnings.length, 0);
+
+  const a = res.panels.find((p) => p.panelId === "A")!;
+  const b = res.panels.find((p) => p.panelId === "B")!;
+  const c = res.panels.find((p) => p.panelId === "C")!;
+  strictEqual(a.marginLeft, 72);
+  strictEqual(c.marginLeft, 72);
+  strictEqual(a.marginBottom, 58);
+  strictEqual(b.marginBottom, 58);
+});
+
+check("warns loudly when panel plot area shrinks below 40 px", () => {
+  const res = equalizeFigureBaselines(
+    [{ panelId: "Tiny", row: 0, col: 0, leftPx: 120, rightPx: 120, topPx: 80, bottomPx: 80 }],
+    { rows: 1, cols: 1, widthMm: 60, heightMm: 45, dpi: 96 },
+  );
+  ok(res.warnings.length === 1 && res.warnings[0]!.includes("cramped"));
+});
+
+console.log(`\n${passed}/${passed} checks passed.`);
