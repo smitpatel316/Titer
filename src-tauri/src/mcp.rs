@@ -1975,7 +1975,7 @@ impl ServerHandler for TiterMcpServer {
                 titer_list_layouts (the project's saved graph layouts, with the style each carries), \
                 titer_list_table_folders (the project's table folders and which tables sit in each), \
                 titer_list_tabs (the window's open tabs, with the active one), \
-                titer_sample_size_power (sample size & power math — pure computation, no data table), titer_run_workbench_calculator (all 31 Scientific Workbench calculators — ELISA, serial dilution, buffer, qPCR, ROC, plate layout and more; call with tool_id "list" for example inputs), \
+                titer_sample_size_power (sample size & power math — pure computation, no data table), titer_run_workbench_calculator (all 31 Scientific Workbench calculators — ELISA, serial dilution, buffer, qPCR, ROC, plate layout and more; call with tool_id list for example inputs), \
                 titer_recommend_tests (guided test advisor — ranked statistical test recommendations with optional table compatibility), \
                 titer_read_job, titer_list_jobs, titer_list_flow_gates, titer_apply_flow_gates, and the cloud reads titer_cloud_status, titer_cloud_list, \
                 titer_cloud_metadata, titer_cloud_revisions, titer_get_preferences (the Preferences-dialog settings, object settings included, plus feedback sharing read-only), \

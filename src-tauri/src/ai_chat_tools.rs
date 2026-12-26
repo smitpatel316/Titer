@@ -1757,6 +1757,7 @@ mod tests {
                 "titer_rerun_analysis",
                 "titer_run_analysis",
                 "titer_run_plugin_analysis",
+                "titer_run_workbench_calculator",
                 "titer_sample_size_power",
                 "titer_search",
                 "titer_update_status",
@@ -1771,7 +1772,7 @@ mod tests {
         // a JSON object with type "object" — the MCP side already pins
         // the output schemas; this pins the input side the model sees.
         let tools = chat_tools_for_request(&server(), &HashSet::new(), AiProvider::OpenAi);
-        assert_eq!(tools.len(), 41, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
+        assert_eq!(tools.len(), 42, "the default set converts whole (plane4 lane B draft_workflow + plane5 compat preflight + seq964 preferences/update-status/AI-provider/template/gallery)");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1853,7 +1854,7 @@ mod tests {
             .chain([CHAT_FLOW_FILES_GROUP.to_string()])
             .collect();
         let tools = chat_tools_for_request(&server(), &all_groups, AiProvider::Gemini);
-        assert_eq!(tools.len(), 137, "every offered tool converts for Gemini");
+        assert_eq!(tools.len(), 138, "every offered tool converts for Gemini");
         for tool in &tools {
             let schema = tool.schema.as_ref().expect("every tool carries a schema");
             assert_eq!(schema.get("type").and_then(|v| v.as_str()), Some("object"), "{}", tool.name);
@@ -1939,7 +1940,7 @@ mod tests {
             assert!(!offered.contains(&never.to_string()), "{never} must never be offered");
             assert!(!chat_default_tool_names(&server()).contains(&never.to_string()));
         }
-        assert_eq!(offered.len(), 137, "every other tool is offered with all groups on");
+        assert_eq!(offered.len(), 138, "every other tool is offered with all groups on");
     }
 
     #[test]

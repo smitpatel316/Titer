@@ -232,7 +232,7 @@ async fn mcp_smoke_allowlist_default_over_http() {
     // the previously-rejected call passes the gate (seq 540: the
     // allowlist is live per request, not frozen per session).
     let names_again = mcp_list_tool_names(&client, &url, &session).await;
-    assert_eq!(names_again.len(), 18, "existing session follows the toggle: {names_again:?}");
+    assert_eq!(names_again.len(), 17, "existing session follows the toggle: {names_again:?}");
     let (resp, _) = mcp_post(
         &client,
         &url,
@@ -432,7 +432,7 @@ fn allowlist_unversioned_read_only_record_migrates_once_custom_preserved() {
         .and_then(|v| v.as_u64())
     };
     assert_eq!(read_allowlist_groups(&dir), default, "unversioned [read] migrates to default-on");
-    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 95, "95 tools after migration");
+    assert_eq!(allowed_tools(&read_allowlist_groups(&dir)).len(), 96, "96 tools after migration");
     assert_eq!(read_version(&dir), Some(ALLOWLIST_VERSION), "migration stamps the version");
     assert_eq!(read_allowlist_groups(&dir), default, "migrated once, not per read");
 
@@ -761,7 +761,7 @@ fn antigravity_entry_omits_enabled_tools_when_asked() {
     assert_eq!(entry["timeoutSeconds"], 300);
     // And the shipped shape still carries the full derived list.
     let entry = expected_antigravity_entry_with(bridge, &allowed_for(&["read"]), false);
-    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 11);
+    assert_eq!(entry["enabledTools"].as_array().expect("list").len(), 10);
 }
 
 #[test]
