@@ -63,7 +63,9 @@ function medianOf(sorted: readonly number[]): number | null {
  *  [1e308, 1e308] means 1e308 instead of Infinity. */
 function meanOf(values: readonly number[]): number | null {
   if (!values.length) return null;
-  const peak = Math.max(...values.map((v) => Math.abs(v)));
+  // Loop, never spread (sweep 175 B11): Math.max(...100k values) throws RangeError.
+  let peak = 0;
+  for (const v of values) peak = Math.max(peak, Math.abs(v));
   if (peak === 0) return 0;
   const scaledSum = values.reduce((acc, v) => acc + v / peak, 0);
   return (scaledSum / values.length) * peak;
@@ -81,7 +83,11 @@ function rowOf(set: DataSet): GraphSummaryRow {
       col.byRow.forEach((v, r) => {
         if (v === null || !Number.isFinite(v)) return;
         const n = col.spread!.n[r];
-        weighted.push({ value: v, weight: n !== null && n !== undefined && Number.isFinite(n) && n > 0 ? n : 1 });
+        // n <= 0 / missing / non-finite: the row mean has no
+        // observations behind it — exclude it entirely instead of
+        // counting it as weight 1 (sweep 175 B11).
+        if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return;
+        weighted.push({ value: v, weight: n });
         plain.push(v);
       });
     } else {
@@ -96,7 +102,8 @@ function rowOf(set: DataSet): GraphSummaryRow {
   let n: number;
   if (weighted.length === plain.length && set.columns.some((c) => c.spread)) {
     const totalWeight = weighted.reduce((acc, w) => acc + w.weight, 0);
-    const peak = Math.max(...weighted.map((w) => Math.abs(w.value)));
+    let peak = 0;
+    for (const w of weighted) peak = Math.max(peak, Math.abs(w.value));
     mean =
       peak === 0
         ? 0

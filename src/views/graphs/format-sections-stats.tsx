@@ -679,7 +679,7 @@ function MultiSignificanceControls({
       // checking keeps the others' ticks.
       sigPairs: on
         ? options.sigPairs ?? []
-        : (options.sigPairs ?? []).filter((k) => !k.startsWith(`${id}\u0001`)),
+        : (options.sigPairs ?? []).filter((k) => !k.startsWith(`${id}^A`)),
     });
   };
   if (!fitting.length && !chosen.length) {
@@ -1115,12 +1115,10 @@ function RegressionControls({
           })
         }
       />
-      <AnalysisRow
-        label="Second fitted curve"
-        analyses={analyses.filter((a) => a.analysisType === "nonlinear-regression")}
-        value={options.regAnalysisId2}
-        onChange={(regAnalysisId2) => set({ regAnalysisId2 })}
-      />
+      {/* No second-curve picker here (sweep 175 B2): the single outer
+          picker in statisticsControls owns regAnalysisId2 and excludes
+          the first curve; an inner copy per family could pick the same
+          analysis as the first. */}
       {chosen || chosen2 ? (
         <>
           <Toggle

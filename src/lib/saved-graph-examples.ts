@@ -13,6 +13,8 @@ import type { Matched } from "./graph-match";
 import {
   applyStylePresetToOptions,
   extractStylePreset,
+  MAX_SERIES_COUNT,
+  MAX_SERIES_NAME_CHARS,
   parseStylePreset,
   serializeStylePreset,
 } from "./graph-style-presets";
@@ -21,7 +23,6 @@ export const SAVED_EXAMPLES_KEY = "titer.graph.savedExamples";
 export const MAX_SAVED_EXAMPLES = 24;
 const MAX_NAME_CHARS = 120;
 const MAX_ID_CHARS = 120;
-const MAX_SERIES = 200;
 /** The largest |ms| a Date can hold; beyond it toISOString throws
  *  RangeError (sweep 173 C10: savedAt 1e20 crashed preset export). */
 const MAX_DATE_MS = 8.64e15;
@@ -53,8 +54,8 @@ export function readSavedExample(raw: unknown): SavedGraphExample | null {
   const series = Array.isArray(raw.series)
     ? raw.series
         .filter((s): s is string => typeof s === "string")
-        .map((s) => s.slice(0, MAX_NAME_CHARS))
-        .slice(0, MAX_SERIES)
+        .map((s) => s.slice(0, MAX_SERIES_NAME_CHARS))
+        .slice(0, MAX_SERIES_COUNT)
     : [];
   return {
     id: raw.id.slice(0, MAX_ID_CHARS),
@@ -127,7 +128,7 @@ export function saveGraphExample(
     type: matched.type,
     // A copy: later edits to the graph never mutate the example.
     options: JSON.parse(JSON.stringify(matched.options)) as GraphOptions,
-    series: matched.series.map((s) => s.slice(0, MAX_NAME_CHARS)).slice(0, MAX_SERIES),
+    series: matched.series.map((s) => s.slice(0, MAX_SERIES_NAME_CHARS)).slice(0, MAX_SERIES_COUNT),
     savedAt: clampSavedAt(now),
   };
   const rest = loadSavedExamples(storage).filter((e) => e.name !== clean);
@@ -189,7 +190,7 @@ export function importPresetJsonAsSavedExample(
     name: parsed.preset.name.trim().slice(0, MAX_NAME_CHARS) || "Example",
     type,
     options: applyStylePresetToOptions(DEFAULT_GRAPH_OPTIONS, parsed.preset),
-    series: (parsed.preset.series ?? []).map((s) => s.slice(0, MAX_NAME_CHARS)).slice(0, MAX_SERIES),
+    series: (parsed.preset.series ?? []).map((s) => s.slice(0, MAX_SERIES_NAME_CHARS)).slice(0, MAX_SERIES_COUNT),
     savedAt: clampSavedAt(savedAt),
   };
 }

@@ -54,7 +54,8 @@ export function buildFunnelPlotData(
       valid: false,
     };
   }
-  const maxSe = Math.max(0.01, ...drawable.map((s) => s.se));
+  let maxSe = 0.01;
+  for (const s of drawable) maxSe = Math.max(maxSe, s.se);
   const yMax = maxSe * 1.1;
 
   const data: FunnelPlotData = {

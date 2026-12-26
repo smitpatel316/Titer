@@ -1,4 +1,5 @@
 // Compact accessible journal target & one-click panel harmonization bar (Roadmap G3-2b).
+// Not yet mounted in the figure UI (sweep 175 B1) — tested component only.
 import { Button } from "../ui/controls";
 import { ALL_JOURNAL_PRESETS, type ExtendedJournalId } from "../lib/journal-presets";
 

@@ -333,7 +333,9 @@ async function toImageInner(
   return { blob: await stamped(bytes, format as "png" | "jpeg", Number(dpi)), vector: false };
 }
 
-/** Export a normalized SVG to PDF/EPS (optionally outlining text) and run print preflight. */
+/** Export a normalized SVG to PDF/EPS (optionally outlining text) and run print preflight.
+ *  Not yet called from the export UI, and no UI path enables textAsPaths
+ *  yet (sweep 175 B1) — wiring owed, do not claim it shipped. */
 export function exportAndPreflightSvg(
   svg: string,
   format: "pdf" | "eps",
