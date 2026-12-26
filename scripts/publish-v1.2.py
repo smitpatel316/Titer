@@ -38,9 +38,14 @@ discards it. The token is never printed, logged, or written to disk.
 A run rotates the token, so do not run two publishes concurrently.
 
 Exit codes: 0 published + verified; 1 local input error (usage,
-artifacts, signatures — nothing fetched or uploaded); 2 current-manifest /
-channel-state error (unreadable or malformed live manifest, regressing
-version, carried floor/entry invalid — abort before any upload).
+artifacts, signatures, publisher pubkey — nothing uploaded, though the
+live manifest may already have been fetched for the floor/signature
+checks); 2 current-manifest / channel-state error (unreadable or
+malformed live manifest, regressing version, carried floor/entry
+invalid — abort before any upload); 3 publish/verify failure after
+upload-token rotation began — partial uploads may exist and the channel
+manifest may already be live, so check the channel state before
+re-running; never blindly re-publish over it.
 """
 import argparse, base64, hashlib, json, os, re, secrets, sys, urllib.request, urllib.error
 
@@ -673,29 +678,36 @@ def main():
                 return 2
             print(f"min floor carried forward: {min_version}/{min_build} "
                   f"(latest {version}/{build})")
-        # A carried-over Linux entry is republished verbatim; its
-        # floor/latest must be well-typed too (sweep 173 D7).
-        prev_linux = prev_plats.get("linux")
-        if not linux and prev_linux:
-            # Sweep 175 E3: the carried entry is republished verbatim;
-            # a non-object or partial entry must abort, never ride
-            # through the old isinstance-dict guard into the manifest.
-            def _pos_int(v):
-                return isinstance(v, int) and not isinstance(v, bool) and v >= 1
-            if not isinstance(prev_linux, dict) \
-                    or parse_version(prev_linux.get("minVersion")) is None \
-                    or parse_version(prev_linux.get("latestVersion")) is None \
-                    or not _pos_int(prev_linux.get("minBuild")) \
-                    or not _pos_int(prev_linux.get("latestBuild")) \
-                    or not isinstance(prev_linux.get("updateUrl"), str) \
-                    or not prev_linux["updateUrl"].strip() \
-                    or parse_version(prev_linux["minVersion"]) > parse_version(prev_linux["latestVersion"]) \
-                    or prev_linux["minBuild"] > prev_linux["latestBuild"] \
-                    or parse_version(prev_linux["latestVersion"]) > parse_version(version):
-                print(f"ERROR: current manifest linux platform entry is "
-                      f"{prev_linux!r}; refusing to carry a malformed "
-                      "entry forward, aborting before any upload")
-                return 2
+    # A carried-over Linux entry is republished verbatim (manifest
+    # construction below, on the staging path too); validate it on
+    # every path, not just production (sweep 176 F3). The
+    # latest-vs-release ceilings only apply off staging, where
+    # build/version are the real release's (staging build is fixed 0).
+    prev_linux = prev_plats.get("linux")
+    if not linux and prev_linux:
+        # Sweep 175 E3: a non-object or partial entry must abort,
+        # never ride through into the manifest. Sweep 176 F3:
+        # latestBuild must not sit above the release build either,
+        # and updateUrl must stay on the channel host over https —
+        # Linux clients follow it out of the signed-channel manifest.
+        def _pos_int(v):
+            return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+        if not isinstance(prev_linux, dict) \
+                or parse_version(prev_linux.get("minVersion")) is None \
+                or parse_version(prev_linux.get("latestVersion")) is None \
+                or not _pos_int(prev_linux.get("minBuild")) \
+                or not _pos_int(prev_linux.get("latestBuild")) \
+                or not isinstance(prev_linux.get("updateUrl"), str) \
+                or not prev_linux["updateUrl"].startswith(CHANNEL_BASE + "/") \
+                or parse_version(prev_linux["minVersion"]) > parse_version(prev_linux["latestVersion"]) \
+                or prev_linux["minBuild"] > prev_linux["latestBuild"] \
+                or (not args.staging
+                    and parse_version(prev_linux["latestVersion"]) > parse_version(version)) \
+                or (not args.staging and prev_linux["latestBuild"] > build):
+            print(f"ERROR: current manifest linux platform entry is "
+                  f"{prev_linux!r}; refusing to carry a malformed "
+                  "entry forward, aborting before any upload")
+            return 2
     zip_spec = next(s for s in specs if s["label"] == "update zip")
     dmg_spec = next(s for s in specs if "dmg" in s["label"])  # aarch64 first
     import datetime
@@ -826,30 +838,51 @@ def main():
         return 0
 
     # --- rotate the ephemeral upload token, then upload + verify ---
+    # Sweep 176 F1: failures from here on are exit 3, never an
+    # uncaught traceback (rc=1, which the contract reserves for
+    # local input errors with nothing uploaded). By this point
+    # partial uploads may exist — and if the manifest verify is
+    # what failed, the manifest may already be LIVE.
     token = secrets.token_urlsafe(32)
-    acct = cert_account_id()
-    set_upload_token(acct, token)
+    phase = "upload-token rotation"
     try:
+        acct = cert_account_id()
+        set_upload_token(acct, token)
+        phase = "upload-token liveness check"
         wait_token_live(token)
         for s in specs:
+            phase = f"upload/verify of {s['label']} ({s['key']})"
             upload_file(token, s["key"], s["path"], s["size"], s["label"])
             verify_stored(token, s["key"], s["size"], s["sha256"])
         # Manifest LAST, only after every asset verified.
         tmp = f"/tmp/titer-manifest-{version}-{channel}.json"
         with open(tmp, "wb") as f:
             f.write(manifest_bytes)
+        phase = "channel manifest upload"
         upload_file(token, manifest_key, tmp, len(manifest_bytes), "channel manifest")
         os.unlink(tmp)
+        phase = "channel manifest verify (the manifest may already be LIVE)"
         verify_stored(token, manifest_key, len(manifest_bytes), manifest_sha)
+    except Exception as e:
+        print(f"ERROR: publish FAILED during {phase}: {e}")
+        print("ERROR: exit 3 — partial uploads may exist and the channel "
+              "manifest may already be live; check the channel state "
+              "before re-running, do not blindly re-publish over it.")
+        return 3
     finally:
         token = None  # dropped from memory; next run rotates a fresh one
 
     # --- local state (manifest only; no secrets) ---
-    os.makedirs(STATE_DIR, exist_ok=True)
-    with open(f"{STATE_DIR}/manifest-{version}-{channel}.json", "w") as f:
-        f.write(json.dumps(manifest, indent=1) + "\n")
-    with open(f"{STATE_DIR}/manifest-current-{channel}.json", "w") as f:
-        f.write(json.dumps(manifest, indent=1) + "\n")
+    # The publish already succeeded and verified; a local state
+    # write failure must not turn it into a failure exit (F1).
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(f"{STATE_DIR}/manifest-{version}-{channel}.json", "w") as f:
+            f.write(json.dumps(manifest, indent=1) + "\n")
+        with open(f"{STATE_DIR}/manifest-current-{channel}.json", "w") as f:
+            f.write(json.dumps(manifest, indent=1) + "\n")
+    except OSError as e:
+        print(f"WARNING: published + verified, but local state write failed: {e}")
 
     print(f"\nPUBLISHED {version} (build {build}) to the {channel} channel")
     print(f"manifest: {CHANNEL_BASE}/{manifest_key}")

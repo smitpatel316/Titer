@@ -256,6 +256,12 @@ export class MarketplaceStore {
       if (typeof cached.text !== "string") return;
       const parsed = parseMarketplaceIndex(cached.text);
       if ("errors" in parsed) return;
+      // Sweep 176 F2: a future-dated cached index (poisoned before
+      // the sweep 175 C7 fetch guard, or via attacker-writable
+      // storage) must not be served from cache either — refuse it
+      // and fall back to the bundled sample. Same 24h skew as C7.
+      const cachedMs = Date.parse(parsed.index.updatedAt);
+      if (Number.isFinite(cachedMs) && cachedMs > this.now() + 24 * 60 * 60 * 1000) return;
       this.index = parsed.index;
       this.indexOrigin = "cache";
       const fetchedAt = cached.fetchedAt;
@@ -402,6 +408,17 @@ export class MarketplaceStore {
     if (this.managed) return { errors: ["The administrator controls this index."] };
     const parsed = parseMarketplaceIndex(text, sourceUrl === undefined ? undefined : { sourceUrl });
     if ("errors" in parsed) return parsed;
+    // Sweep 176 F2: same future-date refusal as the fetch/cache
+    // paths for every non-bundled origin (the bundled sample is
+    // trusted fixture text and keeps loading as before).
+    const loadedMs = Date.parse(parsed.index.updatedAt);
+    if (
+      origin !== "bundled" &&
+      Number.isFinite(loadedMs) &&
+      loadedMs > this.now() + 24 * 60 * 60 * 1000
+    ) {
+      return { errors: ["The marketplace index is dated in the future and was refused."] };
+    }
     // A direct load supersedes any in-flight fetch (sweep 173 D5).
     this.fetchGeneration++;
     this.commitIndex(parsed.index, origin);
