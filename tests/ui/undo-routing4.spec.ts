@@ -10,11 +10,12 @@ test("782: Control+Z undoes a sidebar rename in the real app shell; Control+Shif
   page,
 }) => {
   test.setTimeout(300000);
-  // What's New auto-shows once per version on a fresh profile and its
-  // modal intercepts the sidebar dblclick (2.26.0 entry) — seed seen.
+  // What's New + Welcome auto-show on a fresh profile and their modals
+  // intercept the sidebar dblclick — seed both off.
   const packageVersion: string = JSON.parse(readFileSync("package.json", "utf8")).version;
   await page.addInitScript((version) => {
     localStorage.setItem("titer.whats-new-seen", version);
+    localStorage.setItem("titer.show-welcome", "false");
   }, packageVersion);
   await page.goto("/tests/ui/undo-routing4.html", { waitUntil: "commit" });
 
