@@ -15,6 +15,7 @@ import {
   registerElisaQcPlugin,
 } from "../src/plugins/examples/elisa-4pl-qc";
 import elisaManifest from "../src/plugins/examples/elisa-4pl-qc/plugin.json";
+import { readFileSync } from "node:fs";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => {
@@ -83,6 +84,18 @@ check("ELISA Zhang (1999) Z'-factor exact analytical calculation", () => {
   // Refusal on zero separation and <2 replicates
   ok("error" in computeElisaPlateQc({ positiveControls: [10, 10], negativeControls: [10, 10] }));
   ok("error" in computeElisaPlateQc({ positiveControls: [100], negativeControls: [10, 12] }));
+});
+
+check("plugin-sdk doc names every ELISA declarative return key (sweep 176 F5)", () => {
+  const doc = readFileSync(new URL("../docs/plugin-sdk.md", import.meta.url), "utf8");
+  const code = elisaManifest.analyses[0]!.compute.code;
+  const returned = [...code.matchAll(/c\(([^)]*)\)\s*$/g)][0]![1]!
+    .split(",")
+    .map((part) => part.split("=")[0]!.trim());
+  strictEqual(returned.length, 5, JSON.stringify(returned));
+  for (const key of returned) {
+    ok(doc.includes(`\`${key}\``), `docs/plugin-sdk.md must name returned key ${key}`);
+  }
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);
