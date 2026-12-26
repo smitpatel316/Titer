@@ -35,4 +35,18 @@ check("clean sample flags zero outliers and <3 values refuses loudly", () => {
   ok("error" in detectOutliers([1, 2]));
 });
 
+check("sweep176 A10: indices are caller-array positions; MAD/IQR=0 scores keep their sign", () => {
+  const res = detectOutliers([10, Number.NaN, 10.1, 9.9, 50], { method: "modified-z" });
+  ok(!("error" in res));
+  const outlier = res.points.find((p) => p.value === 50)!;
+  strictEqual(outlier.index, 4);
+  strictEqual(outlier.isOutlier, true);
+  for (const method of ["modified-z", "tukey"] as const) {
+    const below = detectOutliers([0, 10, 10, 10, 10], { method });
+    ok(!("error" in below));
+    strictEqual(below.points[0]!.score, -Infinity, `${method} below-median score`);
+    strictEqual(below.points[0]!.isOutlier, true);
+  }
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

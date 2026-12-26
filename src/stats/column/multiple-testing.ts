@@ -125,8 +125,9 @@ export function classifyVolcanoHits(
   const rows: VolcanoClassifiedRow[] = inputs.map((item, i) => {
     const adjustedP = adjusted[i]!;
     let hitClass: VolcanoHitClass = "ns";
-    if (adjustedP <= alpha && Math.abs(item.log2Fc) >= fcThreshold) {
-      hitClass = item.log2Fc >= 0 ? "up" : "down";
+    // log2Fc exactly 0 is no change, never an up-hit even at a 0 threshold.
+    if (adjustedP <= alpha && item.log2Fc !== 0 && Math.abs(item.log2Fc) >= fcThreshold) {
+      hitClass = item.log2Fc > 0 ? "up" : "down";
     }
     if (hitClass === "up") upCount++;
     else if (hitClass === "down") downCount++;

@@ -60,7 +60,20 @@ export function computeMetaDiagnostics(
   const alpha = opts?.alpha ?? 0.05;
   const base = runMetaAnalysis(valid, { method, alpha });
   if ("error" in base) return base;
-  const zCrit = normalQuantile(1 - alpha / 2);
+  // Rosenthal's fail-safe N is defined against the one-tailed critical
+  // value (1.645 at alpha = 0.05), not the two-sided 1.96 (sweep 176 A3).
+  const zCritOneTailed = normalQuantile(1 - alpha);
+  // Baujat's x-axis is each study's contribution to Cochran's Q, centred
+  // on the fixed-effects pooled estimate whatever pooling method was
+  // selected for the base result, so the contributions sum to Q (A2).
+  let sumW = 0;
+  let sumWE = 0;
+  for (const s of valid) {
+    const w = 1 / (s.se * s.se);
+    sumW += w;
+    sumWE += w * s.effect;
+  }
+  const fixedEstimate = sumWE / sumW;
 
   const leaveOneOut: LeaveOneOutRow[] = [];
   const baujat: BaujatPoint[] = [];
@@ -88,7 +101,7 @@ export function computeMetaDiagnostics(
 
     // Baujat coordinates: Q contribution under fixed weights vs standardized shift.
     const wFixed = 1 / (omitted.se * omitted.se);
-    const qContribution = wFixed * (omitted.effect - base.estimate) ** 2;
+    const qContribution = wFixed * (omitted.effect - fixedEstimate) ** 2;
     const varSub = subRes.se * subRes.se;
     const influence = varSub > 0 ? (deltaEstimate * deltaEstimate) / varSub : 0;
 
@@ -99,10 +112,11 @@ export function computeMetaDiagnostics(
     }
   }
 
-  // Rosenthal's Fail-Safe N: max(0, ceil((sum(z_i) / z_{alpha/2})^2 - k))
+  // Rosenthal's Fail-Safe N: max(0, ceil((sum(z_i) / z_{alpha})^2 - k))
+  // with the one-tailed z_alpha (1.645 at alpha = 0.05).
   const k = valid.length;
   const sumZ = valid.reduce((acc, s) => acc + s.effect / s.se, 0);
-  const rawN = (sumZ / zCrit) ** 2 - k;
+  const rawN = (sumZ / zCritOneTailed) ** 2 - k;
   const rosenthalN = rawN > 0 ? Math.ceil(rawN) : 0;
   const rosenthalThreshold = 5 * k + 10;
 

@@ -17,8 +17,9 @@ export interface MethodAgreementResult {
   pearsonR: number;
   biasCorrectionCb: number;
   linsCcc: number;
-  linsCccCiLow: number;
-  linsCccCiHigh: number;
+  /** Null when the Fisher-z CI is undefined (n <= 3, |r| or |CCC| ~ 0 or 1). */
+  linsCccCiLow: number | null;
+  linsCccCiHigh: number | null;
   propBiasSlope: number;
   propBiasPValue: number;
   proportionalBiasDetected: boolean;
@@ -97,18 +98,27 @@ export function computeMethodAgreement(
   const loaHigh = bias + zCrit * sdDiff;
   const rmse = Math.sqrt(sumSqDiff / n);
 
-  // Lin (1989, 2000) Fisher-z 95% CI for CCC
-  let linsCccCiLow = linsCcc;
-  let linsCccCiHigh = linsCcc;
-  if (Math.abs(linsCcc) < 0.999999 && Math.abs(pearsonR) < 0.999999 && n > 3) {
+  // Lin (1989, 2000) Fisher-z 95% CI for CCC. Null — never a zero-width
+  // point interval or NaN — when undefined: n <= 3, |CCC|/|r| ~ 1, or
+  // r = 0, where term1 below is 0/0 (sweep 176 A8).
+  let linsCccCiLow: number | null = null;
+  let linsCccCiHigh: number | null = null;
+  if (
+    Math.abs(linsCcc) < 0.999999 &&
+    Math.abs(pearsonR) < 0.999999 &&
+    Math.abs(pearsonR) > 1e-12 &&
+    n > 3
+  ) {
     const zC = 0.5 * Math.log((1 + linsCcc) / (1 - linsCcc));
     const u = (meanRef - meanNew) / Math.sqrt(sdX * sdY);
     const term1 = ((1 - pearsonR ** 2) * linsCcc ** 2) / ((1 - linsCcc ** 2) * pearsonR ** 2);
     const term2 = (2 * linsCcc ** 3 * (1 - linsCcc) * u ** 2) / (pearsonR * (1 - linsCcc ** 2) ** 2);
     const term3 = (linsCcc ** 4 * u ** 4) / (2 * pearsonR ** 2 * (1 - linsCcc ** 2) ** 2);
     const seZ = Math.sqrt(Math.max(0, (term1 + term2 - term3) / (n - 2)));
-    linsCccCiLow = Math.tanh(zC - zCrit * seZ);
-    linsCccCiHigh = Math.tanh(zC + zCrit * seZ);
+    if (Number.isFinite(seZ)) {
+      linsCccCiLow = Math.tanh(zC - zCrit * seZ);
+      linsCccCiHigh = Math.tanh(zC + zCrit * seZ);
+    }
   }
 
   // Proportional bias OLS: diff ~ mean

@@ -61,4 +61,25 @@ check("parallel design runs with n1+n2-2 df and refuses non-positive values", ()
   }));
 });
 
+check("sweep176 A4: paired 2x2 crossover df = n - 2; summary CI level follows alpha", () => {
+  const test = Array.from({ length: 12 }, (_, i) => 100 + i);
+  const ref = Array.from({ length: 12 }, (_, i) => 99 + i);
+  const res = computeBioequivalence({ parameterName: "AUC", testValues: test, referenceValues: ref });
+  ok(!("error" in res));
+  strictEqual(res.df, 10);
+  const a10 = computeBioequivalence({
+    parameterName: "AUC",
+    testValues: test,
+    referenceValues: ref,
+    alpha: 0.1,
+  });
+  ok(!("error" in a10));
+  ok(a10.summary.includes("80% CI"), a10.summary);
+  ok("error" in computeBioequivalence({
+    parameterName: "AUC",
+    testValues: [100, 101],
+    referenceValues: [99, 100],
+  }));
+});
+
 console.log(`\n${checks}/${checks} checks passed.`);

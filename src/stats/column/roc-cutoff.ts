@@ -32,6 +32,9 @@ export interface RocCutoffAnalysis {
   nNegative: number;
   prevalence: number;
   criterion: CutoffCriterion;
+  /** For target criteria: whether any candidate met the target.
+   *  Null for youden / closest-top-left. */
+  targetMet: boolean | null;
   selected: RocCutoffMetrics;
   youdenBest: RocCutoffMetrics;
   closestTopLeftBest: RocCutoffMetrics;
@@ -100,8 +103,15 @@ export function analyzeRocCutoffs(
     prevalence?: number;
   },
 ): RocCutoffAnalysis | { error: string } {
-  const posCount = pairs.filter((p) => Number.isFinite(p.score) && p.label === positive).length;
-  const negCount = pairs.filter((p) => Number.isFinite(p.score) && p.label !== positive).length;
+  const finitePairs = pairs.filter((p) => Number.isFinite(p.score));
+  const distinctLabels = [...new Set(finitePairs.map((p) => p.label))];
+  if (distinctLabels.length > 2) {
+    return {
+      error: `ROC truth labels must be exactly two classes (positive "${positive}" and one negative class); found ${distinctLabels.map((l) => `"${l}"`).join(", ")}.`,
+    };
+  }
+  const posCount = finitePairs.filter((p) => p.label === positive).length;
+  const negCount = finitePairs.filter((p) => p.label !== positive).length;
   if (posCount === 0 || negCount === 0) {
     return { error: "Both positive and negative classes require at least 1 finite score." };
   }
@@ -111,6 +121,12 @@ export function analyzeRocCutoffs(
   }
   const criterion = opts?.criterion ?? "youden";
   const target = opts?.targetValue ?? 0.9;
+  if (
+    (criterion === "target-sensitivity" || criterion === "target-specificity") &&
+    !(Number.isFinite(target) && target >= 0 && target <= 1)
+  ) {
+    return { error: "Target sensitivity/specificity must lie between 0 and 1." };
+  }
 
   const roc = computeRocCurve([...pairs], positive);
   const thresholdPts = roc.points.filter(
@@ -135,15 +151,18 @@ export function analyzeRocCutoffs(
   }
 
   let selected = youdenBest;
+  let targetMet: boolean | null = null;
   if (criterion === "closest-top-left") {
     selected = closestTopLeftBest;
   } else if (criterion === "target-sensitivity") {
     const meeting = candidates.filter((c) => c.sensitivity >= target - 1e-12);
+    targetMet = meeting.length > 0;
     selected = meeting.length > 0
       ? meeting.reduce((best, c) => (c.specificity > best.specificity ? c : best))
       : candidates.reduce((best, c) => (c.sensitivity > best.sensitivity ? c : best));
   } else if (criterion === "target-specificity") {
     const meeting = candidates.filter((c) => c.specificity >= target - 1e-12);
+    targetMet = meeting.length > 0;
     selected = meeting.length > 0
       ? meeting.reduce((best, c) => (c.sensitivity > best.sensitivity ? c : best))
       : candidates.reduce((best, c) => (c.specificity > best.specificity ? c : best));
@@ -158,6 +177,7 @@ export function analyzeRocCutoffs(
     nNegative: roc.nNegative,
     prevalence,
     criterion,
+    targetMet,
     selected,
     youdenBest,
     closestTopLeftBest,
@@ -223,6 +243,18 @@ export function comparePairedRocCurves(
   if (labels.length !== scoresA.length || labels.length !== scoresB.length) {
     return { error: "Labels, scoresA, and scoresB must all have equal length." };
   }
+  const distinctLabels = [
+    ...new Set(
+      labels.filter(
+        (_, i) => Number.isFinite(scoresA[i]!) && Number.isFinite(scoresB[i]!),
+      ),
+    ),
+  ];
+  if (distinctLabels.length > 2) {
+    return {
+      error: `ROC truth labels must be exactly two classes (positive "${positive}" and one negative class); found ${distinctLabels.map((l) => `"${l}"`).join(", ")}.`,
+    };
+  }
   const posA: number[] = [];
   const negA: number[] = [];
   const posB: number[] = [];
@@ -263,7 +295,10 @@ export function comparePairedRocCurves(
   const zCrit = normalQuantile(1 - alpha / 2);
   const ciLow = deltaAuc - zCrit * seDelta;
   const ciHigh = deltaAuc + zCrit * seDelta;
-  const z = seDelta > 0 ? deltaAuc / seDelta : 0;
+  // SE(delta) = 0 with delta != 0 is a certain difference: z is
+  // +/-Infinity (p = 0), never 0.00 next to p < 0.0001 (sweep 176 A9).
+  const z =
+    seDelta > 0 ? deltaAuc / seDelta : deltaAuc === 0 ? 0 : Math.sign(deltaAuc) * Infinity;
   const pValue = seDelta > 0 ? 2 * (1 - normalCdf(Math.abs(z))) : deltaAuc === 0 ? 1 : 0;
 
   return {

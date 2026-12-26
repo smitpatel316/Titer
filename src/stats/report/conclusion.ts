@@ -632,17 +632,25 @@ export function conclusionOf(
       const i2 = stat("I² (%)");
       const pv = stat("P value (pooled effect)");
       if (est == null) return undefined;
-      const het = i2 == null ? "" : i2 >= 75 ? " — heterogeneity is high, so the pooled mean hides real between-study differences; read the prediction interval" : i2 >= 50 ? " — heterogeneity is substantial" : i2 >= 25 ? " — heterogeneity is moderate" : " — heterogeneity is low";
+      const hasPi =
+        stat("Prediction interval lower") != null && stat("Prediction interval upper") != null;
+      const het = i2 == null ? "" : i2 >= 75 ? ` — heterogeneity is high, so the pooled mean hides real between-study differences${hasPi ? "; read the prediction interval" : " (no prediction interval is available for this pooling)"}` : i2 >= 50 ? " — heterogeneity is substantial" : i2 >= 25 ? " — heterogeneity is moderate" : " — heterogeneity is low";
       return `Across ${num(k)} studies the pooled effect is ${num(est)} (${ci(lo, hi)}${pv != null ? `, ${P(pv)}` : ""}), with I² = ${num(i2)}%${het}.`;
     }
 
     case "nca-pk": {
-      const cmax = stat("Cmax");
-      const tmax = stat("Tmax");
-      const auc = stat("AUC0-inf (observed Clast)");
-      const half = stat("Half-life");
-      if (cmax == null) return undefined;
-      return `Peak concentration ${num(cmax)} at time ${num(tmax)}; total exposure AUC0-inf ${num(auc)} with a terminal half-life of ${num(half)} (same time unit as X).`;
+      // Multi-profile runs prefix every label ("<name>: Cmax"); give
+      // each profile its own sentence instead of no conclusion (A11).
+      const prefixes = result.stats
+        .filter((s) => (s.label === "Cmax" || s.label.endsWith(": Cmax")) && s.value != null)
+        .map((s) => s.label.slice(0, s.label.length - "Cmax".length));
+      if (!prefixes.length) return undefined;
+      const sentences = prefixes.map((prefix) => {
+        const name = prefix.endsWith(": ") ? prefix.slice(0, -2) : "";
+        const head = name ? `${q(name)}: peak` : "Peak";
+        return `${head} concentration ${num(stat(`${prefix}Cmax`))} at time ${num(stat(`${prefix}Tmax`))}; total exposure AUC0-inf ${num(stat(`${prefix}AUC0-inf (observed Clast)`))} with a terminal half-life of ${num(stat(`${prefix}Half-life`))} (same time unit as X).`;
+      });
+      return sentences.join(" ");
     }
 
     case "drug-synergy": {

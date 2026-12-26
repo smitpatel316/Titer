@@ -23,6 +23,13 @@ export function synergyInputFromColumns(
   }
   const dosesB: number[] = [];
   for (const set of groups.keys()) {
+    // Number("") === 0: a blank group title must not silently become
+    // the 0-dose control (sweep 176 A12).
+    if (!set.trim()) {
+      return {
+        error: `Drug synergy needs numeric drug B doses as group titles — a group title is blank. Title each group with its drug B dose (first group 0).`,
+      };
+    }
     const dose = Number(set.trim());
     if (!Number.isFinite(dose)) {
       return {
