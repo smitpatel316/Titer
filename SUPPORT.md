@@ -11,10 +11,14 @@ time and no service-level agreement.
   way to get help from the community, and your question (and its answer)
   stays visible for the next person with the same problem.
 - **Reproducible bugs:** open an issue at
-  <https://github.com/smitpatel316/Titer/issues> — say what you did, what
-  you expected, and what happened, and include your Titer version and
-  operating system. A bug with a small project file that reproduces it
-  gets fixed fastest.
+  <https://github.com/smitpatel316/Titer/issues> — choose the Bug Report or
+  Prism Compatibility template, say what you did, what you expected, and what
+  happened, and include your Titer version and operating system. You can also
+  attach a **redacted diagnostic bundle** (via **Help → Send Feedback**), which
+  strips table cell values and private file paths automatically.
+- **Migrating from GraphPad Prism:** see the offline guide at
+  `docs/migrating-from-prism.md` and the synthetic domain starter projects under
+  `samples/`.
 - **Sensitive reports** (security problems, or anything involving private
   data): email <smit@muse.ai> instead of posting in public — do not post
   exploit details or private information in Discussions or Issues.

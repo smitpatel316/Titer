@@ -1,0 +1,41 @@
+name: Prism compatibility issue
+description: Report a .prism or .pzfx import/export discrepancy or round-trip gap.
+title: "[Prism]: "
+labels: ["prism-compat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please attach only **synthetic or public** example files — never proprietary lab or patient datasets.
+  - type: input
+    id: prism-version
+    attributes:
+      label: GraphPad Prism version
+      placeholder: "e.g. Prism 10.4 or Prism 11.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: sheet-type
+    attributes:
+      label: Affected sheet or feature
+      options:
+        - Data table (Column / Grouped / XY / Survival / Contingency / Nested / MV)
+        - Analysis results / P-value mismatch
+        - Graph layout / regeneration
+        - Export (.prism / .pzfx)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Discrepancy details
+      description: Describe what Prism shows vs what Titer imports, computes, or exports.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Synthetic reproducer confirmation
+      options:
+        - label: I confirm any attached file or numbers are synthetic or public (no confidential, patient, or private user data).
+          required: true
