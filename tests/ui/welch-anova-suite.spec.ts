@@ -5,6 +5,7 @@ test("WelchAnovaPanel computes Welch/Ordinary ANOVA, effect sizes, and emits tab
   await expect(page.getByTestId("wa-welch")).toContainText("/", { timeout: 25_000 });
   await expect(page.getByTestId("wa-eta")).toContainText("0.");
 
+  await page.locator("textarea").first().fill((await page.locator("textarea").first().inputValue()) + ", 5");
   await page.getByTestId("wa-adj").selectOption("bonferroni");
   await page.getByTestId("wa-create-table").click();
   await expect(page.locator("#created")).toHaveText(

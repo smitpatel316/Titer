@@ -8,6 +8,7 @@ test("MicrobiologyTiterDialog calculates CFU/mL, Reed-Muench TCID50, and MOI vol
   await page.getByTestId("mb-tab-tcid").click();
   await expect(page.getByTestId("mb-tcid")).toHaveText("3.16e+4");
 
+  await page.getByTestId("mb-tcid-input").fill((await page.getByTestId("mb-tcid-input").inputValue()) + "\n");
   await page.getByTestId("mb-create-table").click();
   await expect(page.locator("#created")).toHaveText("log10 Dil,Pos,Neg,Cum Pos,Cum Neg,% Infected");
 
