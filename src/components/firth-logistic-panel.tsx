@@ -39,7 +39,7 @@ export function FirthLogisticPanel({
         </h2>
         {result.ok && (
           <span className="text-secondary">
-            n = {result.n} · {result.completeSeparation ? "Complete separation" : "Overlapping"}
+            n = {result.n} · {result.completeSeparation ? "Separation" : "Overlapping"}
           </span>
         )}
       </div>
