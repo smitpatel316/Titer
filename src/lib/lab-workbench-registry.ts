@@ -641,6 +641,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Spillover matrix from single-stain compensation controls (median or OLS), with invertibility check.",
     keywords: ["flow", "compensation", "spillover", "single-stain", "fcs", "fluorochrome", "controls"],
   },
+  {
+    id: "weighted-kappa",
+    title: "Weighted Cohen's Kappa, PABAK & Gwet AC",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Weighted kappa with PABAK and Gwet AC1/AC2 agreement coefficients.",
+    keywords: ["kappa", "cohen", "pabak", "gwet", "agreement", "rater", "weighted"],
+  },
+  {
+    id: "fdr-qvalue",
+    title: "FDR q-Values & Volcano Hits",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "BH/BY/Holm FDR q-values with differential-expression volcano hit calls.",
+    keywords: ["fdr", "qvalue", "volcano", "differential", "expression", "bh", "holm"],
+  },
+  {
+    id: "deming-method",
+    title: "Deming Regression (Method Comparison)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Exact Deming regression with Linnet jackknife confidence intervals.",
+    keywords: ["deming", "method comparison", "jackknife", "linnet", "errors in variables"],
+  },
+  {
+    id: "enzyme-assay-prep",
+    title: "Enzyme Assay Prep, kcat & Dilution",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Enzyme activity units, kcat, saturation planning and dilution prep.",
+    keywords: ["enzyme", "kcat", "activity", "saturation", "dilution", "assay"],
+  },
 ];
 
 export function searchWorkbenchTools(

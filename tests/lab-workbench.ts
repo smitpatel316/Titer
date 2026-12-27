@@ -19,11 +19,11 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 76 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 76);
+check("registry has 80 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 80);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 76);
-  // Sweep 176 C1/A1/B3: the previously orphaned panels and registry
+  assert.equal(ids.size, 80);
+  // Sweep 180 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
     "elisa-4pl",
@@ -42,10 +42,10 @@ check("registry has 76 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 12);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 13);
   assert.equal(byCategory.get("Molecular & Wet Lab"), 19);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 8);
-  assert.equal(byCategory.get("Statistics & Power"), 32);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 10);
+  assert.equal(byCategory.get("Statistics & Power"), 33);
   assert.equal(byCategory.get("Publishing & QC"), 5);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -65,7 +65,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   assert.equal(none.length, 0);
 });
 
-check("sweep176 C1: every registry tool is dispatched by the hub and reachable from the menu", () => {
+check("sweep180 C1: every registry tool is dispatched by the hub and reachable from the menu", () => {
   const hub = readFileSync("src/components/lab-workbench-dialog.tsx", "utf8");
   for (const tool of WORKBENCH_TOOLS) {
     assert.ok(
@@ -85,7 +85,7 @@ check("sweep176 C1: every registry tool is dispatched by the hub and reachable f
   assert.ok(shell.includes('createTableWithData("column", table, name)'));
 });
 
-check("sweep176 C4: strict numeric parsing never drops tokens or coerces blank to 0", () => {
+check("sweep180 C4: strict numeric parsing never drops tokens or coerces blank to 0", () => {
   assert.deepEqual(parseStrictNumberList("980, abc, 1010; 1e3"), {
     values: [980, 1010, 1000],
     invalid: ["abc"],
@@ -98,7 +98,7 @@ check("sweep176 C4: strict numeric parsing never drops tokens or coerces blank t
   assert.equal(invalidTokensMessage([], "Values"), null);
 });
 
-check("sweep176 C1/C19: whats-new and AI-connections counts agree with source", () => {
+check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", () => {
   const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
   assert.ok(whatsNew.includes(`hub of ${WORKBENCH_TOOLS.length} tools`));
   // Only the newest entry must not claim unwired tools; historical
@@ -120,12 +120,12 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
   // registry->hub was pinned, panel->registry was not. This pin scans
   // src/components/*-{panel,dialog}.tsx and requires an import from
   // another src/ file, so the next suite cannot land dead. The 32
-  // suites wired by staging/2.27.0 (#676, #645-#680) are allowlisted
+  // suites wired by staging/2.27.0 (#680, #645-#680) are allowlisted
   // until that branch unions with this one (63 + 8 = 71 tools); the
   // staleness assert below then fails until the allowlist is deleted,
   // so it cannot silently outlive the wiring. On main without either
   // branch this pin fails listing all 40 dead suites (by design).
-  const KNOWN_UNWIRED_676: string[] = []; // union done in 2.28.0 (76 tools)
+  const KNOWN_UNWIRED_680: string[] = []; // union done in 2.28.0 (80 tools)
   // Pre-existing zero-caller components that are not workbench suites
   // (found by this pin, sweep 179); triage/wire separately, then remove.
   const EXCLUDED_PREEXISTING = [
@@ -155,7 +155,7 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
     );
     if (!hasCaller) dead.push(base);
   }
-  const allowed = new Set([...KNOWN_UNWIRED_676, ...EXCLUDED_PREEXISTING]);
+  const allowed = new Set([...KNOWN_UNWIRED_680, ...EXCLUDED_PREEXISTING]);
   assert.deepEqual(
     dead.filter((d) => !allowed.has(d)),
     [],
@@ -164,7 +164,7 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
   assert.deepEqual(
     [...allowed].filter((a) => !dead.includes(a)),
     [],
-    "stale reachability allowlist entries (now wired: delete them, e.g. at the #676 union)",
+    "stale reachability allowlist entries (now wired: delete them, e.g. at the #680 union)",
   );
 });
 

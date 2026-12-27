@@ -87,6 +87,10 @@ import { HardyWeinbergPanel } from "./hardy-weinberg-panel";
 import { ProbitLd50Panel } from "./probit-ld50-panel";
 import { BiophysicsThermoDialog } from "./biophysics-thermo-dialog";
 import { FlowCompControlsPanel } from "./flow-comp-controls-panel";
+import { WeightedKappaPanel } from "./weighted-kappa-panel";
+import { FdrQvaluePanel } from "./fdr-qvalue-panel";
+import { DemingMethodPanel } from "./deming-method-panel";
+import { EnzymeAssayPrepDialog } from "./enzyme-assay-prep-dialog";
 
 export function LabWorkbenchDialog({
   open,
@@ -262,6 +266,12 @@ export function LabWorkbenchDialog({
         return <ProbitLd50Panel onCreateTable={createTable("Probit LD50")} />;
       case "flow-comp-controls":
         return <FlowCompControlsPanel onCreateTable={createTable("Spillover matrix")} />;
+      case "weighted-kappa":
+        return <WeightedKappaPanel onCreateTable={createTable("Weighted kappa")} />;
+      case "fdr-qvalue":
+        return <FdrQvaluePanel onCreateTable={createTable("FDR q-values")} />;
+      case "deming-method":
+        return <DemingMethodPanel onCreateTable={createTable("Deming regression")} />;
       default:
         return null;
     }
@@ -463,6 +473,11 @@ export function LabWorkbenchDialog({
         open={openDialogId === "biophysics-thermo"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Biophysics thermo")}
+      />
+      <EnzymeAssayPrepDialog
+        open={openDialogId === "enzyme-assay-prep"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme assay prep")}
       />
     </>
   );

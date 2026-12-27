@@ -80,6 +80,10 @@ import { computeLinkageDisequilibrium, testHardyWeinberg, testSnpAssociation } f
 import { fitProbitLd50 } from "../stats/xy/probit-ld50";
 import { computeNernstGhk, fitArrhenius, fitVantHoff } from "./biophysics-thermo";
 import { computeSpilloverFromControls } from "../flow/comp-controls";
+import { computeWeightedKappa } from "../stats/contingency/weighted-kappa";
+import { computeFdrSuite } from "../stats/column/fdr-qvalue-suite";
+import { computeDemingRegression } from "../stats/xy/deming-method-suite";
+import { computeEnzymeActivity, computeEnzymeDilution, computeSaturationPlan } from "./enzyme-assay-prep";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -170,6 +174,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "probit-ld50": { rows: [{ dose: 10, dead: 1, total: 20 }, { dose: 31.62, dead: 4, total: 20 }, { dose: 100, dead: 10, total: 20 }, { dose: 316.23, dead: 16, total: 20 }, { dose: 1000, dead: 19, total: 20 }] },
   "biophysics-thermo": { points: [{ tempC: 15, rateK: 0.001 }, { tempC: 25, rateK: 0.002 }, { tempC: 35, rateK: 0.0038 }, { tempC: 45, rateK: 0.007 }] },
   "flow-comp-controls": {"fluorochromes": ["FITC", "PE"], "tubes": [{"fluorochrome": "FITC", "channels": {"FITC": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090], "PE": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109]}}, {"fluorochrome": "PE", "channels": {"FITC": [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64], "PE": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090]}}]},
+  "weighted-kappa": { matrix: [[15, 1, 0], [2, 20, 1], [0, 1, 10]], weighting: "quadratic" },
+  "fdr-qvalue": { rows: [{ feature: "G1", log2Fc: 2.0, pValue: 0.001 }, { feature: "G2", log2Fc: -1.8, pValue: 0.008 }, { feature: "G3", log2Fc: 1.2, pValue: 0.039 }, { feature: "G4", log2Fc: -1.1, pValue: 0.041 }, { feature: "G5", log2Fc: 0.2, pValue: 0.42 }], method: "bh", fdrAlpha: 0.05, fcCutoff: 1.0 },
+  "deming-method": { pairs: [{ x: 1, y: 5.1 }, { x: 2, y: 7.0 }, { x: 3, y: 9.2 }, { x: 4, y: 10.9 }, { x: 5, y: 13.1 }, { x: 6, y: 15.0 }] },
+  "enzyme-assay-prep": { deltaAbsPerMin: 0.0622, extinctionM: 6220, pathLengthCm: 1, assayVolumeMl: 1, enzymeVolumeMl: 0.05, proteinMgPerMl: 0.5, mwKda: 60 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -380,6 +388,15 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
           ...(input.unstained ? { unstained: input.unstained } : {}),
           ...(input.method ? { method: input.method } : {}),
         });
+      case "weighted-kappa": return computeWeightedKappa(input as never);
+      case "fdr-qvalue": return computeFdrSuite(input as never);
+      case "deming-method": return computeDemingRegression(input as never);
+      case "enzyme-assay-prep": {
+        const mode = modeOf(input, ["activity", "saturation", "dilution"], "activity");
+        if (mode === "saturation") return computeSaturationPlan(input as never);
+        if (mode === "dilution") return computeEnzymeDilution(input as never);
+        return computeEnzymeActivity(input as never);
+      }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

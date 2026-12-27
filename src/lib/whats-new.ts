@@ -40,9 +40,9 @@ export interface WhatsNewEntry {
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
     version: "2.28.0",
-    title: "Titer 2.28.0 \u2014 Scientific Workbench grows to 76 tools; sweep 179 correctness fixes",
+    title: "Titer 2.28.0 \u2014 Scientific Workbench grows to 80 tools; sweep 179 correctness fixes",
     items: [
-      "Scientific Workbench & Calculators: the searchable hub of 76 tools (Analysis menu) now also includes Cochran-Mantel-Haenszel/Woolf stratified odds ratios, circular statistics (Rayleigh, V-test, Watson-Williams), polynomial AICc degree selection, gel ladder calibration and recipes, statistical tolerance intervals, ICC repeatability (SEM/MDC95), Poisson rate regression, media osmolarity/cryo/incubator gas, Westgard QC with Cp/Cpk, Hardy-Weinberg/LD/SNP association, Finney probit LD10/LD50/LD90, Arrhenius/van 't Hoff/Nernst-GHK, and a flow-cytometry single-stain compensation-controls spillover solver \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Scientific Workbench & Calculators: the searchable hub of 80 tools (Analysis menu) now also includes Cochran-Mantel-Haenszel/Woolf stratified odds ratios, circular statistics (Rayleigh, V-test, Watson-Williams), polynomial AICc degree selection, gel ladder calibration and recipes, statistical tolerance intervals, ICC repeatability (SEM/MDC95), Poisson rate regression, media osmolarity/cryo/incubator gas, Westgard QC with Cp/Cpk, Hardy-Weinberg/LD/SNP association, Finney probit LD10/LD50/LD90, Arrhenius/van 't Hoff/Nernst-GHK, a flow-cytometry single-stain compensation-controls spillover solver, weighted Cohen's kappa/PABAK/Gwet AC, FDR q-values with volcano hits, Deming method-comparison regression, and enzyme assay prep/kcat \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
       "Sweep 179: correctness fixes across the new statistics and lab suites \u2014 real editable inputs instead of hard-coded demo data (gel ladder, osmolarity solutes, circular V-test/Watson-Williams), strict numeric parsing, honest verdicts and guards, and drain regressions in graph export/significance overlays.",
     ],
   },
