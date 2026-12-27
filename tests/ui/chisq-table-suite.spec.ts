@@ -5,6 +5,8 @@ test("ChisqTablePanel analyzes R×C contingency, emits residuals, and runs Goodn
   await expect(page.getByTestId("cs-p")).toHaveText("< 0.0001", { timeout: 25_000 });
   await expect(page.getByTestId("cs-v")).toContainText("0.");
 
+  const rcInput = page.getByTestId("cs-rc-input");
+  await rcInput.fill(`${await rcInput.inputValue()}\n`);
   await page.getByTestId("cs-create-table").click();
   await expect(page.locator("#created")).toHaveText("Row,C1 (Adj Res),C2 (Adj Res),C3 (Adj Res)");
 
