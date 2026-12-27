@@ -30,14 +30,19 @@ export function computeCdMre(input: {
   if (![thetaMdeg, mwDa, nResidues, concMgMl, pathCm].every((v) => Number.isFinite(v))) {
     return { ok: false, error: "All CD ellipticity inputs must be finite numbers." };
   }
-  if (mwDa <= 0 || nResidues <= 0 || concMgMl <= 0 || pathCm <= 0) {
-    return { ok: false, error: "MW, residue count, concentration, and pathlength must be > 0." };
+  if (mwDa <= 0 || concMgMl <= 0 || pathCm <= 0 || !Number.isInteger(nResidues) || nResidues <= 0) {
+    return { ok: false, error: "MW, concentration, and pathlength must be > 0; residue count a positive integer." };
   }
   const mrwDa = mwDa / nResidues;
   const denom = 10 * concMgMl * pathCm;
   const mre = (thetaMdeg * mrwDa) / denom;
   const molarEllipticity = (thetaMdeg * mwDa) / denom;
+  // Per-residue Δε (from MRE, not molar ellipticity): [θ]mrw = 3298·Δεmrw.
+  // Labelling this plain Δε invites a factor-of-n error vs molar Δε.
   const deltaEpsilon = mre / 3298;
+  if (![mrwDa, mre, molarEllipticity, deltaEpsilon].every(Number.isFinite)) {
+    return { ok: false, error: "CD ellipticity result is out of range (overflow); check input magnitudes." };
+  }
 
   return {
     ok: true,
@@ -51,7 +56,7 @@ export function computeCdMre(input: {
         ["Mean residue weight (MRW)", mrwDa.toFixed(2), "Da/res"],
         ["Mean residue ellipticity [θ]", mre.toFixed(1), "deg·cm²·dmol⁻¹"],
         ["Molar ellipticity", molarEllipticity.toFixed(0), "deg·cm²·dmol⁻¹"],
-        ["Δε", deltaEpsilon.toFixed(3), "M⁻¹·cm⁻¹"],
+        ["Δε (per residue)", deltaEpsilon.toFixed(3), "M⁻¹·cm⁻¹ per residue"],
       ],
     },
   };
@@ -77,15 +82,21 @@ export function computeHelixScholtzBaldwin(input: {
   if (![mre222, nResidues, tempC].every((v) => Number.isFinite(v))) {
     return { ok: false, error: "MRE(222), residue count, and temperature must be finite." };
   }
-  if (nResidues < 3) {
-    return { ok: false, error: "Residue count must be ≥ 3 for the Scholtz–Baldwin formula." };
+  if (!Number.isInteger(nResidues) || nResidues < 3) {
+    return { ok: false, error: "Residue count must be an integer ≥ 3 for the Scholtz–Baldwin formula." };
   }
   const mre100 = -40000 * (1 - 2.5 / nResidues);
   const mre0 = 640 - 45 * tempC;
-  if (mre100 === mre0) {
-    return { ok: false, error: "Degenerate reference ellipticity bounds." };
+  if (!(mre0 > mre100)) {
+    // At extreme temperatures the coil reference crosses the helix
+    // reference and the interpolation inverts (more negative MRE then
+    // reads as less helix); equality was the only case refused before.
+    return { ok: false, error: "Degenerate reference ellipticity bounds: coil reference must exceed helix reference (check temperature)." };
   }
   const rawPct = (100 * (mre222 - mre0)) / (mre100 - mre0);
+  if (!Number.isFinite(rawPct)) {
+    return { ok: false, error: "Helix result is out of range (overflow); check MRE magnitude." };
+  }
   const clampedPct = Math.min(100, Math.max(0, rawPct));
 
   return {
@@ -128,10 +139,18 @@ export function computeCdRatio222To208(input: {
   if (![theta222, theta208, htVoltageV].every((v) => Number.isFinite(v))) {
     return { ok: false, error: "CD signals and HT voltage must be finite numbers." };
   }
-  if (theta208 === 0 || htVoltageV < 0) {
-    return { ok: false, error: "θ(208 nm) must be non-zero and HT voltage must be ≥ 0 V." };
+  if (theta208 === 0 || htVoltageV <= 0) {
+    return { ok: false, error: "θ(208 nm) must be non-zero and HT voltage must be > 0 V (0 V is detector-off, not optimal)." };
+  }
+  if (theta208 > 0 || theta222 > 0) {
+    // The 222/208 conformation bands are both negative for α-helix;
+    // a positive pair (e.g. +21/+20 = 1.05) was classified coiled-coil.
+    return { ok: false, error: "θ(222 nm) and θ(208 nm) must both be ≤ 0 (helix bands are negative) for the 222/208 conformation ratio." };
   }
   const ratio222To208 = theta222 / theta208;
+  if (!Number.isFinite(ratio222To208)) {
+    return { ok: false, error: "222/208 ratio is out of range (overflow); check signal magnitudes." };
+  }
   const conformation =
     ratio222To208 >= 1.0
       ? "Coiled-coil / interacting helices"
