@@ -104,26 +104,32 @@ export function simulatePkDosing(input: PkDosingInput): PkDosingResult | { error
     return { error: "Bioavailability (F) must satisfy 0 < F <= 1." };
   }
 
+  if (input.stepsPerDose !== undefined && !Number.isFinite(input.stepsPerDose)) {
+    return { error: "Steps per dose must be a finite number when provided." };
+  }
+
   const ka = input.kaPerHr ?? 1;
   if (input.route === "oral" && (!(ka > 0) || !Number.isFinite(ka))) {
     return { error: "Oral absorption rate ka (1/h) must be positive." };
   }
 
   const ke = input.clLPerHr / input.vdL;
+  // B6: finite positive inputs can still overflow/underflow ke (Vd=1e-308
+  // gives ke=Inf; CL/Vd underflowing gives ke=0 and infinite half-life/R).
+  if (!Number.isFinite(ke) || ke <= 0) {
+    return { error: "Derived elimination rate ke = CL/Vd is not finite and positive; check CL/Vd magnitudes." };
+  }
   const halfLifeHr = Math.LN2 / ke;
   const expKeTau = Math.exp(-ke * input.tauHr);
-  const accumulationRatio = 1 / (1 - expKeTau);
-  const loadingDoseMg = input.doseMg * accumulationRatio;
   const fDose = bioavailability * input.doseMg;
   const cssAvgMgL = fDose / (input.clLPerHr * input.tauHr);
-  const timeTo90PctSsHr = (Math.log(10) / Math.LN2) * halfLifeHr; // ~3.32 half-lives
 
   let cssMaxMgL: number;
   let cssMinMgL: number;
   let tmaxSsHr: number;
 
   if (input.route === "iv-bolus") {
-    cssMaxMgL = (input.doseMg / input.vdL) * accumulationRatio;
+    cssMaxMgL = (input.doseMg / input.vdL) / (1 - expKeTau);
     cssMinMgL = cssMaxMgL * expKeTau;
     tmaxSsHr = 0;
   } else {
@@ -138,6 +144,45 @@ export function simulatePkDosing(input: PkDosingInput): PkDosingResult | { error
     }
     cssMaxMgL = oralSteadyState(fDose, input.vdL, ka, ke, input.tauHr, tmaxSsHr);
     cssMinMgL = oralSteadyState(fDose, input.vdL, ka, ke, input.tauHr, input.tauHr);
+  }
+
+  // B4: accumulation / loading dose / time-to-90%-SS.
+  // IV bolus: R = 1/(1-exp(-ke*tau)) exactly, LD = dose*R, t90 = ln10/ke.
+  // Oral: those IV quantities ignore absorption and are badly wrong under
+  // flip-flop (ka < ke). Define oral R as Css,max / single-dose Cmax (both
+  // closed forms), LD = dose*R (loading dose matching Css,max), and t90 from
+  // the slower exponent min(ka, ke), which governs approach to steady state.
+  let accumulationRatio: number;
+  let timeTo90PctSsHr: number;
+  if (input.route === "iv-bolus") {
+    accumulationRatio = 1 / (1 - expKeTau);
+    timeTo90PctSsHr = Math.log(10) / ke;
+  } else {
+    let singleDoseCmax: number;
+    if (Math.abs(ka - ke) <= 1e-6) {
+      singleDoseCmax = fDose / (input.vdL * Math.E); // peak at t = 1/ke
+    } else {
+      const tmaxSingle = Math.log(ka / ke) / (ka - ke);
+      singleDoseCmax = oralSingleDose(fDose, input.vdL, ka, ke, tmaxSingle);
+    }
+    accumulationRatio = cssMaxMgL / singleDoseCmax;
+    timeTo90PctSsHr = Math.log(10) / Math.min(ka, ke);
+  }
+  const loadingDoseMg = input.doseMg * accumulationRatio;
+
+  if (
+    ![
+      halfLifeHr,
+      accumulationRatio,
+      loadingDoseMg,
+      cssAvgMgL,
+      cssMaxMgL,
+      cssMinMgL,
+      tmaxSsHr,
+      timeTo90PctSsHr,
+    ].every(Number.isFinite)
+  ) {
+    return { error: "PK inputs are too extreme in magnitude; derived quantities overflowed." };
   }
 
   const stepsPerDose = Math.max(4, Math.min(100, Math.round(input.stepsPerDose ?? 12)));
@@ -156,6 +201,10 @@ export function simulatePkDosing(input: PkDosingInput): PkDosingResult | { error
       }
     }
     profile.push({ timeHr: t, concMgL: c });
+  }
+
+  if (profile.some((pt) => !Number.isFinite(pt.timeHr) || !Number.isFinite(pt.concMgL))) {
+    return { error: "PK inputs are too extreme in magnitude; simulated profile overflowed." };
   }
 
   const table: TableData = {

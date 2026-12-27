@@ -109,7 +109,7 @@ function solveDemingCore(pairs: DemingPair[], lambda: number): CoreFit | null {
   syy /= denom;
   sxy /= denom;
 
-  if (sxx <= 1e-15 || syy <= 1e-15 || Math.abs(sxy) <= 1e-15) {
+  if (sxx <= 0 || syy <= 0 || sxy === 0) {
     return null;
   }
 
@@ -181,7 +181,7 @@ export function computeDemingRegression(input: DemingInput): DemingResult {
 
   const seSlope = jackSe(pseudoSlope);
   const seIntercept = jackSe(pseudoIntercept);
-  const tCrit = centralTQuantile(1 - alpha / 2, n - 2);
+  const tCrit = centralTQuantile(1 - alpha / 2, n - 1); // jackknife pseudovalues: t_{n-1}
   const slopeCi: [number, number] = [slope - tCrit * seSlope, slope + tCrit * seSlope];
   const interceptCi: [number, number] = [
     intercept - tCrit * seIntercept,

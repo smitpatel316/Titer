@@ -60,4 +60,46 @@ check("refuses ragged matrices, constant rater mismatches, and zero-variance sco
   assert.ok("error" in computeFleissKappa([[3, 1], [2, 1]]));
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+
+// Sweep 178 D3 pins (hand-computed).
+check("D3: Fleiss degenerate Pe=1 errors; CI clamped at both ends", () => {
+  assert.ok("error" in computeFleissKappa([[4, 0], [4, 0]]));
+  const neg = computeFleissKappa([[1, 1], [1, 1]]);
+  assert.ok(!("error" in neg));
+  assert.ok(Math.abs(neg.kappa - -1) < 1e-12);
+  assert.equal(neg.ciLow, -1); // was -2.386 unclamped
+  assert.ok(Math.abs(neg.ciHigh - 0.3859038243) < 1e-4);
+});
+
+// Sweep 178 D4 pins (hand-computed).
+check("D4: constant item / singular mean-r give null standardized alpha", () => {
+  const constant = computeCronbachAlpha([
+    [1, 1, 7], [2, 2, 7], [3, 3, 7], [4, 4, 7], [5, 5, 7],
+  ]);
+  assert.ok(!("error" in constant));
+  assert.ok(Math.abs(constant.rawAlpha - 0.75) < 1e-12);
+  assert.equal(constant.standardizedAlpha, null); // was fabricated 1.000
+  assert.ok(Math.abs((constant.meanInterItemR ?? 0) - 1) < 1e-12);
+  assert.ok(constant.warnings.some((w) => w.includes("Constant item")));
+
+  const singular = computeCronbachAlpha([
+    [2, -0.5, -0.5], [-1, 1, -0.5], [-1, -0.5, 1],
+  ]);
+  assert.ok(!("error" in singular));
+  assert.ok(Math.abs(singular.rawAlpha - -7.5) < 1e-9);
+  assert.ok(Math.abs((singular.meanInterItemR ?? 0) - -0.5) < 1e-9);
+  assert.equal(singular.standardizedAlpha, null); // was fabricated 0
+});
+
+check("D6: huge magnitudes stay finite (Cronbach) or error (Fleiss counts)", () => {
+  const huge = computeCronbachAlpha([
+    [1e308, 1e308], [0, 0], [-1e308, -1e308],
+  ]);
+  assert.ok(!("error" in huge));
+  assert.ok(Math.abs(huge.rawAlpha - 1) < 1e-12);
+  assert.ok(Math.abs((huge.standardizedAlpha ?? 0) - 1) < 1e-12);
+  assert.ok(Math.abs(huge.items[0]!.sd / 1e308 - 1) < 1e-12);
+  assert.ok("error" in computeFleissKappa([[1e200, 1e200], [1e200, 1e200]]));
+});
+
+console.log(`\n${passed}/6 checks passed.`);

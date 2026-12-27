@@ -114,7 +114,7 @@ export function computeAutocorrelation(input: AutocorrelationInput): Autocorrela
   const e = series.map((x) => x - mean);
   let c0 = 0;
   for (let i = 0; i < n; i++) c0 += e[i] * e[i];
-  if (c0 <= 1e-15) {
+  if (c0 <= 0) {
     return { ok: false, error: "Constant series has zero variance; autocorrelation is undefined." };
   }
 
@@ -176,9 +176,10 @@ export function computeAutocorrelation(input: AutocorrelationInput): Autocorrela
   }
 
   let verdict: AutocorrelationSuccess["verdict"] = "No strong autocorrelation";
-  if (durbinWatson < 1.2 || (acf[0] > band && pLjungBox < alpha)) {
+  // DW alone (no n/regressor critical values) must not drive the verdict.
+  if (acf[0] > band && pLjungBox < alpha) {
     verdict = "Positive autocorrelation";
-  } else if (durbinWatson > 2.8 || (acf[0] < -band && pLjungBox < alpha)) {
+  } else if (acf[0] < -band && pLjungBox < alpha) {
     verdict = "Negative autocorrelation";
   }
 
@@ -197,7 +198,7 @@ export function computeAutocorrelation(input: AutocorrelationInput): Autocorrela
     l.significant ? "Sig" : "NS",
   ]);
   const tableData: TableData = {
-    columns: ["Lag", "ACF", "PACF", "95% Band", "Flag"],
+    columns: ["Lag", "ACF", "PACF", `${Math.round((1 - alpha) * 100)}% Band`, "Flag"],
     rows,
   };
 

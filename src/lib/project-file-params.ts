@@ -243,6 +243,7 @@ export const PARAMS = {
   // "auto" (seq 181 remainder: Kenward-Roger when it can be computed,
   // else Satterthwaite, else Legacy; the result notes say which ran).
   dfMethod: ["legacy", "satterthwaite", "kenward-roger", "auto"],
+  repeatedFactor: ["continuous", "categorical"],
   // Monte Carlo simulation (plan 22): the target analysis + statistic are
   // choices; repeats/seed are numbers; the per-column simulated means/SDs
   // are numbers-by-name (the target's own options — equalVariance,

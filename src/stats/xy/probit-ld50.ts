@@ -251,7 +251,7 @@ export function fitProbitLd50(
   const table: TableData = {
     columns: ["Quantile", "log10(Dose)", "Dose (LD/LC)", `${ciPct}% CI Low`, `${ciPct}% CI High`, "CI Method"],
     rows: [ld10, ld50, ld90].map((e) => [
-      `LD${Math.round(e.quantile * 100)}`,
+      c > 0 ? `LD${Math.round(e.quantile * 100)} (Abbott-corrected)` : `LD${Math.round(e.quantile * 100)}`,
       e.logDose.toFixed(3),
       e.dose.toFixed(2),
       e.ciLow.toFixed(2),

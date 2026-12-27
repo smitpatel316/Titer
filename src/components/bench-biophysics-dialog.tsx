@@ -1,5 +1,14 @@
 // Bench Biophysics & Spectroscopy Dialog: Centrifuge, NanoDrop A260, Beer-Lambert A280 (Roadmap D4-15).
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+
+// C4: empty required field is incomplete input (NaN -> core error), not 0;
+// empty optional field is undefined, not 0.
+function reqNum(raw: string): number {
+  return raw.trim() ? Number(raw) : Number.NaN;
+}
+function optNum(raw: string): number | undefined {
+  return raw.trim() ? Number(raw) : undefined;
+}
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -21,6 +30,7 @@ export function BenchBiophysicsDialog({
   onClose: () => void;
   onCreateTable?: (table: TableData, result: NucleicAcidUvResult) => void;
 }) {
+  const uid = useId().replace(/:/g, "");
   const [tab, setTab] = useState<"centrifuge" | "nanodrop" | "beer">("centrifuge");
   const [radiusCm, setRadiusCm] = useState("8.5");
   const [rpm, setRpm] = useState("10000");
@@ -36,26 +46,26 @@ export function BenchBiophysicsDialog({
   const [mwDa, setMwDa] = useState("66430");
 
   const cent = useMemo(
-    () => convertCentrifuge({ radiusCm: Number(radiusCm), rpm: Number(rpm) }),
+    () => convertCentrifuge({ radiusCm: reqNum(radiusCm), rpm: reqNum(rpm) }),
     [radiusCm, rpm],
   );
   const uv = useMemo(
     () =>
       analyzeNucleicAcidUv({
         kind: naKind,
-        a260: Number(a260),
-        a280: Number(a280),
-        a230: Number(a230),
-        elutionVolUl: Number(elutionVol),
+        a260: reqNum(a260),
+        a280: optNum(a280),
+        a230: optNum(a230),
+        elutionVolUl: optNum(elutionVol),
       }),
     [naKind, a260, a280, a230, elutionVol],
   );
   const beer = useMemo(
     () =>
       computeBeerLambert({
-        absorbance: Number(abs),
-        extinctionCoeffM: Number(eps),
-        mwDa: Number(mwDa),
+        absorbance: reqNum(abs),
+        extinctionCoeffM: reqNum(eps),
+        mwDa: optNum(mwDa),
       }),
     [abs, eps, mwDa],
   );
@@ -95,6 +105,8 @@ export function BenchBiophysicsDialog({
               key={id}
               type="button"
               role="tab"
+              id={`${uid}-tab-${id}`}
+              aria-controls={`${uid}-panel-${id}`}
               aria-selected={tab === id}
               data-testid={`bio-tab-${id}`}
               onClick={() => setTab(id)}
@@ -110,16 +122,23 @@ export function BenchBiophysicsDialog({
         </div>
 
         {tab === "centrifuge" && (
-          <div className="flex flex-col gap-3">
+          <div role="tabpanel" id={`${uid}-panel-centrifuge`} aria-labelledby={`${uid}-tab-centrifuge`} className="flex flex-col gap-3">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-secondary">
                 <span>Rotor preset</span>
                 <select
                   data-testid="cent-preset"
-                  value={radiusCm}
-                  onChange={(e) => setRadiusCm(e.target.value)}
+                  value={
+                    ROTOR_PRESETS.some((p) => String(p.radiusCm) === radiusCm)
+                      ? radiusCm
+                      : "custom"
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== "custom") setRadiusCm(e.target.value);
+                  }}
                   className="h-7 rounded-md border border-separator bg-control px-2 text-primary"
                 >
+                  <option value="custom">Custom radius</option>
                   {ROTOR_PRESETS.map((p) => (
                     <option key={p.id} value={String(p.radiusCm)}>
                       {p.label}
@@ -151,7 +170,7 @@ export function BenchBiophysicsDialog({
               </label>
             </div>
             {"error" in cent ? (
-              <p className="text-support-red">{cent.error}</p>
+              <p role="alert" className="text-support-red">{cent.error}</p>
             ) : (
               <div className="rounded bg-control p-3">
                 <div className="text-secondary">Relative Centrifugal Force (RCF)</div>
@@ -164,7 +183,7 @@ export function BenchBiophysicsDialog({
         )}
 
         {tab === "nanodrop" && (
-          <div className="flex flex-col gap-3">
+          <div role="tabpanel" id={`${uid}-panel-nanodrop`} aria-labelledby={`${uid}-tab-nanodrop`} className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <label className="flex flex-col gap-1 text-secondary">
                 <span>Type</span>
@@ -197,10 +216,10 @@ export function BenchBiophysicsDialog({
               </label>
             </div>
             {"error" in uv ? (
-              <p className="text-support-red">{uv.error}</p>
+              <p role="alert" className="text-support-red">{uv.error}</p>
             ) : (
               <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   <div className="rounded bg-control p-2">
                     <div className="text-secondary">Conc (ng/µL)</div>
                     <div data-testid="uv-conc" className="text-regular-strong text-primary">
@@ -217,6 +236,12 @@ export function BenchBiophysicsDialog({
                     <div className="text-secondary">A260/A280</div>
                     <div className="text-regular-strong text-primary">
                       {uv.ratio260_280 !== null ? uv.ratio260_280.toFixed(2) : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded bg-control p-2">
+                    <div className="text-secondary">A260/A230</div>
+                    <div className="text-regular-strong text-primary">
+                      {uv.ratio260_230 !== null ? uv.ratio260_230.toFixed(2) : "—"}
                     </div>
                   </div>
                   <div className="rounded bg-control p-2">
@@ -239,7 +264,7 @@ export function BenchBiophysicsDialog({
         )}
 
         {tab === "beer" && (
-          <div className="flex flex-col gap-3">
+          <div role="tabpanel" id={`${uid}-panel-beer`} aria-labelledby={`${uid}-tab-beer`} className="flex flex-col gap-3">
             <div className="grid grid-cols-3 gap-2">
               <label className="flex flex-col gap-1 text-secondary">
                 <span>A280</span>
@@ -255,7 +280,7 @@ export function BenchBiophysicsDialog({
               </label>
             </div>
             {"error" in beer ? (
-              <p className="text-support-red">{beer.error}</p>
+              <p role="alert" className="text-support-red">{beer.error}</p>
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <div className="rounded bg-control p-2">

@@ -34,6 +34,7 @@ export function WlsHeteroscedasticityPanel({
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
+      <p className="text-secondary">Worked example prefilled — replace with your data before creating a table.</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-regular-strong text-primary">
           Weighted Least Squares (1/X, 1/X², 1/Y²) &amp; HC3 / Breusch-Pagan

@@ -98,7 +98,17 @@ export function analyzeBenfordAudit(input: {
     const exp = Math.floor(Math.log10(abs));
     const lead = Math.min(9, Math.max(1, Math.floor(abs / Math.pow(10, exp) + 1e-12)));
     counts[lead - 1]++;
-    const lastDigit = Math.abs(Math.round(abs)) % 10;
+    // Terminal digit = last significant decimal digit as recorded
+    // (12.34 -> 4, 0.00123 -> 3); rounding to units first would audit
+    // the units digit instead. Integer values use the units digit.
+    let lastDigit: number;
+    if (Number.isInteger(abs)) {
+      lastDigit = abs % 10;
+    } else {
+      const mantissa = String(abs).split(/[eE]/)[0];
+      const digitsOnly = mantissa.replace(/[^0-9]/g, "");
+      lastDigit = Number(digitsOnly[digitsOnly.length - 1]);
+    }
     termCounts[lastDigit]++;
   }
 

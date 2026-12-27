@@ -139,7 +139,7 @@ export function computeWlsRegression(input: WlsInput): WlsResult {
     sxyW += w * dx * dy;
     sstW += w * dy * dy;
   }
-  if (sxxW <= 1e-18) {
+  if (sxxW <= 0) {
     return { ok: false, error: "X values have zero variance; regression slope is undefined." };
   }
 
@@ -172,7 +172,7 @@ export function computeWlsRegression(input: WlsInput): WlsResult {
     intercept - tCrit * seIntercept,
     intercept + tCrit * seIntercept,
   ];
-  const r2Weighted = sstW > 0 ? Math.max(0, Math.min(1, 1 - sseW / sstW)) : 1;
+  const r2Weighted = sstW > 0 ? Math.max(0, Math.min(1, 1 - sseW / sstW)) : 0; // undefined for constant Y; do not fabricate 1
   const meanAbsPctError = apeCount > 0 ? apeSum / apeCount : null;
   const maxAbsPctError = apeCount > 0 ? maxApe : null;
 
@@ -206,7 +206,7 @@ export function computeWlsRegression(input: WlsInput): WlsResult {
     ssE2 += dE * dE;
     spXE2 += (pairs[i].x - meanX) * dE;
   }
-  const r2Aux = ssE2 > 1e-30 ? Math.min(1, Math.max(0, (spXE2 * spXE2) / (sxxOls * ssE2))) : 0;
+  const r2Aux = ssE2 > 0 && sxxOls > 0 ? Math.min(1, Math.max(0, (spXE2 * spXE2) / (sxxOls * ssE2))) : 0;
   const bpStat = n * r2Aux;
   const bpPValue = Math.min(1, Math.max(0, 1 - centralChiSquareCdf(bpStat, 1)));
   const heteroscedastic = bpPValue < alpha;
@@ -274,7 +274,7 @@ export function computeWlsRegression(input: WlsInput): WlsResult {
         "—",
         "—",
         "—",
-        `p = ${fmtP} (${heteroscedastic ? "Heteroscedastic" : "Homoscedastic"})`,
+        `p = ${fmtP} (${heteroscedastic ? "Heteroscedastic" : "No evidence of heteroscedasticity"})`,
       ],
     ],
   };

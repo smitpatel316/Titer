@@ -26,6 +26,7 @@ export function WeightedKappaPanel({
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
+      <p className="text-secondary">Worked example prefilled — replace with your data before creating a table.</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-regular-strong text-primary">
           Weighted Cohen&apos;s Kappa, PABAK &amp; Gwet&apos;s AC1/AC2

@@ -162,7 +162,11 @@ export function computeWeightedKappa(input: WeightedKappaInput): WeightedKappaRe
   }
 
   const denom = 1 - pE;
-  const kappa = denom <= 1e-15 ? (pO >= 1 - 1e-15 ? 1 : 0) : (pO - pE) / denom;
+  if (denom <= 1e-15) {
+    // Both raters used a single category: kappa is undefined (0/0), not 1.
+    return { ok: false, error: "Kappa is undefined when both raters use a single category (expected agreement = 1)." };
+  }
+  const kappa = (pO - pE) / denom;
 
   // Fleiss-Cohen-Everitt (1969) asymptotic variance & null variance
   const wBarIDot = new Array<number>(k).fill(0);

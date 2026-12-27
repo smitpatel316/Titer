@@ -85,6 +85,92 @@ import { computeFdrSuite } from "../stats/column/fdr-qvalue-suite";
 import { computeDemingRegression } from "../stats/xy/deming-method-suite";
 import { computeEnzymeActivity, computeEnzymeDilution, computeSaturationPlan } from "./enzyme-assay-prep";
 
+// Post-2.28.0 wiring (84 engines).
+import { computeConjugationReaction, computeHicWeightedDar, computeUvVisDar } from "./adc-dar-calculator";
+import { computeBrothMicrodilution, computeFiciSynergy, computeMbcMicRatio } from "./antimicrobial-mic-fic";
+import { computeAutocorrelation } from "../stats/column/autocorrelation-suite";
+import { analyzeBayesAbBeta } from "../stats/contingency/bayes-ab-beta-suite";
+import { analyzeBenfordAudit } from "../stats/column/benford-digit-audit";
+import { computeParallelLinePotency } from "../stats/xy/bioassay-potency";
+import { computeBioreactorGrowth, computeOxygenTransfer, computeSpecificProductivity } from "./bioprocess-bioreactor";
+import { fitPowerTransform } from "../stats/xy/box-cox-yeo-johnson";
+import { analyzeBrunnerMunzel } from "../stats/column/brunner-munzel-suite";
+import { analyzeCalibrationBrier } from "../stats/column/calibration-brier-suite";
+import { fitCanonicalCorrelation } from "../stats/multiple/canonical-correlation-suite";
+import { computeCarTDoseHarvest, computeCellExpansion, computeEtCoCulture } from "./cell-therapy-expansion";
+import { computeRcfRpm, computeRotorKFactor, computeSucroseGradient } from "./centrifugation-rotor";
+import { fitCircularLinear } from "../stats/xy/circular-linear-regression";
+import { computeCrtBinary, computeCrtContinuous, computeSteppedWedgeDeff } from "../stats/column/cluster-trial-power";
+import { computeBowkerSymmetry, computeCochranQ } from "../stats/contingency/cochran-bowker-suite";
+import { analyzeCompositionalClr } from "../stats/multiple/compositional-clr-suite";
+import { compareDependentCorrelations, compareIndependentCorrelations, correctAttenuation } from "../stats/xy/correlation-compare-suite";
+import { fitCosinor } from "../stats/xy/cosinor-rhythm";
+import { computeCountOverdispersion } from "../stats/column/count-overdispersion";
+import { fitCoxSchoenfeldTest } from "../stats/survival/cox-ph-schoenfeld-test";
+import { computeClonalScreening, computeEditingOutcomes, computeRnpComplex } from "./crispr-editing-calc";
+import { analyzeCrossoverBioequivalence } from "../stats/grouped/crossover-bioequivalence-suite";
+import { computeCryoFreezeMix, computeLyoCake, computePostThawRecovery } from "./cryo-lyo-formulation";
+import { computeDdpcrCnv, computeDdpcrConcentration, computeRareMutationFa } from "./ddpcr-poisson-calc";
+import { analyzeDecisionCurve } from "../stats/column/decision-curve-suite";
+import { compareRocDeLong } from "../stats/column/delong-roc-compare";
+import { computeDistributionDistance } from "../stats/column/distribution-distance";
+import { computeDlsPdi, computeStokesEinstein, computeZetaPotential } from "./dls-zeta-calc";
+import { analyzeDoeFactorial } from "../stats/grouped/doe-factorial-suite";
+import { fitElasticNet } from "../stats/multiple/elastic-net-regression";
+import { computeCableTheory, computeMembraneRC, computeVoltageClampError } from "./electrophysiology-patch";
+import { computePoissonExactCi, computeProportionCis as computeProportionCisWb } from "../stats/contingency/exact-ci-suite";
+import { fitGpdPwm } from "../stats/column/extreme-value-gpd-suite";
+import { computeExponentialFeed, computeIvcdQp, computeOsmolalityBalance } from "./fed-batch-bioreactor-calc";
+import { fitGeeExchangeable } from "../stats/grouped/gee-exchangeable-suite";
+import { runGrangerCausality } from "../stats/xy/granger-causality-suite";
+import { computeGroupSequential } from "../stats/column/group-sequential";
+import { computeHarrellCIndex } from "../stats/survival/harrell-c-index";
+import { computeCryoVials, computeHemocytometer, computePassageSplit } from "./hemocytometer-culture";
+import { computeDwellDelay, computeGeometricScale, computeUspSuitability } from "./hplc-method-transfer";
+import { computeGmtCohort, computeNt50Interpolation, computeSerialDilutionPlan } from "./immunology-elisa-titer";
+import { fitIsotonicPava } from "../stats/xy/isotonic-pava-suite";
+import { analyzeKrippendorffAlpha } from "../stats/contingency/krippendorff-alpha-suite";
+import { analyzeLandmarkHazard } from "../stats/survival/landmark-hazard-suite";
+import { fitLinearDiscriminant } from "../stats/multiple/linear-discriminant-suite";
+import { computeFourLipidMix, computeMicrofluidicMixing, computeNpRatio } from "./lipid-nanoparticle-formulation";
+import { computeEsiAdducts, computeIsotopePattern } from "./mass-spec-isotopes";
+import { computeChargeDeconvolution, computePeptideProperties, computePpmMassError } from "./mass-spec-peptide";
+import { analyzeMediation } from "../stats/multiple/mediation-analysis";
+import { fitMetaRegression } from "../stats/column/meta-regression-suite";
+import { computeChannelShear, computePecletMixing, computeReynoldsFlow } from "./microfluidics-rheology-calc";
+import { computeCameraSampling, computeImageSnr, computeOpticalResolution } from "./microscopy-imaging";
+import { fitNegativeBinomialMle } from "../stats/column/negative-binomial-mle";
+import { analyzeNetReclassification } from "../stats/contingency/net-reclassification-idi";
+import { computeLibraryMolarity, computePoolBalance, computeSequencingCoverage } from "./ngs-sequencing-calc";
+import { computeJonckheereTerpstra, computePageL } from "../stats/column/ordered-trend-suite";
+import { computeGrowthTgi, computeMatrigelDomes, computeSpheroidVolume } from "./organoid-spheroid-calc";
+import { fitPathAnalysis } from "../stats/multiple/path-analysis-sem";
+import { analyzePermanova } from "../stats/multiple/permanova-distance-suite";
+import { analyzePermutationTest } from "../stats/column/permutation-test-suite";
+import { computeAllometricScaling, computeFdaHedMrsd, computeMabelDose } from "./pharmacokinetics-allometry";
+import { fitPkTwoCompartment } from "../stats/xy/pk-two-compartment";
+import { fitPlsRegression } from "../stats/multiple/pls-regression-suite";
+import { fitPropensityIptw } from "../stats/multiple/propensity-iptw-suite";
+import { computeArrheniusStability, computeGibbsHelmholtz, computeQ10ShelfLife } from "./protein-stability-arrhenius";
+import { computeDiafiltration, computeProteinA280, computeUltrafiltration } from "./protein-tff-a280";
+import { fitQuantileRegression } from "../stats/xy/quantile-regression";
+import { computeChengPrusoff as computeChengPrusoffWb, computeScatchardLinear, computeSpecificActivityFmol } from "./radioligand-binding-calc";
+import { computeRidgeCollinearity } from "../stats/multiple/ridge-collinearity";
+import { computeRmstComparison } from "../stats/survival/rmst-suite";
+import { fitRsmQuadratic } from "../stats/grouped/rsm-quadratic-suite";
+import { decomposeSeasonalTrend } from "../stats/column/seasonal-trend-decomposition";
+import { fitSegmentedRegression } from "../stats/xy/segmented-regression";
+import { computeCaptureDoublets, computeRareCellPower, computeSequencingBudget } from "./single-cell-depth-calc";
+import { computeAntibodyMasterMix, computeSpilloverSpread, computeStainIndex } from "./spectral-flow-panel-calc";
+import { computeAssociationKinetics, computeSprAffinity, computeSprRmax } from "./spr-kinetic-binding";
+import { computeReceptorOccupancy, computeTargetEngagementDose, computeTmddClearance } from "./tmdd-receptor-occupancy";
+import { fitTobitLeftCensored } from "../stats/xy/tobit-censored-regression";
+import { computeVarianceHomogeneity } from "../stats/column/variance-homogeneity";
+import { computeAavQpcrTiter, computeInVivoDose, computeLentivirusFacsTiter } from "./viral-vector-titer";
+import { fitWeibullReliability } from "../stats/survival/weibull-aft-reliability";
+import { computeWlsRegression } from "../stats/xy/wls-heteroscedasticity";
+import { fitZeroInflatedPoisson } from "../stats/column/zero-inflated-poisson";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -178,12 +264,383 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "fdr-qvalue": { rows: [{ feature: "G1", log2Fc: 2.0, pValue: 0.001 }, { feature: "G2", log2Fc: -1.8, pValue: 0.008 }, { feature: "G3", log2Fc: 1.2, pValue: 0.039 }, { feature: "G4", log2Fc: -1.1, pValue: 0.041 }, { feature: "G5", log2Fc: 0.2, pValue: 0.42 }], method: "bh", fdrAlpha: 0.05, fcCutoff: 1.0 },
   "deming-method": { pairs: [{ x: 1, y: 5.1 }, { x: 2, y: 7.0 }, { x: 3, y: 9.2 }, { x: 4, y: 10.9 }, { x: 5, y: 13.1 }, { x: 6, y: 15.0 }] },
   "enzyme-assay-prep": { deltaAbsPerMin: 0.0622, extinctionM: 6220, pathLengthCm: 1, assayVolumeMl: 1, enzymeVolumeMl: 0.05, proteinMgPerMl: 0.5, mwKda: 60 },
+  "adc-dar": {
+  mabMassMg: 15,
+  mabMwKda: 150,
+  payloadEquiv: 6,
+  payloadStockMm: 10,
+  reactionVolMl: 1, mode: "conjugation-reaction" },
+  "antimicrobial-mic-fic": { topConcUgMl: 64, steps: 8, finalWellVolUl: 100, replicates: 3, mode: "broth-microdilution" },
+  "autocorrelation": { series: [1.0, 1.9, 2.7, 3.4, 3.9, 4.2, 4.3, 4.1, 3.6, 2.9, 2.1, 1.3, 0.7, 0.3, 0.2, 0.5], maxLag: 5 },
+  "bayes-ab-beta": { kA: 0, nA: 1, kB: 1, nB: 1, alpha0: 1, beta0: 1 },
+  "benford-digit": { values: Array.from({ length: 100 }, (_, i) => 100 * Math.pow(10, i / 100)) },
+  "bioassay-potency": {
+    standard: [
+      { dose: 1, response: 19.5 },
+      { dose: 1, response: 20.6 },
+      { dose: 3, response: 38.6 },
+      { dose: 3, response: 39.8 },
+      { dose: 10, response: 59.3 },
+      { dose: 10, response: 60.8 },
+      { dose: 30, response: 78.4 },
+      { dose: 30, response: 79.8 },
+    ],
+    test: [
+      { dose: 1, response: 26.8 },
+      { dose: 1, response: 27.4 },
+      { dose: 3, response: 45.6 },
+      { dose: 3, response: 46.7 },
+      { dose: 10, response: 66.5 },
+      { dose: 10, response: 67.6 },
+      { dose: 30, response: 85.4 },
+      { dose: 30, response: 86.7 },
+    ],
+  },
+  "bioprocess-bioreactor": { vcd0: 0.5, vcd1: 4.0, dtHours: 72, mode: "bioreactor-growth" },
+  "box-cox": { values: [
+  1.1, 1.4, 1.8, 2.2, 2.7, 3.1, 3.8, 4.5, 5.4, 6.8,
+  8.2, 10.5, 13.4, 17.9, 24.6, 33.1, 48.2, 71.0, 104.5, 152.3,
+], method: "box-cox" },
+  "brunner-munzel": { groupX: [1, 2, 2, 3], groupY: [2, 3, 4, 5] },
+  "calibration-brier": { rows: [
+  { y: 0, p: 0.05 }, { y: 0, p: 0.08 }, { y: 0, p: 0.1 }, { y: 0, p: 0.15 }, { y: 0, p: 0.18 },
+  { y: 0, p: 0.22 }, { y: 1, p: 0.25 }, { y: 0, p: 0.3 }, { y: 0, p: 0.35 }, { y: 0, p: 0.42 },
+  { y: 1, p: 0.5 }, { y: 1, p: 0.58 }, { y: 1, p: 0.65 }, { y: 0, p: 0.72 }, { y: 1, p: 0.78 },
+  { y: 1, p: 0.82 }, { y: 1, p: 0.86 }, { y: 1, p: 0.9 }, { y: 1, p: 0.93 }, { y: 1, p: 0.96 },
+], nBins: 5 },
+  "canonical-correlation": { matrix: [
+  [-1.8, -0.5, -1.6, -1.2],
+  [-1.3, 0.4, -1.0, -0.8],
+  [-0.9, -0.7, -1.1, -0.9],
+  [-0.5, 0.8, -0.2, -0.1],
+  [-0.2, -0.4, -0.3, -0.5],
+  [0.1, 0.6, 0.3, 0.4],
+  [0.5, -0.8, 0.1, 0.0],
+  [0.8, 0.3, 0.9, 0.7],
+  [1.2, -0.2, 1.0, 1.1],
+  [1.6, 0.9, 1.8, 1.5],
+  [1.9, -0.5, 1.5, 1.2],
+  [0.3, 0.1, 0.4, 0.2],
+] },
+  "cell-therapy-expansion": {
+  totalViableCells: 5e8,
+  carPositivePct: 40,
+  targetCarCellsPerKg: 2e6,
+  patientWeightKg: 70, mode: "car-t-dose-harvest" },
+  "centrifugation-rotor": { mode: "rpm-to-rcf", value: 10000, radiusMaxCm: 10, radiusMinCm: 5 },
+  "circular-linear": { pairs: [{"angle":0,"y":12},{"angle":30,"y":13.464102},{"angle":60,"y":14},{"angle":90,"y":13.464102},{"angle":120,"y":12},{"angle":150,"y":10},{"angle":180,"y":8},{"angle":210,"y":6.535898},{"angle":240,"y":6},{"angle":270,"y":6.535898},{"angle":300,"y":8},{"angle":330,"y":10}], unit: "deg" },
+  "cluster-trial-power": { p1: 0.3, p2: 0.45, clusterSizeM: 25, icc: 0.05, mode: "crt-binary" },
+  "cochran-bowker": {
+    matrix: [
+      [10, 15],
+      [3, 12],
+    ], mode: "bowker-symmetry" },
+  "compositional-clr": {
+    matrix: [
+      [10, 20, 30, 40],
+      [1000, 2000, 3000, 4000],
+      [50, 10, 20, 20],
+    ],
+  },
+  "correlation-compare": { r12: 0.8, r13: 0.5, r23: 0.6, n: 60, mode: "compare-dependent-correlations" },
+  "cosinor-rhythm": { points: [0, 3, 6, 9, 12, 15, 18, 21].map((time) => ({ time, value: 10 + 5 * Math.cos((2 * Math.PI * (time - 6)) / 24) })), period: 24 },
+  "count-overdispersion": { counts: [1, 2, 2, 3, 3, 3, 4, 4, 5, 3, 2, 4, 3, 2, 4] },
+  "cox-ph-schoenfeld": { rows: [
+  { time: 2, event: 1, x: 1 }, { time: 4, event: 1, x: 1 },
+  { time: 5, event: 1, x: 0 }, { time: 6, event: 1, x: 1 },
+  { time: 8, event: 1, x: 1 }, { time: 10, event: 0, x: 1 },
+  { time: 12, event: 1, x: 0 }, { time: 15, event: 1, x: 0 },
+  { time: 18, event: 1, x: 1 }, { time: 22, event: 1, x: 0 },
+  { time: 26, event: 0, x: 0 }, { time: 30, event: 1, x: 0 },
+] },
+  "crispr-editing": { targetClonePct: 10, confidencePct: 95, mode: "clonal-screening" },
+  "crossover-bioequivalence": { rows: [
+  { sequence: "RT", p1: 102.4, p2: 105.1 },
+  { sequence: "RT", p1: 95.8, p2: 92.3 },
+  { sequence: "RT", p1: 118.2, p2: 121.0 },
+  { sequence: "RT", p1: 88.5, p2: 90.2 },
+  { sequence: "TR", p1: 104.0, p2: 101.8 },
+  { sequence: "TR", p1: 93.2, p2: 95.6 },
+  { sequence: "TR", p1: 120.5, p2: 118.1 },
+  { sequence: "TR", p1: 89.7, p2: 88.0 },
+] },
+  "cryo-lyo-formulation": {
+  cellSuspensionMl: 10,
+  targetFinalDmsoPct: 10,
+  stockDmsoPct: 100, mode: "cryo-freeze-mix" },
+  "ddpcr-poisson": { targetCopiesUl: 300, refCopiesUl: 200, refPloidy: 2, mode: "ddpcr-cnv" },
+  "decision-curve": { rows: [
+    ...Array.from({ length: 6 }, () => ({ y: 0, p: 0.05 })),
+    ...Array.from({ length: 4 }, () => ({ y: 1, p: 0.95 })),
+  ], focusThreshold: 0.2 },
+  "delong-roc-compare": { rows: [
+  { label: 0, scoreA: 0.12, scoreB: 0.62 }, { label: 0, scoreA: 0.18, scoreB: 0.35 },
+  { label: 0, scoreA: 0.25, scoreB: 0.71 }, { label: 0, scoreA: 0.21, scoreB: 0.44 },
+  { label: 0, scoreA: 0.30, scoreB: 0.58 }, { label: 0, scoreA: 0.15, scoreB: 0.29 },
+  { label: 0, scoreA: 0.28, scoreB: 0.66 }, { label: 0, scoreA: 0.22, scoreB: 0.41 },
+  { label: 1, scoreA: 0.82, scoreB: 0.55 }, { label: 1, scoreA: 0.76, scoreB: 0.42 },
+  { label: 1, scoreA: 0.91, scoreB: 0.63 }, { label: 1, scoreA: 0.85, scoreB: 0.38 },
+  { label: 1, scoreA: 0.79, scoreB: 0.51 }, { label: 1, scoreA: 0.88, scoreB: 0.47 },
+  { label: 1, scoreA: 0.93, scoreB: 0.69 }, { label: 1, scoreA: 0.74, scoreB: 0.45 },
+] },
+  "distribution-distance": { sampleA: [1, 2, 3, 4, 5, 6], sampleB: [1, 2, 3, 4, 5, 6] },
+  "dls-zeta": { zAvgNm: 100, peakSdNm: 25, mode: "dls-pdi" },
+  "doe-factorial": { runs: [
+    { levels: [-1, -1], response: 20 - 5 - 2 - 1 },
+    { levels: [1, -1], response: 20 + 5 - 2 + 1 },
+    { levels: [-1, 1], response: 20 - 5 + 2 + 1 },
+    { levels: [1, 1], response: 20 + 5 + 2 - 1 },
+    { levels: [0, 0], response: 20 },
+  ] },
+  "elastic-net": { X: [[1,0.2],[2,1.1],[3,0.4],[4,2.0],[5,1.3],[6,2.6],[7,1.9],[8,3.2]], y: [3.1,5.2,7.0,9.3,11.1,13.4,15.0,17.3], lambda: 0.1, alpha: 0.5 },
+  "electrophysiology-patch": {
+    diameterUm: 2.0,
+    rmSpecificOhmCm2: 20000,
+    riSpecificOhmCm: 150,
+    distanceUm: 200, mode: "cable-theory" },
+  "exact-ci": { events: 0, exposure: 1, multiplier: 1, alpha: 0.05, mode: "poisson-exact-ci" },
+  "extreme-value-gpd": { values: [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+  11.5, 13.0, 14.8, 17.5, 21.0, 26.5, 35.0, 49.0, 74.0, 125.0,
+], threshold: 10, period: 100 },
+  "fed-batch-bioreactor": {
+  x0GL: 2,
+  v0L: 10,
+  muPerHr: 0.05,
+  yieldGPerG: 0.5,
+  feedConcGL: 200,
+  durationHr: 20, mode: "exponential-feed" },
+  "gee-exchangeable": { rows: [
+  { cluster: "C1", x: 0, y: 12.1 }, { cluster: "C1", x: 1, y: 14.0 }, { cluster: "C1", x: 2, y: 16.2 },
+  { cluster: "C2", x: 0, y: 8.2 }, { cluster: "C2", x: 1, y: 10.1 }, { cluster: "C2", x: 2, y: 11.9 },
+  { cluster: "C3", x: 0, y: 10.0 }, { cluster: "C3", x: 1, y: 12.2 }, { cluster: "C3", x: 2, y: 14.1 },
+  { cluster: "C4", x: 0, y: 14.1 }, { cluster: "C4", x: 1, y: 16.0 }, { cluster: "C4", x: 2, y: 17.9 },
+  { cluster: "C5", x: 0, y: 6.1 }, { cluster: "C5", x: 1, y: 8.0 }, { cluster: "C5", x: 2, y: 10.2 },
+  { cluster: "C6", x: 0, y: 11.2 }, { cluster: "C6", x: 1, y: 13.0 }, { cluster: "C6", x: 2, y: 15.1 },
+] },
+  "granger-causality": { x: [0.5,-0.3,0.8,0.1,-0.6,0.9,0.2,-0.4,0.7,0.0,-0.8,0.6,0.3,-0.2,0.9,0.4], y: [0.1,0.4,-0.2,0.7,0.3,-0.5,0.8,0.4,-0.3,0.6,0.2,-0.7,0.5,0.4,-0.1,0.8], lag: 1 },
+  "group-sequential": { fractions: [0.5, 1.0], alpha: 0.05, spending: "obf" },
+  "harrell-c-index": { rows: [
+  { time: 1, event: 1, risk: 5 },
+  { time: 2, event: 1, risk: 4 },
+  { time: 3, event: 1, risk: 3 },
+  { time: 4, event: 1, risk: 2 },
+  { time: 5, event: 1, risk: 1 },
+] },
+  "hemocytometer-culture": {
+    totalLiveCells: 1e7,
+    cellsPerVial: 2e6,
+    volumePerVialMl: 1.0,
+    dmsoPct: 10, mode: "cryo-vials" },
+  "hplc-method-transfer": {
+  lengthMm: 150,
+  diameterMm: 4.6,
+  porosity: 0.68,
+  flowMlMin: 1.0,
+  dwellVolMl: 1.2, mode: "dwell-delay" },
+  "immunology-elisa-titer": {
+  preTiters: [20, 40, 20, 80],
+  postTiters: [80, 160, 40, 320],
+  seroconvFold: 4, mode: "gmt-cohort" },
+  "isotonic-pava": { points: [
+    { x: 1, y: 1 },
+    { x: 2, y: 4 },
+    { x: 3, y: 2 },
+    { x: 4, y: 5 },
+  ], direction: "increasing", nPerm: 500 },
+  "krippendorff-alpha": { matrix: [
+  ["1", "1", "1"],
+  ["2", "2", null],
+  ["3", "3", "3"],
+  ["1", "2", null],
+  ["2", "3", "2"],
+  ["1", null, "1"],
+], metric: "nominal", nBoot: 500 },
+  "landmark-hazard": { obs: [
+    { time: 2, event: 1 },
+    { time: 4, event: 0 },
+    { time: 6, event: 1 },
+    { time: 8, event: 1 },
+    { time: 10, event: 0 },
+    { time: 12, event: 1 },
+  ], landmarkT1: 4, targetT2: 12 },
+  "linear-discriminant": { rows: [
+  { label: "Ctrl", features: [1.2, 2.1] },
+  { label: "Ctrl", features: [1.8, 1.9] },
+  { label: "Ctrl", features: [2.0, 2.4] },
+  { label: "Ctrl", features: [1.5, 2.8] },
+  { label: "Ctrl", features: [2.3, 2.0] },
+  { label: "Ctrl", features: [1.7, 2.3] },
+  { label: "Treat", features: [4.8, 5.2] },
+  { label: "Treat", features: [5.2, 4.9] },
+  { label: "Treat", features: [4.5, 5.6] },
+  { label: "Treat", features: [5.4, 5.1] },
+  { label: "Treat", features: [4.9, 4.7] },
+  { label: "Treat", features: [5.1, 5.5] },
+], featureNames: ["A", "B"] },
+  "lipid-nanoparticle": {
+  ionizableNmol: 1800,
+  molPctIonizable: 50,
+  molPctHelper: 10,
+  molPctChol: 38.5,
+  molPctPeg: 1.5,
+  stockConcMm: 10, mode: "four-lipid-mix" },
+  "mass-spec-isotopes": { neutralMass: 180.0634, mode: "esi-adducts" },
+  "mass-spec-peptide": { mzHigh: 1001.0073, mzLow: 910.0982, mode: "charge-deconvolution" },
+  "mediation-analysis": { rows: Array.from({ length: 24 }, (_, i) => ({ x: i + 1, m: 0.6 * (i + 1) + ((i % 5) - 2), y: 2 + 0.4 * (i + 1) + 0.8 * (0.6 * (i + 1) + ((i % 5) - 2)) + ((i % 3) - 1) })), nBoot: 200, seed: 42 },
+  "meta-regression": { studies: [
+    { yi: 0.15, sei: 0.12, xi: 1 },
+    { yi: 0.32, sei: 0.1, xi: 2 },
+    { yi: 0.48, sei: 0.11, xi: 3 },
+    { yi: 0.72, sei: 0.12, xi: 4 },
+    { yi: 0.88, sei: 0.1, xi: 5 },
+    { yi: 1.12, sei: 0.13, xi: 6 },
+    { yi: 1.3, sei: 0.11, xi: 7 },
+    { yi: 1.54, sei: 0.12, xi: 8 },
+  ] },
+  "microfluidics-rheology": {
+  widthUm: 1000,
+  heightUm: 100,
+  flowRateUlMin: 60,
+  viscosityCp: 1, mode: "channel-shear" },
+  "microscopy-imaging": {
+    cameraPixelUm: 6.5,
+    objectiveMag: 60,
+    tubeLensFactor: 1.0,
+    sensorWidthPx: 2048,
+    sensorHeightPx: 2048,
+    targetNyquistNm: 93, mode: "camera-sampling" },
+  "negative-binomial": { counts: [0, 0, 1, 2, 1, 0, 3, 18, 25, 4, 0, 2, 12, 31, 1, 0, 7, 15, 2, 0] },
+  "net-reclassification": { rows: [
+    ...Array.from({ length: 6 }, (_, i) => ({ y: 0, pOld: 0.1 + i * 0.05, pNew: 0.1 + i * 0.05 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ y: 1, pOld: 0.4 + i * 0.08, pNew: 0.4 + i * 0.08 })),
+  ], cutoff: 0.3 },
+  "ngs-sequencing": {
+    concNgPerUl: 13.2,
+    fragmentBp: 400,
+    targetNm: 4,
+    targetVolUl: 25, mode: "library-molarity" },
+  "ordered-trend": { groups: [
+    { name: "Low", values: [1, 2, 3] },
+    { name: "Mid", values: [4, 5, 6] },
+    { name: "High", values: [7, 8, 9] },
+  ], mode: "jonckheere-terpstra" },
+  "organoid-spheroid": {
+  treatedV0: 100,
+  treatedVf: 200,
+  controlV0: 100,
+  controlVf: 300,
+  days: 7, mode: "growth-tgi" },
+  "path-analysis": { matrix: [[-0.99,-1.37,-0.99,-1.16],[-0.5,-1.06,-0.92,-1.12],[1.5,1.89,2.01,1.83],[0.57,0.96,0.9,0.48],[-1.44,-0.52,0.18,0.24],[0.2,-0.29,-0.16,-0.29],[1.77,1.87,1.01,1.34],[-0.13,-0.72,-1.25,-0.99],[1.32,1.54,1.48,1.29],[0.34,0.55,0.74,0.81],[1.96,1.5,0.64,0.56],[-0.21,-0.69,-0.18,-0.1],[1.22,0.82,0.26,0.21],[-1.92,-1.85,-1.71,-1.35],[1.82,1.03,1.34,1.41],[-0.65,-0.78,-1.14,-0.63]], mode: "serial" },
+  "permanova-distance": { samples: [
+    { group: "Ctrl", values: [10, 2, 1] }, { group: "Ctrl", values: [12, 3, 1] },
+    { group: "Ctrl", values: [11, 2, 2] }, { group: "Ctrl", values: [9, 3, 1] },
+    { group: "Treat", values: [2, 10, 12] }, { group: "Treat", values: [1, 12, 11] },
+    { group: "Treat", values: [2, 11, 13] }, { group: "Treat", values: [1, 9, 10] },
+  ], metric: "bray-curtis", nPerm: 499 },
+  "permutation-test": {
+    mode: "two-sample",
+    statistic: "mean",
+    groupA: [1, 2, 3, 4],
+    groupB: [10, 11, 12, 13],
+  },
+  "pharmacokinetics-allometry": { speciesPoints: [
+    { name: "mouse", weightKg: 0.02, value: 10 * Math.pow(0.02, 0.75) },
+    { name: "rat", weightKg: 0.25, value: 10 * Math.pow(0.25, 0.75) },
+    { name: "dog", weightKg: 10, value: 10 * Math.pow(10, 0.75) },
+  ], humanWeightKg: 70, mode: "allometric-scaling" },
+  "pk-two-compartment": { dose: 100, points: [0.25, 0.5, 1, 2, 4, 8, 12, 24].map((time) => ({
+    time,
+    conc: 80 * Math.exp(-time) + 20 * Math.exp(-0.1 * time),
+  })) },
+  "pls-regression": { xMatrix: [
+    [1, 2.1, 3.4], [2, 4.0, 1.2], [3, 5.9, 4.8], [4, 8.2, 2.1],
+    [5, 9.8, 0.9], [6, 12.1, 4.1], [7, 14.0, 1.7], [8, 15.9, 3.9],
+  ], y: [10.2, 20.1, 29.8, 40.3, 49.9, 60.2, 69.7, 80.1], varNames: ["X1", "X2", "Noise"], nComp: 1 },
+  "propensity-iptw": { rows: [
+  { treat: 0, outcome: 7.1, covariates: [-1.6] },
+  { treat: 0, outcome: 8.2, covariates: [-1.2] },
+  { treat: 0, outcome: 8.8, covariates: [-0.9] },
+  { treat: 0, outcome: 9.4, covariates: [-0.7] },
+  { treat: 0, outcome: 10.1, covariates: [-0.4] },
+  { treat: 0, outcome: 10.9, covariates: [-0.1] },
+  { treat: 0, outcome: 11.4, covariates: [0.2] },
+  { treat: 0, outcome: 12.1, covariates: [0.5] },
+  { treat: 0, outcome: 12.8, covariates: [0.9] },
+  { treat: 1, outcome: 10.4, covariates: [-0.8] },
+  { treat: 1, outcome: 11.1, covariates: [-0.4] },
+  { treat: 1, outcome: 11.9, covariates: [-0.1] },
+  { treat: 1, outcome: 12.6, covariates: [0.2] },
+  { treat: 1, outcome: 13.3, covariates: [0.5] },
+  { treat: 1, outcome: 13.9, covariates: [0.8] },
+  { treat: 1, outcome: 14.7, covariates: [1.1] },
+  { treat: 1, outcome: 15.3, covariates: [1.4] },
+  { treat: 1, outcome: 15.8, covariates: [1.7] },
+], covNames: ["age_z"] },
+  "protein-stability-arrhenius": {
+  eaKjMol: 80,
+  tRefC: 5,
+  tAccC: 25,
+  accTimeDays: 90,
+  kRefPerDay: 0.0002, mode: "arrhenius-stability" },
+  "protein-tff-a280": { v0Ml: 50, diavolumes: 5, sievingCoeff: 1, targetClearancePct: 99, mode: "diafiltration" },
+  "quantile-regression": { points: [1,2,3,4,5,6,7,8,9,10].map((x) => ({ x, y: 2 * x + (x % 3) })), tau: 0.5, nBoot: 200, seed: 11 },
+  "radioligand-binding": { ic50Nm: 30, radioligandNm: 2, kdNm: 1, mode: "cheng-prusoff" },
+  "ridge-collinearity": { y: [3,5,7,9,11,13,15,17], x: [[1,1.1],[2,1.9],[3,3.2],[4,3.8],[5,5.1],[6,5.9],[7,7.2],[8,7.8]] },
+  "rmst-suite": { armA: [
+    { time: 5, event: 1 },
+    ...Array.from({ length: 9 }, () => ({ time: 10, event: 0 })),
+  ], armB: [
+    { time: 5, event: 1 },
+    ...Array.from({ length: 9 }, () => ({ time: 10, event: 0 })),
+  ], tau: 10 },
+  "rsm-quadratic": { runs: [{x1:-1,x2:-1,y:10},{x1:1,x2:-1,y:12},{x1:-1,x2:1,y:14},{x1:1,x2:1,y:16},{x1:0,x2:0,y:13},{x1:0,x2:0,y:13.2},{x1:-1.4,x2:0,y:11},{x1:1.4,x2:0,y:15},{x1:0,x2:-1.4,y:12},{x1:0,x2:1.4,y:14}] },
+  "seasonal-trend": { values: [10,12,14,11,11,13,15,12,12,14,16,13], period: 4, mode: "additive" },
+  "segmented-regression": { points: [1,2,3,4,5,6,7,8,9,10].map((x) => ({ x, y: x <= 5 ? x : 5 + 3 * (x - 5) })) },
+  "single-cell-depth": {
+  targetRecoveredCells: 10_000,
+  captureEfficiencyPct: 65,
+  doubletRatePer1kPct: 0.8, mode: "capture-doublets" },
+  "spectral-flow-panel": {
+  samples: 10,
+  volumePerTestUl: 100,
+  abVolPerTestUl: 5,
+  overagePct: 10, mode: "antibody-master-mix" },
+  "spr-kinetic-binding": { konPerMSec: 1e6, koffPerSec: 0.001, concNm: 10, mode: "association-kinetics" },
+  "tmdd-receptor-occupancy": { totalDrugNm: 10, totalTargetNm: 5, kdNm: 1, mode: "receptor-occupancy" },
+  "tobit-regression": { xs: [1,2,3,4,5,6,7,8], ys: [0,0,1,2,3,4,5,6], threshold: 0.5 },
+  "variance-homogeneity": { groupsInput: [
+    { name: "A", values: [1, 2, 3, 4, 5, 6] },
+    { name: "B", values: [11, 12, 13, 14, 15, 16] },
+  ] },
+  "viral-vector-titer": {
+  copiesPerReaction: 1e6,
+  templateVolUl: 5,
+  dilutionFactor: 1000,
+  genomeType: "ssAAV", mode: "aav-qpcr-titer" },
+  "weibull-aft": { rows: [
+  15, 21, 25, 28, 31, 34, 36, 39, 42, 45, 49, 53,
+].map((t) => ({ time: t, event: 1 })) },
+  "wls-heteroscedasticity": { pairs: [
+    { x: 1, y: 10.2 },
+    { x: 5, y: 51.0 },
+    { x: 10, y: 98.5 },
+    { x: 50, y: 512.0 },
+    { x: 100, y: 965.0 },
+    { x: 500, y: 5210.0 },
+    { x: 1000, y: 10450.0 },
+  ], weighting: "ols" },
+  "zero-inflated-poisson": { counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 4, 3, 5, 4, 2, 3, 6, 4, 3, 5, 4, 3] },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
  *  by the engines — an unknown mode used to fall through to a
  *  default calculator and return success for the wrong computation.
  *  An omitted mode keeps the historical default. */
+/** Sweep 180 (extends sweep 179 A4 to the 2.27.0 cases): adapter-level
+ *  mode fields are validated here, not by the engines — an unknown mode
+ *  used to fall through to a default calculator and return success for
+ *  the wrong computation. An omitted mode keeps the historical default. */
 function modeOf(input: Obj, allowed: readonly string[], fallback: string): string {
   const mode = input.mode;
   if (mode === undefined || mode === null) return fallback;
@@ -281,75 +738,87 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "plate-qc": return computePlateQc(input as never);
       case "manuscript-stats": return formatManuscriptStats(arr(input.comparisons, "comparisons"), input.options ?? input);
       case "paired-proportions":
-        return input.mode === "cochran-q"
+        return modeOf(input, ["mcnemar", "cochran-q"], "mcnemar") === "cochran-q"
           ? runCochransQ(arr(input.matrix, "matrix"), input.conditionNames, input.alpha)
           : runMcNemarTest(input as never);
       case "assumption-diagnostics": return runAssumptionDiagnostics(arr(input.groups, "groups"), input.options);
       case "pk-dosing": return simulatePkDosing(input as never);
       case "cloning-calculator":
-        return input.mode === "transformation" ? computeTransformationEfficiency(input as never) : computeLigationPlan(input as never);
+        return modeOf(input, ["ligation", "transformation"], "ligation") === "transformation" ? computeTransformationEfficiency(input as never) : computeLigationPlan(input as never);
       case "nonparam-rank":
-        return input.mode === "wilcoxon"
+        return modeOf(input, ["mann-whitney", "wilcoxon"], "mann-whitney") === "wilcoxon"
           ? runWilcoxonSignedRank(arr(input.before ?? input.a, "before"), arr(input.after ?? input.b, "after"), input.alpha)
           : runMannWhitneySuite(arr(input.a, "a"), arr(input.b, "b"), input.alpha);
       case "calibration-lod": return analyzeCalibrationCurve(arr(input.standards, "standards"), input.options ?? {});
       case "reliability-suite":
-        return input.mode === "fleiss-kappa"
+        return modeOf(input, ["cronbach-alpha", "fleiss-kappa"], "cronbach-alpha") === "fleiss-kappa"
           ? computeFleissKappa(arr(input.matrix, "matrix"), input.alpha)
           : computeCronbachAlpha(arr(input.matrix, "matrix"));
-      case "bench-biophysics":
-        if (input.mode === "uv") return analyzeNucleicAcidUv(input as never);
-        if (input.mode === "beer-lambert") return computeBeerLambert(input as never);
+      case "bench-biophysics": {
+        const mode = modeOf(input, ["centrifuge", "uv", "beer-lambert"], "centrifuge");
+        if (mode === "uv") return analyzeNucleicAcidUv(input as never);
+        if (mode === "beer-lambert") return computeBeerLambert(input as never);
         return convertCentrifuge(input as never);
+      }
       case "kruskal-dunn": return runKruskalDunn(arr(input.groups, "groups"), input.options ?? {});
       case "correlation-suite":
-        return input.mode === "partial"
+        return modeOf(input, ["matrix", "partial"], "matrix") === "partial"
           ? computePartialCorrelation(arr(input.x, "x"), arr(input.y, "y"), arr(input.zControl ?? input.z, "zControl"))
           : computeCorrelationMatrix(arr(input.variables, "variables"), input.method ?? "pearson");
       case "proportion-trend":
-        return input.mode === "trend"
+        return modeOf(input, ["proportion-cis", "trend"], "proportion-cis") === "trend"
           ? runCochranArmitageTrend(arr(input.groups, "groups"), input.alpha)
           : computeProportionCis(input as never);
       case "randomization-blinding": return generateRandomizationPlan(input as never);
       case "welch-anova": return runWelchAnovaSuite(arr(input.groups, "groups"), input.options ?? {});
       case "bayes-t": return runJzsBayesTTest(input as never);
       case "poisson-rates":
-        return input.mode === "single" ? computeSinglePoissonRate(input as never) : comparePoissonRates(input as never);
+        return modeOf(input, ["compare", "single"], "compare") === "single" ? computeSinglePoissonRate(input as never) : comparePoissonRates(input as never);
       case "viability-assay": return analyzeViabilityAssay(input as never);
       case "friedman-posthoc": return runFriedmanPostHoc(arr(input.matrix, "matrix"), input.options ?? {});
       case "chisq-table":
-        return input.mode === "goodness-of-fit"
+        return modeOf(input, ["contingency", "goodness-of-fit"], "contingency") === "goodness-of-fit"
           ? runGoodnessOfFit(arr(input.observed, "observed"), arr(input.expectedWeights, "expectedWeights"), input.alpha)
           : analyzeContingencyTable(arr(input.table, "table"));
       case "exp-decay": return fitExponentialDecay(arr(input.points, "points"), input.options ?? {});
-      case "microbiology-titer":
-        if (input.mode === "tcid50") return computeReedMuenchTcid50(arr(input.dilutions, "dilutions"), input.inoculumMl);
-        if (input.mode === "moi") return computeMoiPlan(input as never);
+      case "microbiology-titer": {
+        const mode = modeOf(input, ["cfu", "tcid50", "moi"], "cfu");
+        if (mode === "tcid50") return computeReedMuenchTcid50(arr(input.dilutions, "dilutions"), input.inoculumMl);
+        if (mode === "moi") return computeMoiPlan(input as never);
         return computeCfuTiter(arr(input.plates, "plates"));
+      }
       case "logistic-quick": return fitLogisticQuick(arr(input.rows, "rows"), input.options ?? {});
       case "two-way-anova": return runTwoWayAnovaSuite(arr(input.cells, "cells"), input.options ?? {});
       case "reference-intervals": return computeReferenceIntervals(arr(input.values, "values"), input.options ?? {});
-      case "spectroscopy-optics":
-        if (input.mode === "resolution") return computeMicroscopyResolution(input as never);
-        if (input.mode === "dol") return computeDegreeOfLabeling(input as never);
+      case "spectroscopy-optics": {
+        const mode = modeOf(input, ["distance", "resolution", "dol"], "distance");
+        if (mode === "resolution") return computeMicroscopyResolution(input as never);
+        if (mode === "dol") return computeDegreeOfLabeling(input as never);
         return computeFret(input as never);
+      }
       case "ancova-suite": return runAncovaSuite(arr(input.groups, "groups"), input.options ?? {});
-      case "hill-schild-pd":
-        if (input.mode === "schild") return fitSchildRegression(arr(input.points, "points"), input.options ?? {});
-        if (input.mode === "hill") return fitHillCooperativity(arr(input.points, "points"), input.options ?? {});
+      case "hill-schild-pd": {
+        const mode = modeOf(input, ["cheng-prusoff", "schild", "hill"], "cheng-prusoff");
+        if (mode === "schild") return fitSchildRegression(arr(input.points, "points"), input.options ?? {});
+        if (mode === "hill") return fitHillCooperativity(arr(input.points, "points"), input.options ?? {});
         return computeChengPrusoffKi(input as never);
+      }
       case "parametric-survival": return fitParametricSurvival(arr(input.observations, "observations"), input.options ?? {});
-      case "chromatography-qc":
-        if (input.mode === "resolution") return computePeakResolution(input as never);
-        if (input.mode === "rsd") return computeInjectionRsd(input as never);
+      case "chromatography-qc": {
+        const mode = modeOf(input, ["peak", "resolution", "rsd"], "peak");
+        if (mode === "resolution") return computePeakResolution(input as never);
+        if (mode === "rsd") return computeInjectionRsd(input as never);
         return computeChromatographyPeak(input as never);
+      }
       case "rm-sphericity": return runRmSphericitySuite(arr(input.matrix, "matrix"), input.options ?? {});
       case "trend-changepoint": return runTrendChangePointSuite(arr(input.points, "points"), input.options ?? {});
       case "hotelling-mahalanobis": return runHotellingMahalanobis(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input.options ?? {});
-      case "radioisotope-decay":
-        if (input.mode === "convert") return convertRadioactivity(input.value, input.unit);
-        if (input.mode === "specific-activity") return computeSpecificActivity(input as never);
+      case "radioisotope-decay": {
+        const mode = modeOf(input, ["decay", "convert", "specific-activity"], "decay");
+        if (mode === "convert") return convertRadioactivity(input.value, input.unit);
+        if (mode === "specific-activity") return computeSpecificActivity(input as never);
         return computeIsotopeDecay(input as never);
+      }
       case "mantel-haenszel": return runMantelHaenszel(arr(input.strata, "strata"), input.options ?? {});
       case "circular-stats": return runCircularStats(arr(input.angles, "angles"), input.options ?? {});
       case "polynomial-model-select": return fitPolynomialModelSelect(arr(input.points, "points"), input.options ?? {});
@@ -397,6 +866,261 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dilution") return computeEnzymeDilution(input as never);
         return computeEnzymeActivity(input as never);
       }
+      case "adc-dar": {
+        const mode = modeOf(input, ["conjugation-reaction", "hic-weighted-dar", "uv-vis-dar"], "conjugation-reaction");
+        if (mode === "hic-weighted-dar") return computeHicWeightedDar(arr(input.peaks, "peaks"));
+        if (mode === "uv-vis-dar") return computeUvVisDar(input as never);
+        return computeConjugationReaction(input as never);
+      }
+      case "antimicrobial-mic-fic": {
+        const mode = modeOf(input, ["broth-microdilution", "fici-synergy", "mbc-mic-ratio"], "broth-microdilution");
+        if (mode === "fici-synergy") return computeFiciSynergy(input as never);
+        if (mode === "mbc-mic-ratio") return computeMbcMicRatio(input as never);
+        return computeBrothMicrodilution(input as never);
+      }
+      case "autocorrelation": return computeAutocorrelation(input as never);
+      case "bayes-ab-beta": return analyzeBayesAbBeta(input as never);
+      case "benford-digit": return analyzeBenfordAudit(input as never);
+      case "bioassay-potency": return computeParallelLinePotency(input as never);
+      case "bioprocess-bioreactor": {
+        const mode = modeOf(input, ["bioreactor-growth", "oxygen-transfer", "specific-productivity"], "bioreactor-growth");
+        if (mode === "oxygen-transfer") return computeOxygenTransfer(input as never);
+        if (mode === "specific-productivity") return computeSpecificProductivity(input as never);
+        return computeBioreactorGrowth(input as never);
+      }
+      case "box-cox": return fitPowerTransform(arr(input.values, "values"), input.method);
+      case "brunner-munzel": return analyzeBrunnerMunzel(input as never);
+      case "calibration-brier": return analyzeCalibrationBrier(input as never);
+      case "canonical-correlation": return fitCanonicalCorrelation(arr(input.matrix, "matrix"));
+      case "cell-therapy-expansion": {
+        const mode = modeOf(input, ["car-t-dose-harvest", "cell-expansion", "et-co-culture"], "car-t-dose-harvest");
+        if (mode === "cell-expansion") return computeCellExpansion(input as never);
+        if (mode === "et-co-culture") return computeEtCoCulture(input as never);
+        return computeCarTDoseHarvest(input as never);
+      }
+      case "centrifugation-rotor": {
+        const mode = modeOf(input, ["rcf-rpm", "rpm-to-rcf", "rcf-to-rpm", "rotor-k-factor", "sucrose-gradient"], "rpm-to-rcf");
+        if (mode === "rotor-k-factor") return computeRotorKFactor(input as never);
+        if (mode === "sucrose-gradient") return computeSucroseGradient(input as never);
+        return computeRcfRpm({ ...input, mode: mode === "rcf-rpm" ? "rpm-to-rcf" : mode } as never);
+      }
+      case "circular-linear": return fitCircularLinear(arr(input.pairs, "pairs"), input.unit);
+      case "cluster-trial-power": {
+        const mode = modeOf(input, ["crt-binary", "crt-continuous", "stepped-wedge-deff"], "crt-binary");
+        if (mode === "crt-continuous") return computeCrtContinuous(input as never);
+        if (mode === "stepped-wedge-deff") return computeSteppedWedgeDeff(input as never);
+        return computeCrtBinary(input as never);
+      }
+      case "cochran-bowker": {
+        const mode = modeOf(input, ["bowker-symmetry", "cochran-q"], "bowker-symmetry");
+        if (mode === "cochran-q") return computeCochranQ(input as never);
+        return computeBowkerSymmetry(input as never);
+      }
+      case "compositional-clr": return analyzeCompositionalClr(input as never);
+      case "correlation-compare": {
+        const mode = modeOf(input, ["compare-dependent-correlations", "compare-independent-correlations", "correct-attenuation"], "compare-dependent-correlations");
+        if (mode === "compare-independent-correlations") return compareIndependentCorrelations(input as never);
+        if (mode === "correct-attenuation") return correctAttenuation(input as never);
+        return compareDependentCorrelations(input as never);
+      }
+      case "cosinor-rhythm": return fitCosinor(input as never);
+      case "count-overdispersion": return computeCountOverdispersion(arr(input.counts, "counts"));
+      case "cox-ph-schoenfeld": return fitCoxSchoenfeldTest(arr(input.rows, "rows"));
+      case "crispr-editing": {
+        const mode = modeOf(input, ["clonal-screening", "editing-outcomes", "rnp-complex"], "clonal-screening");
+        if (mode === "editing-outcomes") return computeEditingOutcomes(input as never);
+        if (mode === "rnp-complex") return computeRnpComplex(input as never);
+        return computeClonalScreening(input as never);
+      }
+      case "crossover-bioequivalence": return analyzeCrossoverBioequivalence(arr(input.rows, "rows"));
+      case "cryo-lyo-formulation": {
+        const mode = modeOf(input, ["cryo-freeze-mix", "lyo-cake", "post-thaw-recovery"], "cryo-freeze-mix");
+        if (mode === "lyo-cake") return computeLyoCake(input as never);
+        if (mode === "post-thaw-recovery") return computePostThawRecovery(input as never);
+        return computeCryoFreezeMix(input as never);
+      }
+      case "ddpcr-poisson": {
+        const mode = modeOf(input, ["ddpcr-cnv", "ddpcr-concentration", "rare-mutation-fa"], "ddpcr-cnv");
+        if (mode === "ddpcr-concentration") return computeDdpcrConcentration(input as never);
+        if (mode === "rare-mutation-fa") return computeRareMutationFa(input as never);
+        return computeDdpcrCnv(input as never);
+      }
+      case "decision-curve": return analyzeDecisionCurve(input as never);
+      case "delong-roc-compare": return compareRocDeLong(arr(input.rows, "rows"));
+      case "distribution-distance": return computeDistributionDistance(arr(input.sampleA, "sampleA"), arr(input.sampleB, "sampleB"));
+      case "dls-zeta": {
+        const mode = modeOf(input, ["dls-pdi", "stokes-einstein", "zeta-potential"], "dls-pdi");
+        if (mode === "stokes-einstein") return computeStokesEinstein(input as never);
+        if (mode === "zeta-potential") return computeZetaPotential(input as never);
+        return computeDlsPdi(input as never);
+      }
+      case "doe-factorial": return analyzeDoeFactorial(input as never);
+      case "elastic-net": return fitElasticNet(arr(input.X, "X"), arr(input.y, "y"), input.lambda, input.alpha);
+      case "electrophysiology-patch": {
+        const mode = modeOf(input, ["cable-theory", "membrane-r-c", "voltage-clamp-error"], "cable-theory");
+        if (mode === "membrane-r-c") return computeMembraneRC(input as never);
+        if (mode === "voltage-clamp-error") return computeVoltageClampError(input as never);
+        return computeCableTheory(input as never);
+      }
+      case "exact-ci": {
+        const mode = modeOf(input, ["poisson-exact-ci", "proportion-cis"], "poisson-exact-ci");
+        if (mode === "proportion-cis") return computeProportionCisWb(input as never);
+        return computePoissonExactCi(input as never);
+      }
+      case "extreme-value-gpd": return fitGpdPwm(arr(input.values, "values"), input.threshold, input.period);
+      case "fed-batch-bioreactor": {
+        const mode = modeOf(input, ["exponential-feed", "ivcd-qp", "osmolality-balance"], "exponential-feed");
+        if (mode === "ivcd-qp") return computeIvcdQp(arr(input.points, "points"), input.finalTiterMgL);
+        if (mode === "osmolality-balance") return computeOsmolalityBalance(input as never);
+        return computeExponentialFeed(input as never);
+      }
+      case "gee-exchangeable": return fitGeeExchangeable(arr(input.rows, "rows"));
+      case "granger-causality": return runGrangerCausality(arr(input.x, "x"), arr(input.y, "y"), input.lag);
+      case "group-sequential": return computeGroupSequential(input as never);
+      case "harrell-c-index": return computeHarrellCIndex(arr(input.rows, "rows"));
+      case "hemocytometer-culture": {
+        const mode = modeOf(input, ["cryo-vials", "hemocytometer", "passage-split"], "cryo-vials");
+        if (mode === "hemocytometer") return computeHemocytometer(input as never);
+        if (mode === "passage-split") return computePassageSplit(input as never);
+        return computeCryoVials(input as never);
+      }
+      case "hplc-method-transfer": {
+        const mode = modeOf(input, ["dwell-delay", "geometric-scale", "usp-suitability"], "dwell-delay");
+        if (mode === "geometric-scale") return computeGeometricScale(input as never);
+        if (mode === "usp-suitability") return computeUspSuitability(input as never);
+        return computeDwellDelay(input as never);
+      }
+      case "immunology-elisa-titer": {
+        const mode = modeOf(input, ["gmt-cohort", "nt50-interpolation", "serial-dilution-plan"], "gmt-cohort");
+        if (mode === "nt50-interpolation") return computeNt50Interpolation(arr(input.points, "points"));
+        if (mode === "serial-dilution-plan") return computeSerialDilutionPlan(input as never);
+        return computeGmtCohort(input as never);
+      }
+      case "isotonic-pava": return fitIsotonicPava(input as never);
+      case "krippendorff-alpha": return analyzeKrippendorffAlpha(input as never);
+      case "landmark-hazard": return analyzeLandmarkHazard(input as never);
+      case "linear-discriminant": return fitLinearDiscriminant(arr(input.rows, "rows"), arr(input.featureNames, "featureNames"));
+      case "lipid-nanoparticle": {
+        const mode = modeOf(input, ["four-lipid-mix", "microfluidic-mixing", "np-ratio"], "four-lipid-mix");
+        if (mode === "microfluidic-mixing") return computeMicrofluidicMixing(input as never);
+        if (mode === "np-ratio") return computeNpRatio(input as never);
+        return computeFourLipidMix(input as never);
+      }
+      case "mass-spec-isotopes": {
+        const mode = modeOf(input, ["esi-adducts", "isotope-pattern"], "esi-adducts");
+        if (mode === "isotope-pattern") return computeIsotopePattern(input.formulaRaw);
+        return computeEsiAdducts(input.neutralMass);
+      }
+      case "mass-spec-peptide": {
+        const mode = modeOf(input, ["charge-deconvolution", "peptide-properties", "ppm-mass-error"], "charge-deconvolution");
+        if (mode === "peptide-properties") return computePeptideProperties(input as never);
+        if (mode === "ppm-mass-error") return computePpmMassError(input as never);
+        return computeChargeDeconvolution(input as never);
+      }
+      case "mediation-analysis": return analyzeMediation(input as never);
+      case "meta-regression": return fitMetaRegression(input as never);
+      case "microfluidics-rheology": {
+        const mode = modeOf(input, ["channel-shear", "peclet-mixing", "reynolds-flow"], "channel-shear");
+        if (mode === "peclet-mixing") return computePecletMixing(input as never);
+        if (mode === "reynolds-flow") return computeReynoldsFlow(input as never);
+        return computeChannelShear(input as never);
+      }
+      case "microscopy-imaging": {
+        const mode = modeOf(input, ["camera-sampling", "image-snr", "optical-resolution"], "camera-sampling");
+        if (mode === "image-snr") return computeImageSnr(input as never);
+        if (mode === "optical-resolution") return computeOpticalResolution(input as never);
+        return computeCameraSampling(input as never);
+      }
+      case "negative-binomial": return fitNegativeBinomialMle(arr(input.counts, "counts"));
+      case "net-reclassification": return analyzeNetReclassification(input as never);
+      case "ngs-sequencing": {
+        const mode = modeOf(input, ["library-molarity", "pool-balance", "sequencing-coverage"], "library-molarity");
+        if (mode === "pool-balance") return computePoolBalance(input as never);
+        if (mode === "sequencing-coverage") return computeSequencingCoverage(input as never);
+        return computeLibraryMolarity(input as never);
+      }
+      case "ordered-trend": {
+        const mode = modeOf(input, ["jonckheere-terpstra", "page-l"], "jonckheere-terpstra");
+        if (mode === "page-l") return computePageL(arr(input.matrix, "matrix"));
+        return computeJonckheereTerpstra(arr(input.groups, "groups"));
+      }
+      case "organoid-spheroid": {
+        const mode = modeOf(input, ["growth-tgi", "matrigel-domes", "spheroid-volume"], "growth-tgi");
+        if (mode === "matrigel-domes") return computeMatrigelDomes(input as never);
+        if (mode === "spheroid-volume") return computeSpheroidVolume(input as never);
+        return computeGrowthTgi(input as never);
+      }
+      case "path-analysis": return fitPathAnalysis(arr(input.matrix, "matrix"), input.mode);
+      case "permanova-distance": return analyzePermanova(input as never);
+      case "permutation-test": return analyzePermutationTest(input as never);
+      case "pharmacokinetics-allometry": {
+        const mode = modeOf(input, ["allometric-scaling", "fda-hed-mrsd", "mabel-dose"], "allometric-scaling");
+        if (mode === "fda-hed-mrsd") return computeFdaHedMrsd(input as never);
+        if (mode === "mabel-dose") return computeMabelDose(input as never);
+        return computeAllometricScaling(input as never);
+      }
+      case "pk-two-compartment": return fitPkTwoCompartment(input as never);
+      case "pls-regression": return fitPlsRegression(input as never);
+      case "propensity-iptw": return fitPropensityIptw(arr(input.rows, "rows"), arr(input.covNames, "covNames"));
+      case "protein-stability-arrhenius": {
+        const mode = modeOf(input, ["arrhenius-stability", "gibbs-helmholtz", "q10-shelf-life"], "arrhenius-stability");
+        if (mode === "gibbs-helmholtz") return computeGibbsHelmholtz(input as never);
+        if (mode === "q10-shelf-life") return computeQ10ShelfLife(input as never);
+        return computeArrheniusStability(input as never);
+      }
+      case "protein-tff-a280": {
+        const mode = modeOf(input, ["diafiltration", "protein-a280", "ultrafiltration"], "diafiltration");
+        if (mode === "protein-a280") return computeProteinA280(input as never);
+        if (mode === "ultrafiltration") return computeUltrafiltration(input as never);
+        return computeDiafiltration(input as never);
+      }
+      case "quantile-regression": return fitQuantileRegression(input as never);
+      case "radioligand-binding": {
+        const mode = modeOf(input, ["cheng-prusoff", "scatchard-linear", "specific-activity-fmol"], "cheng-prusoff");
+        if (mode === "scatchard-linear") return computeScatchardLinear(arr(input.points, "points"));
+        if (mode === "specific-activity-fmol") return computeSpecificActivityFmol(input as never);
+        return computeChengPrusoffWb(input as never);
+      }
+      case "ridge-collinearity": return computeRidgeCollinearity(input as never);
+      case "rmst-suite": return computeRmstComparison(input as never);
+      case "rsm-quadratic": return fitRsmQuadratic(input as never);
+      case "seasonal-trend": return decomposeSeasonalTrend(input as never);
+      case "segmented-regression": return fitSegmentedRegression(input as never);
+      case "single-cell-depth": {
+        const mode = modeOf(input, ["capture-doublets", "rare-cell-power", "sequencing-budget"], "capture-doublets");
+        if (mode === "rare-cell-power") return computeRareCellPower(input as never);
+        if (mode === "sequencing-budget") return computeSequencingBudget(input as never);
+        return computeCaptureDoublets(input as never);
+      }
+      case "spectral-flow-panel": {
+        const mode = modeOf(input, ["antibody-master-mix", "spillover-spread", "stain-index"], "antibody-master-mix");
+        if (mode === "spillover-spread") return computeSpilloverSpread(input as never);
+        if (mode === "stain-index") return computeStainIndex(input as never);
+        return computeAntibodyMasterMix(input as never);
+      }
+      case "spr-kinetic-binding": {
+        const mode = modeOf(input, ["association-kinetics", "spr-affinity", "spr-rmax"], "association-kinetics");
+        if (mode === "spr-affinity") return computeSprAffinity(input as never);
+        if (mode === "spr-rmax") return computeSprRmax(input as never);
+        return computeAssociationKinetics(input as never);
+      }
+      case "tmdd-receptor-occupancy": {
+        const mode = modeOf(input, ["receptor-occupancy", "target-engagement-dose", "tmdd-clearance"], "receptor-occupancy");
+        if (mode === "target-engagement-dose") return computeTargetEngagementDose(input as never);
+        if (mode === "tmdd-clearance") return computeTmddClearance(input as never);
+        return computeReceptorOccupancy(input as never);
+      }
+      case "tobit-regression": return fitTobitLeftCensored(arr(input.xs, "xs"), arr(input.ys, "ys"), input.threshold);
+      case "variance-homogeneity": return computeVarianceHomogeneity(arr(input.groupsInput, "groupsInput"));
+      case "viral-vector-titer": {
+        const mode = modeOf(input, ["aav-qpcr-titer", "in-vivo-dose", "lentivirus-facs-titer"], "aav-qpcr-titer");
+        if (mode === "in-vivo-dose") return computeInVivoDose(input as never);
+        if (mode === "lentivirus-facs-titer") return computeLentivirusFacsTiter(input as never);
+        return computeAavQpcrTiter(input as never);
+      }
+      case "weibull-aft": return fitWeibullReliability(arr(input.rows, "rows"));
+      case "wls-heteroscedasticity": return computeWlsRegression(input as never);
+      case "zero-inflated-poisson": return fitZeroInflatedPoisson(arr(input.counts, "counts"));
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

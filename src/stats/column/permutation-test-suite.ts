@@ -153,6 +153,11 @@ export function analyzePermutationTest(input: {
     }
     observedDiff = statOf(groupA, statistic) - statOf(groupB, statistic);
     const absObs = Math.abs(observedDiff);
+    // Relative tolerance: an absolute 1e-12 swamps every difference when
+    // the data themselves are ~1e-13 (all permutations counted extreme).
+    const tol =
+      1e-12 *
+      Math.max(absObs, ...groupA.map((v) => Math.abs(v)), ...groupB.map((v) => Math.abs(v)));
     const pooled = [...groupA, ...groupB];
     const nTotal = pooled.length;
     const totalSum = pooled.reduce((acc, v) => acc + v, 0);
@@ -185,7 +190,7 @@ export function analyzePermutationTest(input: {
           sim = medianOf(bufA) - medianOf(bufB);
         }
         nullDiffs.push(sim);
-        if (Math.abs(sim) >= absObs - 1e-12) extremeCount++;
+        if (Math.abs(sim) >= absObs - tol) extremeCount++;
 
         let pos = nA - 1;
         while (pos >= 0 && chosen[pos] === pos + nTotal - nA) pos--;
@@ -219,7 +224,7 @@ export function analyzePermutationTest(input: {
           sim = medianOf(bufA) - medianOf(bufB);
         }
         nullDiffs.push(sim);
-        if (Math.abs(sim) >= absObs - 1e-12) extremeCount++;
+        if (Math.abs(sim) >= absObs - tol) extremeCount++;
       }
     }
   } else {
@@ -229,6 +234,7 @@ export function analyzePermutationTest(input: {
     const diffs = groupA.map((v, i) => v - groupB[i]);
     observedDiff = statOf(diffs, statistic);
     const absObs = Math.abs(observedDiff);
+    const tol = 1e-12 * Math.max(absObs, ...diffs.map((v) => Math.abs(v)));
 
     if (nA <= EXACT_PAIRED_LIMIT) {
       method = "exact";
@@ -249,7 +255,7 @@ export function analyzePermutationTest(input: {
           sim = medianOf(signed);
         }
         nullDiffs.push(sim);
-        if (Math.abs(sim) >= absObs - 1e-12) extremeCount++;
+        if (Math.abs(sim) >= absObs - tol) extremeCount++;
       }
     } else {
       method = "monte-carlo";
@@ -271,7 +277,7 @@ export function analyzePermutationTest(input: {
           sim = medianOf(signed);
         }
         nullDiffs.push(sim);
-        if (Math.abs(sim) >= absObs - 1e-12) extremeCount++;
+        if (Math.abs(sim) >= absObs - tol) extremeCount++;
       }
     }
   }

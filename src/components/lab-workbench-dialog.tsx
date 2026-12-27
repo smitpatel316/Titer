@@ -92,6 +92,92 @@ import { FdrQvaluePanel } from "./fdr-qvalue-panel";
 import { DemingMethodPanel } from "./deming-method-panel";
 import { EnzymeAssayPrepDialog } from "./enzyme-assay-prep-dialog";
 
+// Post-2.28.0 wiring (84 engines).
+import { AdcDarDialog } from "./adc-dar-dialog";
+import { AntimicrobialMicFicDialog } from "./antimicrobial-mic-fic-dialog";
+import { AutocorrelationPanel } from "./autocorrelation-panel";
+import { BayesAbBetaPanel } from "./bayes-ab-beta-panel";
+import { BenfordDigitPanel } from "./benford-digit-panel";
+import { BioassayPotencyPanel } from "./bioassay-potency-panel";
+import { BioprocessBioreactorDialog } from "./bioprocess-bioreactor-dialog";
+import { BoxCoxPanel } from "./box-cox-panel";
+import { BrunnerMunzelPanel } from "./brunner-munzel-panel";
+import { CalibrationBrierPanel } from "./calibration-brier-panel";
+import { CanonicalCorrelationPanel } from "./canonical-correlation-panel";
+import { CellTherapyExpansionDialog } from "./cell-therapy-expansion-dialog";
+import { CentrifugationRotorDialog } from "./centrifugation-rotor-dialog";
+import { CircularLinearPanel } from "./circular-linear-panel";
+import { ClusterTrialPowerPanel } from "./cluster-trial-power-panel";
+import { CochranBowkerPanel } from "./cochran-bowker-panel";
+import { CompositionalClrPanel } from "./compositional-clr-panel";
+import { CorrelationComparePanel } from "./correlation-compare-panel";
+import { CosinorRhythmPanel } from "./cosinor-rhythm-panel";
+import { CountOverdispersionPanel } from "./count-overdispersion-panel";
+import { CoxPhSchoenfeldPanel } from "./cox-ph-schoenfeld-panel";
+import { CrisprEditingDialog } from "./crispr-editing-dialog";
+import { CrossoverBioequivalencePanel } from "./crossover-bioequivalence-panel";
+import { CryoLyoFormulationDialog } from "./cryo-lyo-formulation-dialog";
+import { DdpcrPoissonDialog } from "./ddpcr-poisson-dialog";
+import { DecisionCurvePanel } from "./decision-curve-panel";
+import { DelongRocComparePanel } from "./delong-roc-compare-panel";
+import { DistributionDistancePanel } from "./distribution-distance-panel";
+import { DlsZetaDialog } from "./dls-zeta-dialog";
+import { DoeFactorialPanel } from "./doe-factorial-panel";
+import { ElasticNetPanel } from "./elastic-net-panel";
+import { ElectrophysiologyPatchDialog } from "./electrophysiology-patch-dialog";
+import { ExactCiPanel } from "./exact-ci-panel";
+import { ExtremeValueGpdPanel } from "./extreme-value-gpd-panel";
+import { FedBatchBioreactorDialog } from "./fed-batch-bioreactor-dialog";
+import { GeeExchangeablePanel } from "./gee-exchangeable-panel";
+import { GrangerCausalityPanel } from "./granger-causality-panel";
+import { GroupSequentialPanel } from "./group-sequential-panel";
+import { HarrellCIndexPanel } from "./harrell-c-index-panel";
+import { HemocytometerCultureDialog } from "./hemocytometer-culture-dialog";
+import { HplcMethodTransferDialog } from "./hplc-method-transfer-dialog";
+import { ImmunologyElisaTiterDialog } from "./immunology-elisa-titer-dialog";
+import { IsotonicPavaPanel } from "./isotonic-pava-panel";
+import { KrippendorffAlphaPanel } from "./krippendorff-alpha-panel";
+import { LandmarkHazardPanel } from "./landmark-hazard-panel";
+import { LinearDiscriminantPanel } from "./linear-discriminant-panel";
+import { LipidNanoparticleDialog } from "./lipid-nanoparticle-dialog";
+import { MassSpecIsotopesDialog } from "./mass-spec-isotopes-dialog";
+import { MassSpecPeptideDialog } from "./mass-spec-peptide-dialog";
+import { MediationAnalysisPanel } from "./mediation-analysis-panel";
+import { MetaRegressionPanel } from "./meta-regression-panel";
+import { MicrofluidicsRheologyDialog } from "./microfluidics-rheology-dialog";
+import { MicroscopyImagingDialog } from "./microscopy-imaging-dialog";
+import { NegativeBinomialPanel } from "./negative-binomial-panel";
+import { NetReclassificationPanel } from "./net-reclassification-panel";
+import { NgsSequencingDialog } from "./ngs-sequencing-dialog";
+import { OrderedTrendPanel } from "./ordered-trend-panel";
+import { OrganoidSpheroidDialog } from "./organoid-spheroid-dialog";
+import { PathAnalysisPanel } from "./path-analysis-panel";
+import { PermanovaDistancePanel } from "./permanova-distance-panel";
+import { PermutationTestPanel } from "./permutation-test-panel";
+import { PharmacokineticsAllometryDialog } from "./pharmacokinetics-allometry-dialog";
+import { PkTwoCompartmentPanel } from "./pk-two-compartment-panel";
+import { PlsRegressionPanel } from "./pls-regression-panel";
+import { PropensityIptwPanel } from "./propensity-iptw-panel";
+import { ProteinStabilityArrheniusDialog } from "./protein-stability-arrhenius-dialog";
+import { ProteinTffA280Dialog } from "./protein-tff-a280-dialog";
+import { QuantileRegressionPanel } from "./quantile-regression-panel";
+import { RadioligandBindingDialog } from "./radioligand-binding-dialog";
+import { RidgeCollinearityPanel } from "./ridge-collinearity-panel";
+import { RmstSuitePanel } from "./rmst-suite-panel";
+import { RsmQuadraticPanel } from "./rsm-quadratic-panel";
+import { SeasonalTrendPanel } from "./seasonal-trend-panel";
+import { SegmentedRegressionPanel } from "./segmented-regression-panel";
+import { SingleCellDepthDialog } from "./single-cell-depth-dialog";
+import { SpectralFlowPanelDialog } from "./spectral-flow-panel-dialog";
+import { SprKineticBindingDialog } from "./spr-kinetic-binding-dialog";
+import { TmddReceptorOccupancyDialog } from "./tmdd-receptor-occupancy-dialog";
+import { TobitRegressionPanel } from "./tobit-regression-panel";
+import { VarianceHomogeneityPanel } from "./variance-homogeneity-panel";
+import { ViralVectorTiterDialog } from "./viral-vector-titer-dialog";
+import { WeibullAftPanel } from "./weibull-aft-panel";
+import { WlsHeteroscedasticityPanel } from "./wls-heteroscedasticity-panel";
+import { ZeroInflatedPoissonPanel } from "./zero-inflated-poisson-panel";
+
 export function LabWorkbenchDialog({
   open,
   onClose,
@@ -272,6 +358,114 @@ export function LabWorkbenchDialog({
         return <FdrQvaluePanel onCreateTable={createTable("FDR q-values")} />;
       case "deming-method":
         return <DemingMethodPanel onCreateTable={createTable("Deming regression")} />;
+      case "autocorrelation":
+        return <AutocorrelationPanel onCreateTable={createTable("Time-Series Autocorrelation")} />;
+      case "bayes-ab-beta":
+        return <BayesAbBetaPanel onCreateTable={createTable("Bayesian Beta-Binomial A/B & Evidence")} />;
+      case "benford-digit":
+        return <BenfordDigitPanel onCreateTable={createTable("Benford's Law First-Digit & Terminal-Digit Audit")} />;
+      case "bioassay-potency":
+        return <BioassayPotencyPanel onCreateTable={createTable("USP <1034> Parallel-Line Bioassay Relative Potency")} />;
+      case "box-cox":
+        return <BoxCoxPanel onCreateTable={createTable("Box\u2013Cox & Yeo\u2013Johnson Power Transformation")} />;
+      case "brunner-munzel":
+        return <BrunnerMunzelPanel onCreateTable={createTable("Brunner-Munzel Stochastic Equality")} />;
+      case "calibration-brier":
+        return <CalibrationBrierPanel onCreateTable={createTable("Clinical Risk Model Calibration & Brier Score")} />;
+      case "canonical-correlation":
+        return <CanonicalCorrelationPanel onCreateTable={createTable("Two-Block Canonical Correlation Analysis")} />;
+      case "circular-linear":
+        return <CircularLinearPanel onCreateTable={createTable("Circular\u2013Linear Regression")} />;
+      case "cluster-trial-power":
+        return <ClusterTrialPowerPanel onCreateTable={createTable("Cluster-Randomized & Stepped-Wedge Trial Power")} />;
+      case "cochran-bowker":
+        return <CochranBowkerPanel onCreateTable={createTable("Cochran's Q & Bowker's Symmetry")} />;
+      case "compositional-clr":
+        return <CompositionalClrPanel onCreateTable={createTable("Compositional Data Analysis (CLR / Diversity / Aitchison Distance)")} />;
+      case "correlation-compare":
+        return <CorrelationComparePanel onCreateTable={createTable("Correlation Comparison & Attenuation Correction")} />;
+      case "cosinor-rhythm":
+        return <CosinorRhythmPanel onCreateTable={createTable("Cosinor Circadian Rhythmometry")} />;
+      case "count-overdispersion":
+        return <CountOverdispersionPanel onCreateTable={createTable("Count Overdispersion Diagnostics")} />;
+      case "cox-ph-schoenfeld":
+        return <CoxPhSchoenfeldPanel onCreateTable={createTable("Cox PH & Grambsch\u2013Therneau Schoenfeld Residual Test")} />;
+      case "crossover-bioequivalence":
+        return <CrossoverBioequivalencePanel onCreateTable={createTable("2\u00d72 Crossover Bioequivalence")} />;
+      case "decision-curve":
+        return <DecisionCurvePanel onCreateTable={createTable("Decision Curve Analysis (DCA)")} />;
+      case "delong-roc-compare":
+        return <DelongRocComparePanel onCreateTable={createTable("DeLong Paired ROC AUC Comparison")} />;
+      case "distribution-distance":
+        return <DistributionDistancePanel onCreateTable={createTable("Two-Sample Distribution Distance")} />;
+      case "doe-factorial":
+        return <DoeFactorialPanel onCreateTable={createTable("DoE 2\u00b2 & 2\u00b3 Full Factorial")} />;
+      case "elastic-net":
+        return <ElasticNetPanel onCreateTable={createTable("Elastic Net Regularized Regression")} />;
+      case "exact-ci":
+        return <ExactCiPanel onCreateTable={createTable("Exact Binomial & Poisson Confidence Intervals")} />;
+      case "extreme-value-gpd":
+        return <ExtremeValueGpdPanel onCreateTable={createTable("Extreme Value Peak-Over-Threshold GPD")} />;
+      case "gee-exchangeable":
+        return <GeeExchangeablePanel onCreateTable={createTable("Gaussian GEE Exchangeable")} />;
+      case "granger-causality":
+        return <GrangerCausalityPanel onCreateTable={createTable("Bivariate Granger Causality")} />;
+      case "group-sequential":
+        return <GroupSequentialPanel onCreateTable={createTable("Group-Sequential Interim Boundaries & Conditional Power")} />;
+      case "harrell-c-index":
+        return <HarrellCIndexPanel onCreateTable={createTable("Harrell's C-Index")} />;
+      case "isotonic-pava":
+        return <IsotonicPavaPanel onCreateTable={createTable("Isotonic (Monotonic) Regression PAVA")} />;
+      case "krippendorff-alpha":
+        return <KrippendorffAlphaPanel onCreateTable={createTable("Krippendorff's Alpha Multi-Rater Agreement")} />;
+      case "landmark-hazard":
+        return <LandmarkHazardPanel onCreateTable={createTable("Landmark Conditional Survival & Nelson-Aalen Hazard")} />;
+      case "linear-discriminant":
+        return <LinearDiscriminantPanel onCreateTable={createTable("Fisher Linear Discriminant Analysis")} />;
+      case "mediation-analysis":
+        return <MediationAnalysisPanel onCreateTable={createTable("Causal Mediation Analysis")} />;
+      case "meta-regression":
+        return <MetaRegressionPanel onCreateTable={createTable("Mixed-Effects Meta-Regression")} />;
+      case "negative-binomial":
+        return <NegativeBinomialPanel onCreateTable={createTable("Negative Binomial (NB2) MLE")} />;
+      case "net-reclassification":
+        return <NetReclassificationPanel onCreateTable={createTable("Net Reclassification Improvement (NRI) & IDI")} />;
+      case "ordered-trend":
+        return <OrderedTrendPanel onCreateTable={createTable("Ordered-Alternative Nonparametric Trend")} />;
+      case "path-analysis":
+        return <PathAnalysisPanel onCreateTable={createTable("Standardized Path Analysis / SEM")} />;
+      case "permanova-distance":
+        return <PermanovaDistancePanel onCreateTable={createTable("PERMANOVA Multivariate Distance Group Test")} />;
+      case "permutation-test":
+        return <PermutationTestPanel onCreateTable={createTable("Exact & Monte Carlo Permutation Test")} />;
+      case "pk-two-compartment":
+        return <PkTwoCompartmentPanel onCreateTable={createTable("2-Compartment IV Bolus PK")} />;
+      case "pls-regression":
+        return <PlsRegressionPanel onCreateTable={createTable("NIPALS PLS1 Regression & VIP Scores")} />;
+      case "propensity-iptw":
+        return <PropensityIptwPanel onCreateTable={createTable("Propensity Score & Stabilized IPTW")} />;
+      case "quantile-regression":
+        return <QuantileRegressionPanel onCreateTable={createTable("Quantile Regression")} />;
+      case "ridge-collinearity":
+        return <RidgeCollinearityPanel onCreateTable={createTable("Collinearity (VIF) & Ridge Regression")} />;
+      case "rmst-suite":
+        return <RmstSuitePanel onCreateTable={createTable("Restricted Mean Survival Time (RMST) Comparison")} />;
+      case "rsm-quadratic":
+        return <RsmQuadraticPanel onCreateTable={createTable("2-Factor RSM Quadratic Response Surface")} />;
+      case "seasonal-trend":
+        return <SeasonalTrendPanel onCreateTable={createTable("Seasonal\u2013Trend Decomposition")} />;
+      case "segmented-regression":
+        return <SegmentedRegressionPanel onCreateTable={createTable("Segmented (Piecewise / Broken-Stick) Linear Regression")} />;
+      case "tobit-regression":
+        return <TobitRegressionPanel onCreateTable={createTable("Left-Censored Type-I Tobit Regression")} />;
+      case "variance-homogeneity":
+        return <VarianceHomogeneityPanel onCreateTable={createTable("Homogeneity of Variance")} />;
+      case "weibull-aft":
+        return <WeibullAftPanel onCreateTable={createTable("Censored Weibull AFT & Reliability")} />;
+      case "wls-heteroscedasticity":
+        return <WlsHeteroscedasticityPanel onCreateTable={createTable("Weighted Least Squares, Breusch-Pagan & HC3 Robust SE")} />;
+      case "zero-inflated-poisson":
+        return <ZeroInflatedPoissonPanel onCreateTable={createTable("Zero-Inflated Poisson (ZIP)")} />;
       default:
         return null;
     }
@@ -478,6 +672,156 @@ export function LabWorkbenchDialog({
         open={openDialogId === "enzyme-assay-prep"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Enzyme assay prep")}
+      />
+      <AdcDarDialog
+        open={openDialogId === "adc-dar"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ADC Drug-to-Antibody Ratio (DAR)")}
+      />
+      <AntimicrobialMicFicDialog
+        open={openDialogId === "antimicrobial-mic-fic"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Antimicrobial FICI Synergy & MIC/MBC")}
+      />
+      <BioprocessBioreactorDialog
+        open={openDialogId === "bioprocess-bioreactor"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioreactor Growth Kinetics, qP & Oxygen Transfer")}
+      />
+      <CellTherapyExpansionDialog
+        open={openDialogId === "cell-therapy-expansion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cell Therapy & CAR-T Expansion")}
+      />
+      <CentrifugationRotorDialog
+        open={openDialogId === "centrifugation-rotor"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Centrifugation (RCF/RPM), Ultracentrifuge k-Factor & Sucrose Gradient")}
+      />
+      <CrisprEditingDialog
+        open={openDialogId === "crispr-editing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CRISPR Editing & RNP Calculator")}
+      />
+      <CryoLyoFormulationDialog
+        open={openDialogId === "cryo-lyo-formulation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cryopreservation & Lyophilization Formulation")}
+      />
+      <DdpcrPoissonDialog
+        open={openDialogId === "ddpcr-poisson"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Droplet Digital PCR (ddPCR) Poisson")}
+      />
+      <DlsZetaDialog
+        open={openDialogId === "dls-zeta"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DLS & Zeta Potential Calculator")}
+      />
+      <ElectrophysiologyPatchDialog
+        open={openDialogId === "electrophysiology-patch"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Electrophysiology Patch-Clamp & Cable-Theory")}
+      />
+      <FedBatchBioreactorDialog
+        open={openDialogId === "fed-batch-bioreactor"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fed-Batch Bioreactor Feed, IVCD/qP & Osmolality")}
+      />
+      <HemocytometerCultureDialog
+        open={openDialogId === "hemocytometer-culture"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hemocytometer Counting, Passage Split & Cryopreservation")}
+      />
+      <HplcMethodTransferDialog
+        open={openDialogId === "hplc-method-transfer"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC-to-UHPLC Method Transfer")}
+      />
+      <ImmunologyElisaTiterDialog
+        open={openDialogId === "immunology-elisa-titer"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Immunology ELISA & Neutralization Titer")}
+      />
+      <LipidNanoparticleDialog
+        open={openDialogId === "lipid-nanoparticle"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Lipid Nanoparticle (LNP) Formulation")}
+      />
+      <MassSpecIsotopesDialog
+        open={openDialogId === "mass-spec-isotopes"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LC-MS Molecular Formula, ESI Adducts & Isotope Pattern")}
+      />
+      <MassSpecPeptideDialog
+        open={openDialogId === "mass-spec-peptide"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Mass Spectrometry Peptide Mass, Charge Deconvolution & ppm Error")}
+      />
+      <MicrofluidicsRheologyDialog
+        open={openDialogId === "microfluidics-rheology"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Microfluidics & Rheology Calculator")}
+      />
+      <MicroscopyImagingDialog
+        open={openDialogId === "microscopy-imaging"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Microscopy Resolution, Nyquist Sampling & Photon SNR")}
+      />
+      <NgsSequencingDialog
+        open={openDialogId === "ngs-sequencing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NGS Library Molarity, Coverage & Pool Balance")}
+      />
+      <OrganoidSpheroidDialog
+        open={openDialogId === "organoid-spheroid"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("3D Organoid & Spheroid Volume, TGI & Matrigel Dome")}
+      />
+      <PharmacokineticsAllometryDialog
+        open={openDialogId === "pharmacokinetics-allometry"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Preclinical-to-Human Allometric Scaling (FDA HED/MRSD, Power-Law, MABEL)")}
+      />
+      <ProteinStabilityArrheniusDialog
+        open={openDialogId === "protein-stability-arrhenius"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein Stability Arrhenius, Gibbs-Helmholtz & Q10")}
+      />
+      <ProteinTffA280Dialog
+        open={openDialogId === "protein-tff-a280"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TFF Diafiltration, Ultrafiltration & Protein A280 (Pace)")}
+      />
+      <RadioligandBindingDialog
+        open={openDialogId === "radioligand-binding"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Radioligand Binding, Cheng\u2013Prusoff & Scatchard")}
+      />
+      <SingleCellDepthDialog
+        open={openDialogId === "single-cell-depth"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Single-Cell RNA-seq Capture, Sequencing Budget & Rare-Cell Power")}
+      />
+      <SpectralFlowPanelDialog
+        open={openDialogId === "spectral-flow-panel"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Spectral Flow Cytometry Panel Calculator")}
+      />
+      <SprKineticBindingDialog
+        open={openDialogId === "spr-kinetic-binding"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SPR / BLI Label-Free Kinetic Binding & Rmax")}
+      />
+      <TmddReceptorOccupancyDialog
+        open={openDialogId === "tmdd-receptor-occupancy"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TMDD & Receptor Occupancy")}
+      />
+      <ViralVectorTiterDialog
+        open={openDialogId === "viral-vector-titer"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Viral Vector Titer")}
       />
     </>
   );

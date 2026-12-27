@@ -172,7 +172,7 @@ export function computeDistributionDistance(
     cvmSum += f * diffE * diffE;
 
     const denom = midF * (bigN - midF) - (bigN * f) / 4;
-    if (denom > 1e-12) {
+    if (denom > 0) {
       const devA = bigN * midA - n * midF;
       const devB = bigN * midB - m * midF;
       adSumA += (f * devA * devA) / denom;

@@ -127,7 +127,7 @@ export function computeParallelLinePotency(input: BioassayInput): BioassayResult
 
   const s = armSums(standard);
   const t = armSums(test);
-  if (s.sxx <= 1e-12 || t.sxx <= 1e-12) {
+  if (s.sxx === 0 || t.sxx === 0) {
     return { ok: false, error: "Each arm must contain at least 2 distinct dose levels." };
   }
 
@@ -135,7 +135,7 @@ export function computeParallelLinePotency(input: BioassayInput): BioassayResult
   const pooledSxx = s.sxx + t.sxx;
   const pooledSxy = s.sxy + t.sxy;
   const commonSlope = pooledSxy / pooledSxx;
-  if (Math.abs(commonSlope) <= 1e-12) {
+  if (commonSlope === 0) {
     return { ok: false, error: "Common dose-response slope is zero; relative potency is undefined." };
   }
 
@@ -149,10 +149,10 @@ export function computeParallelLinePotency(input: BioassayInput): BioassayResult
 
   let fParallelism = 0;
   let pParallelism = 1;
-  if (msSep > 1e-30) {
+  if (msSep > 0) {
     fParallelism = ssPar / msSep;
     pParallelism = Math.min(1, Math.max(0, 1 - centralFCdf(fParallelism, 1, dfSep)));
-  } else if (ssPar > 1e-12) {
+  } else if (ssPar > 0) {
     fParallelism = 1e12;
     pParallelism = 0;
   }
@@ -161,9 +161,9 @@ export function computeParallelLinePotency(input: BioassayInput): BioassayResult
   const sseCom = sseSep + ssPar;
   const dfCom = totalN - 3;
   const s2 = dfCom > 0 ? sseCom / dfCom : 0;
-  const fRegression = s2 > 1e-30 ? ssRegCom / s2 : ssRegCom > 0 ? 1e12 : 0;
+  const fRegression = s2 > 0 ? ssRegCom / s2 : ssRegCom > 0 ? 1e12 : 0;
   const pRegression =
-    s2 > 1e-30
+    s2 > 0
       ? Math.min(1, Math.max(0, 1 - centralFCdf(fRegression, 1, dfCom)))
       : 0;
 

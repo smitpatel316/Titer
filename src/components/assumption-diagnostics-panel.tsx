@@ -6,6 +6,10 @@ function parseStrictList(raw: string): number[] | { error: string } {
   const tokens = raw.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean);
   const out: number[] = [];
   for (const tok of tokens) {
+    // A9: decimal only; Number() would silently accept 0x10 / 0b101.
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(tok)) {
+      return { error: `Invalid numeric token "${tok}".` };
+    }
     const num = Number(tok);
     if (!Number.isFinite(num)) {
       return { error: `Invalid numeric token "${tok}".` };
@@ -13,6 +17,11 @@ function parseStrictList(raw: string): number[] | { error: string } {
     out.push(num);
   }
   return out;
+}
+
+function fmtP(p: number): string {
+  // A8: never print a tiny p-value as exactly 0.0000.
+  return p < 0.0001 ? "< 0.0001" : p.toFixed(4);
 }
 
 const BADGE_LABEL = {
@@ -87,7 +96,7 @@ export function AssumptionDiagnosticsPanel() {
       </div>
 
       {"error" in result ? (
-        <p data-testid="ad-error" className="text-support-red">
+        <p data-testid="ad-error" role="alert" className="text-support-red">
           {result.error}
         </p>
       ) : (
@@ -95,12 +104,12 @@ export function AssumptionDiagnosticsPanel() {
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-separator text-secondary">
-                <th className="py-1">Group</th>
-                <th className="py-1">n</th>
-                <th className="py-1">Skew</th>
-                <th className="py-1">JB p</th>
-                <th className="py-1">K² p</th>
-                <th className="py-1">Status</th>
+                <th scope="col" className="py-1">Group</th>
+                <th scope="col" className="py-1">n</th>
+                <th scope="col" className="py-1">Skew</th>
+                <th scope="col" className="py-1">JB p</th>
+                <th scope="col" className="py-1">K² p</th>
+                <th scope="col" className="py-1">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -109,10 +118,10 @@ export function AssumptionDiagnosticsPanel() {
                   <td className="py-1 text-primary">{g.name}</td>
                   <td className="py-1">{g.n}</td>
                   <td className="py-1">{g.skewness.toFixed(2)}</td>
-                  <td className="py-1">{g.jarqueBeraP.toFixed(4)}</td>
-                  <td className="py-1">{g.dagostinoP !== null ? g.dagostinoP.toFixed(4) : "—"}</td>
+                  <td className="py-1">{fmtP(g.jarqueBeraP)}</td>
+                  <td className="py-1">{g.dagostinoP !== null ? fmtP(g.dagostinoP) : "—"}</td>
                   <td className={g.normalPassed ? "py-1 text-accent" : "py-1 text-support-red"}>
-                    {g.normalPassed ? "Pass" : "Flag"}
+                    {g.sd === 0 ? "Constant" : g.normalPassed ? "Pass" : "Flag"}
                   </td>
                 </tr>
               ))}
@@ -123,19 +132,19 @@ export function AssumptionDiagnosticsPanel() {
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Levene (mean) p</div>
               <div data-testid="ad-levene-p" className="text-regular-strong text-primary">
-                {result.levene.pValue.toFixed(4)}
+                {fmtP(result.levene.pValue)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Brown-Forsythe p</div>
               <div data-testid="ad-bf-p" className="text-regular-strong text-primary">
-                {result.brownForsythe.pValue.toFixed(4)}
+                {fmtP(result.brownForsythe.pValue)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Bartlett p</div>
               <div data-testid="ad-bartlett-p" className="text-regular-strong text-primary">
-                {result.bartlett ? result.bartlett.pValue.toFixed(4) : "—"}
+                {result.bartlett ? fmtP(result.bartlett.pValue) : "—"}
               </div>
             </div>
           </div>

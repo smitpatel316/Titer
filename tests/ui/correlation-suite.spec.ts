@@ -8,6 +8,8 @@ test("CorrelationSuitePanel switches methods, displays partial r, and emits matr
   await page.getByTestId("corr-m-kendall").click();
   await expect(page.getByTestId("corr-cell-0-1")).toHaveText("1.000");
 
+  const xInput = page.getByTestId("corr-x");
+  await xInput.fill(`${await xInput.inputValue()} `);
   await page.getByTestId("corr-create-table").click();
   await expect(page.locator("#created")).toHaveText("Variable,X,Y,Z");
 });

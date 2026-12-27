@@ -58,7 +58,7 @@ export function parseSurvivalEvents(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (time, event)." };
     }
@@ -127,6 +127,13 @@ export function analyzeLandmarkHazard(input: {
   if (nAtRiskAfterT1 < 1) {
     return { ok: false, error: `No subjects remain at risk past landmark t₁ = ${landmarkT1}.` };
   }
+  const maxTime = Math.max(...obs.map((o) => o.time));
+  if (targetT2 > maxTime) {
+    return {
+      ok: false,
+      error: `Target t₂ = ${targetT2} is beyond the maximum follow-up time ${maxTime}; KM/Nelson-Aalen are not estimable there.`,
+    };
+  }
 
   // Group events and censorings by distinct sorted event times
   const timesMap = new Map<number, { d: number; c: number }>();
@@ -167,7 +174,7 @@ export function analyzeLandmarkHazard(input: {
     nAtRisk -= d + c;
   }
 
-  const conditionalSurvival = kmAtT1 > 1e-15 ? kmAtT2 / kmAtT1 : 0;
+  const conditionalSurvival = kmAtT1 > 0 ? kmAtT2 / kmAtT1 : 0;
   const conditionalSe = conditionalSurvival * Math.sqrt(gwCondSum);
   const z = normalQuantile(1 - alpha / 2);
   const conditionalCiLow = Math.max(0, conditionalSurvival - z * conditionalSe);
@@ -176,7 +183,7 @@ export function analyzeLandmarkHazard(input: {
   const nelsonAalenSe = Math.sqrt(naVarAtT2);
   let naCiLow = 0;
   let naCiHigh = 0;
-  if (naAtT2 > 1e-15 && nelsonAalenSe > 1e-15) {
+  if (naAtT2 > 0 && nelsonAalenSe > 0) {
     const seLog = nelsonAalenSe / naAtT2;
     naCiLow = naAtT2 * Math.exp(-z * seLog);
     naCiHigh = naAtT2 * Math.exp(z * seLog);
@@ -195,7 +202,7 @@ export function analyzeLandmarkHazard(input: {
       [`KM S(t₂ = ${targetT2})`, `${(kmAtT2 * 100).toFixed(2)}%`, `Overall survival to t₂`],
       [`Landmark S(t₂ | T > t₁)`, `${(conditionalSurvival * 100).toFixed(2)}%`, `${((1 - alpha) * 100).toFixed(0)}% CI: [${(conditionalCiLow * 100).toFixed(1)}%, ${(conditionalCiHigh * 100).toFixed(1)}%]`],
       [`Nelson–Aalen H(t₂)`, naAtT2.toFixed(4), `CI: [${naCiLow.toFixed(4)}, ${naCiHigh.toFixed(4)}]`],
-      ["Exponential Hazard λ̂", expRate.toFixed(5), `Garwood CI: [${expRateCiLow.toFixed(5)}, ${expRateCiHigh.toFixed(5)}]`],
+      ["Exponential Hazard λ̂ (overall)", expRate.toFixed(5), `All follow-up; Garwood CI: [${expRateCiLow.toFixed(5)}, ${expRateCiHigh.toFixed(5)}]`],
       ["Exponential Median", expMedian.toFixed(2), `${events} events / ${totalFollowUp.toFixed(1)} follow-up`],
     ],
   };

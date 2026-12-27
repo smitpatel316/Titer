@@ -14,8 +14,11 @@ export interface CronbachAlphaResult {
   nSubjects: number;
   nItems: number;
   rawAlpha: number;
-  standardizedAlpha: number;
-  meanInterItemR: number;
+  /** D4: null when undefined (constant item or singular mean-r), never fabricated. */
+  standardizedAlpha: number | null;
+  /** Null when no item pair has a defined correlation. */
+  meanInterItemR: number | null;
+  warnings: string[];
   ciLow: number;
   ciHigh: number;
   alpha: number;
@@ -49,12 +52,22 @@ export interface FleissKappaResult {
 }
 
 function meanOf(xs: readonly number[]): number {
-  return xs.reduce((a, b) => a + b, 0) / xs.length;
+  // Divide before summing so huge-but-finite values do not overflow (D6).
+  return xs.reduce((a, b) => a + b / xs.length, 0);
 }
 
 function sampleVar(xs: readonly number[]): number {
   const m = meanOf(xs);
   return xs.reduce((acc, v) => acc + (v - m) ** 2, 0) / (xs.length - 1);
+}
+
+function sampleSd(xs: readonly number[]): number {
+  // Scale deviations before squaring: sd stays finite where var overflows.
+  const m = meanOf(xs);
+  const scale = xs.reduce((acc, v) => Math.max(acc, Math.abs(v - m)), 0);
+  if (scale === 0) return 0;
+  const ss = xs.reduce((acc, v) => acc + ((v - m) / scale) ** 2, 0);
+  return scale * Math.sqrt(ss / (xs.length - 1));
 }
 
 function pearsonR(x: readonly number[], y: readonly number[]): number | null {
@@ -71,7 +84,26 @@ function pearsonR(x: readonly number[], y: readonly number[]): number | null {
     sxy += dx * dy;
   }
   if (sxx <= 0 || syy <= 0) return null;
-  return sxy / Math.sqrt(sxx * syy);
+  if (!Number.isFinite(sxx) || !Number.isFinite(syy) || !Number.isFinite(sxy)) {
+    // D6: rescale deviations (r is scale-invariant) instead of returning NaN.
+    const sx = Math.sqrt(x.reduce((acc, v) => Math.max(acc, Math.abs(v - mx)), 0));
+    const sy = Math.sqrt(y.reduce((acc, v) => Math.max(acc, Math.abs(v - my)), 0));
+    let txx = 0;
+    let tyy = 0;
+    let txy = 0;
+    for (let i = 0; i < x.length; i++) {
+      const dx = (x[i]! - mx) / (sx * sx);
+      const dy = (y[i]! - my) / (sy * sy);
+      txx += dx * dx;
+      tyy += dy * dy;
+      txy += dx * dy;
+    }
+    if (txx <= 0 || tyy <= 0) return null;
+    const r = txy / Math.sqrt(txx * tyy);
+    return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null;
+  }
+  const r = sxy / Math.sqrt(sxx * syy);
+  return Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : null;
 }
 
 function rawAlphaForColumns(cols: readonly (readonly number[])[]): number | null {
@@ -85,7 +117,7 @@ function rawAlphaForColumns(cols: readonly (readonly number[])[]): number | null
     for (let i = 0; i < n; i++) totals[i] = totals[i]! + col[i]!;
   }
   const totalVar = sampleVar(totals);
-  if (totalVar <= 0) return null;
+  if (!Number.isFinite(totalVar) || !Number.isFinite(sumItemVar) || totalVar <= 0) return null;
   return (k / (k - 1)) * (1 - sumItemVar / totalVar);
 }
 
@@ -117,26 +149,57 @@ export function computeCronbachAlpha(
   const cols: number[][] = Array.from({ length: k }, (_, j) =>
     matrix.map((row) => row[j]!),
   );
-  const rawAlpha = rawAlphaForColumns(cols);
+  // D6: alpha/correlations are invariant under a common scale; scale huge
+  // magnitudes down so variances do not overflow to Infinity/NaN.
+  const maxAbs = cols.reduce(
+    (acc, col) => col.reduce((a, v) => Math.max(a, Math.abs(v)), acc),
+    0,
+  );
+  const scaledCols =
+    maxAbs > 1e100 ? cols.map((col) => col.map((v) => v / maxAbs)) : cols;
+  const rawAlpha = rawAlphaForColumns(scaledCols);
   if (rawAlpha === null) {
     return { error: "Total score variance is zero; Cronbach's α is undefined." };
   }
 
-  const totals = matrix.map((row) => row.reduce((a, b) => a + b, 0));
+  const totals = scaledCols[0]!.map((_, i) =>
+    scaledCols.reduce((acc, col) => acc + col[i]!, 0),
+  );
   let rSum = 0;
   let rCount = 0;
+  let undefinedPairs = 0;
   for (let i = 0; i < k; i++) {
     for (let j = i + 1; j < k; j++) {
-      const r = pearsonR(cols[i]!, cols[j]!);
+      const r = pearsonR(scaledCols[i]!, scaledCols[j]!);
       if (r !== null) {
         rSum += r;
         rCount++;
+      } else {
+        undefinedPairs++;
       }
     }
   }
-  const meanInterItemR = rCount > 0 ? rSum / rCount : 0;
-  const stdDenom = 1 + (k - 1) * meanInterItemR;
-  const standardizedAlpha = stdDenom > 0 ? (k * meanInterItemR) / stdDenom : 0;
+  // D4: a constant item makes its correlations undefined. Do not silently
+  // drop those pairs and report standardized alpha over the full k (that
+  // inflated it to 1.000 in the lane example); report null + a warning.
+  // Likewise stdDenom <= 0 (singular negative mean-r) is undefined, not 0.
+  const warnings: string[] = [];
+  const constantItems = cols
+    .map((col, j) => (sampleSd(col) === 0 ? (itemNames?.[j]?.trim() || `Item ${j + 1}`) : null))
+    .filter((name): name is string => name !== null);
+  if (constantItems.length > 0) {
+    warnings.push(
+      `Constant item(s) with zero variance: ${constantItems.join(", ")}; standardized α is undefined.`,
+    );
+  }
+  const meanInterItemR = rCount > 0 ? rSum / rCount : null;
+  const stdDenom = meanInterItemR === null ? 0 : 1 + (k - 1) * meanInterItemR;
+  let standardizedAlpha: number | null = null;
+  if (undefinedPairs === 0 && meanInterItemR !== null && stdDenom > 0) {
+    standardizedAlpha = (k * meanInterItemR) / stdDenom;
+  } else if (undefinedPairs === 0 && meanInterItemR !== null) {
+    warnings.push("Standardized α is undefined (singular mean inter-item correlation).");
+  }
 
   // Feldt (1965) confidence interval for Cronbach's alpha
   const df1 = n - 1;
@@ -147,20 +210,29 @@ export function computeCronbachAlpha(
   const ciHigh = 1 - (1 - rawAlpha) * fLow;
 
   const items: CronbachItemStat[] = cols.map((col, j) => {
-    const rest = totals.map((t, i) => t - col[i]!);
-    const correctedItemTotalR = pearsonR(col, rest);
+    const scaledCol = scaledCols[j]!;
+    const rest = totals.map((t, i) => t - scaledCol[i]!);
+    const correctedItemTotalR = pearsonR(scaledCol, rest);
     const alphaIfDeleted =
-      k >= 3 ? rawAlphaForColumns(cols.filter((_, idx) => idx !== j)) : null;
+      k >= 3 ? rawAlphaForColumns(scaledCols.filter((_, idx) => idx !== j)) : null;
     return {
       name: itemNames?.[j]?.trim() || `Item ${j + 1}`,
       mean: meanOf(col),
-      sd: Math.sqrt(sampleVar(col)),
+      sd: sampleSd(col),
       correctedItemTotalR,
       alphaIfDeleted,
     };
   });
 
-  const summary = `Cronbach's α = ${rawAlpha.toFixed(3)} (${Math.round((1 - alpha) * 100)}% Feldt CI [${ciLow.toFixed(3)}, ${ciHigh.toFixed(3)}]), standardized α = ${standardizedAlpha.toFixed(3)}.`;
+  if (
+    ![rawAlpha, ciLow, ciHigh].every(Number.isFinite) ||
+    (standardizedAlpha !== null && !Number.isFinite(standardizedAlpha)) ||
+    items.some((it) => !Number.isFinite(it.mean) || !Number.isFinite(it.sd))
+  ) {
+    return { error: "Derived reliability statistics overflowed; check value magnitudes." };
+  }
+
+  const summary = `Cronbach's α = ${rawAlpha.toFixed(3)} (${Math.round((1 - alpha) * 100)}% Feldt CI [${ciLow.toFixed(3)}, ${ciHigh.toFixed(3)}]), standardized α = ${standardizedAlpha === null ? "undefined" : standardizedAlpha.toFixed(3)}.`;
 
   return {
     nSubjects: n,
@@ -168,6 +240,7 @@ export function computeCronbachAlpha(
     rawAlpha,
     standardizedAlpha,
     meanInterItemR,
+    warnings,
     ciLow,
     ciHigh,
     alpha,
@@ -234,24 +307,33 @@ export function computeFleissKappa(
   const pjs = catSums.map((s) => s / (N * raters));
   const pExpected = pjs.reduce((acc, p) => acc + p * p, 0);
   const denom = 1 - pExpected;
-  const kappa = denom > 0 ? (pObserved - pExpected) / denom : 1;
+  // D3: Pe = 1 (every rating in one category) makes kappa 0/0-undefined;
+  // error instead of fabricating kappa = 1 / "Almost Perfect" with p = 1.
+  if (!(denom > 0) || !Number.isFinite(pObserved) || !Number.isFinite(pExpected)) {
+    return {
+      error:
+        "Fleiss' κ is undefined: all ratings fall in a single category (expected agreement = 1), or counts overflowed.",
+    };
+  }
+  const kappa = (pObserved - pExpected) / denom;
 
-  let se = 0;
+  const sumPj3 = pjs.reduce((acc, p) => acc + p * p * p, 0);
+  const numVar = 2 * (pExpected - sumPj3 * 2 + pExpected * pExpected);
+  const varKappa = Math.max(0, numVar / (N * raters * (raters - 1) * denom * denom));
+  const se = Math.sqrt(varKappa);
   let z = 0;
   let pValue = 1;
-  if (denom > 0) {
-    const sumPj3 = pjs.reduce((acc, p) => acc + p * p * p, 0);
-    const numVar = 2 * (pExpected - sumPj3 * 2 + pExpected * pExpected);
-    const varKappa = Math.max(0, numVar / (N * raters * (raters - 1) * denom * denom));
-    se = Math.sqrt(varKappa);
-    if (se > 0) {
-      z = kappa / se;
-      pValue = Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
-    }
+  if (se > 0) {
+    z = kappa / se;
+    pValue = Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
   }
   const zCrit = normalQuantile(1 - alpha / 2);
-  const ciLow = kappa - zCrit * se;
+  // D3: clamp both ends to kappa's range (ciLow could reach -2.386).
+  const ciLow = Math.max(-1, kappa - zCrit * se);
   const ciHigh = Math.min(1, kappa + zCrit * se);
+  if (![kappa, se, z, pValue, ciLow, ciHigh].every(Number.isFinite)) {
+    return { error: "Derived Fleiss' κ statistics overflowed; check count magnitudes." };
+  }
   const tier = landisKochTier(kappa);
   const summary = `Fleiss' κ = ${kappa.toFixed(3)} (${tier} agreement, p = ${pValue.toFixed(4)}).`;
 

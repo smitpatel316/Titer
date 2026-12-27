@@ -41,12 +41,13 @@ export function computeDiafiltration(input: {
     return { ok: false, error: "Target clearance (%) must be strictly between 0 and 100." };
   }
 
-  const retention = Math.exp(-diavolumes * (1 - sievingCoeff));
+  // Constant-volume diafiltration: C/C0 = exp(-N*S); S=1 (freely permeable) clears fastest, S=0 (fully rejected) never clears.
+  const retention = Math.exp(-diavolumes * sievingCoeff);
   const retentionPct = retention * 100;
   const clearancePct = (1 - retention) * 100;
   const bufferVolMl = v0Ml * diavolumes;
   const requiredDiavolumes =
-    sievingCoeff < 1 ? -Math.log(1 - targetClearancePct / 100) / (1 - sievingCoeff) : null;
+    sievingCoeff > 0 ? -Math.log(1 - targetClearancePct / 100) / sievingCoeff : null;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Units / Notes"],
@@ -54,7 +55,7 @@ export function computeDiafiltration(input: {
       ["Initial Retentate Volume", v0Ml.toFixed(1), "mL"],
       ["Diavolumes (N)", diavolumes.toFixed(2), `Buffer = ${bufferVolMl.toFixed(1)} mL`],
       ["Solute Sieving (S)", sievingCoeff.toFixed(3), "0 = full rejection, 1 = permeable"],
-      ["Solute Retention", `${retentionPct.toFixed(2)}%`, "exp(−N·(1−S))"],
+      ["Solute Retention", `${retentionPct.toFixed(2)}%`, "exp(−N·S)"],
       ["Solute Clearance", `${clearancePct.toFixed(2)}%`, "1 − retention"],
       [`N for ${targetClearancePct.toFixed(1)}% Clearance`, requiredDiavolumes !== null ? requiredDiavolumes.toFixed(2) : "∞", "Diavolumes"],
     ],

@@ -262,19 +262,40 @@ export async function runMixedEffects(
   // its coefficients by position, so the labels are built here in TypeScript
   // and the R variables stay the generic grp / tm (a factor named "T" would
   // shadow R's TRUE).
+  // Categorical repeated factor (Prism REPEATED_MEASURES_BY_COLS): both
+  // factors categorical, subjects matched across column groups, REML —
+  // the factor-coded model the posthoc leg already fits, as the main fit.
+  const categorical = params?.repeatedFactor === "categorical";
+  const tmLevels = [...new Set(obs.map((o) => o.tm))].sort((a, b) => a - b);
+  const tmLabel = (tm: number) => timeLabels[tmLevels.indexOf(tm)] ?? `Level ${tm + 1}`;
   const terms: { label: string }[] = [{ label: "Intercept" }];
   if (grpLevels) {
     for (const lv of grpLevels.slice(1)) terms.push({ label: `${grpName} (${lv} vs ${grpLevels[0]})` });
   }
-  terms.push({ label: timeName });
+  if (categorical) {
+    for (const tm of tmLevels.slice(1))
+      terms.push({ label: `${timeName} (${tmLabel(tm)} vs ${tmLabel(tmLevels[0]!)})` });
+  } else terms.push({ label: timeName });
   if (interaction && grpLevels) {
-    for (const lv of grpLevels.slice(1))
-      terms.push({ label: `${grpName} × ${timeName} (${lv} vs ${grpLevels[0]})` });
+    for (const lv of grpLevels.slice(1)) {
+      if (categorical) {
+        for (const tm of tmLevels.slice(1))
+          terms.push({
+            label: `${grpName} × ${timeName} (${lv} vs ${grpLevels[0]}, ${tmLabel(tm)} vs ${tmLabel(tmLevels[0]!)})`,
+          });
+      } else terms.push({ label: `${grpName} × ${timeName} (${lv} vs ${grpLevels[0]})` });
+    }
   }
   const fixedPart =
     grpLevels == null ? timeName : interaction ? `${grpName} * ${timeName}` : `${grpName} + ${timeName}`;
   const equation = `y ~ ${fixedPart} + (1 | subject)`;
-  const formula = grpLevels == null ? "y~tm+(1|subj)" : interaction ? "y~grp*tm+(1|subj)" : "y~grp+tm+(1|subj)";
+  const tmVar = categorical ? "tmf" : "tm";
+  const formula =
+    grpLevels == null
+      ? `y~${tmVar}+(1|subj)`
+      : interaction
+        ? `y~grp*${tmVar}+(1|subj)`
+        : `y~grp+${tmVar}+(1|subj)`;
 
   // ── Denominator DF (seq 181) ───────────────────────────────────────────
   // Omitted keeps "satterthwaite" — Titer's behaviour until now, so saved
@@ -351,6 +372,7 @@ export async function runMixedEffects(
       `grp<-factor(c(${obs.map((o) => rStr(o.grp!)).join(",")}),levels=c(${grpLevels.map(rStr).join(",")}))`,
     );
   }
+  if (categorical) decls.push(`tmf<-factor(tm,levels=c(${tmLevels.join(",")}))`);
   // R names its coefficients by position in summary(m)$coefficients, so a
   // rank-deficient fit that drops one (an all-zero interaction column, say)
   // would shift every later term's row and mislabel its estimate — as well
@@ -360,9 +382,15 @@ export async function runMixedEffects(
   if (grpLevels) {
     for (const lv of grpLevels.slice(1)) coefNames.push(`grp${lv}`);
   }
-  coefNames.push("tm");
+  if (categorical) {
+    for (const tm of tmLevels.slice(1)) coefNames.push(`tmf${tm}`);
+  } else coefNames.push("tm");
   if (interaction && grpLevels) {
-    for (const lv of grpLevels.slice(1)) coefNames.push(`grp${lv}:tm`);
+    for (const lv of grpLevels.slice(1)) {
+      if (categorical) {
+        for (const tm of tmLevels.slice(1)) coefNames.push(`grp${lv}:tmf${tm}`);
+      } else coefNames.push(`grp${lv}:tm`);
+    }
   }
   // The per-coefficient extraction, per DF method. The t statistic is the
   // same estimate/SE ratio in every method; only the SE (Kenward-Roger

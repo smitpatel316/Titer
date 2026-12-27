@@ -78,4 +78,47 @@ check("refuses invalid dosing parameters loudly", () => {
   );
 });
 
-console.log(`\n${passed}/3 checks passed.`);
+
+// Sweep 178 B4 pins (hand-computed): oral R = Css,max / single-dose Cmax.
+check("B4: oral accumulation/loading/t90 correct incl. flip-flop ka < ke", () => {
+  const flipFlop = simulatePkDosing({
+    route: "oral", doseMg: 100, bioavailability: 0.8, vdL: 20, clLPerHr: 2,
+    kaPerHr: 0.05, tauHr: 12, nDoses: 6,
+  });
+  assert.ok(!("error" in flipFlop));
+  // Single-dose Cmax = 1.00 at tmax=13.86h; Css,max = 3.4327384303.
+  assert.ok(Math.abs(flipFlop.cssMaxMgL - 3.4327384303) < 1e-9);
+  assert.ok(Math.abs(flipFlop.accumulationRatio - 3.4327384303) < 1e-9);
+  assert.ok(Math.abs(flipFlop.loadingDoseMg - 343.2738430322) < 1e-6);
+  assert.ok(Math.abs(flipFlop.timeTo90PctSsHr - 46.0517018599) < 1e-9); // ln10/ka
+
+  const kaEqKe = simulatePkDosing({
+    route: "oral", doseMg: 100, bioavailability: 0.8, vdL: 20, clLPerHr: 2,
+    kaPerHr: 0.1, tauHr: 12, nDoses: 6,
+  });
+  assert.ok(!("error" in kaEqKe));
+  assert.ok(Math.abs(kaEqKe.accumulationRatio - 2.400309604) < 1e-9);
+
+  const standard = simulatePkDosing({
+    route: "oral", doseMg: 100, bioavailability: 0.8, vdL: 20, clLPerHr: 2,
+    kaPerHr: 1.2, tauHr: 12, nDoses: 6,
+  });
+  assert.ok(!("error" in standard));
+  assert.ok(Math.abs(standard.accumulationRatio - 1.4784032009) < 1e-9);
+  assert.ok(Math.abs(standard.timeTo90PctSsHr - Math.log(10) / 0.1) < 1e-9);
+});
+
+check("B6: derived overflow/underflow and NaN stepsPerDose error loudly", () => {
+  assert.ok("error" in simulatePkDosing({
+    route: "iv-bolus", doseMg: 100, vdL: 1e-308, clLPerHr: 2, tauHr: 12, nDoses: 5,
+  }));
+  assert.ok("error" in simulatePkDosing({
+    route: "iv-bolus", doseMg: 100, vdL: 1e308, clLPerHr: 1e-308, tauHr: 12, nDoses: 5,
+  }));
+  assert.ok("error" in simulatePkDosing({
+    route: "oral", doseMg: 100, vdL: 20, clLPerHr: 2, kaPerHr: 1,
+    tauHr: 12, nDoses: 5, stepsPerDose: Number.NaN,
+  }));
+});
+
+console.log(`\n${passed}/5 checks passed.`);

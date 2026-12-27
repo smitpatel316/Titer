@@ -45,7 +45,11 @@ function parseStrictFinite(raw: string): number | null {
 }
 
 function solve3x3(A: number[][], b: number[]): number[] | null {
-  const m = A.map((row, i) => [...row, b[i]]);
+  // Column scaling so the pivot test is scale-free: raw XtX entries span
+  // the units of x (e.g. x ~ 1e-8 makes an unscaled pivot look singular).
+  const colScale = [0, 1, 2].map((j) => Math.max(...A.map((row) => Math.abs(row[j]))));
+  if (colScale.some((s) => s === 0)) return null;
+  const m = A.map((row, i) => [...row.map((v, j) => v / colScale[j]), b[i]]);
   for (let col = 0; col < 3; col++) {
     let pivotRow = col;
     let pivotAbs = Math.abs(m[col][col]);
@@ -56,7 +60,7 @@ function solve3x3(A: number[][], b: number[]): number[] | null {
         pivotRow = r;
       }
     }
-    if (pivotAbs < 1e-12) return null;
+    if (pivotAbs <= 1e-12) return null;
     if (pivotRow !== col) {
       const tmp = m[col];
       m[col] = m[pivotRow];
@@ -70,7 +74,7 @@ function solve3x3(A: number[][], b: number[]): number[] | null {
       for (let c = col; c < 4; c++) m[r][c] -= f * m[col][c];
     }
   }
-  return [m[0][3], m[1][3], m[2][3]];
+  return [m[0][3] / colScale[0], m[1][3] / colScale[1], m[2][3] / colScale[2]];
 }
 
 export function parseSegmentedPoints(
@@ -86,7 +90,7 @@ export function parseSegmentedPoints(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (X, Y)." };
     }
@@ -135,7 +139,7 @@ export function fitSegmentedRegression(input: {
   const n = sorted.length;
   const distinctX: number[] = [];
   for (const p of sorted) {
-    if (distinctX.length === 0 || Math.abs(p.x - distinctX[distinctX.length - 1]) > 1e-12) {
+    if (distinctX.length === 0 || p.x !== distinctX[distinctX.length - 1]) {
       distinctX.push(p.x);
     }
   }
@@ -275,15 +279,15 @@ export function fitSegmentedRegression(input: {
     sseLinear += e * e;
   }
 
-  const r2Linear = ssTot > 1e-15 ? Math.min(1, Math.max(0, 1 - sseLinear / ssTot)) : 1;
-  const r2Segmented = ssTot > 1e-15 ? Math.min(1, Math.max(0, 1 - sseSegmented / ssTot)) : 1;
+  const r2Linear = ssTot > 0 ? Math.min(1, Math.max(0, 1 - sseLinear / ssTot)) : 1;
+  const r2Segmented = ssTot > 0 ? Math.min(1, Math.max(0, 1 - sseSegmented / ssTot)) : 1;
 
   const dfRes = n - 4;
   let fStat = 0;
   let pBreakpoint = 1;
-  if (sseSegmented <= 1e-15) {
-    fStat = sseLinear > 1e-12 ? Infinity : 0;
-    pBreakpoint = sseLinear > 1e-12 ? 0 : 1;
+  if (sseSegmented === 0) {
+    fStat = sseLinear > 0 ? Infinity : 0;
+    pBreakpoint = sseLinear > 0 ? 0 : 1;
   } else {
     fStat = Math.max(0, ((sseLinear - sseSegmented) / 2) / (sseSegmented / dfRes));
     pBreakpoint = Math.min(1, Math.max(0, 1 - centralFCdf(fStat, 2, dfRes)));
@@ -291,7 +295,7 @@ export function fitSegmentedRegression(input: {
 
   const kLin = 3;
   const kSeg = 5;
-  const sseFloor = 1e-15;
+  const sseFloor = Math.max(ssTot * 1e-15, Number.MIN_VALUE);
   const aiccLinear =
     n * Math.log(Math.max(sseFloor, sseLinear) / n) +
     2 * kLin +
@@ -307,7 +311,7 @@ export function fitSegmentedRegression(input: {
   // Inverted-F profile CI for breakpoint
   let breakpointCiLow = breakpoint;
   let breakpointCiHigh = breakpoint;
-  if (sseSegmented > 1e-15) {
+  if (sseSegmented > 0) {
     const thresh = sseSegmented * (1 + centralFQuantile(1 - alpha, 1, dfRes) / dfRes);
     let low = Infinity;
     let high = -Infinity;

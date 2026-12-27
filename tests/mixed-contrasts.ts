@@ -190,6 +190,45 @@ async function main() {
   });
   check("fdr sets comparisonsQValues", !("error" in fdrRes) && fdrRes.comparisonsQValues === true && (fdrRes.comparisons ?? []).length === 6);
 
+  // 6. Categorical repeated factor (Prism REPEATED_MEASURES_BY_COLS):
+  // grouped Control/Treated x 5 rows x 3 replicate subjects matched
+  // across column groups, 2 missing cells kept by the REML fit.
+  const grouped: Column[] = [
+    col("Control:Y1", [10, 15, 18, 22, 25]),
+    col("Control:Y2", [11, 16, 17, 23, 24]),
+    col("Control:Y3", [9, null, 19, 21, 26]),
+    col("Treated:Y1", [13, 20, 27, 31, 36]),
+    col("Treated:Y2", [14, 21, 28, 33, 35]),
+    col("Treated:Y3", [12, 19, null, 30, 37]),
+  ];
+  const byCols = await runMixedEffects(grouped, {
+    randomStructure: "intercept",
+    subjectId: "replicate",
+    repeatedFactor: "categorical",
+    interaction: true,
+    dfMethod: "kenward-roger",
+    fixedFactors: ["Time", "Row Factor"],
+  });
+  check("by-cols categorical succeeds", !("error" in byCols), "error" in byCols ? byCols.error : undefined);
+  if (!("error" in byCols)) {
+    check(
+      "by-cols has 10 coefficients (intercept+group+4 rows+4 interactions)",
+      byCols.coefficients?.length === 10,
+      `got ${byCols.coefficients?.length}: ${byCols.coefficients?.map((c) => c.term).join("; ")}`,
+    );
+    const intercept = byCols.coefficients?.find((c) => c.term === "Intercept");
+    check("by-cols intercept near Control/Low mean 10", near(intercept?.estimate, 10, 1.5), `got ${intercept?.estimate}`);
+    check(
+      "by-cols keeps 28 of 30 observations",
+      byCols.notes.includes("28 of 30 observations used"),
+      byCols.notes,
+    );
+    check(
+      "by-cols Kenward-Roger df present",
+      byCols.coefficients?.every((c) => c.df != null && c.df > 0) === true,
+    );
+  }
+
   server.close();
   console.log(failures === 0 ? "ALL PASSED" : `${failures} FAILED`);
   process.exit(failures ? 1 : 0);

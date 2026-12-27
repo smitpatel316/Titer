@@ -10,17 +10,37 @@ import {
   fitVantHoff,
 } from "../lib/biophysics-thermo";
 
-// Exact Ea = 50 kJ/mol, A = 1e9
-const DEFAULT_ARRH = [15, 25, 35, 45].map((tempC) => ({
-  tempC,
-  rateK: 1e9 * Math.exp(-50000 / (R_GAS * (tempC + 273.15))),
-}));
+// Editable example data (Ea = 50 kJ/mol, A = 1e9); users replace with their own points.
+const DEFAULT_ARRH_TEXT = [15, 25, 35, 45]
+  .map((tempC) => `${tempC}, ${1e9 * Math.exp(-50000 / (R_GAS * (tempC + 273.15)))}`)
+  .join("\n");
 
-// Exact ΔH° = -40 kJ/mol, ΔS° = +20 J/(mol·K)
-const DEFAULT_VH = [15, 25, 35].map((tempC) => {
-  const t = tempC + 273.15;
-  return { tempC, kdMolar: Math.exp((-40000 - t * 20) / (R_GAS * t)) };
-});
+// Editable example data (ΔH° = -40 kJ/mol, ΔS° = +20 J/(mol·K)).
+const DEFAULT_VH_TEXT = [15, 25, 35]
+  .map((tempC) => {
+    const t = tempC + 273.15;
+    return `${tempC}, ${Math.exp((-40000 - t * 20) / (R_GAS * t))}`;
+  })
+  .join("\n");
+
+function parsePoints(text: string): { tempC: number; value: number }[] | { error: string } {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l, i) => ({ text: l.trim(), row: i + 1 }))
+    .filter((l) => l.text);
+  const pts: { tempC: number; value: number }[] = [];
+  for (const line of lines) {
+    const tokens = line.text.split(/[,\t;\s]+/).filter(Boolean);
+    if (tokens.length !== 2) return { error: `Row ${line.row}: expected "tempC, value".` };
+    const tempC = Number(tokens[0]);
+    const value = Number(tokens[1]);
+    if (!Number.isFinite(tempC) || !Number.isFinite(value)) {
+      return { error: `Row ${line.row}: both values must be numbers.` };
+    }
+    pts.push({ tempC, value });
+  }
+  return pts;
+}
 
 export function BiophysicsThermoDialog({
   open,
@@ -32,26 +52,46 @@ export function BiophysicsThermoDialog({
   onCreateTable?: (table: TableData) => void;
 }) {
   const [tab, setTab] = useState<"arrh" | "vh" | "ghk">("arrh");
+  const [arrhText, setArrhText] = useState(DEFAULT_ARRH_TEXT);
+  const [vhText, setVhText] = useState(DEFAULT_VH_TEXT);
   const [kIn, setKIn] = useState("140");
   const [kOut, setKOut] = useState("4");
+  const [naIn, setNaIn] = useState("12");
+  const [naOut, setNaOut] = useState("145");
+  const [clIn, setClIn] = useState("4");
+  const [clOut, setClOut] = useState("110");
+  const [tempC, setTempC] = useState("37");
+  const [pK, setPK] = useState("1");
+  const [pNa, setPNa] = useState("0.04");
+  const [pCl, setPCl] = useState("0.45");
 
-  const arrh = useMemo(() => fitArrhenius(DEFAULT_ARRH), []);
-  const vh = useMemo(() => fitVantHoff(DEFAULT_VH), []);
+  const arrh = useMemo(() => {
+    const pts = parsePoints(arrhText);
+    if ("error" in pts) return pts;
+    return fitArrhenius(pts.map((pt) => ({ tempC: pt.tempC, rateK: pt.value })));
+  }, [arrhText]);
+  const vh = useMemo(() => {
+    const pts = parsePoints(vhText);
+    if ("error" in pts) return pts;
+    return fitVantHoff(pts.map((pt) => ({ tempC: pt.tempC, kdMolar: pt.value })));
+  }, [vhText]);
   const ghk = useMemo(
     () =>
-      computeNernstGhk({
-        tempC: 37,
+      tempC.trim() === "" || pK.trim() === "" || pNa.trim() === "" || pCl.trim() === ""
+        ? { error: "Temperature and permeabilities must not be blank." }
+        : computeNernstGhk({
+        tempC: Number(tempC),
         kIn: Number(kIn),
         kOut: Number(kOut),
-        naIn: 12,
-        naOut: 145,
-        clIn: 4,
-        clOut: 110,
-        pK: 1,
-        pNa: 0.04,
-        pCl: 0.45,
+        naIn: Number(naIn),
+        naOut: Number(naOut),
+        clIn: Number(clIn),
+        clOut: Number(clOut),
+        pK: Number(pK),
+        pNa: Number(pNa),
+        pCl: Number(pCl),
       }),
-    [kIn, kOut],
+    [kIn, kOut, naIn, naOut, clIn, clOut, tempC, pK, pNa, pCl],
   );
 
   const activeTable =
@@ -109,6 +149,15 @@ export function BiophysicsThermoDialog({
           ))}
         </div>
 
+        {tab === "arrh" && (
+          <label className="flex flex-col gap-0.5 text-secondary">
+            <span>Points, one per line: temp (°C), rate constant k</span>
+            <textarea aria-label="Arrhenius points (temp C, rate k)" rows={4} value={arrhText} onChange={(e) => setArrhText(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+          </label>
+        )}
+        {tab === "arrh" && "error" in arrh && (
+          <div role="alert" className="rounded bg-control p-2 text-support-red">{arrh.error}</div>
+        )}
         {tab === "arrh" && !("error" in arrh) && (
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded bg-control p-2">
@@ -128,6 +177,15 @@ export function BiophysicsThermoDialog({
           </div>
         )}
 
+        {tab === "vh" && (
+          <label className="flex flex-col gap-0.5 text-secondary">
+            <span>Points, one per line: temp (°C), Kd (M)</span>
+            <textarea aria-label="van 't Hoff points (temp C, Kd in M)" rows={4} value={vhText} onChange={(e) => setVhText(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+          </label>
+        )}
+        {tab === "vh" && "error" in vh && (
+          <div role="alert" className="rounded bg-control p-2 text-support-red">{vh.error}</div>
+        )}
         {tab === "vh" && !("error" in vh) && (
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded bg-control p-2">
@@ -160,6 +218,23 @@ export function BiophysicsThermoDialog({
                 <span>[K⁺] out (mM)</span>
                 <input value={kOut} onChange={(e) => setKOut(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
               </label>
+              {(
+                [
+                  ["[Na⁺] in (mM)", naIn, setNaIn],
+                  ["[Na⁺] out (mM)", naOut, setNaOut],
+                  ["[Cl⁻] in (mM)", clIn, setClIn],
+                  ["[Cl⁻] out (mM)", clOut, setClOut],
+                  ["Temperature (°C)", tempC, setTempC],
+                  ["P_K (relative)", pK, setPK],
+                  ["P_Na (relative)", pNa, setPNa],
+                  ["P_Cl (relative)", pCl, setPCl],
+                ] as const
+              ).map(([label, value, setter]) => (
+                <label key={label} className="flex flex-col gap-0.5 text-secondary">
+                  <span>{label}</span>
+                  <input value={value} onChange={(e) => setter(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                </label>
+              ))}
             </div>
             {"error" in ghk ? (
               <div role="alert" className="rounded bg-control p-2 text-support-red">{ghk.error}</div>

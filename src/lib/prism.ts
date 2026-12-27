@@ -2992,6 +2992,50 @@ export async function convertPrism(
               sets: setNames,
             },
           ];
+        } else if (design === "REPEATED_MEASURES_BY_COLS") {
+          // Seq963d specimen: subjects matched across the column
+          // groups (replicate k is the same subject in every group),
+          // both factors categorical, missing cells kept — Prism's
+          // mixed-effects REML model, not the split-plot ANOVA (which
+          // drops incomplete subjects). Titer's mixed-effects engine
+          // with a categorical repeated factor is that model.
+          const rm = content.repeatedMeasures;
+          if (rm?.method !== undefined && rm.method !== "OPTIONAL")
+            warn(`the repeated-measures method ${rm.method} is not transferred — Titer fits the REML mixed-effects model.`);
+          if (rm?.zeroRandomEffect !== undefined && rm.zeroRandomEffect !== "DO_NOT_OMIT_FROM_MODEL")
+            warn(`the repeated-measures zeroRandomEffect ${rm.zeroRandomEffect} is not transferred — Titer does not omit the zero random effect.`);
+          if (rm?.useInitialValuesFromGLM !== undefined && rm.useInitialValuesFromGLM !== true)
+            warn("the repeated-measures useInitialValuesFromGLM setting is not transferred.");
+          if (rm?.removeNonPositiveRandomEffects !== undefined && rm.removeNonPositiveRandomEffects !== false)
+            warn("the repeated-measures removeNonPositiveRandomEffects setting is not transferred.");
+          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
+            warn("the post-hoc comparisons are not transferred — the mixed-effects model imports without comparisons.");
+          const dfMethod =
+            rm?.dfMethod === "KENWARD_ROGER"
+              ? "kenward-roger"
+              : rm?.dfMethod === "SATTERTHWAITE"
+                ? "satterthwaite"
+                : rm?.dfMethod === "LEGACY"
+                  ? "legacy"
+                  : undefined;
+          if (rm?.dfMethod !== undefined && dfMethod === undefined)
+            warn(`the repeated-measures df method ${rm.dfMethod} is not transferred — Kenward-Roger is used.`);
+          const factorNames = content.factorNames;
+          [nodeType, nodeParams] = [
+            "mixed-effects",
+            {
+              randomStructure: "intercept",
+              subjectId: "replicate",
+              repeatedFactor: "categorical",
+              interaction: content.options?.includeInteractionTerm !== false,
+              dfMethod: dfMethod ?? "kenward-roger",
+              fixedFactors: [
+                factorNames?.colFactor ?? "Group",
+                factorNames?.rowFactor ?? "Row",
+              ],
+              sets: setNames,
+            },
+          ];
         }
       }
       if (!nodeType || !nodeParams) {
@@ -4123,8 +4167,18 @@ export async function convertPrism(
       const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
       const warn = (message: string) =>
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      // Sweep 180: name-based set selection cannot tell apart another
+      // dataset in the table sharing an input's title (the guard the
+      // seq963 tranche above applies as setsProblem963).
+      const tableSetNames = (parentEntry?.datasetUids ?? [])
+        .map((uid) => setNameOf(uid))
+        .filter((n): n is string => n !== undefined);
       const badInputs =
-        inputNames.some((n) => n === undefined) || new Set(inputNames).size !== inputNames.length;
+        inputNames.some((n) => n === undefined) ||
+        new Set(inputNames).size !== inputNames.length ||
+        inputNames.some(
+          (n) => n !== undefined && tableSetNames.filter((m) => m === n).length > 1,
+        );
       const addNode = (analysisType: ProjectNode["analysisType"], analysisParams: Record<string, unknown>) => {
         const node: ProjectNode = {
           id: genId("analysis"),
@@ -4149,7 +4203,7 @@ export async function convertPrism(
           mc?.type !== "FDR" ||
           mc?.fdr?.test !== "BENJAMINI_KRIEGER_YEKUTIELI" ||
           typeof fdrQ !== "number" ||
-          !(fdrQ > 0)
+          !(fdrQ >= 0.01 && fdrQ <= 50)
         ) {
           report.analysesUnsupported.push(
             `${name} (MULTIPLE_TWO_SAMPLE_TESTS — test ${content.test ?? "unknown"}, correction ${mc?.type ?? "unknown"}/${mc?.fdr?.test ?? mc?.statistical?.test ?? "unknown"}; captured shape is grouped unpaired equal-SD t tests with two-stage BKY FDR, seq963d)`,
@@ -4167,12 +4221,26 @@ export async function convertPrism(
           sets: inputNames as string[],
         });
       } else if (analysisClass === "CHI2") {
-        const outcomes = [...(content.calc?.outcomes ?? [])].sort(
+        const rawOutcomes = content.calc?.outcomes ?? [];
+        const rowIdxs = rawOutcomes.map((o) => o.rowIdx);
+        // Sweep 180: duplicate/gapped/missing rowIdx would silently
+        // misalign expected counts with observed rows after sorting.
+        const rowIdxOk =
+          rowIdxs.every((r) => typeof r === "number" && Number.isInteger(r)) &&
+          new Set(rowIdxs).size === rowIdxs.length &&
+          rowIdxs.every(
+            (r) =>
+              (r as number) >= Math.min(...(rowIdxs as number[])) &&
+              (r as number) < Math.min(...(rowIdxs as number[])) + rowIdxs.length,
+          );
+        const outcomes = [...rawOutcomes].sort(
           (a, b) => (a.rowIdx ?? 0) - (b.rowIdx ?? 0),
         );
         const expected = outcomes.map((o) => o.expectedCount);
         if (
           inputs.length < 1 ||
+          inputs.length > 2 ||
+          !rowIdxOk ||
           badInputs ||
           content.data?.expectedValuesType !== "COUNTS" ||
           content.calc?.test !== "CHI_SQUARE_TEST" ||
@@ -4203,12 +4271,22 @@ export async function convertPrism(
           warn(`Prism's ${content.options.confidenceLevel}% confidence level is not transferred — Titer reports 95% intervals.`);
         addNode("simple-logistic-regression", { y: inputNames[0] as string });
       } else {
-        const variables = (content.data?.variables ?? [])
+        const rawVariables = content.data?.variables ?? [];
+        const variables = rawVariables
           .map((v) => v.col?.title)
           .filter((v): v is string => typeof v === "string" && v.length > 0);
+        // Sweep 180: a variable title that is not an imported column
+        // of the parent table (or a dropped empty title) would import
+        // a PCA over the wrong variables instead of naming it.
+        const importedColumns = new Set(
+          Object.values(parentEntry?.datasetColumns ?? {}).flat(),
+        );
         if (
+          !parentEntry ||
+          variables.length !== rawVariables.length ||
           variables.length < 2 ||
           new Set(variables).size !== variables.length ||
+          variables.some((v) => !importedColumns.has(v)) ||
           content.calc?.transform !== "STANDARDIZE_DATA"
         ) {
           report.analysesUnsupported.push(
@@ -4218,7 +4296,7 @@ export async function convertPrism(
         }
         addNode("principal-component-analysis", {
           scale: "correlation",
-          ...(typeof content.calc?.componentCount === "number" && content.calc.componentCount > 0
+          ...(typeof content.calc?.componentCount === "number" && Number.isInteger(content.calc.componentCount) && content.calc.componentCount > 0
             ? { components: content.calc.componentCount }
             : {}),
           sets: variables,

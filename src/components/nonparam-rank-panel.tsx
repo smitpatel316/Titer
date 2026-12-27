@@ -1,5 +1,5 @@
 // Nonparametric Two-Group & Paired Rank Suite Panel (Roadmap S2-30).
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   runMannWhitneySuite,
   runWilcoxonSignedRank,
@@ -9,6 +9,7 @@ function parseStrictList(raw: string): number[] | { error: string } {
   const tokens = raw.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean);
   const out: number[] = [];
   for (const tok of tokens) {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(tok)) return { error: `Invalid numeric token "${tok}".` };
     const n = Number(tok);
     if (!Number.isFinite(n)) return { error: `Invalid numeric token "${tok}".` };
     out.push(n);
@@ -17,6 +18,7 @@ function parseStrictList(raw: string): number[] | { error: string } {
 }
 
 export function NonparamRankPanel() {
+  const uid = useId().replace(/:/g, "");
   const [tab, setTab] = useState<"mw" | "wilcoxon">("mw");
   const [aText, setAText] = useState("10, 12, 11, 13, 12, 14");
   const [bText, setBText] = useState("2, 3, 4, 2, 5, 3");
@@ -37,6 +39,13 @@ export function NonparamRankPanel() {
     return runWilcoxonSignedRank(a, b);
   }, [aText, bText]);
 
+  // pValueMethod arrives with the sibling nonparam type change; optional
+  // access keeps this compiling before and after that lands.
+  const mwPValueMethod =
+    "error" in mw ? undefined : (mw as { pValueMethod?: string }).pValueMethod;
+  const wxPValueMethod =
+    "error" in wx ? undefined : (wx as { pValueMethod?: string }).pValueMethod;
+
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -54,6 +63,8 @@ export function NonparamRankPanel() {
               key={id}
               type="button"
               role="tab"
+              id={`${uid}-tab-${id}`}
+              aria-controls={`${uid}-panel-${id}`}
               aria-selected={tab === id}
               data-testid={`nr-tab-${id}`}
               onClick={() => setTab(id)}
@@ -90,9 +101,10 @@ export function NonparamRankPanel() {
         </label>
       </div>
 
+      <div role="tabpanel" id={`${uid}-panel-${tab}`} aria-labelledby={`${uid}-tab-${tab}`}>
       {tab === "mw" ? (
         "error" in mw ? (
-          <p data-testid="nr-error" className="text-support-red">
+          <p data-testid="nr-error" role="alert" className="text-support-red">
             {mw.error}
           </p>
         ) : (
@@ -109,9 +121,14 @@ export function NonparamRankPanel() {
                 <div data-testid="mw-p" className="text-regular-strong text-primary">
                   {mw.pValue < 0.0001 ? "< 0.0001" : mw.pValue.toFixed(4)}
                 </div>
+                {mwPValueMethod ? (
+                  <div data-testid="mw-p-method" className="text-secondary">
+                    {mwPValueMethod}
+                  </div>
+                ) : null}
               </div>
               <div className="rounded bg-control p-2">
-                <div className="text-secondary">HL shift (A−B)</div>
+                <div className="text-secondary">HL shift (A−B, 95% CI)</div>
                 <div data-testid="mw-hl" className="text-regular-strong text-primary">
                   {mw.hlShift.toFixed(2)} [{mw.hlCiLow.toFixed(1)}, {mw.hlCiHigh.toFixed(1)}]
                 </div>
@@ -129,7 +146,7 @@ export function NonparamRankPanel() {
           </div>
         )
       ) : "error" in wx ? (
-        <p data-testid="nr-error" className="text-support-red">
+        <p data-testid="nr-error" role="alert" className="text-support-red">
           {wx.error}
         </p>
       ) : (
@@ -146,9 +163,14 @@ export function NonparamRankPanel() {
               <div data-testid="wx-p" className="text-regular-strong text-primary">
                 {wx.pValue < 0.0001 ? "< 0.0001" : wx.pValue.toFixed(4)}
               </div>
+              {wxPValueMethod ? (
+                <div data-testid="wx-p-method" className="text-secondary">
+                  {wxPValueMethod}
+                </div>
+              ) : null}
             </div>
             <div className="rounded bg-control p-2">
-              <div className="text-secondary">Pseudomedian</div>
+              <div className="text-secondary">Pseudomedian (95% CI)</div>
               <div data-testid="wx-pseudo" className="text-regular-strong text-primary">
                 {wx.pseudomedian.toFixed(2)} [{wx.ciLow.toFixed(1)}, {wx.ciHigh.toFixed(1)}]
               </div>
@@ -165,6 +187,7 @@ export function NonparamRankPanel() {
           </p>
         </div>
       )}
+      </div>
     </section>
   );
 }

@@ -14,7 +14,7 @@ function check(name: string, fn: () => void) {
 }
 
 check("diafiltration computes exact clearance, buffer volume, and required diavolumes", () => {
-  const d = computeDiafiltration({ v0Ml: 50, diavolumes: 5, sievingCoeff: 0, targetClearancePct: 99 });
+  const d = computeDiafiltration({ v0Ml: 50, diavolumes: 5, sievingCoeff: 1, targetClearancePct: 99 });
   assert.ok(d.ok);
   assert.ok(Math.abs(d.clearancePct - (1 - Math.exp(-5)) * 100) < 1e-10);
   assert.equal(d.bufferVolMl, 250);

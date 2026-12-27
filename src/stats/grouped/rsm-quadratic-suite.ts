@@ -55,6 +55,20 @@ function parseStrictFinite(raw: string): number | null {
 }
 
 function invertMatrix(mat: number[][]): number[][] | null {
+  // Symmetric diagonal equilibration: factor scales (e.g. x ~ 1e-7) make
+  // X'X entries span ~14 orders of magnitude and an absolute pivot
+  // threshold would call a perfectly good design singular.
+  const scale = mat.map((row, i) => {
+    const d = Math.abs(row[i]);
+    return d > 0 ? 1 / Math.sqrt(d) : 1;
+  });
+  const scaled = mat.map((row, i) => row.map((v, j) => v * scale[i] * scale[j]));
+  const invScaled = invertMatrixRaw(scaled);
+  if (invScaled === null) return null;
+  return invScaled.map((row, i) => row.map((v, j) => v * scale[i] * scale[j]));
+}
+
+function invertMatrixRaw(mat: number[][]): number[][] | null {
   const n = mat.length;
   const aug = mat.map((row, i) => [
     ...row,
@@ -101,7 +115,7 @@ export function parseRsmRuns(
   let start = 0;
   let factorNames: [string, string] = ["X1", "X2"];
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 3) {
       return { ok: false, error: "Header must have 3 columns (X1, X2, Y)." };
     }
@@ -193,14 +207,14 @@ export function fitRsmQuadratic(input: {
   const dfRes = n - p;
   const msRes = ssRes / dfRes;
   const ssReg = Math.max(0, ssTot - ssRes);
-  const r2 = ssTot > 1e-15 ? Math.min(1, Math.max(0, 1 - ssRes / ssTot)) : 1;
-  const r2Adj = ssTot > 1e-15 ? 1 - (1 - r2) * ((n - 1) / dfRes) : 1;
+  const r2 = ssTot > 0 ? Math.min(1, Math.max(0, 1 - ssRes / ssTot)) : 1;
+  const r2Adj = ssTot > 0 ? 1 - (1 - r2) * ((n - 1) / dfRes) : 1;
 
   let fModel = 0;
   let pModel = 1;
-  if (msRes <= 1e-15) {
-    fModel = ssReg > 1e-12 ? Infinity : 0;
-    pModel = ssReg > 1e-12 ? 0 : 1;
+  if (msRes === 0) {
+    fModel = ssReg > 0 ? Infinity : 0;
+    pModel = ssReg > 0 ? 0 : 1;
   } else {
     fModel = ssReg / dfReg / msRes;
     pModel = Math.min(1, Math.max(0, 1 - centralFCdf(fModel, dfReg, dfRes)));
@@ -211,11 +225,11 @@ export function fitRsmQuadratic(input: {
   const terms: RsmTermRow[] = labels.map((term, j) => {
     const se = Math.sqrt(Math.max(0, msRes * invXtX[j][j]));
     const tStat =
-      se > 1e-15 ? beta[j] / se : Math.abs(beta[j]) > 1e-12 ? Math.sign(beta[j]) * 1e12 : 0;
+      se > 0 ? beta[j] / se : beta[j] !== 0 ? Math.sign(beta[j]) * 1e12 : 0;
     const pValue =
-      se > 1e-15
+      se > 0
         ? Math.min(1, Math.max(0, 2 * (1 - centralTCdf(Math.abs(tStat), dfRes))))
-        : Math.abs(beta[j]) > 1e-12
+        : beta[j] !== 0
           ? 0
           : 1;
     return {
@@ -231,7 +245,7 @@ export function fitRsmQuadratic(input: {
   // Pure error & lack-of-fit from exact replicated design points
   const groups = new Map<string, number[]>();
   for (const r of runs) {
-    const key = `${r.x1.toFixed(8)}|${r.x2.toFixed(8)}`;
+    const key = `${r.x1}|${r.x2}`;
     const bucket = groups.get(key);
     if (bucket) bucket.push(r.y);
     else groups.set(key, [r.y]);
@@ -252,9 +266,9 @@ export function fitRsmQuadratic(input: {
   if (dfPureError >= 1 && dfLackOfFit >= 1) {
     const msPe = ssPe / dfPureError;
     const msLof = ssLof / dfLackOfFit;
-    if (msPe <= 1e-15) {
-      fLackOfFit = msLof > 1e-12 ? Infinity : 0;
-      pLackOfFit = msLof > 1e-12 ? 0 : 1;
+    if (msPe === 0) {
+      fLackOfFit = msLof > 0 ? Infinity : 0;
+      pLackOfFit = msLof > 0 ? 0 : 1;
     } else {
       fLackOfFit = msLof / msPe;
       pLackOfFit = Math.min(1, Math.max(0, 1 - centralFCdf(fLackOfFit, dfLackOfFit, dfPureError)));
@@ -276,7 +290,7 @@ export function fitRsmQuadratic(input: {
   let x1Star: number | null = null;
   let x2Star: number | null = null;
   let yStar: number | null = null;
-  if (Math.abs(detB) > 1e-12) {
+  if (detB !== 0) {
     x1Star = -(b22 * b1 - 0.5 * b12 * b2) / (2 * detB);
     x2Star = -(-0.5 * b12 * b1 + b11 * b2) / (2 * detB);
     yStar =
@@ -286,9 +300,9 @@ export function fitRsmQuadratic(input: {
       b11 * x1Star * x1Star +
       b22 * x2Star * x2Star +
       b12 * x1Star * x2Star;
-    if (eigenvalues[0] < -1e-9 && eigenvalues[1] < -1e-9) {
+    if (eigenvalues[0] < 0 && eigenvalues[1] < 0) {
       stationaryType = "maximum";
-    } else if (eigenvalues[0] > 1e-9 && eigenvalues[1] > 1e-9) {
+    } else if (eigenvalues[0] > 0 && eigenvalues[1] > 0) {
       stationaryType = "minimum";
     } else {
       stationaryType = "saddle";

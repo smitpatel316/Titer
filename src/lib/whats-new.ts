@@ -39,6 +39,15 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.29.0",
+    title: "Titer 2.29.0 \u2014 Scientific Workbench grows to 164 tools, all wired for AI assistants",
+    items: [
+      "Scientific Workbench & Calculators: the searchable hub of 164 tools (Analysis menu) now includes the 84 calculators added since 2.28.0 \u2014 group-sequential boundaries, RMST, exact CIs, autocorrelation, WLS/HC3, variance homogeneity, Cochran-Bowker, 2-compartment PK, ordered trends, bioassay potency, ridge/VIF, distribution distances, cosinor, DoE factorial, permutation tests, RSM, mediation, segmented and quantile regression, Krippendorff alpha, meta-regression, PLS, PERMANOVA, Box-Cox/Yeo-Johnson, Weibull AFT, GPD extremes, crossover bioequivalence, circular-linear regression, seasonal decomposition, path analysis, LDA, Harrell C-index, propensity IPTW, zero-inflated Poisson, canonical correlation, Granger causality, GEE, Cox Schoenfeld diagnostics, DeLong ROC comparison, negative-binomial MLE, Tobit, elastic net, and lab dialogs from ADC DAR and ddPCR to HPLC method transfer and protein-stability Arrhenius \u2014 each runnable by AI assistants through titer_run_workbench_calculator with a mode per calculator (142 MCP tools, 96 on by default).",
+      "Prism import: two-way repeated-measures-by-columns mixed-effects analyses now compute with a REML engine instead of reporting as unsupported.",
+      "Sweeps 178 and 180: correctness fixes across calibration, PK, rank, reliability, assumption, paired, bench and cloning suites, plus adapter mode validation so an unknown calculator mode fails loudly instead of computing the wrong thing.",
+    ],
+  },
+  {
     version: "2.28.0",
     title: "Titer 2.28.0 \u2014 Scientific Workbench grows to 80 tools; sweep 179 correctness fixes",
     items: [
@@ -50,7 +59,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.27.0",
     title: "Titer 2.27.0 \u2014 Scientific Workbench grows to 63 tools, all wired for AI assistants",
     items: [
-      "Scientific Workbench & Calculators: the searchable hub of 63 tools (Analysis menu) now includes every calculator added since 2.25.0 \u2014 paired proportions, assumption diagnostics, PK dosing, cloning, nonparametric ranks, calibration LOD/LOQ, reliability, bench biophysics, Kruskal-Wallis/Dunn, correlation matrix, proportion trend, randomization/blinding, Welch ANOVA, Bayesian t-test, Poisson rates, viability QC, Friedman, chi-square tables, exponential decay, microbiology titers, logistic LD50, two-way ANOVA, reference intervals, FRET/microscopy, ANCOVA, Hill/Schild, parametric survival, HPLC system suitability, RM-ANOVA sphericity, Mann-Kendall/Theil-Sen/Pettitt trend, Hotelling T2/Mahalanobis and radioisotope decay \u2014 and AI assistants can run each through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Scientific Workbench & Calculators: the searchable hub of 63 tools (Analysis menu) now includes 32 calculators added since 2.25.0 \u2014 paired proportions, assumption diagnostics, PK dosing, cloning, nonparametric ranks, calibration LOD/LOQ, reliability, bench biophysics, Kruskal-Wallis/Dunn, correlation matrix, proportion trend, randomization/blinding, Welch ANOVA, Bayesian t-test, Poisson rates, viability QC, Friedman, chi-square tables, exponential decay, microbiology titers, logistic LD50, two-way ANOVA, reference intervals, FRET/microscopy, ANCOVA, Hill/Schild, parametric survival, HPLC system suitability, RM-ANOVA sphericity, Mann-Kendall/Theil-Sen/Pettitt trend, Hotelling T2/Mahalanobis and radioisotope decay \u2014 and AI assistants can run each through titer_run_workbench_calculator (142 MCP tools, 96 on by default). Correction (sweep 180): 12 further calculators whose engines were added by 2.27.0 \u2014 Cochran-Mantel-Haenszel/Woolf, circular statistics, polynomial AICc selection, gel ladder calibration, tolerance intervals, ICC repeatability, Poisson rate regression, media osmolarity, Westgard QC, Hardy-Weinberg/LD/SNP association, Finney probit and Arrhenius/van \u2019t Hoff/Nernst-GHK \u2014 were not yet reachable from the hub or MCP in 2.27.0; their wiring lands in a following release.",
     ],
   },
   {

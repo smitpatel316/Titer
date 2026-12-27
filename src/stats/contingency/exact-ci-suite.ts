@@ -112,7 +112,7 @@ export function computeProportionCis(input: ProportionCiInput): ProportionCiResu
     high: k === n ? 1 : betaQuantile(1 - alpha / 2, k + 0.5, n - k + 0.5),
   };
 
-  const ruleOfThreeUpper = k === 0 ? Math.min(1, 3 / n) : null;
+  const ruleOfThreeUpper = k === 0 ? Math.min(1, -Math.log(alpha) / n) : null;
 
   const row = (label: string, iv: IntervalPair): (string | null)[] => [
     label,
@@ -129,7 +129,7 @@ export function computeProportionCis(input: ProportionCiInput): ProportionCiResu
     row("Jeffreys Bayesian", jeffreys),
   ];
   if (ruleOfThreeUpper !== null) {
-    rows.push(["Rule of Three (95% bound)", "0.0000", "0.0000", ruleOfThreeUpper.toFixed(4), ruleOfThreeUpper.toFixed(4)]);
+    rows.push([`Rule of Three (${Math.round((1 - alpha) * 100)}% bound)`, "0.0000", "0.0000", ruleOfThreeUpper.toFixed(4), ruleOfThreeUpper.toFixed(4)]);
   }
 
   return {
