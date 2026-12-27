@@ -1,0 +1,206 @@
+// Single-Covariate Cox PH & Grambsch–Therneau Schoenfeld Residual PH Test (Roadmap S2-114).
+import { centralChiSquareCdf } from "../distributions";
+import type { TableData } from "../../store/types";
+
+export interface CoxPhRow {
+  time: number;
+  event: 0 | 1;
+  x: number;
+}
+
+export function parseStrictFinite(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const val = Number(trimmed);
+  return Number.isFinite(val) ? val : null;
+}
+
+export function parseCoxRows(
+  text: string,
+): { ok: true; rows: CoxPhRow[] } | { ok: false; error: string } {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (lines.length === 0) {
+    return { ok: false, error: "Enter rows as: time, event (0/1), x." };
+  }
+  const rows: CoxPhRow[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(/[\s,;]+/).filter(Boolean);
+    if (parts.length < 3) {
+      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      return { ok: false, error: `Line ${i + 1}: expected "time, event, x".` };
+    }
+    const t = parseStrictFinite(parts[0]);
+    const e = parseStrictFinite(parts[1]);
+    const x = parseStrictFinite(parts[2]);
+    if (t === null || e === null || x === null) {
+      if (i === 0 && rows.length === 0) continue;
+      return { ok: false, error: `Line ${i + 1}: invalid numeric value.` };
+    }
+    if (t <= 0) {
+      return { ok: false, error: `Line ${i + 1}: time must be > 0.` };
+    }
+    if (e !== 0 && e !== 1) {
+      return { ok: false, error: `Line ${i + 1}: event must be 0 or 1.` };
+    }
+    rows.push({ time: t, event: e, x });
+  }
+  if (rows.length === 0) {
+    return { ok: false, error: "No valid survival rows found." };
+  }
+  return { ok: true, rows };
+}
+
+export type CoxSchoenfeldResult =
+  | {
+      ok: true;
+      n: number;
+      events: number;
+      beta: number;
+      seBeta: number;
+      hr: number;
+      hrCiLow: number;
+      hrCiHigh: number;
+      schoenfeldChiSq: number;
+      pPhTest: number;
+      phStatus: "PH Assumption Holds" | "PH Violated (Time-Varying HR)";
+      tableData: TableData;
+    }
+  | { ok: false; error: string };
+
+export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
+  const n = rows.length;
+  if (n < 8) {
+    return { ok: false, error: "At least 8 observations are required." };
+  }
+  let events = 0;
+  for (const r of rows) {
+    if (!Number.isFinite(r.time) || r.time <= 0 || !Number.isFinite(r.x)) {
+      return { ok: false, error: "Times must be > 0 and covariates must be finite." };
+    }
+    if (r.event !== 0 && r.event !== 1) {
+      return { ok: false, error: "Event indicators must be 0 or 1." };
+    }
+    if (r.event === 1) events++;
+  }
+  if (events < 5) {
+    return { ok: false, error: "At least 5 uncensored events are required." };
+  }
+
+  const mx = rows.reduce((s, r) => s + r.x, 0) / n;
+  const sxx = rows.reduce((s, r) => s + (r.x - mx) * (r.x - mx), 0);
+  if (!(sxx > 1e-12)) {
+    return { ok: false, error: "Covariate x must have non-zero variance." };
+  }
+
+  // Breslow partial likelihood Newton–Raphson
+  let beta = 0;
+  let info = 1;
+  for (let iter = 0; iter < 25; iter++) {
+    let U = 0;
+    let I = 0;
+    for (let i = 0; i < n; i++) {
+      if (rows[i].event !== 1) continue;
+      const ti = rows[i].time;
+      let maxEta = -Infinity;
+      for (let j = 0; j < n; j++) {
+        if (rows[j].time >= ti) {
+          const eta = beta * rows[j].x;
+          if (eta > maxEta) maxEta = eta;
+        }
+      }
+      let s0 = 0;
+      let s1 = 0;
+      let s2 = 0;
+      for (let j = 0; j < n; j++) {
+        if (rows[j].time >= ti) {
+          const w = Math.exp(beta * rows[j].x - maxEta);
+          s0 += w;
+          s1 += rows[j].x * w;
+          s2 += rows[j].x * rows[j].x * w;
+        }
+      }
+      const xbar = s1 / s0;
+      U += rows[i].x - xbar;
+      I += s2 / s0 - xbar * xbar;
+    }
+    info = I;
+    if (!(I > 1e-12)) break;
+    const step = Math.max(-2, Math.min(2, U / I));
+    beta += step;
+    if (Math.abs(step) < 1e-8) break;
+  }
+
+  const seBeta = info > 1e-12 ? 1 / Math.sqrt(info) : 0;
+  const hr = Math.exp(beta);
+  const hrCiLow = Math.exp(beta - 1.96 * seBeta);
+  const hrCiHigh = Math.exp(beta + 1.96 * seBeta);
+
+  // Schoenfeld residuals & Grambsch–Therneau score test
+  const evTimes: number[] = [];
+  const schRes: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (rows[i].event !== 1) continue;
+    const ti = rows[i].time;
+    let maxEta = -Infinity;
+    for (let j = 0; j < n; j++) {
+      if (rows[j].time >= ti) {
+        const eta = beta * rows[j].x;
+        if (eta > maxEta) maxEta = eta;
+      }
+    }
+    let s0 = 0;
+    let s1 = 0;
+    for (let j = 0; j < n; j++) {
+      if (rows[j].time >= ti) {
+        const w = Math.exp(beta * rows[j].x - maxEta);
+        s0 += w;
+        s1 += rows[j].x * w;
+      }
+    }
+    evTimes.push(ti);
+    schRes.push(rows[i].x - s1 / s0);
+  }
+
+  const tBar = evTimes.reduce((s, t) => s + t, 0) / events;
+  let num = 0;
+  let sumDt2 = 0;
+  for (let i = 0; i < events; i++) {
+    const dt = evTimes[i] - tBar;
+    num += dt * schRes[i];
+    sumDt2 += dt * dt;
+  }
+  const denom = (info / events) * sumDt2;
+  const schoenfeldChiSq = denom > 1e-12 ? (num * num) / denom : 0;
+  const pPhTest = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(schoenfeldChiSq, 1)));
+  const phStatus =
+    pPhTest < 0.05 ? "PH Violated (Time-Varying HR)" : "PH Assumption Holds";
+  const fmtP = pPhTest < 1e-4 && pPhTest > 0 ? pPhTest.toExponential(2) : pPhTest.toFixed(4);
+
+  const tableData: TableData = {
+    columns: ["Metric", "Estimate", "Notes"],
+    rows: [
+      ["Coefficient (β)", beta.toFixed(4), `SE = ${seBeta.toFixed(4)}`],
+      ["Hazard Ratio (HR)", hr.toFixed(3), `95% CI [${hrCiLow.toFixed(3)}, ${hrCiHigh.toFixed(3)}]`],
+      ["GT Schoenfeld χ²", schoenfeldChiSq.toFixed(3), `df = 1, p = ${fmtP}`],
+      ["PH Diagnostic", phStatus, `${events} events / ${n} total`],
+    ],
+  };
+
+  return {
+    ok: true,
+    n,
+    events,
+    beta,
+    seBeta,
+    hr,
+    hrCiLow,
+    hrCiHigh,
+    schoenfeldChiSq,
+    pPhTest,
+    phStatus,
+    tableData,
+  };
+}
