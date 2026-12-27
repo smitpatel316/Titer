@@ -8,7 +8,10 @@ import {
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D12: PI label follows alpha; slope-sign and distance sanity; missing unknowns", () => {
   const ladder = [
     { distanceMm: 10, size: 100 }, { distanceMm: 20, size: 50 },
@@ -29,10 +32,6 @@ check("sweep179 D12: PI label follows alpha; slope-sign and distance sanity; mis
   assert.ok(!("error" in noUnknowns));
   assert.equal(noUnknowns.predictions.length, 0);
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("log-linear ladder predicts 25 mm -> 35.355 kDa and flags extrapolation", () => {
   const res = fitGelLadder({

@@ -4,7 +4,10 @@ import { runMantelHaenszel } from "../src/stats/contingency/mantel-haenszel";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D8: non-informative stratum excluded from Woolf; integer counts; infinite OR", () => {
   const res = runMantelHaenszel([
     { name: "S1", a: 20, b: 10, c: 10, d: 20 },
@@ -37,10 +40,6 @@ check("sweep179 D8: non-informative stratum excluded from Woolf; integer counts;
   ]);
   assert.ok(!("error" in noName));
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("3 homogeneous OR=4.0 strata yield exact MH OR = 4.0 and Woolf chi2 = 0", () => {
   const res = runMantelHaenszel([

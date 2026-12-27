@@ -8,7 +8,10 @@ import {
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D13: dissolved O2 temperature dependence; whole vials only", () => {
   const warm = computeIncubatorGas({ atmPressureMmHg: 760, tempC: 37, co2Pct: 5, o2Pct: 20.95 });
   const cool = computeIncubatorGas({ atmPressureMmHg: 760, tempC: 25, co2Pct: 5, o2Pct: 20.95 });
@@ -22,10 +25,6 @@ check("sweep179 D13: dissolved O2 temperature dependence; whole vials only", () 
     }),
   );
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("osmolarity computes exact 300 mOsm/L and classifies osmolarity bands (not tonicity)", () => {
   const iso = computeSolutionOsmolarity([

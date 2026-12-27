@@ -4,7 +4,10 @@ import { fitPoissonRegressionQuick } from "../src/stats/xy/poisson-regression-qu
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D9: integer counts, maxIterations validation, x-offset invariance, quasi gating", () => {
   assert.ok(
     "error" in fitPoissonRegressionQuick([
@@ -26,10 +29,6 @@ check("sweep179 D9: integer counts, maxIterations validation, x-offset invarianc
   // Not overdispersed -> quasi SE equals model SE (no silent inflation).
   assert.equal(offset.quasiSlopeSe, offset.slopeSe);
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("exact doubling rate yields IRR = 2.0, slope = ln(2), residual deviance ≈ 0", () => {
   const res = fitPoissonRegressionQuick([

@@ -4,7 +4,10 @@ import { runHotellingMahalanobis } from "../src/stats/multiple/hotelling-mahalan
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D7: small-scale features invert; raw vs unit-normalized LDA weights", () => {
   const s = Math.SQRT2;
   const base = [[-s, 0], [s, 0], [0, -s], [0, s], [0, 0]];
@@ -22,10 +25,6 @@ check("sweep179 D7: small-scale features invert; raw vs unit-normalized LDA weig
   assert.ok(Math.abs(unit.features[0]!.ldaWeightRaw - 4) < 1e-9);
   assert.ok(Math.abs(unit.features[0]!.ldaWeight - 1) < 1e-9);
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("orthogonal 2D shift with S_p = I yields exact D² = 16, T² = 40, F = 17.5", () => {
   // Centered variance of [-1, 0, 0, 0, 1] is 2/4 = 0.5; scale by sqrt(2) for variance 1.

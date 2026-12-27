@@ -7,7 +7,10 @@ import {
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D4: large-offset x SSE from scaled basis; tiny-y not declared exact", () => {
   const jitter = [0.1, -0.1, 0.08, -0.08, 0.1, -0.1, 0.08, -0.08, 0.1, -0.1];
   const big = jitter.map((j, i) => ({ x: 1e6 + i, y: 2 + 3 * i + 0.5 * i * i + j }));
@@ -22,10 +25,6 @@ check("sweep179 D4: large-offset x SSE from scaled basis; tiny-y not declared ex
   assert.equal(tres.recommendedDegree, 2);
   assert.ok(Number.isFinite(tres.models[0]!.aicc));
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("quadratic + small noise selects Degree 2 via AICc and Extra-SS F-test", () => {
   const jitter = [0.1, -0.1, 0.08, -0.08, 0.1, -0.1, 0.08, -0.08, 0.1, -0.1];

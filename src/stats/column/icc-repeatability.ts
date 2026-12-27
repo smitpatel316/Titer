@@ -249,7 +249,10 @@ export function runIccRepeatability(
     const rawIcc = avg
       ? (msR - msE) / (msR + (msC - msE) / n)
       : (msR - msE) / (msR + (k - 1) * msE + (k / n) * (msC - msE));
-    const icc = clampIcc(rawIcc);
+    // Negative variance component (msR < msE) with a non-positive
+    // denominator flips the raw ratio positive (e.g. +5); that is
+    // no reliability, never Excellent.
+    const icc = msR < msE && rawIcc > 0 ? -1 : clampIcc(rawIcc);
     const f = msE > 0 ? msR / msE : Infinity;
     const pValue = Number.isFinite(f) ? Math.max(0, Math.min(1, 1 - centralFCdf(f, dfR, dfE))) : 0;
 

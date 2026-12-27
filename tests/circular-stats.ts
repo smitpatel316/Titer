@@ -4,7 +4,10 @@ import { runCircularStats } from "../src/stats/column/circular-stats";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D3: Watson-Williams gated at low concentration; undefined mean; kappa infinity", () => {
   const g1 = [...Array(7).fill(0), ...Array(3).fill(180)];
   const g2 = [...Array(3).fill(0), ...Array(7).fill(180)];
@@ -24,10 +27,6 @@ check("sweep179 D3: Watson-Williams gated at low concentration; undefined mean; 
   assert.ok(!("error" in conc));
   assert.equal(conc.kappa, Infinity);
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("wrap-around angles around 0°/360° yield circular mean ≈ 0° and directed Rayleigh test", () => {
   const res = runCircularStats([350, 355, 0, 5, 10], { unit: "degrees" });

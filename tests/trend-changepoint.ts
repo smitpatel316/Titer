@@ -4,7 +4,10 @@ import { runTrendChangePointSuite } from "../src/stats/xy/trend-changepoint";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D5: tau-b with ties, equal-x order independence, size cap", () => {
   const tied = [1, 1, 1, 2, 2, 2, 3, 3, 3].map((y, i) => ({ x: i + 1, y }));
   const res = runTrendChangePointSuite(tied);
@@ -25,10 +28,6 @@ check("sweep179 D5: tau-b with ties, equal-x order independence, size cap", () =
     "error" in runTrendChangePointSuite(Array.from({ length: 2001 }, (_, i) => ({ x: i, y: i }))),
   );
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("linear y = 2x + 5 recovers exact Theil-Sen slope = 2, intercept = 5, tau = 1", () => {
   const pts = Array.from({ length: 12 }, (_, i) => ({ x: i + 1, y: 2 * (i + 1) + 5 }));

@@ -4,7 +4,10 @@ import { runRmSphericitySuite } from "../src/stats/column/rm-sphericity-suite";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D6: GG/Mauchly scale-invariant at 1e-6 scale; constant matrix errors", () => {
   const mat = [
     [10, 10.0, 20], [11, 11.1, 43], [12, 12.0, 19], [13, 12.9, 48],
@@ -19,10 +22,6 @@ check("sweep179 D6: GG/Mauchly scale-invariant at 1e-6 scale; constant matrix er
   assert.ok(Math.abs(base.mauchlyW - tiny.mauchlyW) < 1e-9);
   assert.ok("error" in runRmSphericitySuite([[1, 1, 1], [1, 1, 1], [1, 1, 1]]));
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("compound symmetry yields GG ε ≈ 1 and Mauchly W ≈ 1", () => {
   const mat = [

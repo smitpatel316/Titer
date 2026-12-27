@@ -4,7 +4,10 @@ import { runIccRepeatability } from "../src/stats/column/icc-repeatability";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D2: degenerate negative-ICC matrix is clamped, never Excellent; identical matrix errors", () => {
   const res = runIccRepeatability([[1, 3], [3, 1], [2, 2], [1, 3], [3, 1]]);
   assert.ok(!("error" in res));
@@ -17,10 +20,6 @@ check("sweep179 D2: degenerate negative-ICC matrix is clamped, never Excellent; 
   assert.ok(res.warnings.length >= 1);
   assert.ok("error" in runIccRepeatability([[2, 2], [2, 2], [2, 2]]));
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("Shrout & Fleiss (1979) 6x4 benchmark matches all 5 published ICC values", () => {
   const mat = [

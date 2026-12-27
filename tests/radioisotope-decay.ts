@@ -8,7 +8,10 @@ import {
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  
+  console.log(`ok   ${name}`);
+  passed++;
+}
+
 check("sweep179 D11: target validation, invalid unit, SA timing and hot-basis stock volume", () => {
   assert.ok(
     "error" in computeIsotopeDecay({
@@ -32,10 +35,6 @@ check("sweep179 D11: target validation, invalid unit, SA timing and hot-basis st
   assert.ok(!("error" in hot));
   assert.ok(hot.stockVolumeNeededUl !== null && Math.abs(hot.stockVolumeNeededUl - 1000) < 1e-9);
 });
-
-console.log(`ok   ${name}`);
-  passed++;
-}
 
 check("decay gives exact 50% at 1 half-life and 200% at -1 half-life", () => {
   const fwd = computeIsotopeDecay({ initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 });
