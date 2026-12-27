@@ -78,7 +78,7 @@ check("brunner-munzel separation exact p floor", () => {
 });
 check("isotonic constant y R2 undefined, pMono 1", () => {
   const r = fitIsotonicPava({
-    points: [{ x: 1, y: 5 }, { x: 2, y: 5 }, { x: 3, y: 5 }],
+    points: [{ x: 1, y: 5 }, { x: 2, y: 5 }, { x: 3, y: 5 }, { x: 4, y: 5 }],
     direction: "increasing",
     nPerm: 100,
   });

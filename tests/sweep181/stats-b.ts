@@ -12,8 +12,8 @@ function check(name: string, fn: () => void) { fn(); console.log(`ok   ${name}`)
 
 check("DeLong complete separation opposite directions: z=+/-Inf, p=0 (not z=0, p=1)", () => {
   const rows = [
-    ...[10, 11, 12].map((v) => ({ label: 1 as const, scoreA: v, scoreB: v - 10 })),
-    ...[0, 1, 2].map((v) => ({ label: 0 as const, scoreA: v, scoreB: v + 10 })),
+    ...[10, 11, 12, 13, 14].map((v) => ({ label: 1 as const, scoreA: v, scoreB: v - 10 })),
+    ...[0, 1, 2, 3, 4].map((v) => ({ label: 0 as const, scoreA: v, scoreB: v + 10 })),
   ];
   const res = compareRocDeLong(rows);
   assert.ok(res.ok && res.aucA === 1 && res.aucB === 0 && res.seDiff === 0);

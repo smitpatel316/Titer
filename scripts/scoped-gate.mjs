@@ -99,6 +99,7 @@ const legs = new Map([
   ["oligo-pcr", [npm, "run", "test:oligo-pcr"]],
   ["lab-workbench", [npm, "run", "test:lab-workbench"]],
   ["sweep180", [npm, "run", "test:sweep180"]],
+  ["sweep181", [npm, "run", "test:sweep181"]],
   ["adc-dar-calculator", [npm, "run", "test:adc-dar-calculator"]],
   ["antimicrobial-mic-fic", [npm, "run", "test:antimicrobial-mic-fic"]],
   ["box-cox-yeo-johnson", [npm, "run", "test:box-cox-yeo-johnson"]],

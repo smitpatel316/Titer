@@ -50,7 +50,7 @@ export function computeDdpcrConcentration(input: {
   }
 
   const pPos = positiveDroplets / totalDroplets;
-  const cpd = -Math.log(1 - pPos);
+  const cpd = -Math.log(1 - pPos) + 0; // +0 normalizes -0 at pPos=0
   const scale = (1 / (dropletVolNl * 1e-3)) * dilutionFactor; // 1 nL = 1e-3 µL
   const copiesPerUl = cpd * scale;
 
@@ -65,7 +65,7 @@ export function computeDdpcrConcentration(input: {
     denom;
   const pLo = Math.max(0, centre - half);
   const pHi = Math.min(1 - 1e-12, centre + half);
-  const ciLowCopiesUl = -Math.log(1 - pLo) * scale;
+  const ciLowCopiesUl = -Math.log(1 - pLo) * scale + 0;
   const ciHighCopiesUl = -Math.log(1 - pHi) * scale;
   const saturationWarning = pPos > 0.95;
 

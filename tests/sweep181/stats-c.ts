@@ -117,7 +117,7 @@ check("PK oral ka/ke both ~1e-7 uses exact formula, not ka=ke limit", () => {
     vdL: 10,
     clLPerHr: 2e-6, // ke = 2e-7
     kaPerHr: 1e-7,
-    tauHr: 1e7,
+    tauHr: 1e9, // ke*tau=200: no accumulation, CssMax = single-dose Cmax
     nDoses: 1,
   });
   assert.ok(!("error" in res));
