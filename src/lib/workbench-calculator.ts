@@ -145,6 +145,20 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "radioisotope-decay": { initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 },
 };
 
+/** Sweep 180 (extends sweep 179 A4 to the 2.27.0 cases): adapter-level
+ *  mode fields are validated here, not by the engines — an unknown mode
+ *  used to fall through to a default calculator and return success for
+ *  the wrong computation. An omitted mode keeps the historical default. */
+function modeOf(input: Obj, allowed: readonly string[], fallback: string): string {
+  const mode = input.mode;
+  if (mode === undefined || mode === null) return fallback;
+  if (typeof mode !== "string" || !allowed.includes(mode))
+    throw new Error(
+      `input.mode must be one of ${allowed.map((m) => JSON.stringify(m)).join(", ")}; got ${JSON.stringify(mode)}.`,
+    );
+  return mode;
+}
+
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
   const input = obj(rawInput ?? {});
   const known = WORKBENCH_TOOLS.some((t) => t.id === toolId);
@@ -155,7 +169,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
     switch (toolId) {
       case "enzyme-kinetics": return analyzeEnzymeKinetics(arr(input.points, "points"), input);
       case "receptor-binding":
-        return input.mode === "schild"
+        return modeOf(input, ["cheng-prusoff", "schild"], "cheng-prusoff") === "schild"
           ? computeSchildRegression(arr(input.points, "points"), input)
           : computeChengPrusoff(input as never);
       case "growth-kinetics": return analyzeExponentialGrowth(arr(input.points, "points"), input);
@@ -164,20 +178,30 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "dose-response-quick": return fitDoseResponse4PL(arr(input.points, "points"), input);
       case "protein-assay": return analyzeProteinAssay(arr(input.standards, "standards"), arr(input.unknowns ?? [], "unknowns"), input.options);
       case "buffer-calculator": return computeBufferRecipe(input as never);
-      case "oligo-pcr":
-        if (input.mode === "convert") return convertNucleicAcid(input as never);
-        if (input.mode === "pcr-mix") return computePcrMasterMix(input as never);
+      case "oligo-pcr": {
+        const mode = modeOf(input, ["oligo", "convert", "pcr-mix"], "oligo");
+        if (mode === "convert") return convertNucleicAcid(input as never);
+        if (mode === "pcr-mix") return computePcrMasterMix(input as never);
         return analyzeOligo(String(input.sequence ?? ""), input.saltMm);
+      }
       case "cell-seeding": return computeCellSeedingPlan(input as never);
       case "serial-dilution": return buildSerialDilutionRecipe(input as never);
-      case "bio-unit-converter":
-        if (input.mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
-        if (input.mode === "c1v1") return solveC1V1(input as never);
+      case "bio-unit-converter": {
+        const mode = modeOf(input, ["convert", "stock-mass", "c1v1"], "convert");
+        if (mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
+        if (mode === "c1v1") return solveC1V1(input as never);
         return { value: convertConcentration(input.value, input.from, input.to, input.mwDa), from: input.from, to: input.to };
+      }
       case "qpcr-ddct": return computeQpcrDdct(arr(input.samples, "samples"), input.options ?? {});
       case "western-blot": return normalizeWesternBlot(arr(input.lanes, "lanes"), input.options ?? {});
       case "plate-layout": {
-        let layout = createPlateLayout(input.format === 384 ? 384 : 96, Boolean(input.excludeEdgeWells));
+        if (input.format !== undefined && input.format !== 96 && input.format !== 384)
+          throw new Error(`input.format must be 96 or 384; got ${JSON.stringify(input.format)}.`);
+        if (input.excludeEdgeWells !== undefined && typeof input.excludeEdgeWells !== "boolean")
+          throw new Error(
+            `input.excludeEdgeWells must be a boolean; got ${JSON.stringify(input.excludeEdgeWells)}.`,
+          );
+        let layout = createPlateLayout(input.format ?? 96, input.excludeEdgeWells ?? false);
         for (const a of arr(input.assignments ?? [], "assignments")) {
           layout = assignWellRole(layout, arr(a.wells, "assignments[].wells"), a.role, a.label ?? "");
         }
@@ -191,7 +215,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "passing-bablok": return runPassingBablok(arr(input.x, "x"), arr(input.y, "y"), input);
       case "method-agreement": return computeMethodAgreement(arr(input.reference, "reference"), arr(input.candidate, "candidate"), input);
       case "roc-cutoff":
-        return input.mode === "paired-delong"
+        return modeOf(input, ["single", "paired-delong"], "single") === "paired-delong"
           ? comparePairedRocCurves(arr(input.labels, "labels"), arr(input.scoresA, "scoresA"), arr(input.scoresB, "scoresB"), input.positive, input.alpha)
           : analyzeRocCutoffs(arr(input.pairs, "pairs"), input.positive, input.options ?? input);
       case "diagnostic-accuracy": return computeDiagnosticAccuracy(input as never, input.options ?? input);
@@ -199,15 +223,15 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "noninferiority-tost": return runNonInferiorityTost(input as never);
       case "power-suite": return computePowerSuite(input as never);
       case "survival-power":
-        return input.mode === "power-for-events"
+        return modeOf(input, ["sample-size", "power-for-events"], "sample-size") === "power-for-events"
           ? { power: computeSurvivalPowerForEvents(input.events, input.hazardRatio, input) }
           : computeSurvivalSampleSize(input as never);
       case "effect-sizes":
-        return input.mode === "nnt"
+        return modeOf(input, ["two-group", "nnt"], "two-group") === "nnt"
           ? computeNntFromRates(input.controlRate, input.treatmentRate)
           : computeTwoGroupEffectSizes(input as never);
       case "bootstrap-ci":
-        return input.mode === "permutation"
+        return modeOf(input, ["bootstrap", "bootstrap-ci", "permutation"], "bootstrap") === "permutation"
           ? runTwoGroupPermutationTest(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input)
           : computeBootstrapCi(arr(input.values, "values"), input);
       case "km-logrank":
@@ -220,75 +244,87 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "plate-qc": return computePlateQc(input as never);
       case "manuscript-stats": return formatManuscriptStats(arr(input.comparisons, "comparisons"), input.options ?? input);
       case "paired-proportions":
-        return input.mode === "cochran-q"
+        return modeOf(input, ["mcnemar", "cochran-q"], "mcnemar") === "cochran-q"
           ? runCochransQ(arr(input.matrix, "matrix"), input.conditionNames, input.alpha)
           : runMcNemarTest(input as never);
       case "assumption-diagnostics": return runAssumptionDiagnostics(arr(input.groups, "groups"), input.options);
       case "pk-dosing": return simulatePkDosing(input as never);
       case "cloning-calculator":
-        return input.mode === "transformation" ? computeTransformationEfficiency(input as never) : computeLigationPlan(input as never);
+        return modeOf(input, ["ligation", "transformation"], "ligation") === "transformation" ? computeTransformationEfficiency(input as never) : computeLigationPlan(input as never);
       case "nonparam-rank":
-        return input.mode === "wilcoxon"
+        return modeOf(input, ["mann-whitney", "wilcoxon"], "mann-whitney") === "wilcoxon"
           ? runWilcoxonSignedRank(arr(input.before ?? input.a, "before"), arr(input.after ?? input.b, "after"), input.alpha)
           : runMannWhitneySuite(arr(input.a, "a"), arr(input.b, "b"), input.alpha);
       case "calibration-lod": return analyzeCalibrationCurve(arr(input.standards, "standards"), input.options ?? {});
       case "reliability-suite":
-        return input.mode === "fleiss-kappa"
+        return modeOf(input, ["cronbach-alpha", "fleiss-kappa"], "cronbach-alpha") === "fleiss-kappa"
           ? computeFleissKappa(arr(input.matrix, "matrix"), input.alpha)
           : computeCronbachAlpha(arr(input.matrix, "matrix"));
-      case "bench-biophysics":
-        if (input.mode === "uv") return analyzeNucleicAcidUv(input as never);
-        if (input.mode === "beer-lambert") return computeBeerLambert(input as never);
+      case "bench-biophysics": {
+        const mode = modeOf(input, ["centrifuge", "uv", "beer-lambert"], "centrifuge");
+        if (mode === "uv") return analyzeNucleicAcidUv(input as never);
+        if (mode === "beer-lambert") return computeBeerLambert(input as never);
         return convertCentrifuge(input as never);
+      }
       case "kruskal-dunn": return runKruskalDunn(arr(input.groups, "groups"), input.options ?? {});
       case "correlation-suite":
-        return input.mode === "partial"
+        return modeOf(input, ["matrix", "partial"], "matrix") === "partial"
           ? computePartialCorrelation(arr(input.x, "x"), arr(input.y, "y"), arr(input.zControl ?? input.z, "zControl"))
           : computeCorrelationMatrix(arr(input.variables, "variables"), input.method ?? "pearson");
       case "proportion-trend":
-        return input.mode === "trend"
+        return modeOf(input, ["proportion-cis", "trend"], "proportion-cis") === "trend"
           ? runCochranArmitageTrend(arr(input.groups, "groups"), input.alpha)
           : computeProportionCis(input as never);
       case "randomization-blinding": return generateRandomizationPlan(input as never);
       case "welch-anova": return runWelchAnovaSuite(arr(input.groups, "groups"), input.options ?? {});
       case "bayes-t": return runJzsBayesTTest(input as never);
       case "poisson-rates":
-        return input.mode === "single" ? computeSinglePoissonRate(input as never) : comparePoissonRates(input as never);
+        return modeOf(input, ["compare", "single"], "compare") === "single" ? computeSinglePoissonRate(input as never) : comparePoissonRates(input as never);
       case "viability-assay": return analyzeViabilityAssay(input as never);
       case "friedman-posthoc": return runFriedmanPostHoc(arr(input.matrix, "matrix"), input.options ?? {});
       case "chisq-table":
-        return input.mode === "goodness-of-fit"
+        return modeOf(input, ["contingency", "goodness-of-fit"], "contingency") === "goodness-of-fit"
           ? runGoodnessOfFit(arr(input.observed, "observed"), arr(input.expectedWeights, "expectedWeights"), input.alpha)
           : analyzeContingencyTable(arr(input.table, "table"));
       case "exp-decay": return fitExponentialDecay(arr(input.points, "points"), input.options ?? {});
-      case "microbiology-titer":
-        if (input.mode === "tcid50") return computeReedMuenchTcid50(arr(input.dilutions, "dilutions"), input.inoculumMl);
-        if (input.mode === "moi") return computeMoiPlan(input as never);
+      case "microbiology-titer": {
+        const mode = modeOf(input, ["cfu", "tcid50", "moi"], "cfu");
+        if (mode === "tcid50") return computeReedMuenchTcid50(arr(input.dilutions, "dilutions"), input.inoculumMl);
+        if (mode === "moi") return computeMoiPlan(input as never);
         return computeCfuTiter(arr(input.plates, "plates"));
+      }
       case "logistic-quick": return fitLogisticQuick(arr(input.rows, "rows"), input.options ?? {});
       case "two-way-anova": return runTwoWayAnovaSuite(arr(input.cells, "cells"), input.options ?? {});
       case "reference-intervals": return computeReferenceIntervals(arr(input.values, "values"), input.options ?? {});
-      case "spectroscopy-optics":
-        if (input.mode === "resolution") return computeMicroscopyResolution(input as never);
-        if (input.mode === "dol") return computeDegreeOfLabeling(input as never);
+      case "spectroscopy-optics": {
+        const mode = modeOf(input, ["distance", "resolution", "dol"], "distance");
+        if (mode === "resolution") return computeMicroscopyResolution(input as never);
+        if (mode === "dol") return computeDegreeOfLabeling(input as never);
         return computeFret(input as never);
+      }
       case "ancova-suite": return runAncovaSuite(arr(input.groups, "groups"), input.options ?? {});
-      case "hill-schild-pd":
-        if (input.mode === "schild") return fitSchildRegression(arr(input.points, "points"), input.options ?? {});
-        if (input.mode === "hill") return fitHillCooperativity(arr(input.points, "points"), input.options ?? {});
+      case "hill-schild-pd": {
+        const mode = modeOf(input, ["cheng-prusoff", "schild", "hill"], "cheng-prusoff");
+        if (mode === "schild") return fitSchildRegression(arr(input.points, "points"), input.options ?? {});
+        if (mode === "hill") return fitHillCooperativity(arr(input.points, "points"), input.options ?? {});
         return computeChengPrusoffKi(input as never);
+      }
       case "parametric-survival": return fitParametricSurvival(arr(input.observations, "observations"), input.options ?? {});
-      case "chromatography-qc":
-        if (input.mode === "resolution") return computePeakResolution(input as never);
-        if (input.mode === "rsd") return computeInjectionRsd(input as never);
+      case "chromatography-qc": {
+        const mode = modeOf(input, ["peak", "resolution", "rsd"], "peak");
+        if (mode === "resolution") return computePeakResolution(input as never);
+        if (mode === "rsd") return computeInjectionRsd(input as never);
         return computeChromatographyPeak(input as never);
+      }
       case "rm-sphericity": return runRmSphericitySuite(arr(input.matrix, "matrix"), input.options ?? {});
       case "trend-changepoint": return runTrendChangePointSuite(arr(input.points, "points"), input.options ?? {});
       case "hotelling-mahalanobis": return runHotellingMahalanobis(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input.options ?? {});
-      case "radioisotope-decay":
-        if (input.mode === "convert") return convertRadioactivity(input.value, input.unit);
-        if (input.mode === "specific-activity") return computeSpecificActivity(input as never);
+      case "radioisotope-decay": {
+        const mode = modeOf(input, ["decay", "convert", "specific-activity"], "decay");
+        if (mode === "convert") return convertRadioactivity(input.value, input.unit);
+        if (mode === "specific-activity") return computeSpecificActivity(input as never);
         return computeIsotopeDecay(input as never);
+      }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {
