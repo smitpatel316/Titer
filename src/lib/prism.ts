@@ -4080,6 +4080,150 @@ export async function convertPrism(
         childOrder[parentId].push(node.id);
         report.analyses.push(name);
       }
+    } else if (
+      analysisClass === "MULTIPLE_TWO_SAMPLE_TESTS" ||
+      analysisClass === "CHI2" ||
+      analysisClass === "SIMPLE_LOGISTIC_REGRESSION" ||
+      analysisClass === "PCA"
+    ) {
+      // Seq963d specimens (real Prism 11.2, captured Dec 26): grouped
+      // multiple unpaired t (equal SD, FDR two-stage BKY Q=1%), parts-
+      // of-whole chi-square goodness of fit vs expected counts, XY
+      // simple logistic on a single Y, and PCA on standardized MV
+      // variables. Only those captured shapes import; anything else
+      // is named unsupported, never guessed.
+      const content = (params?.content ?? {}) as {
+        test?: string;
+        multipleComparisons?: {
+          type?: string;
+          fdr?: { test?: string; options?: { discoveryLevel?: number } };
+          statistical?: { test?: string };
+        };
+        data?: {
+          expectedValuesType?: string;
+          variables?: { col?: { title?: string } }[];
+        };
+        calc?: {
+          test?: string;
+          transform?: string;
+          componentCount?: number;
+          outcomes?: { rowIdx?: number; expectedCount?: number }[];
+        };
+        options?: { swapDirection?: boolean; confidenceLevel?: number };
+      };
+      const parentEntry = prismIndex.tables.find((t) => t.nodeId === parentId);
+      const inputs = sheet.inputDataSets ?? [];
+      const setNameOf = (uid: string | undefined): string | undefined => {
+        if (!uid || !parentEntry) return undefined;
+        const cols = parentEntry.datasetColumns[uid];
+        if (!cols?.length) return undefined;
+        if (parentEntry.format === "grouped") return cols[0].split(":")[0];
+        return cols.length > 1 ? cols[0].replace(/_MEAN$/, "") : cols[0];
+      };
+      const inputNames = inputs.map((ds) => setNameOf(inputDatasetUid(ds)));
+      const warn = (message: string) =>
+        issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
+      const badInputs =
+        inputNames.some((n) => n === undefined) || new Set(inputNames).size !== inputNames.length;
+      const addNode = (analysisType: string, analysisParams: Record<string, unknown>) => {
+        const node: ProjectNode = {
+          id: genId("analysis"),
+          type: "analysis",
+          name,
+          parentId,
+          analysisType,
+          analysisParams: analysisParams as AnalysisParams,
+        };
+        nodes[node.id] = node;
+        childOrder[parentId].push(node.id);
+        report.analyses.push(name);
+      };
+      if (analysisClass === "MULTIPLE_TWO_SAMPLE_TESTS") {
+        const mc = content.multipleComparisons;
+        const fdrQ = mc?.fdr?.options?.discoveryLevel;
+        if (
+          parentEntry?.format !== "grouped" ||
+          inputs.length !== 2 ||
+          badInputs ||
+          content.test !== "MULTIPLE_UNPAIRED_TWO_SAMPLE_EQUAL_SD_TESTS" ||
+          mc?.type !== "FDR" ||
+          mc?.fdr?.test !== "BENJAMINI_KRIEGER_YEKUTIELI" ||
+          typeof fdrQ !== "number" ||
+          !(fdrQ > 0)
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (MULTIPLE_TWO_SAMPLE_TESTS — test ${content.test ?? "unknown"}, correction ${mc?.type ?? "unknown"}/${mc?.fdr?.test ?? mc?.statistical?.test ?? "unknown"}; captured shape is grouped unpaired equal-SD t tests with two-stage BKY FDR, seq963d)`,
+          );
+          continue;
+        }
+        if (content.options?.swapDirection === true)
+          warn("the swapped comparison direction is not transferred — Titer reports the first group minus the second.");
+        addNode("multiple-t-tests", {
+          paired: false,
+          gaussian: true,
+          pooledSd: true,
+          correction: "fdr-bky",
+          q: fdrQ,
+          sets: inputNames as string[],
+        });
+      } else if (analysisClass === "CHI2") {
+        const outcomes = [...(content.calc?.outcomes ?? [])].sort(
+          (a, b) => (a.rowIdx ?? 0) - (b.rowIdx ?? 0),
+        );
+        const expected = outcomes.map((o) => o.expectedCount);
+        if (
+          inputs.length < 1 ||
+          badInputs ||
+          content.data?.expectedValuesType !== "COUNTS" ||
+          content.calc?.test !== "CHI_SQUARE_TEST" ||
+          expected.length < 2 ||
+          expected.some((v) => typeof v !== "number" || !Number.isFinite(v) || v <= 0)
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (CHI2 — expected type ${content.data?.expectedValuesType ?? "unknown"}, test ${content.calc?.test ?? "unknown"}; captured shape is chi-square goodness of fit vs expected counts, seq963d)`,
+          );
+          continue;
+        }
+        addNode("chi-square-gof", {
+          expectedMode: "counts",
+          expectedValues: expected as number[],
+          sets: [inputNames[0] as string],
+        });
+      } else if (analysisClass === "SIMPLE_LOGISTIC_REGRESSION") {
+        if (parentEntry?.format !== "xy" || inputs.length !== 1 || badInputs) {
+          report.analysesUnsupported.push(
+            `${name} (SIMPLE_LOGISTIC_REGRESSION — source table ${parentEntry?.format ?? "unknown"}, ${inputs.length} input dataset(s); captured shape is one Y dataset on an XY table, seq963d)`,
+          );
+          continue;
+        }
+        if (
+          typeof content.options?.confidenceLevel === "number" &&
+          content.options.confidenceLevel !== 95
+        )
+          warn(`Prism's ${content.options.confidenceLevel}% confidence level is not transferred — Titer reports 95% intervals.`);
+        addNode("simple-logistic-regression", { y: inputNames[0] as string });
+      } else {
+        const variables = (content.data?.variables ?? [])
+          .map((v) => v.col?.title)
+          .filter((v): v is string => typeof v === "string" && v.length > 0);
+        if (
+          variables.length < 2 ||
+          new Set(variables).size !== variables.length ||
+          content.calc?.transform !== "STANDARDIZE_DATA"
+        ) {
+          report.analysesUnsupported.push(
+            `${name} (PCA — transform ${content.calc?.transform ?? "unknown"}, ${variables.length} variable(s); captured shape is standardized variables, seq963d)`,
+          );
+          continue;
+        }
+        addNode("principal-component-analysis", {
+          scale: "correlation",
+          ...(typeof content.calc?.componentCount === "number" && content.calc.componentCount > 0
+            ? { components: content.calc.componentCount }
+            : {}),
+          sets: variables,
+        });
+      }
     } else {
       report.analysesUnsupported.push(`${name} (${analysisClass || "unknown analysis class"} — Prism import mapping unavailable)`);
     }
