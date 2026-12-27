@@ -41,6 +41,38 @@ import { ElisaCurveDialog } from "./elisa-curve-dialog";
 import { QpcrDialog } from "./qpcr-dialog";
 import { WesternBlotDialog } from "./western-blot-dialog";
 import { PlateLayoutDialog } from "./plate-layout-dialog";
+import { PairedProportionsPanel } from "./paired-proportions-panel";
+import { AssumptionDiagnosticsPanel } from "./assumption-diagnostics-panel";
+import { PkDosingPanel } from "./pk-dosing-panel";
+import { CloningCalculatorDialog } from "./cloning-calculator-dialog";
+import { NonparamRankPanel } from "./nonparam-rank-panel";
+import { CalibrationLodPanel } from "./calibration-lod-panel";
+import { ReliabilitySuitePanel } from "./reliability-suite-panel";
+import { BenchBiophysicsDialog } from "./bench-biophysics-dialog";
+import { KruskalDunnPanel } from "./kruskal-dunn-panel";
+import { CorrelationSuitePanel } from "./correlation-suite-panel";
+import { ProportionTrendPanel } from "./proportion-trend-panel";
+import { RandomizationDialog } from "./randomization-dialog";
+import { WelchAnovaPanel } from "./welch-anova-panel";
+import { BayesTPanel } from "./bayes-t-panel";
+import { PoissonRatesPanel } from "./poisson-rates-panel";
+import { ViabilityAssayDialog } from "./viability-assay-dialog";
+import { FriedmanPostHocPanel } from "./friedman-posthoc-panel";
+import { ChisqTablePanel } from "./chisq-table-panel";
+import { ExpDecayPanel } from "./exp-decay-panel";
+import { MicrobiologyTiterDialog } from "./microbiology-titer-dialog";
+import { LogisticQuickPanel } from "./logistic-quick-panel";
+import { TwoWayAnovaPanel } from "./two-way-anova-panel";
+import { ReferenceIntervalsPanel } from "./reference-intervals-panel";
+import { SpectroscopyOpticsDialog } from "./spectroscopy-optics-dialog";
+import { AncovaSuitePanel } from "./ancova-suite-panel";
+import { HillSchildPanel } from "./hill-schild-panel";
+import { ParametricSurvivalPanel } from "./parametric-survival-panel";
+import { ChromatographyQcDialog } from "./chromatography-qc-dialog";
+import { RmSphericityPanel } from "./rm-sphericity-panel";
+import { TrendChangePointPanel } from "./trend-changepoint-panel";
+import { HotellingMahalanobisPanel } from "./hotelling-mahalanobis-panel";
+import { RadioisotopeDecayDialog } from "./radioisotope-decay-dialog";
 
 export function LabWorkbenchDialog({
   open,
@@ -148,6 +180,54 @@ export function LabWorkbenchDialog({
         );
       case "plate-qc":
         return <PlateQcPanel />;
+      case "paired-proportions":
+        return <PairedProportionsPanel />;
+      case "assumption-diagnostics":
+        return <AssumptionDiagnosticsPanel />;
+      case "pk-dosing":
+        return <PkDosingPanel onCreateTable={createTable("PK dosing")} />;
+      case "nonparam-rank":
+        return <NonparamRankPanel />;
+      case "calibration-lod":
+        return <CalibrationLodPanel onCreateTable={createTable("Calibration")} />;
+      case "reliability-suite":
+        return <ReliabilitySuitePanel />;
+      case "kruskal-dunn":
+        return <KruskalDunnPanel onCreateTable={createTable("Kruskal-Wallis")} />;
+      case "correlation-suite":
+        return <CorrelationSuitePanel onCreateTable={createTable("Correlation")} />;
+      case "proportion-trend":
+        return <ProportionTrendPanel />;
+      case "welch-anova":
+        return <WelchAnovaPanel onCreateTable={createTable("Welch ANOVA")} />;
+      case "bayes-t":
+        return <BayesTPanel />;
+      case "poisson-rates":
+        return <PoissonRatesPanel />;
+      case "friedman-posthoc":
+        return <FriedmanPostHocPanel onCreateTable={createTable("Friedman")} />;
+      case "chisq-table":
+        return <ChisqTablePanel onCreateTable={createTable("Chi-square")} />;
+      case "exp-decay":
+        return <ExpDecayPanel />;
+      case "logistic-quick":
+        return <LogisticQuickPanel onCreateTable={createTable("Logistic regression")} />;
+      case "two-way-anova":
+        return <TwoWayAnovaPanel onCreateTable={createTable("Two-way ANOVA")} />;
+      case "reference-intervals":
+        return <ReferenceIntervalsPanel onCreateTable={createTable("Reference intervals")} />;
+      case "ancova-suite":
+        return <AncovaSuitePanel onCreateTable={createTable("ANCOVA")} />;
+      case "hill-schild-pd":
+        return <HillSchildPanel onCreateTable={createTable("Hill/Schild")} />;
+      case "parametric-survival":
+        return <ParametricSurvivalPanel onCreateTable={createTable("Parametric survival")} />;
+      case "rm-sphericity":
+        return <RmSphericityPanel onCreateTable={createTable("RM-ANOVA sphericity")} />;
+      case "trend-changepoint":
+        return <TrendChangePointPanel onCreateTable={createTable("Trend / change-point")} />;
+      case "hotelling-mahalanobis":
+        return <HotellingMahalanobisPanel onCreateTable={createTable("Hotelling T2")} />;
       default:
         return null;
     }
@@ -294,6 +374,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "plate-layout"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Plate map")}
+      />
+      <CloningCalculatorDialog
+        open={openDialogId === "cloning-calculator"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cloning")}
+      />
+      <BenchBiophysicsDialog
+        open={openDialogId === "bench-biophysics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bench biophysics")}
+      />
+      <RandomizationDialog
+        open={openDialogId === "randomization-blinding"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Randomization")}
+      />
+      <ViabilityAssayDialog
+        open={openDialogId === "viability-assay"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Viability assay")}
+      />
+      <MicrobiologyTiterDialog
+        open={openDialogId === "microbiology-titer"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Microbiology titer")}
+      />
+      <SpectroscopyOpticsDialog
+        open={openDialogId === "spectroscopy-optics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Spectroscopy")}
+      />
+      <ChromatographyQcDialog
+        open={openDialogId === "chromatography-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Chromatography QC")}
+      />
+      <RadioisotopeDecayDialog
+        open={openDialogId === "radioisotope-decay"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Radioisotope decay")}
       />
     </>
   );

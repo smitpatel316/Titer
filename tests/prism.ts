@@ -856,6 +856,102 @@ if (corpusDir) {
     dupImport.report.analysesUnsupported.join("; "),
   );
 
+  // Seq963d (Dec 26 specimens): multiple-t / CHI2 GOF / simple logistic /
+  // PCA captured shapes import; an uncaptured variant stays named.
+  const mtImport = await convertPrism(new Uint8Array(await buildPrism({
+    ...groupedSpec,
+    analyses: [{
+      title: "Multiple t", analysisClass: "MULTIPLE_TWO_SAMPLE_TESTS",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }],
+      params: { content: {
+        test: "MULTIPLE_UNPAIRED_TWO_SAMPLE_EQUAL_SD_TESTS",
+        multipleComparisons: { type: "FDR", fdr: { test: "BENJAMINI_KRIEGER_YEKUTIELI", options: { discoveryLevel: 1 } } },
+      } },
+    }],
+  })), "multiple-t.prism");
+  const mtParams = JSON.stringify(analysesOf(mtImport)[0]?.analysisParams ?? {});
+  check(
+    "seq963d grouped multiple-t imports as multiple-t-tests (BKY FDR Q=1)",
+    analysesOf(mtImport)[0]?.analysisType === "multiple-t-tests" &&
+      mtParams.includes('"correction":"fdr-bky"') && mtParams.includes('"q":1') &&
+      mtParams.includes('"pooledSd":true'),
+    mtParams,
+  );
+  const gofImport = await convertPrism(new Uint8Array(await buildPrism({
+    tables: [{
+      sheetTitle: "Parts whole", format: "parts-of-whole", dataFormat: "y_single",
+      sets: [
+        { uid: "C0000001", title: "Observed", replicates: [1] },
+        { uid: "C0000002", title: "Expected", replicates: [1] },
+      ],
+      csv: [["42", "50"], ["58", "50"], ["35", "40"], ["45", "40"]],
+    }],
+    analyses: [{
+      title: "O vs E", analysisClass: "CHI2",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }],
+      params: { content: {
+        data: { expectedValuesType: "COUNTS" },
+        calc: { test: "CHI_SQUARE_TEST", outcomes: [
+          { rowIdx: 1, expectedCount: 50 }, { rowIdx: 2, expectedCount: 50 },
+          { rowIdx: 3, expectedCount: 40 }, { rowIdx: 4, expectedCount: 40 },
+        ] },
+      } },
+    }],
+  })), "gof.prism");
+  const gofParams = JSON.stringify(analysesOf(gofImport)[0]?.analysisParams ?? {});
+  check(
+    "seq963d CHI2 goodness-of-fit imports with expected counts",
+    analysesOf(gofImport)[0]?.analysisType === "chi-square-gof" &&
+      gofParams.includes('"expectedMode":"counts"') &&
+      gofParams.includes('"expectedValues":[50,50,40,40]'),
+    gofParams + " unsupported=" + gofImport.report.analysesUnsupported.join(";"),
+  );
+  const slImport = await convertPrism(new Uint8Array(await buildPrism({
+    tables: [{
+      sheetTitle: "Dose binary", format: "xy", dataFormat: "y_single",
+      x: { uid: "C0000009", title: "Dose" },
+      sets: [{ uid: "C0000001", title: "Response", replicates: [1] }],
+      csv: [["0", "0"], ["1", "0"], ["2", "1"], ["3", "1"]],
+    }],
+    analyses: [{
+      title: "Simple logistic", analysisClass: "SIMPLE_LOGISTIC_REGRESSION",
+      inputDataSets: [{ uid: "C0000001" }],
+      params: { content: { options: { confidenceLevel: 95 } } },
+    }],
+  })), "simple-logistic.prism");
+  check(
+    "seq963d XY simple logistic imports on the single Y",
+    analysesOf(slImport)[0]?.analysisType === "simple-logistic-regression",
+    JSON.stringify(analysesOf(slImport).map((n) => [n.analysisType, n.analysisParams])) +
+      " unsupported=" + slImport.report.analysesUnsupported.join(";"),
+  );
+  const pcaImport = await convertPrism(new Uint8Array(await buildPrism({
+    tables: [{
+      sheetTitle: "MV", format: "multivariable", dataFormat: "y_single",
+      sets: [
+        { uid: "C0000001", title: "Dose", replicates: [1] },
+        { uid: "C0000002", title: "Age", replicates: [1] },
+        { uid: "C0000003", title: "Marker", replicates: [1] },
+      ],
+      csv: [["1", "20", "5"], ["2", "30", "7"], ["3", "40", "9"]],
+    }],
+    analyses: [{
+      title: "PCA", analysisClass: "PCA",
+      inputDataSets: [{ uid: "C0000001" }, { uid: "C0000002" }, { uid: "C0000003" }],
+      params: { content: {
+        data: { variables: [{ col: { title: "Dose" } }, { col: { title: "Age" } }, { col: { title: "Marker" } }] },
+        calc: { transform: "STANDARDIZE_DATA", componentCount: 2 },
+      } },
+    }],
+  })), "pca.prism");
+  const pcaParams = JSON.stringify(analysesOf(pcaImport)[0]?.analysisParams ?? {});
+  check(
+    "seq963d PCA imports standardized variables as correlation PCA",
+    analysesOf(pcaImport)[0]?.analysisType === "principal-component-analysis" &&
+      pcaParams.includes('"scale":"correlation"') && pcaParams.includes('"components":2'),
+    pcaParams + " unsupported=" + pcaImport.report.analysesUnsupported.join(";"),
+  );
+
   const linear = await fixture("seq701-linear-interp-runs.prism");
   const la = analysesOf(linear);
   check(

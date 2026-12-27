@@ -34,6 +34,38 @@ import { classifyVolcanoHits } from "../stats/column/multiple-testing";
 import { detectOutliers } from "../stats/column/outlier-suite";
 import { computePlateQc } from "./plate-qc";
 import { formatManuscriptStats } from "./manuscript-stats-format";
+import { runCochransQ, runMcNemarTest } from "../stats/contingency/paired-proportions";
+import { runAssumptionDiagnostics } from "../stats/column/assumption-diagnostics";
+import { simulatePkDosing } from "../stats/xy/pk-dosing-sim";
+import { computeLigationPlan, computeTransformationEfficiency } from "./cloning-calculator";
+import { runMannWhitneySuite, runWilcoxonSignedRank } from "../stats/column/nonparam-rank-suite";
+import { analyzeCalibrationCurve } from "../stats/xy/calibration-lod";
+import { computeCronbachAlpha, computeFleissKappa } from "../stats/column/reliability-suite";
+import { analyzeNucleicAcidUv, computeBeerLambert, convertCentrifuge } from "./bench-biophysics";
+import { runKruskalDunn } from "../stats/column/kruskal-dunn-suite";
+import { computeCorrelationMatrix, computePartialCorrelation } from "../stats/xy/correlation-suite";
+import { computeProportionCis, runCochranArmitageTrend } from "../stats/contingency/proportion-trend";
+import { generateRandomizationPlan } from "./randomization-blinding";
+import { runWelchAnovaSuite } from "../stats/column/welch-anova-suite";
+import { runJzsBayesTTest } from "../stats/column/bayes-t-suite";
+import { comparePoissonRates, computeSinglePoissonRate } from "../stats/contingency/poisson-rates";
+import { analyzeViabilityAssay } from "./viability-assay";
+import { runFriedmanPostHoc } from "../stats/column/friedman-posthoc";
+import { analyzeContingencyTable, runGoodnessOfFit } from "../stats/contingency/chisq-table-suite";
+import { fitExponentialDecay } from "../stats/xy/exp-decay-quick";
+import { computeCfuTiter, computeMoiPlan, computeReedMuenchTcid50 } from "./microbiology-titer";
+import { fitLogisticQuick } from "../stats/xy/logistic-quick";
+import { runTwoWayAnovaSuite } from "../stats/grouped/two-way-anova-suite";
+import { computeReferenceIntervals } from "../stats/column/reference-intervals";
+import { computeDegreeOfLabeling, computeFret, computeMicroscopyResolution } from "./spectroscopy-optics";
+import { runAncovaSuite } from "../stats/column/ancova-suite";
+import { computeChengPrusoffKi, fitHillCooperativity, fitSchildRegression } from "../stats/xy/hill-schild-pd";
+import { fitParametricSurvival } from "../stats/survival/parametric-survival";
+import { computeChromatographyPeak, computeInjectionRsd, computePeakResolution } from "./chromatography-qc";
+import { runRmSphericitySuite } from "../stats/column/rm-sphericity-suite";
+import { runTrendChangePointSuite } from "../stats/xy/trend-changepoint";
+import { runHotellingMahalanobis } from "../stats/multiple/hotelling-mahalanobis";
+import { computeIsotopeDecay, computeSpecificActivity, convertRadioactivity } from "./radioisotope-decay";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -79,6 +111,38 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "outlier-suite": { values: [1, 2, 3, 100], method: "grubbs" },
   "plate-qc": { positiveControls: [100, 105], negativeControls: [5, 6] },
   "manuscript-stats": { comparisons: [{ id: "c1", groupA: "A", groupB: "B", pValue: 0.01 }], adjustment: "bh" },
+  "paired-proportions": { bothPos: 20, posToNeg: 15, negToPos: 3, bothNeg: 42 },
+  "assumption-diagnostics": { groups: [{ name: "A", values: [10.1, 9.8, 10.3, 10.0, 9.9, 10.2, 10.4, 9.7] }, { name: "B", values: [12.2, 11.9, 12.1, 12.4, 12.0, 11.8, 12.3, 12.1] }] },
+  "pk-dosing": { route: "iv-bolus", doseMg: 100, vdL: 20, clLPerHr: 2, tauHr: 12, nDoses: 8 },
+  "cloning-calculator": { vectorBp: 4000, vectorMassNg: 50, vectorConcNgUl: 50, totalVolumeUl: 20, inserts: [{ name: "GFP", lengthBp: 1000, molarRatio: 3, concNgUl: 25 }] },
+  "nonparam-rank": { a: [10, 12, 11, 13, 12, 14], b: [2, 3, 4, 2, 5, 3] },
+  "calibration-lod": { standards: [{ conc: 0, response: 1 }, { conc: 10, response: 21 }, { conc: 20, response: 41 }, { conc: 50, response: 101 }, { conc: 100, response: 201 }], options: { weighting: "none", blankSd: 0.4, unknownResponse: 61 } },
+  "reliability-suite": { matrix: [[5, 5, 4, 5], [4, 4, 4, 5], [2, 2, 1, 2], [3, 3, 2, 3], [5, 4, 5, 5], [1, 2, 1, 1]] },
+  "bench-biophysics": { radiusCm: 8.5, rpm: 10000 },
+  "kruskal-dunn": { groups: [{ name: "Control", values: [1, 2, 3, 2, 4] }, { name: "Low", values: [6, 7, 8, 9, 7] }, { name: "High", values: [15, 16, 18, 17, 19] }], options: { adjustment: "holm" } },
+  "correlation-suite": { variables: [{ name: "X", values: [1, 2, 3, 4, 5, 6] }, { name: "Y", values: [2, 4, 6, 8, 10, 12] }, { name: "Z", values: [12, 10, 8, 6, 4, 2] }], method: "pearson" },
+  "proportion-trend": { successes: 15, trials: 20, nullP: 0.5 },
+  "randomization-blinding": { arms: ["Control", "Treated"], strata: ["Female", "Male"], nPerArm: 6, seed: 42 },
+  "welch-anova": { groups: [{ name: "Control", values: [10.1, 9.8, 10.2, 10.0, 9.9] }, { name: "Low", values: [12.5, 13.8, 11.2, 14.0, 12.1] }, { name: "High", values: [18.0, 21.5, 16.2, 23.1, 19.4] }], options: { adjustment: "holm" } },
+  "bayes-t": { design: "two-sample", groupA: [10.2, 11.1, 10.8, 12.0, 11.5, 10.9, 11.8, 11.2], groupB: [8.1, 8.9, 8.4, 9.2, 8.7, 8.5, 9.0, 8.6] },
+  "poisson-rates": { eventsA: 24, exposureA: 100, eventsB: 10, exposureB: 100 },
+  "viability-assay": { blankControls: [100, 104, 96, 100], vehicleControls: [1000, 1020, 980, 1000], samples: [{ name: "Drug 1uM", readings: [540, 560, 550] }] },
+  "friedman-posthoc": { matrix: [[1, 3, 5], [2, 4, 6], [1, 2, 5], [2, 5, 7], [3, 4, 8], [1, 3, 6]], options: { conditionNames: ["Pre", "Mid", "Post"] } },
+  "chisq-table": { table: [[30, 10, 5], [10, 20, 25], [5, 15, 30]] },
+  "exp-decay": { points: [0, 1, 2, 4, 6, 10, 16].map((time) => ({ time, value: 10 + 100 * Math.exp(-0.4 * time) })) },
+  "microbiology-titer": { plates: [{ dilutionFactor: 1e-4, volumePlatedMl: 0.1, colonies: 185 }, { dilutionFactor: 1e-4, volumePlatedMl: 0.1, colonies: 195 }, { dilutionFactor: 1e-5, volumePlatedMl: 0.1, colonies: 20 }] },
+  "logistic-quick": { rows: [{ x: 0, events: 1, trials: 20 }, { x: 1, events: 3, trials: 20 }, { x: 2, events: 10, trials: 20 }, { x: 3, events: 17, trials: 20 }, { x: 4, events: 19, trials: 20 }] },
+  "two-way-anova": { cells: [{ factorA: "Control", factorB: "Low", values: [10, 11, 12] }, { factorA: "Control", factorB: "High", values: [12, 13, 14] }, { factorA: "Treated", factorB: "Low", values: [14, 15, 16] }, { factorA: "Treated", factorB: "High", values: [24, 25, 26] }] },
+  "reference-intervals": { values: [98, 102, 95, 110, 88, 120, 105, 99, 101, 97, 103, 108, 92, 115, 100, 106, 94, 111, 89, 118, 104, 96, 109, 93, 112, 107, 90, 116, 102, 99] },
+  "spectroscopy-optics": { mode: "distance", rNm: 4.9, r0Nm: 4.9 },
+  "ancova-suite": { groups: [{ name: "Control", points: [{ x: 1, y: 13 }, { x: 2, y: 13 }, { x: 3, y: 15 }, { x: 4, y: 19 }] }, { name: "Drug A", points: [{ x: 2, y: 21 }, { x: 3, y: 22 }, { x: 4, y: 25 }, { x: 5, y: 27 }] }] },
+  "hill-schild-pd": { ic50: 100, ligandConc: 10, kd: 10, unit: "nM" },
+  "parametric-survival": { observations: [{ time: 2, event: 1 }, { time: 5, event: 1 }, { time: 8, event: 0 }, { time: 10, event: 1 }, { time: 15, event: 1 }] },
+  "chromatography-qc": { tR: 10.0, t0: 1.0, widthMethod: "half-height", width: 0.2, frontWidth05: 0.2, tailWidth05: 0.24, columnLengthMm: 150 },
+  "rm-sphericity": { matrix: [[10.2, 14, 18], [12, 16.2, 20], [11, 15, 19.2], [13.8, 18, 22], [13, 16.8, 21], [9, 13, 16.8]], options: { conditionNames: ["Pre", "Mid", "Post"] } },
+  "trend-changepoint": { points: [{ x: 1, y: 7 }, { x: 2, y: 9 }, { x: 3, y: 11 }, { x: 4, y: 13 }, { x: 5, y: 15 }, { x: 6, y: 17 }, { x: 7, y: 19 }, { x: 8, y: 21 }] },
+  "hotelling-mahalanobis": { groupA: [[5, 1], [6, 2], [4, 2], [5, 3], [6, 1]], groupB: [[1, 1], [2, 2], [0, 2], [1, 3], [2, 1]], options: { featureNames: ["X", "Y"] } },
+  "radioisotope-decay": { initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 },
 };
 
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
@@ -155,6 +219,76 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "outlier-suite": return detectOutliers(arr(input.values, "values"), input);
       case "plate-qc": return computePlateQc(input as never);
       case "manuscript-stats": return formatManuscriptStats(arr(input.comparisons, "comparisons"), input.options ?? input);
+      case "paired-proportions":
+        return input.mode === "cochran-q"
+          ? runCochransQ(arr(input.matrix, "matrix"), input.conditionNames, input.alpha)
+          : runMcNemarTest(input as never);
+      case "assumption-diagnostics": return runAssumptionDiagnostics(arr(input.groups, "groups"), input.options);
+      case "pk-dosing": return simulatePkDosing(input as never);
+      case "cloning-calculator":
+        return input.mode === "transformation" ? computeTransformationEfficiency(input as never) : computeLigationPlan(input as never);
+      case "nonparam-rank":
+        return input.mode === "wilcoxon"
+          ? runWilcoxonSignedRank(arr(input.before ?? input.a, "before"), arr(input.after ?? input.b, "after"), input.alpha)
+          : runMannWhitneySuite(arr(input.a, "a"), arr(input.b, "b"), input.alpha);
+      case "calibration-lod": return analyzeCalibrationCurve(arr(input.standards, "standards"), input.options ?? {});
+      case "reliability-suite":
+        return input.mode === "fleiss-kappa"
+          ? computeFleissKappa(arr(input.matrix, "matrix"), input.alpha)
+          : computeCronbachAlpha(arr(input.matrix, "matrix"));
+      case "bench-biophysics":
+        if (input.mode === "uv") return analyzeNucleicAcidUv(input as never);
+        if (input.mode === "beer-lambert") return computeBeerLambert(input as never);
+        return convertCentrifuge(input as never);
+      case "kruskal-dunn": return runKruskalDunn(arr(input.groups, "groups"), input.options ?? {});
+      case "correlation-suite":
+        return input.mode === "partial"
+          ? computePartialCorrelation(arr(input.x, "x"), arr(input.y, "y"), arr(input.zControl ?? input.z, "zControl"))
+          : computeCorrelationMatrix(arr(input.variables, "variables"), input.method ?? "pearson");
+      case "proportion-trend":
+        return input.mode === "trend"
+          ? runCochranArmitageTrend(arr(input.groups, "groups"), input.alpha)
+          : computeProportionCis(input as never);
+      case "randomization-blinding": return generateRandomizationPlan(input as never);
+      case "welch-anova": return runWelchAnovaSuite(arr(input.groups, "groups"), input.options ?? {});
+      case "bayes-t": return runJzsBayesTTest(input as never);
+      case "poisson-rates":
+        return input.mode === "single" ? computeSinglePoissonRate(input as never) : comparePoissonRates(input as never);
+      case "viability-assay": return analyzeViabilityAssay(input as never);
+      case "friedman-posthoc": return runFriedmanPostHoc(arr(input.matrix, "matrix"), input.options ?? {});
+      case "chisq-table":
+        return input.mode === "goodness-of-fit"
+          ? runGoodnessOfFit(arr(input.observed, "observed"), arr(input.expectedWeights, "expectedWeights"), input.alpha)
+          : analyzeContingencyTable(arr(input.table, "table"));
+      case "exp-decay": return fitExponentialDecay(arr(input.points, "points"), input.options ?? {});
+      case "microbiology-titer":
+        if (input.mode === "tcid50") return computeReedMuenchTcid50(arr(input.dilutions, "dilutions"), input.inoculumMl);
+        if (input.mode === "moi") return computeMoiPlan(input as never);
+        return computeCfuTiter(arr(input.plates, "plates"));
+      case "logistic-quick": return fitLogisticQuick(arr(input.rows, "rows"), input.options ?? {});
+      case "two-way-anova": return runTwoWayAnovaSuite(arr(input.cells, "cells"), input.options ?? {});
+      case "reference-intervals": return computeReferenceIntervals(arr(input.values, "values"), input.options ?? {});
+      case "spectroscopy-optics":
+        if (input.mode === "resolution") return computeMicroscopyResolution(input as never);
+        if (input.mode === "dol") return computeDegreeOfLabeling(input as never);
+        return computeFret(input as never);
+      case "ancova-suite": return runAncovaSuite(arr(input.groups, "groups"), input.options ?? {});
+      case "hill-schild-pd":
+        if (input.mode === "schild") return fitSchildRegression(arr(input.points, "points"), input.options ?? {});
+        if (input.mode === "hill") return fitHillCooperativity(arr(input.points, "points"), input.options ?? {});
+        return computeChengPrusoffKi(input as never);
+      case "parametric-survival": return fitParametricSurvival(arr(input.observations, "observations"), input.options ?? {});
+      case "chromatography-qc":
+        if (input.mode === "resolution") return computePeakResolution(input as never);
+        if (input.mode === "rsd") return computeInjectionRsd(input as never);
+        return computeChromatographyPeak(input as never);
+      case "rm-sphericity": return runRmSphericitySuite(arr(input.matrix, "matrix"), input.options ?? {});
+      case "trend-changepoint": return runTrendChangePointSuite(arr(input.points, "points"), input.options ?? {});
+      case "hotelling-mahalanobis": return runHotellingMahalanobis(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input.options ?? {});
+      case "radioisotope-decay":
+        if (input.mode === "convert") return convertRadioactivity(input.value, input.unit);
+        if (input.mode === "specific-activity") return computeSpecificActivity(input as never);
+        return computeIsotopeDecay(input as never);
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {
