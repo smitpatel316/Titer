@@ -4125,7 +4125,7 @@ export async function convertPrism(
         issues.push({ severity: "warning", message: `Analysis “${name}”: ${message}` });
       const badInputs =
         inputNames.some((n) => n === undefined) || new Set(inputNames).size !== inputNames.length;
-      const addNode = (analysisType: string, analysisParams: Record<string, unknown>) => {
+      const addNode = (analysisType: ProjectNode["analysisType"], analysisParams: Record<string, unknown>) => {
         const node: ProjectNode = {
           id: genId("analysis"),
           type: "analysis",
