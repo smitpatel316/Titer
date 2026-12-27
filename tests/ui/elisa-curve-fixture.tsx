@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ElisaCurveDialog } from "../../src/components/elisa-curve-dialog";
 
-const yOf = (x: number) => (x === 0 ? 0.08 : 2.5 + (0.08 - 2.5) / (1 + (x / 50) ** -1.1));
+const yOf = (x: number) => (x === 0 ? 0.08 : 2.5 + (0.08 - 2.5) / (1 + (x / 50) ** 1.1));
 const STANDARDS = [0, 1, 5, 20, 50, 200, 1000].map((c) => ({
   concentration: c,
   signals: [yOf(c), yOf(c)],
