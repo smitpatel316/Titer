@@ -1442,6 +1442,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "ITC deltaG/deltaH/deltaS closure, Wiseman c-value and injection dilution.",
     keywords: ["itc", "wiseman", "thermodynamics", "calorimetry", "kd"],
   },
+  {
+    id: "mantel-matrix",
+    title: "Mantel Matrix Correlation Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Pearson/Spearman correlation between two symmetric matrices with seeded label permutations \u2014 worked example prefilled; replace with your data and send results to a table.",
+    keywords: ["mantel", "matrix", "correlation", "permutation", "distance"],
+  },
+  {
+    id: "empirical-bayes",
+    title: "Empirical Bayes Shrinkage (Normal-Normal)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "DerSimonian-Laird tau-squared shrinkage of estimates with known SEs \u2014 worked example prefilled; replace with your data and send results to a table.",
+    keywords: ["empirical", "bayes", "shrinkage", "tau", "dersimonian", "posterior"],
+  },
+  {
+    id: "transfection-ddct",
+    title: "Transfection Master Mix & ddCt Knockdown",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "siRNA and plasmid transfection master mixes with overage, plus delta-delta-Ct knockdown (Pfaffl-corrected).",
+    keywords: ["transfection", "sirna", "plasmid", "ddct", "knockdown", "master", "mix"],
+  },
+  {
+    id: "buffer-ionic-strength",
+    title: "Buffer Ionic Strength, Debye Length & Tris pKa(T)",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Ionic strength and Debye screening length, Henderson-Hasselbalch speciation/buffer capacity, and Tris pH temperature shift.",
+    keywords: ["buffer", "ionic", "strength", "debye", "tris", "pka", "henderson"],
+  },
 ];
 
 export function searchWorkbenchTools(

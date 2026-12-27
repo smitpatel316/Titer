@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.31.0",
+    title: "Titer 2.31.0 \u2014 Scientific Workbench grows to 180 tools; sweep 182 fixes",
+    items: [
+      "The Scientific Workbench hub of 180 tools adds 4 new calculators \u2014 Mantel matrix correlation test (Pearson/Spearman with seeded label permutations), normal-normal empirical Bayes shrinkage (DerSimonian-Laird tau-squared, posterior means and credible intervals), siRNA/plasmid transfection master mixes with delta-delta-Ct knockdown, and buffer ionic strength/Debye length with Henderson-Hasselbalch speciation and Tris pKa temperature shift \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 182: degenerate-case and scale correctness fixes across the newest statistics and lab calculators \u2014 scale-invariant ordinal/beta standard errors, separation and precision-boundary refusals, Kalman steady-state gain, Markov/Moran threshold and overflow guards, qNMR purity above 100% refused, CD per-residue labelling, HTS strict-exceedance hit calling, purification header/zero-row handling, and Gibson/ITC whole-unit validation.",
+    ],
+  },
+  {
     version: "2.30.0",
     title: "Titer 2.30.0 \u2014 reproducibility dialogs wired into the shell; sweep 181 fixes",
     items: [

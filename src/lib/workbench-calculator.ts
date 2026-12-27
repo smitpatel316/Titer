@@ -182,6 +182,10 @@ import { computeSpatialAutocorr } from "../stats/multiple/moran-spatial-autocorr
 import { fitOrdinalLogistic } from "../stats/xy/ordinal-logistic-suite";
 import { computeA280Concentration, computeLysisYield, computePurificationTable } from "./protein-purification-table";
 import { computeQnmrPotency, computeQnmrPurity, computeQnmrRelaxation } from "./qnmr-purity-calc";
+import { computeMantelTest } from "../stats/multiple/mantel-matrix-test";
+import { computeEmpiricalBayes } from "../stats/multiple/empirical-bayes-shrinkage";
+import { computeDdctKnockdown, computePlasmidMasterMix, computeSirnaMasterMix } from "./transfection-ddct-calc";
+import { computeHendersonHasselbalch, computeIonicStrength, computeTrisTemperature } from "./buffer-ionic-strength-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -655,6 +659,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "protein-purification": { text: "Crude lysate, 100, 10.0, 20.0\nAffinity, 10, 4.0, 120.0\nSEC polish, 5, 2.0, 200.0", mode: "table" },
   "gibson-assembly": { vectorBp: 5000, vectorNg: 100, insertBps: [1200,800], molarRatio: 2, mode: "gibson" },
   "itc-thermodynamics": { kdNm: 100, deltaHKjMol: -45, tempC: 25, mode: "thermo" },
+  "mantel-matrix": { matrixA: [[0,1,4,5,9],[1,0,3,4,8],[4,3,0,1,5],[5,4,1,0,4],[9,8,5,4,0]], matrixB: [[0,2,5,6,10],[2,0,4,5,9],[5,4,0,2,6],[6,5,2,0,5],[10,9,6,5,0]], method: "pearson", permutations: 999, seed: 42 },
+  "empirical-bayes": { estimates: [0.2,0.55,-0.1,0.9,0.35,0.05,0.6,0.3], ses: [0.1,0.15,0.12,0.3,0.08,0.2,0.25,0.1] },
+  "transfection-ddct": { finalNm: 25, volumeMlPerWell: 0.5, stockUm: 20, wells: 24, overagePct: 10, mode: "sirna" },
+  "buffer-ionic-strength": { ions: [{ name: "Na+", concMm: 150, charge: 1 }, { name: "Cl-", concMm: 150, charge: -1 }], tempC: 25, mode: "ionic" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1194,6 +1202,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "wiseman") return computeWisemanC(input as never);
         if (mode === "dilution") return computeItcDilution(input as never);
         return computeItcThermo(input as never);
+      }
+      case "mantel-matrix": return computeMantelTest(arr(input.matrixA, "matrixA"), arr(input.matrixB, "matrixB"), { method: input.method, permutations: input.permutations, seed: input.seed });
+      case "empirical-bayes": return computeEmpiricalBayes(arr(input.estimates, "estimates"), arr(input.ses, "ses"));
+      case "transfection-ddct": {
+        const mode = modeOf(input, ["sirna", "plasmid", "ddct"], "sirna");
+        if (mode === "plasmid") return computePlasmidMasterMix(input as never);
+        if (mode === "ddct") return computeDdctKnockdown(input as never);
+        return computeSirnaMasterMix(input as never);
+      }
+      case "buffer-ionic-strength": {
+        const mode = modeOf(input, ["ionic", "henderson-hasselbalch", "tris"], "ionic");
+        if (mode === "henderson-hasselbalch") return computeHendersonHasselbalch(input as never);
+        if (mode === "tris") return computeTrisTemperature(input as never);
+        return computeIonicStrength(arr(input.ions, "ions"), input.tempC ?? 25);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

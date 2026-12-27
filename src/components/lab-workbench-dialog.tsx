@@ -23,6 +23,11 @@ import { MoranSpatialPanel } from "./moran-spatial-panel";
 import { OrdinalLogisticPanel } from "./ordinal-logistic-panel";
 import { ProteinPurificationTableDialog } from "./protein-purification-table-dialog";
 import { QnmrPurityDialog } from "./qnmr-purity-dialog";
+// Batch 56 wiring (S2-125/126, D4-62/63).
+import { MantelMatrixPanel } from "./mantel-matrix-panel";
+import { EmpiricalBayesPanel } from "./empirical-bayes-panel";
+import { TransfectionDdctDialog } from "./transfection-ddct-dialog";
+import { BufferIonicStrengthDialog } from "./buffer-ionic-strength-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -247,6 +252,10 @@ export function LabWorkbenchDialog({
         return <MoranSpatialPanel onCreateTable={createTable("Spatial autocorrelation")} />;
       case "firth-logistic":
         return <FirthLogisticPanel onCreateTable={createTable("Firth logistic regression")} />;
+      case "mantel-matrix":
+        return <MantelMatrixPanel onCreateTable={createTable("Mantel matrix test")} />;
+      case "empirical-bayes":
+        return <EmpiricalBayesPanel onCreateTable={createTable("Empirical Bayes shrinkage")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -877,6 +886,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "itc-thermodynamics"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("ITC thermodynamics")}
+      />
+      <TransfectionDdctDialog
+        open={openDialogId === "transfection-ddct"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Transfection / ddCt")}
+      />
+      <BufferIonicStrengthDialog
+        open={openDialogId === "buffer-ionic-strength"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Buffer ionic strength")}
       />
     </>
   );
