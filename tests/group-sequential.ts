@@ -15,7 +15,7 @@ check("2-look OBF [0.5, 1.0] alpha=0.05 yields expected boundaries and alpha sum
   const res = computeGroupSequential({ fractions: [0.5, 1.0], alpha: 0.05, spending: "obf" });
   assert.ok(res.ok);
   assert.ok(Math.abs(res.stages[0].zCrit - 2.7718) < 0.005);
-  assert.ok(Math.abs(res.stages[1].zCrit - 2.01) < 0.01);
+  assert.ok(Math.abs(res.stages[1].zCrit - 1.98) < 0.01);
   assert.ok(res.stages[0].zCrit > res.stages[1].zCrit);
   const sumAlpha = res.stages.reduce((acc, s) => acc + s.incrementalAlpha, 0);
   assert.ok(Math.abs(sumAlpha - 0.05) < 1e-12);

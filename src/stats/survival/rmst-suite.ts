@@ -192,7 +192,7 @@ export function computeRmstComparison(input: RmstInput): RmstResult {
   const z = seDiff > 0 ? diff / seDiff : 0;
   const pValue =
     seDiff > 0 ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z))))) : 1;
-  const diffCi: [number, number] = [diff - zCrit * seDiff, diff + zCrit * seDiff];
+  const diffCi: [number, number] = [Math.max(-tau, diff - zCrit * seDiff), Math.min(tau, diff + zCrit * seDiff)];
 
   let rmstRatio: number | null = null;
   let rmstRatioCi: [number, number] | null = null;

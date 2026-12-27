@@ -117,31 +117,98 @@ export function computeGroupSequential(input: GroupSequentialInput): GroupSequen
 
   const zAlpha = normalQuantile(1 - alpha / 2);
   const stages: StageBoundary[] = [];
+
+  // Lan-DeMets boundaries by recursive numerical integration over the
+  // Brownian-motion scale B(t) = sqrt(t) * Z(t) (independent increments).
+  // The incremental alpha is the *exit probability* at a look, not its
+  // nominal p-value: solving quantile(1 - incAlpha/2) ignores the
+  // correlation between looks and overstates every boundary after the first.
+  // Symmetric boundaries => density is even; integrate on x >= 0 only.
+  const gridMax = Math.max(6, zAlpha + 1);
+  const gridN = 601;
+  const h = gridMax / (gridN - 1);
+  const gridX = Array.from({ length: gridN }, (_, i) => i * h);
+  const trapW = gridX.map((_, i) => (i === 0 || i === gridN - 1 ? 0.5 : 1));
+  // Truncated density of B at the previous look (continuation region only).
+  let density: number[] | null = null;
+  let prevT = 0;
   let prevCum = 0;
 
   for (let i = 0; i < kTotal; i++) {
     const t = fractions[i];
-    let cumAlpha: number;
+    const isFinal = i === kTotal - 1;
+    let cumTarget: number;
     if (spending === "obf") {
-      cumAlpha = i === kTotal - 1 ? alpha : 2 * (1 - normalCdf(zAlpha / Math.sqrt(t)));
+      cumTarget = isFinal ? alpha : 2 * (1 - normalCdf(zAlpha / Math.sqrt(t)));
     } else if (spending === "pocock") {
-      cumAlpha = i === kTotal - 1 ? alpha : alpha * Math.log(1 + (Math.E - 1) * t);
+      cumTarget = isFinal ? alpha : alpha * Math.log(1 + (Math.E - 1) * t);
     } else {
-      cumAlpha = i === kTotal - 1 ? alpha : (i + 1) * pHp;
+      // Haybittle-Peto: interim |Z| > 3 fixed; final look spends to alpha.
+      cumTarget = isFinal ? alpha : Number.NaN;
     }
 
-    const incAlpha = Math.max(1e-15, cumAlpha - prevCum);
-    prevCum = cumAlpha;
-    const zCrit = normalQuantile(1 - incAlpha / 2);
+    // Density of B(t) before applying this look's boundary.
+    let g: number[];
+    if (density === null) {
+      const sd = Math.sqrt(t);
+      g = gridX.map((x) => Math.exp(-0.5 * (x / sd) * (x / sd)) / (sd * Math.sqrt(2 * Math.PI)));
+    } else {
+      const sd = Math.sqrt(t - prevT);
+      const norm = 1 / (sd * Math.sqrt(2 * Math.PI));
+      g = new Array<number>(gridN).fill(0);
+      for (let j = 0; j < gridN; j++) {
+        let acc = 0;
+        for (let m = 0; m < gridN; m++) {
+          if (density[m] === 0) continue;
+          const u1 = (gridX[j] - gridX[m]) / sd;
+          const u2 = (gridX[j] + gridX[m]) / sd;
+          acc += trapW[m] * density[m] * (Math.exp(-0.5 * u1 * u1) + Math.exp(-0.5 * u2 * u2));
+        }
+        g[j] = acc * h * norm;
+      }
+    }
 
+    let zCrit: number;
+    let cumAlpha: number;
+    if (spending === "haybittle-peto" && !isFinal) {
+      zCrit = 3;
+      const c = zCrit * Math.sqrt(t);
+      let contMass = 0;
+      for (let j = 0; j < gridN; j++) if (gridX[j] <= c) contMass += 2 * trapW[j] * g[j] * h;
+      cumAlpha = Math.min(1, Math.max(prevCum, 1 - contMass));
+    } else {
+      // Find c = zCrit*sqrt(t) with continuation mass exactly 1 - cumTarget.
+      const targetCont = (1 - cumTarget) / 2; // half-line mass
+      let acc = 0;
+      let c = gridMax;
+      for (let j = 0; j < gridN; j++) {
+        const cell = trapW[j] * g[j] * h;
+        if (acc + cell >= targetCont) {
+          const frac = cell > 0 ? (targetCont - acc) / cell : 0;
+          c = gridX[j] - h / 2 + frac * h;
+          break;
+        }
+        acc += cell;
+      }
+      c = Math.max(0, c);
+      zCrit = c / Math.sqrt(t);
+      cumAlpha = cumTarget;
+    }
+
+    const incAlpha = Math.max(0, cumAlpha - prevCum);
     stages.push({
       look: i + 1,
       fraction: t,
       cumulativeAlpha: cumAlpha,
       incrementalAlpha: incAlpha,
       zCrit,
-      twoSidedP: incAlpha,
+      twoSidedP: 2 * (1 - normalCdf(zCrit)),
     });
+
+    const cBound = zCrit * Math.sqrt(t);
+    density = g.map((v, j) => (gridX[j] <= cBound ? v : 0));
+    prevT = t;
+    prevCum = cumAlpha;
   }
 
   let conditionalPower: ConditionalPowerSummary | null = null;
@@ -160,8 +227,13 @@ export function computeGroupSequential(input: GroupSequentialInput): GroupSequen
     const assumedDrift =
       interim.driftTheta !== undefined ? interim.driftTheta : interim.observedZ / Math.sqrt(t);
     const zFinal = stages[kTotal - 1].zCrit;
-    const arg = (zFinal - interim.observedZ * Math.sqrt(t) - assumedDrift * (1 - t)) / Math.sqrt(1 - t);
-    const cp = Math.min(1, Math.max(0, 1 - normalCdf(arg)));
+    // Two-sided: rejection in either tail at the final look.
+    const mu = interim.observedZ * Math.sqrt(t) + assumedDrift * (1 - t);
+    const sdFinal = Math.sqrt(1 - t);
+    const cp = Math.min(
+      1,
+      Math.max(0, 1 - normalCdf((zFinal - mu) / sdFinal) + normalCdf((-zFinal - mu) / sdFinal)),
+    );
     const verdict =
       cp < 0.1 ? "Strong futility" : cp < 0.2 ? "Borderline futility" : "Continue";
 

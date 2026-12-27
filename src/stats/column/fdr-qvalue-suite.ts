@@ -188,10 +188,10 @@ export function computeFdrSuite(input: FdrSuiteInput): FdrSuiteResult {
             ? pHolm[i]
             : qStorey[i];
     let call: VolcanoCall = "ns";
-    if (activeAdjusted <= fdrAlpha && r.log2Fc >= fcCutoff) {
+    if (activeAdjusted <= fdrAlpha && r.log2Fc > 0 && r.log2Fc >= fcCutoff) {
       call = "up";
       upCount++;
-    } else if (activeAdjusted <= fdrAlpha && r.log2Fc <= -fcCutoff) {
+    } else if (activeAdjusted <= fdrAlpha && r.log2Fc < 0 && r.log2Fc <= -fcCutoff) {
       call = "down";
       downCount++;
     } else {
