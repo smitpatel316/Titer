@@ -156,6 +156,19 @@ export function OligoPcrDialog({
                 </div>
               </div>
             )}
+            {/* Sweep 179 A5: engine warnings (e.g. the dU/RNA MW
+                caveat) were computed but never shown. */}
+            {!("error" in oligo) && oligo.warnings.length > 0 && (
+              <div
+                role="alert"
+                data-testid="oligo-warnings"
+                className="rounded-md border border-support-red/40 bg-support-red/10 p-2.5 text-support-red"
+              >
+                {oligo.warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

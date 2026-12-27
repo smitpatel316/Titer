@@ -162,7 +162,13 @@ export function ElisaCurveDialog({
           <Button
             variant="accent"
             data-testid="elisa-create-table"
-            disabled={"error" in result || sampleUnedited}
+            disabled={
+              "error" in result ||
+              sampleUnedited ||
+              // Sweep 179 A6: no valid quantification range — a table
+              // from a failed-QC curve would read as ordinary results.
+              result.lloq === null
+            }
             onClick={() => {
               if (!("error" in result)) onCreateTable(result.table, result);
             }}
@@ -222,6 +228,18 @@ export function ElisaCurveDialog({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
+          {/* Sweep 179 A5: QC warnings were computed but never shown. */}
+          {result.warnings.length > 0 && (
+            <div
+              role="alert"
+              data-testid="elisa-warnings"
+              className="rounded-md border border-support-red/40 bg-support-red/10 p-2.5 text-small text-support-red"
+            >
+              {result.warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2 rounded-md border border-separator bg-control/50 p-2.5 text-small sm:grid-cols-5">
             <div>
               <div className="text-secondary">R²</div>

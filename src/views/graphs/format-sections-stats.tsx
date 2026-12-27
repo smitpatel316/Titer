@@ -6,7 +6,7 @@ import { GRAPH_LIMITS, SAME_AS_FILL, type GraphOptions, type ProjectNode } from 
 import { paletteOf } from "../../lib/palettes";
 import { isSignificant, pStars } from "../../lib/format";
 import { GRAPHS, variablePair } from ".";
-import { expandSigPairs, GROUPED_STARS, labelSize, lettersAutoSize, lettersComparisons, lettersFit, lettersMemberCount, ranOn, sigAnalysisIdsOf, sigPairKey, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
+import { expandSigPairs, GROUPED_STARS, labelSize, lettersAutoSize, lettersComparisons, lettersFit, lettersMemberCount, ranOn, sigAnalysisIdsOf, sigPairKey, SIG_PAIR_SCOPE_SEPARATOR, sigPairSelected, starsFit, type SigComparison } from "./significance-overlay";
 import { cutoffAsP, cutoffOfP } from "./volcano";
 import { Choice, ColorRow, Group, NumRow, ThicknessRow, Toggle, type SetOptions } from "./panel-controls";
 import {
@@ -684,7 +684,9 @@ function MultiSignificanceControls({
       // checking keeps the others' ticks.
       sigPairs: on
         ? options.sigPairs ?? []
-        : (options.sigPairs ?? []).filter((k) => !k.startsWith(`${id}^A`)),
+        : (options.sigPairs ?? []).filter(
+            (k) => !k.startsWith(`${id}${SIG_PAIR_SCOPE_SEPARATOR}`),
+          ),
     });
   };
   if (!fitting.length && !chosen.length) {

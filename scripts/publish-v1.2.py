@@ -42,7 +42,9 @@ artifacts, signatures, publisher pubkey — nothing uploaded, though the
 live manifest may already have been fetched for the floor/signature
 checks); 2 current-manifest / channel-state error (unreadable or
 malformed live manifest, regressing version, carried floor/entry
-invalid — abort before any upload); 3 publish/verify failure after
+invalid, or the upload-token account lookup failing before rotation
+began — abort before any upload, nothing rotated); 3 publish/verify
+failure after
 upload-token rotation began — partial uploads may exist and the channel
 manifest may already be live, so check the channel state before
 re-running; never blindly re-publish over it.
@@ -845,8 +847,13 @@ def main():
     # what failed, the manifest may already be LIVE.
     token = secrets.token_urlsafe(32)
     phase = "upload-token rotation"
+    # Sweep 179 A15: rotation only begins at set_upload_token; a
+    # cert_account_id() failure before it rotated/uploaded nothing
+    # and must not claim partial uploads may exist (exit 3).
+    rotation_began = False
     try:
         acct = cert_account_id()
+        rotation_began = True
         set_upload_token(acct, token)
         phase = "upload-token liveness check"
         wait_token_live(token)
@@ -865,6 +872,11 @@ def main():
         verify_stored(token, manifest_key, len(manifest_bytes), manifest_sha)
     except Exception as e:
         print(f"ERROR: publish FAILED during {phase}: {e}")
+        if not rotation_began:
+            print("ERROR: exit 2 — failed before upload-token rotation "
+                  "began; nothing was rotated or uploaded, so it is "
+                  "safe to fix the cause and re-run.")
+            return 2
         print("ERROR: exit 3 — partial uploads may exist and the channel "
               "manifest may already be live; check the channel state "
               "before re-running, do not blindly re-publish over it.")

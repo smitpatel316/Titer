@@ -928,6 +928,16 @@ fn settle_legacy_record(auth_path: &Path, reason: &str) {
     let Some(parent) = auth_path.parent() else { return };
     let legacy = parent.join(LEGACY_HOSTED_CONNECTION_FILE);
     if !legacy.exists() {
+        // Sweep 179 A12: the legacy record is already gone, but a
+        // stale tombstone beside a plaintext auth.json (which never
+        // had a keychain copy) still offered pointless keychain
+        // cleanup. Clear it; a keyless/absent current record keeps
+        // the tombstone, as an orphan may genuinely remain.
+        if let Some(record) = read_stored_connection_from(auth_path) {
+            if !record.api_key.is_empty() {
+                clear_legacy_keychain_cleanup(auth_path);
+            }
+        }
         return;
     }
     let may_orphan = legacy_record_may_orphan_keychain(&legacy);
@@ -3104,6 +3114,24 @@ mod tests {
             !legacy_keychain_cleanup_pending_at(&path),
             "plaintext supersede clears the stale tombstone"
         );
+        // Sweep 179 A12: legacy already gone + plaintext auth.json
+        // clears a stale tombstone; no current record keeps it.
+        std::fs::write(&path, encode_stored_connection(&stored_openrouter()))
+            .expect("plaintext auth");
+        mark_legacy_keychain_cleanup(&path, "superseded");
+        settle_legacy_record(&path, "superseded");
+        assert!(
+            !legacy_keychain_cleanup_pending_at(&path),
+            "legacy-gone plaintext auth clears the stale tombstone"
+        );
+        std::fs::remove_file(&path).expect("remove auth");
+        mark_legacy_keychain_cleanup(&path, "superseded");
+        settle_legacy_record(&path, "superseded");
+        assert!(
+            legacy_keychain_cleanup_pending_at(&path),
+            "legacy-gone with no current record keeps the tombstone"
+        );
+        clear_legacy_keychain_cleanup(&path);
         // Keyless record (keychain era): tombstone is marked.
         let mut keyless = stored_openrouter();
         keyless.api_key = String::new();

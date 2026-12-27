@@ -145,6 +145,20 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "radioisotope-decay": { initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 },
 };
 
+/** Sweep 179 A4: adapter-level mode fields are validated here, not
+ *  by the engines — an unknown mode used to fall through to a
+ *  default calculator and return success for the wrong computation.
+ *  An omitted mode keeps the historical default. */
+function modeOf(input: Obj, allowed: readonly string[], fallback: string): string {
+  const mode = input.mode;
+  if (mode === undefined || mode === null) return fallback;
+  if (typeof mode !== "string" || !allowed.includes(mode))
+    throw new Error(
+      `input.mode must be one of ${allowed.map((m) => JSON.stringify(m)).join(", ")}; got ${JSON.stringify(mode)}.`,
+    );
+  return mode;
+}
+
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
   const input = obj(rawInput ?? {});
   const known = WORKBENCH_TOOLS.some((t) => t.id === toolId);
@@ -155,7 +169,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
     switch (toolId) {
       case "enzyme-kinetics": return analyzeEnzymeKinetics(arr(input.points, "points"), input);
       case "receptor-binding":
-        return input.mode === "schild"
+        return modeOf(input, ["cheng-prusoff", "schild"], "cheng-prusoff") === "schild"
           ? computeSchildRegression(arr(input.points, "points"), input)
           : computeChengPrusoff(input as never);
       case "growth-kinetics": return analyzeExponentialGrowth(arr(input.points, "points"), input);
@@ -164,20 +178,32 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "dose-response-quick": return fitDoseResponse4PL(arr(input.points, "points"), input);
       case "protein-assay": return analyzeProteinAssay(arr(input.standards, "standards"), arr(input.unknowns ?? [], "unknowns"), input.options);
       case "buffer-calculator": return computeBufferRecipe(input as never);
-      case "oligo-pcr":
-        if (input.mode === "convert") return convertNucleicAcid(input as never);
-        if (input.mode === "pcr-mix") return computePcrMasterMix(input as never);
+      case "oligo-pcr": {
+        const mode = modeOf(input, ["oligo", "convert", "pcr-mix"], "oligo");
+        if (mode === "convert") return convertNucleicAcid(input as never);
+        if (mode === "pcr-mix") return computePcrMasterMix(input as never);
         return analyzeOligo(String(input.sequence ?? ""), input.saltMm);
+      }
       case "cell-seeding": return computeCellSeedingPlan(input as never);
       case "serial-dilution": return buildSerialDilutionRecipe(input as never);
-      case "bio-unit-converter":
-        if (input.mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
-        if (input.mode === "c1v1") return solveC1V1(input as never);
+      case "bio-unit-converter": {
+        const mode = modeOf(input, ["convert", "stock-mass", "c1v1"], "convert");
+        if (mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
+        if (mode === "c1v1") return solveC1V1(input as never);
         return { value: convertConcentration(input.value, input.from, input.to, input.mwDa), from: input.from, to: input.to };
+      }
       case "qpcr-ddct": return computeQpcrDdct(arr(input.samples, "samples"), input.options ?? {});
       case "western-blot": return normalizeWesternBlot(arr(input.lanes, "lanes"), input.options ?? {});
       case "plate-layout": {
-        let layout = createPlateLayout(input.format === 384 ? 384 : 96, Boolean(input.excludeEdgeWells));
+        // Sweep 179 A4: format 999 used to become 96 and the string
+        // "false" became true via Boolean().
+        if (input.format !== undefined && input.format !== 96 && input.format !== 384)
+          throw new Error(`input.format must be 96 or 384; got ${JSON.stringify(input.format)}.`);
+        if (input.excludeEdgeWells !== undefined && typeof input.excludeEdgeWells !== "boolean")
+          throw new Error(
+            `input.excludeEdgeWells must be a boolean; got ${JSON.stringify(input.excludeEdgeWells)}.`,
+          );
+        let layout = createPlateLayout(input.format ?? 96, input.excludeEdgeWells ?? false);
         for (const a of arr(input.assignments ?? [], "assignments")) {
           layout = assignWellRole(layout, arr(a.wells, "assignments[].wells"), a.role, a.label ?? "");
         }
@@ -191,7 +217,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "passing-bablok": return runPassingBablok(arr(input.x, "x"), arr(input.y, "y"), input);
       case "method-agreement": return computeMethodAgreement(arr(input.reference, "reference"), arr(input.candidate, "candidate"), input);
       case "roc-cutoff":
-        return input.mode === "paired-delong"
+        return modeOf(input, ["single", "paired-delong"], "single") === "paired-delong"
           ? comparePairedRocCurves(arr(input.labels, "labels"), arr(input.scoresA, "scoresA"), arr(input.scoresB, "scoresB"), input.positive, input.alpha)
           : analyzeRocCutoffs(arr(input.pairs, "pairs"), input.positive, input.options ?? input);
       case "diagnostic-accuracy": return computeDiagnosticAccuracy(input as never, input.options ?? input);
@@ -199,15 +225,15 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "noninferiority-tost": return runNonInferiorityTost(input as never);
       case "power-suite": return computePowerSuite(input as never);
       case "survival-power":
-        return input.mode === "power-for-events"
+        return modeOf(input, ["sample-size", "power-for-events"], "sample-size") === "power-for-events"
           ? { power: computeSurvivalPowerForEvents(input.events, input.hazardRatio, input) }
           : computeSurvivalSampleSize(input as never);
       case "effect-sizes":
-        return input.mode === "nnt"
+        return modeOf(input, ["two-group", "nnt"], "two-group") === "nnt"
           ? computeNntFromRates(input.controlRate, input.treatmentRate)
           : computeTwoGroupEffectSizes(input as never);
       case "bootstrap-ci":
-        return input.mode === "permutation"
+        return modeOf(input, ["bootstrap", "bootstrap-ci", "permutation"], "bootstrap") === "permutation"
           ? runTwoGroupPermutationTest(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input)
           : computeBootstrapCi(arr(input.values, "values"), input);
       case "km-logrank":

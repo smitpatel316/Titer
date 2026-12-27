@@ -199,12 +199,15 @@ async function toImage(
   objects?: DrawingObjectsExport,
   backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
   textAsPaths = false,
+  // Sweep 179 A8: unmapped text-as-paths glyphs must reach the
+  // caller on the live path too, not only exportAndPreflightSvg.
+  onUnmappedGlyphs?: (chars: string[]) => void,
 ) {
   // Busy span (seq 750): no native dialog presents over this draw's
   // layer commits. The span covers the draw only — the caller's
   // alerts and save panel run after it ends.
   return dialogGate.withRender("graph-toImage", () =>
-    toImageInner(el, size, format, dpi, colorMode, depth, transparentBackground, objects, backgrounds, textAsPaths),
+    toImageInner(el, size, format, dpi, colorMode, depth, transparentBackground, objects, backgrounds, textAsPaths, onUnmappedGlyphs),
   );
 }
 
@@ -223,6 +226,7 @@ async function toImageInner(
   // copy's opaque-white default): undefined keeps exportLayout's choice.
   backgrounds?: { paper_bgcolor: string; plot_bgcolor: string },
   textAsPaths = false,
+  onUnmappedGlyphs?: (chars: string[]) => void,
 ) {
   validateExportColorMode(format, colorMode);
   const drawn = el as HTMLElement & { data: unknown[]; layout: object };
@@ -294,7 +298,7 @@ async function toImageInner(
   const bytes = new Uint8Array(await image.arrayBuffer());
   if (format === "eps")
     return {
-      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths }) as BlobPart], {
+      blob: new Blob([svgToEps(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths, onUnmappedGlyphs }) as BlobPart], {
         type: "application/postscript",
       }),
       vector: true,
@@ -302,7 +306,7 @@ async function toImageInner(
   if (format === "pdf") {
     try {
       return {
-        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths }) as BlobPart], { type: "application/pdf" }),
+        blob: new Blob([svgToPdf(normalizePlotlySvg(new TextDecoder().decode(bytes)), { colorMode, transparentBackground, textAsPaths, onUnmappedGlyphs }) as BlobPart], { type: "application/pdf" }),
         vector: true,
       };
     } catch (err) {
@@ -382,13 +386,23 @@ export async function saveGraphImage(
   transparentBackground = false,
   objects?: DrawingObjectsExport,
   textAsPaths = false,
+  onUnmappedGlyphs?: (chars: string[]) => void,
 ) {
   // Vector formats are DPI-less (drawn at 96 DPI): no size cap.
   const vector = format === "svg" || format === "eps" || format === "pdf";
   const why = !vector && tooLarge(size, dpi);
   if (why) return alert("Couldn't Export the Graph", why, "error");
   try {
-    const { blob: image, vector: isVector } = await toImage(el, size, format, dpi, colorMode, depth, transparentBackground, objects, undefined, textAsPaths);
+    // Sweep 179 A8: collect boxed-glyph characters even when the
+    // caller passes no callback, and surface them after the write.
+    const unmappedGlyphs: string[] = [];
+    const { blob: image, vector: isVector } = await toImage(
+      el, size, format, dpi, colorMode, depth, transparentBackground, objects, undefined, textAsPaths,
+      (chars) => {
+        unmappedGlyphs.push(...chars);
+        onUnmappedGlyphs?.(chars);
+      },
+    );
     const ext = EXTENSION[format];
     // A file's name can't hold "/" (nor the Finder's ":"): a graph named "A / B" proposes "A - B".
     const fileName = `${name.replace(/[/:]/g, "-")}.${ext}`;
@@ -406,6 +420,12 @@ export async function saveGraphImage(
       await alert(
         "Exported as a Raster PDF",
         "The graph has content that can't be drawn as vectors (an image or gradient fill), so it was exported as a raster PDF instead of a vector one.",
+        "warning",
+      );
+    if (unmappedGlyphs.length > 0)
+      await alert(
+        "Some Characters Were Drawn as Boxes",
+        `Text-as-paths has no glyph for ${[...new Set(unmappedGlyphs)].map((c) => JSON.stringify(c)).join(", ")}, so ${unmappedGlyphs.length === 1 ? "it was" : "they were"} rendered as a box in the exported file.`,
         "warning",
       );
   } catch (err) {

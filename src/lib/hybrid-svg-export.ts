@@ -187,6 +187,26 @@ function decodeEntities(value: string): string {
 
 const localName = (name: string): string => name.split(":").pop() ?? name;
 
+/** Decode CSS escapes the way a CSS parser does before the style
+ *  scan (sweep 179 A7): "@\69mport" and "url(\6aavascript:…)" are
+ *  valid CSS a renderer honours, and the literal scan missed them.
+ *  Hex escapes take 1-6 digits plus one optional whitespace; a
+ *  backslash-newline is a line continuation; any other escaped
+ *  character stands for itself. */
+function decodeCssEscapes(css: string): string {
+  return css.replace(
+    /\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|(\r\n|[\n\r\f])|(.))/gs,
+    (_whole, hex: string | undefined, newline: string | undefined, ch: string | undefined) => {
+      if (hex !== undefined) {
+        const cp = parseInt(hex, 16);
+        return cp === 0 || cp > 0x10ffff ? "\uFFFD" : String.fromCodePoint(cp);
+      }
+      if (newline !== undefined) return "";
+      return ch ?? "";
+    },
+  );
+}
+
 function assertNoExecutableSvg(svg: string): void {
   if (/<!ENTITY/i.test(svg)) throw new Error("Refusing SVG containing <!ENTITY declarations.");
   const tags = scanTags(svg);
@@ -204,7 +224,9 @@ function assertNoExecutableSvg(svg: string): void {
       // <style> content was never inspected: @import loads external
       // CSS, expression() is legacy script (E8). Plain style rules pass.
       const close = tags.slice(ti + 1).find((t) => localName(t.name) === "style" && t.closing);
-      const css = decodeEntities(svg.slice(tag.end, close ? close.start : svg.length));
+      const css = decodeCssEscapes(
+        decodeEntities(svg.slice(tag.end, close ? close.start : svg.length)),
+      );
       if (/@import|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding/i.test(css))
         throw new Error("Refusing SVG containing executable <style> content.");
     }
@@ -214,7 +236,13 @@ function assertNoExecutableSvg(svg: string): void {
       const attrName = m[1]!.toLowerCase();
       const attrLocal = localName(attrName);
       // eslint-disable-next-line no-control-regex -- stripping controls is the point
-      const value = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "").replace(/[\u0000-\u0020]+/g, "");
+      const rawValue = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "");
+      // Style attributes are CSS too: decode escapes before the scan
+      // (sweep 179 A7); other attributes keep the plain value.
+      const value = (attrLocal === "style" ? decodeCssEscapes(rawValue) : rawValue).replace(
+        /[\u0000-\u0020]+/g,
+        "",
+      );
       if (/^on/.test(attrLocal))
         throw new Error(`Refusing SVG containing event-handler attribute ${attrName}.`);
       if (attrLocal === "srcdoc")

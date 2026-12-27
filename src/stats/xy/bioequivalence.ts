@@ -12,6 +12,13 @@ export interface BioequivalenceInput {
   testValues: readonly number[];
   referenceValues: readonly number[];
   design?: BioequivalenceDesign;
+  /** Paired-crossover sequence per subject, aligned with the value
+   *  arrays ("TR" = test in period 1, "RT" = reference first).
+   *  Sweep 179 A11: with sequences, the estimate is the standard
+   *  2x2 crossover model (sequence-adjusted mean difference,
+   *  within-sequence residual MS, df n-2). Without them the result
+   *  is a paired approximation and says so in `method`/summary. */
+  sequences?: readonly ("TR" | "RT")[];
   /** Default 80 (FDA/EMA standard ABE lower bound %). */
   lowerBoundPct?: number;
   /** Default 125 (FDA/EMA standard ABE upper bound %). */
@@ -38,6 +45,8 @@ export interface BioequivalenceResult {
   tostPValue: number;
   withinSubjectCvPct: number | null;
   bioequivalent: boolean;
+  /** Which model produced the numbers (sweep 179 A11). */
+  method: string;
   summary: string;
 }
 
@@ -52,6 +61,9 @@ export function computeBioequivalence(
   input: BioequivalenceInput,
 ): BioequivalenceResult | { error: string } {
   const design = input.design ?? "paired-crossover";
+  if (design !== "paired-crossover" && design !== "parallel") {
+    return { error: `Unknown bioequivalence design ${JSON.stringify(input.design)}; use "paired-crossover" or "parallel".` };
+  }
   const lowerBoundPct = input.lowerBoundPct ?? 80;
   const upperBoundPct = input.upperBoundPct ?? 125;
   const alpha = input.alpha ?? 0.05;
@@ -79,6 +91,7 @@ export function computeBioequivalence(
   let se: number;
   let df: number;
   let withinSubjectCvPct: number | null = null;
+  let method = "parallel two-sample (pooled variance, df n1+n2-2)";
 
   if (design === "paired-crossover") {
     if (lnT.length !== lnR.length) {
@@ -92,16 +105,48 @@ export function computeBioequivalence(
       };
     }
     const diffs = lnT.map((v, i) => v - lnR[i]!);
-    const dStats = meanAndVar(diffs);
-    diffMean = dStats.mean;
-    se = Math.sqrt(dStats.variance / diffs.length);
-    // A 2x2 crossover estimates the sequence effect, so the residual
-    // df is n1 + n2 - 2 = n - 2, not the paired-t n - 1 (sweep 176 A4).
-    // No sequence input is taken, so the paired differences are not
-    // sequence-adjusted; n - 2 keeps the CI/TOST conservative.
     df = diffs.length - 2;
-    // Standard 2x2 crossover within-subject CV% = 100 * sqrt(exp(s_d^2 / 2) - 1)
-    withinSubjectCvPct = 100 * Math.sqrt(Math.max(0, Math.exp(dStats.variance / 2) - 1));
+    if (input.sequences !== undefined) {
+      // Standard 2x2 crossover (sweep 179 A11): d = lnT - lnR carries
+      // the period effect with opposite signs per sequence, so the
+      // treatment estimate averages the two sequence means and the
+      // residual MS is the pooled within-sequence variance of d
+      // (= 2 * MSE), df n-2. Unbalanced sequences get the proper
+      // (1/nTR + 1/nRT)/4 factor instead of the paired-t SE.
+      const seqs = input.sequences;
+      if (seqs.length !== diffs.length || seqs.some((s) => s !== "TR" && s !== "RT")) {
+        return {
+          error: "sequences must give one \"TR\" or \"RT\" per subject, aligned with the Test/Reference values.",
+        };
+      }
+      const bySeq = (want: "TR" | "RT") => diffs.filter((_, i) => seqs[i] === want);
+      const tr = bySeq("TR");
+      const rt = bySeq("RT");
+      if (tr.length < 2 || rt.length < 2) {
+        return {
+          error: "Paired 2x2 crossover with sequences requires at least 2 subjects per sequence (TR and RT).",
+        };
+      }
+      const trStats = meanAndVar(tr);
+      const rtStats = meanAndVar(rt);
+      const pooledDiffVar =
+        ((tr.length - 1) * trStats.variance + (rt.length - 1) * rtStats.variance) / df;
+      diffMean = (trStats.mean + rtStats.mean) / 2;
+      se = Math.sqrt((pooledDiffVar / 4) * (1 / tr.length + 1 / rt.length));
+      withinSubjectCvPct = 100 * Math.sqrt(Math.max(0, Math.exp(pooledDiffVar / 2) - 1));
+      method = "2x2 crossover (sequence-adjusted, residual MS, df n-2)";
+    } else {
+      const dStats = meanAndVar(diffs);
+      diffMean = dStats.mean;
+      se = Math.sqrt(dStats.variance / diffs.length);
+      // A 2x2 crossover estimates the sequence effect, so the residual
+      // df is n1 + n2 - 2 = n - 2, not the paired-t n - 1 (sweep 176
+      // A4). Without sequence input the paired differences are not
+      // sequence-adjusted; n - 2 keeps the CI/TOST conservative, and
+      // the result is labelled a paired approximation (sweep 179 A11).
+      withinSubjectCvPct = 100 * Math.sqrt(Math.max(0, Math.exp(dStats.variance / 2) - 1));
+      method = "paired approximation, df n-2 (no sequence adjustment — supply sequences for the 2x2 crossover model)";
+    }
   } else {
     const tStats = meanAndVar(lnT);
     const rStats = meanAndVar(lnR);
@@ -140,9 +185,11 @@ export function computeBioequivalence(
   const tostPValue = Math.max(pLower, pUpper);
   const bioequivalent = ci90LowPct >= lowerBoundPct && ci90HighPct <= upperBoundPct;
   const ciLevelPct = Math.round((1 - 2 * alpha) * 1000) / 10;
-  const summary = bioequivalent
-    ? `${input.parameterName}: Bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) lies within ${lowerBoundPct}%–${upperBoundPct}%.`
-    : `${input.parameterName}: Not bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) falls outside ${lowerBoundPct}%–${upperBoundPct}%.`;
+  const summary =
+    (bioequivalent
+      ? `${input.parameterName}: Bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) lies within ${lowerBoundPct}%–${upperBoundPct}%.`
+      : `${input.parameterName}: Not bioequivalent — GMR ${gmrPct.toFixed(2)}% (${ciLevelPct}% CI ${ci90LowPct.toFixed(2)}%–${ci90HighPct.toFixed(2)}%) falls outside ${lowerBoundPct}%–${upperBoundPct}%.`) +
+    ` Method: ${method}.`;
 
   return {
     parameterName: input.parameterName,
@@ -162,6 +209,7 @@ export function computeBioequivalence(
     tostPValue,
     withinSubjectCvPct,
     bioequivalent,
+    method,
     summary,
   };
 }

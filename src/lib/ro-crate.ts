@@ -405,6 +405,15 @@ export async function inspectRoCrateArchive(bytes: Uint8Array): Promise<RoCrateI
       .map((e) => normalizePath(e.name)?.toLowerCase())
       .filter((n): n is string => Boolean(n));
     const nameSet = new Set(normalizedNames);
+    // Sweep 179 A13: a directory entry "a/" beside a file "a" is the
+    // same extraction conflict; directory names were filtered out of
+    // the set above, so it passed.
+    for (const entry of centralEntries) {
+      if (!entry.name.endsWith("/")) continue;
+      const dirName = normalizePath(entry.name)?.toLowerCase();
+      if (dirName && nameSet.has(dirName))
+        errors.push(`Archive entries conflict (file vs directory): ${dirName} / ${entry.name}`);
+    }
     for (const name of normalizedNames) {
       const parts = name.split("/");
       for (let i = 1; i < parts.length; i++) {
