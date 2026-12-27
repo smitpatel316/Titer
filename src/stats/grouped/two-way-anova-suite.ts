@@ -219,7 +219,7 @@ export function runTwoWayAnovaSuite(
     }
     if (!levelsA.includes(a)) levelsA.push(a);
     if (!levelsB.includes(b)) levelsB.push(b);
-    const key = `${a}\u0000${b}`;
+    const key = JSON.stringify([a, b]);
     const existing = cellMap.get(key);
     if (existing) {
       existing.push(...c.values);
@@ -247,7 +247,7 @@ export function runTwoWayAnovaSuite(
     for (let j = 0; j < bCount; j++) {
       const a = levelsA[i]!;
       const b = levelsB[j]!;
-      const vals = cellMap.get(`${a}\u0000${b}`);
+      const vals = cellMap.get(JSON.stringify([a, b]));
       if (!vals || vals.length === 0) {
         return { error: `Missing cell (${a}, ${b}); all factor combinations must be present.` };
       }

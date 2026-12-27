@@ -189,9 +189,15 @@ export function computeRmstComparison(input: RmstInput): RmstResult {
 
   const diff = resB.rmst - resA.rmst;
   const seDiff = Math.sqrt(resA.variance + resB.variance);
-  const z = seDiff > 0 ? diff / seDiff : 0;
+  // SE = 0 with a nonzero difference (both arms deterministic) is maximal
+  // evidence against diff = 0, not p = 1.
+  const z = seDiff > 0 ? diff / seDiff : diff === 0 ? 0 : Math.sign(diff) * Infinity;
   const pValue =
-    seDiff > 0 ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z))))) : 1;
+    seDiff > 0
+      ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z)))))
+      : diff === 0
+        ? 1
+        : 0;
   const diffCi: [number, number] = [Math.max(-tau, diff - zCrit * seDiff), Math.min(tau, diff + zCrit * seDiff)];
 
   let rmstRatio: number | null = null;

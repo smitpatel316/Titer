@@ -91,9 +91,15 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
 
   const mx = rows.reduce((s, r) => s + r.x, 0) / n;
   const sxx = rows.reduce((s, r) => s + (r.x - mx) * (r.x - mx), 0);
-  if (!(sxx > 1e-12)) {
+  if (!(sxx > 0)) {
     return { ok: false, error: "Covariate x must have non-zero variance." };
   }
+  // Fit on z = (x - mx)/sd: the Newton step clamp (+-2) and iteration cap
+  // are only meaningful on a unit-scale covariate. With x ~ 1e-7 the true
+  // beta ~ 1e7 was unreachable and the fit silently stopped near beta = 0.
+  // beta/se transform back by 1/sd; the Schoenfeld chi-square is invariant.
+  const sdX = Math.sqrt(sxx / n);
+  const zRows: CoxPhRow[] = rows.map((r) => ({ time: r.time, event: r.event, x: (r.x - mx) / sdX }));
 
   // Breslow partial likelihood Newton–Raphson
   let beta = 0;
@@ -102,12 +108,12 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     let U = 0;
     let I = 0;
     for (let i = 0; i < n; i++) {
-      if (rows[i].event !== 1) continue;
-      const ti = rows[i].time;
+      if (zRows[i].event !== 1) continue;
+      const ti = zRows[i].time;
       let maxEta = -Infinity;
       for (let j = 0; j < n; j++) {
-        if (rows[j].time >= ti) {
-          const eta = beta * rows[j].x;
+        if (zRows[j].time >= ti) {
+          const eta = beta * zRows[j].x;
           if (eta > maxEta) maxEta = eta;
         }
       }
@@ -115,15 +121,15 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
       let s1 = 0;
       let s2 = 0;
       for (let j = 0; j < n; j++) {
-        if (rows[j].time >= ti) {
-          const w = Math.exp(beta * rows[j].x - maxEta);
+        if (zRows[j].time >= ti) {
+          const w = Math.exp(beta * zRows[j].x - maxEta);
           s0 += w;
-          s1 += rows[j].x * w;
-          s2 += rows[j].x * rows[j].x * w;
+          s1 += zRows[j].x * w;
+          s2 += zRows[j].x * zRows[j].x * w;
         }
       }
       const xbar = s1 / s0;
-      U += rows[i].x - xbar;
+      U += zRows[i].x - xbar;
       I += s2 / s0 - xbar * xbar;
     }
     info = I;
@@ -133,7 +139,8 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     if (Math.abs(step) < 1e-8) break;
   }
 
-  const seBeta = info > 1e-12 ? 1 / Math.sqrt(info) : 0;
+  beta = beta / sdX;
+  const seBeta = info > 1e-12 ? 1 / Math.sqrt(info) / sdX : 0;
   const hr = Math.exp(beta);
   const hrCiLow = Math.exp(beta - 1.96 * seBeta);
   const hrCiHigh = Math.exp(beta + 1.96 * seBeta);
@@ -142,26 +149,26 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
   const evTimes: number[] = [];
   const schRes: number[] = [];
   for (let i = 0; i < n; i++) {
-    if (rows[i].event !== 1) continue;
-    const ti = rows[i].time;
+    if (zRows[i].event !== 1) continue;
+    const ti = zRows[i].time;
     let maxEta = -Infinity;
     for (let j = 0; j < n; j++) {
-      if (rows[j].time >= ti) {
-        const eta = beta * rows[j].x;
+      if (zRows[j].time >= ti) {
+        const eta = beta * zRows[j].x;
         if (eta > maxEta) maxEta = eta;
       }
     }
     let s0 = 0;
     let s1 = 0;
     for (let j = 0; j < n; j++) {
-      if (rows[j].time >= ti) {
-        const w = Math.exp(beta * rows[j].x - maxEta);
+      if (zRows[j].time >= ti) {
+        const w = Math.exp(beta * zRows[j].x - maxEta);
         s0 += w;
-        s1 += rows[j].x * w;
+        s1 += zRows[j].x * w;
       }
     }
     evTimes.push(ti);
-    schRes.push(rows[i].x - s1 / s0);
+    schRes.push(zRows[i].x - s1 / s0);
   }
 
   const tBar = evTimes.reduce((s, t) => s + t, 0) / events;

@@ -404,8 +404,13 @@ export async function runMixedEffects(
     const tSatt = `t${r}=if(!is.na(ix[${r}]))co[ix[${r}],if(nc>=5)4 else 3] else NA_real_`;
     const pSatt = `p${r}=if(!is.na(ix[${r}]))if(nc>=5)co[ix[${r}],5] else NA_real_ else NA_real_`;
     const dSatt = `d${r}=if(!is.na(ix[${r}]))if(nc>=5)co[ix[${r}],3] else NA_real_ else NA_real_`;
-    const pLegacyVal = `if(!is.na(ix[${r}]))2*stats::pt(-abs(co[ix[${r}],if(nc>=5)4 else 3]),${legacyDf}) else NA_real_`;
-    const dLegacyVal = `if(!is.na(ix[${r}]))${legacyDf} else NA_real_`;
+    // Legacy df can be <= 0 in sparse designs; the KR/auto fallback must
+    // then report NA, not pt(., negative df) = NaN with a negative df.
+    const pLegacyVal =
+      legacyDf >= 1
+        ? `if(!is.na(ix[${r}]))2*stats::pt(-abs(co[ix[${r}],if(nc>=5)4 else 3]),${legacyDf}) else NA_real_`
+        : `NA_real_`;
+    const dLegacyVal = legacyDf >= 1 ? `if(!is.na(ix[${r}]))${legacyDf} else NA_real_` : `NA_real_`;
     if (dfMethod === "legacy") return [est, seSatt, tSatt, `p${r}=${pLegacyVal}`, `d${r}=${dLegacyVal}`].join(",");
     if (dfMethod === "kenward-roger" || dfMethod === "auto") {
       // kr$ok==1: adjusted SE + KR ddf; kr$ok==0: Kenward-Roger's own
@@ -694,7 +699,7 @@ export async function runMixedEffects(
           `if(!is.null(krVaF))krOkF<-1;`
         : `krVaF<-NULL;`) +
       `vRaw<-as.matrix(stats::vcov(mf));` +
-      `legDfF<-nobs(mf)-nf-(length(unique(subj))-1);` +
+      `legDfF<-nobs(mf)-nf-(length(unique(subj))-1);if(legDfF<1)legDfF<-NA_real_;` +
       `usedMode<-if(dfMode=="legacy")"legacy" else if(dfMode=="kenward-roger")if(krOkF==1)"kr" else "legacy" else if(dfMode=="auto")if(krOkF==1)"kr" else "satt" else "satt";` +
       `out<-c(usedKr=as.numeric(usedMode=="kr"),usedSatt=as.numeric(usedMode=="satt"),usedLeg=as.numeric(usedMode=="legacy"));` +
       `for(idx in seq_along(pairs)){` +
