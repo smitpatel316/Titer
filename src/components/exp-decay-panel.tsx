@@ -26,6 +26,7 @@ function parsePoints(raw: string): DecayPoint[] {
 export function ExpDecayPanel() {
   const [text, setText] = useState(DEFAULT_POINTS);
   const [fixZero, setFixZero] = useState(false);
+  const edited = text !== DEFAULT_POINTS;
 
   const result = useMemo(
     () => fitExponentialDecay(parsePoints(text), { fixPlateauZero: fixZero }),
@@ -49,6 +50,7 @@ export function ExpDecayPanel() {
         </label>
       </div>
 
+      {!edited && <p data-testid="ed-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data."}</p>}
       <textarea
         data-testid="ed-input"
         rows={5}
@@ -59,8 +61,14 @@ export function ExpDecayPanel() {
       />
 
       {"error" in result ? (
-        <p data-testid="ed-error" className="text-support-red">{result.error}</p>
+        <p role="alert" data-testid="ed-error" className="text-support-red">{result.error}</p>
       ) : (
+        <>
+        {!result.converged && (
+          <p role="alert" data-testid="ed-not-converged" className="text-support-red">
+            Fit did not converge — the half-life below is unreliable. Check the data/range or fix the plateau.
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="rounded bg-control p-2">
             <div className="text-secondary">Half-life (t½)</div>
@@ -86,7 +94,22 @@ export function ExpDecayPanel() {
               {result.y0.toFixed(1)} / {result.plateau.toFixed(1)}
             </div>
           </div>
+          <div className="rounded bg-control p-2">
+            <div className="text-secondary">Half-life 95% CI</div>
+            <div data-testid="ed-thalf-ci" className="text-regular-strong text-primary">
+              {result.halfLifeCiLow !== null && result.halfLifeCiHigh !== null
+                ? `[${result.halfLifeCiLow.toFixed(3)}, ${result.halfLifeCiHigh.toFixed(3)}]`
+                : "—"}
+            </div>
+          </div>
+          <div className="rounded bg-control p-2">
+            <div className="text-secondary">AUC (0–∞)</div>
+            <div data-testid="ed-auc" className="text-regular-strong text-primary">
+              {result.aucZeroInf !== null ? result.aucZeroInf.toFixed(1) : "— (plateau free)"}
+            </div>
+          </div>
         </div>
+        </>
       )}
     </section>
   );

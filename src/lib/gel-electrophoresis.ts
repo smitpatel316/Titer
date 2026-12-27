@@ -38,8 +38,15 @@ export function fitGelLadder(input: GelLadderInput): GelLadderResult | { error: 
   if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
     return { error: "Alpha must be strictly between 0 and 1." };
   }
+  if (unit !== "kDa" && unit !== "bp") {
+    return { error: 'Unit must be "kDa" or "bp".' };
+  }
   if (!Array.isArray(input.ladder) || input.ladder.length < 3) {
     return { error: "Ladder calibration requires at least 3 standard bands." };
+  }
+  const unknowns = input.unknowns ?? [];
+  if (!Array.isArray(unknowns)) {
+    return { error: "Unknown band distances must be an array." };
   }
 
   const xs: number[] = [];
@@ -48,8 +55,8 @@ export function fitGelLadder(input: GelLadderInput): GelLadderResult | { error: 
   let maxD = -Infinity;
   for (let i = 0; i < input.ladder.length; i++) {
     const b = input.ladder[i]!;
-    if (!Number.isFinite(b.distanceMm) || !Number.isFinite(b.size) || b.size <= 0) {
-      return { error: `Ladder band ${i + 1} requires finite distance and positive size.` };
+    if (!Number.isFinite(b.distanceMm) || b.distanceMm < 0 || !Number.isFinite(b.size) || b.size <= 0) {
+      return { error: `Ladder band ${i + 1} requires a non-negative distance and positive size.` };
     }
     xs.push(b.distanceMm);
     ys.push(Math.log10(b.size));
@@ -75,6 +82,12 @@ export function fitGelLadder(input: GelLadderInput): GelLadderResult | { error: 
   }
 
   const slope = sxy / sxx;
+  if (slope >= 0) {
+    return {
+      error:
+        "Ladder slope is not negative (size must decrease with migration distance); check for swapped columns.",
+    };
+  }
   const intercept = meanY - slope * meanX;
   const sse = Math.max(0, syy - slope * sxy);
   const df = n - 2;
@@ -83,10 +96,10 @@ export function fitGelLadder(input: GelLadderInput): GelLadderResult | { error: 
   const tCrit = centralTQuantile(1 - alpha / 2, df);
 
   const predictions: GelUnknownPrediction[] = [];
-  for (let i = 0; i < input.unknowns.length; i++) {
-    const d = input.unknowns[i]!;
-    if (!Number.isFinite(d)) {
-      return { error: `Unknown band ${i + 1} distance must be finite.` };
+  for (let i = 0; i < unknowns.length; i++) {
+    const d = unknowns[i]!;
+    if (!Number.isFinite(d) || d < 0) {
+      return { error: `Unknown band ${i + 1} distance must be finite and non-negative.` };
     }
     const yHat = intercept + slope * d;
     const sePred = residualSd * Math.sqrt(1 + 1 / n + ((d - meanX) * (d - meanX)) / sxx);
@@ -100,7 +113,14 @@ export function fitGelLadder(input: GelLadderInput): GelLadderResult | { error: 
   }
 
   const table: TableData = {
-    columns: ["Band", "Distance (mm)", `Predicted (${unit})`, "95% PI Low", "95% PI High", "Range"],
+    columns: [
+      "Band",
+      "Distance (mm)",
+      `Predicted (${unit})`,
+      `${Math.round((1 - alpha) * 100)}% PI Low`,
+      `${Math.round((1 - alpha) * 100)}% PI High`,
+      "Range",
+    ],
     rows: predictions.map((p, idx) => [
       `Unknown ${idx + 1}`,
       p.distanceMm.toFixed(1),
@@ -142,7 +162,7 @@ export function computeSdsPageRecipe(input: {
   const sds10PctMl = 0.01 * v;
   const aps10PctMl = 0.01 * v;
   const temedUl = 0.4 * v;
-  const waterMl = v - (acrylamideMl + tris15MMl + sds10PctMl + aps10PctMl);
+  const waterMl = v - (acrylamideMl + tris15MMl + sds10PctMl + aps10PctMl) - temedUl / 1000;
   if (waterMl < 0) {
     return { error: `Cannot achieve ${input.targetPct}% gel from ${stockPct}% stock (negative water volume).` };
   }
@@ -150,6 +170,7 @@ export function computeSdsPageRecipe(input: {
   const table: TableData = {
     columns: ["Component", "Volume", "Units"],
     rows: [
+      ["Gel type", "Resolving gel", "—"],
       [`${stockPct}% Acrylamide/Bis`, acrylamideMl.toFixed(2), "mL"],
       ["1.5 M Tris-HCl (pH 8.8)", tris15MMl.toFixed(2), "mL"],
       ["10% SDS", sds10PctMl.toFixed(2), "mL"],

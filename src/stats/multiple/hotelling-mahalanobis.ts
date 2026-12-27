@@ -1,5 +1,5 @@
 // Hotelling's Two-Sample T², Fisher LDA Weights & Mahalanobis Outlier Suite (Roadmap S2-50).
-import { centralChiSquareCdf, centralFCdf } from "../distributions";
+import { centralFCdf } from "../distributions";
 import type { TableData } from "../../store/types";
 
 export interface HotellingOptions {
@@ -15,7 +15,10 @@ export interface HotellingFeatureRow {
   diff: number;
   pooledSd: number;
   cohensD: number;
+  /** Unit-normalized Fisher LDA weight (direction only). */
   ldaWeight: number;
+  /** Raw discriminant coefficient w = S_p⁻¹d. */
+  ldaWeightRaw: number;
 }
 
 export interface MahalanobisSampleRow {
@@ -48,8 +51,13 @@ export interface HotellingResult {
 
 function invertMatrix(mat: number[][]): number[][] | null {
   const n = mat.length;
+  // Equilibrate by the largest diagonal so the pivot threshold is
+  // scale-relative (features ~1e-7 are perfectly conditioned, not singular).
+  let scale = 0;
+  for (let i = 0; i < n; i++) scale = Math.max(scale, Math.abs(mat[i]![i]!));
+  if (scale === 0) return null;
   const aug = mat.map((row, i) => [
-    ...row,
+    ...row.map((v) => v / scale),
     ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)),
   ]);
 
@@ -83,7 +91,7 @@ function invertMatrix(mat: number[][]): number[][] | null {
       }
     }
   }
-  return aug.map((row) => row.slice(n));
+  return aug.map((row) => row.slice(n).map((v) => v / scale));
 }
 
 function colMeans(mat: number[][], p: number): number[] {
@@ -209,7 +217,7 @@ export function runHotellingMahalanobis(
     wNormSq += s * s;
   }
   const wNorm = Math.sqrt(wNormSq);
-  const ldaWeights = rawW.map((w) => (wNorm > 1e-12 ? w / wNorm : 0));
+  const ldaWeights = rawW.map((w) => (wNorm > 0 ? w / wNorm : 0));
 
   const featureNames =
     opts.featureNames && opts.featureNames.length === p
@@ -227,18 +235,36 @@ export function runHotellingMahalanobis(
       pooledSd,
       cohensD,
       ldaWeight: ldaWeights[j]!,
+      ldaWeightRaw: rawW[j]!,
     };
   });
 
-  // Per-sample Mahalanobis D² from own-group centroid using pooled S_p^-1
+  // Per-sample Mahalanobis D² from own-group centroid using pooled S_p^-1.
+  // S_p is estimated (pooled df ν) and the centroid is the sample's own, so
+  // a χ²_p reference is anti-conservative; use the Hotelling F calibration
+  // F = ((ν−p+1)/(νp))·(n_g/(n_g−1))·D² ~ F(p, ν−p+1), and Bonferroni-flag
+  // across all screened samples.
   const samples: MahalanobisSampleRow[] = [];
   let outlierCount = 0;
+  const totalSamples = nA + nB;
   const pushSamples = (g: number[][], mean: number[], label: "A" | "B") => {
+    const ng = g.length;
     for (let i = 0; i < g.length; i++) {
       const centered = g[i]!.map((v, j) => v - mean[j]!);
-      const d2 = quadForm(centered, spInv);
-      const pOutlier = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(d2, p)));
-      const isOutlier = pOutlier < outlierAlpha;
+      // Leave-one-out pooled covariance + LOO centroid: an extreme
+      // sample otherwise inflates S_p and masks itself.
+      const looScale = ng / (ng - 1);
+      const spLoo = sp.map((row, r) =>
+        row.map((v, c) => (pooledDf * v - looScale * centered[r]! * centered[c]!) / (pooledDf - 1)),
+      );
+      const spLooInv = pooledDf > 1 ? invertMatrix(spLoo) : null;
+      const looCentered = centered.map((v) => v * looScale);
+      const d2 = spLooInv ? quadForm(looCentered, spLooInv) : quadForm(centered, spInv);
+      const dfF2 = pooledDf - p;
+      const fStat = dfF2 > 0 ? ((dfF2 / ((pooledDf - 1) * p)) * d2 * (ng - 1)) / ng : 0;
+      const pOutlier =
+        dfF2 > 0 ? Math.max(0, Math.min(1, 1 - centralFCdf(fStat, p, dfF2))) : 1;
+      const isOutlier = pOutlier < outlierAlpha / totalSamples;
       if (isOutlier) outlierCount++;
       samples.push({ group: label, index: i + 1, d2, pOutlier, isOutlier });
     }
@@ -247,7 +273,15 @@ export function runHotellingMahalanobis(
   pushSamples(groupB, meanB, "B");
 
   const table: TableData = {
-    columns: ["Feature", "Mean A", "Mean B", "Diff (A-B)", "Pooled SD", "Cohen's d", "LDA Weight"],
+    columns: [
+      "Feature",
+      "Mean A",
+      "Mean B",
+      "Diff (A-B)",
+      "Pooled SD",
+      "Cohen's d",
+      "LDA Weight (unit-normalized)",
+    ],
     rows: features.map((ft) => [
       ft.feature,
       ft.meanA.toFixed(3),

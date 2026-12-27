@@ -12,6 +12,30 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
+check("sweep179 D11: target validation, invalid unit, SA timing and hot-basis stock volume", () => {
+  assert.ok(
+    "error" in computeIsotopeDecay({
+      initialActivity: 10, elapsedHours: 1, halfLifeHours: 10, targetActivity: 10,
+    }),
+  );
+  assert.ok("error" in convertRadioactivity(1, "parsecs" as never));
+
+  const now = computeSpecificActivity({
+    stockActivityConcMciPerMl: 1, specificActivityCiPerMmol: 50,
+    decayFraction: 0.5, stockConcTiming: "now",
+  });
+  assert.ok(!("error" in now));
+  assert.ok(Math.abs(now.totalMolarityMicroMolar - 40) < 1e-12);
+  assert.ok(Math.abs(now.hotMolarityMicroMolar - 20) < 1e-12);
+
+  const hot = computeSpecificActivity({
+    stockActivityConcMciPerMl: 1, specificActivityCiPerMmol: 50,
+    decayFraction: 0.5, targetNanoMolar: 10000, finalVolumeUl: 1000,
+  });
+  assert.ok(!("error" in hot));
+  assert.ok(hot.stockVolumeNeededUl !== null && Math.abs(hot.stockVolumeNeededUl - 1000) < 1e-9);
+});
+
 check("decay gives exact 50% at 1 half-life and 200% at -1 half-life", () => {
   const fwd = computeIsotopeDecay({ initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 });
   assert.ok(!("error" in fwd));

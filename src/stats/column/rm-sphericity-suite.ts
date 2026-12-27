@@ -51,7 +51,11 @@ export interface RmSphericityResult {
 
 function matrixDeterminant(mat: number[][]): number {
   const n = mat.length;
-  const a = mat.map((row) => [...row]);
+  // Scale-relative pivot: an absolute threshold rejects small-scale data.
+  let scale = 0;
+  for (const row of mat) for (const v of row) scale = Math.max(scale, Math.abs(v));
+  if (scale === 0) return 0;
+  const a = mat.map((row) => row.map((v) => v / scale));
   let det = 1;
   for (let i = 0; i < n; i++) {
     let pivotRow = i;
@@ -63,7 +67,7 @@ function matrixDeterminant(mat: number[][]): number {
         pivotRow = r;
       }
     }
-    if (pivotAbs <= 1e-18) return 0;
+    if (pivotAbs <= 1e-14) return 0;
     if (pivotRow !== i) {
       const tmp = a[i]!;
       a[i] = a[pivotRow]!;
@@ -71,7 +75,7 @@ function matrixDeterminant(mat: number[][]): number {
       det = -det;
     }
     const diag = a[i]![i]!;
-    det *= diag;
+    det *= diag * scale;
     for (let r = i + 1; r < n; r++) {
       const factor = a[r]![i]! / diag;
       for (let c = i; c < n; c++) {
@@ -173,6 +177,9 @@ export function runRmSphericitySuite(
       ssTotal += d * d;
     }
   }
+  if (ssTotal === 0) {
+    return { error: "All values are identical (zero total variance); RM-ANOVA is undefined." };
+  }
   const ssError = Math.max(0, ssTotal - ssCondition - ssSubject);
   const dfCondition = k - 1;
   const dfSubject = n - 1;
@@ -225,7 +232,8 @@ export function runRmSphericitySuite(
 
   const ggLower = 1 / (k - 1);
   let ggEpsilon = 1;
-  if (frobSqSStar > 1e-18) {
+  // ε is scale-invariant; only an exactly-zero contrast covariance is spherical-degenerate.
+  if (frobSqSStar > 0) {
     ggEpsilon = (traceSStar * traceSStar) / ((k - 1) * frobSqSStar);
     ggEpsilon = Math.max(ggLower, Math.min(1, ggEpsilon));
   }
@@ -244,14 +252,14 @@ export function runRmSphericitySuite(
     ? Math.max(0, Math.min(1, 1 - centralFCdf(f, hfEpsilon * dfCondition, hfEpsilon * dfError)))
     : 0;
 
-  // Mauchly's W test of sphericity (requires n > k)
+  // Mauchly's W test of sphericity (contrast covariance is nonsingular at n = k)
   let mauchlyW: number | null = null;
   let mauchlyChi2: number | null = null;
   let mauchlyDf: number | null = null;
   let mauchlyP: number | null = null;
   let sphericityViolated: boolean | null = null;
 
-  if (n > k) {
+  if (n >= k) {
     const H = buildOrthonormalHelmert(k);
     const pDim = k - 1;
     // A = H S H^T
@@ -275,9 +283,10 @@ export function runRmSphericitySuite(
     }
 
     const avgEig = traceA / pDim;
-    if (avgEig > 1e-18) {
-      const detA = Math.max(0, matrixDeterminant(A));
-      mauchlyW = Math.max(0, Math.min(1, detA / Math.pow(avgEig, pDim)));
+    if (avgEig > 0) {
+      // W = det(A/avgEig): scale-free, avoids det under/overflow at tiny scales.
+      const scaledA = A.map((row) => row.map((v) => v / avgEig));
+      mauchlyW = Math.max(0, Math.min(1, matrixDeterminant(scaledA)));
       const dBox = 1 - (2 * pDim * pDim + pDim + 2) / (6 * pDim * (n - 1));
       mauchlyChi2 = mauchlyW > 0 ? Math.max(0, -(n - 1) * dBox * Math.log(mauchlyW)) : Infinity;
       mauchlyDf = ((k - 1) * k) / 2 - 1;

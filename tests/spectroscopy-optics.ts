@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  computeDegreeOfLabeling,
-  computeFret,
-  computeMicroscopyResolution,
-} from "../src/lib/spectroscopy-optics";
+import { computeDegreeOfLabeling, computeFret, computeMicroscopyResolution } from "../src/lib/spectroscopy-optics";
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -59,7 +55,7 @@ check("DOL calculates exact IgG dye-to-protein ratio and assessment", () => {
   });
   assert.ok(!("error" in res));
   assert.ok(Math.abs(res.a280Corrected - 0.89) < 1e-12);
-  const expectedDol = (1.0 / 73000) / (0.89 / 210000);
+  const expectedDol = 1.0 / 73000 / (0.89 / 210000);
   assert.ok(Math.abs(res.dol - expectedDol) < 1e-9);
   assert.equal(res.assessment, "Optimal (2–6)");
 });
@@ -84,9 +80,18 @@ check("optical and absorbance guards return structured errors", () => {
         cf280: 0.11,
       }),
   );
+  assert.ok("error" in computeFret({ mode: "photobleach", donorPre: 120, donorPost: 100, r0Nm: 4.9 }));
+});
+
+check("sweep179 C12/C16: axial FWHM formula and modality guard", () => {
+  const wf = computeMicroscopyResolution({ wavelengthNm: 520, na: 1.4, refractiveIndex: 1.515, modality: "widefield" });
+  assert.ok(!("error" in wf));
+  const expected = (0.88 * 520) / (1.515 - Math.sqrt(1.515 ** 2 - 1.4 ** 2));
+  assert.ok(Math.abs(wf.axialResolutionNm - expected) < 1e-9);
+  assert.ok(wf.axialResolutionNm > 450 && wf.axialResolutionNm < 530);
   assert.ok(
     "error" in
-      computeFret({ mode: "photobleach", donorPre: 120, donorPost: 100, r0Nm: 4.9 }),
+      computeMicroscopyResolution({ wavelengthNm: 520, na: 1.4, refractiveIndex: 1.515, modality: "STED" as never }),
   );
 });
 

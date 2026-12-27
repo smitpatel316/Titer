@@ -12,7 +12,21 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("osmolarity computes exact 300 mOsm/L isotonic and classifies hypo/hypertonic", () => {
+check("sweep179 D13: dissolved O2 temperature dependence; whole vials only", () => {
+  const warm = computeIncubatorGas({ atmPressureMmHg: 760, tempC: 37, co2Pct: 5, o2Pct: 20.95 });
+  const cool = computeIncubatorGas({ atmPressureMmHg: 760, tempC: 25, co2Pct: 5, o2Pct: 20.95 });
+  assert.ok(!("error" in warm) && !("error" in cool));
+  assert.ok(cool.dissolvedO2MicroMolar > warm.dissolvedO2MicroMolar);
+  assert.ok(cool.table.rows.some((r) => r[0]!.includes("25°C")));
+
+  assert.ok(
+    "error" in computeCryoMediaMix({
+      vialCount: 2.5, volumePerVialMl: 1, finalDmsoPct: 10, finalSerumPct: 20,
+    }),
+  );
+});
+
+check("osmolarity computes exact 300 mOsm/L and classifies osmolarity bands (not tonicity)", () => {
   const iso = computeSolutionOsmolarity([
     { name: "NaCl", molarityM: 0.14, dissociationI: 2 },
     { name: "KCl", molarityM: 0.005, dissociationI: 2 },
@@ -20,13 +34,13 @@ check("osmolarity computes exact 300 mOsm/L isotonic and classifies hypo/hyperto
   ]);
   assert.ok(!("error" in iso));
   assert.ok(Math.abs(iso.totalMosmPerL - 300) < 1e-9);
-  assert.ok(iso.tonicity.startsWith("Isotonic"));
+  assert.ok(iso.tonicity.startsWith("Iso-osmolar"));
 
   const hypo = computeSolutionOsmolarity([{ name: "NaCl", molarityM: 0.05, dissociationI: 2 }]);
-  assert.ok(!("error" in hypo) && hypo.tonicity.startsWith("Hypotonic"));
+  assert.ok(!("error" in hypo) && hypo.tonicity.startsWith("Hypo-osmolar"));
 
   const hyper = computeSolutionOsmolarity([{ name: "NaCl", molarityM: 0.25, dissociationI: 2 }]);
-  assert.ok(!("error" in hyper) && hyper.tonicity.startsWith("Hypertonic"));
+  assert.ok(!("error" in hyper) && hyper.tonicity.startsWith("Hyper-osmolar"));
 });
 
 check("2x cryo freezing media computes exact volumes and refuses >100% solute concentrate", () => {

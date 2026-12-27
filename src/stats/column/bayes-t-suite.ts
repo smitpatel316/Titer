@@ -49,6 +49,8 @@ function meanAndVar(values: readonly number[]): { mean: number; variance: number
 }
 
 function evidenceGrade(bf10: number): BayesEvidenceGrade {
+  // NaN must never fall through to "Extreme H0" (B15); callers error first.
+  if (!Number.isFinite(bf10)) return "No Evidence";
   if (bf10 > 100) return "Extreme H1";
   if (bf10 > 30) return "Very Strong H1";
   if (bf10 > 10) return "Strong H1";
@@ -117,6 +119,7 @@ export function runJzsBayesTTest(input: JzsBayesTInput): JzsBayesTResult | { err
     if (!Number.isFinite(nullMean)) return { error: "Null mean must be finite." };
     const { mean, variance } = meanAndVar(a);
     const sd = Math.sqrt(variance);
+    if (!Number.isFinite(sd)) return { error: "Values are too large in magnitude (variance overflow); rescale the units." };
     if (sd === 0) return { error: "Sample variance is zero; JZS Bayes factor is undefined." };
     nEff = a.length;
     df = a.length - 1;
@@ -133,6 +136,7 @@ export function runJzsBayesTTest(input: JzsBayesTInput): JzsBayesTResult | { err
     const diffs = a.map((v, i) => v - b[i]!);
     const { mean, variance } = meanAndVar(diffs);
     const sd = Math.sqrt(variance);
+    if (!Number.isFinite(sd)) return { error: "Values are too large in magnitude (variance overflow); rescale the units." };
     if (sd === 0) return { error: "Paired differences have zero variance; JZS Bayes factor is undefined." };
     nEff = diffs.length;
     df = diffs.length - 1;
@@ -151,23 +155,32 @@ export function runJzsBayesTTest(input: JzsBayesTInput): JzsBayesTResult | { err
     df = a.length + b.length - 2;
     const sp2 = ((a.length - 1) * sa.variance + (b.length - 1) * sb.variance) / df;
     const sp = Math.sqrt(sp2);
+    if (!Number.isFinite(sp)) return { error: "Values are too large in magnitude (variance overflow); rescale the units." };
     if (sp === 0) return { error: "Pooled variance is zero; JZS Bayes factor is undefined." };
     nEff = (a.length * b.length) / (a.length + b.length);
     tStat = (sa.mean - sb.mean) / (sp * Math.sqrt(1 / nEff));
     cohensD = (sa.mean - sb.mean) / sp;
   }
 
+  if (!Number.isFinite(tStat) || !Number.isFinite(cohensD)) {
+    return { error: "Values are too large in magnitude (t statistic overflow); rescale the units." };
+  }
   const frequentistP = Math.max(0, Math.min(1, 2 * (1 - centralTCdf(Math.abs(tStat), df))));
-  const logBf10 = integrateLogBf10(tStat, nEff, df, rScale);
-  const clampedLog = Math.max(-700, Math.min(700, logBf10));
-  const bf10 = Math.exp(clampedLog);
+  const rawLogBf10 = integrateLogBf10(tStat, nEff, df, rScale);
+  if (!Number.isFinite(rawLogBf10)) {
+    return { error: "Bayes factor computation overflowed; rescale the units." };
+  }
+  // Report the clamped log so logBf10 and bf10 stay mutually consistent
+  // at extremes (B17).
+  const logBf10 = Math.max(-700, Math.min(700, rawLogBf10));
+  const bf10 = Math.exp(logBf10);
   const bf01 = bf10 > 0 ? 1 / bf10 : Number.POSITIVE_INFINITY;
   const posteriorH1 = bf10 / (1 + bf10);
   const grade = evidenceGrade(bf10);
   const summary =
     bf10 >= 1
-      ? `BF₁₀ = ${bf10 > 1000 ? bf10.toExponential(2) : bf10.toFixed(2)} (${grade}, P(H₁|data) = ${(posteriorH1 * 100).toFixed(1)}%).`
-      : `BF₀₁ = ${bf01 > 1000 ? bf01.toExponential(2) : bf01.toFixed(2)} (${grade}, BF₁₀ = ${bf10.toFixed(3)}).`;
+      ? `BF₁₀ = ${bf10 > 1000 ? bf10.toExponential(2) : bf10.toFixed(2)} (${grade}, P(H₁|data) = ${(posteriorH1 * 100).toFixed(1)}% assuming equal prior odds).`
+      : `BF₀₁ = ${bf01 > 1000 ? bf01.toExponential(2) : bf01.toFixed(2)} (${grade}, BF₁₀ = ${bf10.toFixed(3)}; posterior assumes equal prior odds).`;
 
   return {
     design: input.design,

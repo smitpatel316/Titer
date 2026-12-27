@@ -289,5 +289,15 @@ rc, out = run_live()
 check("sweep176 token rotation failure exits rc=3 naming phase",
       rc == 3 and "publish FAILED during upload-token rotation" in out)
 
+# 22. Sweep 179 A15: cert_account_id() failing before rotation began
+# exits rc=2 (nothing rotated/uploaded), not rc=3 partial-uploads.
+def _raise_acct():
+    raise RuntimeError("account lookup failed")
+pub.cert_account_id = _raise_acct
+rc, out = run_live()
+check("sweep179 pre-rotation account failure exits rc=2, nothing rotated",
+      rc == 2 and "before upload-token rotation" in out
+      and "partial uploads may exist" not in out)
+
 print("ALL PASS" if all(c for _, c in results) else "FAILURES PRESENT")
 sys.exit(0 if all(c for _, c in results) else 1)

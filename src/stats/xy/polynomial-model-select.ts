@@ -19,6 +19,7 @@ export interface PolyModelSummary {
   akaikeWeight: number;
   fVsPrev: number | null;
   pVsPrev: number | null;
+  significantVsPrev: boolean | null;
 }
 
 export interface PolyModelSelectResult {
@@ -170,9 +171,11 @@ export function fitPolynomialModelSelect(
     }
     const coeffs = unscalePolynomial(scaledCoeffs, meanX, scaleX);
 
+    // SSE in the scaled basis: unscaled coeffs at large-offset x cancel
+    // catastrophically in Horner evaluation and corrupt R²/AICc/F.
     let sse = 0;
-    for (const p of points) {
-      const err = p.y - evaluatePolynomial(coeffs, p.x);
+    for (let i = 0; i < n; i++) {
+      const err = points[i]!.y - evaluatePolynomial(scaledCoeffs, us[i]!);
       sse += err * err;
     }
 
@@ -182,7 +185,10 @@ export function fitPolynomialModelSelect(
     const rmse = Math.sqrt(sse / dfError);
 
     const kParams = d + 2; // coefficients + variance
-    const aic = sse > 1e-24 ? n * Math.log(sse / n) + 2 * kParams : -Infinity;
+    // Scale-relative exactness: an absolute SSE threshold declares tiny-y
+    // data "exact" regardless of fit quality.
+    const exactFit = sse === 0 || (sst > 0 && sse <= 1e-20 * sst);
+    const aic = exactFit ? -Infinity : n * Math.log(sse / n) + 2 * kParams;
     const aicc = Number.isFinite(aic)
       ? aic + (2 * kParams * (kParams + 1)) / (n - kParams - 1)
       : -Infinity;
@@ -193,7 +199,12 @@ export function fitPolynomialModelSelect(
       const prev = models[d - 2]!;
       const extraSs = Math.max(0, prev.sse - sse);
       const msError = sse / dfError;
-      fVsPrev = msError > 1e-24 ? extraSs / msError : extraSs > 1e-24 ? Infinity : 0;
+      fVsPrev =
+        msError > 0
+          ? extraSs / msError
+          : sst > 0 && extraSs > 1e-20 * sst
+            ? Infinity
+            : 0;
       pVsPrev = Number.isFinite(fVsPrev)
         ? Math.max(0, Math.min(1, 1 - centralFCdf(fVsPrev, 1, dfError)))
         : 0;
@@ -211,6 +222,7 @@ export function fitPolynomialModelSelect(
       akaikeWeight: 0,
       fVsPrev,
       pVsPrev,
+      significantVsPrev: pVsPrev === null ? null : pVsPrev < alpha,
     });
   }
 
@@ -224,10 +236,10 @@ export function fitPolynomialModelSelect(
     const minAicc = Math.min(...models.map((m) => m.aicc));
     const exps = models.map((m) => Math.exp(-0.5 * (m.aicc - minAicc)));
     const sumExp = exps.reduce((a, b) => a + b, 0);
-    recommendedDegree = models[0]!.degree;
+    // Exact AICc tie -> lowest degree (parsimony), not the highest.
+    recommendedDegree = models[models.findIndex((m) => m.aicc === minAicc)]!.degree;
     for (let i = 0; i < models.length; i++) {
       models[i]!.akaikeWeight = exps[i]! / sumExp;
-      if (models[i]!.aicc === minAicc) recommendedDegree = models[i]!.degree;
     }
   }
 

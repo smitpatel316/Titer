@@ -11,6 +11,21 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
+check("sweep179 D4: large-offset x SSE from scaled basis; tiny-y not declared exact", () => {
+  const jitter = [0.1, -0.1, 0.08, -0.08, 0.1, -0.1, 0.08, -0.08, 0.1, -0.1];
+  const big = jitter.map((j, i) => ({ x: 1e6 + i, y: 2 + 3 * i + 0.5 * i * i + j }));
+  const res = fitPolynomialModelSelect(big, { maxDegree: 4 });
+  assert.ok(!("error" in res));
+  assert.equal(res.recommendedDegree, 2);
+  assert.ok(res.models[1]!.sse > 0 && res.models[1]!.sse < 0.2);
+
+  const tiny = jitter.map((j, x) => ({ x, y: 1e-13 * (2 + 3 * x + 0.5 * x * x + j) }));
+  const tres = fitPolynomialModelSelect(tiny, { maxDegree: 3 });
+  assert.ok(!("error" in tres));
+  assert.equal(tres.recommendedDegree, 2);
+  assert.ok(Number.isFinite(tres.models[0]!.aicc));
+});
+
 check("quadratic + small noise selects Degree 2 via AICc and Extra-SS F-test", () => {
   const jitter = [0.1, -0.1, 0.08, -0.08, 0.1, -0.1, 0.08, -0.08, 0.1, -0.1];
   const pts = jitter.map((j, x) => ({ x, y: 2 + 3 * x + 0.5 * x * x + j }));

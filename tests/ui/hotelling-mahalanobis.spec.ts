@@ -8,6 +8,6 @@ test("HotellingMahalanobisPanel computes T², outliers, and emits table", async 
 
   await page.getByTestId("hm-create-table").click();
   await expect(page.locator("#created")).toHaveText(
-    "Feature,Mean A,Mean B,Diff (A-B),Pooled SD,Cohen's d,LDA Weight",
+    "Feature,Mean A,Mean B,Diff (A-B),Pooled SD,Cohen's d,LDA Weight (unit-normalized)",
   );
 });

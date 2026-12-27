@@ -3,11 +3,7 @@ import { useMemo, useState } from "react";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import {
-  computeChromatographyPeak,
-  computeInjectionRsd,
-  computePeakResolution,
-} from "../lib/chromatography-qc";
+import { computeChromatographyPeak, computeInjectionRsd, computePeakResolution } from "../lib/chromatography-qc";
 
 export function ChromatographyQcDialog({
   open,
@@ -25,6 +21,8 @@ export function ChromatographyQcDialog({
   const [front05, setFront05] = useState("0.20");
   const [tail05, setTail05] = useState("0.24");
   const [colLen, setColLen] = useState("150");
+  const [widthMethod, setWidthMethod] = useState<"half-height" | "tangent">("half-height");
+  const [rsdLimit, setRsdLimit] = useState("2");
 
   const [tR1, setTR1] = useState("8.0");
   const [w1, setW1] = useState("0.20");
@@ -33,24 +31,27 @@ export function ChromatographyQcDialog({
 
   const [areas, setAreas] = useState("1002, 998, 1005, 995, 1000, 1000");
 
+  // Blank optional fields are omitted, not Number("") = 0 (C11).
+  const optNum = (v: string) => (v.trim() === "" ? undefined : Number(v));
+
   const peak = useMemo(
     () =>
       computeChromatographyPeak({
         tR: Number(tR),
-        t0: Number(t0),
-        widthMethod: "half-height",
+        t0: optNum(t0),
+        widthMethod,
         width: Number(w50),
-        frontWidth05: Number(front05),
-        tailWidth05: Number(tail05),
-        columnLengthMm: Number(colLen),
+        frontWidth05: optNum(front05),
+        tailWidth05: optNum(tail05),
+        columnLengthMm: optNum(colLen),
       }),
-    [tR, t0, w50, front05, tail05, colLen],
+    [tR, t0, w50, front05, tail05, colLen, widthMethod],
   );
 
   const res = useMemo(
     () =>
       computePeakResolution({
-        t0: Number(t0),
+        t0: optNum(t0),
         tR1: Number(tR1),
         w50_1: Number(w1),
         tR2: Number(tR2),
@@ -64,8 +65,8 @@ export function ChromatographyQcDialog({
       .split(/[\s,;]+/)
       .filter(Boolean)
       .map(Number);
-    return computeInjectionRsd({ values: nums });
-  }, [areas]);
+    return computeInjectionRsd({ values: nums, maxRsdPct: Number(rsdLimit) });
+  }, [areas, rsdLimit]);
 
   const activeTable =
     tab === "peak" && !("error" in peak)
@@ -85,18 +86,28 @@ export function ChromatographyQcDialog({
       dismissLabel="Close"
       footer={
         onCreateTable && activeTable ? (
-          <Button
-            variant="accent"
-            data-testid="cq-create-table"
-            onClick={() => onCreateTable(activeTable)}
-          >
+          <Button variant="accent" data-testid="cq-create-table" onClick={() => onCreateTable(activeTable)}>
             Create Suitability Table
           </Button>
         ) : undefined
       }
     >
       <div className="flex flex-col gap-3 text-small">
-        <div className="flex gap-1" role="tablist" aria-label="Suitability check">
+        <div
+          className="flex gap-1"
+          role="tablist"
+          tabIndex={-1}
+          aria-label="Suitability check"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const idx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+            if (idx < 0) return;
+            const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
+            next.focus();
+            next.click();
+          }}
+        >
           {(
             [
               ["peak", "Peak Plates & Tailing"],
@@ -112,9 +123,7 @@ export function ChromatographyQcDialog({
               data-testid={`cq-tab-${id}`}
               onClick={() => setTab(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
-                tab === id
-                  ? "bg-accent text-on-accent"
-                  : "bg-control text-secondary hover:text-primary"
+                tab === id ? "bg-accent text-on-accent" : "bg-control text-secondary hover:text-primary"
               }`}
             >
               {label}
@@ -124,34 +133,73 @@ export function ChromatographyQcDialog({
 
         {tab === "peak" && (
           <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-1.5 text-secondary">
+              <span>Width method</span>
+              <select
+                data-testid="cq-width-method"
+                value={widthMethod}
+                onChange={(e) => setWidthMethod(e.target.value as "half-height" | "tangent")}
+                className="rounded border border-separator bg-control px-2 py-0.5 text-primary"
+              >
+                <option value="half-height">Half-height (5.54)</option>
+                <option value="tangent">Tangent (16)</option>
+              </select>
+              <span>Blank t0 / front / tail / column = omitted</span>
+            </label>
             <div className="grid grid-cols-3 gap-2">
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>tR (min)</span>
-                <input value={tR} onChange={(e) => setTR(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={tR}
+                  onChange={(e) => setTR(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>t0 (min)</span>
-                <input value={t0} onChange={(e) => setT0(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={t0}
+                  onChange={(e) => setT0(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
-                <span>W50 (min)</span>
-                <input value={w50} onChange={(e) => setW50(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <span>{widthMethod === "half-height" ? "W50 (min)" : "Tangent width (min)"}</span>
+                <input
+                  value={w50}
+                  onChange={(e) => setW50(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Front a0.05</span>
-                <input value={front05} onChange={(e) => setFront05(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={front05}
+                  onChange={(e) => setFront05(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Tail b0.05</span>
-                <input value={tail05} onChange={(e) => setTail05(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={tail05}
+                  onChange={(e) => setTail05(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Column (mm)</span>
-                <input value={colLen} onChange={(e) => setColLen(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={colLen}
+                  onChange={(e) => setColLen(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
             </div>
             {"error" in peak ? (
-              <div role="alert" className="rounded bg-control p-2 text-support-red">{peak.error}</div>
+              <div role="alert" className="rounded bg-control p-2 text-support-red">
+                {peak.error}
+              </div>
             ) : (
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded bg-control p-2">
@@ -179,26 +227,53 @@ export function ChromatographyQcDialog({
 
         {tab === "res" && (
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>t0 (min, blank = no α)</span>
+                <input
+                  data-testid="cq-res-t0"
+                  value={t0}
+                  onChange={(e) => setT0(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
+              </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>tR1 (min)</span>
-                <input value={tR1} onChange={(e) => setTR1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={tR1}
+                  onChange={(e) => setTR1(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>W50_1</span>
-                <input value={w1} onChange={(e) => setW1(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={w1}
+                  onChange={(e) => setW1(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>tR2 (min)</span>
-                <input value={tR2} onChange={(e) => setTR2(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={tR2}
+                  onChange={(e) => setTR2(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>W50_2</span>
-                <input value={w2} onChange={(e) => setW2(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+                <input
+                  value={w2}
+                  onChange={(e) => setW2(e.target.value)}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
               </label>
             </div>
             {"error" in res ? (
-              <div role="alert" className="rounded bg-control p-2 text-support-red">{res.error}</div>
+              <div role="alert" className="rounded bg-control p-2 text-support-red">
+                {res.error}
+              </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <div className="rounded bg-control p-2">
@@ -210,7 +285,7 @@ export function ChromatographyQcDialog({
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Selectivity (α)</div>
                   <div className="text-regular-strong text-primary">
-                    {res.selectivity.toFixed(3)}
+                    {res.selectivity !== null ? res.selectivity.toFixed(3) : "— (needs t0)"}
                   </div>
                 </div>
               </div>
@@ -220,12 +295,27 @@ export function ChromatographyQcDialog({
 
         {tab === "rsd" && (
           <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-1.5 text-secondary">
+              <span>Acceptance limit %RSD (set per your method)</span>
+              <input
+                data-testid="cq-rsd-limit"
+                value={rsdLimit}
+                onChange={(e) => setRsdLimit(e.target.value)}
+                className="w-20 rounded border border-separator bg-control px-2 py-0.5 text-primary"
+              />
+            </label>
             <label className="flex flex-col gap-0.5 text-secondary">
-              <span>Replicate peak areas</span>
-              <input value={areas} onChange={(e) => setAreas(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary" />
+              <span>Replicate values (areas, heights, …)</span>
+              <input
+                value={areas}
+                onChange={(e) => setAreas(e.target.value)}
+                className="rounded border border-separator bg-control px-2 py-1 font-mono text-primary"
+              />
             </label>
             {"error" in rsd ? (
-              <div role="alert" className="rounded bg-control p-2 text-support-red">{rsd.error}</div>
+              <div role="alert" className="rounded bg-control p-2 text-support-red">
+                {rsd.error}
+              </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <div className="rounded bg-control p-2">

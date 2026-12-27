@@ -8,6 +8,6 @@ test("ParametricSurvivalPanel fits Weibull MLE and emits model table", async ({ 
 
   await page.getByTestId("ps-create-table").click();
   await expect(page.locator("#created")).toHaveText(
-    "Model,Shape (k),Scale (λ),Median,95% CI Low,95% CI High,AIC",
+    "Model,Shape (k),Scale (λ),Median,95% CI Low,95% CI High,AIC,Milestone S(t),LR p vs Exp,Shape SE,Scale SE",
   );
 });

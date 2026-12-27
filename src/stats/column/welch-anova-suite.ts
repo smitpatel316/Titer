@@ -44,6 +44,9 @@ export interface WelchPostHocPair {
   adjustedP: number;
   ciLow: number;
   ciHigh: number;
+  /** Pairwise CIs are per-pair unadjusted; `significant` uses the adjusted
+   *  p-value, so a CI can exclude 0 while significant is false (B11). */
+  ciAdjusted: false;
   significant: boolean;
 }
 
@@ -114,11 +117,17 @@ export function runWelchAnovaSuite(
     n: g.values.length,
     ...meanAndVar(g.values),
   }));
+  if (stats.some((s) => !Number.isFinite(s.mean) || !Number.isFinite(s.variance))) {
+    return { error: "Group values are too large in magnitude (mean/variance overflow); rescale the units." };
+  }
   const totalN = stats.reduce((acc, s) => acc + s.n, 0);
   const grandMean = stats.reduce((acc, s) => acc + s.n * s.mean, 0) / totalN;
 
   const ssBetween = stats.reduce((acc, s) => acc + s.n * (s.mean - grandMean) ** 2, 0);
   const ssWithin = stats.reduce((acc, s) => acc + (s.n - 1) * s.variance, 0);
+  if (!Number.isFinite(ssBetween) || !Number.isFinite(ssWithin)) {
+    return { error: "Group values are too large in magnitude (sums of squares overflow); rescale the units." };
+  }
   const ssTotal = ssBetween + ssWithin;
   const df1 = k - 1;
   const df2 = totalN - k;
@@ -229,6 +238,7 @@ export function runWelchAnovaSuite(
   );
   const pairwise: WelchPostHocPair[] = rawPairs.map((p, idx) => ({
     ...p,
+    ciAdjusted: false as const,
     adjustedP: adjusted[idx]!,
     significant: adjusted[idx]! < alpha,
   }));
@@ -238,8 +248,9 @@ export function runWelchAnovaSuite(
     ? `Welch F(${welch.df1}, ${welch.df2.toFixed(1)}) = ${welch.fStat.toFixed(2)}, p = ${primaryP.toFixed(4)} | Ordinary F(${ordinary.df1}, ${ordinary.df2}) = ${Number.isFinite(ordinary.fStat) ? ordinary.fStat.toFixed(2) : "∞"}, η² = ${ordinary.etaSquared.toFixed(3)}.`
     : `Ordinary F(${ordinary.df1}, ${ordinary.df2}) = ${Number.isFinite(ordinary.fStat) ? ordinary.fStat.toFixed(2) : "∞"}, p = ${ordinary.pValue.toFixed(4)}, η² = ${ordinary.etaSquared.toFixed(3)}.`;
 
+  const ciPct = Math.round((1 - alpha) * 100);
   const table: TableData = {
-    columns: ["Pair", "Mean Diff", "SE", "df", "t", "Raw p", `Adj p (${adjustment})`, "Significant"],
+    columns: ["Pair", "Mean Diff", "SE", "df", "t", "Raw p", `Adj p (${adjustment})`, `Unadjusted ${ciPct}% CI`, "Significant"],
     rows: pairwise.map((p) => [
       `${p.groupA} vs ${p.groupB}`,
       p.meanDiff.toFixed(3),
@@ -248,6 +259,7 @@ export function runWelchAnovaSuite(
       Number.isFinite(p.tStat) ? p.tStat.toFixed(3) : "Inf",
       p.rawP.toFixed(4),
       p.adjustedP.toFixed(4),
+      `[${p.ciLow.toFixed(3)}, ${p.ciHigh.toFixed(3)}]`,
       p.significant ? "Yes" : "No",
     ]),
   };

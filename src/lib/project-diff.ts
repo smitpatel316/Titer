@@ -677,7 +677,9 @@ export function formatProjectDiffMarkdown(report: ProjectDiffReport): string {
   }
   const changed = report.nodes.filter((n) => n.kind !== "unchanged");
   if (changed.length === 0) {
-    lines.push("", "_No differences found._");
+    // Sweep 179 A1: a folder-only (or order-only) diff is a difference.
+    if (!report.folderChanges && !report.orderChanged)
+      lines.push("", "_No differences found._");
     return lines.join("\n");
   }
   lines.push("", "## Changes", "");

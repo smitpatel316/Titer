@@ -23,7 +23,14 @@ const DEFAULT_B = [
   "17.5, 28",
 ].join("\n");
 
+// Strict decimal tokens only: Number() would silently accept hex ("0x10").
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
 function parseMatrix(raw: string, label: string): number[][] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
   const lines = raw
     .split(/\n+/)
     .map((l) => l.trim())
@@ -31,7 +38,7 @@ function parseMatrix(raw: string, label: string): number[][] | { error: string }
   if (lines.length === 0) return { error: `Group ${label} is empty.` };
   const rows: number[][] = [];
   for (let i = 0; i < lines.length; i++) {
-    const nums = lines[i]!.split(/[\s,;]+/).filter(Boolean).map(Number);
+    const nums = lines[i]!.split(/[\s,;]+/).filter(Boolean).map(parseDecimal);
     if (nums.some((v) => !Number.isFinite(v))) {
       return { error: `Group ${label} row ${i + 1} has a non-numeric value.` };
     }

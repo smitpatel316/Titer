@@ -66,6 +66,24 @@ import { runRmSphericitySuite } from "../stats/column/rm-sphericity-suite";
 import { runTrendChangePointSuite } from "../stats/xy/trend-changepoint";
 import { runHotellingMahalanobis } from "../stats/multiple/hotelling-mahalanobis";
 import { computeIsotopeDecay, computeSpecificActivity, convertRadioactivity } from "./radioisotope-decay";
+// Sweep 179 (#681-#688; #676 wires #645-#680, union = 71 tools).
+import { runMantelHaenszel } from "../stats/contingency/mantel-haenszel";
+import { runCircularStats } from "../stats/column/circular-stats";
+import { fitPolynomialModelSelect } from "../stats/xy/polynomial-model-select";
+import { computeAgaroseGelRecipe, computeSdsPageRecipe, fitGelLadder } from "./gel-electrophoresis";
+import { computeToleranceIntervals } from "../stats/column/tolerance-intervals";
+import { runIccRepeatability } from "../stats/column/icc-repeatability";
+import { fitPoissonRegressionQuick } from "../stats/xy/poisson-regression-quick";
+import { computeCryoMediaMix, computeIncubatorGas, computeSolutionOsmolarity } from "./cell-media-osmolarity";
+import { runWestgardSpc } from "../stats/column/westgard-spc";
+import { computeLinkageDisequilibrium, testHardyWeinberg, testSnpAssociation } from "../stats/contingency/hardy-weinberg-ld";
+import { fitProbitLd50 } from "../stats/xy/probit-ld50";
+import { computeNernstGhk, fitArrhenius, fitVantHoff } from "./biophysics-thermo";
+import { computeSpilloverFromControls } from "../flow/comp-controls";
+import { computeWeightedKappa } from "../stats/contingency/weighted-kappa";
+import { computeFdrSuite } from "../stats/column/fdr-qvalue-suite";
+import { computeDemingRegression } from "../stats/xy/deming-method-suite";
+import { computeEnzymeActivity, computeEnzymeDilution, computeSaturationPlan } from "./enzyme-assay-prep";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -143,7 +161,38 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "trend-changepoint": { points: [{ x: 1, y: 7 }, { x: 2, y: 9 }, { x: 3, y: 11 }, { x: 4, y: 13 }, { x: 5, y: 15 }, { x: 6, y: 17 }, { x: 7, y: 19 }, { x: 8, y: 21 }] },
   "hotelling-mahalanobis": { groupA: [[5, 1], [6, 2], [4, 2], [5, 3], [6, 1]], groupB: [[1, 1], [2, 2], [0, 2], [1, 3], [2, 1]], options: { featureNames: ["X", "Y"] } },
   "radioisotope-decay": { initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 },
+  "mantel-haenszel": { strata: [{ name: "Site 1", a: 20, b: 10, c: 10, d: 20 }, { name: "Site 2", a: 40, b: 20, c: 10, d: 20 }, { name: "Site 3", a: 16, b: 8, c: 12, d: 24 }] },
+  "circular-stats": { angles: [350, 355, 0, 5, 10, 358, 2, 352, 8, 0], options: { unit: "degrees", expectedAngle: 0, compareAngles: [170, 175, 180, 185, 190] } },
+  "polynomial-model-select": { points: [0, 1, 2, 3, 4, 5, 6, 7].map((x) => ({ x, y: 2 + 3 * x + 0.5 * x * x })), options: { maxDegree: 3 } },
+  "gel-electrophoresis": { ladder: [{ distanceMm: 10, size: 100 }, { distanceMm: 20, size: 50 }, { distanceMm: 30, size: 25 }, { distanceMm: 40, size: 12.5 }], unknowns: [25], unit: "kDa" },
+  "tolerance-intervals": { values: [97, 98, 98, 99, 100, 100, 101, 102, 102, 103], options: { coverageP: 0.95, confidence: 0.95, sided: "two-sided" } },
+  "icc-repeatability": { matrix: [[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]] },
+  "poisson-regression-quick": { rows: [{ x: 0, count: 5, exposure: 1 }, { x: 1, count: 10, exposure: 1 }, { x: 2, count: 20, exposure: 1 }, { x: 3, count: 40, exposure: 1 }, { x: 4, count: 80, exposure: 1 }] },
+  "cell-media-osmolarity": { solutes: [{ name: "NaCl", molarityM: 0.14, dissociationI: 2 }, { name: "KCl", molarityM: 0.005, dissociationI: 2 }, { name: "Glucose", molarityM: 0.01, dissociationI: 1 }] },
+  "westgard-spc": { values: [99, 101, 100, 99.5, 100.5, 100.2, 99.8], options: { targetMean: 100, targetSd: 2, lsl: 92, usl: 108 } },
+  "hardy-weinberg-ld": { nAA: 25, nAB: 50, nBB: 25 },
+  "probit-ld50": { rows: [{ dose: 10, dead: 1, total: 20 }, { dose: 31.62, dead: 4, total: 20 }, { dose: 100, dead: 10, total: 20 }, { dose: 316.23, dead: 16, total: 20 }, { dose: 1000, dead: 19, total: 20 }] },
+  "biophysics-thermo": { points: [{ tempC: 15, rateK: 0.001 }, { tempC: 25, rateK: 0.002 }, { tempC: 35, rateK: 0.0038 }, { tempC: 45, rateK: 0.007 }] },
+  "flow-comp-controls": {"fluorochromes": ["FITC", "PE"], "tubes": [{"fluorochrome": "FITC", "channels": {"FITC": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090], "PE": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109]}}, {"fluorochrome": "PE", "channels": {"FITC": [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64], "PE": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090]}}]},
+  "weighted-kappa": { matrix: [[15, 1, 0], [2, 20, 1], [0, 1, 10]], weighting: "quadratic" },
+  "fdr-qvalue": { rows: [{ feature: "G1", log2Fc: 2.0, pValue: 0.001 }, { feature: "G2", log2Fc: -1.8, pValue: 0.008 }, { feature: "G3", log2Fc: 1.2, pValue: 0.039 }, { feature: "G4", log2Fc: -1.1, pValue: 0.041 }, { feature: "G5", log2Fc: 0.2, pValue: 0.42 }], method: "bh", fdrAlpha: 0.05, fcCutoff: 1.0 },
+  "deming-method": { pairs: [{ x: 1, y: 5.1 }, { x: 2, y: 7.0 }, { x: 3, y: 9.2 }, { x: 4, y: 10.9 }, { x: 5, y: 13.1 }, { x: 6, y: 15.0 }] },
+  "enzyme-assay-prep": { deltaAbsPerMin: 0.0622, extinctionM: 6220, pathLengthCm: 1, assayVolumeMl: 1, enzymeVolumeMl: 0.05, proteinMgPerMl: 0.5, mwKda: 60 },
 };
+
+/** Sweep 179 A4: adapter-level mode fields are validated here, not
+ *  by the engines — an unknown mode used to fall through to a
+ *  default calculator and return success for the wrong computation.
+ *  An omitted mode keeps the historical default. */
+function modeOf(input: Obj, allowed: readonly string[], fallback: string): string {
+  const mode = input.mode;
+  if (mode === undefined || mode === null) return fallback;
+  if (typeof mode !== "string" || !allowed.includes(mode))
+    throw new Error(
+      `input.mode must be one of ${allowed.map((m) => JSON.stringify(m)).join(", ")}; got ${JSON.stringify(mode)}.`,
+    );
+  return mode;
+}
 
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
   const input = obj(rawInput ?? {});
@@ -155,7 +204,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
     switch (toolId) {
       case "enzyme-kinetics": return analyzeEnzymeKinetics(arr(input.points, "points"), input);
       case "receptor-binding":
-        return input.mode === "schild"
+        return modeOf(input, ["cheng-prusoff", "schild"], "cheng-prusoff") === "schild"
           ? computeSchildRegression(arr(input.points, "points"), input)
           : computeChengPrusoff(input as never);
       case "growth-kinetics": return analyzeExponentialGrowth(arr(input.points, "points"), input);
@@ -164,20 +213,32 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "dose-response-quick": return fitDoseResponse4PL(arr(input.points, "points"), input);
       case "protein-assay": return analyzeProteinAssay(arr(input.standards, "standards"), arr(input.unknowns ?? [], "unknowns"), input.options);
       case "buffer-calculator": return computeBufferRecipe(input as never);
-      case "oligo-pcr":
-        if (input.mode === "convert") return convertNucleicAcid(input as never);
-        if (input.mode === "pcr-mix") return computePcrMasterMix(input as never);
+      case "oligo-pcr": {
+        const mode = modeOf(input, ["oligo", "convert", "pcr-mix"], "oligo");
+        if (mode === "convert") return convertNucleicAcid(input as never);
+        if (mode === "pcr-mix") return computePcrMasterMix(input as never);
         return analyzeOligo(String(input.sequence ?? ""), input.saltMm);
+      }
       case "cell-seeding": return computeCellSeedingPlan(input as never);
       case "serial-dilution": return buildSerialDilutionRecipe(input as never);
-      case "bio-unit-converter":
-        if (input.mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
-        if (input.mode === "c1v1") return solveC1V1(input as never);
+      case "bio-unit-converter": {
+        const mode = modeOf(input, ["convert", "stock-mass", "c1v1"], "convert");
+        if (mode === "stock-mass") return computeStockMassMg(input.targetConc, input.concUnit, input.volumeMl, input.mwDa);
+        if (mode === "c1v1") return solveC1V1(input as never);
         return { value: convertConcentration(input.value, input.from, input.to, input.mwDa), from: input.from, to: input.to };
+      }
       case "qpcr-ddct": return computeQpcrDdct(arr(input.samples, "samples"), input.options ?? {});
       case "western-blot": return normalizeWesternBlot(arr(input.lanes, "lanes"), input.options ?? {});
       case "plate-layout": {
-        let layout = createPlateLayout(input.format === 384 ? 384 : 96, Boolean(input.excludeEdgeWells));
+        // Sweep 179 A4: format 999 used to become 96 and the string
+        // "false" became true via Boolean().
+        if (input.format !== undefined && input.format !== 96 && input.format !== 384)
+          throw new Error(`input.format must be 96 or 384; got ${JSON.stringify(input.format)}.`);
+        if (input.excludeEdgeWells !== undefined && typeof input.excludeEdgeWells !== "boolean")
+          throw new Error(
+            `input.excludeEdgeWells must be a boolean; got ${JSON.stringify(input.excludeEdgeWells)}.`,
+          );
+        let layout = createPlateLayout(input.format ?? 96, input.excludeEdgeWells ?? false);
         for (const a of arr(input.assignments ?? [], "assignments")) {
           layout = assignWellRole(layout, arr(a.wells, "assignments[].wells"), a.role, a.label ?? "");
         }
@@ -191,7 +252,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "passing-bablok": return runPassingBablok(arr(input.x, "x"), arr(input.y, "y"), input);
       case "method-agreement": return computeMethodAgreement(arr(input.reference, "reference"), arr(input.candidate, "candidate"), input);
       case "roc-cutoff":
-        return input.mode === "paired-delong"
+        return modeOf(input, ["single", "paired-delong"], "single") === "paired-delong"
           ? comparePairedRocCurves(arr(input.labels, "labels"), arr(input.scoresA, "scoresA"), arr(input.scoresB, "scoresB"), input.positive, input.alpha)
           : analyzeRocCutoffs(arr(input.pairs, "pairs"), input.positive, input.options ?? input);
       case "diagnostic-accuracy": return computeDiagnosticAccuracy(input as never, input.options ?? input);
@@ -199,15 +260,15 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "noninferiority-tost": return runNonInferiorityTost(input as never);
       case "power-suite": return computePowerSuite(input as never);
       case "survival-power":
-        return input.mode === "power-for-events"
+        return modeOf(input, ["sample-size", "power-for-events"], "sample-size") === "power-for-events"
           ? { power: computeSurvivalPowerForEvents(input.events, input.hazardRatio, input) }
           : computeSurvivalSampleSize(input as never);
       case "effect-sizes":
-        return input.mode === "nnt"
+        return modeOf(input, ["two-group", "nnt"], "two-group") === "nnt"
           ? computeNntFromRates(input.controlRate, input.treatmentRate)
           : computeTwoGroupEffectSizes(input as never);
       case "bootstrap-ci":
-        return input.mode === "permutation"
+        return modeOf(input, ["bootstrap", "bootstrap-ci", "permutation"], "bootstrap") === "permutation"
           ? runTwoGroupPermutationTest(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input)
           : computeBootstrapCi(arr(input.values, "values"), input);
       case "km-logrank":
@@ -289,6 +350,53 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (input.mode === "convert") return convertRadioactivity(input.value, input.unit);
         if (input.mode === "specific-activity") return computeSpecificActivity(input as never);
         return computeIsotopeDecay(input as never);
+      case "mantel-haenszel": return runMantelHaenszel(arr(input.strata, "strata"), input.options ?? {});
+      case "circular-stats": return runCircularStats(arr(input.angles, "angles"), input.options ?? {});
+      case "polynomial-model-select": return fitPolynomialModelSelect(arr(input.points, "points"), input.options ?? {});
+      case "gel-electrophoresis": {
+        const mode = modeOf(input, ["ladder", "sds-page", "agarose"], "ladder");
+        if (mode === "sds-page") return computeSdsPageRecipe(input as never);
+        if (mode === "agarose") return computeAgaroseGelRecipe(input as never);
+        return fitGelLadder(input as never);
+      }
+      case "tolerance-intervals": return computeToleranceIntervals(arr(input.values, "values"), input.options ?? {});
+      case "icc-repeatability": return runIccRepeatability(arr(input.matrix, "matrix"), input.options ?? {});
+      case "poisson-regression-quick": return fitPoissonRegressionQuick(arr(input.rows, "rows"), input.options ?? {});
+      case "cell-media-osmolarity": {
+        const mode = modeOf(input, ["osmolarity", "cryo", "gas"], "osmolarity");
+        if (mode === "cryo") return computeCryoMediaMix(input as never);
+        if (mode === "gas") return computeIncubatorGas(input as never);
+        return computeSolutionOsmolarity(arr(input.solutes, "solutes"));
+      }
+      case "westgard-spc": return runWestgardSpc(arr(input.values, "values"), input.options ?? {});
+      case "hardy-weinberg-ld": {
+        const mode = modeOf(input, ["hwe", "ld", "snp"], "hwe");
+        if (mode === "ld") return computeLinkageDisequilibrium(input as never);
+        if (mode === "snp") return testSnpAssociation(input as never);
+        return testHardyWeinberg(input as never);
+      }
+      case "probit-ld50": return fitProbitLd50(arr(input.rows, "rows"), input.options ?? {});
+      case "biophysics-thermo": {
+        const mode = modeOf(input, ["arrhenius", "vant-hoff", "nernst-ghk"], "arrhenius");
+        if (mode === "vant-hoff") return fitVantHoff(arr(input.points, "points"));
+        if (mode === "nernst-ghk") return computeNernstGhk(input as never);
+        return fitArrhenius(arr(input.points, "points"));
+      }
+      case "flow-comp-controls":
+        return computeSpilloverFromControls(arr(input.tubes, "tubes"), {
+          fluorochromes: arr(input.fluorochromes, "fluorochromes"),
+          ...(input.unstained ? { unstained: input.unstained } : {}),
+          ...(input.method ? { method: input.method } : {}),
+        });
+      case "weighted-kappa": return computeWeightedKappa(input as never);
+      case "fdr-qvalue": return computeFdrSuite(input as never);
+      case "deming-method": return computeDemingRegression(input as never);
+      case "enzyme-assay-prep": {
+        const mode = modeOf(input, ["activity", "saturation", "dilution"], "activity");
+        if (mode === "saturation") return computeSaturationPlan(input as never);
+        if (mode === "dilution") return computeEnzymeDilution(input as never);
+        return computeEnzymeActivity(input as never);
+      }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

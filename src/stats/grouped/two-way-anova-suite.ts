@@ -31,11 +31,19 @@ export interface TwoWayCellSummary {
   factorB: string;
   n: number;
   mean: number;
-  sd: number;
+  sd: number | null;
+}
+
+export interface TwoWayMarginalMean {
+  factor: string;
+  level: string;
+  lsMean: number;
+  se: number;
 }
 
 export interface SimpleMainEffectRow {
   atFactorA: string;
+  atFactorB?: string;
   ss: number;
   df: number;
   ms: number;
@@ -63,6 +71,9 @@ export interface TwoWayAnovaResult {
   interactionPresent: boolean;
   cellSummaries: TwoWayCellSummary[];
   simpleEffectsBWithinA: SimpleMainEffectRow[];
+  simpleEffectsAWithinB: SimpleMainEffectRow[];
+  marginalMeans: TwoWayMarginalMean[];
+  notes: string[];
   table: TableData;
 }
 
@@ -103,11 +114,7 @@ function solveLinearSystem(matrix: number[][], rhs: number[]): number[] | null {
   return aug.map((row) => row[m]!);
 }
 
-function computeContrastSs(
-  L: number[][],
-  means: number[],
-  invN: number[],
-): number | null {
+function computeContrastSs(L: number[][], means: number[], invN: number[]): number | null {
   const q = L.length;
   const k = means.length;
   const lmu = new Array<number>(q).fill(0);
@@ -152,9 +159,7 @@ function makeEffectRow(
 ): TwoWayEffectRow {
   const ms = df > 0 ? ss / df : 0;
   const f = msError > 0 ? ms / msError : ss > 0 ? Infinity : 0;
-  const pValue = Number.isFinite(f)
-    ? Math.max(0, Math.min(1, 1 - centralFCdf(f, df, dfError)))
-    : 0;
+  const pValue = Number.isFinite(f) ? Math.max(0, Math.min(1, 1 - centralFCdf(f, df, dfError))) : 0;
   const partialEtaSq = ss + ssError > 0 ? ss / (ss + ssError) : 0;
   return {
     source,
@@ -170,8 +175,12 @@ function makeEffectRow(
 
 function fmt(v: number, digits = 3): string {
   if (!Number.isFinite(v)) return "∞";
-  if (Math.abs(v) > 0 && Math.abs(v) < 1e-4) return v.toExponential(2);
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
   return v.toFixed(digits);
+}
+function fmtP(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  return v < 0.0001 ? "<0.0001" : v.toFixed(4);
 }
 
 export function runTwoWayAnovaSuite(
@@ -250,7 +259,7 @@ export function runTwoWayAnovaSuite(
         const d = v - mean;
         cellSs += d * d;
       }
-      const sd = n > 1 ? Math.sqrt(cellSs / (n - 1)) : 0;
+      const sd = n > 1 ? Math.sqrt(cellSs / (n - 1)) : null;
 
       means.push(mean);
       ns.push(n);
@@ -366,25 +375,97 @@ export function runTwoWayAnovaSuite(
     });
   }
 
+  // Simple main effects of Factor A within each level of Factor B (C10).
+  const simpleEffectsAWithinB: SimpleMainEffectRow[] = [];
+  for (let j = 0; j < bCount; j++) {
+    let nB = 0;
+    let sumB = 0;
+    for (let i = 0; i < aCount; i++) {
+      const idx = i * bCount + j;
+      nB += ns[idx]!;
+      sumB += ns[idx]! * means[idx]!;
+    }
+    const meanB = sumB / nB;
+    let ssSimple = 0;
+    for (let i = 0; i < aCount; i++) {
+      const idx = i * bCount + j;
+      const d = means[idx]! - meanB;
+      ssSimple += ns[idx]! * d * d;
+    }
+    const dfSimple = aCount - 1;
+    const msSimple = ssSimple / dfSimple;
+    const fSimple = errorMs > 0 ? msSimple / errorMs : ssSimple > 0 ? Infinity : 0;
+    const pSimple = Number.isFinite(fSimple)
+      ? Math.max(0, Math.min(1, 1 - centralFCdf(fSimple, dfSimple, errorDf)))
+      : 0;
+    simpleEffectsAWithinB.push({
+      atFactorA: levelsB[j]!,
+      atFactorB: levelsB[j]!,
+      ss: ssSimple,
+      df: dfSimple,
+      ms: msSimple,
+      f: fSimple,
+      pValue: pSimple,
+      significant: pSimple < alpha,
+    });
+  }
+
+  // Unweighted (LS) marginal means with SEs from the pooled error MS.
+  const marginalMeans: TwoWayMarginalMean[] = [];
+  for (let i = 0; i < aCount; i++) {
+    let sum = 0;
+    let invSum = 0;
+    for (let j = 0; j < bCount; j++) {
+      const idx = i * bCount + j;
+      sum += means[idx]!;
+      invSum += invN[idx]!;
+    }
+    marginalMeans.push({
+      factor: factorAName,
+      level: levelsA[i]!,
+      lsMean: sum / bCount,
+      se: Math.sqrt((errorMs * invSum) / (bCount * bCount)),
+    });
+  }
+  for (let j = 0; j < bCount; j++) {
+    let sum = 0;
+    let invSum = 0;
+    for (let i = 0; i < aCount; i++) {
+      const idx = i * bCount + j;
+      sum += means[idx]!;
+      invSum += invN[idx]!;
+    }
+    marginalMeans.push({
+      factor: factorBName,
+      level: levelsB[j]!,
+      lsMean: sum / aCount,
+      se: Math.sqrt((errorMs * invSum) / (aCount * aCount)),
+    });
+  }
+
+  const notes: string[] = [
+    "Simple effects are unadjusted for multiplicity; interpret them primarily when the interaction is significant.",
+  ];
+  if (!balanced) {
+    notes.push("Unbalanced design: Type III sums of squares do not sum to the total SS.");
+  }
+
   const totalDf = totalN - 1;
   const table: TableData = {
     columns: ["Source", "SS (Type III)", "df", "MS", "F", "p-value", "Partial η²"],
-    rows: [
-      factorA,
-      factorB,
-      interaction,
-    ].map((e) => [
-      e.source,
-      fmt(e.ss),
-      String(e.df),
-      fmt(e.ms),
-      fmt(e.f, 2),
-      fmt(e.pValue, 4),
-      fmt(e.partialEtaSq, 3),
-    ]).concat([
-      ["Residual", fmt(errorSs), String(errorDf), fmt(errorMs), "—", "—", "—"],
-      ["Total", fmt(totalSs), String(totalDf), "—", "—", "—", "—"],
-    ]),
+    rows: [factorA, factorB, interaction]
+      .map((e) => [e.source, fmt(e.ss), String(e.df), fmt(e.ms), fmt(e.f, 2), fmtP(e.pValue), fmt(e.partialEtaSq, 3)])
+      .concat(
+        balanced
+          ? [
+              ["Residual", fmt(errorSs), String(errorDf), fmt(errorMs), "—", "—", "—"],
+              ["Total", fmt(totalSs), String(totalDf), "—", "—", "—", "—"],
+            ]
+          : [
+              ["Residual", fmt(errorSs), String(errorDf), fmt(errorMs), "—", "—", "—"],
+              ["Note: Type III SS do not sum to total (unbalanced)", "—", "—", "—", "—", "—", "—"],
+            ],
+      ),
   };
 
   return {
@@ -406,6 +487,9 @@ export function runTwoWayAnovaSuite(
     interactionPresent: interaction.significant,
     cellSummaries,
     simpleEffectsBWithinA,
+    simpleEffectsAWithinB,
+    marginalMeans,
+    notes,
     table,
   };
 }

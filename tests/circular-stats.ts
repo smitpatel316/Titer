@@ -8,6 +8,26 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
+check("sweep179 D3: Watson-Williams gated at low concentration; undefined mean; kappa infinity", () => {
+  const g1 = [...Array(7).fill(0), ...Array(3).fill(180)];
+  const g2 = [...Array(3).fill(0), ...Array(7).fill(180)];
+  const res = runCircularStats(g1, { unit: "degrees", compareAngles: g2 });
+  assert.ok(!("error" in res));
+  assert.ok(res.watsonWilliams !== null);
+  assert.equal(res.watsonWilliams.assumptionMet, false);
+  assert.equal(res.watsonWilliams.significant, false);
+  assert.ok(Number.isNaN(res.watsonWilliams.pValue));
+
+  const uni = runCircularStats([0, 90, 180, 270], { unit: "degrees" });
+  assert.ok(!("error" in uni));
+  assert.equal(uni.meanDefined, false);
+  assert.ok(uni.table.rows.some((r) => r[1]!.includes("undefined")));
+
+  const conc = runCircularStats([10, 10, 10], { unit: "degrees" });
+  assert.ok(!("error" in conc));
+  assert.equal(conc.kappa, Infinity);
+});
+
 check("wrap-around angles around 0°/360° yield circular mean ≈ 0° and directed Rayleigh test", () => {
   const res = runCircularStats([350, 355, 0, 5, 10], { unit: "degrees" });
   assert.ok(!("error" in res));

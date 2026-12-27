@@ -16,7 +16,14 @@ const DEFAULT_ROWS = [
   "4, 80, 1",
 ].join("\n");
 
+// Strict decimal tokens only: Number() would silently accept hex ("0x10").
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
 function parseRows(raw: string): PoissonRow[] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
   const lines = raw
     .split(/\n+/)
     .map((l) => l.trim())
@@ -28,7 +35,7 @@ function parseRows(raw: string): PoissonRow[] | { error: string } {
     if (tokens.length < 2 || tokens.length > 3) {
       return { error: `Row ${i + 1} must have 2 or 3 numbers (x, count[, exposure]).` };
     }
-    const nums = tokens.map(Number);
+    const nums = tokens.map(parseDecimal);
     if (nums.some((v) => !Number.isFinite(v))) {
       return { error: `Row ${i + 1} contains a non-numeric value.` };
     }

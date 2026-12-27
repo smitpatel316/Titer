@@ -19,6 +19,7 @@ import { fileName } from "../lib/paths";
 import {
   applySelectiveMerge,
   diffProjects,
+  FOLDER_DECISION_ID,
   formatProjectDiffMarkdown,
   ORDER_DECISION_ID,
   type SelectiveMergeDecision,
@@ -165,6 +166,13 @@ export async function executeDiffProject(
       ...(report.orderChanged
         ? { order_decision_id: ORDER_DECISION_ID }
         : {}),
+      // Sweep 179 A1: folder changes are decidable too.
+      ...(report.folderChanges
+        ? {
+            folder_changes: report.folderChanges,
+            folder_decision_id: FOLDER_DECISION_ID,
+          }
+        : {}),
       nodes: report.nodes.filter((node) => node.kind !== "unchanged"),
       markdown: formatProjectDiffMarkdown(report),
       ...(warnings.length > 0 ? { warnings } : {}),
@@ -201,6 +209,7 @@ export async function executeApplySelectiveMerge(
     report.nodes.filter((node) => node.kind !== "unchanged").map((node) => node.id),
   );
   if (report.orderChanged) changedIds.add(ORDER_DECISION_ID);
+  if (report.folderChanges) changedIds.add(FOLDER_DECISION_ID);
   const stale = Object.keys(decisions).filter((id) => !changedIds.has(id));
   if (stale.length > 0)
     throw jobErr(

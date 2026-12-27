@@ -60,11 +60,7 @@ function interpolatePercentile(sorted: number[], p: number): number {
   return sorted[lo - 1]! + frac * (sorted[hi - 1]! - sorted[lo - 1]!);
 }
 
-function exactBinomialOrderCi(
-  sorted: number[],
-  p: number,
-  ciLevel: number,
-): { ciLow: number; ciHigh: number } | null {
+function exactBinomialOrderCi(sorted: number[], p: number, ciLevel: number): { ciLow: number; ciHigh: number } | null {
   const n = sorted.length;
   if (n < 120) return null;
 
@@ -84,23 +80,22 @@ function exactBinomialOrderCi(
   let bestHigh = n;
   let found = false;
 
-  // Coverage of order-statistic interval [X_(i), X_(j)] is P(i <= K <= j - 1)
+  // Coverage of [X_(i), X_(j)] is P(i <= K <= j - 1). For each i the minimal
+  // feasible j is non-decreasing in i, so a two-pointer scan is O(n) instead
+  // of O(n * width) on every keystroke (C17).
+  let j = 1;
   for (let i = 1; i < n; i++) {
-    for (let j = i + 1; j <= n; j++) {
-      if (j - i > bestWidth) break;
-      const cov = pref[j]! - pref[i]!;
-      if (cov >= ciLevel) {
-        const width = j - i;
-        const centerDist = Math.abs(0.5 * (i + j) - targetRank);
-        if (width < bestWidth || (width === bestWidth && centerDist < bestCenterDist)) {
-          bestWidth = width;
-          bestCenterDist = centerDist;
-          bestLow = i;
-          bestHigh = j;
-          found = true;
-        }
-        break;
-      }
+    if (j < i + 1) j = i + 1;
+    while (j <= n && pref[j]! - pref[i]! < ciLevel) j++;
+    if (j > n) break;
+    const width = j - i;
+    const centerDist = Math.abs(0.5 * (i + j) - targetRank);
+    if (width < bestWidth || (width === bestWidth && centerDist < bestCenterDist)) {
+      bestWidth = width;
+      bestCenterDist = centerDist;
+      bestLow = i;
+      bestHigh = j;
+      found = true;
     }
   }
 
@@ -212,12 +207,13 @@ function meanAndSd(values: number[]): { mean: number; sd: number } {
 
 function fmt(v: number | null, digits = 2): string {
   if (v === null || !Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
   return v.toFixed(digits);
 }
 
 function fmtCi(ciLow: number | null, ciHigh: number | null): string {
   if (ciLow === null || ciHigh === null) return "—";
-  return `[${ciLow.toFixed(2)}, ${ciHigh.toFixed(2)}]`;
+  return `[${fmt(ciLow)}, ${fmt(ciHigh)}]`;
 }
 
 export function computeReferenceIntervals(
@@ -251,12 +247,21 @@ export function computeReferenceIntervals(
   const excludedValues: number[] = [];
   let working = sortedRaw;
 
-  if (excludeDixon && (dixon.lowSuspect || dixon.highSuspect)) {
-    const start = dixon.lowSuspect ? 1 : 0;
-    const end = dixon.highSuspect ? sortedRaw.length - 1 : sortedRaw.length;
-    if (dixon.lowSuspect) excludedValues.push(sortedRaw[0]!);
-    if (dixon.highSuspect) excludedValues.push(sortedRaw[sortedRaw.length - 1]!);
-    working = sortedRaw.slice(start, end);
+  if (excludeDixon) {
+    // Iterate: remove the more extreme flagged end, then re-screen — a single
+    // pass leaves a second outlier (e.g. 200 behind 999) in "cleaned" data,
+    // and simultaneous extremes mask each other via the shared range (C7).
+    working = [...sortedRaw];
+    for (;;) {
+      if (working.length <= 20) break;
+      const check = computeDixon(working);
+      if (!check.lowSuspect && !check.highSuspect) break;
+      if (check.highSuspect && (!check.lowSuspect || check.highRatio >= check.lowRatio)) {
+        excludedValues.push(working.pop()!);
+      } else {
+        excludedValues.push(working.shift()!);
+      }
+    }
     if (working.length < 20) {
       return { error: "Fewer than 20 observations remain after Dixon-Reed outlier exclusion." };
     }
@@ -271,10 +276,15 @@ export function computeReferenceIntervals(
 
   const warnings: string[] = [];
   if (dixon.lowSuspect) {
-    warnings.push(`Dixon-Reed flagged low extreme ${dixon.lowValue.toFixed(2)} (D/R=${dixon.lowRatio.toFixed(2)}).`);
+    warnings.push(`Dixon-Reed flagged low extreme ${fmt(dixon.lowValue)} (D/R=${dixon.lowRatio.toFixed(2)}).`);
   }
   if (dixon.highSuspect) {
-    warnings.push(`Dixon-Reed flagged high extreme ${dixon.highValue.toFixed(2)} (D/R=${dixon.highRatio.toFixed(2)}).`);
+    warnings.push(`Dixon-Reed flagged high extreme ${fmt(dixon.highValue)} (D/R=${dixon.highRatio.toFixed(2)}).`);
+  }
+  if (excludedValues.length > 0) {
+    warnings.push(
+      `Dixon-Reed iteratively excluded ${excludedValues.length} value(s): ${excludedValues.map((v) => fmt(v)).join(", ")}.`,
+    );
   }
 
   // Nonparametric (CLSI EP28-A3c)
@@ -285,7 +295,11 @@ export function computeReferenceIntervals(
   const npLowCi = exactBinomialOrderCi(working, pLow, ciLevel);
   const npHighCi = exactBinomialOrderCi(working, pHigh, ciLevel);
   if (n < 120) {
-    warnings.push("n < 120: CLSI EP28-A3c recommends n >= 120 for nonparametric 90% CIs.");
+    warnings.push(
+      "n < 120: CLSI EP28-A3c recommends n >= 120 for nonparametric CIs; prefer parametric/Box-Cox limits at this n.",
+    );
+  } else if (!npLowCi || !npHighCi) {
+    warnings.push("Exact binomial CI unavailable at the requested CI level for this n; limits shown without CIs.");
   }
 
   const nonparametric: ReferenceIntervalMethodResult = {
@@ -300,7 +314,12 @@ export function computeReferenceIntervals(
       ciLow: npHighCi?.ciLow ?? null,
       ciHigh: npHighCi?.ciHigh ?? null,
     },
-    note: n >= 120 ? "Exact binomial CI" : "n < 120 (CI omitted)",
+    note:
+      n < 120
+        ? "n < 120 (CI omitted)"
+        : npLowCi && npHighCi
+          ? "Exact binomial CI"
+          : "Exact binomial CI unavailable at requested level (max attainable coverage below CI level)",
   };
 
   // Parametric
@@ -337,6 +356,11 @@ export function computeReferenceIntervals(
 
     const loVal = boxCoxInverse(loY, lambda);
     const hiVal = boxCoxInverse(hiY, lambda);
+    if (loVal === null || hiVal === null) {
+      warnings.push(
+        `Box-Cox limits unavailable: inverse transform undefined at λ=${lambda.toFixed(3)} (limit outside transform domain).`,
+      );
+    }
     if (loVal !== null && hiVal !== null) {
       boxCox = {
         method: "Box-Cox Parametric",

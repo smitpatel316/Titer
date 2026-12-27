@@ -38,7 +38,8 @@ export interface LogisticQuickResult {
   ld50: number | null;
   ld50CiLow: number | null;
   ld50CiHigh: number | null;
-  ld50CiMethod: "fieller" | "delta" | null;
+  ld50CiMethod: "fieller" | "unbounded" | null;
+  warnings: string[];
   llNull: number;
   llFull: number;
   lrChi2: number;
@@ -60,11 +61,7 @@ function sigmoid(eta: number): number {
   return z / (1 + z);
 }
 
-function logLikelihood(
-  rows: { x: number; events: number; trials: number }[],
-  b0: number,
-  b1: number,
-): number {
+function logLikelihood(rows: { x: number; events: number; trials: number }[], b0: number, b1: number): number {
   let ll = 0;
   for (const r of rows) {
     const eta = b0 + b1 * r.x;
@@ -82,8 +79,13 @@ function twoSidedNormalP(z: number): number {
 
 function fmt(v: number | null, digits = 4): string {
   if (v === null || !Number.isFinite(v)) return "—";
-  if (Math.abs(v) > 0 && Math.abs(v) < 1e-4) return v.toExponential(2);
+  if (v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e6)) return v.toExponential(3);
   return v.toFixed(digits);
+}
+function fmtP(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v < 0.0001) return "<0.0001";
+  return v.toFixed(4);
 }
 
 export function fitLogisticQuick(
@@ -115,6 +117,9 @@ export function fitLogisticQuick(
     if (trials <= 0) {
       return { error: `Row ${i + 1} must have trials > 0.` };
     }
+    if (!Number.isInteger(row.events) || !Number.isInteger(trials)) {
+      return { error: `Row ${i + 1} events and trials must be whole numbers.` };
+    }
     if (row.events < 0 || row.events > trials) {
       return { error: `Row ${i + 1} must satisfy 0 <= events <= trials.` };
     }
@@ -131,13 +136,20 @@ export function fitLogisticQuick(
     return { error: "Outcome must contain both events and non-events (0 < total events < total trials)." };
   }
 
+  // Centre/scale X internally so separation guards are unit-invariant (C3):
+  // dose in grams vs mg, or X centred near 1000, must not trip absolute caps.
+  const xMean = rows.reduce((a, r) => a + r.x * r.trials, 0) / totalTrials;
+  const xVar = rows.reduce((a, r) => a + r.trials * (r.x - xMean) ** 2, 0) / totalTrials;
+  const xScale = Math.sqrt(xVar) > 0 ? Math.sqrt(xVar) : 1;
+  const fitRows = rows.map((r) => ({ x: (r.x - xMean) / xScale, events: r.events, trials: r.trials }));
+
   const p0 = totalEvents / totalTrials;
   const llNull = totalEvents * Math.log(p0) + (totalTrials - totalEvents) * Math.log(1 - p0);
 
   // Initialize at null intercept
   let b0 = Math.log(p0 / (1 - p0));
   let b1 = 0;
-  let llFull = logLikelihood(rows, b0, b1);
+  let llFull = logLikelihood(fitRows, b0, b1);
 
   let converged = false;
   let iterations = 0;
@@ -155,7 +167,7 @@ export function fitLogisticQuick(
     h01 = 0;
     h11 = 0;
 
-    for (const r of rows) {
+    for (const r of fitRows) {
       const p = sigmoid(b0 + b1 * r.x);
       const diff = r.events - r.trials * p;
       const w = r.trials * p * (1 - p);
@@ -167,7 +179,7 @@ export function fitLogisticQuick(
     }
 
     const det = h00 * h11 - h01 * h01;
-    if (!Number.isFinite(det) || det <= 1e-18) {
+    if (!Number.isFinite(det) || det <= 1e-18 * Math.max(1e-300, h00 * h11)) {
       return { error: "Complete or quasi-complete separation detected (singular Fisher information matrix)." };
     }
 
@@ -182,13 +194,13 @@ export function fitLogisticQuick(
     let frac = 1;
     let nextB0 = b0 + step0;
     let nextB1 = b1 + step1;
-    let nextLl = logLikelihood(rows, nextB0, nextB1);
+    let nextLl = logLikelihood(fitRows, nextB0, nextB1);
 
     while (frac > 1e-6 && (!Number.isFinite(nextLl) || nextLl < llFull - 1e-10)) {
       frac *= 0.5;
       nextB0 = b0 + frac * step0;
       nextB1 = b1 + frac * step1;
-      nextLl = logLikelihood(rows, nextB0, nextB1);
+      nextLl = logLikelihood(fitRows, nextB0, nextB1);
     }
 
     const delta = Math.max(Math.abs(nextB0 - b0), Math.abs(nextB1 - b1));
@@ -196,8 +208,9 @@ export function fitLogisticQuick(
     b1 = nextB1;
     llFull = nextLl;
 
-    if (Math.abs(b1) > 50 || Math.abs(b0) > 1e3) {
-      return { error: "Complete or quasi-complete separation detected (|slope| diverged > 50)." };
+    // b0/b1 here are in centred/scaled X units, so these caps are unit-invariant.
+    if (Math.abs(b1) > 50 || Math.abs(b0) > 50) {
+      return { error: "Complete or quasi-complete separation detected (scaled coefficients diverged)." };
     }
 
     if (delta < 1e-10) {
@@ -216,7 +229,7 @@ export function fitLogisticQuick(
   h11 = 0;
   let correctTrials = 0;
 
-  for (const r of rows) {
+  for (const r of fitRows) {
     const p = sigmoid(b0 + b1 * r.x);
     const w = r.trials * p * (1 - p);
     h00 += w;
@@ -226,13 +239,21 @@ export function fitLogisticQuick(
   }
 
   const det = h00 * h11 - h01 * h01;
-  if (!Number.isFinite(det) || det <= 1e-18) {
+  if (!Number.isFinite(det) || det <= 1e-18 * Math.max(1e-300, h00 * h11)) {
     return { error: "Complete or quasi-complete separation detected (singular Fisher information matrix)." };
   }
 
-  const v00 = h11 / det;
-  const v01 = -h01 / det;
-  const v11 = h00 / det;
+  const vz00 = h11 / det;
+  const vz01 = -h01 / det;
+  const vz11 = h00 / det;
+  // Transform back: slope = c1/xScale, intercept = c0 - c1*xMean/xScale.
+  const c0 = b0;
+  const c1 = b1;
+  b1 = c1 / xScale;
+  b0 = c0 - (c1 * xMean) / xScale;
+  const v11 = vz11 / (xScale * xScale);
+  const v01 = vz01 / xScale - (xMean * vz11) / (xScale * xScale);
+  const v00 = vz00 - (2 * xMean * vz01) / xScale + (xMean * xMean * vz11) / (xScale * xScale);
 
   const interceptSe = Math.sqrt(Math.max(0, v00));
   const slopeSe = Math.sqrt(Math.max(0, v11));
@@ -256,7 +277,8 @@ export function fitLogisticQuick(
   const ld50 = Math.abs(b1) > 1e-12 ? -b0 / b1 : null;
   let ld50CiLow: number | null = null;
   let ld50CiHigh: number | null = null;
-  let ld50CiMethod: "fieller" | "delta" | null = null;
+  let ld50CiMethod: "fieller" | "unbounded" | null = null;
+  const warnings: string[] = [];
 
   if (ld50 !== null) {
     const z2 = zCrit * zCrit;
@@ -273,11 +295,12 @@ export function fitLogisticQuick(
       ld50CiHigh = Math.max(r1, r2);
       ld50CiMethod = "fieller";
     } else {
-      const varLd50 = (v00 + 2 * ld50 * v01 + ld50 * ld50 * v11) / (b1 * b1);
-      const seLd50 = Math.sqrt(Math.max(0, varLd50));
-      ld50CiLow = ld50 - zCrit * seLd50;
-      ld50CiHigh = ld50 + zCrit * seLd50;
-      ld50CiMethod = "delta";
+      // Fieller region is unbounded/exterior when the slope is not significant;
+      // a finite delta CI would falsely imply the LD50 is localised (C9).
+      ld50CiMethod = "unbounded";
+      warnings.push(
+        "LD50 confidence interval is unbounded: the slope is not significantly different from 0, so the data cannot localise the LD50.",
+      );
     }
   }
 
@@ -295,25 +318,17 @@ export function fitLogisticQuick(
         fmt(b0),
         fmt(interceptSe),
         fmt(interceptZ, 3),
-        fmt(interceptP),
+        fmtP(interceptP),
         fmt(interceptCiLow),
         fmt(interceptCiHigh),
       ],
-      [
-        `Slope (β1, ${xLabel})`,
-        fmt(b1),
-        fmt(slopeSe),
-        fmt(slopeZ, 3),
-        fmt(slopeP),
-        fmt(slopeCiLow),
-        fmt(slopeCiHigh),
-      ],
+      [`Slope (β1, ${xLabel})`, fmt(b1), fmt(slopeSe), fmt(slopeZ, 3), fmtP(slopeP), fmt(slopeCiLow), fmt(slopeCiHigh)],
       [
         `Odds Ratio (per unit ${xLabel})`,
         fmt(oddsRatio),
         "—",
         fmt(slopeZ, 3),
-        fmt(slopeP),
+        fmtP(slopeP),
         fmt(oddsRatioCiLow),
         fmt(oddsRatioCiHigh),
       ],
@@ -323,8 +338,8 @@ export function fitLogisticQuick(
         "—",
         "—",
         "—",
-        fmt(ld50CiLow),
-        fmt(ld50CiHigh),
+        ld50CiMethod === "unbounded" ? "unbounded" : fmt(ld50CiLow),
+        ld50CiMethod === "unbounded" ? "unbounded" : fmt(ld50CiHigh),
       ],
     ],
   };
@@ -362,6 +377,7 @@ export function fitLogisticQuick(
     accuracy,
     converged,
     iterations,
+    warnings,
     table,
   };
 }

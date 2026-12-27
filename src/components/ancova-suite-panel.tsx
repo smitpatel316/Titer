@@ -28,7 +28,9 @@ function parseGroups(raw: string): AncovaGroupInput[] | { error: string } {
   if (lines.length === 0) return { error: "Enter rows as: Group, X, Y" };
   const map = new Map<string, { x: number; y: number }[]>();
   for (let i = 0; i < lines.length; i++) {
-    const tokens = lines[i]!.split(/[,;\t]+/).map((t) => t.trim()).filter(Boolean);
+    const tokens = lines[i]!.split(/[,;\t]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
     if (tokens.length !== 3) {
       return { error: `Row ${i + 1} must have 3 fields (Group, X, Y).` };
     }
@@ -42,6 +44,17 @@ function parseGroups(raw: string): AncovaGroupInput[] | { error: string } {
     map.set(tokens[0]!, list);
   }
   return Array.from(map.entries()).map(([name, points]) => ({ name, points }));
+}
+
+function fmtSig(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
+  return v.toFixed(3);
+}
+
+function fmtP(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  return v < 0.0001 ? "<0.0001" : v.toFixed(4);
 }
 
 export function AncovaSuitePanel({
@@ -61,9 +74,7 @@ export function AncovaSuitePanel({
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-regular-strong text-primary">
-          One-Way ANCOVA, Adjusted Means &amp; Slope Check
-        </h2>
+        <h2 className="text-regular-strong text-primary">One-Way ANCOVA, Adjusted Means &amp; Slope Check</h2>
         <label className="flex items-center gap-1.5 text-secondary">
           <span>Correction</span>
           <select
@@ -113,21 +124,20 @@ export function AncovaSuitePanel({
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Common Slope</div>
               <div data-testid="anc-slope" className="text-regular-strong text-primary">
-                {result.commonSlope.toFixed(3)}
+                {fmtSig(result.commonSlope)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Equal Slopes</div>
               <div data-testid="anc-slopes-ok" className="text-regular-strong text-primary">
-                {result.slopesHomogeneous ? "Pass" : "Fail"}
+                {!result.slopesTestEstimable ? "Not estimable" : result.slopesHomogeneous ? "Not rejected" : "Rejected"}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-secondary">
             <span>
-              Partial η² (Group): {result.partialEtaSqGroup.toFixed(3)} · Slopes p ={" "}
-              {result.pSlopes.toFixed(4)}
+              Partial η² (Group): {result.partialEtaSqGroup.toFixed(3)} · {result.slopesVerdict}
             </span>
             {onCreateTable && (
               <Button
@@ -138,6 +148,29 @@ export function AncovaSuitePanel({
                 Create Adjusted Means Table
               </Button>
             )}
+          </div>
+
+          <div className="rounded border border-separator p-2">
+            <div className="mb-1 text-small-strong text-primary">Adjusted Means (at grand mean X)</div>
+            <ul className="flex flex-col gap-0.5 text-secondary">
+              {result.groups.map((g) => (
+                <li key={g.name}>
+                  {g.name}: {fmtSig(g.adjustedMean)} (SE {fmtSig(g.adjustedSe)}, CI [{fmtSig(g.ciLow)},{" "}
+                  {fmtSig(g.ciHigh)}])
+                </li>
+              ))}
+            </ul>
+            <div className="mb-1 mt-2 text-small-strong text-primary">
+              Pairwise Adjusted-Mean Differences ({result.adjustment})
+            </div>
+            <ul className="flex flex-col gap-0.5 text-secondary">
+              {result.pairwise.map((pw) => (
+                <li key={`${pw.groupA}-${pw.groupB}`}>
+                  {pw.groupA} − {pw.groupB}: {fmtSig(pw.diff)} (SE {fmtSig(pw.se)}), adjusted p = {fmtP(pw.adjustedP)}
+                  {pw.significant ? " *" : ""}
+                </li>
+              ))}
+            </ul>
           </div>
         </>
       )}

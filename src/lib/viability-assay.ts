@@ -65,6 +65,12 @@ export function analyzeViabilityAssay(input: {
 
   const blank = meanAndSd(input.blankControls);
   const veh = meanAndSd(input.vehicleControls);
+  if (
+    !Number.isFinite(blank.mean) || !Number.isFinite(blank.sd) ||
+    !Number.isFinite(veh.mean) || !Number.isFinite(veh.sd)
+  ) {
+    return { error: "Control readings are too large in magnitude (mean/SD overflow); rescale the units." };
+  }
   const dynamicRange = veh.mean - blank.mean;
   if (dynamicRange <= 0) {
     return {
@@ -89,13 +95,34 @@ export function analyzeViabilityAssay(input: {
   }
 
   const samples: ViabilitySampleResult[] = [];
+  const seenNames = new Set<string>();
   for (const s of input.samples) {
     if (s.readings.length === 0 || s.readings.some((v) => !Number.isFinite(v))) {
       return { error: `Sample "${s.name}" requires at least 1 finite reading.` };
     }
+    if (seenNames.has(s.name)) {
+      warnings.push(`Duplicate sample name "${s.name}": results rows will be indistinguishable.`);
+    }
+    seenNames.add(s.name);
+    if (s.readings.length === 1) {
+      warnings.push(`Sample "${s.name}" has a single reading: SD/CV are unknown, not 0.`);
+    }
     const st = meanAndSd(s.readings);
+    if (!Number.isFinite(st.mean) || !Number.isFinite(st.sd)) {
+      return { error: `Sample "${s.name}" readings are too large in magnitude (mean/SD overflow); rescale the units.` };
+    }
     const viabilityPct = ((st.mean - blank.mean) / dynamicRange) * 100;
-    const viabilitySdPct = (st.sd / dynamicRange) * 100;
+    // Delta-method SD propagating blank/vehicle mean uncertainty too (B17),
+    // not just the sample SD: f=(S-B)/(V-B), df/dB=(f-1)/D, df/dV=-f/D.
+    const f = viabilityPct / 100;
+    const varMean = (sd: number, n: number) => (n > 1 ? (sd * sd) / n : 0);
+    const viabilitySdPct =
+      (100 / dynamicRange) *
+      Math.sqrt(
+        varMean(st.sd, s.readings.length) +
+          (f - 1) ** 2 * varMean(blank.sd, input.blankControls.length) +
+          f ** 2 * varMean(veh.sd, input.vehicleControls.length),
+      );
     const cytotoxicityPct = 100 - viabilityPct;
     const cvPct = st.mean > 0 ? (st.sd / st.mean) * 100 : null;
     if (cvPct !== null && cvPct > 20) {

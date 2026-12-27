@@ -2473,7 +2473,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
                         if (textHit?.element === "legend" && plotEl && parent?.data && parent.tableType && !node.frozen && !parent.frozen) {
                           const entryEl = e.target instanceof Element ? e.target.closest(".legendtext") : null;
                           const entryText = entryEl?.textContent?.trim();
-                          if (entryEl && entryText && renameDataSetByName(parent.data, parent.tableType, entryText, "^@probe")) {
+                          if (entryEl && entryText && renameDataSetByName(parent.data, parent.tableType, entryText, "\u0000probe")) {
                             const r = entryEl.getBoundingClientRect();
                             const c = plotEl.getBoundingClientRect();
                             setLegendTyping({

@@ -13,7 +13,14 @@ const DEFAULT_SERIES = Array.from({ length: 12 }, (_, i) => {
   return `${x}, ${2 * x + 5}`;
 }).join("\n");
 
+// Strict decimal tokens only: Number() would silently accept hex ("0x10").
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
 function parseSeries(raw: string): TrendPoint[] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
   const lines = raw
     .split(/\n+/)
     .map((l) => l.trim())
@@ -25,8 +32,8 @@ function parseSeries(raw: string): TrendPoint[] | { error: string } {
     if (tokens.length !== 2) {
       return { error: `Row ${i + 1} must have 2 numbers (x, y).` };
     }
-    const x = Number(tokens[0]);
-    const y = Number(tokens[1]);
+    const x = parseDecimal(tokens[0]);
+    const y = parseDecimal(tokens[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
       return { error: `Row ${i + 1} contains a non-numeric value.` };
     }

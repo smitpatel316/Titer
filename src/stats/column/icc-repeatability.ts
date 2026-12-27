@@ -23,6 +23,7 @@ export interface IccRepeatabilityResult {
   msCols: number;
   msError: number;
   msWithin: number;
+  warnings: string[];
   semConsistency: number;
   semAgreement: number;
   mdc95: number;
@@ -38,6 +39,8 @@ function kooLiGrade(icc: number): IccModelEntry["grade"] {
 }
 
 function clampIcc(v: number): number {
+  if (v === Infinity) return 1;
+  if (v === -Infinity) return -1;
   if (!Number.isFinite(v)) return 0;
   return Math.max(-1, Math.min(1, v));
 }
@@ -107,6 +110,12 @@ export function runIccRepeatability(
       ssTotal += d * d;
     }
   }
+  if (ssTotal === 0) {
+    return { error: "All values are identical (zero total variance); ICC is undefined (0/0), not perfect reliability." };
+  }
+  if (ssRows === 0 && ssTotal - ssRows - ssCols <= 0) {
+    return { error: "No between-subject variance and no residual variance; ICC is undefined (0/0)." };
+  }
   const ssError = Math.max(0, ssTotal - ssRows - ssCols);
   const dfR = n - 1;
   const dfC = k - 1;
@@ -137,7 +146,7 @@ export function runIccRepeatability(
         grade: "Excellent",
       };
     }
-    const icc = (msR - msW) / (msR + (k - 1) * msW);
+    const icc = clampIcc((msR - msW) / (msR + (k - 1) * msW));
     const f = msR / msW;
     const fL = f / centralFQuantile(1 - alpha / 2, dfR, dfW);
     const fU = f * centralFQuantile(1 - alpha / 2, dfW, dfR);
@@ -173,7 +182,7 @@ export function runIccRepeatability(
         grade: "Excellent",
       };
     }
-    const icc = (msR - msE) / (msR + (k - 1) * msE);
+    const icc = clampIcc((msR - msE) / (msR + (k - 1) * msE));
     const f = msR / msE;
     const fL = f / centralFQuantile(1 - alpha / 2, dfR, dfE);
     const fU = f * centralFQuantile(1 - alpha / 2, dfE, dfR);
@@ -209,7 +218,7 @@ export function runIccRepeatability(
         grade: "Excellent",
       };
     }
-    const icc = (msR - msE) / msR;
+    const icc = clampIcc((msR - msE) / msR); // MSR=0 -> -Infinity -> clamped -1
     const f = msR / msE;
     const fL = f / centralFQuantile(1 - alpha / 2, dfR, dfE);
     const fU = f * centralFQuantile(1 - alpha / 2, dfE, dfR);
@@ -237,9 +246,13 @@ export function runIccRepeatability(
     if (msE === 0 && msC === 0) {
       return { model, description, icc: 1, ciLow: 1, ciHigh: 1, f: Infinity, df1: dfR, df2: dfE, pValue: 0, grade: "Excellent" };
     }
-    const icc = avg
+    const rawIcc = avg
       ? (msR - msE) / (msR + (msC - msE) / n)
       : (msR - msE) / (msR + (k - 1) * msE + (k / n) * (msC - msE));
+    // Negative variance component (msR < msE) with a non-positive
+    // denominator flips the raw ratio positive (e.g. +5); that is
+    // no reliability, never Excellent.
+    const icc = msR < msE && rawIcc > 0 ? -1 : clampIcc(rawIcc);
     const f = msE > 0 ? msR / msE : Infinity;
     const pValue = Number.isFinite(f) ? Math.max(0, Math.min(1, 1 - centralFCdf(f, dfR, dfE))) : 0;
 
@@ -273,9 +286,17 @@ export function runIccRepeatability(
       if (n * f2 * msR + e2 > 0) ciHigh = clampIcc(d2 / (n * f2 * msR + e2));
     }
 
+    ciLow = Math.min(clampIcc(ciLow), icc);
+    ciHigh = Math.max(clampIcc(ciHigh), icc);
     return { model, description, icc, ciLow, ciHigh, f, df1: dfR, df2: dfE, pValue, grade: kooLiGrade(icc) };
   };
 
+  const warnings: string[] = [];
+  if (msR < msE) {
+    warnings.push(
+      "Between-subject mean square is below the error mean square (negative variance-component estimate); ICCs are clamped to [-1, 1] and indicate no reliability.",
+    );
+  }
   const models: Record<IccModelEntry["model"], IccModelEntry> = {
     "ICC(1)": makeOneWay(),
     "ICC(C,1)": makeConsistencySingle(),
@@ -310,6 +331,7 @@ export function runIccRepeatability(
     msCols: msC,
     msError: msE,
     msWithin: msW,
+    warnings,
     semConsistency,
     semAgreement,
     mdc95,

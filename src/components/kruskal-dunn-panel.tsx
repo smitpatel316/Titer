@@ -25,26 +25,23 @@ export function KruskalDunnPanel({
   onCreateTable?: (table: TableData, result: KruskalDunnResult) => void;
 }) {
   const [adjustment, setAdjustment] = useState<DunnAdjustment>("holm");
-  const [g1, setG1] = useState("1, 2, 3, 2, 4");
-  const [g2, setG2] = useState("6, 7, 8, 9, 7");
-  const [g3, setG3] = useState("15, 16, 18, 17, 19");
+  const [groups, setGroups] = useState([
+    { name: "Control", text: "1, 2, 3, 2, 4" },
+    { name: "Low", text: "6, 7, 8, 9, 7" },
+    { name: "High", text: "15, 16, 18, 17, 19" },
+  ]);
+  const [initialGroups] = useState(() => JSON.stringify(groups));
+  const edited = JSON.stringify(groups) !== initialGroups;
 
   const result = useMemo(() => {
-    const v1 = parseStrictList(g1);
-    if ("error" in v1) return v1;
-    const v2 = parseStrictList(g2);
-    if ("error" in v2) return v2;
-    const v3 = parseStrictList(g3);
-    if ("error" in v3) return v3;
-    return runKruskalDunn(
-      [
-        { name: "Control", values: v1 },
-        { name: "Low", values: v2 },
-        { name: "High", values: v3 },
-      ],
-      { adjustment },
-    );
-  }, [g1, g2, g3, adjustment]);
+    const parsed = [];
+    for (const g of groups) {
+      const v = parseStrictList(g.text);
+      if ("error" in v) return v;
+      parsed.push({ name: g.name.trim() || "Group", values: v });
+    }
+    return runKruskalDunn(parsed, { adjustment });
+  }, [groups, adjustment]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
@@ -65,23 +62,22 @@ export function KruskalDunnPanel({
         </select>
       </div>
 
+      {!edited && <p data-testid="kd-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data. Export is disabled until edited."}</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>Control</span>
-          <input data-testid="kd-g1" value={g1} onChange={(e) => setG1(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>Low</span>
-          <input data-testid="kd-g2" value={g2} onChange={(e) => setG2(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>High</span>
-          <input data-testid="kd-g3" value={g3} onChange={(e) => setG3(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
+        {groups.map((g, i) => (
+          <label key={i} className="flex flex-col gap-1 text-secondary">
+            <span>{g.name}</span>
+            <input data-testid={`kd-g${i + 1}`} aria-label={`${g.name} values`} value={g.text} onChange={(e) => setGroups(groups.map((h, j) => (j === i ? { ...h, text: e.target.value } : h)))} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
+          </label>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Button size="small" data-testid="kd-add-group" onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, text: "" }])}>Add group</Button>
+        <Button size="small" data-testid="kd-remove-group" disabled={groups.length <= 3} onClick={() => setGroups(groups.slice(0, -1))}>Remove last group</Button>
       </div>
 
       {"error" in result ? (
-        <p data-testid="kd-error" className="text-support-red">
+        <p role="alert" data-testid="kd-error" className="text-support-red">
           {result.error}
         </p>
       ) : (
@@ -110,10 +106,10 @@ export function KruskalDunnPanel({
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-separator text-secondary">
-                <th className="py-1">Pair</th>
-                <th className="py-1">Δ Rank</th>
-                <th className="py-1">z</th>
-                <th className="py-1">Adj p</th>
+                <th scope="col" className="py-1">Pair</th>
+                <th scope="col" className="py-1">Δ Rank</th>
+                <th scope="col" className="py-1">z</th>
+                <th scope="col" className="py-1">Adj p</th>
               </tr>
             </thead>
             <tbody>
@@ -133,7 +129,7 @@ export function KruskalDunnPanel({
           <div className="flex items-center justify-between gap-2 text-secondary">
             <span data-testid="kd-summary">{result.summary}</span>
             {onCreateTable && (
-              <Button size="small" variant="accent" data-testid="kd-create-table" onClick={() => onCreateTable(result.table, result)}>
+              <Button size="small" variant="accent" data-testid="kd-create-table" disabled={!edited} onClick={() => onCreateTable(result.table, result)}>
                 Create Post-Hoc Table
               </Button>
             )}

@@ -234,6 +234,10 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
  *  justification or declared in CAP_REGISTRY with a real cap. */
 export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/cell-colors.ts:parseResultCellBackgroundKey": "one result-cell key",
+  "src/lib/enzyme-assay-prep.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/fdr-qvalue-suite.ts:parseFdrTable": "one pasted panel table",
+  "src/stats/contingency/weighted-kappa.ts:parseConfusionMatrix": "one pasted panel matrix",
+  "src/stats/xy/deming-method-suite.ts:parseDemingPairs": "one pasted panel list",
   "src/lib/strict-numeric-list.ts:parseStrictNumberList": "one pasted panel list",
   "src/lib/strict-numeric-list.ts:parseStrictNumber": "one panel field",
   "src/lib/columns.ts:parsePointKey": "one point key",

@@ -6,6 +6,7 @@
 // and the agent surface cannot drift apart.
 import { parseProjectText } from "./project-file";
 import {
+  FOLDER_DECISION_ID,
   type NodeDiff,
   type ProjectDiffInput,
   type ProjectDiffReport,
@@ -55,6 +56,14 @@ export function defaultMergeDecisions(report: ProjectDiffReport): SelectiveMerge
   for (const node of report.nodes) {
     if (node.kind === "unchanged") continue;
     decisions[node.id] = node.kind === "removed" ? "reject" : "accept";
+  }
+  // Sweep 179 A1: the folder decision is a real choice in the dialog.
+  // Accepting it takes the incoming folders wholesale, deletions
+  // included, so when folders were removed it starts rejected like a
+  // removed sheet; additions/renames start accepted.
+  if (report.folderChanges) {
+    decisions[FOLDER_DECISION_ID] =
+      report.folderChanges.removed.length > 0 ? "reject" : "accept";
   }
   return decisions;
 }

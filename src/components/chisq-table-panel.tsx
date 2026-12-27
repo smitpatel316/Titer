@@ -44,6 +44,7 @@ export function ChisqTablePanel({
   const [rcText, setRcText] = useState("30, 10, 5\n10, 20, 25\n5, 15, 30");
   const [obsText, setObsText] = useState("92, 28, 30, 10");
   const [wtText, setWtText] = useState("9, 3, 3, 1");
+  const edited = rcText !== "30, 10, 5\n10, 20, 25\n5, 15, 30" || obsText !== "92, 28, 30, 10" || wtText !== "9, 3, 3, 1";
 
   const rc = useMemo(() => {
     const m = parseIntMatrix(rcText);
@@ -65,7 +66,7 @@ export function ChisqTablePanel({
         <h2 className="text-regular-strong text-primary">
           Chi-Square, G-Test &amp; Goodness-of-Fit
         </h2>
-        <div className="flex gap-1" role="tablist" aria-label="Chi-square mode">
+        <div className="flex gap-1" role="group" aria-label="Chi-square mode">
           {(
             [
               ["rc", "R×C Contingency"],
@@ -75,8 +76,7 @@ export function ChisqTablePanel({
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={tab === id}
+              aria-pressed={tab === id}
               data-testid={`cs-tab-${id}`}
               onClick={() => setTab(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
@@ -91,6 +91,7 @@ export function ChisqTablePanel({
         </div>
       </div>
 
+      {!edited && <p data-testid="cs-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data. Export is disabled until edited."}</p>}
       {tab === "rc" ? (
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-secondary">
@@ -98,7 +99,7 @@ export function ChisqTablePanel({
             <textarea data-testid="cs-rc-input" rows={4} value={rcText} onChange={(e) => setRcText(e.target.value)} className="rounded-md border border-separator bg-control p-2 font-mono text-primary" />
           </label>
           {"error" in rc ? (
-            <p data-testid="cs-error" className="text-support-red">{rc.error}</p>
+            <p role="alert" data-testid="cs-error" className="text-support-red">{rc.error}</p>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -121,10 +122,15 @@ export function ChisqTablePanel({
                   </div>
                 </div>
               </div>
+              {rc.warnings.length > 0 && (
+                <ul role="alert" data-testid="cs-warnings" className="list-disc pl-5 text-support-red">
+                  {rc.warnings.map((w) => <li key={w}>{w}</li>)}
+                </ul>
+              )}
               <div className="flex items-center justify-between gap-2 text-secondary">
                 <span data-testid="cs-summary">{rc.summary}</span>
                 {onCreateTable && (
-                  <Button size="small" variant="accent" data-testid="cs-create-table" onClick={() => onCreateTable(rc.table, rc)}>
+                  <Button size="small" variant="accent" data-testid="cs-create-table" disabled={!edited} onClick={() => onCreateTable(rc.table, rc)}>
                     Create Residuals Table
                   </Button>
                 )}
@@ -145,7 +151,7 @@ export function ChisqTablePanel({
             </label>
           </div>
           {"error" in gof ? (
-            <p data-testid="cs-error" className="text-support-red">{gof.error}</p>
+            <p role="alert" data-testid="cs-error" className="text-support-red">{gof.error}</p>
           ) : (
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded bg-control p-2">

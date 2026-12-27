@@ -29,6 +29,9 @@ export function BioequivalencePanel({
   const [refText, setRefText] = useState(
     (initialInput?.referenceValues ?? [100, 101, 102, 100, 101, 100]).join(", "),
   );
+  // Sweep 179 A11: optional per-subject sequence (TR/RT) for the
+  // standard 2x2 crossover model; blank = paired approximation.
+  const [seqText, setSeqText] = useState((initialInput?.sequences ?? []).join(", "));
 
   const lowerBoundPct = preset === "nti" ? 90 : 80;
   const upperBoundPct = preset === "nti" ? 111.11 : 125;
@@ -40,10 +43,18 @@ export function BioequivalencePanel({
         testValues: parseList(testText),
         referenceValues: parseList(refText),
         design,
+        ...(design === "paired-crossover" && seqText.trim() !== ""
+          ? {
+              sequences: seqText
+                .split(/[\s,;]+/)
+                .filter(Boolean)
+                .map((s) => s.toUpperCase()) as ("TR" | "RT")[],
+            }
+          : {}),
         lowerBoundPct,
         upperBoundPct,
       }),
-    [initialInput?.parameterName, testText, refText, design, lowerBoundPct, upperBoundPct],
+    [initialInput?.parameterName, testText, refText, seqText, design, lowerBoundPct, upperBoundPct],
   );
 
   // Visual bar scale: 70% to 140%
@@ -149,6 +160,22 @@ export function BioequivalencePanel({
           />
         </label>
       </div>
+
+      {design === "paired-crossover" && (
+        <label className="flex flex-col gap-1 text-small">
+          <span className="text-secondary">
+            Sequences per subject (optional, e.g. TR, RT, TR, RT — blank uses the paired
+            approximation, df n−2)
+          </span>
+          <input
+            data-testid="be-sequences"
+            value={seqText}
+            onChange={(e) => setSeqText(e.target.value)}
+            placeholder="TR, RT, …"
+            className="rounded-md border border-separator bg-control p-2 font-mono text-small text-primary outline-none focus:ring-2 focus:ring-accent"
+          />
+        </label>
+      )}
 
       {"error" in result ? (
         <div

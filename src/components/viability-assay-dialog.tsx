@@ -30,27 +30,36 @@ export function ViabilityAssayDialog({
 }) {
   const [blankText, setBlankText] = useState("100, 104, 96, 100");
   const [vehText, setVehText] = useState("1000, 1020, 980, 1000");
-  const [s1Text, setS1Text] = useState("540, 560, 550");
-  const [s2Text, setS2Text] = useState("190, 185, 195");
+  const [samples, setSamples] = useState([
+    { name: "Drug 1 µM", text: "540, 560, 550" },
+    { name: "Drug 10 µM", text: "190, 185, 195" },
+  ]);
+  const edited =
+    blankText !== "100, 104, 96, 100" ||
+    vehText !== "1000, 1020, 980, 1000" ||
+    JSON.stringify(samples) !==
+      JSON.stringify([
+        { name: "Drug 1 µM", text: "540, 560, 550" },
+        { name: "Drug 10 µM", text: "190, 185, 195" },
+      ]);
 
   const result = useMemo(() => {
     const blanks = parseStrictList(blankText);
     if ("error" in blanks) return blanks;
     const veh = parseStrictList(vehText);
     if ("error" in veh) return veh;
-    const s1 = parseStrictList(s1Text);
-    if ("error" in s1) return s1;
-    const s2 = parseStrictList(s2Text);
-    if ("error" in s2) return s2;
+    const parsedSamples = [];
+    for (const s of samples) {
+      const readings = parseStrictList(s.text);
+      if ("error" in readings) return readings;
+      parsedSamples.push({ name: s.name.trim() || "Sample", readings });
+    }
     return analyzeViabilityAssay({
       blankControls: blanks,
       vehicleControls: veh,
-      samples: [
-        { name: "Drug 1 µM", readings: s1 },
-        { name: "Drug 10 µM", readings: s2 },
-      ],
+      samples: parsedSamples,
     });
-  }, [blankText, vehText, s1Text, s2Text]);
+  }, [blankText, vehText, samples]);
 
   return (
     <Dialog
@@ -64,7 +73,7 @@ export function ViabilityAssayDialog({
           <Button
             variant="accent"
             data-testid="va-create-table"
-            disabled={"error" in result}
+            disabled={"error" in result || !edited}
             onClick={() => {
               if (!("error" in result)) onCreateTable(result.table, result);
             }}
@@ -75,6 +84,7 @@ export function ViabilityAssayDialog({
       }
     >
       <div className="flex flex-col gap-3 text-small">
+        {!edited && <p data-testid="va-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data. Export is disabled until edited."}</p>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <label className="flex flex-col gap-1 text-secondary">
             <span>Blank (0%)</span>
@@ -84,18 +94,20 @@ export function ViabilityAssayDialog({
             <span>Vehicle (100%)</span>
             <input data-testid="va-veh" value={vehText} onChange={(e) => setVehText(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
           </label>
-          <label className="flex flex-col gap-1 text-secondary">
-            <span>Drug 1 µM</span>
-            <input data-testid="va-s1" value={s1Text} onChange={(e) => setS1Text(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-          </label>
-          <label className="flex flex-col gap-1 text-secondary">
-            <span>Drug 10 µM</span>
-            <input data-testid="va-s2" value={s2Text} onChange={(e) => setS2Text(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-          </label>
+          {samples.map((s, i) => (
+            <label key={i} className="flex flex-col gap-1 text-secondary">
+              <span>{s.name}</span>
+              <input data-testid={`va-s${i + 1}`} aria-label={`${s.name} readings`} value={s.text} onChange={(e) => setSamples(samples.map((h, j) => (j === i ? { ...h, text: e.target.value } : h)))} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
+            </label>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Button size="small" data-testid="va-add-sample" onClick={() => setSamples([...samples, { name: `Sample ${samples.length + 1}`, text: "" }])}>Add sample</Button>
+          <Button size="small" data-testid="va-remove-sample" disabled={samples.length <= 1} onClick={() => setSamples(samples.slice(0, -1))}>Remove last sample</Button>
         </div>
 
         {"error" in result ? (
-          <p data-testid="va-error" className="text-support-red">{result.error}</p>
+          <p role="alert" data-testid="va-error" className="text-support-red">{result.error}</p>
         ) : (
           <>
             <div className="grid grid-cols-3 gap-2">
@@ -122,10 +134,10 @@ export function ViabilityAssayDialog({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-separator text-secondary">
-                  <th className="py-1">Sample</th>
-                  <th className="py-1">Viability (%)</th>
-                  <th className="py-1">Cytotoxicity (%)</th>
-                  <th className="py-1">%CV</th>
+                  <th scope="col" className="py-1">Sample</th>
+                  <th scope="col" className="py-1">Viability (%)</th>
+                  <th scope="col" className="py-1">Cytotoxicity (%)</th>
+                  <th scope="col" className="py-1">%CV</th>
                 </tr>
               </thead>
               <tbody>

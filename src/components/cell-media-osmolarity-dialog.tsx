@@ -9,11 +9,10 @@ import {
   computeSolutionOsmolarity,
 } from "../lib/cell-media-osmolarity";
 
-const DEFAULT_SOLUTES = [
-  { name: "NaCl", molarityM: 0.14, dissociationI: 2 },
-  { name: "KCl", molarityM: 0.005, dissociationI: 2 },
-  { name: "Glucose", molarityM: 0.01, dissociationI: 1 },
-];
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok.trim()) ? Number(tok) : Number.NaN;
+}
 
 export function CellMediaOsmolarityDialog({
   open,
@@ -25,24 +24,36 @@ export function CellMediaOsmolarityDialog({
   onCreateTable?: (table: TableData) => void;
 }) {
   const [tab, setTab] = useState<"osm" | "cryo" | "gas">("osm");
+  const [naclMm, setNaclMm] = useState("140");
+  const [kclMm, setKclMm] = useState("5");
+  const [glucoseMm, setGlucoseMm] = useState("10");
   const [vials, setVials] = useState("10");
   const [volPerVial, setVolPerVial] = useState("1.0");
   const [dmsoPct, setDmsoPct] = useState("10");
   const [serumPct, setSerumPct] = useState("20");
 
   const [atm, setAtm] = useState("760");
+  const [tempC, setTempC] = useState("37");
   const [co2, setCo2] = useState("5");
   const [o2, setO2] = useState("20.95");
 
-  const osm = useMemo(() => computeSolutionOsmolarity(DEFAULT_SOLUTES), []);
+  const osm = useMemo(
+    () =>
+      computeSolutionOsmolarity([
+        { name: "NaCl", molarityM: parseDecimal(naclMm) / 1000, dissociationI: 2 },
+        { name: "KCl", molarityM: parseDecimal(kclMm) / 1000, dissociationI: 2 },
+        { name: "Glucose", molarityM: parseDecimal(glucoseMm) / 1000, dissociationI: 1 },
+      ]),
+    [naclMm, kclMm, glucoseMm],
+  );
   const cryo = useMemo(
     () =>
       computeCryoMediaMix({
-        vialCount: Number(vials),
-        volumePerVialMl: Number(volPerVial),
+        vialCount: parseDecimal(vials),
+        volumePerVialMl: parseDecimal(volPerVial),
         overagePct: 0,
-        finalDmsoPct: Number(dmsoPct),
-        finalSerumPct: Number(serumPct),
+        finalDmsoPct: parseDecimal(dmsoPct),
+        finalSerumPct: parseDecimal(serumPct),
         prepareAs2x: true,
       }),
     [vials, volPerVial, dmsoPct, serumPct],
@@ -50,12 +61,12 @@ export function CellMediaOsmolarityDialog({
   const gas = useMemo(
     () =>
       computeIncubatorGas({
-        atmPressureMmHg: Number(atm),
-        tempC: 37,
-        co2Pct: Number(co2),
-        o2Pct: Number(o2),
+        atmPressureMmHg: parseDecimal(atm),
+        tempC: parseDecimal(tempC),
+        co2Pct: parseDecimal(co2),
+        o2Pct: parseDecimal(o2),
       }),
-    [atm, co2, o2],
+    [atm, tempC, co2, o2],
   );
 
   const activeTable =
@@ -99,9 +110,22 @@ export function CellMediaOsmolarityDialog({
               key={id}
               type="button"
               role="tab"
+              id={`cm-tabbtn-${id}`}
+              aria-controls={`cm-panel-${id}`}
               aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
               data-testid={`cm-tab-${id}`}
               onClick={() => setTab(id)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                const tabIds = ["osm", "cryo", "gas"] as const;
+                const idx = tabIds.indexOf(id);
+                const next =
+                  tabIds[(idx + (e.key === "ArrowRight" ? 1 : -1) + tabIds.length) % tabIds.length]!;
+                setTab(next);
+                document.getElementById(`cm-tabbtn-${next}`)?.focus();
+              }}
               className={`rounded px-2.5 py-1 text-small-strong ${
                 tab === id
                   ? "bg-accent text-on-accent"
@@ -113,23 +137,43 @@ export function CellMediaOsmolarityDialog({
           ))}
         </div>
 
-        {tab === "osm" && !("error" in osm) && (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded bg-control p-2">
-              <div className="text-secondary">Total Osmolarity</div>
-              <div data-testid="cm-osm" className="text-regular-strong text-primary">
-                {osm.totalMosmPerL.toFixed(1)} mOsm/L
+        {tab === "osm" && (
+          <div role="tabpanel" id="cm-panel-osm" aria-labelledby="cm-tabbtn-osm" className="flex flex-col gap-2">
+            <div className="grid grid-cols-3 gap-2">
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>NaCl (mM, i=2)</span>
+                <input data-testid="cm-nacl" value={naclMm} onChange={(e) => setNaclMm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>KCl (mM, i=2)</span>
+                <input data-testid="cm-kcl" value={kclMm} onChange={(e) => setKclMm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Glucose (mM, i=1)</span>
+                <input data-testid="cm-glucose" value={glucoseMm} onChange={(e) => setGlucoseMm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+            </div>
+            {"error" in osm ? (
+              <div role="alert" className="rounded bg-control p-2 text-support-red">{osm.error}</div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Total Osmolarity</div>
+                  <div data-testid="cm-osm" className="text-regular-strong text-primary">
+                    {osm.totalMosmPerL.toFixed(1)} mOsm/L
+                  </div>
+                </div>
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Osmolarity band (not effective tonicity)</div>
+                  <div className="text-regular-strong text-primary">{osm.tonicity}</div>
+                </div>
               </div>
-            </div>
-            <div className="rounded bg-control p-2">
-              <div className="text-secondary">Tonicity</div>
-              <div className="text-regular-strong text-primary">{osm.tonicity}</div>
-            </div>
+            )}
           </div>
         )}
 
         {tab === "cryo" && (
-          <div className="flex flex-col gap-2">
+          <div role="tabpanel" id="cm-panel-cryo" aria-labelledby="cm-tabbtn-cryo" className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Vials</span>
@@ -172,11 +216,15 @@ export function CellMediaOsmolarityDialog({
         )}
 
         {tab === "gas" && (
-          <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-3 gap-2">
+          <div role="tabpanel" id="cm-panel-gas" aria-labelledby="cm-tabbtn-gas" className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Pressure (mmHg)</span>
                 <input value={atm} onChange={(e) => setAtm(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Temperature (°C)</span>
+                <input value={tempC} onChange={(e) => setTempC(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
               </label>
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>CO2 %</span>
@@ -202,7 +250,7 @@ export function CellMediaOsmolarityDialog({
                   <div className="text-regular-strong text-primary">{gas.pO2MmHg.toFixed(1)} mmHg</div>
                 </div>
                 <div className="rounded bg-control p-2">
-                  <div className="text-secondary">pH2O (37°C)</div>
+                  <div className="text-secondary">pH2O</div>
                   <div className="text-regular-strong text-primary">{gas.pH2OMmHg.toFixed(2)} mmHg</div>
                 </div>
               </div>

@@ -97,18 +97,28 @@ export function SpectroscopyOpticsDialog({
       dismissLabel="Close"
       footer={
         onCreateTable && activeTable ? (
-          <Button
-            variant="accent"
-            data-testid="so-create-table"
-            onClick={() => onCreateTable(activeTable)}
-          >
+          <Button variant="accent" data-testid="so-create-table" onClick={() => onCreateTable(activeTable)}>
             Create Optics Table
           </Button>
         ) : undefined
       }
     >
       <div className="flex flex-col gap-3 text-small">
-        <div className="flex gap-1" role="tablist" aria-label="Optics calculator">
+        <div
+          className="flex gap-1"
+          role="tablist"
+          tabIndex={-1}
+          aria-label="Optics calculator"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const idx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+            if (idx < 0) return;
+            const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
+            next.focus();
+            next.click();
+          }}
+        >
           {(
             [
               ["fret", "FRET Efficiency"],
@@ -124,9 +134,7 @@ export function SpectroscopyOpticsDialog({
               data-testid={`so-tab-${id}`}
               onClick={() => setTab(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
-                tab === id
-                  ? "bg-accent text-on-accent"
-                  : "bg-control text-secondary hover:text-primary"
+                tab === id ? "bg-accent text-on-accent" : "bg-control text-secondary hover:text-primary"
               }`}
             >
               {label}
@@ -150,6 +158,9 @@ export function SpectroscopyOpticsDialog({
                 onChange={(e) => setR0Nm(e.target.value)}
                 className="rounded border border-separator bg-control px-2 py-1 text-primary"
               >
+                {!FRET_PRESETS.some((p) => String(p.r0Nm) === r0Nm) && (
+                  <option value={r0Nm}>Custom R0={r0Nm} nm</option>
+                )}
                 {FRET_PRESETS.map((p) => (
                   <option key={p.id} value={String(p.r0Nm)}>
                     {p.label} (R0={p.r0Nm} nm)
@@ -210,12 +221,17 @@ export function SpectroscopyOpticsDialog({
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Distance (r)</div>
-                  <div className="text-regular-strong text-primary">
-                    {fret.distanceNm.toFixed(2)} nm
-                  </div>
+                  <div className="text-regular-strong text-primary">{fret.distanceNm.toFixed(2)} nm</div>
                 </div>
               </div>
             )}
+            {"error" in fret
+              ? null
+              : fret.warnings.map((w) => (
+                  <div key={w} role="alert" className="rounded bg-control p-2 text-secondary">
+                    {w}
+                  </div>
+                ))}
           </div>
         )}
 
@@ -272,15 +288,21 @@ export function SpectroscopyOpticsDialog({
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Rayleigh Lateral</div>
-                  <div className="text-regular-strong text-primary">
-                    {micro.rayleighLateralNm.toFixed(1)} nm
-                  </div>
+                  <div className="text-regular-strong text-primary">{micro.rayleighLateralNm.toFixed(1)} nm</div>
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Nyquist Pixel</div>
-                  <div className="text-regular-strong text-primary">
-                    {micro.nyquistLateralNm.toFixed(1)} nm
+                  <div className="text-regular-strong text-primary">{micro.nyquistLateralNm.toFixed(1)} nm</div>
+                </div>
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Axial FWHM (z)</div>
+                  <div data-testid="so-axial" className="text-regular-strong text-primary">
+                    {micro.axialResolutionNm.toFixed(1)} nm
                   </div>
+                </div>
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Nyquist Z-Step</div>
+                  <div className="text-regular-strong text-primary">{micro.nyquistAxialNm.toFixed(1)} nm</div>
                 </div>
               </div>
             )}
@@ -353,9 +375,15 @@ export function SpectroscopyOpticsDialog({
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Protein (µM)</div>
-                  <div className="text-regular-strong text-primary">
-                    {dol.proteinMicroMolar.toFixed(3)}
-                  </div>
+                  <div className="text-regular-strong text-primary">{dol.proteinMicroMolar.toFixed(3)}</div>
+                </div>
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Corrected A280</div>
+                  <div className="text-regular-strong text-primary">{dol.a280Corrected.toFixed(4)}</div>
+                </div>
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Dye (µM)</div>
+                  <div className="text-regular-strong text-primary">{dol.dyeMicroMolar.toFixed(3)}</div>
                 </div>
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">Assessment</div>

@@ -349,7 +349,15 @@ export function fitAndInterpolateElisa4pl(
     // small-but-real concentration (e.g. 4e-5) as "0.0000".
     byGroup
       .get(u.group)!
-      .push(u.dilutedConc !== null ? String(Number(u.dilutedConc.toPrecision(6))) : null);
+      .push(
+        // Sweep 179 A6: a no-valid-range concentration (failed-QC
+        // curve) must not export as an ordinary result; the table
+        // cell is blank. Below/above-range values keep their number
+        // (the dialog badges them; sweep 176 B7).
+        u.dilutedConc !== null && u.status !== "no-valid-range"
+          ? String(Number(u.dilutedConc.toPrecision(6)))
+          : null,
+      );
   }
   const maxRows = groups.length > 0 ? Math.max(...groups.map((g) => byGroup.get(g)!.length)) : 0;
   const rows: (string | null)[][] = Array.from({ length: maxRows }, (_, r) => [
