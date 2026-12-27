@@ -177,7 +177,14 @@ export function analyzeBayesAbBeta(input: {
   const diffCiHigh = invertDiff(1 - tail);
   const evidenceTier = evidenceLabel(bf10);
 
-  const fmtBf = bf10 > 1e5 || (bf10 > 0 && bf10 < 1e-4) ? bf10.toExponential(2) : bf10.toFixed(3);
+  // bf10 is clamped at exp(+-700) for the numeric field; display the
+  // exact log10 BF once the clamp would misrepresent the magnitude.
+  const fmtBf =
+    Math.abs(logBf10) > 100
+      ? `10^${(logBf10 / Math.LN10).toFixed(1)}`
+      : bf10 > 1e5 || (bf10 > 0 && bf10 < 1e-4)
+        ? bf10.toExponential(2)
+        : bf10.toFixed(3);
   const tableData: TableData = {
     columns: ["Metric", "Value", "Notes"],
     rows: [

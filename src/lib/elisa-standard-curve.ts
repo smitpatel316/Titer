@@ -62,7 +62,10 @@ export interface ElisaCurveResult {
 }
 
 const eval4pl = (x: number, p: ElisaCurveParams): number => {
-  if (x <= 0) return p.a;
+  // Limit as x -> 0 is a for b > 0 but d for b < 0 ((x/c)^b -> inf);
+  // returning a unconditionally made the b < 0 model discontinuous at
+  // the zero standard, which the optimizer could exploit.
+  if (x <= 0) return p.b >= 0 ? p.a : p.d;
   const ratio = Math.pow(x / p.c, p.b);
   if (!Number.isFinite(ratio)) return p.b >= 0 ? p.d : p.a;
   return p.d + (p.a - p.d) / (1 + ratio);
@@ -206,6 +209,9 @@ export function fitAndInterpolateElisa4pl(
 ): ElisaCurveResult | { error: string } {
   const recMin = opts?.recoveryMinPct ?? 80;
   const recMax = opts?.recoveryMaxPct ?? 120;
+  if (!Number.isFinite(recMin) || !Number.isFinite(recMax) || recMin < 0 || recMax < recMin) {
+    return { error: `Invalid recovery QC window [${recMin}, ${recMax}]%.` };
+  }
 
   const parsedStd: { conc: number; mean: number; cvPct: number | null }[] = [];
   const xs: number[] = [];
@@ -289,9 +295,26 @@ export function fitAndInterpolateElisa4pl(
     };
   });
 
-  const passingPos = stdRows.filter((r) => r.concentration > 0 && r.pass).map((r) => r.concentration);
-  const lloq = passingPos.length > 0 ? Math.min(...passingPos) : null;
-  const uloq = passingPos.length > 0 ? Math.max(...passingPos) : null;
+  // LLOQ/ULOQ = longest CONTIGUOUS run of passing positive standards
+  // (earliest on ties). Min/max over all passing standards would claim
+  // a quantification range spanning a failed intermediate standard.
+  const posRows = stdRows.filter((r) => r.concentration > 0);
+  let bestStart = -1;
+  let bestLen = 0;
+  let runStart = -1;
+  for (let i = 0; i <= posRows.length; i++) {
+    if (i < posRows.length && posRows[i]!.pass) {
+      if (runStart < 0) runStart = i;
+    } else {
+      if (runStart >= 0 && i - runStart > bestLen) {
+        bestStart = runStart;
+        bestLen = i - runStart;
+      }
+      runStart = -1;
+    }
+  }
+  const lloq = bestLen > 0 ? posRows[bestStart]!.concentration : null;
+  const uloq = bestLen > 0 ? posRows[bestStart + bestLen - 1]!.concentration : null;
   if (lloq === null || uloq === null) {
     warnings.push(
       "No standard passed recovery QC, so there is no valid quantification range (LLOQ/ULOQ undefined); unknown concentrations are not reportable as in-range.",

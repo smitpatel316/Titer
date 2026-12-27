@@ -78,8 +78,8 @@ export function parseSurvivalEvents(
     }
     const time = parseStrictFinite(tokens[0]);
     const event = parseStrictFinite(tokens[1]);
-    if (time === null || time <= 0) {
-      return { ok: false, error: `Row ${i + 1} time must be positive.` };
+    if (time === null || time < 0) {
+      return { ok: false, error: `Row ${i + 1} time must be non-negative.` };
     }
     if (event !== 0 && event !== 1) {
       return { ok: false, error: `Row ${i + 1} event must be 0 (censored) or 1 (event).` };
@@ -111,8 +111,8 @@ export function analyzeLandmarkHazard(input: {
   let nAtRiskAfterT1 = 0;
   for (let i = 0; i < obs.length; i++) {
     const o = obs[i];
-    if (!Number.isFinite(o.time) || o.time <= 0) {
-      return { ok: false, error: `Observation ${i + 1} time must be positive.` };
+    if (!Number.isFinite(o.time) || o.time < 0) {
+      return { ok: false, error: `Observation ${i + 1} time must be non-negative.` };
     }
     if (o.event !== 0 && o.event !== 1) {
       return { ok: false, error: `Observation ${i + 1} event must be 0 or 1.` };
@@ -183,7 +183,16 @@ export function analyzeLandmarkHazard(input: {
   const nelsonAalenSe = Math.sqrt(naVarAtT2);
   let naCiLow = 0;
   let naCiHigh = 0;
-  if (naAtT2 > 0 && nelsonAalenSe > 0) {
+  if (naAtT2 === 0) {
+    // No events by t2: [0, 0] would claim certainty. Garwood upper
+    // bound for a Poisson rate with 0 events over the person-time
+    // exposure to t2, scaled to cumulative hazard at t2.
+    const exposureToT2 = obs.reduce((a, o) => a + Math.min(o.time, targetT2), 0);
+    if (exposureToT2 > 0) {
+      naCiHigh =
+        (centralChiSquareQuantile(1 - alpha / 2, 2) / (2 * exposureToT2)) * targetT2;
+    }
+  } else if (nelsonAalenSe > 0) {
     const seLog = nelsonAalenSe / naAtT2;
     naCiLow = naAtT2 * Math.exp(-z * seLog);
     naCiHigh = naAtT2 * Math.exp(z * seLog);

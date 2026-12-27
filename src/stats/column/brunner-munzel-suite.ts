@@ -132,7 +132,13 @@ export function analyzeBrunnerMunzel(input: {
     if (Math.abs(pHat - 0.5) > 1e-12) {
       completeSeparation = true;
       wStat = Math.sign(pHat - 0.5) * Infinity;
-      pValue = 0;
+      // Exact permutation floor: under complete separation only 2 of
+      // the C(nX+nY, nX) label assignments are as extreme, so p cannot
+      // be 0 (n=3+3 floor is 0.1). CI remains degenerate at pHat and is
+      // labelled as such in the table.
+      let logComb = 0;
+      for (let i = 1; i <= nX; i++) logComb += Math.log(nTotal - nX + i) - Math.log(i);
+      pValue = Math.min(1, 2 * Math.exp(-logComb));
       ciLow = pHat;
       ciHigh = pHat;
     } else {
@@ -158,7 +164,7 @@ export function analyzeBrunnerMunzel(input: {
   const tableData: TableData = {
     columns: ["Metric", "Value", "Notes"],
     rows: [
-      ["P(X < Y) + 0.5·P(X = Y)", pHat.toFixed(4), `${((1 - alpha) * 100).toFixed(0)}% CI: [${ciLow.toFixed(4)}, ${ciHigh.toFixed(4)}]`],
+      ["P(X < Y) + 0.5·P(X = Y)", pHat.toFixed(4), se <= 1e-15 ? "CI degenerate (zero placement variance); see exact p" : `${((1 - alpha) * 100).toFixed(0)}% CI: [${ciLow.toFixed(4)}, ${ciHigh.toFixed(4)}]`],
       ["Vargha–Delaney A₁₂", varghaDelaneyA12.toFixed(4), "P(X > Y) + 0.5·P(X = Y)"],
       ["Cliff's δ", cliffsDelta.toFixed(4), "P(X > Y) − P(X < Y) = 1 − 2·p̂ in [−1, 1]"],
       ["Brunner–Munzel W", Number.isFinite(wStat) ? wStat.toFixed(3) : wStat > 0 ? "+Inf" : "−Inf", completeSeparation ? "Complete separation" : `df = ${df.toFixed(2)}`],

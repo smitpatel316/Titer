@@ -197,7 +197,8 @@ export function fitIsotonicPava(input: {
   const obsFit = computeIsoSse(groupStarts, groupLens, ys, sign);
   const yMean = ys.reduce((a, b) => a + b, 0) / n;
   const ssTot = ys.reduce((a, y) => a + (y - yMean) ** 2, 0);
-  const r2Iso = ssTot > 0 ? Math.min(1, Math.max(0, 1 - obsFit.sse / ssTot)) : 1;
+  // Constant y: R2 is undefined (0/0), not 1.
+  const r2Iso = ssTot > 0 ? Math.min(1, Math.max(0, 1 - obsFit.sse / ssTot)) : NaN;
 
   // Deterministic permutation test for monotonic trend (R²_iso)
   const rng = mulberry32(seed);
@@ -211,8 +212,8 @@ export function fitIsotonicPava(input: {
       permY[j] = tmp;
     }
     const pf = computeIsoSse(groupStarts, groupLens, permY, sign);
-    const pr2 = ssTot > 0 ? 1 - pf.sse / ssTot : 1;
-    if (pr2 >= r2Iso - 1e-12) extreme++;
+    const pr2 = ssTot > 0 ? 1 - pf.sse / ssTot : NaN;
+    if (ssTot === 0 || pr2 >= r2Iso - 1e-12) extreme++;
   }
   const pMono = (extreme + 1) / (nPerm + 1);
 

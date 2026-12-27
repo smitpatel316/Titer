@@ -168,14 +168,16 @@ export function parseNt50Rows(
   const points: { dilution: number; neutralizationPct: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+    if (parts.length !== 2) {
+      // Header only when every token is non-numeric; a corrupt first
+      // data row ("1, bad") must error, not be swallowed as a header.
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: expected "dilution, %neutralization".` };
     }
     const d = parseStrictFinite(parts[0]);
     const n = parseStrictFinite(parts[1]);
     if (d === null || n === null) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: invalid numeric value.` };
     }
     points.push({ dilution: d, neutralizationPct: n });
@@ -190,8 +192,8 @@ export function computeNt50Interpolation(
     return { ok: false, error: "At least 3 dilution points are required." };
   }
   for (const pt of points) {
-    if (!Number.isFinite(pt.dilution) || pt.dilution <= 0 || !Number.isFinite(pt.neutralizationPct)) {
-      return { ok: false, error: "Dilutions must be > 0 and % neutralization must be finite." };
+    if (!Number.isFinite(pt.dilution) || pt.dilution <= 0 || !Number.isFinite(pt.neutralizationPct) || pt.neutralizationPct < 0 || pt.neutralizationPct > 100) {
+      return { ok: false, error: "Dilutions must be > 0 and % neutralization must be in [0, 100]." };
     }
   }
   const sorted = [...points].sort((a, b) => a.dilution - b.dilution);

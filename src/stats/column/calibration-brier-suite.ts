@@ -23,6 +23,7 @@ export interface CalibrationSuccess {
   ece: number;
   citl: number;
   calSlope: number;
+  calSlopeConverged: boolean;
   calibrated: boolean;
   tableData: TableData;
 }
@@ -197,6 +198,7 @@ export function analyzeCalibrationBrier(input: {
   // Calibration slope: 2D Newton-Raphson for y ~ b0 + b1 * lp
   let b0 = 0;
   let b1 = 1;
+  let calSlopeConverged = false;
   for (let iter = 0; iter < 35; iter++) {
     let g0 = 0;
     let g1 = 0;
@@ -224,10 +226,15 @@ export function analyzeCalibrationBrier(input: {
     const scale = Math.min(1, 3 / Math.max(1e-9, Math.abs(d0), Math.abs(d1)));
     b0 += scale * d0;
     b1 += scale * d1;
-    if (Math.abs(d0) < 1e-8 && Math.abs(d1) < 1e-8) break;
+    if (Math.abs(d0) < 1e-8 && Math.abs(d1) < 1e-8) {
+      calSlopeConverged = true;
+      break;
+    }
   }
   const calSlope = b1;
-  const calibrated = pSpiegel >= alpha && pHl >= alpha;
+  // Under separation the slope Newton iteration is capped/ridged and
+  // the value is an iteration artefact; do not claim calibration then.
+  const calibrated = calSlopeConverged && pSpiegel >= alpha && pHl >= alpha;
 
   const fmtP = (p: number) => (p < 1e-4 && p > 0 ? p.toExponential(2) : p.toFixed(4));
   const tableData: TableData = {
@@ -236,10 +243,10 @@ export function analyzeCalibrationBrier(input: {
       ["Brier Score", brierScore.toFixed(4), `Null = ${brierNull.toFixed(4)}`],
       ["Brier Skill Score", brierSkill.toFixed(4), "1 − Brier / Null (>0 beats baseline)"],
       ["Spiegelhalter's z", zSpiegel.toFixed(3), `p = ${fmtP(pSpiegel)}`],
-      ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), `df = ${hlDf}, p = ${fmtP(pHl)}`],
+      ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), `df = ${hlDf} (bins-2), p = ${fmtP(pHl)}${n / actualBins < 5 ? "; WARNING: average bin size < 5, chi-square approximation is rough" : ""}`],
       ["ECE", ece.toFixed(4), `${actualBins} quantile bins (ties kept together)`],
       ["CITL (Intercept)", citl.toFixed(4), "Ideal = 0.00"],
-      ["Calibration Slope", calSlope.toFixed(4), "Ideal = 1.00"],
+      ["Calibration Slope", calSlope.toFixed(4), calSlopeConverged ? "Ideal = 1.00" : "Ideal = 1.00; WARNING: slope fit did not converge (possible separation), value is iteration-dependent"],
       ["Status", calibrated ? "Well-calibrated" : "Miscalibrated", `α = ${alpha}`],
     ],
   };
@@ -260,6 +267,7 @@ export function analyzeCalibrationBrier(input: {
     ece,
     citl,
     calSlope,
+    calSlopeConverged,
     calibrated,
     tableData,
   };

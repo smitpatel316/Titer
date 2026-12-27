@@ -42,6 +42,9 @@ export function computeUvVisDar(input: {
   if (a280 < 0 || aDrug < 0 || pathLengthCm <= 0) {
     return { ok: false, error: "Absorbances must be ≥ 0 and path length > 0." };
   }
+  if (epsMab280 <= 0 || epsDrugDrug <= 0 || epsMabDrug < 0 || epsDrug280 < 0) {
+    return { ok: false, error: "Extinction coefficients must be ≥ 0 (mAb@280 and drug@drug > 0)." };
+  }
   const det = epsMab280 * epsDrugDrug - epsDrug280 * epsMabDrug;
   if (!(det > 0)) {
     return { ok: false, error: "Extinction matrix determinant must be positive." };
@@ -91,14 +94,16 @@ export function parseHicPeaks(
   const peaks: { darState: number; areaPct: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+    if (parts.length !== 2) {
+      // Header only when every token is non-numeric; a corrupt first
+      // data row ("1, bad") must error, not be swallowed as a header.
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: expected "DAR_state, area%".` };
     }
     const d = parseStrictFinite(parts[0]);
     const a = parseStrictFinite(parts[1]);
     if (d === null || a === null) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: invalid numeric value.` };
     }
     peaks.push({ darState: d, areaPct: a });
@@ -192,6 +197,12 @@ export function computeConjugationReaction(input: {
   const mabNmol = (mabMassMg * 1000) / mabMwKda;
   const payloadNmol = mabNmol * payloadEquiv;
   const payloadVolUl = payloadNmol / payloadStockMm; // nmol / (nmol/µL) = µL
+  if (payloadVolUl > reactionVolMl * 1000) {
+    return {
+      ok: false,
+      error: "Payload stock volume exceeds the final reaction volume (DMSO would exceed 100%); increase reaction volume or stock concentration.",
+    };
+  }
   const dmsoPct = (payloadVolUl / (reactionVolMl * 1000)) * 100;
   const dmsoWarning = dmsoPct > 10;
 
