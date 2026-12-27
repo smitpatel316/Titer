@@ -46,7 +46,7 @@ export function CompositionalClrPanel({
           Compositional Data (CLR, Diversity &amp; Aitchison Distance)
         </h2>
         <label className="flex items-center gap-1 text-secondary">
-          <span>Pseudocount</span>
+          <span>Pseudocount (× smallest positive part)</span>
           <input
             data-testid="clr-pseudo-input"
             value={pseudoText}

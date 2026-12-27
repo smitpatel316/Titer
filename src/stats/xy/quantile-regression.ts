@@ -102,7 +102,7 @@ function fitOls(pts: QuantilePoint[], idxs?: number[]) {
     sxy += dx * dy;
     syy += dy * dy;
   }
-  if (sxx <= 1e-12) return null;
+  if (sxx <= 0) return null;
   const slope = sxy / sxx;
   const intercept = my - slope * mx;
   const sse = Math.max(0, syy - slope * sxy);
@@ -130,7 +130,7 @@ function solveQuantileLine(pts: QuantilePoint[], tau: number, idxs?: number[]) {
     return { b0, loss };
   };
 
-  let w = Math.max(1, 5 * ols.seSlope + Math.abs(ols.slope));
+  let w = 5 * ols.seSlope + Math.abs(ols.slope);
   let lo = ols.slope - w;
   let hi = ols.slope + w;
   let flo = evalSlope(lo).loss;
@@ -148,7 +148,7 @@ function solveQuantileLine(pts: QuantilePoint[], tau: number, idxs?: number[]) {
       break;
     }
   }
-  w = Math.max(1, 5 * ols.seSlope + Math.abs(ols.slope));
+  w = 5 * ols.seSlope + Math.abs(ols.slope);
   for (let step = 0; step < 30; step++) {
     const nextHi = hi + w;
     const fnHi = evalSlope(nextHi).loss;
@@ -199,7 +199,7 @@ export function parseQuantilePoints(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (X, Y)." };
     }
@@ -268,7 +268,7 @@ export function fitQuantileRegression(input: {
     ys.map((y) => y - yNull),
     tau,
   );
-  const pseudoR1 = nullLoss > 1e-15 ? Math.min(1, Math.max(0, 1 - checkLoss / nullLoss)) : 1;
+  const pseudoR1 = nullLoss > 0 ? Math.min(1, Math.max(0, 1 - checkLoss / nullLoss)) : 1;
 
   // Deterministic pairs bootstrap
   const n = points.length;
@@ -302,9 +302,9 @@ export function fitQuantileRegression(input: {
   const ciSlopeLow = quantileSorted(bootSlopes, alpha / 2);
   const ciSlopeHigh = quantileSorted(bootSlopes, 1 - alpha / 2);
   const pSlope =
-    seSlope > 1e-15
+    seSlope > 0
       ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(slope / seSlope)))))
-      : Math.abs(slope) > 1e-12
+      : slope !== 0
         ? 0
         : 1;
 

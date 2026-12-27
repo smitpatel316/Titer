@@ -25,7 +25,7 @@ check("exact pHat, A12, and Cliff's delta match pairwise dominance with ties", (
   }
   const exactP = wins / (x.length * y.length);
   assert.ok(Math.abs(res.pHat - exactP) < 1e-12);
-  assert.ok(Math.abs(res.cliffsDelta - (2 * exactP - 1)) < 1e-12);
+  assert.ok(Math.abs(res.cliffsDelta - (1 - 2 * exactP)) < 1e-12);
   assert.ok(Math.abs(res.varghaDelaneyA12 - (1 - exactP)) < 1e-12);
 });
 
