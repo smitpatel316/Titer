@@ -23,7 +23,7 @@ check("computes Ordinary and Welch ANOVA with effect sizes and post-hoc table", 
   assert.ok(res.ordinary.etaSquared > 0.8);
   assert.ok(res.welch !== null && res.welch.fStat > 20 && res.welch.pValue < 0.001);
   assert.equal(res.pairwise.length, 3);
-  assert.equal(res.table.columns.length, 8);
+  assert.equal(res.table.columns.length, 9); // + labelled unadjusted CI column (sweep 179 B11)
 });
 
 check("returns null Welch when a group has zero variance and refuses <3 groups", () => {

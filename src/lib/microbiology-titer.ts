@@ -9,8 +9,13 @@ export interface CfuPlateInput {
 
 export interface CfuTiterResult {
   totalColonies: number;
+  /** Plates in the countable 30-300 range that fed the weighted estimate. */
+  countablePlates: number;
+  /** NaN when no plate is countable (see warnings) — never a fake number. */
   weightedCfuPerMl: number;
   log10CfuPerMl: number | null;
+  /** Detection limit when every plate is zero: report "< LOD", not 0. */
+  detectionLimitCfuPerMl: number | null;
   plates: (CfuPlateInput & { cfuPerMl: number; flag: "ok" | "tntc" | "tftc" })[];
   warnings: string[];
   table: TableData;
@@ -24,6 +29,8 @@ export function computeCfuTiter(
   }
   let sumCol = 0;
   let sumVolDil = 0;
+  let countablePlates = 0;
+  let minDetectionLimit = Number.POSITIVE_INFINITY;
   const warnings: string[] = [];
   const outPlates: CfuTiterResult["plates"] = [];
 
@@ -39,15 +46,40 @@ export function computeCfuTiter(
       return { error: `Plate ${i + 1}: colony count must be a non-negative integer.` };
     }
     const cfuPerMl = p.colonies / (p.volumePlatedMl * p.dilutionFactor);
+    if (!Number.isFinite(cfuPerMl)) {
+      return { error: `Plate ${i + 1}: CFU/mL overflows; check dilution/volume magnitudes.` };
+    }
     const flag = p.colonies > 300 ? "tntc" : p.colonies < 30 ? "tftc" : "ok";
-    if (flag === "tntc") warnings.push(`Plate ${i + 1} (${p.colonies}) exceeds 300 colonies (TNTC).`);
-    if (flag === "tftc") warnings.push(`Plate ${i + 1} (${p.colonies}) has < 30 colonies (TFTC).`);
-    sumCol += p.colonies;
-    sumVolDil += p.volumePlatedMl * p.dilutionFactor;
+    if (flag === "tntc") warnings.push(`Plate ${i + 1} (${p.colonies}) exceeds 300 colonies (TNTC) — excluded from the weighted estimate.`);
+    if (flag === "tftc") warnings.push(`Plate ${i + 1} (${p.colonies}) has < 30 colonies (TFTC) — excluded from the weighted estimate.`);
+    // FDA BAM countable-range practice (B9): only 30-300 plates feed the
+    // weighted estimate; TNTC counts saturate and bias it low.
+    if (flag === "ok") {
+      countablePlates++;
+      sumCol += p.colonies;
+      sumVolDil += p.volumePlatedMl * p.dilutionFactor;
+    }
+    minDetectionLimit = Math.min(minDetectionLimit, 1 / (p.volumePlatedMl * p.dilutionFactor));
     outPlates.push({ ...p, cfuPerMl, flag });
   }
 
-  const weightedCfuPerMl = sumCol / sumVolDil;
+  const totalColoniesAll = outPlates.reduce((a, p) => a + p.colonies, 0);
+  let weightedCfuPerMl: number;
+  let detectionLimitCfuPerMl: number | null = null;
+  if (countablePlates > 0) {
+    weightedCfuPerMl = sumCol / sumVolDil;
+  } else if (totalColoniesAll === 0) {
+    weightedCfuPerMl = 0;
+    detectionLimitCfuPerMl = minDetectionLimit;
+    warnings.push(
+      `All plates are zero: report as below the detection limit (< ${minDetectionLimit.toExponential(2)} CFU/mL), not as a measured 0.`,
+    );
+  } else {
+    weightedCfuPerMl = NaN;
+    warnings.push(
+      "No countable (30-300 colony) plates: weighted CFU/mL is unavailable — repeat at an adjusted dilution instead of averaging TNTC/TFTC plates.",
+    );
+  }
   const log10CfuPerMl = weightedCfuPerMl > 0 ? Math.log10(weightedCfuPerMl) : null;
   const table: TableData = {
     columns: ["Dilution", "Volume (mL)", "Colonies", "CFU/mL", "Flag"],
@@ -61,9 +93,11 @@ export function computeCfuTiter(
   };
 
   return {
-    totalColonies: sumCol,
+    totalColonies: totalColoniesAll,
+    countablePlates,
     weightedCfuPerMl,
     log10CfuPerMl,
+    detectionLimitCfuPerMl,
     plates: outPlates,
     warnings,
     table,
@@ -100,10 +134,15 @@ export function computeReedMuenchTcid50(
   if (!(inoculumMl > 0) || !Number.isFinite(inoculumMl)) {
     return { error: "Inoculum volume (mL) must be positive." };
   }
+  const seenDilutions = new Set<number>();
   for (const d of dilutions) {
-    if (!Number.isFinite(d.log10Dilution)) {
-      return { error: "log10 dilution values must be finite numbers." };
+    if (!Number.isFinite(d.log10Dilution) || d.log10Dilution > 0) {
+      return { error: "log10 dilution values must be finite and <= 0 (e.g. -1, -2, -3)." };
     }
+    if (seenDilutions.has(d.log10Dilution)) {
+      return { error: `Duplicate log10 dilution ${d.log10Dilution}: combine replicates into one level instead of cumulating it twice.` };
+    }
+    seenDilutions.add(d.log10Dilution);
     if (!Number.isInteger(d.total) || d.total < 1) {
       return { error: "Total replicates per dilution must be a positive integer." };
     }
@@ -141,22 +180,31 @@ export function computeReedMuenchTcid50(
     };
   });
 
-  let bracketIdx = -1;
-  for (let i = 0; i < n - 1; i++) {
-    if (rows[i]!.pctInfected >= 50 && rows[i + 1]!.pctInfected <= 50 && rows[i]!.pctInfected > rows[i + 1]!.pctInfected) {
-      bracketIdx = i;
-      break;
+  // Endpoint exactly at a row (incl. the last): that dilution IS the
+  // endpoint with proportional distance 0, not an error (B17).
+  const exactIdx = rows.findIndex((r) => Math.abs(r.pctInfected - 50) < 1e-9);
+  let proportionalDistance: number;
+  let log10Tcid50PerInoculum: number;
+  if (exactIdx >= 0) {
+    proportionalDistance = 0;
+    log10Tcid50PerInoculum = rows[exactIdx]!.log10Dilution;
+  } else {
+    let bracketIdx = -1;
+    for (let i = 0; i < n - 1; i++) {
+      if (rows[i]!.pctInfected > 50 && rows[i + 1]!.pctInfected < 50) {
+        bracketIdx = i;
+        break;
+      }
     }
+    if (bracketIdx === -1) {
+      return { error: "Cumulative % infected does not cross 50%; widen the dilution series." };
+    }
+    const above = rows[bracketIdx]!;
+    const below = rows[bracketIdx + 1]!;
+    proportionalDistance = (above.pctInfected - 50) / (above.pctInfected - below.pctInfected);
+    const step = below.log10Dilution - above.log10Dilution;
+    log10Tcid50PerInoculum = above.log10Dilution + proportionalDistance * step;
   }
-  if (bracketIdx === -1) {
-    return { error: "Cumulative % infected does not cross 50%; widen the dilution series." };
-  }
-
-  const above = rows[bracketIdx]!;
-  const below = rows[bracketIdx + 1]!;
-  const proportionalDistance = (above.pctInfected - 50) / (above.pctInfected - below.pctInfected);
-  const step = below.log10Dilution - above.log10Dilution;
-  const log10Tcid50PerInoculum = above.log10Dilution + proportionalDistance * step;
   const tcid50PerMl = 10 ** -log10Tcid50PerInoculum / inoculumMl;
   const estimatedPfuPerMl = 0.69 * tcid50PerMl;
 
@@ -197,14 +245,17 @@ export function computeMoiPlan(input: {
   if (!(input.targetMoi > 0) || !Number.isFinite(input.targetMoi)) {
     return { error: "Target MOI must be a positive finite number." };
   }
-  if (!(input.cellCount > 0) || !Number.isFinite(input.cellCount)) {
-    return { error: "Cell count must be positive." };
+  if (!Number.isInteger(input.cellCount) || input.cellCount < 1) {
+    return { error: "Cell count must be a positive integer." };
   }
   if (!(input.titerPerMl > 0) || !Number.isFinite(input.titerPerMl)) {
     return { error: "Viral titer (PFU/mL or TCID50/mL) must be positive." };
   }
   const requiredViralUnits = input.targetMoi * input.cellCount;
   const volumeMl = requiredViralUnits / input.titerPerMl;
+  if (!Number.isFinite(requiredViralUnits) || !Number.isFinite(volumeMl)) {
+    return { error: "MOI plan overflows (volume is not finite); check MOI/cell count/titer magnitudes." };
+  }
   return {
     requiredViralUnits,
     volumeMl,

@@ -78,6 +78,9 @@ export function fitExponentialDecay(
 ): ExpDecayFitResult | { error: string } {
   const fixPlateauZero = opts?.fixPlateauZero ?? false;
   const alpha = opts?.alpha ?? 0.05;
+  if (!(alpha > 0 && alpha < 0.5)) {
+    return { error: "Alpha must be strictly between 0 and 0.5." };
+  }
   const minPts = fixPlateauZero ? 3 : 4;
   if (points.length < minPts) {
     return { error: `At least ${minPts} points are required for one-phase exponential decay.` };
@@ -98,7 +101,9 @@ export function fitExponentialDecay(
   const yEnd = sorted[sorted.length - 1]!.value;
   const initPlateau = fixPlateauZero ? 0 : yEnd;
   const initY0 = yStart;
-  const initK = Math.max(1e-4, Math.LN2 / (0.3 * tSpan));
+  // Scale-aware init (B7): no absolute 1e-4 floor, which stalls fits whose
+  // time span is large; the fit itself runs in shifted time (t - tMin).
+  const initK = Math.LN2 / (0.3 * tSpan);
 
   let params = fixPlateauZero ? [initY0, Math.log(initK)] : [initY0, Math.log(initK), initPlateau];
   const pCount = params.length;
@@ -106,7 +111,9 @@ export function fitExponentialDecay(
   const evalFn = (p: readonly number[], t: number) => {
     const k = Math.exp(Math.max(-30, Math.min(30, p[1]!)));
     const plat = fixPlateauZero ? 0 : p[2]!;
-    return plat + (p[0]! - plat) * Math.exp(-k * t);
+    // Shifted time (B7): y0 is the value at tMin, so exp(-k*(t-tMin)) is 1
+    // at the first point even when t itself is ~100 or seconds-scale.
+    return plat + (p[0]! - plat) * Math.exp(-k * (t - tMin));
   };
   const sseOf = (p: readonly number[]) =>
     points.reduce((acc, pt) => acc + (pt.value - evalFn(p, pt.time)) ** 2, 0);
@@ -127,6 +134,9 @@ export function fitExponentialDecay(
   };
 
   let sse = sseOf(params);
+  if (!Number.isFinite(sse)) {
+    return { error: "Values are too large in magnitude to fit (squared residuals overflow); rescale the value units." };
+  }
   let lambda = 1e-2;
   let converged = false;
   let iterations = 0;
@@ -171,7 +181,9 @@ export function fitExponentialDecay(
   }
 
   const y0 = params[0]!;
-  const logK = params[1]!;
+  // Report the same clamped logK the evaluator used (B8), so k/half-life
+  // can never overflow to Infinity/0 inconsistently with the fitted curve.
+  const logK = Math.max(-30, Math.min(30, params[1]!));
   const plateau = fixPlateauZero ? 0 : params[2]!;
   const k = Math.exp(logK);
   const halfLife = Math.LN2 / k;
@@ -181,8 +193,10 @@ export function fitExponentialDecay(
   const df = n - pCount;
   const meanY = points.reduce((a, p) => a + p.value, 0) / n;
   const ssTot = points.reduce((a, p) => a + (p.value - meanY) ** 2, 0);
-  const rSquared = ssTot > 0 ? Math.max(0, 1 - sse / ssTot) : 1;
-  const rmse = Math.sqrt(sse / df);
+  // Unclamped R² (negative = worse than the mean, B8); constant-y is 1 only
+  // for a perfect fit. RMSE divides by n, not df (that was residual SE).
+  const rSquared = ssTot > 0 ? 1 - sse / ssTot : sse === 0 ? 1 : 0;
+  const rmse = Math.sqrt(sse / n);
 
   let kCiLow: number | null = null;
   let kCiHigh: number | null = null;
@@ -203,8 +217,8 @@ export function fitExponentialDecay(
     const seLogK = Math.sqrt(inv[1]![1]! * (sse / df));
     if (Number.isFinite(seLogK)) {
       const tCrit = centralTQuantile(1 - alpha / 2, df);
-      kCiLow = Math.exp(logK - tCrit * seLogK);
-      kCiHigh = Math.exp(logK + tCrit * seLogK);
+      kCiLow = Math.exp(Math.max(-30, logK - tCrit * seLogK));
+      kCiHigh = Math.exp(Math.min(30, logK + tCrit * seLogK));
       halfLifeCiLow = Math.LN2 / kCiHigh;
       halfLifeCiHigh = Math.LN2 / kCiLow;
     }
@@ -219,7 +233,12 @@ export function fitExponentialDecay(
     k,
     halfLife,
     tau,
-    aucZeroInf: fixPlateauZero ? y0 / k : null,
+    // AUC from t=0 extrapolates the shifted fit back: y0*exp(k*tMin)/k.
+    aucZeroInf: fixPlateauZero
+      ? Number.isFinite((y0 * Math.exp(k * tMin)) / k)
+        ? (y0 * Math.exp(k * tMin)) / k
+        : null
+      : null,
     kCiLow,
     kCiHigh,
     halfLifeCiLow,

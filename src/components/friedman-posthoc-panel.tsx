@@ -1,4 +1,4 @@
-// Repeated-Measures Nonparametric Suite Panel: Friedman, Iman-Davenport & Nemenyi Post-Hoc (Roadmap S2-39).
+// Repeated-Measures Nonparametric Suite Panel: Friedman, Iman-Davenport & Dunn-style z Post-Hoc (Roadmap S2-39).
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -40,6 +40,7 @@ export function FriedmanPostHocPanel({
   onCreateTable?: (table: TableData, result: FriedmanPostHocResult) => void;
 }) {
   const [text, setText] = useState(DEFAULT_MATRIX);
+  const edited = text !== DEFAULT_MATRIX;
   const [adjustment, setAdjustment] = useState<FriedmanAdjustment>("holm");
 
   const result = useMemo(() => {
@@ -52,7 +53,7 @@ export function FriedmanPostHocPanel({
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-regular-strong text-primary">
-          Friedman Test, Kendall&apos;s W &amp; Nemenyi Post-Hoc
+          Friedman Test, Kendall&apos;s W &amp; Dunn-style z Post-Hoc
         </h2>
         <select
           data-testid="fr-adj"
@@ -67,6 +68,7 @@ export function FriedmanPostHocPanel({
         </select>
       </div>
 
+      {!edited && <p data-testid="fr-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data. Export is disabled until edited."}</p>}
       <label className="flex flex-col gap-1 text-secondary">
         <span>Subjects × Conditions matrix (one subject per row)</span>
         <textarea
@@ -79,7 +81,7 @@ export function FriedmanPostHocPanel({
       </label>
 
       {"error" in result ? (
-        <p data-testid="fr-error" className="text-support-red">{result.error}</p>
+        <p role="alert" data-testid="fr-error" className="text-support-red">{result.error}</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -104,7 +106,7 @@ export function FriedmanPostHocPanel({
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Iman-Davenport F</div>
               <div className="text-regular-strong text-primary">
-                {result.imanDavenportF !== null ? result.imanDavenportF.toFixed(2) : "∞"}
+                {result.imanDavenportF !== null && Number.isFinite(result.imanDavenportF) ? result.imanDavenportF.toFixed(2) : result.imanDavenportF === null ? "—" : "∞"}
               </div>
             </div>
           </div>
@@ -112,7 +114,7 @@ export function FriedmanPostHocPanel({
           <div className="flex items-center justify-between gap-2 text-secondary">
             <span data-testid="fr-summary">{result.summary}</span>
             {onCreateTable && (
-              <Button size="small" variant="accent" data-testid="fr-create-table" onClick={() => onCreateTable(result.table, result)}>
+              <Button size="small" variant="accent" data-testid="fr-create-table" disabled={!edited} onClick={() => onCreateTable(result.table, result)}>
                 Create Post-Hoc Table
               </Button>
             )}

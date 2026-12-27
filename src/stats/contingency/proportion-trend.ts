@@ -14,6 +14,9 @@ export interface ProportionCiResult {
   clopperPearsonHigh: number;
   nullP: number | null;
   exactBinomialP: number | null;
+  /** True when n was too large for the exact sum and a continuity-corrected
+   *  normal approximation was used instead (B13). */
+  exactBinomialApprox: boolean;
 }
 
 export interface TrendGroupInput {
@@ -88,15 +91,27 @@ export function computeProportionCis(input: {
         (n - k + (k + 1) * centralFQuantile(1 - alpha / 2, 2 * (k + 1), 2 * (n - k)));
 
   let exactBinomialP: number | null = null;
+  let exactBinomialApprox = false;
   if (input.nullP !== undefined) {
     const p0 = input.nullP;
-    const pObs = binomialPmf(k, n, p0);
-    let sum = 0;
-    for (let i = 0; i <= n; i++) {
-      const pi = binomialPmf(i, n, p0);
-      if (pi <= pObs + 1e-12) sum += pi;
+    if (n > 10_000) {
+      // Exact probability-ordering sum is O(n) per keystroke (B13); above
+      // this threshold the continuity-corrected normal approximation is
+      // indistinguishable and O(1).
+      exactBinomialApprox = true;
+      const mean = n * p0;
+      const sd = Math.sqrt(n * p0 * (1 - p0));
+      const z = sd > 0 ? Math.max(0, Math.abs(k - mean) - 0.5) / sd : 0;
+      exactBinomialP = Math.max(0, Math.min(1, 2 * (1 - normalCdf(z))));
+    } else {
+      const pObs = binomialPmf(k, n, p0);
+      let sum = 0;
+      for (let i = 0; i <= n; i++) {
+        const pi = binomialPmf(i, n, p0);
+        if (pi <= pObs * (1 + 1e-9)) sum += pi;
+      }
+      exactBinomialP = Math.max(0, Math.min(1, sum));
     }
-    exactBinomialP = Math.max(0, Math.min(1, sum));
   }
 
   return {
@@ -112,6 +127,7 @@ export function computeProportionCis(input: {
     clopperPearsonHigh,
     nullP: input.nullP ?? null,
     exactBinomialP,
+    exactBinomialApprox,
   };
 }
 
@@ -122,8 +138,9 @@ export function runCochranArmitageTrend(
   if (!(alpha > 0 && alpha < 0.5)) {
     return { error: "Alpha must be strictly between 0 and 0.5." };
   }
-  if (groups.length < 3) {
-    return { error: "Cochran-Armitage trend test requires at least 3 ordered groups." };
+  if (groups.length < 2) {
+    // Valid for 2 ordered groups too (B17); 3+ is the usual trend design.
+    return { error: "Cochran-Armitage trend test requires at least 2 ordered groups." };
   }
   const scores = new Set<number>();
   let totalEvents = 0;
@@ -146,10 +163,18 @@ export function runCochranArmitageTrend(
     return { error: "Group scores must include at least 2 distinct values." };
   }
 
+  if (!Number.isFinite(totalN) || !Number.isFinite(totalEvents)) {
+    return { error: "Group totals are too large in magnitude (overflow)." };
+  }
   const pooledProp = totalEvents / totalN;
-  const xBar = groups.reduce((acc, g) => acc + g.total * g.score, 0) / totalN;
-  const num = groups.reduce((acc, g) => acc + g.events * (g.score - xBar), 0);
-  const sumNdx2 = groups.reduce((acc, g) => acc + g.total * (g.score - xBar) ** 2, 0);
+  // Shift/scale scores to [0,1] (z is affine-invariant) so huge scores do
+  // not overflow the squared terms (B17).
+  const scoreMin = Math.min(...groups.map((g) => g.score));
+  const scoreRange = Math.max(...groups.map((g) => g.score)) - scoreMin;
+  const scaled = groups.map((g) => ({ ...g, score: (g.score - scoreMin) / scoreRange }));
+  const xBar = scaled.reduce((acc, g) => acc + g.total * g.score, 0) / totalN;
+  const num = scaled.reduce((acc, g) => acc + g.events * (g.score - xBar), 0);
+  const sumNdx2 = scaled.reduce((acc, g) => acc + g.total * (g.score - xBar) ** 2, 0);
   const variance = pooledProp * (1 - pooledProp) * sumNdx2;
 
   const zStat = variance > 0 ? num / Math.sqrt(variance) : 0;
