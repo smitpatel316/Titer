@@ -4,7 +4,41 @@ import { runMantelHaenszel } from "../src/stats/contingency/mantel-haenszel";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  console.log(`ok   ${name}`);
+  
+check("sweep179 D8: non-informative stratum excluded from Woolf; integer counts; infinite OR", () => {
+  const res = runMantelHaenszel([
+    { name: "S1", a: 20, b: 10, c: 10, d: 20 },
+    { name: "S2", a: 40, b: 20, c: 10, d: 20 },
+    { name: "Empty row", a: 0, b: 0, c: 5, d: 5 },
+  ]);
+  assert.ok(!("error" in res));
+  assert.equal(res.woolfStrata, 2);
+  assert.equal(res.woolfDf, 1);
+  assert.ok(res.woolfChi2 < 1e-12);
+
+  assert.ok(
+    "error" in runMantelHaenszel([
+      { name: "A", a: 1.5, b: 5, c: 5, d: 5 },
+      { name: "B", a: 5, b: 5, c: 5, d: 5 },
+    ]),
+  );
+
+  const inf = runMantelHaenszel([
+    { name: "A", a: 5, b: 0, c: 3, d: 5 },
+    { name: "B", a: 5, b: 5, c: 5, d: 5 },
+  ]);
+  assert.ok(!("error" in inf));
+  assert.equal(inf.strata[0]!.or, Infinity);
+  assert.ok(inf.table.rows[0]!.includes("∞"));
+
+  const noName = runMantelHaenszel([
+    { name: undefined as unknown as string, a: 5, b: 5, c: 5, d: 5 },
+    { name: "B", a: 5, b: 5, c: 5, d: 5 },
+  ]);
+  assert.ok(!("error" in noName));
+});
+
+console.log(`ok   ${name}`);
   passed++;
 }
 

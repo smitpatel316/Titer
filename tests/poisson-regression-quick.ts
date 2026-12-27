@@ -4,7 +4,30 @@ import { fitPoissonRegressionQuick } from "../src/stats/xy/poisson-regression-qu
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  console.log(`ok   ${name}`);
+  
+check("sweep179 D9: integer counts, maxIterations validation, x-offset invariance, quasi gating", () => {
+  assert.ok(
+    "error" in fitPoissonRegressionQuick([
+      { x: 0, count: 1.5 }, { x: 1, count: 2 }, { x: 2, count: 4 },
+    ]),
+  );
+  assert.ok(
+    "error" in fitPoissonRegressionQuick(
+      [{ x: 0, count: 1 }, { x: 1, count: 2 }, { x: 2, count: 4 }],
+      { maxIterations: 0 },
+    ),
+  );
+  const offset = fitPoissonRegressionQuick(
+    [5, 10, 20, 40, 80].map((count, i) => ({ x: 1e9 + i, count })),
+  );
+  assert.ok(!("error" in offset));
+  assert.ok(Math.abs(offset.irr - 2.0) < 1e-8);
+  assert.ok(Math.abs(offset.slope - Math.LN2) < 1e-8);
+  // Not overdispersed -> quasi SE equals model SE (no silent inflation).
+  assert.equal(offset.quasiSlopeSe, offset.slopeSe);
+});
+
+console.log(`ok   ${name}`);
   passed++;
 }
 

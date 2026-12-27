@@ -9,7 +9,15 @@ export interface SoluteComponent {
 
 export interface SolutionOsmolarityResult {
   totalMosmPerL: number;
-  tonicity: "Hypotonic (< 270 mOsm/L)" | "Isotonic (270–320 mOsm/L)" | "Hypertonic (> 320 mOsm/L)";
+  /**
+   * Total-osmolarity band only. This is NOT effective tonicity: permeant
+   * solutes (urea, glucose) contribute to osmolarity but not tonicity, and
+   * ideal van 't Hoff factors ignore osmotic coefficients.
+   */
+  tonicity:
+    | "Hypo-osmolar band (< 270 mOsm/L)"
+    | "Iso-osmolar band (270–320 mOsm/L)"
+    | "Hyper-osmolar band (> 320 mOsm/L)";
   solutes: { name: string; molarityMm: number; dissociationI: number; mosmPerL: number }[];
   table: TableData;
 }
@@ -35,7 +43,7 @@ export function computeSolutionOsmolarity(
     const mosmPerL = s.molarityM * s.dissociationI * 1000;
     totalMosmPerL += mosmPerL;
     rows.push({
-      name: s.name.trim() || `Solute ${i + 1}`,
+      name: (typeof s.name === "string" ? s.name.trim() : "") || `Solute ${i + 1}`,
       molarityMm: s.molarityM * 1000,
       dissociationI: s.dissociationI,
       mosmPerL,
@@ -43,9 +51,9 @@ export function computeSolutionOsmolarity(
   }
 
   let tonicity: SolutionOsmolarityResult["tonicity"];
-  if (totalMosmPerL < 270) tonicity = "Hypotonic (< 270 mOsm/L)";
-  else if (totalMosmPerL <= 320) tonicity = "Isotonic (270–320 mOsm/L)";
-  else tonicity = "Hypertonic (> 320 mOsm/L)";
+  if (totalMosmPerL < 270) tonicity = "Hypo-osmolar band (< 270 mOsm/L)";
+  else if (totalMosmPerL <= 320) tonicity = "Iso-osmolar band (270–320 mOsm/L)";
+  else tonicity = "Hyper-osmolar band (> 320 mOsm/L)";
 
   const table: TableData = {
     columns: ["Solute", "Molarity (mM)", "i", "mOsm/L"],
@@ -83,8 +91,8 @@ export function computeCryoMediaMix(
   const overagePct = input.overagePct ?? 10;
   const prepareAs2x = input.prepareAs2x ?? true;
 
-  if (!Number.isFinite(input.vialCount) || input.vialCount <= 0) {
-    return { error: "Vial count must be positive." };
+  if (!Number.isInteger(input.vialCount) || input.vialCount <= 0) {
+    return { error: "Vial count must be a positive whole number." };
   }
   if (!Number.isFinite(input.volumePerVialMl) || input.volumePerVialMl <= 0) {
     return { error: "Volume per vial must be positive." };
@@ -173,8 +181,10 @@ export function computeIncubatorGas(
   const pCo2MmHg = dryPressureMmHg * (input.co2Pct / 100);
   const pO2MmHg = dryPressureMmHg * (input.o2Pct / 100);
   const pN2MmHg = dryPressureMmHg * ((100 - input.co2Pct - input.o2Pct) / 100);
-  // Physiological Henry solubility at 37°C (~1.39 µM/mmHg)
-  const dissolvedO2MicroMolar = pO2MmHg * 1.39;
+  // Henry solubility of O2: 1.39 µM/mmHg at 37°C, ~1.5%/°C temperature
+  // dependence (solubility rises as temperature falls).
+  const o2Solubility = 1.39 * Math.exp(0.015 * (37 - tempC));
+  const dissolvedO2MicroMolar = pO2MmHg * o2Solubility;
 
   const table: TableData = {
     columns: ["Parameter", "Value", "Units"],
@@ -184,7 +194,7 @@ export function computeIncubatorGas(
       ["pCO2", pCo2MmHg.toFixed(2), "mmHg"],
       ["pO2", pO2MmHg.toFixed(2), "mmHg"],
       ["pN2", pN2MmHg.toFixed(2), "mmHg"],
-      ["Dissolved O2 (37°C)", dissolvedO2MicroMolar.toFixed(1), "µM"],
+      [`Dissolved O2 (${tempC}°C)`, dissolvedO2MicroMolar.toFixed(1), "µM"],
     ],
   };
 

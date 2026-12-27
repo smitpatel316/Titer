@@ -11,10 +11,17 @@ import {
 // Exact n = 10, mean = 100.0, SD = 2.0
 const DEFAULT_VALUES = "97, 98, 98, 99, 100, 100, 101, 102, 102, 103";
 
+// Strict decimal tokens only: Number() would silently accept hex ("0x10").
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
 function parseValues(raw: string): number[] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
   const tokens = raw.split(/[\s,;]+/).filter(Boolean);
   if (tokens.length === 0) return { error: "Enter at least 3 numeric values." };
-  const nums = tokens.map(Number);
+  const nums = tokens.map(parseDecimal);
   if (nums.some((v) => !Number.isFinite(v))) {
     return { error: "All observations must be finite numbers." };
   }
