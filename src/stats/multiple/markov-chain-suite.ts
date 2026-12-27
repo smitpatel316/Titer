@@ -38,7 +38,7 @@ function solveLinear(A: number[][], b: number[]): number[] | null {
     for (let r = col + 1; r < n; r++) {
       if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
     }
-    if (Math.abs(M[pivot][col]) < 1e-12) return null;
+    if (Math.abs(M[pivot][col]) < 1e-15) return null;
     if (pivot !== col) [M[col], M[pivot]] = [M[pivot], M[col]];
     const diag = M[col][col];
     for (let c = col; c <= n; c++) M[col][c] /= diag;
@@ -118,7 +118,7 @@ export function analyzeMarkovChain(rawMatrix: number[][], steps: number): Markov
     return { ok: false, error: "Failed to normalize stationary distribution." };
   }
   const stationary = clamped.map((v) => v / piSum);
-  if (stationary.some((v) => v <= 1e-12)) {
+  if (stationary.some((v) => v <= 0)) {
     return { ok: false, error: "Chain contains transient or absorbing states (non-ergodic)." };
   }
 
@@ -130,9 +130,22 @@ export function analyzeMarkovChain(rawMatrix: number[][], steps: number): Markov
     if (diff > maxResidual) maxResidual = diff;
   }
 
-  // Exact P^n
-  let pN = P.map((row) => row.slice());
-  for (let s = 1; s < steps; s++) pN = matMul(pN, P);
+  if (!(maxResidual <= 1e-7)) {
+    return { ok: false, error: "Stationary distribution solve did not converge (chain may be reducible)." };
+  }
+
+  // Exact P^n by binary exponentiation: O(log steps) multiplications, so a
+  // huge step count cannot hang the panel.
+  let pN: number[][] = Array.from({ length: k }, (_, i) =>
+    Array.from({ length: k }, (__, j) => (i === j ? 1 : 0)),
+  );
+  let base = P.map((row) => row.slice());
+  let exp = steps;
+  while (exp > 0) {
+    if (exp % 2 === 1) pN = matMul(pN, base);
+    exp = Math.floor(exp / 2);
+    if (exp > 0) base = matMul(base, base);
+  }
 
   // Mean first passage time matrix M
   const mfpt: number[][] = Array.from({ length: k }, () => new Array<number>(k).fill(0));
@@ -144,7 +157,7 @@ export function analyzeMarkovChain(rawMatrix: number[][], steps: number): Markov
     );
     const sysB = new Array<number>(others.length).fill(1);
     const mCol = solveLinear(sysA, sysB);
-    if (!mCol) {
+    if (!mCol || mCol.some((v) => !Number.isFinite(v) || v <= 0)) {
       return { ok: false, error: "Failed to solve mean first passage time system (chain may be reducible)." };
     }
     others.forEach((rowIdx, idx) => {
