@@ -10605,7 +10605,7 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
           graphType: "box-violin",
           graphOptions: {
             sigEnds: false,
-            sigShifts: { "A^@B": 2 },
+            sigShifts: { "A\u0000B": 2 },
           },
         },
       },
@@ -10614,9 +10614,9 @@ check("a significance bracket draws without its ends, and keeps its hand-set shi
   const { project } = read(JSON.stringify(file));
   const options = project.nodes.g1.graphOptions!;
   strictEqual(options.sigEnds, false);
-  deepStrictEqual(options.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(options.sigShifts, { "A\u0000B": 2 });
   const again = read(serializeProjectFile(project));
-  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A^@B": 2 });
+  deepStrictEqual(again.project.nodes.g1.graphOptions!.sigShifts, { "A\u0000B": 2 });
 });
 
 check("cell colors from older files become their graphs' point colors", () => {
@@ -10915,7 +10915,7 @@ check("perf: streamed worker parse agrees with the synchronous parse, threshold 
 
   // Separator/NUL/empty-string cells force the cloned-rows mode.
   const nastyRows: (string | null)[][] = Array.from({ length: 9000 }, (_, i) => [`r${i}`, "a\u001fb", `${i}`]);
-  nastyRows[5] = ["x", "has^@nul", ""];
+  nastyRows[5] = ["x", "has\u0000nul", ""];
   nastyRows[6] = ["y", "", "1"];
   await agrees("streamed cloned mode", payloadWith(nastyRows));
 
@@ -18465,13 +18465,13 @@ check("a significance bracket's shift follows a table rename", () => {
     graphType: "box-violin",
     graphOptions: {
       ...DEFAULT_GRAPH_OPTIONS,
-      sigPairs: ["A^@B"],
-      sigShifts: { "A^@B": 2 },
+      sigPairs: ["A\u0000B"],
+      sigShifts: { "A\u0000B": 2 },
     },
   };
   const o = followTable(node, { renamed: { A: "A2" } }, ["Title", "A2", "B"]).graphOptions!;
-  deepStrictEqual(o.sigPairs, ["A2^@B"]);
-  deepStrictEqual(o.sigShifts, { "A2^@B": 2 });
+  deepStrictEqual(o.sigPairs, ["A2\u0000B"]);
+  deepStrictEqual(o.sigShifts, { "A2\u0000B": 2 });
 });
 
 check("comparing groups asks equal SDs, then offers the comparisons that fit and a control", () => {
@@ -70909,7 +70909,7 @@ check("l2 ipc escape: broker denies privileged Tauri commands; frame neutralizes
     "TITER.READTABLE",
     " titer.readTable",
     "titer.readTable ",
-    "titer.readTable^@",
+    "titer.readTable\u0000",
     "__proto__",
     "constructor",
     "prototype",
@@ -73709,7 +73709,7 @@ check("feedback-loop-453: feedback reachable for every user, Discussions + suppo
     ["2.28.0", "2.27.0", "2.26.0"],
     "prev 2.15.0 sees the three newer entries",
   );
-  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.27.0")), [], "already on the current version sees nothing");
+  deepStrictEqual(shownVersions(visibleWhatsNewEntries("2.28.0")), [], "already on the current version sees nothing");
   deepStrictEqual(shownVersions(visibleWhatsNewEntries(null)), ["2.28.0"], "no record sees only the current entry");
   deepStrictEqual(
     shownVersions(visibleWhatsNewEntries("banana")),
@@ -88815,7 +88815,7 @@ check("sweep179 A1-A15: folder merge, escapes, redaction, adapter validation, wa
   // A2: control-char escapes, never the literal caret spellings.
   ok(read("src/views/graphs/significance-overlay.ts").includes('SIG_PAIR_SCOPE_SEPARATOR = "\\u0001"'), "separator must be the control escape (A2)");
   ok(!read("src/store/use-project-store.tsx").includes('indexOf("\u0001")'), "store must not search the literal ^A (A2)");
-  ok(!read("src/views/graphs/graph-view.tsx").includes('"^@probe"'), "rename probe must not be the literal ^@probe (A2)");
+  ok(!read("src/views/graphs/graph-view.tsx").includes('"\u0000probe"'), "rename probe must not be the literal \u0000probe (A2)");
   ok(!read("src/views/graphs/format-sections-stats.tsx").includes('startsWith(`${id}\u0001`)'), "pair filter must use the separator constant (A2)");
   // A3: redaction tails.
   const redact = read("src/lib/redacted-diag.ts");
