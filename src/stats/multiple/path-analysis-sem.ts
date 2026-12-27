@@ -179,7 +179,10 @@ export function fitPathAnalysis(
     corrStd(zM2, zY),
   ];
   const imp = [impXM1, impXM2, impM1M2, impXY, impM1Y, impM2Y];
-  const mse = obs.reduce((s, v, i) => s + (v - imp[i]) * (v - imp[i]), 0) / 6;
+  // SRMR averages over all p(p+1)/2 = 10 distinct covariance elements
+  // (diagonal residuals are 0 for unit-variance implied model), not just
+  // the 6 off-diagonals.
+  const mse = obs.reduce((s, v, i) => s + (v - imp[i]) * (v - imp[i]), 0) / 10;
   const srmr = Math.sqrt(mse);
   const df = mode === "serial" ? 2 : 0;
 

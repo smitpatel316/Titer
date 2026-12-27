@@ -58,7 +58,10 @@ function fitOls(xs: number[], ys: number[]): { b0: number; b1: number; sigma: nu
     const r = ys[i] - (b0 + b1 * xs[i]);
     rss += r * r;
   }
-  const sigma = Math.max(Math.sqrt(rss / n), 1e-6);
+  // Floor relative to the y scale: an absolute 1e-6 floor swamps data at
+  // y ~ 1e-9 and destroys the EM conditional expectations.
+  const yScale = Math.max(...ys.map((v) => Math.abs(v)), Number.MIN_VALUE);
+  const sigma = Math.max(Math.sqrt(rss / n), 1e-12 * yScale);
   return { b0, b1, sigma };
 }
 
@@ -140,6 +143,7 @@ export function fitTobitLeftCensored(
   let b1 = init.b1;
   let sigma = init.sigma;
 
+  const yScale = Math.max(...ys.map((v) => Math.abs(v)), Math.abs(threshold), Number.MIN_VALUE);
   let iterations = 0;
   const yStar = new Array<number>(n);
   const eSq = new Array<number>(n);
@@ -179,7 +183,7 @@ export function fitTobitLeftCensored(
         sumESq += d * d + condVar;
       }
     }
-    const newSigma = Math.max(Math.sqrt(sumESq / n), 1e-6);
+    const newSigma = Math.max(Math.sqrt(sumESq / n), 1e-12 * yScale);
 
     const delta = Math.max(
       Math.abs(newB0 - b0),
@@ -189,7 +193,7 @@ export function fitTobitLeftCensored(
     b0 = newB0;
     b1 = newB1;
     sigma = newSigma;
-    if (delta < tol) break;
+    if (delta < tol * Math.min(1, yScale)) break;
   }
 
   let logLik = 0;

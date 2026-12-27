@@ -50,7 +50,7 @@ function oralSingleDose(
   t: number,
 ): number {
   if (t < 0) return 0;
-  if (Math.abs(ka - ke) <= 1e-6) {
+  if (Math.abs(ka - ke) <= 1e-6 * Math.max(ka, ke)) {
     // Exact L'Hopital limit as ka -> ke: (F*D*ke/Vd) * t * exp(-ke*t)
     return ((fDose * ke) / vd) * t * Math.exp(-ke * t);
   }
@@ -66,7 +66,7 @@ function oralSteadyState(
   tInInterval: number,
 ): number {
   const t = Math.max(0, Math.min(tau, tInInterval));
-  if (Math.abs(ka - ke) <= 1e-6) {
+  if (Math.abs(ka - ke) <= 1e-6 * Math.max(ka, ke)) {
     const e = Math.exp(-ke * tau);
     const denom = 1 - e;
     const term1 = t / denom;
@@ -133,7 +133,7 @@ export function simulatePkDosing(input: PkDosingInput): PkDosingResult | { error
     cssMinMgL = cssMaxMgL * expKeTau;
     tmaxSsHr = 0;
   } else {
-    if (Math.abs(ka - ke) <= 1e-6) {
+    if (Math.abs(ka - ke) <= 1e-6 * Math.max(ka, ke)) {
       // Exact derivative = 0 for L'Hopital steady-state: t = 1/ke - tau*exp(-ke*tau)/(1 - exp(-ke*tau))
       const rawTmax = 1 / ke - (input.tauHr * expKeTau) / (1 - expKeTau);
       tmaxSsHr = Math.max(0, Math.min(input.tauHr, rawTmax));
@@ -159,7 +159,7 @@ export function simulatePkDosing(input: PkDosingInput): PkDosingResult | { error
     timeTo90PctSsHr = Math.log(10) / ke;
   } else {
     let singleDoseCmax: number;
-    if (Math.abs(ka - ke) <= 1e-6) {
+    if (Math.abs(ka - ke) <= 1e-6 * Math.max(ka, ke)) {
       singleDoseCmax = fDose / (input.vdL * Math.E); // peak at t = 1/ke
     } else {
       const tmaxSingle = Math.log(ka / ke) / (ka - ke);
