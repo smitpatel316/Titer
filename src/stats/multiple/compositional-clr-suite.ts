@@ -134,36 +134,43 @@ export function analyzeCompositionalClr(input: {
     if (!Array.isArray(row) || row.length !== nParts) {
       return { ok: false, error: `Row ${i + 1} expected ${nParts} parts.` };
     }
-    const clean: number[] = [];
     let rowSum = 0;
     for (let j = 0; j < nParts; j++) {
       const v = row[j];
       if (!Number.isFinite(v) || v < 0) {
         return { ok: false, error: `Sample ${sampleNames[i]}, part ${partNames[j]} must be non-negative finite.` };
       }
-      if (v === 0) {
-        zerosReplaced++;
-        clean.push(pseudocount);
-        rowSum += pseudocount;
-      } else {
-        clean.push(v);
-        rowSum += v;
-      }
+      rowSum += v;
     }
     if (rowSum <= 0) {
       return { ok: false, error: `Sample ${sampleNames[i]} sums to zero.` };
     }
-
-    const closed = clean.map((v) => v / rowSum);
+    // Close first, then replace zeros relative to the smallest positive
+    // part (pseudocount x that part). An absolute pseudocount added before
+    // closure breaks scale invariance: [0, 0.001, 0.001] and [0, 1000, 1000]
+    // are the same composition but got closed zero shares of 99.6% vs 0.025%.
+    const rawClosed = row.map((v) => v / rowSum);
+    const minPositive = Math.min(...rawClosed.filter((p) => p > 0));
+    const replaced = rawClosed.map((p) => {
+      if (p === 0) {
+        zerosReplaced++;
+        return pseudocount * minPositive;
+      }
+      return p;
+    });
+    const replacedSum = replaced.reduce((a, b) => a + b, 0);
+    const closed = replaced.map((v) => v / replacedSum);
     const logs = closed.map((p) => Math.log(p));
     const meanLog = logs.reduce((a, b) => a + b, 0) / nParts;
     const clr = logs.map((l) => l - meanLog);
 
+    // Diversity indices describe the observed composition, so they use the
+    // original closed row (zero parts contribute 0), not the replaced row.
     let h = 0;
     let sumP2 = 0;
     for (let j = 0; j < nParts; j++) {
-      const p = closed[j];
-      h -= p * Math.log(p);
+      const p = rawClosed[j];
+      if (p > 0) h -= p * Math.log(p);
       sumP2 += p * p;
     }
 

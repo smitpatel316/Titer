@@ -88,25 +88,50 @@ export function analyzeBayesAbBeta(input: {
     logBeta(alpha0 + kA + kB, beta0 + (nA - kA) + (nB - kB));
   const bf10 = Math.exp(Math.max(-700, Math.min(700, logBf10)));
 
-  // Singularity-free x = sin²(θ) midpoint quadrature on (0, π/2)
+  // Singularity-free x = sin²(θ) midpoint quadrature on (0, π/2). A plain
+  // uniform θ grid misses the posterior peak once n is large (the θ-scale
+  // sd is 1/(2√(aA+bA+1)): at nA = 10⁶ the uniform 1000-node weights summed
+  // to 0.73, and the 200-node CI weights to ~0 at nA = 5·10⁵), so the grid
+  // is refined with breakpoints every 0.25 sd around the posterior mean.
   const logBA = logBeta(aA, bA);
-  const NQ = 1000;
-  const dTheta = Math.PI / 2 / NQ;
+  const thetaNodes = (uniformIntervals: number) => {
+    const breaks = new Set<number>([0, Math.PI / 2]);
+    for (let i = 1; i < uniformIntervals; i++) {
+      breaks.add((i / uniformIntervals) * (Math.PI / 2));
+    }
+    const thetaMean = Math.asin(Math.sqrt(meanA));
+    const sdTheta = 1 / (2 * Math.sqrt(aA + bA + 1));
+    for (let t = -10; t <= 10; t += 0.25) {
+      const th = thetaMean + t * sdTheta;
+      if (th > 0 && th < Math.PI / 2) breaks.add(th);
+    }
+    const sorted = [...breaks].sort((a, b) => a - b);
+    const xs: number[] = [];
+    const ws: number[] = [];
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      const width = sorted[i + 1] - sorted[i];
+      if (width <= 0) continue;
+      const theta = 0.5 * (sorted[i] + sorted[i + 1]);
+      const s = Math.sin(theta);
+      const c = Math.cos(theta);
+      xs.push(s * s);
+      ws.push(
+        Math.exp(
+          (2 * aA - 1) * Math.log(s) +
+            (2 * bA - 1) * Math.log(c) +
+            Math.LN2 -
+            logBA,
+        ) * width,
+      );
+    }
+    return { xs, ws };
+  };
   let probBGtA = 0;
   let expectedLossB = 0;
-
-  for (let i = 0; i < NQ; i++) {
-    const theta = (i + 0.5) * dTheta;
-    const s = Math.sin(theta);
-    const c = Math.cos(theta);
-    const x = s * s;
-    const w =
-      Math.exp(
-        (2 * aA - 1) * Math.log(s) +
-          (2 * bA - 1) * Math.log(c) +
-          Math.LN2 -
-          logBA,
-      ) * dTheta;
+  const probNodes = thetaNodes(2000);
+  for (let i = 0; i < probNodes.xs.length; i++) {
+    const x = probNodes.xs[i];
+    const w = probNodes.ws[i];
     const cdfB = regularizedIncompleteBeta(x, aB, bB);
     const cdfB1 = regularizedIncompleteBeta(x, aB + 1, bB);
     probBGtA += w * (1 - cdfB);
@@ -116,24 +141,11 @@ export function analyzeBayesAbBeta(input: {
   expectedLossB = Math.max(0, expectedLossB);
   const expectedLossA = Math.max(0, expectedLossB + (meanB - meanA));
 
-  // Bisection on CDF of Δ = pB - pA using 200-pt θ-quadrature
-  const NQ_CI = 200;
-  const dThetaCi = Math.PI / 2 / NQ_CI;
-  const ciNodesX = new Float64Array(NQ_CI);
-  const ciNodesW = new Float64Array(NQ_CI);
-  for (let i = 0; i < NQ_CI; i++) {
-    const theta = (i + 0.5) * dThetaCi;
-    const s = Math.sin(theta);
-    const c = Math.cos(theta);
-    ciNodesX[i] = s * s;
-    ciNodesW[i] =
-      Math.exp(
-        (2 * aA - 1) * Math.log(s) +
-          (2 * bA - 1) * Math.log(c) +
-          Math.LN2 -
-          logBA,
-      ) * dThetaCi;
-  }
+  // Bisection on CDF of Δ = pB - pA using the same concentrated θ nodes
+  const ciNodes = thetaNodes(400);
+  const ciNodesX = ciNodes.xs;
+  const ciNodesW = ciNodes.ws;
+  const NQ_CI = ciNodesX.length;
 
   const cdfDiff = (d: number) => {
     let acc = 0;

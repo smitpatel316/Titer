@@ -48,7 +48,7 @@ export function compareDependentCorrelations(input: {
   }
 
   const detR = 1 - r12 * r12 - r13 * r13 - r23 * r23 + 2 * r12 * r13 * r23;
-  if (detR <= 1e-10) {
+  if (detR <= 0) {
     return { ok: false, error: "Correlation matrix is not positive definite (determinant <= 0)." };
   }
 

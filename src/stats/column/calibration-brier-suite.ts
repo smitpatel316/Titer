@@ -59,7 +59,7 @@ export function parseCalibrationRows(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (y, p)." };
     }
@@ -82,8 +82,8 @@ export function parseCalibrationRows(
     if (y !== 0 && y !== 1) {
       return { ok: false, error: `Row ${i + 1} outcome y must be 0 or 1.` };
     }
-    if (p === null || p <= 0 || p >= 1) {
-      return { ok: false, error: `Row ${i + 1} probability p must be strictly between 0 and 1.` };
+    if (p === null || p < 0 || p > 1) {
+      return { ok: false, error: `Row ${i + 1} probability p must be between 0 and 1.` };
     }
     rows.push({ y, p });
   }
@@ -114,8 +114,8 @@ export function analyzeCalibrationBrier(input: {
     if (r.y !== 0 && r.y !== 1) {
       return { ok: false, error: `Row ${i + 1} outcome y must be 0 or 1.` };
     }
-    if (!Number.isFinite(r.p) || r.p <= 0 || r.p >= 1) {
-      return { ok: false, error: `Row ${i + 1} probability p must be strictly in (0, 1).` };
+    if (!Number.isFinite(r.p) || r.p < 0 || r.p > 1) {
+      return { ok: false, error: `Row ${i + 1} probability p must be in [0, 1].` };
     }
     events += r.y;
   }
@@ -135,17 +135,24 @@ export function analyzeCalibrationBrier(input: {
     spVar += oneMinus2p * oneMinus2p * r.p * (1 - r.p);
   }
   const brierScore = brierSum / n;
-  const brierSkill = brierNull > 1e-15 ? 1 - brierScore / brierNull : 0;
-  const zSpiegel = spVar > 1e-15 ? spNum / Math.sqrt(spVar) : 0;
+  const brierSkill = brierNull > 0 ? 1 - brierScore / brierNull : 0;
+  const zSpiegel = spVar > 0 ? spNum / Math.sqrt(spVar) : 0;
   const pSpiegel = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zSpiegel)))));
 
-  // Hosmer-Lemeshow & ECE on quantile bins sorted by p
+  // Hosmer-Lemeshow & ECE on quantile bins sorted by p. Tied p values are
+  // never split across bins: splitting ties makes HL/ECE depend on the
+  // input row order for identical predictions (discrete risk scores).
   const sorted = [...rows].sort((a, b) => a.p - b.p);
   let hlChiSq = 0;
   let ece = 0;
-  for (let b = 0; b < nBins; b++) {
-    const start = Math.floor((b * n) / nBins);
-    const end = Math.floor(((b + 1) * n) / nBins);
+  let actualBins = 0;
+  let binStart = 0;
+  for (let b = 0; b < nBins && binStart < n; b++) {
+    const start = binStart;
+    let end = Math.max(start + 1, Math.floor(((b + 1) * n) / nBins));
+    while (end < n && sorted[end].p === sorted[end - 1].p) end++;
+    binStart = end;
+    actualBins++;
     const m = end - start;
     if (m <= 0) continue;
     let obs1 = 0;
@@ -158,15 +165,20 @@ export function analyzeCalibrationBrier(input: {
     const obsBar = obs1 / m;
     ece += (m / n) * Math.abs(obsBar - pBar);
     const denom = exp1 * (1 - pBar);
-    if (denom > 1e-12) {
+    if (denom > 0) {
       hlChiSq += (obs1 - exp1) ** 2 / denom;
     }
   }
-  const hlDf = Math.max(1, nBins - 2);
+  const hlDf = Math.max(1, actualBins - 2);
   const pHl = Math.min(1, Math.max(0, 1 - centralChiSquareCdf(hlChiSq, hlDf)));
 
   // Calibration-in-the-large (CITL): 1D Newton-Raphson with offset lp = logit(p)
-  const lps = rows.map((r) => Math.log(r.p / (1 - r.p)));
+  // Logit for CITL/slope only; p = 0/1 are valid predictions for the
+  // Brier/HL/ECE calculations above and are clamped just for the logit.
+  const lps = rows.map((r) => {
+    const pc = Math.min(1 - 1e-15, Math.max(1e-15, r.p));
+    return Math.log(pc / (1 - pc));
+  });
   let citl = 0;
   for (let iter = 0; iter < 30; iter++) {
     let g = 0;
@@ -225,7 +237,7 @@ export function analyzeCalibrationBrier(input: {
       ["Brier Skill Score", brierSkill.toFixed(4), "1 − Brier / Null (>0 beats baseline)"],
       ["Spiegelhalter's z", zSpiegel.toFixed(3), `p = ${fmtP(pSpiegel)}`],
       ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), `df = ${hlDf}, p = ${fmtP(pHl)}`],
-      ["ECE", ece.toFixed(4), `${nBins} quantile bins`],
+      ["ECE", ece.toFixed(4), `${actualBins} quantile bins (ties kept together)`],
       ["CITL (Intercept)", citl.toFixed(4), "Ideal = 0.00"],
       ["Calibration Slope", calSlope.toFixed(4), "Ideal = 1.00"],
       ["Status", calibrated ? "Well-calibrated" : "Miscalibrated", `α = ${alpha}`],

@@ -161,7 +161,7 @@ function computeAlphaForSubjects(
   const Do = obsNum / n;
   const De = expNum / (n * (n - 1));
   const DoNom = obsNomNum / n;
-  const alpha = De > 1e-15 ? 1 - Do / De : 1;
+  const alpha = De > 0 ? 1 - Do / De : 1;
   return { Do, De, alpha, DoNom };
 }
 
@@ -199,8 +199,8 @@ export function analyzeKrippendorffAlpha(input: {
 
   const nSubjectsTotal = matrix.length;
   let missingCells = 0;
-  const rawPairable: string[][] = [];
-  const catSet = new Set<string>();
+  let rawPairable: string[][] = [];
+  let catSet = new Set<string>();
 
   for (let r = 0; r < nSubjectsTotal; r++) {
     const row = matrix[r];
@@ -229,6 +229,27 @@ export function analyzeKrippendorffAlpha(input: {
 
   if (rawPairable.length < 2) {
     return { ok: false, error: "At least 2 subjects with >= 2 non-missing ratings are required." };
+  }
+  if (metric === "ordinal" || metric === "interval") {
+    // Canonicalise numeric labels so "1", "1.0" and "01" are one category,
+    // not distinct categories with identical numeric values.
+    const canon: string[][] = [];
+    for (const row of rawPairable) {
+      const out: string[] = [];
+      for (const s of row) {
+        const v = parseStrictFinite(s);
+        if (v === null) {
+          return {
+            ok: false,
+            error: `Category "${s}" is not numeric; ${metric} metric requires numeric ratings.`,
+          };
+        }
+        out.push(String(v));
+      }
+      canon.push(out);
+    }
+    rawPairable = canon;
+    catSet = new Set(rawPairable.flat());
   }
   if (catSet.size < 2) {
     return { ok: false, error: "At least 2 distinct rating categories are required." };

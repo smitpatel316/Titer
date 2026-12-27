@@ -56,7 +56,7 @@ export function parseDcaRows(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (y, p)." };
     }
@@ -137,15 +137,29 @@ export function analyzeDecisionCurve(input: {
   const beatsBoth = focus.nbModel > Math.max(focus.nbAll, 0) + 1e-12;
 
   const curve: DcaPoint[] = [];
+  for (let step = 5; step <= 90; step += 5) {
+    curve.push(evalAtThreshold(rows, prev, step / 100));
+  }
+  // Usable range = longest CONTIGUOUS run of grid thresholds beating both
+  // treat-all and treat-none (earliest on ties). First-to-last would imply
+  // utility at intermediate thresholds where the model actually loses.
   let usableMin: number | null = null;
   let usableMax: number | null = null;
-  for (let step = 5; step <= 90; step += 5) {
-    const pt = step / 100;
-    const point = evalAtThreshold(rows, prev, pt);
-    curve.push(point);
-    if (point.nbModel > Math.max(point.nbAll, 0) + 1e-12) {
-      if (usableMin === null) usableMin = pt;
-      usableMax = pt;
+  let runStart: number | null = null;
+  let bestLen = 0;
+  for (let i = 0; i <= curve.length; i++) {
+    const beats =
+      i < curve.length &&
+      curve[i].nbModel > Math.max(curve[i].nbAll, 0) + 1e-12;
+    if (beats && runStart === null) runStart = i;
+    if (!beats && runStart !== null) {
+      const len = i - runStart;
+      if (len > bestLen) {
+        bestLen = len;
+        usableMin = curve[runStart].threshold;
+        usableMax = curve[i - 1].threshold;
+      }
+      runStart = null;
     }
   }
 

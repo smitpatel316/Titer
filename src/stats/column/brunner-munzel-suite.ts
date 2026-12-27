@@ -99,7 +99,9 @@ export function analyzeBrunnerMunzel(input: {
   const r2Bar = r2.reduce((a, b) => a + b, 0) / nY;
   const pHat = (r2Bar - r1Bar) / nTotal + 0.5;
   const varghaDelaneyA12 = 1 - pHat;
-  const cliffsDelta = 2 * pHat - 1;
+  // Cliff's delta is P(X > Y) - P(X < Y) = 2*A12 - 1 = 1 - 2*pHat
+  // (pHat here is P(X < Y) + 0.5*P(X = Y), so the sign flips).
+  const cliffsDelta = 1 - 2 * pHat;
 
   let ss1 = 0;
   for (let i = 0; i < nX; i++) {
@@ -158,7 +160,7 @@ export function analyzeBrunnerMunzel(input: {
     rows: [
       ["P(X < Y) + 0.5·P(X = Y)", pHat.toFixed(4), `${((1 - alpha) * 100).toFixed(0)}% CI: [${ciLow.toFixed(4)}, ${ciHigh.toFixed(4)}]`],
       ["Vargha–Delaney A₁₂", varghaDelaneyA12.toFixed(4), "P(X > Y) + 0.5·P(X = Y)"],
-      ["Cliff's δ", cliffsDelta.toFixed(4), "2·p̂ − 1 in [−1, 1]"],
+      ["Cliff's δ", cliffsDelta.toFixed(4), "P(X > Y) − P(X < Y) = 1 − 2·p̂ in [−1, 1]"],
       ["Brunner–Munzel W", Number.isFinite(wStat) ? wStat.toFixed(3) : wStat > 0 ? "+Inf" : "−Inf", completeSeparation ? "Complete separation" : `df = ${df.toFixed(2)}`],
       ["Two-sided p-value", fmtP(pValue), significant ? `Significant (p < ${alpha})` : `Not significant (p >= ${alpha})`],
     ],

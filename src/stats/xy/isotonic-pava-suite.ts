@@ -63,7 +63,7 @@ export function parseIsotonicPoints(
 
   let start = 0;
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 2) {
       return { ok: false, error: "Header must have 2 columns (X, Y)." };
     }
@@ -197,7 +197,7 @@ export function fitIsotonicPava(input: {
   const obsFit = computeIsoSse(groupStarts, groupLens, ys, sign);
   const yMean = ys.reduce((a, b) => a + b, 0) / n;
   const ssTot = ys.reduce((a, y) => a + (y - yMean) ** 2, 0);
-  const r2Iso = ssTot > 1e-15 ? Math.min(1, Math.max(0, 1 - obsFit.sse / ssTot)) : 1;
+  const r2Iso = ssTot > 0 ? Math.min(1, Math.max(0, 1 - obsFit.sse / ssTot)) : 1;
 
   // Deterministic permutation test for monotonic trend (R²_iso)
   const rng = mulberry32(seed);
@@ -211,7 +211,7 @@ export function fitIsotonicPava(input: {
       permY[j] = tmp;
     }
     const pf = computeIsoSse(groupStarts, groupLens, permY, sign);
-    const pr2 = ssTot > 1e-15 ? 1 - pf.sse / ssTot : 1;
+    const pr2 = ssTot > 0 ? 1 - pf.sse / ssTot : 1;
     if (pr2 >= r2Iso - 1e-12) extreme++;
   }
   const pMono = (extreme + 1) / (nPerm + 1);

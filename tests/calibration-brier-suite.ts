@@ -39,7 +39,7 @@ check("severely miscalibrated predictions trigger pSpiegel < 0.01 and negative B
 });
 
 check("rejects out-of-range probabilities, non-binary outcomes, all-zero y, and <10 rows", () => {
-  assert.equal(parseCalibrationRows("0, 0\n1, 0.5\n0, 0.2\n1, 0.8\n0, 0.3\n1, 0.7\n0, 0.4\n1, 0.6\n0, 0.1\n1, 0.9").ok, false);
+  assert.equal(parseCalibrationRows("0, -0.1\n1, 0.5\n0, 0.2\n1, 0.8\n0, 0.3\n1, 0.7\n0, 0.4\n1, 0.6\n0, 0.1\n1, 0.9").ok, false);
   assert.equal(parseCalibrationRows("2, 0.5\n1, 0.5\n0, 0.2\n1, 0.8\n0, 0.3\n1, 0.7\n0, 0.4\n1, 0.6\n0, 0.1\n1, 0.9").ok, false);
   const allZero: CalibrationObs[] = Array.from({ length: 10 }, (_, i) => ({ y: 0, p: 0.1 + i * 0.05 }));
   assert.equal(analyzeCalibrationBrier({ rows: allZero }).ok, false);
