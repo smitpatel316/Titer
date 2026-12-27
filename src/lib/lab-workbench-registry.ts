@@ -502,6 +502,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "USP plate count, tailing, resolution and injection RSD checks.",
     keywords: ["hplc", "fplc", "usp", "plate count", "tailing", "resolution", "rsd"],
   },
+  {
+    id: "rm-sphericity",
+    title: "RM-ANOVA Sphericity (Mauchly, GG & HF)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Repeated-measures ANOVA with Mauchly W and Greenhouse-Geisser/Huynh-Feldt epsilons.",
+    keywords: ["repeated measures", "sphericity", "mauchly", "greenhouse-geisser", "huynh-feldt"],
+  },
+  {
+    id: "trend-changepoint",
+    title: "Mann-Kendall, Theil-Sen & Pettitt Change-Point",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Monotonic trend test, robust Theil-Sen slope and Pettitt change-point detection.",
+    keywords: ["mann-kendall", "theil-sen", "pettitt", "change-point", "trend"],
+  },
+  {
+    id: "hotelling-mahalanobis",
+    title: "Hotelling T2, Fisher LDA & Mahalanobis Outliers",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-group multivariate Hotelling T-squared with LDA and Mahalanobis distances.",
+    keywords: ["hotelling", "mahalanobis", "lda", "multivariate", "outlier"],
+  },
+  {
+    id: "radioisotope-decay",
+    title: "Radioisotope Decay & Specific Activity",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Decay correction, activity unit conversion and specific-activity calculator.",
+    keywords: ["radioisotope", "decay", "half-life", "activity", "specific activity", "mci"],
+  },
 ];
 
 export function searchWorkbenchTools(

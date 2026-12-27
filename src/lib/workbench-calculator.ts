@@ -62,6 +62,10 @@ import { runAncovaSuite } from "../stats/column/ancova-suite";
 import { computeChengPrusoffKi, fitHillCooperativity, fitSchildRegression } from "../stats/xy/hill-schild-pd";
 import { fitParametricSurvival } from "../stats/survival/parametric-survival";
 import { computeChromatographyPeak, computeInjectionRsd, computePeakResolution } from "./chromatography-qc";
+import { runRmSphericitySuite } from "../stats/column/rm-sphericity-suite";
+import { runTrendChangePointSuite } from "../stats/xy/trend-changepoint";
+import { runHotellingMahalanobis } from "../stats/multiple/hotelling-mahalanobis";
+import { computeIsotopeDecay, computeSpecificActivity, convertRadioactivity } from "./radioisotope-decay";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -135,6 +139,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "hill-schild-pd": { ic50: 100, ligandConc: 10, kd: 10, unit: "nM" },
   "parametric-survival": { observations: [{ time: 2, event: 1 }, { time: 5, event: 1 }, { time: 8, event: 0 }, { time: 10, event: 1 }, { time: 15, event: 1 }] },
   "chromatography-qc": { tR: 10.0, t0: 1.0, widthMethod: "half-height", width: 0.2, frontWidth05: 0.2, tailWidth05: 0.24, columnLengthMm: 150 },
+  "rm-sphericity": { matrix: [[10.2, 14, 18], [12, 16.2, 20], [11, 15, 19.2], [13.8, 18, 22], [13, 16.8, 21], [9, 13, 16.8]], options: { conditionNames: ["Pre", "Mid", "Post"] } },
+  "trend-changepoint": { points: [{ x: 1, y: 7 }, { x: 2, y: 9 }, { x: 3, y: 11 }, { x: 4, y: 13 }, { x: 5, y: 15 }, { x: 6, y: 17 }, { x: 7, y: 19 }, { x: 8, y: 21 }] },
+  "hotelling-mahalanobis": { groupA: [[5, 1], [6, 2], [4, 2], [5, 3], [6, 1]], groupB: [[1, 1], [2, 2], [0, 2], [1, 3], [2, 1]], options: { featureNames: ["X", "Y"] } },
+  "radioisotope-decay": { initialActivity: 10, elapsedHours: 342.432, halfLifeHours: 342.432 },
 };
 
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
@@ -274,6 +282,13 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (input.mode === "resolution") return computePeakResolution(input as never);
         if (input.mode === "rsd") return computeInjectionRsd(input as never);
         return computeChromatographyPeak(input as never);
+      case "rm-sphericity": return runRmSphericitySuite(arr(input.matrix, "matrix"), input.options ?? {});
+      case "trend-changepoint": return runTrendChangePointSuite(arr(input.points, "points"), input.options ?? {});
+      case "hotelling-mahalanobis": return runHotellingMahalanobis(arr(input.groupA, "groupA"), arr(input.groupB, "groupB"), input.options ?? {});
+      case "radioisotope-decay":
+        if (input.mode === "convert") return convertRadioactivity(input.value, input.unit);
+        if (input.mode === "specific-activity") return computeSpecificActivity(input as never);
+        return computeIsotopeDecay(input as never);
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

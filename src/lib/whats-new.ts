@@ -40,9 +40,9 @@ export interface WhatsNewEntry {
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
     version: "2.27.0",
-    title: "Titer 2.27.0 \u2014 Scientific Workbench grows to 59 tools, all wired for AI assistants",
+    title: "Titer 2.27.0 \u2014 Scientific Workbench grows to 63 tools, all wired for AI assistants",
     items: [
-      "Scientific Workbench & Calculators: the searchable hub of 59 tools (Analysis menu) now includes every calculator added since 2.25.0 \u2014 paired proportions, assumption diagnostics, PK dosing, cloning, nonparametric ranks, calibration LOD/LOQ, reliability, bench biophysics, Kruskal-Wallis/Dunn, correlation matrix, proportion trend, randomization/blinding, Welch ANOVA, Bayesian t-test, Poisson rates, viability QC, Friedman, chi-square tables, exponential decay, microbiology titers, logistic LD50, two-way ANOVA, reference intervals, FRET/microscopy, ANCOVA, Hill/Schild, parametric survival and HPLC system suitability \u2014 and AI assistants can run each through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Scientific Workbench & Calculators: the searchable hub of 63 tools (Analysis menu) now includes every calculator added since 2.25.0 \u2014 paired proportions, assumption diagnostics, PK dosing, cloning, nonparametric ranks, calibration LOD/LOQ, reliability, bench biophysics, Kruskal-Wallis/Dunn, correlation matrix, proportion trend, randomization/blinding, Welch ANOVA, Bayesian t-test, Poisson rates, viability QC, Friedman, chi-square tables, exponential decay, microbiology titers, logistic LD50, two-way ANOVA, reference intervals, FRET/microscopy, ANCOVA, Hill/Schild, parametric survival, HPLC system suitability, RM-ANOVA sphericity, Mann-Kendall/Theil-Sen/Pettitt trend, Hotelling T2/Mahalanobis and radioisotope decay \u2014 and AI assistants can run each through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
     ],
   },
   {

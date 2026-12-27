@@ -69,6 +69,10 @@ import { AncovaSuitePanel } from "./ancova-suite-panel";
 import { HillSchildPanel } from "./hill-schild-panel";
 import { ParametricSurvivalPanel } from "./parametric-survival-panel";
 import { ChromatographyQcDialog } from "./chromatography-qc-dialog";
+import { RmSphericityPanel } from "./rm-sphericity-panel";
+import { TrendChangePointPanel } from "./trend-changepoint-panel";
+import { HotellingMahalanobisPanel } from "./hotelling-mahalanobis-panel";
+import { RadioisotopeDecayDialog } from "./radioisotope-decay-dialog";
 
 export function LabWorkbenchDialog({
   open,
@@ -218,6 +222,12 @@ export function LabWorkbenchDialog({
         return <HillSchildPanel onCreateTable={createTable("Hill/Schild")} />;
       case "parametric-survival":
         return <ParametricSurvivalPanel onCreateTable={createTable("Parametric survival")} />;
+      case "rm-sphericity":
+        return <RmSphericityPanel onCreateTable={createTable("RM-ANOVA sphericity")} />;
+      case "trend-changepoint":
+        return <TrendChangePointPanel onCreateTable={createTable("Trend / change-point")} />;
+      case "hotelling-mahalanobis":
+        return <HotellingMahalanobisPanel onCreateTable={createTable("Hotelling T2")} />;
       default:
         return null;
     }
@@ -399,6 +409,11 @@ export function LabWorkbenchDialog({
         open={openDialogId === "chromatography-qc"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Chromatography QC")}
+      />
+      <RadioisotopeDecayDialog
+        open={openDialogId === "radioisotope-decay"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Radioisotope decay")}
       />
     </>
   );
