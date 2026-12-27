@@ -1,0 +1,281 @@
+// Hotelling's Two-Sample T², Fisher LDA Weights & Mahalanobis Outlier Suite (Roadmap S2-50).
+import { centralChiSquareCdf, centralFCdf } from "../distributions";
+import type { TableData } from "../../store/types";
+
+export interface HotellingOptions {
+  featureNames?: string[];
+  alpha?: number;
+  outlierAlpha?: number;
+}
+
+export interface HotellingFeatureRow {
+  feature: string;
+  meanA: number;
+  meanB: number;
+  diff: number;
+  pooledSd: number;
+  cohensD: number;
+  ldaWeight: number;
+}
+
+export interface MahalanobisSampleRow {
+  group: "A" | "B";
+  index: number;
+  d2: number;
+  pOutlier: number;
+  isOutlier: boolean;
+}
+
+export interface HotellingResult {
+  nA: number;
+  nB: number;
+  pFeatures: number;
+  alpha: number;
+  outlierAlpha: number;
+  mahalanobisD2: number;
+  mahalanobisD: number;
+  tSquared: number;
+  f: number;
+  df1: number;
+  df2: number;
+  pValue: number;
+  significant: boolean;
+  features: HotellingFeatureRow[];
+  samples: MahalanobisSampleRow[];
+  outlierCount: number;
+  table: TableData;
+}
+
+function invertMatrix(mat: number[][]): number[][] | null {
+  const n = mat.length;
+  const aug = mat.map((row, i) => [
+    ...row,
+    ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)),
+  ]);
+
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let pivotAbs = Math.abs(aug[col]![col]!);
+    for (let r = col + 1; r < n; r++) {
+      const cand = Math.abs(aug[r]![col]!);
+      if (cand > pivotAbs) {
+        pivotAbs = cand;
+        pivotRow = r;
+      }
+    }
+    if (!Number.isFinite(pivotAbs) || pivotAbs <= 1e-12) {
+      return null;
+    }
+    if (pivotRow !== col) {
+      const tmp = aug[col]!;
+      aug[col] = aug[pivotRow]!;
+      aug[pivotRow] = tmp;
+    }
+    const diag = aug[col]![col]!;
+    for (let c = 0; c < 2 * n; c++) {
+      aug[col]![c] = aug[col]![c]! / diag;
+    }
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = aug[r]![col]!;
+      for (let c = 0; c < 2 * n; c++) {
+        aug[r]![c] = aug[r]![c]! - factor * aug[col]![c]!;
+      }
+    }
+  }
+  return aug.map((row) => row.slice(n));
+}
+
+function colMeans(mat: number[][], p: number): number[] {
+  const means = new Array<number>(p).fill(0);
+  for (const row of mat) {
+    for (let j = 0; j < p; j++) means[j] = means[j]! + row[j]!;
+  }
+  for (let j = 0; j < p; j++) means[j] = means[j]! / mat.length;
+  return means;
+}
+
+function quadForm(vec: number[], mat: number[][]): number {
+  let total = 0;
+  for (let i = 0; i < vec.length; i++) {
+    let rowSum = 0;
+    for (let j = 0; j < vec.length; j++) {
+      rowSum += mat[i]![j]! * vec[j]!;
+    }
+    total += vec[i]! * rowSum;
+  }
+  return Math.max(0, total);
+}
+
+export function runHotellingMahalanobis(
+  groupA: number[][],
+  groupB: number[][],
+  opts: HotellingOptions = {},
+): HotellingResult | { error: string } {
+  const alpha = opts.alpha ?? 0.05;
+  const outlierAlpha = opts.outlierAlpha ?? 0.01;
+
+  if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+    return { error: "Alpha must be strictly between 0 and 1." };
+  }
+  if (!Number.isFinite(outlierAlpha) || outlierAlpha <= 0 || outlierAlpha >= 1) {
+    return { error: "Outlier alpha must be strictly between 0 and 1." };
+  }
+  if (!Array.isArray(groupA) || groupA.length < 2 || !Array.isArray(groupB) || groupB.length < 2) {
+    return { error: "Each group must contain at least 2 multivariate samples." };
+  }
+
+  const p = groupA[0]?.length ?? 0;
+  if (p < 2) {
+    return { error: "Hotelling's T² requires at least 2 numeric features." };
+  }
+
+  const validateGroup = (g: number[][], label: string): string | null => {
+    for (let i = 0; i < g.length; i++) {
+      if (!Array.isArray(g[i]) || g[i]!.length !== p) {
+        return `Group ${label} row ${i + 1} has ${g[i]?.length ?? 0} features (expected ${p}).`;
+      }
+      for (let j = 0; j < p; j++) {
+        if (!Number.isFinite(g[i]![j])) {
+          return `Group ${label} row ${i + 1}, feature ${j + 1} is not finite.`;
+        }
+      }
+    }
+    return null;
+  };
+  const errA = validateGroup(groupA, "A");
+  if (errA) return { error: errA };
+  const errB = validateGroup(groupB, "B");
+  if (errB) return { error: errB };
+
+  const nA = groupA.length;
+  const nB = groupB.length;
+  const df1 = p;
+  const df2 = nA + nB - p - 1;
+  if (df2 < 1) {
+    return { error: `Need nA + nB - p - 1 >= 1 residual df (got ${df2}).` };
+  }
+
+  const meanA = colMeans(groupA, p);
+  const meanB = colMeans(groupB, p);
+  const diff = meanA.map((v, j) => v - meanB[j]!);
+
+  // Pooled covariance matrix S_p
+  const pooledDf = nA + nB - 2;
+  const sp: number[][] = Array.from({ length: p }, () => new Array<number>(p).fill(0));
+  for (const row of groupA) {
+    for (let i = 0; i < p; i++) {
+      const di = row[i]! - meanA[i]!;
+      for (let j = i; j < p; j++) {
+        sp[i]![j] = sp[i]![j]! + di * (row[j]! - meanA[j]!);
+      }
+    }
+  }
+  for (const row of groupB) {
+    for (let i = 0; i < p; i++) {
+      const di = row[i]! - meanB[i]!;
+      for (let j = i; j < p; j++) {
+        sp[i]![j] = sp[i]![j]! + di * (row[j]! - meanB[j]!);
+      }
+    }
+  }
+  for (let i = 0; i < p; i++) {
+    for (let j = i; j < p; j++) {
+      const v = sp[i]![j]! / pooledDf;
+      sp[i]![j] = v;
+      sp[j]![i] = v;
+    }
+  }
+
+  const spInv = invertMatrix(sp);
+  if (!spInv) {
+    return { error: "Pooled covariance matrix is singular or collinear; cannot invert." };
+  }
+
+  const mahalanobisD2 = quadForm(diff, spInv);
+  const mahalanobisD = Math.sqrt(mahalanobisD2);
+  const tSquared = ((nA * nB) / (nA + nB)) * mahalanobisD2;
+  const f = (df2 / (pooledDf * p)) * tSquared;
+  const pValue = Number.isFinite(f) ? Math.max(0, Math.min(1, 1 - centralFCdf(f, df1, df2))) : 0;
+  const significant = pValue < alpha;
+
+  // Fisher LDA weights w = S_p^-1 d, unit-normalized
+  const rawW = new Array<number>(p).fill(0);
+  let wNormSq = 0;
+  for (let i = 0; i < p; i++) {
+    let s = 0;
+    for (let j = 0; j < p; j++) s += spInv[i]![j]! * diff[j]!;
+    rawW[i] = s;
+    wNormSq += s * s;
+  }
+  const wNorm = Math.sqrt(wNormSq);
+  const ldaWeights = rawW.map((w) => (wNorm > 1e-12 ? w / wNorm : 0));
+
+  const featureNames =
+    opts.featureNames && opts.featureNames.length === p
+      ? opts.featureNames
+      : Array.from({ length: p }, (_, j) => `F${j + 1}`);
+
+  const features: HotellingFeatureRow[] = featureNames.map((feature, j) => {
+    const pooledSd = Math.sqrt(Math.max(0, sp[j]![j]!));
+    const cohensD = pooledSd > 0 ? diff[j]! / pooledSd : 0;
+    return {
+      feature,
+      meanA: meanA[j]!,
+      meanB: meanB[j]!,
+      diff: diff[j]!,
+      pooledSd,
+      cohensD,
+      ldaWeight: ldaWeights[j]!,
+    };
+  });
+
+  // Per-sample Mahalanobis D² from own-group centroid using pooled S_p^-1
+  const samples: MahalanobisSampleRow[] = [];
+  let outlierCount = 0;
+  const pushSamples = (g: number[][], mean: number[], label: "A" | "B") => {
+    for (let i = 0; i < g.length; i++) {
+      const centered = g[i]!.map((v, j) => v - mean[j]!);
+      const d2 = quadForm(centered, spInv);
+      const pOutlier = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(d2, p)));
+      const isOutlier = pOutlier < outlierAlpha;
+      if (isOutlier) outlierCount++;
+      samples.push({ group: label, index: i + 1, d2, pOutlier, isOutlier });
+    }
+  };
+  pushSamples(groupA, meanA, "A");
+  pushSamples(groupB, meanB, "B");
+
+  const table: TableData = {
+    columns: ["Feature", "Mean A", "Mean B", "Diff (A-B)", "Pooled SD", "Cohen's d", "LDA Weight"],
+    rows: features.map((ft) => [
+      ft.feature,
+      ft.meanA.toFixed(3),
+      ft.meanB.toFixed(3),
+      ft.diff.toFixed(3),
+      ft.pooledSd.toFixed(3),
+      ft.cohensD.toFixed(3),
+      ft.ldaWeight.toFixed(3),
+    ]),
+  };
+
+  return {
+    nA,
+    nB,
+    pFeatures: p,
+    alpha,
+    outlierAlpha,
+    mahalanobisD2,
+    mahalanobisD,
+    tSquared,
+    f,
+    df1,
+    df2,
+    pValue,
+    significant,
+    features,
+    samples,
+    outlierCount,
+    table,
+  };
+}
