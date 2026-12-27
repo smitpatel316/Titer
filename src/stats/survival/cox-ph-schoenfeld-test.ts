@@ -139,11 +139,13 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     if (Math.abs(step) < 1e-8) break;
   }
 
-  beta = beta / sdX;
+  // beta stays on the z scale through the Schoenfeld loop below;
+  // betaX is the per-unit-x coefficient reported to the user.
+  const betaX = beta / sdX;
   const seBeta = info > 1e-12 ? 1 / Math.sqrt(info) / sdX : 0;
-  const hr = Math.exp(beta);
-  const hrCiLow = Math.exp(beta - 1.96 * seBeta);
-  const hrCiHigh = Math.exp(beta + 1.96 * seBeta);
+  const hr = Math.exp(betaX);
+  const hrCiLow = Math.exp(betaX - 1.96 * seBeta);
+  const hrCiHigh = Math.exp(betaX + 1.96 * seBeta);
 
   // Schoenfeld residuals & Grambsch–Therneau score test
   const evTimes: number[] = [];
@@ -189,7 +191,7 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
   const tableData: TableData = {
     columns: ["Metric", "Estimate", "Notes"],
     rows: [
-      ["Coefficient (β)", beta.toFixed(4), `SE = ${seBeta.toFixed(4)}`],
+      ["Coefficient (β)", betaX.toFixed(4), `SE = ${seBeta.toFixed(4)}`],
       ["Hazard Ratio (HR)", hr.toFixed(3), `95% CI [${hrCiLow.toFixed(3)}, ${hrCiHigh.toFixed(3)}]`],
       ["GT Schoenfeld χ²", schoenfeldChiSq.toFixed(3), `df = 1, p = ${fmtP}`],
       ["PH Diagnostic", phStatus, `${events} events / ${n} total`],
@@ -200,7 +202,7 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     ok: true,
     n,
     events,
-    beta,
+    beta: betaX,
     seBeta,
     hr,
     hrCiLow,
