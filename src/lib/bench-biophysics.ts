@@ -36,6 +36,17 @@ export function convertCentrifuge(input: {
   if (!(input.radiusCm > 0) || !Number.isFinite(input.radiusCm)) {
     return { error: "Rotor radius (cm) must be greater than 0." };
   }
+  // C5: rpm+rcf together is ambiguous; partial k-factor triple is an error,
+  // not silently ignored.
+  if (input.rpm !== undefined && input.rcf !== undefined) {
+    return { error: "Provide only one of rpm or rcf, not both." };
+  }
+  const kParts = [input.kFactorFrom, input.kFactorTo, input.timeMin].filter(
+    (v) => v !== undefined,
+  ).length;
+  if (kParts > 0 && kParts < 3) {
+    return { error: "k-factor scaling requires kFactorFrom, kFactorTo, and timeMin together." };
+  }
   let rpm: number;
   let rcf: number;
   if (input.rpm !== undefined) {
@@ -60,10 +71,21 @@ export function convertCentrifuge(input: {
     input.kFactorTo !== undefined &&
     input.timeMin !== undefined
   ) {
-    if (!(input.kFactorFrom > 0) || !(input.kFactorTo > 0) || !(input.timeMin > 0)) {
-      return { error: "k-factors and run time must all be positive." };
+    if (
+      !(input.kFactorFrom > 0) ||
+      !(input.kFactorTo > 0) ||
+      !(input.timeMin > 0) ||
+      !Number.isFinite(input.kFactorFrom) ||
+      !Number.isFinite(input.kFactorTo) ||
+      !Number.isFinite(input.timeMin)
+    ) {
+      return { error: "k-factors and run time must all be positive and finite." };
     }
     scaledTimeMin = input.timeMin * (input.kFactorTo / input.kFactorFrom);
+  }
+  // C6: finite inputs can still overflow (e.g. rpm=1e200).
+  if (!Number.isFinite(rpm) || !Number.isFinite(rcf) || (scaledTimeMin !== null && !Number.isFinite(scaledTimeMin))) {
+    return { error: "Centrifuge result is out of range (overflow); check input magnitudes." };
   }
 
   return {
@@ -106,8 +128,9 @@ export function analyzeNucleicAcidUv(input: {
     return { error: "A260 absorbance must be a non-negative finite number." };
   }
   const dilution = input.dilutionFactor ?? 1;
-  if (!(dilution > 0) || !Number.isFinite(dilution)) {
-    return { error: "Dilution factor must be greater than 0." };
+  // C7: same convention as cloning: dilution is a fold factor >= 1 (10 = 1:10).
+  if (!(dilution >= 1) || !Number.isFinite(dilution)) {
+    return { error: "Dilution factor (×) must be at least 1 (10 means a 1:10 dilution)." };
   }
   if (input.elutionVolUl !== undefined && (!(input.elutionVolUl > 0) || !Number.isFinite(input.elutionVolUl))) {
     return { error: "Elution volume (µL) must be greater than 0." };
@@ -125,16 +148,40 @@ export function analyzeNucleicAcidUv(input: {
   const ratio260_280 = input.a280 !== undefined && input.a280 > 0 ? input.a260 / input.a280 : null;
   const ratio260_230 = input.a230 !== undefined && input.a230 > 0 ? input.a260 / input.a230 : null;
 
+  // C6: overflow guard before grading (a260=1e308 must not grade "pure").
+  if (
+    !Number.isFinite(concNgUl) ||
+    (totalYieldUg !== null && !Number.isFinite(totalYieldUg)) ||
+    (ratio260_280 !== null && !Number.isFinite(ratio260_280)) ||
+    (ratio260_230 !== null && !Number.isFinite(ratio260_230))
+  ) {
+    return { error: "NanoDrop result is out of range (overflow); check input magnitudes." };
+  }
   const warnings: string[] = [];
   const min280 = input.kind === "rna" ? 1.9 : 1.7;
-  if (ratio260_280 !== null && ratio260_280 < min280) {
+  const max280 = input.kind === "rna" ? 2.3 : 2.1;
+  // C2: missing/zero ratios are unknown purity, never "pure"; implausibly
+  // high ratios (blank error / free nucleotides) also warn.
+  if (ratio260_280 === null) {
+    warnings.push("A260/A280 not measured (A280 missing or zero): purity unknown.");
+  } else if (ratio260_280 < min280) {
     warnings.push(
       `Low A260/A280 (${ratio260_280.toFixed(2)} < ${min280}): possible protein or phenol contamination.`,
     );
+  } else if (ratio260_280 > max280) {
+    warnings.push(
+      `High A260/A280 (${ratio260_280.toFixed(2)} > ${max280}): possible blank error, free nucleotides, or RNA carryover.`,
+    );
   }
-  if (ratio260_230 !== null && ratio260_230 < 1.8) {
+  if (ratio260_230 === null) {
+    warnings.push("A260/A230 not measured (A230 missing or zero): purity unknown.");
+  } else if (ratio260_230 < 1.8) {
     warnings.push(
       `Low A260/A230 (${ratio260_230.toFixed(2)} < 1.8): possible guanidine/salt/phenol carryover.`,
+    );
+  } else if (ratio260_230 > 2.4) {
+    warnings.push(
+      `High A260/A230 (${ratio260_230.toFixed(2)} > 2.4): possible blank error or free nucleotides.`,
     );
   }
 
@@ -185,8 +232,8 @@ export function computeBeerLambert(input: {
   if (!(pathlengthCm > 0) || !Number.isFinite(pathlengthCm)) {
     return { error: "Pathlength (cm) must be greater than 0." };
   }
-  if (!(dilution > 0) || !Number.isFinite(dilution)) {
-    return { error: "Dilution factor must be greater than 0." };
+  if (!(dilution >= 1) || !Number.isFinite(dilution)) {
+    return { error: "Dilution factor (×) must be at least 1 (10 means a 1:10 dilution)." };
   }
   if (input.mwDa !== undefined && (!(input.mwDa > 0) || !Number.isFinite(input.mwDa))) {
     return { error: "Molecular weight (Da) must be greater than 0." };
@@ -195,5 +242,8 @@ export function computeBeerLambert(input: {
   const molarConcM = (input.absorbance / (input.extinctionCoeffM * pathlengthCm)) * dilution;
   const concUm = molarConcM * 1e6;
   const concMgMl = input.mwDa !== undefined ? molarConcM * input.mwDa : null;
+  if (!Number.isFinite(molarConcM) || !Number.isFinite(concUm) || (concMgMl !== null && !Number.isFinite(concMgMl))) {
+    return { error: "Beer-Lambert result is out of range (overflow); check input magnitudes." };
+  }
   return { molarConcM, concUm, concMgMl };
 }

@@ -80,20 +80,23 @@ function dagostinoOmnibus(n: number, g1: number, g2KurtTotal: number): { k2: num
   const A = 6 + (8 / sqrtBeta1) * (2 / sqrtBeta1 + Math.sqrt(1 + 4 / (sqrtBeta1 * sqrtBeta1)));
   const term = Math.max(1e-12, 1 - 2 / A);
   const denom = 1 + x * Math.sqrt(2 / (A - 4));
-  let zKurt = 0;
-  if (denom > 0) {
-    const inner = term / denom;
-    zKurt = (1 - 2 / (9 * A) - Math.cbrt(Math.max(1e-12, inner))) / Math.sqrt(2 / (9 * A));
-  } else {
-    zKurt = Math.sign(x) * 6;
-  }
+  // A5: signed cube root (Math.cbrt handles negatives). Clamping to +/-6 when
+  // denom <= 0 understated K2 by orders of magnitude for platykurtic data.
+  const zKurt =
+    denom === 0
+      ? -Math.sign(x) * 1e6
+      : (1 - 2 / (9 * A) - Math.cbrt(term / denom)) / Math.sqrt(2 / (9 * A));
 
   const k2 = zSkew * zSkew + zKurt * zKurt;
   const p = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(k2, 2)));
   return { k2, p };
 }
 
-function oneWayFTest(transformedGroups: readonly (readonly number[])[], alpha: number, name: string): HomogeneityTestResult {
+function oneWayFTest(transformedGroupsIn: readonly (readonly number[])[], alpha: number, name: string): HomogeneityTestResult {
+  // A4: F is invariant to a common rescale; normalize to avoid ss overflow.
+  const maxAbs = Math.max(0, ...transformedGroupsIn.flat().map((v) => Math.abs(v)));
+  const transformedGroups =
+    maxAbs > 0 ? transformedGroupsIn.map((g) => g.map((v) => v / maxAbs)) : transformedGroupsIn;
   const k = transformedGroups.length;
   const all = transformedGroups.flat();
   const N = all.length;
@@ -109,7 +112,8 @@ function oneWayFTest(transformedGroups: readonly (readonly number[])[], alpha: n
   const df2 = N - k;
   const msBetween = ssBetween / df1;
   const msWithin = ssWithin / df2;
-  const fStat = msWithin > 0 ? msBetween / msWithin : ssBetween === 0 ? 0 : 1e9;
+  // A11: no fabricated 1e9 sentinel; F is genuinely +Infinity here.
+  const fStat = msWithin > 0 ? msBetween / msWithin : ssBetween === 0 ? 0 : Infinity;
   const pValue =
     msWithin > 0
       ? Math.max(0, Math.min(1, 1 - centralFCdf(fStat, df1, df2)))
@@ -139,8 +143,11 @@ export function runAssumptionDiagnostics(
   }
 
   const groupReports: GroupNormalityReport[] = [];
-  const sampleVars: number[] = [];
+  const logSampleVars: number[] = [];
   const sampleNs: number[] = [];
+  // Per-group scaled copies for scale-safe Levene/Brown-Forsythe (A4).
+  const scaledGroups: { scaled: number[]; scale: number; meanScaled: number; medianScaled: number }[] = [];
+  let anyConstant = false;
 
   for (const g of groups) {
     if (g.values.length < 3) {
@@ -150,14 +157,29 @@ export function runAssumptionDiagnostics(
       return { error: `Group "${g.name}" contains non-finite values.` };
     }
     const n = g.values.length;
-    const mean = meanOf(g.values);
-    const median = medianOf(g.values);
-    const m2 = g.values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / n;
-    const m3 = g.values.reduce((acc, v) => acc + (v - mean) ** 3, 0) / n;
-    const m4 = g.values.reduce((acc, v) => acc + (v - mean) ** 4, 0) / n;
-    const sampleVar = (m2 * n) / (n - 1);
-    const sd = Math.sqrt(sampleVar);
-    sampleVars.push(sampleVar);
+    // A4: moments/tests are scale-invariant. Rescale by max |value| first so
+    // ~1e200 values do not overflow m2 and ~1e-200 values do not underflow it
+    // (and the mean of ~1e308 values does not overflow the sum).
+    const scale = Math.max(...g.values.map((v) => Math.abs(v)));
+    const scaled = scale > 0 ? g.values.map((v) => v / scale) : g.values.map(() => 0);
+    const meanScaled = meanOf(scaled);
+    const medianScaled = medianOf(scaled);
+    const mean = meanScaled * scale;
+    const median = medianScaled * scale;
+    scaledGroups.push({ scaled, scale, meanScaled, medianScaled });
+    const devs = scaled.map((v) => v - meanScaled);
+    const maxDev = Math.max(...devs.map((v) => Math.abs(v)));
+    const isConstant = maxDev === 0;
+    if (isConstant) anyConstant = true;
+    // Second rescale by max |deviation| for the standardized moments.
+    const nd = isConstant ? devs : devs.map((v) => v / maxDev);
+    const m2 = nd.reduce((acc, v) => acc + v ** 2, 0) / n;
+    const m3 = nd.reduce((acc, v) => acc + v ** 3, 0) / n;
+    const m4 = nd.reduce((acc, v) => acc + v ** 4, 0) / n;
+    const varScaled = (devs.reduce((acc, v) => acc + v ** 2, 0) / n) * (n / (n - 1));
+    const sd = Math.sqrt(varScaled) * scale;
+    // Log-variance keeps Bartlett finite at extreme magnitudes (A4).
+    logSampleVars.push(varScaled > 0 ? Math.log(varScaled) + 2 * Math.log(scale) : -Infinity);
     sampleNs.push(n);
 
     const skewness = m2 > 0 ? m3 / m2 ** 1.5 : 0;
@@ -168,7 +190,9 @@ export function runAssumptionDiagnostics(
     const jarqueBeraP = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(jarqueBeraStat, 2)));
 
     const dag = dagostinoOmnibus(n, skewness, kurtTotal);
-    const normalPassed = (dag ? dag.p : jarqueBeraP) >= alpha;
+    // A3: a constant group (sd=0) is not "normal": pooled t/ANOVA variance is
+    // undefined. Hard-flag it so it can never recommend parametric-pooled.
+    const normalPassed = !isConstant && (dag ? dag.p : jarqueBeraP) >= alpha;
 
     groupReports.push({
       name: g.name,
@@ -186,25 +210,34 @@ export function runAssumptionDiagnostics(
     });
   }
 
-  const absDevMean = groups.map((g, i) =>
-    g.values.map((v) => Math.abs(v - groupReports[i]!.mean)),
+  // Common-scale absolute deviations (per-group scale relative to the largest)
+  // so F matches the unscaled computation without overflow (A4).
+  const globalScale = Math.max(0, ...scaledGroups.map((s) => s.scale));
+  const absDevMean = scaledGroups.map((s) =>
+    s.scaled.map((v) => Math.abs(v - s.meanScaled) * (globalScale > 0 ? s.scale / globalScale : 0)),
   );
-  const absDevMedian = groups.map((g, i) =>
-    g.values.map((v) => Math.abs(v - groupReports[i]!.median)),
+  const absDevMedian = scaledGroups.map((s) =>
+    s.scaled.map((v) => Math.abs(v - s.medianScaled) * (globalScale > 0 ? s.scale / globalScale : 0)),
   );
   const levene = oneWayFTest(absDevMean, alpha, "Levene (mean)");
   const brownForsythe = oneWayFTest(absDevMedian, alpha, "Brown-Forsythe (median)");
 
   // Bartlett's test for homogeneity of variance (requires all group variances > 0)
   let bartlett: HomogeneityTestResult | null = null;
-  if (sampleVars.every((v) => v > 0)) {
+  if (logSampleVars.every((v) => Number.isFinite(v))) {
     const k = groups.length;
     const totalDf = sampleNs.reduce((acc, n) => acc + (n - 1), 0);
-    const pooledVar =
-      sampleNs.reduce((acc, n, i) => acc + (n - 1) * sampleVars[i]!, 0) / totalDf;
+    // Log-sum-exp pooled log-variance (A4).
+    const maxLog = Math.max(...logSampleVars);
+    const logPooledVar =
+      maxLog +
+      Math.log(
+        sampleNs.reduce((acc, n, i) => acc + (n - 1) * Math.exp(logSampleVars[i]! - maxLog), 0) /
+          totalDf,
+      );
     const num =
-      totalDf * Math.log(pooledVar) -
-      sampleNs.reduce((acc, n, i) => acc + (n - 1) * Math.log(sampleVars[i]!), 0);
+      totalDf * logPooledVar -
+      sampleNs.reduce((acc, n, i) => acc + (n - 1) * logSampleVars[i]!, 0);
     const denom =
       1 +
       (1 / (3 * (k - 1))) *
@@ -229,8 +262,9 @@ export function runAssumptionDiagnostics(
       ? "parametric-pooled"
       : "parametric-welch";
 
-  const summary =
-    recommendation === "parametric-pooled"
+  const summary = anyConstant
+    ? "One or more groups are constant (zero variance): normality is flagged and pooled-variance tests (Student t / ordinary ANOVA) are undefined; consider nonparametric tests or check the data."
+    : recommendation === "parametric-pooled"
       ? "Normality and equal-variance checks pass: standard parametric tests (Student t / ordinary ANOVA) are appropriate."
       : recommendation === "parametric-welch"
         ? "Normality passes but Brown-Forsythe indicates unequal variances: prefer Welch's t-test / Welch ANOVA."

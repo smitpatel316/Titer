@@ -1,5 +1,10 @@
 // Molecular Cloning Calculator Dialog: Ligation/Gibson & Transformation Efficiency (Roadmap D4-14).
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+
+// C9: significant-figure display so sub-0.01 ng/µL values do not read "0.00".
+function fmtSmall(v: number): string {
+  return v !== 0 && Math.abs(v) < 0.01 ? v.toExponential(2) : v.toFixed(2);
+}
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
@@ -18,6 +23,7 @@ export function CloningCalculatorDialog({
   onClose: () => void;
   onCreateTable?: (table: TableData, result: LigationPlanResult) => void;
 }) {
+  const uid = useId().replace(/:/g, "");
   const [tab, setTab] = useState<"ligation" | "transform">("ligation");
   const [vectorBp, setVectorBp] = useState("4000");
   const [vectorMassNg, setVectorMassNg] = useState("50");
@@ -55,11 +61,12 @@ export function CloningCalculatorDialog({
   const transform = useMemo(
     () =>
       computeTransformationEfficiency({
-        colonies: Number(colonies),
+        // C4: empty colonies is incomplete input, not a measured 0.
+        colonies: colonies.trim() ? Number(colonies) : Number.NaN,
         dnaNg: Number(dnaNg),
         recoveryVolUl: Number(recoveryVol),
         platedVolUl: Number(platedVol),
-        dilutionFactor: Number(dilution),
+        dilutionFactor: dilution.trim() ? Number(dilution) : undefined,
       }),
     [colonies, dnaNg, recoveryVol, platedVol, dilution],
   );
@@ -98,6 +105,8 @@ export function CloningCalculatorDialog({
               key={id}
               type="button"
               role="tab"
+              id={`${uid}-tab-${id}`}
+              aria-controls={`${uid}-panel-${id}`}
               aria-selected={tab === id}
               data-testid={`cl-tab-${id}`}
               onClick={() => setTab(id)}
@@ -113,7 +122,7 @@ export function CloningCalculatorDialog({
         </div>
 
         {tab === "ligation" ? (
-          <div className="flex flex-col gap-3">
+          <div role="tabpanel" id={`${uid}-panel-ligation`} aria-labelledby={`${uid}-tab-ligation`} className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-secondary">
                 <span>Vector (bp)</span>
@@ -189,7 +198,7 @@ export function CloningCalculatorDialog({
             </div>
 
             {"error" in ligation ? (
-              <p data-testid="cl-error" className="text-support-red">
+              <p data-testid="cl-error" role="alert" className="text-support-red">
                 {ligation.error}
               </p>
             ) : (
@@ -197,38 +206,45 @@ export function CloningCalculatorDialog({
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-separator text-secondary">
-                      <th className="py-1">Fragment</th>
-                      <th className="py-1">Mass (ng)</th>
-                      <th className="py-1">pmol</th>
-                      <th className="py-1">Vol (µL)</th>
+                      <th scope="col" className="py-1">Fragment</th>
+                      <th scope="col" className="py-1">Mass (ng)</th>
+                      <th scope="col" className="py-1">pmol</th>
+                      <th scope="col" className="py-1">Vol (µL)</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr className="border-b border-separator/50">
                       <td className="py-1 text-primary">Vector</td>
-                      <td className="py-1">{ligation.vectorMassNg.toFixed(2)}</td>
+                      <td className="py-1">{fmtSmall(ligation.vectorMassNg)}</td>
                       <td className="py-1">{ligation.vectorPmol.toFixed(4)}</td>
                       <td className="py-1">
-                        {ligation.vectorVolumeUl !== null ? ligation.vectorVolumeUl.toFixed(2) : "—"}
+                        {ligation.vectorVolumeUl !== null ? fmtSmall(ligation.vectorVolumeUl) : "—"}
                       </td>
                     </tr>
                     {ligation.inserts.map((ins) => (
                       <tr key={ins.name} data-testid="cl-insert-row">
                         <td className="py-1 text-primary">{ins.name}</td>
-                        <td className="py-1 font-medium text-primary">{ins.massNg.toFixed(2)}</td>
+                        <td className="py-1 font-medium text-primary">{fmtSmall(ins.massNg)}</td>
                         <td className="py-1">{ins.molesPmol.toFixed(4)}</td>
                         <td className="py-1">
-                          {ins.volumeUl !== null ? ins.volumeUl.toFixed(2) : "—"}
+                          {ins.volumeUl !== null ? fmtSmall(ins.volumeUl) : "—"}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {ligation.waterVolumeUl !== null && (
-                  <p data-testid="cl-water" className="text-secondary">
-                    Water / buffer fill remaining: {ligation.waterVolumeUl.toFixed(2)} µL
-                  </p>
-                )}
+                {ligation.waterVolumeUl !== null &&
+                  (ligation.waterVolumeUl >= 0 ? (
+                    <p data-testid="cl-water" className="text-secondary">
+                      Remaining volume (water + buffer + ligase):{" "}
+                      {fmtSmall(ligation.waterVolumeUl)} µL
+                    </p>
+                  ) : (
+                    <p data-testid="cl-water" role="alert" className="text-support-red">
+                      No remaining volume: DNA exceeds the total reaction volume by{" "}
+                      {fmtSmall(-ligation.waterVolumeUl)} µL.
+                    </p>
+                  ))}
                 {ligation.warnings.length > 0 && (
                   <ul data-testid="cl-warnings" className="list-disc pl-5 text-support-red">
                     {ligation.warnings.map((w) => (
@@ -240,7 +256,7 @@ export function CloningCalculatorDialog({
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div role="tabpanel" id={`${uid}-panel-transform`} aria-labelledby={`${uid}-tab-transform`} className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <label className="flex flex-col gap-1 text-secondary">
                 <span>Colonies</span>
@@ -284,7 +300,7 @@ export function CloningCalculatorDialog({
                 />
               </label>
               <label className="flex flex-col gap-1 text-secondary">
-                <span>Dilution</span>
+                <span>Dilution (×; 10 = 1:10)</span>
                 <input
                   data-testid="tx-dilution"
                   type="number"
@@ -295,7 +311,7 @@ export function CloningCalculatorDialog({
               </label>
             </div>
             {"error" in transform ? (
-              <p data-testid="tx-error" className="text-support-red">
+              <p data-testid="tx-error" role="alert" className="text-support-red">
                 {transform.error}
               </p>
             ) : (
