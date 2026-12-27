@@ -164,7 +164,13 @@ type Selector =
   // Scientific Workbench & Calculators hub (sweep 176 C1): the searchable
   // catalog of lab calculators/panels — no table needed, like
   // sample-size-power, so it opens from a blank window too.
-  | { kind: "lab-workbench" };
+  | { kind: "lab-workbench" }
+  // App-state dialogs (2.30.0): fed live project state by the shell
+  // (app-state-dialogs.tsx), not hub calculator data.
+  | { kind: "r-script-export" }
+  | { kind: "ro-crate" }
+  | { kind: "redacted-diag" }
+  | { kind: "office-relink" };
 
 /** An analysis made for a graph's stars: of the data sets it shows (its wizard's data set
  *  questions answered with them), then chosen for it, the graph staying in front. */

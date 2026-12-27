@@ -21,6 +21,7 @@ import {
 } from "../lib/script-preview";
 import { executeEffect } from "../lib/script-effects";
 import { SavedScriptsPanel } from "./script-dialog-saved";
+import { ScriptPreviewPanel } from "./script-preview-panel";
 
 const SAMPLE_SCRIPT = `// Prism script — reshape the first table and set an info constant.
 // Rows: 0 is the title row, 1 the first data row. Columns: -1 the row
@@ -220,6 +221,45 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
         <details>
           <summary className="cursor-pointer text-small text-secondary">Commands</summary>
           <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap text-small text-secondary">{COMMANDS}</pre>
+        </details>
+        <details>
+          <summary className="cursor-pointer text-small text-secondary">
+            Draft from a template or description (live dry-run preview)
+          </summary>
+          <div className="mt-2">
+            <ScriptPreviewPanel
+              doc={{
+                nodes: get().nodes,
+                rootOrder: get().rootOrder,
+                childOrder: get().childOrder,
+                activeNodeId: get().activeNodeId,
+                projectName: get().projectName,
+                filePath: get().filePath,
+              }}
+              onApply={(nextDoc, scriptText, effects) => {
+                void (async () => {
+                  if (JSON.stringify(nextDoc) !== JSON.stringify(get())) applyScript(nextDoc);
+                  setScript(scriptText);
+                  const lines: string[] = ["Applied the drafted script (one undo step)."];
+                  for (const effect of effects) {
+                    try {
+                      const warning = await executeEffect(effect, nextDoc, onSave, onSaveAs, closeSelector);
+                      if (warning) lines.push(warning);
+                    } catch (err) {
+                      lines.push(
+                        `Couldn't run ${effect.type}: ${err instanceof Error ? err.message : String(err)}`,
+                      );
+                    }
+                  }
+                  setLog(lines);
+                })();
+              }}
+              onSaveScript={(scriptText) => {
+                setScript(scriptText);
+                setLog(["Draft loaded into the editor above — save it with the saved-scripts panel."]);
+              }}
+            />
+          </div>
         </details>
         <SavedScriptsPanel
           script={script}

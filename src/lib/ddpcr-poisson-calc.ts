@@ -50,14 +50,22 @@ export function computeDdpcrConcentration(input: {
   }
 
   const pPos = positiveDroplets / totalDroplets;
-  const cpd = -Math.log(1 - pPos);
+  const cpd = -Math.log(1 - pPos) + 0; // +0 normalizes -0 at pPos=0
   const scale = (1 / (dropletVolNl * 1e-3)) * dilutionFactor; // 1 nL = 1e-3 µL
   const copiesPerUl = cpd * scale;
 
-  const seP = Math.sqrt((pPos * (1 - pPos)) / totalDroplets);
-  const pLo = Math.max(0, pPos - 1.96 * seP);
-  const pHi = Math.min(1 - 1e-9, pPos + 1.96 * seP);
-  const ciLowCopiesUl = -Math.log(1 - pLo) * scale;
+  // Wilson score interval for p: the Wald interval collapses to [0, 0]
+  // at p = 0 (false certainty; the rule-of-three upper bound is ~3/n)
+  // and overshoots past 1 near saturation.
+  const z = 1.96;
+  const denom = 1 + (z * z) / totalDroplets;
+  const centre = (pPos + (z * z) / (2 * totalDroplets)) / denom;
+  const half =
+    (z * Math.sqrt((pPos * (1 - pPos)) / totalDroplets + (z * z) / (4 * totalDroplets ** 2))) /
+    denom;
+  const pLo = Math.max(0, centre - half);
+  const pHi = Math.min(1 - 1e-12, centre + half);
+  const ciLowCopiesUl = -Math.log(1 - pLo) * scale + 0;
   const ciHighCopiesUl = -Math.log(1 - pHi) * scale;
   const saturationWarning = pPos > 0.95;
 

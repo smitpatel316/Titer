@@ -61,6 +61,9 @@ export function fitArrhenius(
   const eaKcalPerMol = eaKjPerMol / 4.184;
   const preExponentialA = Math.exp(fit.intercept);
   const q10At25to35 = Math.exp((eaJ / R_GAS) * (1 / 298.15 - 1 / 308.15));
+  if (!Number.isFinite(preExponentialA) || !Number.isFinite(q10At25to35) || !Number.isFinite(eaKjPerMol)) {
+    return { error: "Arrhenius result is out of range (overflow); check rate magnitudes." };
+  }
 
   const table: TableData = {
     columns: ["Parameter", "Value", "Units"],
@@ -113,6 +116,9 @@ export function fitVantHoff(
   const tRef = 298.15;
   const deltaG25KjPerMol = (deltaHJ - tRef * deltaSJPerMolK) / 1000;
   const kd25NanoMolar = Math.exp(deltaG25KjPerMol * 1000 / (R_GAS * tRef)) * 1e9;
+  if (!Number.isFinite(kd25NanoMolar) || !Number.isFinite(deltaHKjPerMol) || !Number.isFinite(deltaSJPerMolK)) {
+    return { error: "van 't Hoff result is out of range (overflow); check Kd magnitudes." };
+  }
 
   let driver: VantHoffResult["driver"];
   if (deltaHKjPerMol < 0 && deltaSJPerMolK > 0) driver = "Enthalpy + Entropy";

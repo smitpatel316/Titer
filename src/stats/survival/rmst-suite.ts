@@ -167,12 +167,24 @@ export function computeRmstComparison(input: RmstInput): RmstResult {
 
   const maxA = armA.reduce((m, o) => Math.max(m, o.time), 0);
   const maxB = armB.reduce((m, o) => Math.max(m, o.time), 0);
-  const maxTau = Math.min(maxA, maxB);
+  // If an arm's Kaplan-Meier curve reaches 0 (everyone still at risk at
+  // the last event time has the event), survival beyond that time is
+  // known to be 0, so RMST is defined for any larger tau; the
+  // no-extrapolation limit only binds arms whose KM is still > 0.
+  const tauLimit = (arm: SurvivalObs[], maxTime: number): number => {
+    const eventTimes = arm.filter((o) => o.event === 1).map((o) => o.time);
+    if (eventTimes.length === 0) return maxTime;
+    const lastEvent = Math.max(...eventTimes);
+    const atRisk = arm.filter((o) => o.time >= lastEvent).length;
+    const eventsAtLast = arm.filter((o) => o.event === 1 && o.time === lastEvent).length;
+    return eventsAtLast === atRisk ? Infinity : maxTime;
+  };
+  const maxTau = Math.min(tauLimit(armA, maxA), tauLimit(armB, maxB));
   if (maxTau <= 0) {
     return { ok: false, error: "Both arms must have follow-up time > 0." };
   }
 
-  const tau = input.tau !== undefined ? input.tau : maxTau;
+  const tau = input.tau !== undefined ? input.tau : Math.min(maxTau, Math.max(maxA, maxB));
   if (!Number.isFinite(tau) || tau <= 0) {
     return { ok: false, error: "Truncation time τ must be a finite number > 0." };
   }
@@ -189,9 +201,15 @@ export function computeRmstComparison(input: RmstInput): RmstResult {
 
   const diff = resB.rmst - resA.rmst;
   const seDiff = Math.sqrt(resA.variance + resB.variance);
-  const z = seDiff > 0 ? diff / seDiff : 0;
+  // SE = 0 with a nonzero difference (both arms deterministic) is maximal
+  // evidence against diff = 0, not p = 1.
+  const z = seDiff > 0 ? diff / seDiff : diff === 0 ? 0 : Math.sign(diff) * Infinity;
   const pValue =
-    seDiff > 0 ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z))))) : 1;
+    seDiff > 0
+      ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z)))))
+      : diff === 0
+        ? 1
+        : 0;
   const diffCi: [number, number] = [Math.max(-tau, diff - zCrit * seDiff), Math.min(tau, diff + zCrit * seDiff)];
 
   let rmstRatio: number | null = null;

@@ -35,7 +35,7 @@ import {
 import { canRevertToSaved } from "./lib/revert";
 import { copyTextToClipboard } from "./lib/clipboard-text";
 import { formatProjectReportMarkdown } from "./lib/project-report";
-import { exportProvenanceWithPanel, exportRoCrateWithPanel } from "./lib/repro-export";
+import { exportProvenanceWithPanel } from "./lib/repro-export";
 import { applyResimulation, simulateTableData } from "./stats/simulation/simulate";
 
 /** Text-editing commands go to a focused text field natively, everything else to the
@@ -587,6 +587,11 @@ export function useAppMenu(doc: DocumentActions) {
           },
           { text: "Import FlowJo Workspace…", action: () => void latest.current.doc.importWsp() },
           { text: "Update Graphs in Word/PowerPoint…", action: () => void latest.current.doc.updateOfficeGraphs() },
+          {
+            // 2.30.0: inspect first, update only the graphs picked.
+            text: "Inspect Word/PowerPoint Graphs…",
+            action: () => latest.current.store.openSelector({ kind: "office-relink" }),
+          },
           { text: "Merge…", action: () => void latest.current.doc.mergeProject() },
           {
             // Sweep 173 B1: diff against another .hlx sheet by sheet
@@ -742,16 +747,9 @@ export function useAppMenu(doc: DocumentActions) {
             // provenance + report + table CSVs, checksummed).
             text: "Export RO-Crate Archive…",
             enabled: Object.keys(nodes).length > 0,
-            action: () => {
-              const s = latest.current.store;
-              void exportRoCrateWithPanel({
-                nodes: s.nodes,
-                rootOrder: s.rootOrder,
-                childOrder: s.childOrder,
-                filePath: s.filePath,
-                projectName: s.projectName,
-              });
-            },
+            // 2.30.0: the dialog exports (title/description/scripts
+            // readme) and verifies an existing archive.
+            action: () => latest.current.store.openSelector({ kind: "ro-crate" }),
           },
           {
             // Sweep 173 B1: the provenance manifest on its own —
@@ -768,6 +766,13 @@ export function useAppMenu(doc: DocumentActions) {
                 projectName: s.projectName,
               });
             },
+          },
+          {
+            // 2.30.0: every analysis as a standalone reproducible R
+            // script, with package versions pinned.
+            text: "Export R Scripts…",
+            enabled: Object.values(nodes).some((n) => n.type === "analysis"),
+            action: () => latest.current.store.openSelector({ kind: "r-script-export" }),
           },
           sep,
           { item: "CloseWindow" },
@@ -1518,6 +1523,11 @@ export function useAppMenu(doc: DocumentActions) {
       { text: "Keyboard Shortcuts…", action: () => window.dispatchEvent(new CustomEvent("titer:open-shortcuts")) },
       { text: "Cite Titer…", action: () => window.dispatchEvent(new CustomEvent("titer:open-cite")) },
       { text: "Startup Guide…", action: () => latest.current.doc.openGuide() },
+      {
+        // 2.30.0: a privacy-redacted diagnostic bundle for bug reports.
+        text: "Redacted Diagnostic Bundle…",
+        action: () => latest.current.store.openSelector({ kind: "redacted-diag" }),
+      },
     ],
   );
   }, [

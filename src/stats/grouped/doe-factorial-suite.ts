@@ -259,8 +259,10 @@ export function analyzeDoeFactorial(input: {
       // Lenth margin of error: ME = t_{1-alpha/2, m/3} * PSE, where m is
       // the number of effects. A flat 2.5*PSE is far too liberal for the
       // small m of 2^2 / 2^3 designs (m = 3 or 7).
+      // PSE = 0 (at least half the effects exactly 0) gives ME = 0, so any
+      // nonzero effect exceeds it; only a null PSE (pure-error path) is n/a.
       const lenthMe =
-        lenthPse !== null && lenthPse > 0
+        lenthPse !== null
           ? centralTQuantile(1 - alpha / 2, rawTerms.length / 3) * lenthPse
           : null;
       return {

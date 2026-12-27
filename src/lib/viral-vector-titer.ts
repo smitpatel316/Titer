@@ -84,7 +84,7 @@ export function computeLentivirusFacsTiter(input: {
   ) {
     return { ok: false, error: "All lentivirus parameters must be finite numbers." };
   }
-  if (cellsSeeded <= 0 || virusVolUl <= 0 || dilutionFactor < 1) {
+  if (!Number.isInteger(cellsSeeded) || cellsSeeded <= 0 || virusVolUl <= 0 || dilutionFactor < 1) {
     return { ok: false, error: "Cells > 0, virus volume > 0, and dilution ≥ 1 required." };
   }
   if (percentPositive <= 0 || percentPositive >= 100) {
@@ -140,7 +140,7 @@ export function computeInVivoDose(input: {
   ) {
     return { ok: false, error: "All dosing parameters must be finite numbers." };
   }
-  if (targetVgPerKg <= 0 || animalWeightG <= 0 || stockVgPerMl <= 0 || animals < 1) {
+  if (targetVgPerKg <= 0 || animalWeightG <= 0 || stockVgPerMl <= 0 || !Number.isInteger(animals) || animals < 1) {
     return { ok: false, error: "Dose, weight, stock titer, and animal count must be positive." };
   }
 

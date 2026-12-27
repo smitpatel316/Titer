@@ -159,8 +159,15 @@ export function computeHarrellCIndex(rows: ConcordanceRow[]): HarrellCResult {
   const se = Math.sqrt(Math.max(0, jkVar));
   const ciLow = Math.max(0, cIndex - 1.96 * se);
   const ciHigh = Math.min(1, cIndex + 1.96 * se);
-  const zStat = se > 0 ? (cIndex - 0.5) / se : 0;
-  const pValue = se > 0 ? Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(zStat))))) : 1;
+  // Jackknife SE = 0 happens at C = 0 or 1 (every delete-1 fold identical):
+  // that is maximal evidence against C = 0.5, not p = 1.
+  const zStat = se > 0 ? (cIndex - 0.5) / se : cIndex === 0.5 ? 0 : Math.sign(cIndex - 0.5) * Infinity;
+  const pValue =
+    se > 0
+      ? Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(zStat)))))
+      : cIndex === 0.5
+        ? 1
+        : 0;
   const fmtP = pValue < 1e-4 && pValue > 0 ? pValue.toExponential(2) : pValue.toFixed(4);
 
   const tableData: TableData = {

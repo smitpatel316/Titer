@@ -227,7 +227,7 @@ export function AdcDarDialog({
               />
             </label>
             <label className="flex flex-col gap-1 text-secondary">
-              <span>Rxn Vol (mL)</span>
+              <span>Final Rxn Vol (mL)</span>
               <input
                 data-testid="adc-rxn-ml"
                 value={rxnMlText}

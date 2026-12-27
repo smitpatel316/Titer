@@ -17,5 +17,5 @@ test("AntimicrobialMicFicDialog computes FICI, MBC/MIC, broth series, emits Tabl
   await page.getByTestId("mic-tab-broth").click();
   await expect(page.getByTestId("mic-stock2x")).toHaveText("128.0 µg/mL");
   await page.getByTestId("mic-insert-btn").click();
-  await expect(page.locator("#created")).toHaveText("Well,Final Conc (µg/mL),2× Stock Needed (µg/mL)");
+  await expect(page.locator("#created")).toHaveText("Well,Final Conc (µg/mL),Pre-inoculum Conc (µg/mL)");
 });

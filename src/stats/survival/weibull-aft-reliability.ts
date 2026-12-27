@@ -142,7 +142,7 @@ export function fitWeibullReliability(rows: SurvivalRow[]): WeibullResult {
   if (events < 3) {
     return { ok: false, error: "At least 3 uncensored events (event=1) are required." };
   }
-  if (maxEventT - minEventT <= 1e-12) {
+  if (maxEventT <= minEventT) {
     return { ok: false, error: "Uncensored event times must not all be identical." };
   }
 
@@ -151,7 +151,9 @@ export function fitWeibullReliability(rows: SurvivalRow[]): WeibullResult {
   while (lo > 1e-4 && weibullProfileScore(rows, lo) <= 0) {
     lo *= 0.5;
   }
-  while (hi < 200 && weibullProfileScore(rows, hi) >= 0) {
+  // Tight event times (CV ~ 0.001) have shape k ~ 1000; the score is
+  // log-shift stabilized, so expansion is safe far beyond the old cap.
+  while (hi < 1e6 && weibullProfileScore(rows, hi) >= 0) {
     hi *= 2;
   }
   if (weibullProfileScore(rows, lo) <= 0 || weibullProfileScore(rows, hi) >= 0) {

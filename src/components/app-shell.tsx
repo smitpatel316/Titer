@@ -34,6 +34,9 @@ const ExportPreflightDialog = React.lazy(() =>
 const LabWorkbenchDialog = React.lazy(() =>
   import("./lab-workbench-dialog").then((m) => ({ default: m.LabWorkbenchDialog })),
 );
+const AppStateDialogs = React.lazy(() =>
+  import("./app-state-dialogs").then((m) => ({ default: m.AppStateDialogs })),
+);
 const AiConnectionsDialog = React.lazy(() =>
   import("./ai-connections-dialog").then((m) => ({ default: m.AiConnectionsDialog })),
 );
@@ -158,6 +161,10 @@ const LAZY_DIALOG_KINDS = new Set([
   "plate-import",
   "export-preflight",
   "lab-workbench",
+  "r-script-export",
+  "ro-crate",
+  "redacted-diag",
+  "office-relink",
   "ai-connections",
   "marketplace",
   "plugin-panel",
@@ -727,6 +734,16 @@ export function AppShell() {
             }}
           />
         )}
+        {keepMounted(
+          selector?.kind === "r-script-export" ||
+            selector?.kind === "ro-crate" ||
+            selector?.kind === "redacted-diag" ||
+            selector?.kind === "office-relink",
+          "r-script-export",
+          "ro-crate",
+          "redacted-diag",
+          "office-relink",
+        ) && <AppStateDialogs />}
         {keepMounted(selector?.kind === "ai-connections", "ai-connections") && <AiConnectionsDialog />}
         {keepMounted(selector?.kind === "marketplace", "marketplace") && <MarketplaceDialog />}
         {keepMounted(selector?.kind === "plugin-panel", "plugin-panel") && <PluginPanelDialog />}

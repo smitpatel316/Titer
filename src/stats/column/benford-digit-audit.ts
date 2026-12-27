@@ -95,8 +95,10 @@ export function analyzeBenfordAudit(input: {
   const termCounts = new Array<number>(10).fill(0);
 
   for (const abs of nonZero) {
-    const exp = Math.floor(Math.log10(abs));
-    const lead = Math.min(9, Math.max(1, Math.floor(abs / Math.pow(10, exp) + 1e-12)));
+    // Leading digit from the decimal string: log10/pow10 underflows
+    // for subnormal values (e.g. 5e-324).
+    const mantissaDigits = String(abs).split(/[eE]/)[0].replace(/[^0-9]/g, "").replace(/^0+/, "");
+    const lead = Math.min(9, Math.max(1, Number(mantissaDigits[0] ?? "1")));
     counts[lead - 1]++;
     // Terminal digit = last significant decimal digit as recorded
     // (12.34 -> 4, 0.00123 -> 3); rounding to units first would audit
@@ -128,9 +130,9 @@ export function analyzeBenfordAudit(input: {
     madSum += absDiff;
     const cc = Math.max(0, absDiff - 1 / (2 * n));
     const se = Math.sqrt((expectedProp * (1 - expectedProp)) / n);
-    const zStat = se > 0 ? cc / se : 0;
-    if (zStat > maxAbsZ) {
-      maxAbsZ = zStat;
+    const zStat = se > 0 ? (Math.sign(observedProp - expectedProp) * cc) / se : 0;
+    if (Math.abs(zStat) > maxAbsZ) {
+      maxAbsZ = Math.abs(zStat);
       maxZDigit = d;
     }
     digits.push({ digit: d, count, observedProp, expectedProp, zStat });
@@ -162,7 +164,7 @@ export function analyzeBenfordAudit(input: {
         `${(r.expectedProp * 100).toFixed(1)}%`,
         `z = ${r.zStat.toFixed(2)}`,
       ]),
-      ["Benford χ² (df=8)", chiSq.toFixed(3), `p = ${fmtP(pBenford)}`, `MAD = ${mad.toFixed(4)} (${conformity})`],
+      ["Benford χ² (df=8)", chiSq.toFixed(3), `p = ${fmtP(pBenford)} (${pBenford < alpha ? "reject" : "do not reject"} at α = ${alpha})`, `MAD = ${mad.toFixed(4)} (${conformity})`],
       ["Terminal Uniform χ² (df=9)", terminalChiSq.toFixed(3), `p = ${fmtP(pTerminal)}`, `α = ${alpha}`],
     ],
   };

@@ -37,8 +37,13 @@ const thaw = computePostThawRecovery({
 assert.equal(thaw.ok, true);
 assert.ok(Math.abs(thaw.viableYieldPct - 76.5) < 1e-9);
 
+// Boundary: 2x medium == stock is a valid 1:1 mix (sweep181); above refuses.
 assert.equal(
   computeCryoFreezeMix({ cellSuspensionMl: 10, targetFinalDmsoPct: 50, stockDmsoPct: 100 }).ok,
+  true,
+);
+assert.equal(
+  computeCryoFreezeMix({ cellSuspensionMl: 10, targetFinalDmsoPct: 60, stockDmsoPct: 100 }).ok,
   false,
 );
 assert.equal(

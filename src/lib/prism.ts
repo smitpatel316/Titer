@@ -3021,6 +3021,11 @@ export async function convertPrism(
           if (rm?.dfMethod !== undefined && dfMethod === undefined)
             warn(`the repeated-measures df method ${rm.dfMethod} is not transferred — Kenward-Roger is used.`);
           const factorNames = content.factorNames;
+          if (
+            factorNames?.matchedFactor !== undefined &&
+            factorNames.matchedFactor !== "Subject"
+          )
+            warn(`the matched factor name (${factorNames.matchedFactor}) is not transferred — Titer matches subjects by replicate.`);
           [nodeType, nodeParams] = [
             "mixed-effects",
             {
@@ -3030,8 +3035,8 @@ export async function convertPrism(
               interaction: content.options?.includeInteractionTerm !== false,
               dfMethod: dfMethod ?? "kenward-roger",
               fixedFactors: [
-                factorNames?.colFactor ?? "Group",
-                factorNames?.rowFactor ?? "Row",
+                factorNames?.colFactor || "Group",
+                factorNames?.rowFactor || "Row",
               ],
               sets: setNames,
             },

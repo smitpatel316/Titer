@@ -10,6 +10,19 @@ import {
   type WorkbenchCategory,
   type WorkbenchToolMeta,
 } from "../lib/lab-workbench-registry";
+// Post-2.29.0 wiring (12 engines, #799-#810).
+import { BetaRegressionPanel } from "./beta-regression-panel";
+import { CdEllipticityDialog } from "./cd-ellipticity-dialog";
+import { FirthLogisticPanel } from "./firth-logistic-panel";
+import { GibsonAssemblyDialog } from "./gibson-assembly-dialog";
+import { HtsZprimeSsmdDialog } from "./hts-zprime-ssmd-dialog";
+import { ItcThermodynamicsDialog } from "./itc-thermodynamics-dialog";
+import { KalmanFilterPanel } from "./kalman-filter-panel";
+import { MarkovChainPanel } from "./markov-chain-panel";
+import { MoranSpatialPanel } from "./moran-spatial-panel";
+import { OrdinalLogisticPanel } from "./ordinal-logistic-panel";
+import { ProteinPurificationTableDialog } from "./protein-purification-table-dialog";
+import { QnmrPurityDialog } from "./qnmr-purity-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -222,6 +235,18 @@ export function LabWorkbenchDialog({
 
   const renderInlinePanel = (id: string) => {
     switch (id) {
+      case "ordinal-logistic":
+        return <OrdinalLogisticPanel onCreateTable={createTable("Ordinal logistic regression")} />;
+      case "beta-regression":
+        return <BetaRegressionPanel onCreateTable={createTable("Beta regression")} />;
+      case "kalman-filter":
+        return <KalmanFilterPanel onCreateTable={createTable("Kalman filter")} />;
+      case "markov-chain":
+        return <MarkovChainPanel onCreateTable={createTable("Markov chain")} />;
+      case "moran-spatial":
+        return <MoranSpatialPanel onCreateTable={createTable("Spatial autocorrelation")} />;
+      case "firth-logistic":
+        return <FirthLogisticPanel onCreateTable={createTable("Firth logistic regression")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -822,6 +847,36 @@ export function LabWorkbenchDialog({
         open={openDialogId === "viral-vector-titer"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Viral Vector Titer")}
+      />
+      <QnmrPurityDialog
+        open={openDialogId === "qnmr-purity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("qNMR purity")}
+      />
+      <CdEllipticityDialog
+        open={openDialogId === "cd-ellipticity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CD ellipticity")}
+      />
+      <HtsZprimeSsmdDialog
+        open={openDialogId === "hts-zprime-ssmd"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HTS Z-prime / SSMD")}
+      />
+      <ProteinPurificationTableDialog
+        open={openDialogId === "protein-purification"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Protein purification")}
+      />
+      <GibsonAssemblyDialog
+        open={openDialogId === "gibson-assembly"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gibson assembly")}
+      />
+      <ItcThermodynamicsDialog
+        open={openDialogId === "itc-thermodynamics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ITC thermodynamics")}
       />
     </>
   );

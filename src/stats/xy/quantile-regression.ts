@@ -1,4 +1,4 @@
-// Quantile Regression: Exact 1D Check-Loss Minimization + Pairs Bootstrap (Roadmap S2-82).
+// Quantile Regression: 1D Check-Loss Minimization (grid + golden-section) + Pairs Bootstrap (Roadmap S2-82).
 import { normalCdf } from "../distributions";
 import type { TableData } from "../../store/types";
 
@@ -316,7 +316,7 @@ export function fitQuantileRegression(input: {
       ["Intercept", intercept.toFixed(4), ols.intercept.toFixed(4), `Boot SE = ${seIntercept.toFixed(4)}`],
       ["Slope", slope.toFixed(4), ols.slope.toFixed(4), `Boot SE = ${seSlope.toFixed(4)}`],
       ["Slope CI", `[${ciSlopeLow.toFixed(4)}, ${ciSlopeHigh.toFixed(4)}]`, "—", `${((1 - alpha) * 100).toFixed(0)}% pairs bootstrap`],
-      ["Slope p-value", fmtP, "—", "Two-sided Wald z-test"],
+      ["Slope p-value", fmtP, "—", "Two-sided Wald z-test (bootstrap SE); may disagree with percentile CI at small n"],
       ["Koenker–Machado R¹", pseudoR1.toFixed(4), "—", `Check loss = ${checkLoss.toFixed(3)}`],
     ],
   };

@@ -10,7 +10,7 @@ const check = (name: string, fn: () => void) => {
   console.log(`ok   ${name}`);
 };
 
-const TRUE = { a: 0.08, b: -1.1, c: 50, d: 2.5 };
+const TRUE = { a: 0.08, b: 1.1, c: 50, d: 2.5 };
 const yOf = (x: number) => (x === 0 ? TRUE.a : TRUE.d + (TRUE.a - TRUE.d) / (1 + (x / TRUE.c) ** TRUE.b));
 const CONCS = [0, 1, 5, 20, 50, 200, 1000];
 const STANDARDS: ElisaStandardPoint[] = CONCS.map((c) => ({
@@ -28,7 +28,7 @@ check("recovers exact 4PL parameters, R² > 0.9999, and 99–101% recovery", () 
   ok(!("error" in res));
   ok(res.rSquared > 0.99999, `R²=${res.rSquared}`);
   ok(Math.abs(res.params.c - 50) < 0.1, `EC50=${res.params.c}`);
-  ok(Math.abs(res.params.b - -1.1) < 0.01, `b=${res.params.b}`);
+  ok(Math.abs(res.params.b - 1.1) < 0.01, `b=${res.params.b}`);
   strictEqual(res.lloq, 1);
   strictEqual(res.uloq, 1000);
   ok(res.standards.every((s) => s.pass));

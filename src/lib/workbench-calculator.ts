@@ -170,6 +170,18 @@ import { computeAavQpcrTiter, computeInVivoDose, computeLentivirusFacsTiter } fr
 import { fitWeibullReliability } from "../stats/survival/weibull-aft-reliability";
 import { computeWlsRegression } from "../stats/xy/wls-heteroscedasticity";
 import { fitZeroInflatedPoisson } from "../stats/column/zero-inflated-poisson";
+import { fitBetaRegression } from "../stats/xy/beta-regression-suite";
+import { computeCdMre, computeCdRatio222To208, computeHelixScholtzBaldwin } from "./cd-ellipticity-calc";
+import { fitFirthLogistic } from "../stats/xy/firth-logistic-suite";
+import { computeGibsonAssembly, computeGoldenGate, computeT4Ligation } from "./gibson-assembly-calc";
+import { computeHitCalling, computeSsmd, computeZPrime } from "./hts-zprime-ssmd";
+import { computeItcDilution, computeItcThermo, computeWisemanC } from "./itc-thermodynamics-calc";
+import { runKalmanFilterSmoother } from "../stats/xy/kalman-filter-smoother";
+import { analyzeMarkovChain } from "../stats/multiple/markov-chain-suite";
+import { computeSpatialAutocorr } from "../stats/multiple/moran-spatial-autocorr";
+import { fitOrdinalLogistic } from "../stats/xy/ordinal-logistic-suite";
+import { computeA280Concentration, computeLysisYield, computePurificationTable } from "./protein-purification-table";
+import { computeQnmrPotency, computeQnmrPurity, computeQnmrRelaxation } from "./qnmr-purity-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -631,6 +643,18 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     { x: 1000, y: 10450.0 },
   ], weighting: "ols" },
   "zero-inflated-poisson": { counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 4, 3, 5, 4, 2, 3, 6, 4, 3, 5, 4, 3] },
+  "ordinal-logistic": { xs: [0,0,0,0.5,0.5,0.5,1,1,1,1.5,1.5,1.5,2,2,2,2.5,2.5,2.5,3,3,3,3.5,3.5,3.5,4,4,4,4.5,4.5,4.5,5,5,5,5.5,5.5,5.5], ys: [0,0,0,0,0,1,0,0,1,0,1,1,0,1,1,1,1,1,1,1,1,1,1,2,1,1,2,1,2,2,1,2,2,2,2,2] },
+  "beta-regression": { xs: [-2,-1.5,-1,-0.5,0,0.5,1,1.5,2,2.5], ys: [0.08,0.12,0.21,0.3,0.42,0.56,0.68,0.78,0.86,0.91] },
+  "kalman-filter": { observations: [0.2,1.1,1.8,2.6,2.9,2.4,1.6,0.7,-0.3,-1.2,-1.9,-2.4], processVariance: 0.25, observationVariance: 1.0 },
+  "markov-chain": { matrix: [[0.7,0.2,0.1],[0.3,0.4,0.3],[0.2,0.3,0.5]], steps: 30 },
+  "moran-spatial": { xs: [0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3], ys: [0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3], values: [1,1,9,9,1,1,9,9,1,1,9,9,1,1,9,9], power: 1 },
+  "firth-logistic": { xs: [1,1.5,2,2.5,3,3.5,4,4.5,5,5.5], ys: [0,0,0,0,0,1,1,1,1,1] },
+  "qnmr-purity": { ix: 2.0, istd: 2.0, nX: 1, nStd: 2, mwX: 250, mwStd: 100, massXMg: 10, massStdMg: 2, purityStdPct: 99, mode: "purity" },
+  "cd-ellipticity": { thetaMdeg: -22, mwDa: 11000, nResidues: 100, concMgMl: 0.1, pathCm: 0.1, mode: "mre" },
+  "hts-zprime-ssmd": { pos: [102,98,100,101,99], neg: [11,9,10,12,8], mode: "zprime" },
+  "protein-purification": { text: "Crude lysate, 100, 10.0, 20.0\nAffinity, 10, 4.0, 120.0\nSEC polish, 5, 2.0, 200.0", mode: "table" },
+  "gibson-assembly": { vectorBp: 5000, vectorNg: 100, insertBps: [1200,800], molarRatio: 2, mode: "gibson" },
+  "itc-thermodynamics": { kdNm: 100, deltaHKjMol: -45, tempC: 25, mode: "thermo" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -714,7 +738,10 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
           : analyzeRocCutoffs(arr(input.pairs, "pairs"), input.positive, input.options ?? input);
       case "diagnostic-accuracy": return computeDiagnosticAccuracy(input as never, input.options ?? input);
       case "risk-ratios": return computeContingencyRiskMetrics(input as never, input.options ?? input);
-      case "noninferiority-tost": return runNonInferiorityTost(input as never);
+      case "noninferiority-tost":
+        // Sweep 181: mode was passed through unvalidated; a typo
+        // silently ran the noninferiority branch (179 A4 pattern).
+        return runNonInferiorityTost({ ...input, mode: modeOf(input, ["equivalence", "noninferiority"], "noninferiority") } as never);
       case "power-suite": return computePowerSuite(input as never);
       case "survival-power":
         return modeOf(input, ["sample-size", "power-for-events"], "sample-size") === "power-for-events"
@@ -1050,9 +1077,13 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "spheroid-volume") return computeSpheroidVolume(input as never);
         return computeGrowthTgi(input as never);
       }
-      case "path-analysis": return fitPathAnalysis(arr(input.matrix, "matrix"), input.mode);
+      case "path-analysis":
+        // Sweep 181: a typo mode fit the serial model with
+        // saturated df (neither branch matched).
+        return fitPathAnalysis(arr(input.matrix, "matrix"), modeOf(input, ["serial", "saturated"], "serial") as never);
       case "permanova-distance": return analyzePermanova(input as never);
-      case "permutation-test": return analyzePermutationTest(input as never);
+      case "permutation-test":
+        return analyzePermutationTest({ ...input, mode: modeOf(input, ["two-sample", "paired"], "paired") } as never);
       case "pharmacokinetics-allometry": {
         const mode = modeOf(input, ["allometric-scaling", "fda-hed-mrsd", "mabel-dose"], "allometric-scaling");
         if (mode === "fda-hed-mrsd") return computeFdaHedMrsd(input as never);
@@ -1084,7 +1115,8 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "ridge-collinearity": return computeRidgeCollinearity(input as never);
       case "rmst-suite": return computeRmstComparison(input as never);
       case "rsm-quadratic": return fitRsmQuadratic(input as never);
-      case "seasonal-trend": return decomposeSeasonalTrend(input as never);
+      case "seasonal-trend":
+        return decomposeSeasonalTrend({ ...input, mode: modeOf(input, ["additive", "multiplicative"], "additive") } as never);
       case "segmented-regression": return fitSegmentedRegression(input as never);
       case "single-cell-depth": {
         const mode = modeOf(input, ["capture-doublets", "rare-cell-power", "sequencing-budget"], "capture-doublets");
@@ -1121,6 +1153,48 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "weibull-aft": return fitWeibullReliability(arr(input.rows, "rows"));
       case "wls-heteroscedasticity": return computeWlsRegression(input as never);
       case "zero-inflated-poisson": return fitZeroInflatedPoisson(arr(input.counts, "counts"));
+      case "ordinal-logistic": return fitOrdinalLogistic(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "beta-regression": return fitBetaRegression(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "kalman-filter": return runKalmanFilterSmoother(arr(input.observations, "observations"), input.processVariance, input.observationVariance);
+      case "markov-chain": return analyzeMarkovChain(arr(input.matrix, "matrix"), input.steps ?? 20);
+      case "moran-spatial": return computeSpatialAutocorr(arr(input.xs, "xs"), arr(input.ys, "ys"), arr(input.values, "values"), input.power ?? 1);
+      case "firth-logistic": return fitFirthLogistic(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "qnmr-purity": {
+        const mode = modeOf(input, ["purity", "potency", "relaxation"], "purity");
+        if (mode === "potency") return computeQnmrPotency(input as never);
+        if (mode === "relaxation") return computeQnmrRelaxation(input as never);
+        return computeQnmrPurity(input as never);
+      }
+      case "cd-ellipticity": {
+        const mode = modeOf(input, ["mre", "helix", "ratio"], "mre");
+        if (mode === "helix") return computeHelixScholtzBaldwin(input as never);
+        if (mode === "ratio") return computeCdRatio222To208(input as never);
+        return computeCdMre(input as never);
+      }
+      case "hts-zprime-ssmd": {
+        const mode = modeOf(input, ["zprime", "ssmd", "hit-calling"], "zprime");
+        if (mode === "ssmd") return computeSsmd(arr(input.pos, "pos"), arr(input.neg, "neg"));
+        if (mode === "hit-calling") return computeHitCalling(arr(input.values, "values"), input.threshold ?? 3, input.direction ?? "high");
+        return computeZPrime(arr(input.pos, "pos"), arr(input.neg, "neg"));
+      }
+      case "protein-purification": {
+        const mode = modeOf(input, ["table", "lysis", "a280"], "table");
+        if (mode === "lysis") return computeLysisYield(input as never);
+        if (mode === "a280") return computeA280Concentration(input as never);
+        return computePurificationTable(String(input.text ?? ""));
+      }
+      case "gibson-assembly": {
+        const mode = modeOf(input, ["gibson", "golden-gate", "t4-ligation"], "gibson");
+        if (mode === "golden-gate") return computeGoldenGate(input as never);
+        if (mode === "t4-ligation") return computeT4Ligation(input as never);
+        return computeGibsonAssembly(input as never);
+      }
+      case "itc-thermodynamics": {
+        const mode = modeOf(input, ["thermo", "wiseman", "dilution"], "thermo");
+        if (mode === "wiseman") return computeWisemanC(input as never);
+        if (mode === "dilution") return computeItcDilution(input as never);
+        return computeItcThermo(input as never);
+      }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

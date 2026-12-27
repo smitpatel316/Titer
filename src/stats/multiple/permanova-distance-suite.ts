@@ -119,7 +119,7 @@ function pairDistanceSq(a: number[], b: number[], metric: PermanovaMetric): numb
     num += Math.abs(a[j] - b[j]);
     den += a[j] + b[j];
   }
-  const d = den > 1e-15 ? num / den : 0;
+  const d = den > 0 ? num / den : 0;
   return d * d;
 }
 
@@ -202,12 +202,14 @@ export function analyzePermanova(input: {
     const ssB = Math.max(0, ssTotal - ssW);
     const msB = ssB / dfBetween;
     const msW = ssW / dfWithin;
-    const f = msW > 1e-15 ? msB / msW : msB > 1e-12 ? Infinity : 0;
+    // Exact-zero tests only: pseudo-F is scale-invariant, so absolute
+    // thresholds would zero it for data at ~1e-9 scale (d^2 ~ 1e-18).
+    const f = msW > 0 ? msB / msW : msB > 0 ? Infinity : 0;
     return { ssB, ssW, f };
   };
 
   const obs = evalPseudoF(labels);
-  const r2 = ssTotal > 1e-15 ? obs.ssB / ssTotal : 0;
+  const r2 = ssTotal > 0 ? obs.ssB / ssTotal : 0;
 
   // Deterministic permutation test
   const rng = mulberry32(seed);
@@ -221,7 +223,7 @@ export function analyzePermanova(input: {
       perm[j] = tmp;
     }
     const pf = evalPseudoF(perm);
-    if (pf.f >= obs.f - 1e-12) extreme++;
+    if (pf.f >= obs.f - 1e-12 * Math.max(1, Math.abs(obs.f))) extreme++;
   }
   const pValue = (extreme + 1) / (nPerm + 1);
 

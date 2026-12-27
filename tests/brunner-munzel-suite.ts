@@ -50,7 +50,7 @@ check("handles complete separation and rejects invalid inputs", () => {
   assert.ok(comp.ok);
   assert.equal(comp.completeSeparation, true);
   assert.equal(comp.pHat, 1);
-  assert.equal(comp.pValue, 0);
+  assert.equal(comp.pValue, 0.1); // exact permutation floor 2/C(6,3), sweep181
 
   assert.equal(analyzeBrunnerMunzel({ groupX: [1, 2], groupY: [3, 4, 5] }).ok, false);
   assert.equal(parseStrictNumberList("").ok, false);

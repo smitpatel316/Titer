@@ -301,6 +301,12 @@ export function analyzeKrippendorffAlpha(input: {
     }
   }
   const bootValid = bootAlphas.length;
+  if (nBoot > 0 && bootValid < 0.8 * nBoot) {
+    return {
+      ok: false,
+      error: `Too many degenerate bootstrap resamples (${bootValid}/${nBoot} valid); alpha CI is not estimable.`,
+    };
+  }
   const bootMean =
     bootValid > 0 ? bootAlphas.reduce((a, v) => a + v, 0) / bootValid : stats.alpha;
   const bootSe =

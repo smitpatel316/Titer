@@ -12,7 +12,8 @@ assert.equal(expFit.ok, true);
 assert.ok(Math.abs(expFit.xi) < 0.2, `expected |xi| < 0.2, got ${expFit.xi}`);
 assert.ok(Math.abs(expFit.sigma - 5) < 1.2, `expected sigma ~ 5, got ${expFit.sigma}`);
 assert.ok(expFit.rl10 < expFit.rl50 && expFit.rl50 < expFit.rl100);
-assert.ok(expFit.exceedanceProb(10) === 1);
+assert.ok(Math.abs(expFit.exceedanceProb(10) - expFit.zeta) < 1e-12); // P(X > u) = zeta, not 1 (sweep 181)
+assert.ok(Number.isNaN(expFit.exceedanceProb(5))); // below threshold: POT model does not identify it
 assert.ok(expFit.exceedanceProb(15) < expFit.zeta);
 
 // Check 2: Heavy-tailed Pareto sample yields xi > 0.15 and Heavy Tail classification

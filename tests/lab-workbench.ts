@@ -19,10 +19,10 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 164 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 164);
+check("registry has 176 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 176);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 164);
+  assert.equal(ids.size, 176);
   // Sweep 180 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
@@ -42,10 +42,10 @@ check("registry has 164 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 23);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 41);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 24);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 46);
   assert.equal(byCategory.get("Clinical & Method Comparison"), 19);
-  assert.equal(byCategory.get("Statistics & Power"), 75);
+  assert.equal(byCategory.get("Statistics & Power"), 81);
   assert.equal(byCategory.get("Publishing & QC"), 6);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -60,7 +60,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   );
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 41);
+  assert.equal(byCat.length, 46);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");
@@ -105,7 +105,7 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   assert.ok(whatsNew.includes(`hub of ${WORKBENCH_TOOLS.length} tools`));
   // Only the newest entry must not claim unwired tools; historical
   // entries legitimately describe their own release.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.28.0"'));
+  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.29.0"'));
   assert.ok(!newest.includes("not yet reachable"));
   const totalMatch = whatsNew.match(/(\d+) MCP tools, (\d+) on by default/);
   assert.ok(totalMatch, "whats-new MCP count claim missing");
@@ -128,20 +128,11 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
   // so it cannot silently outlive the wiring. On main without either
   // branch this pin fails listing all 40 dead suites (by design).
   const KNOWN_UNWIRED_680: string[] = []; // union done in 2.28.0; post-2.28 tail wired 2.29.0 (164 tools)
-  // Pre-existing zero-caller components that are not workbench suites
-  // (found by this pin, sweep 179). Triaged 2.29.0: all six need app
-  // state (project/graph/doc/bundle inputs), not hub calculator data —
-  // wiring them into the hub with invented inputs would be demo-data
-  // dishonesty. Shell integration is its own batch; remove entries as
-  // each lands there.
-  const EXCLUDED_PREEXISTING = [
-    "hybrid-export-dialog",
-    "office-relink-dialog",
-    "r-script-dialog",
-    "redacted-diag-dialog",
-    "ro-crate-dialog",
-    "script-preview-panel",
-  ];
+  // The six app-state dialogs (hybrid-export, office-relink,
+  // r-script, redacted-diag, ro-crate, script-preview) were wired
+  // into the shell in 2.30.0 with real project/graph/doc state —
+  // no exclusions remain.
+  const EXCLUDED_PREEXISTING: string[] = [];
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`],

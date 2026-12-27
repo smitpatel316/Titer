@@ -229,9 +229,13 @@ export const CAP_REGISTRY: readonly CapEntry[] = [
 ];
 
 /** Exported parse/import functions whose input is a single cell, key,
- *  setting, or already-validated value — bounded by the caller, no
- *  file/network surface. A new parser must be added here with that
- *  justification or declared in CAP_REGISTRY with a real cap. */
+ *  setting, already-validated value, or text the user types/pastes
+ *  into their own workbench panel field — no file/network surface
+ *  (sweep 181: 62 pasted-panel-table exemptions added in 2.28/2.29
+ *  did not meet the old single-cell wording; they are uncapped
+ *  self-paste, not a hostile-input surface). A parser reachable
+ *  from a file, network, clipboard, or MCP payload must instead be
+ *  declared in CAP_REGISTRY with a real cap. */
 export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/cell-colors.ts:parseResultCellBackgroundKey": "one result-cell key",
   "src/lib/enzyme-assay-prep.ts:parseStrictFinite": "one panel field",
@@ -411,6 +415,25 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/views/analyses/wizards/types.ts:parseRequiredNonNegative": "one wizard field text",
   "src/views/analyses/wizards/types.ts:parseGroupLevels": "one wizard field text",
   "src/views/analyses/wizards/types.ts:parseSelectTransformEquation": "one wizard field text",
+  "src/lib/cd-ellipticity-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/gibson-assembly-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/hts-zprime-ssmd.ts:parseStrictFinite": "one panel field",
+  "src/lib/hts-zprime-ssmd.ts:parseNumberList": "one pasted panel table/list",
+  "src/lib/itc-thermodynamics-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/protein-purification-table.ts:parseStrictFinite": "one panel field",
+  "src/lib/qnmr-purity-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/markov-chain-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/markov-chain-suite.ts:parseTransitionMatrix": "one pasted panel table/list",
+  "src/stats/multiple/moran-spatial-autocorr.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/moran-spatial-autocorr.ts:parseSpatialText": "one pasted panel table/list",
+  "src/stats/xy/beta-regression-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/beta-regression-suite.ts:parseProportionText": "one pasted panel table/list",
+  "src/stats/xy/firth-logistic-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/firth-logistic-suite.ts:parseBinaryText": "one pasted panel table/list",
+  "src/stats/xy/kalman-filter-smoother.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/kalman-filter-smoother.ts:parseSeries": "one pasted panel table/list",
+  "src/stats/xy/ordinal-logistic-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/ordinal-logistic-suite.ts:parseOrdinalText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

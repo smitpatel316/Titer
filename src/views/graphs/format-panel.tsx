@@ -141,6 +141,8 @@ interface Props extends SectionContext {
   onCopy: (dpi: Resolution, colorMode: ColorMode, widthIn?: number, transparentBackground?: boolean) => void;
   /** Copy as SVG / as a paste-ready PNG at 300 DPI (parity/clipboard-svg-png300), at the export's final width, each taking the transparent-background choice above. */
   onCopySvg?: (widthIn?: number, transparentBackground?: boolean) => void;
+  /** Hybrid dense-scatter SVG export dialog (2.30.0). */
+  onHybridExport?: () => void;
   onCopyPng?: (widthIn?: number, transparentBackground?: boolean) => void;
   /** The table's series, in order: each shown one takes its place's color. */
   allSeries: string[];
@@ -1542,6 +1544,15 @@ export function FormatPanel(props: Props) {
             Copy as PDF
           </Button>
         </div>
+        {props.onHybridExport && (
+          <Button
+            className="w-full"
+            disabled={!props.canExport}
+            onClick={() => props.onHybridExport!()}
+          >
+            Hybrid SVG (dense points)…
+          </Button>
+        )}
         {(props.onCopySvg || props.onCopyPng) && (
           <div className="flex gap-2">
             {props.onCopySvg && (

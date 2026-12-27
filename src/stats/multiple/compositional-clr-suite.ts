@@ -86,7 +86,12 @@ export function parseCompositionalTable(
 
   if (partNames.length === colsExpected && hasRowLabels) {
     partNames = partNames.slice(1);
-  } else if (partNames.length !== nParts) {
+  } else if (partNames.length !== 0 && partNames.length !== nParts) {
+    return {
+      ok: false,
+      error: `Header has ${partNames.length} names but data rows have ${nParts} parts; fix the header instead of silently renaming parts.`,
+    };
+  } else if (partNames.length === 0) {
     partNames = Array.from({ length: nParts }, (_, j) => `P${j + 1}`);
   }
 
@@ -134,22 +139,26 @@ export function analyzeCompositionalClr(input: {
     if (!Array.isArray(row) || row.length !== nParts) {
       return { ok: false, error: `Row ${i + 1} expected ${nParts} parts.` };
     }
-    let rowSum = 0;
+    let rowMax = 0;
     for (let j = 0; j < nParts; j++) {
       const v = row[j];
       if (!Number.isFinite(v) || v < 0) {
         return { ok: false, error: `Sample ${sampleNames[i]}, part ${partNames[j]} must be non-negative finite.` };
       }
-      rowSum += v;
+      if (v > rowMax) rowMax = v;
     }
-    if (rowSum <= 0) {
+    if (rowMax <= 0) {
       return { ok: false, error: `Sample ${sampleNames[i]} sums to zero.` };
     }
+    // Scale by the max part before summing: huge parts (1e308) would
+    // overflow the raw row sum to Infinity and close to all-zero.
+
     // Close first, then replace zeros relative to the smallest positive
     // part (pseudocount x that part). An absolute pseudocount added before
     // closure breaks scale invariance: [0, 0.001, 0.001] and [0, 1000, 1000]
     // are the same composition but got closed zero shares of 99.6% vs 0.025%.
-    const rawClosed = row.map((v) => v / rowSum);
+    const scaledSum = row.reduce((a, v) => a + v / rowMax, 0);
+    const rawClosed = row.map((v) => v / rowMax / scaledSum);
     const minPositive = Math.min(...rawClosed.filter((p) => p > 0));
     const replaced = rawClosed.map((p) => {
       if (p === 0) {

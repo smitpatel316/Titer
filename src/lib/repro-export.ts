@@ -31,7 +31,7 @@ export async function exportRoCrateWithPanel(project: ReproExportProject): Promi
     const path = await pickSavePath("Export RO-Crate Archive", `${stem} RO-Crate.zip`, "RO-Crate Archive", "zip");
     if (path === null) return;
     const { bytes, files } = await roCrateExport(
-      { nodes: project.nodes, rootOrder: project.rootOrder, childOrder: project.childOrder },
+      project,
       { title: stem },
     );
     await writeFile(path, bytes);
