@@ -9,6 +9,6 @@ test("WelchAnovaPanel computes Welch/Ordinary ANOVA, effect sizes, and emits tab
   await page.getByTestId("wa-adj").selectOption("bonferroni");
   await page.getByTestId("wa-create-table").click();
   await expect(page.locator("#created")).toHaveText(
-    "Pair,Mean Diff,SE,df,t,Raw p,Adj p (bonferroni),Significant",
+    "Pair,Mean Diff,SE,df,t,Raw p,Adj p (bonferroni),Unadjusted 95% CI,Significant",
   );
 });
