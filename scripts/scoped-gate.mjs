@@ -98,6 +98,7 @@ const legs = new Map([
   ["manuscript-stats", [npm, "run", "test:manuscript-stats"]],
   ["oligo-pcr", [npm, "run", "test:oligo-pcr"]],
   ["lab-workbench", [npm, "run", "test:lab-workbench"]],
+  ["sweep180", [npm, "run", "test:sweep180"]],
   ["workbench-calculator-mcp", [npm, "run", "test:workbench-calculator-mcp"]],
   ["weighted-kappa", [npm, "run", "test:weighted-kappa"]],
   ["fdr-qvalue-suite", [npm, "run", "test:fdr-qvalue-suite"]],

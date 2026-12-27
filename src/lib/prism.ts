@@ -2992,6 +2992,50 @@ export async function convertPrism(
               sets: setNames,
             },
           ];
+        } else if (design === "REPEATED_MEASURES_BY_COLS") {
+          // Seq963d specimen: subjects matched across the column
+          // groups (replicate k is the same subject in every group),
+          // both factors categorical, missing cells kept — Prism's
+          // mixed-effects REML model, not the split-plot ANOVA (which
+          // drops incomplete subjects). Titer's mixed-effects engine
+          // with a categorical repeated factor is that model.
+          const rm = content.repeatedMeasures;
+          if (rm?.method !== undefined && rm.method !== "OPTIONAL")
+            warn(`the repeated-measures method ${rm.method} is not transferred — Titer fits the REML mixed-effects model.`);
+          if (rm?.zeroRandomEffect !== undefined && rm.zeroRandomEffect !== "DO_NOT_OMIT_FROM_MODEL")
+            warn(`the repeated-measures zeroRandomEffect ${rm.zeroRandomEffect} is not transferred — Titer does not omit the zero random effect.`);
+          if (rm?.useInitialValuesFromGLM !== undefined && rm.useInitialValuesFromGLM !== true)
+            warn("the repeated-measures useInitialValuesFromGLM setting is not transferred.");
+          if (rm?.removeNonPositiveRandomEffects !== undefined && rm.removeNonPositiveRandomEffects !== false)
+            warn("the repeated-measures removeNonPositiveRandomEffects setting is not transferred.");
+          if (content.postTests?.type && content.postTests.type !== "NO_TESTS")
+            warn("the post-hoc comparisons are not transferred — the mixed-effects model imports without comparisons.");
+          const dfMethod =
+            rm?.dfMethod === "KENWARD_ROGER"
+              ? "kenward-roger"
+              : rm?.dfMethod === "SATTERTHWAITE"
+                ? "satterthwaite"
+                : rm?.dfMethod === "LEGACY"
+                  ? "legacy"
+                  : undefined;
+          if (rm?.dfMethod !== undefined && dfMethod === undefined)
+            warn(`the repeated-measures df method ${rm.dfMethod} is not transferred — Kenward-Roger is used.`);
+          const factorNames = content.factorNames;
+          [nodeType, nodeParams] = [
+            "mixed-effects",
+            {
+              randomStructure: "intercept",
+              subjectId: "replicate",
+              repeatedFactor: "categorical",
+              interaction: content.options?.includeInteractionTerm !== false,
+              dfMethod: dfMethod ?? "kenward-roger",
+              fixedFactors: [
+                factorNames?.colFactor ?? "Group",
+                factorNames?.rowFactor ?? "Row",
+              ],
+              sets: setNames,
+            },
+          ];
         }
       }
       if (!nodeType || !nodeParams) {

@@ -1,8 +1,5 @@
 // Sweep cycle 180 lane A pins (wiring / claims / Prism tranche).
-// UNRUN at PR time per lane instructions — run before merge/drain.
-// Drain wiring owed (sweep-179 precedent, cf. #693 -> #702): add a
-// test:sweep180-wiring-claims script, chain it, and add a scoped-gate
-// leg when this lands.
+// Wired at 2.29.0 drain: test:sweep180 script, chained, scoped leg.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { WORKBENCH_TOOLS } from "../../src/lib/lab-workbench-registry";
@@ -27,10 +24,10 @@ check("A2: whats-new 2.27.0 does not claim every calculator since 2.25.0", () =>
   assert.ok(whatsNew.includes("Correction (sweep 180)"));
 });
 
-check("registry = hub dispatch = MCP adapter/examples (63, set-equal)", () => {
+check("registry = hub dispatch = MCP adapter/examples (164, set-equal)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 63);
-  assert.equal(new Set(ids).size, 63);
+  assert.equal(ids.length, 164);
+  assert.equal(new Set(ids).size, 164);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   for (const id of ids) {

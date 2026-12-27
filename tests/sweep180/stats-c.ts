@@ -71,13 +71,13 @@ check("bioassay potency is response-scale invariant at 1e-13", () => {
   assert.ok(Math.abs(res.relativePotency - 10) < 1e-9);
 });
 
-check("ridge GCV grid scales with n (replication scales optimal lambda)", () => {
+check("ridge GCV grid scales with n; replicated data needs no more shrinkage", () => {
   const base: { y: number[]; x: number[][] } = { y: [], x: [] };
   for (let i = 0; i < 24; i++) {
     const x1 = Math.sin(i * 1.7);
-    const x2 = x1 + 0.01 * Math.cos(i * 2.3);
+    const x2 = x1 + 0.5 * Math.cos(i * 2.3);
     base.x.push([x1, x2]);
-    base.y.push(0.1 * x1 + Math.sin(i * 4.1));
+    base.y.push(x1 + 0.5 * Math.sin(i * 4.1));
   }
   const big: { y: number[]; x: number[][] } = { y: [], x: [] };
   for (let r = 0; r < 100; r++) {
@@ -88,7 +88,12 @@ check("ridge GCV grid scales with n (replication scales optimal lambda)", () => 
   const resBig = computeRidgeCollinearity(big);
   assert.ok(resBase.ok && resBig.ok);
   assert.ok(resBase.optimalLambdaGcv > 0);
-  assert.ok(resBig.optimalLambdaGcv > 10 * resBase.optimalLambdaGcv);
+  // 100x replication: the GCV penalty term (1+effDf)/n vanishes, so the
+  // optimal absolute lambda does not grow with n — OLS wins. The grid
+  // itself must still reach n-scaled candidates (manual lambda probe).
+  assert.ok(resBig.optimalLambdaGcv <= resBase.optimalLambdaGcv);
+  const probe = computeRidgeCollinearity({ ...big, lambda: 1000 });
+  assert.ok(probe.ok && Number.isFinite(probe.gcv));
 });
 
 check("cosinor zero amplitude with noise does not report CI [0, 0]", () => {

@@ -1865,6 +1865,12 @@ export interface MixedEffectsParams {
    *  factor-coded model (S2-3). Omitted or "none" leaves the continuous-time
    *  fit and output completely untouched. */
   posthoc?: "none" | "tukey" | "sidak" | "holm-sidak" | "bonferroni" | "dunnett" | "fdr";
+  /** How the repeated-measure factor enters the fixed effects: a
+   *  continuous trend (default, omitted — saved analyses unchanged) or
+   *  categorical levels, Prism's two-way repeated-measures-by-columns
+   *  model where both factors are categorical and subjects are matched
+   *  across the column groups. */
+  repeatedFactor?: "continuous" | "categorical";
   /** Control level label used when `posthoc` is "dunnett" (defaults to the
    *  first repeated-measure level). */
   control?: string;
