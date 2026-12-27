@@ -24,7 +24,7 @@ export function ProteinTffA280Dialog({
   // Tab 1: Diafiltration
   const [dV0, setDV0] = useState("50");
   const [dN, setDN] = useState("5");
-  const [dS, setDS] = useState("0");
+  const [dS, setDS] = useState("1");
   const [dTarget, setDTarget] = useState("99");
 
   // Tab 2: Ultrafiltration
