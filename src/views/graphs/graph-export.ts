@@ -375,6 +375,39 @@ export function exportAndPreflightSvg(
   return { bytes, preflight };
 }
 
+/** Hybrid dense-scatter export inputs (2.30.0): the graph as vector SVG
+ *  plus a 600-DPI raster PNG of the same draw, for the hybrid dialog to
+ *  compose (vector axes/text, raster points). Over the vector shape cap
+ *  the SVG leg refuses loudly (VectorExportError) — the raster PDF/PNG
+ *  paths remain the dense-graph export there. */
+export async function renderHybridExportInputs(
+  el: HTMLElement,
+  size: Size,
+  plotBox: { x: number; y: number; width: number; height: number },
+  objects?: DrawingObjectsExport,
+): Promise<{
+  vectorSvg: string;
+  rasterPngBase64: string;
+  plotBox: { x: number; y: number; width: number; height: number };
+  pointCount: number;
+}> {
+  const drawn = el as HTMLElement & { data: unknown[] };
+  const pointCount = exportShapeCount(vectorTraces(withoutSelection(drawn.data)));
+  const svg = await toImage(el, size, "svg", "600", "color", "24bit", false, objects);
+  const png = await toImage(el, size, "png", "600", "color", "24bit", false, objects);
+  const bytes = new Uint8Array(await png.blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return {
+    vectorSvg: await svg.blob.text(),
+    rasterPngBase64: btoa(binary),
+    plotBox,
+    pointCount,
+  };
+}
+
 export async function saveGraphImage(
   el: HTMLElement,
   size: Size,

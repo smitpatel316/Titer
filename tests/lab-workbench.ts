@@ -128,20 +128,11 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
   // so it cannot silently outlive the wiring. On main without either
   // branch this pin fails listing all 40 dead suites (by design).
   const KNOWN_UNWIRED_680: string[] = []; // union done in 2.28.0; post-2.28 tail wired 2.29.0 (164 tools)
-  // Pre-existing zero-caller components that are not workbench suites
-  // (found by this pin, sweep 179). Triaged 2.29.0: all six need app
-  // state (project/graph/doc/bundle inputs), not hub calculator data —
-  // wiring them into the hub with invented inputs would be demo-data
-  // dishonesty. Shell integration is its own batch; remove entries as
-  // each lands there.
-  const EXCLUDED_PREEXISTING = [
-    "hybrid-export-dialog",
-    "office-relink-dialog",
-    "r-script-dialog",
-    "redacted-diag-dialog",
-    "ro-crate-dialog",
-    "script-preview-panel",
-  ];
+  // The six app-state dialogs (hybrid-export, office-relink,
+  // r-script, redacted-diag, ro-crate, script-preview) were wired
+  // into the shell in 2.30.0 with real project/graph/doc state —
+  // no exclusions remain.
+  const EXCLUDED_PREEXISTING: string[] = [];
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`],

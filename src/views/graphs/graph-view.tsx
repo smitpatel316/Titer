@@ -64,8 +64,12 @@ import { addForestPlot } from "./forest-plot";
 import { addEstimationPlot } from "./estimation-plot";
 import { coxSurvivalColumns } from "./survival";
 import { FormatPanel } from "./format-panel";
-import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, saveGraphImage, sendGraphToOffice } from "./graph-export";
+import { copyGraphImage, copyGraphPng, copyGraphSvg, drawSizeAtWidth, renderHybridExportInputs, saveGraphImage, sendGraphToOffice } from "./graph-export";
+const HybridExportDialog = React.lazy(() =>
+  import("../../components/hybrid-export-dialog").then((m) => ({ default: m.HybridExportDialog })),
+);
 import { officeEmbedData, officeProjectBytes } from "../../store/mcp-export";
+import { alert, pickSavePath, writeFile } from "../../native";
 import { addNote, applyAdditionalTicks, applyAxisLabelExtras, applyAxisReversal, applyAxisVisibility, applyBarHover, applyMinorTicks, applyPlotOrder, applyScaleBars, applyShowLegend, DENSE_NOTE_NAME, applyDateAxis, applyNumberFormats, fitLabels, grandStatParts, hasTableXAxis, INK, labelOnAxes, MOVABLE, marginsFor, movedText, paintOf, pointsOverAxes, refLineParts, resizeBoth, rightYDataset, rowValues, unlinkedAnalysisNote, withCaps, withTitle } from "./plot-helpers";
 import { renameDataSetByName } from "../../lib/dataset-manager";
 import { applyAxisBreaks, type AxisBreakDisplays } from "./axis-breaks";
@@ -342,6 +346,12 @@ export function GraphView({ node }: { node: ProjectNode }) {
   // The margins Plotly drew, which grow for long labels and place the resize grab
   // zones on the real axes.
   const [margins, setMargins] = React.useState<Margins | null>(null);
+  const [hybridInputs, setHybridInputs] = React.useState<{
+    vectorSvg: string;
+    rasterPngBase64: string;
+    plotBox: { x: number; y: number; width: number; height: number };
+    pointCount: number;
+  } | null>(null);
   const [newLineAt, setNewLineAt] = React.useState(0);
 
   // ── Data ─────────────────────────────────────────────────────────────
@@ -2296,6 +2306,29 @@ export function GraphView({ node }: { node: ProjectNode }) {
               copyGraphPng(plottedRef.current, draw, transparentBackground ?? false, graphDrawingObjectsExport(node));
             }
           }}
+          onHybridExport={() => {
+            if (!plottedRef.current) return;
+            const mm = margins ?? marginsFor(options);
+            void renderHybridExportInputs(
+              plottedRef.current,
+              size,
+              {
+                x: mm.l,
+                y: mm.t,
+                width: Math.max(1, size.width - mm.l - mm.r),
+                height: Math.max(1, size.height - mm.t - mm.b),
+              },
+              graphDrawingObjectsExport(node),
+            )
+              .then(setHybridInputs)
+              .catch((err: unknown) =>
+                void alert(
+                  "Couldn't Prepare Hybrid Export",
+                  err instanceof Error ? err.message : String(err),
+                  "error",
+                ),
+              );
+          }}
           onSendToOffice={(target, dpi, options) =>
             plottedRef.current &&
             sendGraphToOffice(plottedRef.current, size, target, dpi, node.name, {
@@ -2821,6 +2854,31 @@ export function GraphView({ node }: { node: ProjectNode }) {
         </div>
         {/* Selected Text (2.0.20 F13): the dialog for the text element picked
             on this graph — one store update, one Undo step, via `set`. */}
+        {hybridInputs && (
+          <React.Suspense fallback={null}>
+            <HybridExportDialog
+              open
+              onClose={() => setHybridInputs(null)}
+              pointCount={hybridInputs.pointCount}
+              vectorSvg={hybridInputs.vectorSvg}
+              rasterPngBase64={hybridInputs.rasterPngBase64}
+              plotBox={hybridInputs.plotBox}
+              onExportHybrid={(result) => {
+                void (async () => {
+                  const path = await pickSavePath(
+                    "Export Hybrid SVG",
+                    `${node.name.replace(/[/:]/g, "-")}-hybrid.svg`,
+                    "SVG",
+                    "svg",
+                  );
+                  if (!path) return;
+                  await writeFile(path, result.svg);
+                  setHybridInputs(null);
+                })();
+              }}
+            />
+          </React.Suspense>
+        )}
         {textSelection && selectedText.dialogOpen && (
           <SelectedTextDialog
             label={GRAPH_TEXT_ELEMENT_LABELS[textSelection.element]}

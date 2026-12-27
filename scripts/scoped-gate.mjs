@@ -100,6 +100,7 @@ const legs = new Map([
   ["lab-workbench", [npm, "run", "test:lab-workbench"]],
   ["sweep180", [npm, "run", "test:sweep180"]],
   ["sweep181", [npm, "run", "test:sweep181"]],
+  ["app-state-dialogs", [npm, "run", "test:app-state-dialogs"]],
   ["adc-dar-calculator", [npm, "run", "test:adc-dar-calculator"]],
   ["antimicrobial-mic-fic", [npm, "run", "test:antimicrobial-mic-fic"]],
   ["box-cox-yeo-johnson", [npm, "run", "test:box-cox-yeo-johnson"]],
