@@ -67,7 +67,7 @@ export function parseMultipleRegressionTable(
   let startRow = 0;
   const firstTokens = lines[0].split(/[,\t;\s]+/);
   let featureNames: string[] = [];
-  if (firstTokens.some((t) => parseStrictFinite(t) === null)) {
+  if (firstTokens.every((t) => parseStrictFinite(t) === null)) {
     if (firstTokens.length < 3) {
       return { ok: false, error: "Header must include y and at least 2 predictors." };
     }
@@ -101,6 +101,9 @@ export function parseMultipleRegressionTable(
   }
 
   const p = cols - 1;
+  if (startRow === 1 && featureNames.length !== p) {
+    return { ok: false, error: `Header has ${featureNames.length + 1} columns but data rows have ${cols}.` };
+  }
   if (featureNames.length !== p) {
     featureNames = Array.from({ length: p }, (_, i) => `X${i + 1}`);
   }
@@ -250,7 +253,7 @@ export function computeRidgeCollinearity(input: RidgeCollinearityInput): RidgeCo
   const meanY = y.reduce((a, b) => a + b, 0) / n;
   const yc = y.map((v) => v - meanY);
   const ssTotY = yc.reduce((a, v) => a + v * v, 0);
-  if (ssTotY <= 1e-15) {
+  if (ssTotY === 0) {
     return { ok: false, error: "Outcome y has zero variance." };
   }
 
@@ -260,7 +263,7 @@ export function computeRidgeCollinearity(input: RidgeCollinearityInput): RidgeCo
     const mean = x.reduce((a, row) => a + row[j], 0) / n;
     const ss = x.reduce((a, row) => a + (row[j] - mean) ** 2, 0);
     const sd = Math.sqrt(ss / (n - 1));
-    if (sd <= 1e-12) {
+    if (sd === 0) {
       return { ok: false, error: `Predictor "${featureNames[j]}" has zero variance.` };
     }
     meansX[j] = mean;
@@ -317,10 +320,12 @@ export function computeRidgeCollinearity(input: RidgeCollinearityInput): RidgeCo
     return { ok: false, error: "OLS system could not be solved due to rank deficiency." };
   }
 
-  // 41-point log-spaced GCV grid including 0
+  // 41-point log-spaced GCV grid including 0. Z'Z entries scale with
+  // (n - 1), so the grid must scale with n or large samples can never
+  // reach the GCV-optimal penalty.
   const grid: number[] = [0];
   for (let i = 0; i < 40; i++) {
-    grid.push(Math.pow(10, -3 + (6 * i) / 39));
+    grid.push((n - 1) * Math.pow(10, -3 + (6 * i) / 39));
   }
   let optimalLambdaGcv = 0;
   let bestGcv = olsFit.gcv;

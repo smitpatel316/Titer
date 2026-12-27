@@ -1,5 +1,5 @@
 // DoE 2^2 & 2^3 Full Factorial Effects, Pareto Ranking & Curvature Analyzer (Roadmap S2-76).
-import { centralTCdf } from "../distributions";
+import { centralTCdf, centralTQuantile } from "../distributions";
 import type { TableData } from "../../store/types";
 
 export interface DoeRun {
@@ -68,7 +68,7 @@ export function parseDoeRuns(
   let start = 0;
   let factorNames: string[] = [];
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 3 && first.length !== 4) {
       return { ok: false, error: "Header must have 2 or 3 factors plus response (3 or 4 columns)." };
     }
@@ -108,6 +108,9 @@ export function parseDoeRuns(
     runs.push({ levels, response: vals[cols - 1] });
   }
   const k = cols - 1;
+  if (start === 1 && factorNames.length !== k) {
+    return { ok: false, error: `Header has ${factorNames.length + 1} columns but data rows have ${cols}.` };
+  }
   if (factorNames.length !== k) {
     factorNames = Array.from({ length: k }, (_, i) => String.fromCharCode(65 + i));
   }
@@ -234,15 +237,15 @@ export function analyzeDoeFactorial(input: {
     .map((t) => {
       if (seEffPe !== null) {
         const tStat =
-          seEffPe > 1e-15
+          seEffPe > 0
             ? t.effect / seEffPe
-            : Math.abs(t.effect) > 1e-12
+            : t.effect !== 0
               ? Math.sign(t.effect) * 1e12
               : 0;
         const pValue =
-          seEffPe > 1e-15
+          seEffPe > 0
             ? Math.min(1, Math.max(0, 2 * (1 - centralTCdf(Math.abs(tStat), dfPe))))
-            : Math.abs(t.effect) > 1e-12
+            : t.effect !== 0
               ? 0
               : 1;
         return {
@@ -253,12 +256,19 @@ export function analyzeDoeFactorial(input: {
           significant: pValue < alpha,
         };
       }
+      // Lenth margin of error: ME = t_{1-alpha/2, m/3} * PSE, where m is
+      // the number of effects. A flat 2.5*PSE is far too liberal for the
+      // small m of 2^2 / 2^3 designs (m = 3 or 7).
+      const lenthMe =
+        lenthPse !== null && lenthPse > 0
+          ? centralTQuantile(1 - alpha / 2, rawTerms.length / 3) * lenthPse
+          : null;
       return {
         ...t,
         se: lenthPse,
         tStat: null,
         pValue: null,
-        significant: lenthPse !== null && lenthPse > 0 ? Math.abs(t.effect) > 2.5 * lenthPse : false,
+        significant: lenthMe !== null ? Math.abs(t.effect) > lenthMe : false,
       };
     })
     .sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
@@ -269,11 +279,11 @@ export function analyzeDoeFactorial(input: {
     const seCurv = Math.sqrt(
       pureErrorVariance * (1 / nCenter + sumInvNc / (nCornerTypes * nCornerTypes)),
     );
-    if (seCurv > 1e-15) {
+    if (seCurv > 0) {
       const tCurv = curvature / seCurv;
       pCurvature = Math.min(1, Math.max(0, 2 * (1 - centralTCdf(Math.abs(tCurv), dfPe))));
     } else {
-      pCurvature = Math.abs(curvature) > 1e-12 ? 0 : 1;
+      pCurvature = curvature !== 0 ? 0 : 1;
     }
   }
 

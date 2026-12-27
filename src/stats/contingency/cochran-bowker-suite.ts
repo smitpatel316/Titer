@@ -181,8 +181,8 @@ export function parseSquareCounts(
         return { ok: false, error: `Row ${r + 1}, col ${c + 1} is empty.` };
       }
       const n = Number(tokens[c]);
-      if (!Number.isFinite(n) || n < 0) {
-        return { ok: false, error: `Row ${r + 1}, col ${c + 1} must be a finite number >= 0.` };
+      if (!Number.isInteger(n) || n < 0) {
+        return { ok: false, error: `Row ${r + 1}, col ${c + 1} must be an integer count >= 0.` };
       }
       row.push(n);
     }
@@ -204,8 +204,8 @@ export function computeBowkerSymmetry(input: { matrix: number[][] }): BowkerResu
     }
     for (let j = 0; j < k; j++) {
       const v = matrix[i][j];
-      if (!Number.isFinite(v) || v < 0) {
-        return { ok: false, error: "All matrix counts must be finite numbers >= 0." };
+      if (!Number.isInteger(v) || v < 0) {
+        return { ok: false, error: "All matrix counts must be integer counts >= 0." };
       }
       total += v;
     }
