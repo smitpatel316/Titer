@@ -41,20 +41,38 @@ check("Weibull MLE recovers shape ≈ 2.0 and scale ≈ 10.0 on Weibull quantile
   assert.ok(res.weibullMedianCiHigh > res.weibullMedian);
 });
 
-check("refuses fewer than 2 events or non-positive times loudly", () => {
-  assert.ok(
-    "error" in
-      fitParametricSurvival([
-        { time: 5, event: 1 },
-        { time: 10, event: 0 },
-      ]),
-  );
+check("sweep179 C16: 1 event fits Exponential only; non-positive times refused", () => {
+  const one = fitParametricSurvival([
+    { time: 5, event: 1 },
+    { time: 10, event: 0 },
+  ]);
+  assert.ok(!("error" in one));
+  assert.equal(one.weibullEstimable, false);
+  assert.ok(Math.abs(one.expRate - 1 / 15) < 1e-12);
+  assert.ok(one.warnings.length > 0);
   assert.ok(
     "error" in
       fitParametricSurvival([
         { time: 0, event: 1 },
         { time: 5, event: 1 },
       ]),
+  );
+});
+
+check("sweep179 C6/C14: Weibull shape not capped at 100; invalid milestone errors", () => {
+  const tight = fitParametricSurvival([9.98, 9.99, 10.0, 10.01, 10.02].map((time) => ({ time, event: 1 as const })));
+  assert.ok(!("error" in tight));
+  assert.ok(tight.weibullShape > 200, `shape ${tight.weibullShape}`);
+  assert.ok(
+    "error" in
+      fitParametricSurvival(
+        [
+          { time: 5, event: 1 },
+          { time: 8, event: 1 },
+          { time: 9, event: 0 },
+        ],
+        { milestoneTime: -1 },
+      ),
   );
 });
 

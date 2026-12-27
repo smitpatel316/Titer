@@ -25,6 +25,9 @@ export function computeChromatographyPeak(
   input: ChromatographyPeakInput,
 ): ChromatographyPeakResult | { error: string } {
   const t0 = input.t0 ?? 0;
+  if (input.widthMethod !== "half-height" && input.widthMethod !== "tangent") {
+    return { error: `Unknown width method "${String(input.widthMethod)}"; use "half-height" or "tangent".` };
+  }
   if (!Number.isFinite(input.tR) || input.tR <= 0) {
     return { error: "Retention time (tR) must be positive." };
   }
@@ -34,13 +37,13 @@ export function computeChromatographyPeak(
   if (!Number.isFinite(input.width) || input.width <= 0) {
     return { error: "Peak width must be positive." };
   }
-  if (
-    input.columnLengthMm !== undefined &&
-    (!Number.isFinite(input.columnLengthMm) || input.columnLengthMm <= 0)
-  ) {
+  if (input.columnLengthMm !== undefined && (!Number.isFinite(input.columnLengthMm) || input.columnLengthMm <= 0)) {
     return { error: "Column length must be positive." };
   }
 
+  if ((input.frontWidth05 === undefined) !== (input.tailWidth05 === undefined)) {
+    return { error: "Provide both 5%-height front and tail widths, or neither." };
+  }
   const hasTailing = input.frontWidth05 !== undefined && input.tailWidth05 !== undefined;
   if (hasTailing) {
     if (
@@ -56,25 +59,21 @@ export function computeChromatographyPeak(
   const capacityFactor = t0 > 0 ? (input.tR - t0) / t0 : null;
   const coeff = input.widthMethod === "half-height" ? 5.54 : 16;
   const theoreticalPlates = coeff * Math.pow(input.tR / input.width, 2);
-  const platesPerMeter = input.columnLengthMm
-    ? theoreticalPlates / (input.columnLengthMm / 1000)
-    : null;
-  const hetpUm = input.columnLengthMm
-    ? (input.columnLengthMm * 1000) / theoreticalPlates
-    : null;
+  const platesPerMeter = input.columnLengthMm ? theoreticalPlates / (input.columnLengthMm / 1000) : null;
+  const hetpUm = input.columnLengthMm ? (input.columnLengthMm * 1000) / theoreticalPlates : null;
 
   let uspTailingFactor: number | null = null;
   let tailingGrade: string | null = null;
   if (hasTailing) {
     uspTailingFactor = (input.frontWidth05! + input.tailWidth05!) / (2 * input.frontWidth05!);
     if (uspTailingFactor < 0.8) {
-      tailingGrade = "Fronting (< 0.8)";
+      tailingGrade = "Fronting (T < 0.8)";
     } else if (uspTailingFactor <= 1.5) {
-      tailingGrade = "Optimal (0.8–1.5)";
+      tailingGrade = "T in 0.8–1.5 (descriptive band)";
     } else if (uspTailingFactor <= 2.0) {
-      tailingGrade = "USP Acceptable (1.5–2.0)";
+      tailingGrade = "T in 1.5–2.0 (descriptive band)";
     } else {
-      tailingGrade = "Excessive tailing (> 2.0)";
+      tailingGrade = "Tailing (T > 2.0)";
     }
   }
 
@@ -111,14 +110,12 @@ export interface PeakResolutionInput {
 
 export interface PeakResolutionResult {
   resolution: number;
-  selectivity: number;
+  selectivity: number | null;
   grade: string;
   table: TableData;
 }
 
-export function computePeakResolution(
-  input: PeakResolutionInput,
-): PeakResolutionResult | { error: string } {
+export function computePeakResolution(input: PeakResolutionInput): PeakResolutionResult | { error: string } {
   const t0 = input.t0 ?? 0;
   if (!Number.isFinite(t0) || t0 < 0) return { error: "Void time (t0) cannot be negative." };
   if (!Number.isFinite(input.tR1) || !Number.isFinite(input.tR2)) {
@@ -131,13 +128,9 @@ export function computePeakResolution(
   }
 
   const resolution = (1.18 * (input.tR2 - input.tR1)) / (input.w50_1 + input.w50_2);
-  const selectivity = (input.tR2 - t0) / (input.tR1 - t0);
-  const grade =
-    resolution >= 2.0
-      ? "Baseline resolved (USP ≥ 2.0)"
-      : resolution >= 1.5
-        ? "Acceptable (1.5–2.0)"
-        : "Incomplete separation (< 1.5)";
+  // α needs a measured void time; without t0, tR2/tR1 is not selectivity (C11).
+  const selectivity = t0 > 0 ? (input.tR2 - t0) / (input.tR1 - t0) : null;
+  const grade = resolution >= 1.5 ? "Baseline resolved (Rs ≥ 1.5)" : "Incomplete separation (Rs < 1.5)";
 
   const table: TableData = {
     columns: ["Metric", "Value", "Units"],
@@ -145,7 +138,7 @@ export function computePeakResolution(
       ["Peak 1 (tR1)", input.tR1.toFixed(2), "min"],
       ["Peak 2 (tR2)", input.tR2.toFixed(2), "min"],
       ["USP Resolution (Rs)", resolution.toFixed(2), grade],
-      ["Selectivity (α)", selectivity.toFixed(3), "—"],
+      ["Selectivity (α)", selectivity !== null ? selectivity.toFixed(3) : "— (needs t0)", "—"],
     ],
   };
 
@@ -169,9 +162,7 @@ export interface InjectionRsdResult {
   table: TableData;
 }
 
-export function computeInjectionRsd(
-  input: InjectionRsdInput,
-): InjectionRsdResult | { error: string } {
+export function computeInjectionRsd(input: InjectionRsdInput): InjectionRsdResult | { error: string } {
   const maxRsdPct = input.maxRsdPct ?? 2.0;
   if (!Number.isFinite(maxRsdPct) || maxRsdPct <= 0) {
     return { error: "Max %RSD limit must be positive." };
@@ -204,7 +195,7 @@ export function computeInjectionRsd(
     columns: ["Metric", "Value", "Status"],
     rows: [
       ["Replicates (n)", String(n), "—"],
-      ["Mean Area", mean.toFixed(2), "—"],
+      ["Mean", mean.toFixed(2), "—"],
       ["SD", sd.toFixed(3), "—"],
       ["%RSD", `${rsdPct.toFixed(2)}%`, pass ? "PASS" : "FAIL"],
       ["Acceptance Limit", `≤ ${maxRsdPct.toFixed(2)}%`, pass ? "PASS" : "FAIL"],

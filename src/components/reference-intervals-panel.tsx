@@ -3,10 +3,7 @@ import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import { normalQuantile } from "../stats/distributions";
 import type { TableData } from "../store/types";
-import {
-  computeReferenceIntervals,
-  type ReferenceIntervalResult,
-} from "../stats/column/reference-intervals";
+import { computeReferenceIntervals, type ReferenceIntervalResult } from "../stats/column/reference-intervals";
 
 // Deterministic 125-sample healthy biomarker distribution (mean ≈ 100, SD ≈ 15)
 const DEFAULT_VALUES = Array.from({ length: 125 }, (_, i) =>
@@ -25,6 +22,12 @@ function parseValues(raw: string): number[] | { error: string } {
   return values;
 }
 
+function fmtSig(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
+  return v.toFixed(1);
+}
+
 export function ReferenceIntervalsPanel({
   onCreateTable,
 }: {
@@ -32,19 +35,43 @@ export function ReferenceIntervalsPanel({
 }) {
   const [text, setText] = useState(DEFAULT_VALUES);
   const [excludeDixon, setExcludeDixon] = useState(false);
+  const [alpha, setAlpha] = useState(0.05);
+  const [ciLevel, setCiLevel] = useState(0.9);
 
   const result = useMemo(() => {
     const parsed = parseValues(text);
     if ("error" in parsed) return parsed;
-    return computeReferenceIntervals(parsed, { excludeDixonOutliers: excludeDixon });
-  }, [text, excludeDixon]);
+    return computeReferenceIntervals(parsed, { excludeDixonOutliers: excludeDixon, alpha, ciLevel });
+  }, [text, excludeDixon, alpha, ciLevel]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-regular-strong text-primary">
-          Clinical Reference Intervals (CLSI EP28-A3c)
-        </h2>
+        <h2 className="text-regular-strong text-primary">Clinical Reference Intervals (CLSI EP28-A3c)</h2>
+        <label className="flex items-center gap-1.5 text-secondary">
+          <span>Interval</span>
+          <select
+            data-testid="ri-alpha"
+            value={String(alpha)}
+            onChange={(e) => setAlpha(Number(e.target.value))}
+            className="rounded border border-separator bg-control px-2 py-0.5 text-primary"
+          >
+            <option value="0.05">95%</option>
+            <option value="0.1">90%</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5 text-secondary">
+          <span>Limit CI</span>
+          <select
+            data-testid="ri-ci-level"
+            value={String(ciLevel)}
+            onChange={(e) => setCiLevel(Number(e.target.value))}
+            className="rounded border border-separator bg-control px-2 py-0.5 text-primary"
+          >
+            <option value="0.9">90%</option>
+            <option value="0.95">95%</option>
+          </select>
+        </label>
         <label className="flex items-center gap-1.5 text-secondary">
           <input
             type="checkbox"
@@ -83,15 +110,26 @@ export function ReferenceIntervalsPanel({
               </div>
             </div>
             <div className="rounded bg-control p-2">
-              <div className="text-secondary">Nonparametric 95%</div>
+              <div className="text-secondary">
+                Nonparametric {Math.round((1 - result.alpha) * 100)}%
+                {result.nUsed < 120 ? " (n<120: prefer parametric)" : ""}
+              </div>
               <div data-testid="ri-np-range" className="text-regular-strong text-primary">
-                {result.nonparametric.lower.value.toFixed(1)}–{result.nonparametric.upper.value.toFixed(1)}
+                {fmtSig(result.nonparametric.lower.value)}–{fmtSig(result.nonparametric.upper.value)}
+              </div>
+              <div className="text-secondary">
+                Limit CIs: [{fmtSig(result.nonparametric.lower.ciLow)}, {fmtSig(result.nonparametric.lower.ciHigh)}] / [
+                {fmtSig(result.nonparametric.upper.ciLow)}, {fmtSig(result.nonparametric.upper.ciHigh)}]
               </div>
             </div>
             <div className="rounded bg-control p-2">
-              <div className="text-secondary">Parametric 95%</div>
+              <div className="text-secondary">Parametric {Math.round((1 - result.alpha) * 100)}%</div>
               <div data-testid="ri-param-range" className="text-regular-strong text-primary">
-                {result.parametric.lower.value.toFixed(1)}–{result.parametric.upper.value.toFixed(1)}
+                {fmtSig(result.parametric.lower.value)}–{fmtSig(result.parametric.upper.value)}
+              </div>
+              <div className="text-secondary">
+                Limit CIs: [{fmtSig(result.parametric.lower.ciLow)}, {fmtSig(result.parametric.lower.ciHigh)}] / [
+                {fmtSig(result.parametric.upper.ciLow)}, {fmtSig(result.parametric.upper.ciHigh)}]
               </div>
             </div>
             <div className="rounded bg-control p-2">
@@ -119,8 +157,8 @@ export function ReferenceIntervalsPanel({
           <div className="flex items-center justify-between gap-2 text-secondary">
             <span>
               {result.boxCox
-                ? `Box-Cox (λ=${result.boxCox.lambda?.toFixed(3)}): ${result.boxCox.lower.value.toFixed(1)}–${result.boxCox.upper.value.toFixed(1)}`
-                : "Box-Cox unavailable"}
+                ? `Box-Cox (λ=${result.boxCox.lambda?.toFixed(3)}): ${fmtSig(result.boxCox.lower.value)}–${fmtSig(result.boxCox.upper.value)}`
+                : "Box-Cox unavailable (see warnings)"}
             </span>
             {onCreateTable && (
               <Button

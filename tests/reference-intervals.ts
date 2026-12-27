@@ -62,4 +62,23 @@ check("n < 20 refuses and n = 30 omits nonparametric CI with CLSI warning", () =
   assert.ok(res.warnings.some((w) => w.includes("n < 120")));
 });
 
+check("sweep179 C7/C17: iterative Dixon-Reed and unattainable exact CI note", () => {
+  const base = Array.from({ length: 30 }, (_, i) => 50 + i * 0.5);
+  const cleaned = computeReferenceIntervals([...base, 200, 999], { excludeDixonOutliers: true });
+  assert.ok(!("error" in cleaned));
+  assert.deepEqual(
+    [...cleaned.excludedValues].sort((a, b) => a - b),
+    [200, 999],
+  );
+  assert.equal(cleaned.nUsed, 30);
+
+  const unattainable = computeReferenceIntervals(
+    Array.from({ length: 120 }, (_, i) => i + 1),
+    { ciLevel: 0.99 },
+  );
+  assert.ok(!("error" in unattainable));
+  assert.equal(unattainable.nonparametric.lower.ciLow, null);
+  assert.ok(unattainable.nonparametric.note.includes("unavailable"));
+});
+
 console.log(`reference-intervals: ${passed} passed`);

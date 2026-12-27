@@ -69,6 +69,8 @@ export interface AncovaResult {
   fSlopes: number;
   pSlopes: number;
   slopesHomogeneous: boolean;
+  slopesTestEstimable: boolean;
+  slopesVerdict: string;
   groups: AncovaGroupSummary[];
   pairwise: AncovaPairwiseRow[];
   table: TableData;
@@ -76,15 +78,20 @@ export interface AncovaResult {
 
 function fmt(v: number, digits = 2): string {
   if (!Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
   return v.toFixed(digits);
 }
+function fmtP(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  return v < 0.0001 ? "<0.0001" : v.toFixed(4);
+}
 
-export function runAncovaSuite(
-  input: AncovaGroupInput[],
-  opts: AncovaOptions = {},
-): AncovaResult | { error: string } {
+export function runAncovaSuite(input: AncovaGroupInput[], opts: AncovaOptions = {}): AncovaResult | { error: string } {
   const alpha = opts.alpha ?? 0.05;
   const adjustment = opts.adjustment ?? "holm";
+  if (adjustment !== "holm" && adjustment !== "bonferroni") {
+    return { error: `Unknown adjustment "${String(adjustment)}"; use "holm" or "bonferroni".` };
+  }
 
   if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
     return { error: "Significance level alpha must be strictly between 0 and 1." };
@@ -107,6 +114,7 @@ export function runAncovaSuite(
     sxy: number;
     syy: number;
     withinSlope: number | null;
+    hasCovariateVar: boolean;
   }[] = [];
 
   for (let i = 0; i < input.length; i++) {
@@ -142,17 +150,23 @@ export function runAncovaSuite(
       sxy += dx * dy;
       syy += dy * dy;
     }
-    const withinSlope = sxx > 1e-12 ? sxy / sxx : null;
-    parsed.push({ name, n, meanX, meanY, sxx, sxy, syy, withinSlope });
+    // Relative (unit-invariant) variance check: molar-scale X (1e-9) varies
+    // legitimately; constant X at large offset only has fp-noise sxx (C4).
+    const sumSqX = g.points.reduce((a, pt) => a + pt.x * pt.x, 0);
+    const hasCovariateVar = sxx > 0 && sxx > 1e-24 * Math.max(sumSqX, Number.MIN_VALUE);
+    const withinSlope = hasCovariateVar ? sxy / sxx : null;
+    parsed.push({ name, n, meanX, meanY, sxx, sxy, syy, withinSlope, hasCovariateVar });
     totalN += n;
     totalSumX += sx;
     totalSumY += sy;
   }
 
   const k = parsed.length;
-  const dfSep = totalN - 2 * k;
-  if (dfSep < 1) {
-    return { error: "Need at least N - 2k >= 1 residual df for the homogeneity-of-slopes test." };
+  const varGroups = parsed.filter((g) => g.hasCovariateVar).length;
+  // Separate-slopes rank = k intercepts + one slope per varying-X group (C5).
+  const dfSep = totalN - k - varGroups;
+  if (totalN - k - 1 < 1) {
+    return { error: "Need at least N - k - 1 >= 1 residual df for ANCOVA." };
   }
 
   const grandMeanX = totalSumX / totalN;
@@ -166,10 +180,10 @@ export function runAncovaSuite(
     sxxW += g.sxx;
     sxyW += g.sxy;
     syyW += g.syy;
-    sseSep += Math.max(0, g.syy - (g.sxx > 1e-12 ? (g.sxy * g.sxy) / g.sxx : 0));
+    sseSep += Math.max(0, g.syy - (g.hasCovariateVar ? (g.sxy * g.sxy) / g.sxx : 0));
   }
 
-  if (sxxW <= 1e-12) {
+  if (varGroups === 0 || sxxW <= 0) {
     return { error: "Pooled within-group covariate variance (Sxx_W) is zero; ANCOVA cannot estimate a slope." };
   }
 
@@ -193,24 +207,33 @@ export function runAncovaSuite(
   const errorMs = errorSs / errorDf;
   const slopeSe = Math.sqrt(errorMs / sxxW);
 
-  // Homogeneity-of-slopes test
-  const ssSlopes = Math.max(0, errorSs - sseSep);
-  const dfSlopes = k - 1;
-  const msSep = sseSep / dfSep;
-  const fSlopes = msSep > 0 ? (ssSlopes / dfSlopes) / msSep : ssSlopes > 0 ? Infinity : 0;
-  const pSlopes = Number.isFinite(fSlopes)
-    ? Math.max(0, Math.min(1, 1 - centralFCdf(fSlopes, dfSlopes, dfSep)))
-    : 0;
-  const slopesHomogeneous = pSlopes >= alpha;
+  // Homogeneity-of-slopes test: only estimable with >=2 varying-X groups and
+  // residual df under the separate-slopes model; otherwise report it as not
+  // estimable instead of fabricating df/F/p (C5). Failing to reject is not
+  // proof of equal slopes (C8).
+  const slopesTestEstimable = varGroups >= 2 && dfSep >= 1;
+  const ssSlopes = slopesTestEstimable ? Math.max(0, errorSs - sseSep) : NaN;
+  const dfSlopes = slopesTestEstimable ? varGroups - 1 : 0;
+  const msSep = slopesTestEstimable ? sseSep / dfSep : NaN;
+  const fSlopes = !slopesTestEstimable ? NaN : msSep > 0 ? ssSlopes / dfSlopes / msSep : ssSlopes > 0 ? Infinity : 0;
+  const pSlopes = !slopesTestEstimable
+    ? NaN
+    : Number.isFinite(fSlopes)
+      ? Math.max(0, Math.min(1, 1 - centralFCdf(fSlopes, dfSlopes, dfSep)))
+      : 0;
+  const slopesHomogeneous = slopesTestEstimable && pSlopes >= alpha;
+  const slopesVerdict = !slopesTestEstimable
+    ? "Not estimable (constant-X group or no residual df)"
+    : pSlopes >= alpha
+      ? `Equal slopes not rejected (p=${fmtP(pSlopes)}; not proof of homogeneity)`
+      : `Equal slopes rejected (p=${fmtP(pSlopes)})`;
 
   // Type III Adjusted Group Effect: reduced covariate-only vs full ANCOVA
-  const sseRed = Math.max(0, syyT - (sxxT > 1e-12 ? (sxyT * sxyT) / sxxT : 0));
+  const sseRed = Math.max(0, syyT - (sxxT > 0 ? (sxyT * sxyT) / sxxT : 0));
   const ssGroup = Math.max(0, sseRed - errorSs);
   const dfGroup = k - 1;
-  const fGroup = errorMs > 0 ? (ssGroup / dfGroup) / errorMs : ssGroup > 0 ? Infinity : 0;
-  const pGroup = Number.isFinite(fGroup)
-    ? Math.max(0, Math.min(1, 1 - centralFCdf(fGroup, dfGroup, errorDf)))
-    : 0;
+  const fGroup = errorMs > 0 ? ssGroup / dfGroup / errorMs : ssGroup > 0 ? Infinity : 0;
+  const pGroup = Number.isFinite(fGroup) ? Math.max(0, Math.min(1, 1 - centralFCdf(fGroup, dfGroup, errorDf))) : 0;
   const partialEtaSqGroup = ssGroup + errorSs > 0 ? ssGroup / (ssGroup + errorSs) : 0;
 
   // Type III Covariate Effect
@@ -220,8 +243,7 @@ export function runAncovaSuite(
   const pCovariate = Number.isFinite(fCovariate)
     ? Math.max(0, Math.min(1, 1 - centralFCdf(fCovariate, dfCovariate, errorDf)))
     : 0;
-  const partialEtaSqCovariate =
-    ssCovariate + errorSs > 0 ? ssCovariate / (ssCovariate + errorSs) : 0;
+  const partialEtaSqCovariate = ssCovariate + errorSs > 0 ? ssCovariate / (ssCovariate + errorSs) : 0;
 
   const tCrit = centralTQuantile(1 - alpha / 2, errorDf);
   const groups: AncovaGroupSummary[] = parsed.map((g) => {
@@ -251,9 +273,7 @@ export function runAncovaSuite(
       const dx = a.meanX - b.meanX;
       const se = Math.sqrt(Math.max(0, errorMs * (1 / a.n + 1 / b.n + (dx * dx) / sxxW)));
       const t = se > 0 ? diff / se : diff === 0 ? 0 : Infinity;
-      const rawP = Number.isFinite(t)
-        ? Math.max(0, Math.min(1, 2 * (1 - centralTCdf(Math.abs(t), errorDf))))
-        : 0;
+      const rawP = Number.isFinite(t) ? Math.max(0, Math.min(1, 2 * (1 - centralTCdf(Math.abs(t), errorDf)))) : 0;
       rawPairs.push({ groupA: a.name, groupB: b.name, diff, se, t, rawP });
     }
   }
@@ -282,25 +302,79 @@ export function runAncovaSuite(
   const ciPct = Math.round((1 - alpha) * 100);
   const table: TableData = {
     columns: [
-      "Group",
-      "n",
+      "Item",
+      "n / df",
       "Raw Mean Y",
       "Mean X",
-      "Adjusted Mean",
-      "Adj SE",
+      "Estimate",
+      "SE",
+      "Statistic",
+      "p-value",
       `${ciPct}% CI Low`,
       `${ciPct}% CI High`,
     ],
-    rows: groups.map((g) => [
-      g.name,
-      String(g.n),
-      fmt(g.meanY),
-      fmt(g.meanX),
-      fmt(g.adjustedMean),
-      fmt(g.adjustedSe, 3),
-      fmt(g.ciLow),
-      fmt(g.ciHigh),
-    ]),
+    rows: [
+      ...groups.map((g) => [
+        `Adjusted mean: ${g.name}`,
+        String(g.n),
+        fmt(g.meanY),
+        fmt(g.meanX),
+        fmt(g.adjustedMean),
+        fmt(g.adjustedSe, 3),
+        "—",
+        "—",
+        fmt(g.ciLow),
+        fmt(g.ciHigh),
+      ]),
+      [
+        "Group effect (Type III)",
+        String(dfGroup),
+        "—",
+        "—",
+        fmt(ssGroup),
+        "—",
+        `F=${fmt(fGroup)}`,
+        fmtP(pGroup),
+        "—",
+        "—",
+      ],
+      [
+        "Covariate effect (Type III)",
+        String(dfCovariate),
+        "—",
+        "—",
+        fmt(ssCovariate),
+        fmt(slopeSe, 3),
+        `F=${fmt(fCovariate)}`,
+        fmtP(pCovariate),
+        "—",
+        "—",
+      ],
+      [
+        "Homogeneity of slopes",
+        slopesTestEstimable ? String(dfSlopes) : "—",
+        "—",
+        "—",
+        slopesTestEstimable ? fmt(ssSlopes) : "not estimable",
+        "—",
+        slopesTestEstimable ? `F=${fmt(fSlopes)}` : "—",
+        fmtP(pSlopes),
+        "—",
+        "—",
+      ],
+      ...pairwise.map((pw) => [
+        `Pairwise (${adjustment}): ${pw.groupA} − ${pw.groupB}`,
+        String(errorDf),
+        "—",
+        "—",
+        fmt(pw.diff),
+        fmt(pw.se, 3),
+        `t=${fmt(pw.t)}`,
+        fmtP(pw.adjustedP),
+        "—",
+        "—",
+      ]),
+    ],
   };
 
   return {
@@ -330,6 +404,8 @@ export function runAncovaSuite(
     fSlopes,
     pSlopes,
     slopesHomogeneous,
+    slopesTestEstimable,
+    slopesVerdict,
     groups,
     pairwise,
     table,

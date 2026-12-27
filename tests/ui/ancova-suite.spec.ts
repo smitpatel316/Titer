@@ -4,10 +4,10 @@ test("AncovaSuitePanel computes F, common slope, homogeneity check, and emits ta
   await page.goto("/tests/ui/ancova-suite.html");
   await expect(page.getByTestId("anc-fgroup")).toHaveText("37.50", { timeout: 25_000 });
   await expect(page.getByTestId("anc-slope")).toHaveText("2.000");
-  await expect(page.getByTestId("anc-slopes-ok")).toHaveText("Pass");
+  await expect(page.getByTestId("anc-slopes-ok")).toHaveText("Not rejected");
 
   await page.getByTestId("anc-create-table").click();
   await expect(page.locator("#created")).toHaveText(
-    "Group,n,Raw Mean Y,Mean X,Adjusted Mean,Adj SE,95% CI Low,95% CI High",
+    "Item,n / df,Raw Mean Y,Mean X,Estimate,SE,Statistic,p-value,95% CI Low,95% CI High",
   );
 });
