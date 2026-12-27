@@ -34,8 +34,11 @@ export function computeFiciSynergy(input: {
   ) {
     return { ok: false, error: "All MIC values must be finite numbers." };
   }
-  if (micAAlone <= 0 || micACombo < 0 || micBAlone <= 0 || micBCombo < 0) {
-    return { ok: false, error: "Standalone MICs must be > 0 and combo MICs must be ≥ 0." };
+  if (micAAlone <= 0 || micACombo <= 0 || micBAlone <= 0 || micBCombo <= 0) {
+    // A combo MIC of 0 is not a measurement (growth inhibited at the
+    // lowest tested concentration is "<= lowest", not zero); accepting
+    // it manufactures FICI = 0 "Synergy".
+    return { ok: false, error: "All MICs must be > 0 (enter the lowest tested concentration if inhibition was complete there)." };
   }
   const ficA = micACombo / micAAlone;
   const ficB = micBCombo / micBAlone;
@@ -128,16 +131,18 @@ export function computeBrothMicrodilution(input: {
   ) {
     return { ok: false, error: "All broth dilution inputs must be finite numbers." };
   }
-  if (topConcUgMl <= 0 || finalWellVolUl <= 0 || replicates < 1) {
-    return { ok: false, error: "Top conc > 0, well volume > 0, and replicates ≥ 1 required." };
+  if (topConcUgMl <= 0 || finalWellVolUl <= 0 || !Number.isInteger(replicates) || replicates < 1) {
+    return { ok: false, error: "Top conc > 0, well volume > 0, and integer replicates ≥ 1 required." };
   }
   if (!Number.isInteger(steps) || steps < 2 || steps > 12) {
     return { ok: false, error: "Steps must be an integer between 2 and 12." };
   }
 
   const workingStock2xUgMl = 2 * topConcUgMl;
-  // 2x stock volume for top well across replicates (with 10% overage)
-  const totalStock2xVolUl = replicates * finalWellVolUl * 1.1;
+  // The 2x stock is diluted 1:1 with inoculum in the top well, so each
+  // replicate needs finalWellVolUl / 2 of 2x stock (plus 10% overage);
+  // serial wells are diluted from the previous well, not fresh stock.
+  const totalStock2xVolUl = replicates * (finalWellVolUl / 2) * 1.1;
   const wells = Array.from({ length: steps }, (_, i) => ({
     step: i + 1,
     concUgMl: topConcUgMl / Math.pow(2, i),
@@ -149,7 +154,7 @@ export function computeBrothMicrodilution(input: {
     totalStock2xVolUl,
     wells,
     tableData: {
-      columns: ["Well", "Final Conc (µg/mL)", "2× Stock Needed (µg/mL)"],
+      columns: ["Well", "Final Conc (µg/mL)", "Pre-inoculum Conc (µg/mL)"],
       rows: wells.map((w) => [
         String(w.step),
         w.concUgMl.toFixed(4),

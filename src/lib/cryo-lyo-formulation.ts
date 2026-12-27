@@ -36,11 +36,14 @@ export function computeCryoFreezeMix(input: {
   if (cellSuspensionMl <= 0 || targetFinalDmsoPct <= 0 || stockDmsoPct <= 0) {
     return { ok: false, error: "Volume, target DMSO %, and stock DMSO % must be positive." };
   }
+  if (targetFinalDmsoPct > 100 || stockDmsoPct > 100) {
+    return { ok: false, error: "DMSO percentages cannot exceed 100%." };
+  }
   const twoXConcPct = 2 * targetFinalDmsoPct;
-  if (twoXConcPct >= stockDmsoPct) {
+  if (twoXConcPct > stockDmsoPct) {
     return {
       ok: false,
-      error: `2× freeze medium (${twoXConcPct}%) must be strictly less than DMSO stock (${stockDmsoPct}%).`,
+      error: `2× freeze medium (${twoXConcPct}%) cannot exceed DMSO stock (${stockDmsoPct}%).`,
     };
   }
 
@@ -100,6 +103,9 @@ export function computeLyoCake(input: {
     targetReconConcMgMl <= 0
   ) {
     return { ok: false, error: "Fill volume, solids %, vial diameter, and target conc must be > 0." };
+  }
+  if (totalSolidsPctWv > 100) {
+    return { ok: false, error: "Total solids cannot exceed 100% w/v." };
   }
 
   // 1% w/v = 10 mg/mL

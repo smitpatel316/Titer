@@ -152,8 +152,8 @@ export function computeEtCoCulture(input: {
   ) {
     return { ok: false, error: "All E:T co-culture inputs must be finite numbers." };
   }
-  if (targetCellsPerWell <= 0 || etRatio <= 0 || wells < 1 || effectorConcPerMl <= 0) {
-    return { ok: false, error: "Target cells, E:T ratio, wells, and concentration must be positive." };
+  if (targetCellsPerWell <= 0 || etRatio <= 0 || !Number.isInteger(wells) || wells < 1 || effectorConcPerMl <= 0) {
+    return { ok: false, error: "Target cells, E:T ratio, and concentration must be positive; wells a positive integer." };
   }
 
   const effectorsPerWell = targetCellsPerWell * etRatio;

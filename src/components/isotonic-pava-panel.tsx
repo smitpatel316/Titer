@@ -75,7 +75,7 @@ export function IsotonicPavaPanel({
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Isotonic R²</div>
               <div data-testid="iso-r2" className="text-regular-strong text-primary">
-                {result.r2Iso.toFixed(4)}
+                {Number.isFinite(result.r2Iso) ? result.r2Iso.toFixed(4) : "— (constant Y)"}
               </div>
             </div>
             <div className="rounded bg-control p-2">

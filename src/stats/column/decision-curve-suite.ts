@@ -137,7 +137,7 @@ export function analyzeDecisionCurve(input: {
   const beatsBoth = focus.nbModel > Math.max(focus.nbAll, 0) + 1e-12;
 
   const curve: DcaPoint[] = [];
-  for (let step = 5; step <= 90; step += 5) {
+  for (let step = 5; step <= 95; step += 5) {
     curve.push(evalAtThreshold(rows, prev, step / 100));
   }
   // Usable range = longest CONTIGUOUS run of grid thresholds beating both

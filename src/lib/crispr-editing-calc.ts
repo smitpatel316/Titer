@@ -42,7 +42,8 @@ export function computeEditingOutcomes(input: {
   const homozygousKoPct = 100 * Math.pow(pKo, ploidy);
   const atLeastOneHdrPct = 100 * (1 - Math.pow(1 - pHdr, ploidy));
   const homozygousHdrPct = 100 * Math.pow(pHdr, ploidy);
-  const hdrToIndelRatio = indelPct > 0 ? hdrPct / indelPct : Infinity;
+  // 0/0 is undefined, not infinity (no editing at all).
+  const hdrToIndelRatio = indelPct > 0 ? hdrPct / indelPct : hdrPct > 0 ? Infinity : NaN;
 
   return {
     ok: true,
@@ -60,7 +61,7 @@ export function computeEditingOutcomes(input: {
         [`Homozygous HDR (${ploidy}n)`, `${homozygousHdrPct.toFixed(2)}%`, "(HDR/100)^ploidy"],
         [
           "HDR : Indel ratio",
-          Number.isFinite(hdrToIndelRatio) ? hdrToIndelRatio.toFixed(2) : "∞",
+          Number.isFinite(hdrToIndelRatio) ? hdrToIndelRatio.toFixed(2) : hdrPct > 0 ? "∞" : "—",
           "Allelic preference",
         ],
       ],
@@ -102,9 +103,10 @@ export function computeRnpComplex(input: {
     sgrnaToCas9Ratio <= 0 ||
     cas9StockUm <= 0 ||
     sgrnaStockUm <= 0 ||
+    !Number.isInteger(reactions) ||
     reactions < 1
   ) {
-    return { ok: false, error: "Amounts, molar ratio, stocks, and reactions must be positive." };
+    return { ok: false, error: "Amounts, molar ratio, and stocks must be positive; reactions a positive integer." };
   }
 
   const sgrnaPmol = cas9Pmol * sgrnaToCas9Ratio;

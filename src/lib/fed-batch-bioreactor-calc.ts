@@ -51,6 +51,9 @@ export function computeExponentialFeed(input: {
 
   const f0LPerHr = (muPerHr * x0GL * v0L) / (yieldGPerG * feedConcGL);
   const expFactor = Math.exp(muPerHr * durationHr);
+  if (!Number.isFinite(expFactor) || !Number.isFinite(f0LPerHr)) {
+    return { ok: false, error: "Exponential feed result is out of range (overflow); check mu x duration." };
+  }
   const fEndLPerHr = f0LPerHr * expFactor;
   const cumulativeFeedL = (f0LPerHr / muPerHr) * (expFactor - 1);
   const finalVolL = v0L + cumulativeFeedL;
@@ -92,14 +95,16 @@ export function parseVcdPoints(
   const points: { day: number; vcdMCellsMl: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+    if (parts.length !== 2) {
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: expected "day, VCD".` };
     }
     const d = parseStrictFinite(parts[0]);
     const v = parseStrictFinite(parts[1]);
     if (d === null || v === null) {
-      if (i === 0 && points.length === 0) continue;
+      // Header only when both tokens are non-numeric; "0, bad" is a
+      // corrupt first data row, not a header.
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: invalid numeric value.` };
     }
     points.push({ day: d, vcdMCellsMl: v });
