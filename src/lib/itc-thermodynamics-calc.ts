@@ -39,12 +39,24 @@ export function computeItcThermo(input: {
   const minusTDeltaSKjMol = deltaGKjMol - deltaHKjMol;
   const deltaSJmolK = (-minusTDeltaSKjMol * 1000) / tempK;
 
+  if (![deltaGKjMol, minusTDeltaSKjMol, deltaSJmolK].every(Number.isFinite)) {
+    return { ok: false, error: "Computed thermodynamic values are not finite (Kd out of range)." };
+  }
+  // Compare only the favourable (negative) contributions, symmetrically:
+  // an entropy-opposed binder is enthalpy-driven even when -TdS outweighs dH
+  // (net-unfavourable dG), mirroring the enthalpy-opposed entropy case.
   const drivingForce =
-    deltaHKjMol < 0 && Math.abs(deltaHKjMol) >= Math.abs(minusTDeltaSKjMol)
+    deltaHKjMol < 0 && minusTDeltaSKjMol >= 0
       ? "Enthalpy-driven"
-      : minusTDeltaSKjMol < deltaHKjMol
+      : minusTDeltaSKjMol < 0 && deltaHKjMol >= 0
         ? "Entropy-driven"
-        : "Mixed";
+        : deltaHKjMol < 0 && minusTDeltaSKjMol < 0
+          ? Math.abs(deltaHKjMol) > Math.abs(minusTDeltaSKjMol)
+            ? "Enthalpy-driven"
+            : Math.abs(minusTDeltaSKjMol) > Math.abs(deltaHKjMol)
+              ? "Entropy-driven"
+              : "Mixed"
+          : "Mixed";
 
   return {
     ok: true,
@@ -94,6 +106,9 @@ export function computeWisemanC(input: {
         : "High (>500, steep isotherm)";
   const recSyringeMinUm = 10 * stoichiometryN * cellConcUm;
   const recSyringeMaxUm = 20 * stoichiometryN * cellConcUm;
+  if (![cValue, recSyringeMinUm, recSyringeMaxUm].every(Number.isFinite)) {
+    return { ok: false, error: "Computed Wiseman values are not finite (inputs out of range)." };
+  }
 
   return {
     ok: true,
@@ -132,9 +147,21 @@ export function computeItcDilution(input: {
   if (![cellVolUl, injVolUl, nInj, cellConcUm, syringeConcUm].every((v) => Number.isFinite(v) && v > 0)) {
     return { ok: false, error: "All ITC dilution parameters must be finite and > 0." };
   }
+  if (!Number.isInteger(nInj)) {
+    return { ok: false, error: "Number of injections must be a positive integer." };
+  }
   const totalInjUl = injVolUl * nInj;
+  if (totalInjUl > cellVolUl) {
+    return {
+      ok: false,
+      error: "Total injected volume exceeds the cell volume; the final molar ratio is not meaningful.",
+    };
+  }
   const finalMolarRatio = (syringeConcUm * totalInjUl) / (cellConcUm * cellVolUl);
   const nmolPerInj = (syringeConcUm * injVolUl) / 1000;
+  if (![totalInjUl, finalMolarRatio, nmolPerInj].every(Number.isFinite)) {
+    return { ok: false, error: "Computed dilution values are not finite (inputs too large)." };
+  }
 
   return {
     ok: true,

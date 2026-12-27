@@ -46,8 +46,8 @@ export function computeGibsonAssembly(input: {
   if (insertBps.length < 1 || insertBps.length > 5) {
     return { ok: false, error: "Provide 1 to 5 insert fragment lengths (bp)." };
   }
-  if (insertBps.some((bp) => !Number.isFinite(bp) || bp <= 0)) {
-    return { ok: false, error: "All insert lengths must be finite numbers > 0 bp." };
+  if (!Number.isInteger(vectorBp) || insertBps.some((bp) => !Number.isInteger(bp) || bp <= 0)) {
+    return { ok: false, error: "Vector and insert lengths must be positive whole numbers of bp." };
   }
 
   const vectorPmol = ngToPmol(vectorNg, vectorBp);
@@ -57,6 +57,9 @@ export function computeGibsonAssembly(input: {
   });
   const totalPmol = vectorPmol + inserts.reduce((s, ins) => s + ins.pmol, 0);
   const totalNg = vectorNg + inserts.reduce((s, ins) => s + ins.ng, 0);
+  if (![vectorPmol, totalPmol, totalNg, ...inserts.flatMap((ins) => [ins.pmol, ins.ng])].every(Number.isFinite)) {
+    return { ok: false, error: "Computed Gibson values are not finite (inputs too large)." };
+  }
   const status =
     totalPmol < 0.05
       ? "Low (<0.05 pmol)"
@@ -112,10 +115,16 @@ export function computeGoldenGate(input: {
   if (!Number.isInteger(nInserts)) {
     return { ok: false, error: "Number of inserts must be a positive integer." };
   }
+  if (!Number.isInteger(vectorBp)) {
+    return { ok: false, error: "Vector length must be a positive whole number of bp." };
+  }
   const vectorPmol = ngToPmol(vectorNg, vectorBp);
   const insertPmolEach = vectorPmol * molarRatio;
   const insertNgEach = pmolToNg(insertPmolEach, avgInsertBp);
   const totalDnaNg = vectorNg + nInserts * insertNgEach;
+  if (![vectorPmol, insertPmolEach, insertNgEach, totalDnaNg].every(Number.isFinite)) {
+    return { ok: false, error: "Computed Golden Gate values are not finite (inputs too large)." };
+  }
 
   return {
     ok: true,
@@ -155,10 +164,16 @@ export function computeT4Ligation(input: {
   if (![vectorBp, vectorNg, insertBp, molarRatio].every((v) => Number.isFinite(v) && v > 0)) {
     return { ok: false, error: "All ligation parameters must be finite and > 0." };
   }
+  if (!Number.isInteger(vectorBp) || !Number.isInteger(insertBp)) {
+    return { ok: false, error: "Vector and insert lengths must be positive whole numbers of bp." };
+  }
   const insertNg = molarRatio * (insertBp / vectorBp) * vectorNg;
   const totalNg = vectorNg + insertNg;
   const vectorPmol = ngToPmol(vectorNg, vectorBp);
   const insertPmol = ngToPmol(insertNg, insertBp);
+  if (![insertNg, totalNg, vectorPmol, insertPmol].every(Number.isFinite)) {
+    return { ok: false, error: "Computed ligation values are not finite (inputs too large)." };
+  }
 
   return {
     ok: true,
