@@ -202,7 +202,8 @@ export function computeCountOverdispersion(counts: number[]): CountOverdispersio
   let llNb = llPoisson;
   if (variance > mean) {
     const nb = maximizeNbLogLik(counts, mean);
-    if (nb.ll >= llPoisson) {
+    // r at the search ceiling (e^10) means the MLE is r -> infinity (Poisson limit).
+    if (nb.ll >= llPoisson && nb.r < Math.exp(9.5)) {
       nbSizeR = nb.r;
       llNb = nb.ll;
     }

@@ -17,18 +17,31 @@ export function HardyWeinbergPanel({
   const [nAA, setNAA] = useState("25");
   const [nAB, setNAB] = useState("50");
   const [nBB, setNBB] = useState("25");
+  const [ldCounts, setLdCounts] = useState(["40", "10", "10", "40"]);
+  const [caseCounts, setCaseCounts] = useState(["40", "40", "20"]);
+  const [controlCounts, setControlCounts] = useState(["20", "40", "40"]);
 
   const hwe = useMemo(
     () => testHardyWeinberg({ nAA: Number(nAA), nAB: Number(nAB), nBB: Number(nBB) }),
     [nAA, nAB, nBB],
   );
   const ld = useMemo(
-    () => computeLinkageDisequilibrium({ nAB: 40, nAb: 10, naB: 10, nab: 40 }),
-    [],
+    () =>
+      computeLinkageDisequilibrium({
+        nAB: Number(ldCounts[0]),
+        nAb: Number(ldCounts[1]),
+        naB: Number(ldCounts[2]),
+        nab: Number(ldCounts[3]),
+      }),
+    [ldCounts],
   );
   const assoc = useMemo(
-    () => testSnpAssociation({ cases: [40, 40, 20], controls: [20, 40, 40] }),
-    [],
+    () =>
+      testSnpAssociation({
+        cases: [Number(caseCounts[0]), Number(caseCounts[1]), Number(caseCounts[2])],
+        controls: [Number(controlCounts[0]), Number(controlCounts[1]), Number(controlCounts[2])],
+      }),
+    [caseCounts, controlCounts],
   );
 
   const activeTable =
@@ -42,6 +55,7 @@ export function HardyWeinbergPanel({
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
+      <p className="text-secondary">Worked example prefilled — replace with your data before creating a table.</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-regular-strong text-primary">
           Hardy-Weinberg Exact, LD &amp; SNP Association
@@ -114,7 +128,23 @@ export function HardyWeinbergPanel({
         </div>
       )}
 
-      {tab === "ld" && !("error" in ld) && (
+      {tab === "ld" && (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-4 gap-2">
+            {["AB", "Ab", "aB", "ab"].map((label, i) => (
+              <label key={label} className="flex flex-col gap-0.5 text-secondary">
+                <span>Haplotype {label}</span>
+                <input
+                  value={ldCounts[i]}
+                  onChange={(e) => setLdCounts(ldCounts.map((v, j) => (j === i ? e.target.value : v)))}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
+              </label>
+            ))}
+          </div>
+          {"error" in ld ? (
+            <div role="alert" className="rounded bg-control p-2 text-support-red">{ld.error}</div>
+          ) : (
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded bg-control p-2">
             <div className="text-secondary">r²</div>
@@ -131,9 +161,37 @@ export function HardyWeinbergPanel({
             <div className="text-regular-strong text-primary">{ld.chi2.toFixed(2)}</div>
           </div>
         </div>
+          )}
+        </div>
       )}
 
-      {tab === "assoc" && !("error" in assoc) && (
+      {tab === "assoc" && (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-3 gap-2">
+            {["AA", "AB", "BB"].map((label, i) => (
+              <label key={`case-${label}`} className="flex flex-col gap-0.5 text-secondary">
+                <span>Cases {label}</span>
+                <input
+                  value={caseCounts[i]}
+                  onChange={(e) => setCaseCounts(caseCounts.map((v, j) => (j === i ? e.target.value : v)))}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
+              </label>
+            ))}
+            {["AA", "AB", "BB"].map((label, i) => (
+              <label key={`control-${label}`} className="flex flex-col gap-0.5 text-secondary">
+                <span>Controls {label}</span>
+                <input
+                  value={controlCounts[i]}
+                  onChange={(e) => setControlCounts(controlCounts.map((v, j) => (j === i ? e.target.value : v)))}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                />
+              </label>
+            ))}
+          </div>
+          {"error" in assoc ? (
+            <div role="alert" className="rounded bg-control p-2 text-support-red">{assoc.error}</div>
+          ) : (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded bg-control p-2">
             <div className="text-secondary">Trend p-value</div>
@@ -147,6 +205,8 @@ export function HardyWeinbergPanel({
               {assoc.allelicOr !== null ? assoc.allelicOr.toFixed(2) : "—"}
             </div>
           </div>
+        </div>
+          )}
         </div>
       )}
 

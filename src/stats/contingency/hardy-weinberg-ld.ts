@@ -73,6 +73,9 @@ export function testHardyWeinberg(input: {
 
   // Wigginton, Cutler & Abecasis (2005) exact two-sided HWE test
   const nRare = Math.min(nA, nB);
+  if (nRare > 2_000_000) {
+    return { error: "Exact HWE enumeration is capped at 2,000,000 rare alleles; use the chi-square p-value at this scale." };
+  }
   let pExact = 1;
   if (nRare > 0) {
     const startH = nRare % 2;
@@ -164,8 +167,9 @@ export function computeLinkageDisequilibrium(input: {
   }
 
   const d = fAB * fab - fAb * faB;
-  const dMax = d >= 0 ? Math.min(pA * pb, pa * pB) : Math.max(-pA * pB, -pa * pb);
-  const dPrime = dMax !== 0 ? d / dMax : 0;
+  // Lewontin D' keeps the sign of D: divide by Dmax (D>0) or |Dmin| (D<0).
+  const dBound = d >= 0 ? Math.min(pA * pb, pa * pB) : Math.abs(Math.max(-pA * pB, -pa * pb));
+  const dPrime = dBound !== 0 ? d / dBound : 0;
   const rSquared = (d * d) / (pA * pa * pB * pb);
   const chi2 = nTotal * rSquared;
   const pValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(chi2, 1)));
@@ -188,7 +192,7 @@ function twoByTwoChi2(a: number, b: number, c: number, d: number): { chi2: numbe
   const denom = (a + b) * (c + d) * (a + c) * (b + d);
   const chi2 = denom > 0 ? (n * (a * d - b * c) * (a * d - b * c)) / denom : 0;
   const p = denom > 0 ? Math.max(0, Math.min(1, 1 - centralChiSquareCdf(chi2, 1))) : 1;
-  const or = b * c > 0 ? (a * d) / (b * c) : null;
+  const or = b * c > 0 ? (a * d) / (b * c) : a * d > 0 ? Infinity : null;
   return { chi2, p, or };
 }
 

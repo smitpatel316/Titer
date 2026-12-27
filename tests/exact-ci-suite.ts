@@ -19,7 +19,7 @@ check("Clopper-Pearson boundary symmetry at k=0 and k=10 (n=10)", () => {
   const expected = 1 - Math.pow(0.025, 0.1);
   assert.equal(zero.clopperPearson.low, 0);
   assert.ok(Math.abs(zero.clopperPearson.high - expected) < 1e-6);
-  assert.ok(zero.ruleOfThreeUpper !== null && Math.abs(zero.ruleOfThreeUpper - 0.3) < 1e-12);
+  assert.ok(zero.ruleOfThreeUpper !== null && Math.abs(zero.ruleOfThreeUpper - -Math.log(0.05) / 10) < 1e-12);
   assert.equal(full.clopperPearson.high, 1);
   assert.ok(Math.abs(full.clopperPearson.low - (1 - expected)) < 1e-6);
 });

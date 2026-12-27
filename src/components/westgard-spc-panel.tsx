@@ -40,6 +40,7 @@ export function WestgardSpcPanel({
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
+      <p className="text-secondary">Worked example prefilled — replace with your data before creating a table.</p>
       <h2 className="text-regular-strong text-primary">
         Westgard QC Multirules &amp; Capability (Cp / Cpk)
       </h2>
