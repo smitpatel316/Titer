@@ -43,12 +43,17 @@ check("Cochran-Armitage detects increasing dose-response trend and refuses inval
   assert.equal(trend.significant, true);
 
   assert.ok("error" in computeProportionCis({ successes: 5, trials: 4 }));
+  // Two ordered groups is a valid Cochran-Armitage design; one is not.
   assert.ok(
-    "error" in
+    !("error" in
       runCochranArmitageTrend([
         { label: "A", score: 0, events: 1, total: 10 },
         { label: "B", score: 1, events: 2, total: 10 },
-      ]),
+      ])),
+  );
+  assert.ok(
+    "error" in
+      runCochranArmitageTrend([{ label: "A", score: 0, events: 1, total: 10 }]),
   );
 });
 

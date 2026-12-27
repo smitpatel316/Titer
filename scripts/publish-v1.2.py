@@ -43,9 +43,8 @@ live manifest may already have been fetched for the floor/signature
 checks); 2 current-manifest / channel-state error (unreadable or
 malformed live manifest, regressing version, carried floor/entry
 invalid, or the upload-token account lookup failing before rotation
-began — abort before any upload, nothing rotated); 3 publish/verify
-failure after
-upload-token rotation began — partial uploads may exist and the channel
+began — abort before any upload, nothing rotated);
+3 publish/verify failure after upload-token rotation began — partial uploads may exist and the channel
 manifest may already be live, so check the channel state before
 re-running; never blindly re-publish over it.
 """
