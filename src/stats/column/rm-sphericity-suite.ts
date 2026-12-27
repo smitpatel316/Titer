@@ -309,7 +309,7 @@ export function runRmSphericitySuite(
         sse += dv * dv;
       }
       const seDiff = Math.sqrt(sse / (n - 1) / n);
-      const t = seDiff > 0 ? meanDiff / seDiff : meanDiff === 0 ? 0 : Infinity;
+      const t = seDiff > 0 ? meanDiff / seDiff : meanDiff === 0 ? 0 : Math.sign(meanDiff) * Infinity;
       const rawP = Number.isFinite(t)
         ? Math.max(0, Math.min(1, 2 * (1 - centralTCdf(Math.abs(t), n - 1))))
         : 0;

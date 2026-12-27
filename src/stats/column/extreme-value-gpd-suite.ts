@@ -136,7 +136,11 @@ export function fitGpdPwm(
         : "Exponential Tail (Gumbel)";
 
   const exceedanceProb = (x: number): number => {
-    if (x <= threshold) return 1;
+    // Unconditional P(X > x): at the threshold this is zeta (the limit from
+    // above), not 1. Below the threshold the POT model does not identify
+    // the probability, so return NaN rather than a fabricated value.
+    if (x < threshold) return NaN;
+    if (x === threshold) return zeta;
     const y = x - threshold;
     if (Math.abs(xi) < 1e-6) {
       return zeta * Math.exp(-y / sigma);

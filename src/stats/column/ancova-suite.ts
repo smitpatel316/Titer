@@ -272,7 +272,7 @@ export function runAncovaSuite(input: AncovaGroupInput[], opts: AncovaOptions = 
       const diff = a.adjustedMean - b.adjustedMean;
       const dx = a.meanX - b.meanX;
       const se = Math.sqrt(Math.max(0, errorMs * (1 / a.n + 1 / b.n + (dx * dx) / sxxW)));
-      const t = se > 0 ? diff / se : diff === 0 ? 0 : Infinity;
+      const t = se > 0 ? diff / se : diff === 0 ? 0 : Math.sign(diff) * Infinity;
       const rawP = Number.isFinite(t) ? Math.max(0, Math.min(1, 2 * (1 - centralTCdf(Math.abs(t), errorDf)))) : 0;
       rawPairs.push({ groupA: a.name, groupB: b.name, diff, se, t, rawP });
     }

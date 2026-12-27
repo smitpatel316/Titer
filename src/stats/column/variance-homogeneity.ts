@@ -122,7 +122,7 @@ function oneWayAnovaF(groups: number[][]): { f: number; df1: number; df2: number
   const msBetween = ssBetween / df1;
   const msWithin = ssWithin / df2;
   if (msWithin === 0) {
-    return { f: msBetween > 0 ? 1e12 : 0, df1, df2, p: msBetween > 0 ? 0 : 1 };
+    return { f: msBetween > 0 ? Infinity : 0, df1, df2, p: msBetween > 0 ? 0 : 1 };
   }
   const f = msBetween / msWithin;
   const p = Math.min(1, Math.max(0, 1 - centralFCdf(f, df1, df2)));

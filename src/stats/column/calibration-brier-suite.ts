@@ -169,8 +169,11 @@ export function analyzeCalibrationBrier(input: {
       hlChiSq += (obs1 - exp1) ** 2 / denom;
     }
   }
-  const hlDf = Math.max(1, actualBins - 2);
-  const pHl = Math.min(1, Math.max(0, 1 - centralChiSquareCdf(hlChiSq, hlDf)));
+  // With < 3 distinct risk groups (tied predictions collapse the bins)
+  // Hosmer-Lemeshow has no degrees of freedom; do not fabricate df = 1.
+  const hlDf = Math.max(0, actualBins - 2);
+  const pHl =
+    hlDf > 0 ? Math.min(1, Math.max(0, 1 - centralChiSquareCdf(hlChiSq, hlDf))) : 1;
 
   // Calibration-in-the-large (CITL): 1D Newton-Raphson with offset lp = logit(p)
   // Logit for CITL/slope only; p = 0/1 are valid predictions for the
@@ -236,7 +239,7 @@ export function analyzeCalibrationBrier(input: {
       ["Brier Score", brierScore.toFixed(4), `Null = ${brierNull.toFixed(4)}`],
       ["Brier Skill Score", brierSkill.toFixed(4), "1 − Brier / Null (>0 beats baseline)"],
       ["Spiegelhalter's z", zSpiegel.toFixed(3), `p = ${fmtP(pSpiegel)}`],
-      ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), `df = ${hlDf}, p = ${fmtP(pHl)}`],
+      ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), hlDf > 0 ? `df = ${hlDf}, p = ${fmtP(pHl)}` : "df = 0 (too few distinct risk groups); HL not applicable"],
       ["ECE", ece.toFixed(4), `${actualBins} quantile bins (ties kept together)`],
       ["CITL (Intercept)", citl.toFixed(4), "Ideal = 0.00"],
       ["Calibration Slope", calSlope.toFixed(4), "Ideal = 1.00"],
