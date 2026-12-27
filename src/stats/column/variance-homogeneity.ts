@@ -121,7 +121,7 @@ function oneWayAnovaF(groups: number[][]): { f: number; df1: number; df2: number
   const df2 = totalN - k;
   const msBetween = ssBetween / df1;
   const msWithin = ssWithin / df2;
-  if (msWithin <= 1e-30) {
+  if (msWithin === 0) {
     return { f: msBetween > 0 ? 1e12 : 0, df1, df2, p: msBetween > 0 ? 0 : 1 };
   }
   const f = msBetween / msWithin;
@@ -166,7 +166,7 @@ export function computeVarianceHomogeneity(
 
   const maxVar = Math.max(...groups.map((g) => g.variance));
   const minVar = Math.min(...groups.map((g) => g.variance));
-  if (maxVar <= 1e-30) {
+  if (maxVar === 0) {
     return { ok: false, error: "All groups have zero variance; homogeneity tests are undefined." };
   }
 
@@ -218,7 +218,7 @@ export function computeVarianceHomogeneity(
       bartlettP !== null ? fmtP(bartlettP) : "—",
       "Sensitive to non-normality",
     ],
-    ["Hartley F_max", hartleyFMax !== null ? hartleyFMax.toFixed(2) : "∞", `${k}`, "—", "Max/min variance ratio"],
+    ["Hartley F_max", hartleyFMax !== null ? hartleyFMax.toFixed(2) : "∞", `k=${k}`, "—", "Max/min variance ratio"],
   ];
   if (twoGroupFRatio) {
     rows.push([

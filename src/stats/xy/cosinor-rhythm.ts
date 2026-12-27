@@ -173,14 +173,14 @@ export function fitCosinor(input: {
 
   const dfResid = n - 3;
   const s2 = rss / dfResid;
-  const r2 = ssTot > 1e-15 ? Math.max(0, Math.min(1, 1 - rss / ssTot)) : 0;
+  const r2 = ssTot > 0 ? Math.max(0, Math.min(1, 1 - rss / ssTot)) : 0;
 
   const ssReg = Math.max(0, ssTot - rss);
-  const fZeroAmp = s2 > 1e-30 ? ssReg / 2 / s2 : ssTot > 1e-15 ? 1e12 : 0;
+  const fZeroAmp = s2 > 0 ? ssReg / 2 / s2 : ssTot > 0 ? 1e12 : 0;
   const pRhythm =
-    s2 > 1e-30
+    s2 > 0
       ? Math.min(1, Math.max(0, 1 - centralFCdf(fZeroAmp, 2, dfResid)))
-      : ssTot > 1e-15
+      : ssTot > 0
         ? 0
         : 1;
   const significantRhythm = pRhythm < alpha;
@@ -191,7 +191,11 @@ export function fitCosinor(input: {
 
   let seAmplitude = 0;
   let sePeakTime: number | null = null;
-  if (amplitude > 1e-12) {
+  if (amplitude === 0) {
+    // Delta method is singular at A = 0; use the mean coefficient
+    // variance so a noisy zero-amplitude fit does not report CI [0, 0].
+    seAmplitude = Math.sqrt(Math.max(0, (s2 * (inv[1][1] + inv[2][2])) / 2));
+  } else {
     const cB = beta / amplitude;
     const cG = gamma / amplitude;
     const varA =

@@ -193,7 +193,7 @@ export function fitPkTwoCompartment(input: {
   // 1-Compartment log-linear OLS
   const ols1 = fitLogLinear(points);
   const ke = -ols1.slope;
-  if (ke <= 1e-12) {
+  if (ke <= 0) {
     return { ok: false, error: "Concentration profile must show net elimination (decay > 0)." };
   }
   const c0_1 = Math.exp(ols1.intercept);
@@ -225,7 +225,7 @@ export function fitPkTwoCompartment(input: {
     return { a, alpha, b, beta };
   };
   const obj = (u: number[]): number => {
-    if (u.some((v) => !Number.isFinite(v) || Math.abs(v) > 30)) return 1e12;
+    if (u.some((v) => !Number.isFinite(v) || Math.abs(v) > 100)) return 1e12;
     const { a, alpha, b, beta } = decode(u);
     let ss = 0;
     for (let i = 0; i < n; i++) {
@@ -241,9 +241,9 @@ export function fitPkTwoCompartment(input: {
   // Seed 1: curve stripping on last half for terminal phase
   const tailStart = Math.max(2, Math.floor(n / 2));
   const tailFit = fitLogLinear(points.slice(tailStart));
-  const beta0 = Math.max(1e-4, -tailFit.slope > 0 ? -tailFit.slope : ke * 0.5);
-  const b0 = Math.max(1e-4, Math.min(c0_1 * 0.9, Math.exp(tailFit.intercept)));
-  const a0 = Math.max(1e-4, points[0].conc * 1.1 - b0);
+  const beta0 = -tailFit.slope > 0 ? -tailFit.slope : ke * 0.5;
+  const b0 = Math.max(c0_1 * 1e-12, Math.min(c0_1 * 0.9, Math.exp(tailFit.intercept)));
+  const a0 = Math.max(c0_1 * 1e-12, points[0].conc * 1.1 - b0);
   const alpha0 = Math.max(beta0 * 3, ke * 2.5);
   const seed1 = [Math.log(a0), Math.log(alpha0 - beta0), Math.log(b0), Math.log(beta0)];
 

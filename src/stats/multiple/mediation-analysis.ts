@@ -122,7 +122,7 @@ function fitPaths(rows: MediationObs[], idxs?: number[]) {
     smy += dm * dy;
   }
 
-  if (sxx <= 1e-12 || smm <= 1e-12) return null;
+  if (sxx === 0 || smm === 0) return null;
   const det = sxx * smm - sxm * sxm;
   if (det / (sxx * smm) <= 1e-10) return null;
 
@@ -161,7 +161,7 @@ export function parseMediationRows(
   let start = 0;
   let varNames: [string, string, string] = ["X", "M", "Y"];
   const first = lines[0].split(/[,\t;\s]+/);
-  if (first.some((t) => parseStrictFinite(t) === null)) {
+  if (first.every((t) => parseStrictFinite(t) === null)) {
     if (first.length !== 3) {
       return { ok: false, error: "Header must have 3 columns (X, M, Y)." };
     }
@@ -225,22 +225,31 @@ export function analyzeMediation(input: {
   }
 
   const { a, seA, b, seB, c, seC, cPrime, seCPrime, indirect } = est;
-  const pA = seA > 1e-15 ? twoSidedT(a / seA, n - 2) : Math.abs(a) > 1e-12 ? 0 : 1;
-  const pC = seC > 1e-15 ? twoSidedT(c / seC, n - 2) : Math.abs(c) > 1e-12 ? 0 : 1;
-  const pB = seB > 1e-15 ? twoSidedT(b / seB, n - 3) : Math.abs(b) > 1e-12 ? 0 : 1;
-  const pCPrime = seCPrime > 1e-15 ? twoSidedT(cPrime / seCPrime, n - 3) : Math.abs(cPrime) > 1e-12 ? 0 : 1;
+  const pA = seA > 0 ? twoSidedT(a / seA, n - 2) : a !== 0 ? 0 : 1;
+  const pC = seC > 0 ? twoSidedT(c / seC, n - 2) : c !== 0 ? 0 : 1;
+  const pB = seB > 0 ? twoSidedT(b / seB, n - 3) : b !== 0 ? 0 : 1;
+  const pCPrime = seCPrime > 0 ? twoSidedT(cPrime / seCPrime, n - 3) : cPrime !== 0 ? 0 : 1;
 
   const varSobel = b * b * seA * seA + a * a * seB * seB;
   const varAroian = varSobel + seA * seA * seB * seB;
-  const varGoodman = Math.max(0, varSobel - seA * seA * seB * seB);
+  // Goodman's unbiased variance estimate can go negative when both path
+  // t-ratios are small; clamping it to 0 would report z = Inf, p = 0 for
+  // a plainly non-significant indirect effect.
+  const varGoodmanRaw = varSobel - seA * seA * seB * seB;
+  const varGoodman = Math.max(0, varGoodmanRaw);
 
   const seSobel = Math.sqrt(varSobel);
   const seAroian = Math.sqrt(varAroian);
   const seGoodman = Math.sqrt(varGoodman);
 
-  const zSobel = seSobel > 1e-15 ? indirect / seSobel : Math.abs(indirect) > 1e-12 ? Math.sign(indirect) * Infinity : 0;
-  const zAroian = seAroian > 1e-15 ? indirect / seAroian : Math.abs(indirect) > 1e-12 ? Math.sign(indirect) * Infinity : 0;
-  const zGoodman = seGoodman > 1e-15 ? indirect / seGoodman : Math.abs(indirect) > 1e-12 ? Math.sign(indirect) * Infinity : 0;
+  const zSobel = seSobel > 0 ? indirect / seSobel : indirect !== 0 ? Math.sign(indirect) * Infinity : 0;
+  const zAroian = seAroian > 0 ? indirect / seAroian : indirect !== 0 ? Math.sign(indirect) * Infinity : 0;
+  const zGoodman =
+    varGoodmanRaw > 0 && seGoodman > 0
+      ? indirect / seGoodman
+      : varGoodmanRaw === 0 && indirect !== 0 && seSobel === 0
+        ? Math.sign(indirect) * Infinity
+        : 0;
 
   const pSobel = twoSidedZ(zSobel);
   const pAroian = twoSidedZ(zAroian);
@@ -270,7 +279,7 @@ export function analyzeMediation(input: {
   const bootCiHigh = quantileSorted(bootVals, 1 - alpha / 2);
   const bootSignificant = bootCiLow > 0 || bootCiHigh < 0;
 
-  const proportionMediated = Math.abs(c) > 1e-12 ? indirect / c : null;
+  const proportionMediated = c !== 0 ? indirect / c : null;
   let mediationType: MediationType = "none";
   if (bootSignificant) {
     if (Math.sign(indirect) !== Math.sign(cPrime) && pCPrime < alpha) {
@@ -288,10 +297,10 @@ export function analyzeMediation(input: {
   const tableData: TableData = {
     columns: ["Path / Effect", "Estimate", "SE", "Stat / CI", "p-value", "Significant"],
     rows: [
-      [`a (${nx} → ${nm})`, a.toFixed(4), seA.toFixed(4), `t=${seA > 1e-15 ? (a / seA).toFixed(3) : "Inf"}`, fmtP(pA), pA < alpha ? "Yes" : "No"],
-      [`b (${nm} → ${ny} | ${nx})`, b.toFixed(4), seB.toFixed(4), `t=${seB > 1e-15 ? (b / seB).toFixed(3) : "Inf"}`, fmtP(pB), pB < alpha ? "Yes" : "No"],
-      [`c (Total: ${nx} → ${ny})`, c.toFixed(4), seC.toFixed(4), `t=${seC > 1e-15 ? (c / seC).toFixed(3) : "Inf"}`, fmtP(pC), pC < alpha ? "Yes" : "No"],
-      [`c' (Direct: ${nx} → ${ny} | ${nm})`, cPrime.toFixed(4), seCPrime.toFixed(4), `t=${seCPrime > 1e-15 ? (cPrime / seCPrime).toFixed(3) : "Inf"}`, fmtP(pCPrime), pCPrime < alpha ? "Yes" : "No"],
+      [`a (${nx} → ${nm})`, a.toFixed(4), seA.toFixed(4), `t=${seA > 0 ? (a / seA).toFixed(3) : "Inf"}`, fmtP(pA), pA < alpha ? "Yes" : "No"],
+      [`b (${nm} → ${ny} | ${nx})`, b.toFixed(4), seB.toFixed(4), `t=${seB > 0 ? (b / seB).toFixed(3) : "Inf"}`, fmtP(pB), pB < alpha ? "Yes" : "No"],
+      [`c (Total: ${nx} → ${ny})`, c.toFixed(4), seC.toFixed(4), `t=${seC > 0 ? (c / seC).toFixed(3) : "Inf"}`, fmtP(pC), pC < alpha ? "Yes" : "No"],
+      [`c' (Direct: ${nx} → ${ny} | ${nm})`, cPrime.toFixed(4), seCPrime.toFixed(4), `t=${seCPrime > 0 ? (cPrime / seCPrime).toFixed(3) : "Inf"}`, fmtP(pCPrime), pCPrime < alpha ? "Yes" : "No"],
       ["Indirect (a×b) — Sobel", indirect.toFixed(4), seSobel.toFixed(4), `z=${fmtZ(zSobel)}`, fmtP(pSobel), pSobel < alpha ? "Yes" : "No"],
       ["Indirect (a×b) — Aroian", indirect.toFixed(4), seAroian.toFixed(4), `z=${fmtZ(zAroian)}`, fmtP(pAroian), pAroian < alpha ? "Yes" : "No"],
       ["Indirect (a×b) — Goodman", indirect.toFixed(4), seGoodman.toFixed(4), `z=${fmtZ(zGoodman)}`, fmtP(pGoodman), pGoodman < alpha ? "Yes" : "No"],
