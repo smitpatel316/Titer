@@ -28,6 +28,6 @@ const pts = [15, 25, 35].map((tempC) => {
 });
 const vh = fitVantHoff(pts);
 assert.ok(!("error" in vh));
-assert.equal(vh.driver, "Neither (ΔH>0, ΔS<0)");
+assert.equal(vh.driver, "Neither (ΔH≥0, ΔS≤0)");
 
 console.log("sweep180 lab-e: passed");

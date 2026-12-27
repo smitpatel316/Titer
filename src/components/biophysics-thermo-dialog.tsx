@@ -24,15 +24,18 @@ const DEFAULT_VH_TEXT = [15, 25, 35]
   .join("\n");
 
 function parsePoints(text: string): { tempC: number; value: number }[] | { error: string } {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text
+    .split(/\r?\n/)
+    .map((l, i) => ({ text: l.trim(), row: i + 1 }))
+    .filter((l) => l.text);
   const pts: { tempC: number; value: number }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const tokens = lines[i]!.split(/[,\t;\s]+/).filter(Boolean);
-    if (tokens.length !== 2) return { error: `Row ${i + 1}: expected "tempC, value".` };
+  for (const line of lines) {
+    const tokens = line.text.split(/[,\t;\s]+/).filter(Boolean);
+    if (tokens.length !== 2) return { error: `Row ${line.row}: expected "tempC, value".` };
     const tempC = Number(tokens[0]);
     const value = Number(tokens[1]);
     if (!Number.isFinite(tempC) || !Number.isFinite(value)) {
-      return { error: `Row ${i + 1}: both values must be numbers.` };
+      return { error: `Row ${line.row}: both values must be numbers.` };
     }
     pts.push({ tempC, value });
   }
@@ -58,6 +61,9 @@ export function BiophysicsThermoDialog({
   const [clIn, setClIn] = useState("4");
   const [clOut, setClOut] = useState("110");
   const [tempC, setTempC] = useState("37");
+  const [pK, setPK] = useState("1");
+  const [pNa, setPNa] = useState("0.04");
+  const [pCl, setPCl] = useState("0.45");
 
   const arrh = useMemo(() => {
     const pts = parsePoints(arrhText);
@@ -71,7 +77,9 @@ export function BiophysicsThermoDialog({
   }, [vhText]);
   const ghk = useMemo(
     () =>
-      computeNernstGhk({
+      tempC.trim() === "" || pK.trim() === "" || pNa.trim() === "" || pCl.trim() === ""
+        ? { error: "Temperature and permeabilities must not be blank." }
+        : computeNernstGhk({
         tempC: Number(tempC),
         kIn: Number(kIn),
         kOut: Number(kOut),
@@ -79,11 +87,11 @@ export function BiophysicsThermoDialog({
         naOut: Number(naOut),
         clIn: Number(clIn),
         clOut: Number(clOut),
-        pK: 1,
-        pNa: 0.04,
-        pCl: 0.45,
+        pK: Number(pK),
+        pNa: Number(pNa),
+        pCl: Number(pCl),
       }),
-    [kIn, kOut, naIn, naOut, clIn, clOut, tempC],
+    [kIn, kOut, naIn, naOut, clIn, clOut, tempC, pK, pNa, pCl],
   );
 
   const activeTable =
@@ -217,6 +225,9 @@ export function BiophysicsThermoDialog({
                   ["[Cl⁻] in (mM)", clIn, setClIn],
                   ["[Cl⁻] out (mM)", clOut, setClOut],
                   ["Temperature (°C)", tempC, setTempC],
+                  ["P_K (relative)", pK, setPK],
+                  ["P_Na (relative)", pNa, setPNa],
+                  ["P_Cl (relative)", pCl, setPCl],
                 ] as const
               ).map(([label, value, setter]) => (
                 <label key={label} className="flex flex-col gap-0.5 text-secondary">

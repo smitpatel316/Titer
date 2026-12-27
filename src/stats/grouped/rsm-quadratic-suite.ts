@@ -55,7 +55,6 @@ function parseStrictFinite(raw: string): number | null {
 }
 
 function invertMatrix(mat: number[][]): number[][] | null {
-  const n = mat.length;
   // Symmetric diagonal equilibration: factor scales (e.g. x ~ 1e-7) make
   // X'X entries span ~14 orders of magnitude and an absolute pivot
   // threshold would call a perfectly good design singular.

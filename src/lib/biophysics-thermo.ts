@@ -82,7 +82,7 @@ export interface VantHoffResult {
   deltaG25KjPerMol: number;
   kd25NanoMolar: number;
   rSquared: number;
-  driver: "Enthalpy-driven" | "Entropy-driven" | "Enthalpy + Entropy" | "Neither (ΔH>0, ΔS<0)";
+  driver: "Enthalpy-driven" | "Entropy-driven" | "Enthalpy + Entropy" | "Neither (ΔH≥0, ΔS≤0)";
   table: TableData;
 }
 
@@ -118,7 +118,7 @@ export function fitVantHoff(
   if (deltaHKjPerMol < 0 && deltaSJPerMolK > 0) driver = "Enthalpy + Entropy";
   else if (deltaHKjPerMol < 0) driver = "Enthalpy-driven";
   else if (deltaSJPerMolK > 0) driver = "Entropy-driven";
-  else driver = "Neither (ΔH>0, ΔS<0)";
+  else driver = "Neither (ΔH≥0, ΔS≤0)";
 
   const table: TableData = {
     columns: ["Parameter", "Value", "Units"],
