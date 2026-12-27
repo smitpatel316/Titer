@@ -55,19 +55,26 @@ export function computeIsotopeDecay(
     return { error: "Elapsed time must be finite." };
   }
 
+  if (input.targetActivity !== undefined) {
+    if (
+      !Number.isFinite(input.targetActivity) ||
+      input.targetActivity <= 0 ||
+      input.targetActivity >= input.initialActivity
+    ) {
+      return { error: "Target activity must be positive and below the initial activity." };
+    }
+  }
   const decayConstantPerHour = Math.LN2 / input.halfLifeHours;
   const halfLivesElapsed = input.elapsedHours / input.halfLifeHours;
   const remainingFraction = Math.pow(0.5, halfLivesElapsed);
   const remainingPct = remainingFraction * 100;
   const activityNow = input.initialActivity * remainingFraction;
+  if (!Number.isFinite(activityNow) || !Number.isFinite(remainingFraction)) {
+    return { error: "Decay calculation overflowed; check elapsed time / half-life magnitudes." };
+  }
 
   let timeToTargetHours: number | null = null;
-  if (
-    input.targetActivity !== undefined &&
-    Number.isFinite(input.targetActivity) &&
-    input.targetActivity > 0 &&
-    input.targetActivity < input.initialActivity
-  ) {
+  if (input.targetActivity !== undefined) {
     timeToTargetHours =
       Math.log(input.initialActivity / input.targetActivity) / decayConstantPerHour;
   }
@@ -77,7 +84,11 @@ export function computeIsotopeDecay(
     ["Half-Life (t½)", input.halfLifeHours.toFixed(3), "h"],
     ["Elapsed Time", input.elapsedHours.toFixed(3), "h"],
     ["Half-Lives Elapsed", halfLivesElapsed.toFixed(3), "—"],
-    ["Remaining Fraction", `${remainingPct.toFixed(2)}%`, "—"],
+    [
+      "Remaining Fraction",
+      `${remainingPct.toFixed(2)}%`,
+      input.elapsedHours < 0 ? "back-decay (negative elapsed)" : "—",
+    ],
     ["Current Activity", activityNow.toFixed(3), unit],
   ];
   if (timeToTargetHours !== null) {
@@ -127,8 +138,14 @@ export function convertRadioactivity(
   if (!Number.isFinite(value) || value < 0) {
     return { error: "Activity value must be a non-negative finite number." };
   }
+  if (!Object.prototype.hasOwnProperty.call(TO_BQ, fromUnit)) {
+    return { error: `Unknown activity unit "${String(fromUnit)}".` };
+  }
   const factor = TO_BQ[fromUnit];
   const bq = value * factor;
+  if (!Number.isFinite(bq)) {
+    return { error: "Activity conversion overflowed." };
+  }
   const units = Object.keys(TO_BQ) as ActivityUnit[];
   const conversions = {} as Record<ActivityUnit, number>;
   const rows: string[][] = [];
@@ -154,7 +171,15 @@ export interface SpecificActivityInput {
   stockActivityConcMciPerMl: number;
   specificActivityCiPerMmol: number;
   decayFraction?: number;
+  /**
+   * Whether the stock concentration was measured at the SA reference time
+   * (default) or now, after decay. The molarity math differs by the decay
+   * fraction; the dialog labels state which is assumed.
+   */
+  stockConcTiming?: "reference" | "now";
   targetNanoMolar?: number;
+  /** Whether the target concentration is hot (labeled, default) or total ligand. */
+  targetBasis?: "hot" | "total";
   finalVolumeUl?: number;
 }
 
@@ -187,25 +212,44 @@ export function computeSpecificActivity(
     return { error: "Decay fraction must be in (0, 1]." };
   }
 
-  // (mCi/mL) / (Ci/mmol) = (1e-3 Ci/mL) / (Ci/mmol) = 1e-3 mmol/mL = 1 mM = 1000 µM
+  if (
+    (input.targetNanoMolar === undefined) !== (input.finalVolumeUl === undefined)
+  ) {
+    return { error: "Provide both target concentration and final volume, or neither." };
+  }
+  if (
+    input.targetNanoMolar !== undefined &&
+    (!Number.isFinite(input.targetNanoMolar) ||
+      input.targetNanoMolar <= 0 ||
+      !Number.isFinite(input.finalVolumeUl!) ||
+      input.finalVolumeUl! <= 0)
+  ) {
+    return { error: "Target concentration and final volume must be positive." };
+  }
+  // (mCi/mL) / (Ci/mmol) = (1e-3 Ci/mL) / (Ci/mmol) = 1e-3 mmol/mL = 1 mM = 1000 µM.
+  // If the stock concentration was measured now (decayed), total molarity
+  // uses the decayed effective SA; at reference time it uses nominal SA.
+  const timing = input.stockConcTiming ?? "reference";
   const totalMolarityMicroMolar =
-    (input.stockActivityConcMciPerMl / input.specificActivityCiPerMmol) * 1000;
+    (input.stockActivityConcMciPerMl /
+      (input.specificActivityCiPerMmol * (timing === "now" ? decayFraction : 1))) *
+    1000;
   const hotMolarityMicroMolar = totalMolarityMicroMolar * decayFraction;
   const effectiveSpecificActivityCiPerMmol = input.specificActivityCiPerMmol * decayFraction;
   // 1 Ci/mmol = 37 GBq/mmol = 0.037 GBq/µmol
   const effectiveSpecificActivityGbqPerUmol = effectiveSpecificActivityCiPerMmol * 0.037;
 
   let stockVolumeNeededUl: number | null = null;
-  if (
-    input.targetNanoMolar !== undefined &&
-    input.finalVolumeUl !== undefined &&
-    Number.isFinite(input.targetNanoMolar) &&
-    Number.isFinite(input.finalVolumeUl) &&
-    input.targetNanoMolar > 0 &&
-    input.finalVolumeUl > 0
-  ) {
-    const stockNanoMolar = totalMolarityMicroMolar * 1000;
+  if (input.targetNanoMolar !== undefined && input.finalVolumeUl !== undefined) {
+    const basisMolarityMicroMolar =
+      (input.targetBasis ?? "hot") === "hot"
+        ? hotMolarityMicroMolar
+        : totalMolarityMicroMolar;
+    const stockNanoMolar = basisMolarityMicroMolar * 1000;
     stockVolumeNeededUl = (input.targetNanoMolar / stockNanoMolar) * input.finalVolumeUl;
+    if (!Number.isFinite(stockVolumeNeededUl)) {
+      return { error: "Stock volume calculation overflowed." };
+    }
   }
 
   const rows: string[][] = [

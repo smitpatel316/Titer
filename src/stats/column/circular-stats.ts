@@ -15,6 +15,7 @@ export interface CircularStatsResult {
   n: number;
   unit: CircularUnit;
   alpha: number;
+  meanDefined: boolean;
   meanRad: number;
   meanDeg: number;
   meanHours24: number;
@@ -27,7 +28,15 @@ export interface CircularStatsResult {
   rayleighP: number;
   directed: boolean;
   vTest: { vStat: number; vU: number; pValue: number } | null;
-  watsonWilliams: { f: number; df1: number; df2: number; pValue: number; significant: boolean } | null;
+  watsonWilliams: {
+    f: number;
+    df1: number;
+    df2: number;
+    pValue: number;
+    significant: boolean;
+    pooledKappa: number;
+    assumptionMet: boolean;
+  } | null;
   table: TableData;
 }
 
@@ -48,7 +57,8 @@ function wrapTwoPi(rad: number): number {
 
 // Best & Fisher (1981) piecewise MLE approximation for von Mises concentration κ
 function estimateKappa(rBar: number): number {
-  if (rBar >= 0.999999) return 1 / (2 * (1 - Math.min(rBar, 1 - 1e-9)));
+  if (rBar >= 1 - 1e-12) return Infinity; // perfectly concentrated; no finite MLE
+  if (rBar >= 0.999999) return 1 / (2 * (1 - rBar));
   if (rBar < 0.53) {
     return 2 * rBar + rBar * rBar * rBar + (5 * Math.pow(rBar, 5)) / 6;
   }
@@ -97,7 +107,8 @@ export function runCircularStats(
   const rads = angles.map((a) => toRadians(a, unit));
   const { c, s, r } = resultantComponents(rads);
   const rBar = r / n;
-  const meanRad = r > 1e-12 ? wrapTwoPi(Math.atan2(s, c)) : 0;
+  const meanDefined = r > 1e-12;
+  const meanRad = meanDefined ? wrapTwoPi(Math.atan2(s, c)) : 0;
   const meanDeg = (meanRad * 180) / Math.PI;
   const meanHours24 = (meanRad * 12) / Math.PI;
   const circularVariance = Math.max(0, 1 - rBar);
@@ -117,7 +128,7 @@ export function runCircularStats(
       return { error: "Expected angle for V-test must be finite." };
     }
     const expRad = toRadians(opts.expectedAngle, unit);
-    const vStat = r * Math.cos(meanRad - expRad);
+    const vStat = c * Math.cos(expRad) + s * Math.sin(expRad);
     const vU = vStat * Math.sqrt(2 / n);
     const pValue = Math.max(0, Math.min(1, 1 - normalCdf(vU)));
     vTest = { vStat, vU, pValue };
@@ -141,17 +152,32 @@ export function runCircularStats(
     const N = n + rads2.length;
     const rBarAvg = (r + res2.r) / N;
     const kAvg = estimateKappa(rBarAvg);
-    const K = kAvg > 0 ? 1 + 3 / (8 * kAvg) : 1;
+    // Watson-Williams F approximation requires high common concentration
+    // (kappa >= ~2); at low kappa the K correction explodes and fabricates
+    // significance for near-uniform groups, so gate instead of reporting p.
+    const assumptionMet = kAvg >= 2;
+    const K = Number.isFinite(kAvg) && kAvg > 0 ? 1 + 3 / (8 * kAvg) : 1;
     const denom = N - r - res2.r;
     const f = denom > 1e-12 ? (K * (N - 2) * Math.max(0, r + res2.r - rTot)) / denom : Infinity;
-    const pValue = Number.isFinite(f)
-      ? Math.max(0, Math.min(1, 1 - centralFCdf(f, 1, N - 2)))
-      : 0;
-    watsonWilliams = { f, df1: 1, df2: N - 2, pValue, significant: pValue < alpha };
+    const pValue = !assumptionMet
+      ? Number.NaN
+      : Number.isFinite(f)
+        ? Math.max(0, Math.min(1, 1 - centralFCdf(f, 1, N - 2)))
+        : 0;
+    watsonWilliams = {
+      f,
+      df1: 1,
+      df2: N - 2,
+      pValue,
+      significant: assumptionMet && pValue < alpha,
+      pooledKappa: kAvg,
+      assumptionMet,
+    };
   }
 
-  const meanDisplay =
-    unit === "hours24"
+  const meanDisplay = !meanDefined
+    ? "undefined (R ≈ 0)"
+    : unit === "hours24"
       ? `${meanHours24.toFixed(2)} h`
       : unit === "radians"
         ? `${meanRad.toFixed(3)} rad`
@@ -159,20 +185,30 @@ export function runCircularStats(
 
   const rows: string[][] = [
     ["Sample Size (n)", String(n), unit],
-    ["Circular Mean", meanDisplay, `Deg: ${meanDeg.toFixed(1)}°, Time: ${meanHours24.toFixed(2)} h`],
+    [
+      "Circular Mean",
+      meanDisplay,
+      meanDefined ? `Deg: ${meanDeg.toFixed(1)}°, Time: ${meanHours24.toFixed(2)} h` : "No mean direction",
+    ],
     ["Resultant Length (R̄)", rBar.toFixed(4), `R = ${r.toFixed(3)}`],
     ["Circular SD", Number.isFinite(circularSdDeg) ? `${circularSdDeg.toFixed(2)}°` : "∞", `Var = ${circularVariance.toFixed(4)}`],
-    ["von Mises κ", kappa.toFixed(3), "Concentration"],
+    ["von Mises κ", Number.isFinite(kappa) ? kappa.toFixed(3) : "∞", "Concentration"],
     ["Rayleigh Test (z)", rayleighZ.toFixed(3), `p = ${fmtP(rayleighP)} (${directed ? "Directed" : "Uniform"})`],
   ];
   if (vTest) {
-    rows.push(["V-Test (u)", vTest.vU.toFixed(3), `p = ${fmtP(vTest.pValue)}`]);
+    rows.push([
+      "V-Test (u)",
+      vTest.vU.toFixed(3),
+      `p = ${fmtP(vTest.pValue)}${n < 10 ? " (normal approximation; small n)" : ""}`,
+    ]);
   }
   if (watsonWilliams) {
     rows.push([
       "Watson-Williams F",
       Number.isFinite(watsonWilliams.f) ? watsonWilliams.f.toFixed(2) : "∞",
-      `p = ${fmtP(watsonWilliams.pValue)}`,
+      watsonWilliams.assumptionMet
+        ? `p = ${fmtP(watsonWilliams.pValue)}`
+        : `assumption not met (pooled κ = ${watsonWilliams.pooledKappa.toFixed(2)} < 2); p not reported`,
     ]);
   }
 
@@ -185,6 +221,7 @@ export function runCircularStats(
     n,
     unit,
     alpha,
+    meanDefined,
     meanRad,
     meanDeg,
     meanHours24,

@@ -14,7 +14,14 @@ const DEFAULT_STRATA = [
   "Site 3, 16, 8, 12, 24",
 ].join("\n");
 
+// Strict decimal tokens only: Number() would silently accept hex ("0x10").
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
 function parseStrata(raw: string): Stratified2x2Stratum[] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
   const lines = raw
     .split(/\n+/)
     .map((l) => l.trim())
@@ -26,7 +33,7 @@ function parseStrata(raw: string): Stratified2x2Stratum[] | { error: string } {
     if (tokens.length !== 5) {
       return { error: `Row ${i + 1} must have 5 fields (Stratum, a, b, c, d).` };
     }
-    const nums = tokens.slice(1).map(Number);
+    const nums = tokens.slice(1).map(parseDecimal);
     if (nums.some((v) => !Number.isFinite(v))) {
       return { error: `Row ${i + 1} contains a non-numeric count.` };
     }

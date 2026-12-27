@@ -4,7 +4,29 @@ import { runTrendChangePointSuite } from "../src/stats/xy/trend-changepoint";
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  console.log(`ok   ${name}`);
+  
+check("sweep179 D5: tau-b with ties, equal-x order independence, size cap", () => {
+  const tied = [1, 1, 1, 2, 2, 2, 3, 3, 3].map((y, i) => ({ x: i + 1, y }));
+  const res = runTrendChangePointSuite(tied);
+  assert.ok(!("error" in res));
+  assert.ok(Math.abs(res.kendallTau - 0.866) < 0.002);
+
+  const a = runTrendChangePointSuite([
+    { x: 1, y: 1 }, { x: 1, y: 10 }, { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 },
+  ]);
+  const b = runTrendChangePointSuite([
+    { x: 1, y: 10 }, { x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 },
+  ]);
+  assert.ok(!("error" in a) && !("error" in b));
+  assert.equal(a.mkS, b.mkS);
+  assert.equal(a.kendallTau, b.kendallTau);
+
+  assert.ok(
+    "error" in runTrendChangePointSuite(Array.from({ length: 2001 }, (_, i) => ({ x: i, y: i }))),
+  );
+});
+
+console.log(`ok   ${name}`);
   passed++;
 }
 

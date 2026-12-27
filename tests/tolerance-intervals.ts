@@ -4,7 +4,23 @@ import { computeToleranceIntervals } from "../src/stats/column/tolerance-interva
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  console.log(`ok   ${name}`);
+  
+check("sweep179 D10: Wilks min-n beyond old 1e6 cap; percent labels not rounded to 100%", () => {
+  const vals = [97, 98, 98, 99, 100, 100, 101, 102, 102, 103];
+  const extreme = computeToleranceIntervals(vals, {
+    coverageP: 0.99999,
+    confidence: 0.99999,
+    sided: "two-sided",
+  });
+  assert.ok(!("error" in extreme));
+  assert.ok(extreme.npMinN > 1_000_000);
+
+  const res = computeToleranceIntervals(vals, { coverageP: 0.995, confidence: 0.95 });
+  assert.ok(!("error" in res));
+  assert.ok(res.table.rows[0]!.some((c) => c.includes("99.5%")));
+});
+
+console.log(`ok   ${name}`);
   passed++;
 }
 
@@ -34,8 +50,10 @@ check("n=100 achieves nonparametric 95%/95% and invalid inputs fail loudly", () 
   const res = computeToleranceIntervals(big, { coverageP: 0.95, confidence: 0.95, sided: "two-sided" });
   assert.ok(!("error" in res));
   assert.equal(res.npAchieved, true);
-  assert.equal(res.npLower, 1);
-  assert.equal(res.npUpper, 100);
+  // sweep179 D10: symmetric order-statistic trimming, not always min/max.
+  assert.ok(res.npLower !== null && res.npLower > 1);
+  assert.ok(res.npUpper !== null && res.npUpper < 100);
+  assert.ok(res.npAchievedConfidence >= 0.95);
 
   assert.ok("error" in computeToleranceIntervals([1, 2]));
   assert.ok("error" in computeToleranceIntervals([5, 5, 5, 5]));

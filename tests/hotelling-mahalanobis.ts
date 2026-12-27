@@ -4,7 +4,26 @@ import { runHotellingMahalanobis } from "../src/stats/multiple/hotelling-mahalan
 let passed = 0;
 function check(name: string, fn: () => void) {
   fn();
-  console.log(`ok   ${name}`);
+  
+check("sweep179 D7: small-scale features invert; raw vs unit-normalized LDA weights", () => {
+  const s = Math.SQRT2;
+  const base = [[-s, 0], [s, 0], [0, -s], [0, s], [0, 0]];
+  const tinyA = base.map(([x, y]) => [(x! + 4) * 1e-7, y! * 1e-7]);
+  const tinyB = base.map(([x, y]) => [x! * 1e-7, y! * 1e-7]);
+  const res = runHotellingMahalanobis(tinyA, tinyB);
+  assert.ok(!("error" in res));
+  assert.ok(Math.abs(res.mahalanobisD2 - 16) < 1e-6);
+
+  const unit = runHotellingMahalanobis(
+    base.map(([x, y]) => [x! + 4, y!]),
+    base.map(([x, y]) => [x!, y!]),
+  );
+  assert.ok(!("error" in unit));
+  assert.ok(Math.abs(unit.features[0]!.ldaWeightRaw - 4) < 1e-9);
+  assert.ok(Math.abs(unit.features[0]!.ldaWeight - 1) < 1e-9);
+});
+
+console.log(`ok   ${name}`);
   passed++;
 }
 

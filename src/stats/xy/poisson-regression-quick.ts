@@ -42,12 +42,21 @@ export interface PoissonRegressionResult {
   quasiSlopeP: number;
   converged: boolean;
   iterations: number;
+  warnings: string[];
   table: TableData;
 }
 
 function twoSidedNormalP(z: number): number {
   if (!Number.isFinite(z)) return 0;
   return Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
+}
+
+// η is used uncapped in count·η and μ = exp(η) with only an overflow guard
+// at η=700 (true ll there is astronomically negative, so step-halving
+// rejects it). Capping μ at exp(50) while leaving count·η uncapped made
+// ll grow linearly in β and produced runaway/false convergence.
+function poissonMu(eta: number): number {
+  return Math.exp(Math.min(700, eta));
 }
 
 function poissonLogLik(
@@ -58,8 +67,7 @@ function poissonLogLik(
   let ll = 0;
   for (const r of rows) {
     const eta = r.logExp + b0 + b1 * r.x;
-    const mu = Math.exp(Math.min(50, eta));
-    ll += r.count * eta - mu - lgamma(r.count + 1);
+    ll += r.count * eta - poissonMu(eta) - lgamma(r.count + 1);
   }
   return ll;
 }
@@ -77,6 +85,9 @@ export function fitPoissonRegressionQuick(
   const alpha = opts.alpha ?? 0.05;
   const xLabel = opts.xLabel?.trim() || "X";
   const maxIterations = opts.maxIterations ?? 100;
+  if (!Number.isInteger(maxIterations) || maxIterations < 1 || maxIterations > 1000) {
+    return { error: "maxIterations must be an integer between 1 and 1000." };
+  }
 
   if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
     return { error: "Alpha must be strictly between 0 and 1." };
@@ -97,6 +108,9 @@ export function fitPoissonRegressionQuick(
       return { error: `Row ${i + 1} contains a non-finite value.` };
     }
     if (r.count < 0) return { error: `Row ${i + 1} count cannot be negative.` };
+    if (!Number.isInteger(r.count)) {
+      return { error: `Row ${i + 1} count must be a whole number.` };
+    }
     if (exp <= 0) return { error: `Row ${i + 1} exposure must be positive.` };
     rows.push({ x: r.x, count: r.count, exposure: exp, logExp: Math.log(exp) });
     distinctX.add(r.x);
@@ -111,9 +125,18 @@ export function fitPoissonRegressionQuick(
     return { error: "Total event count must be > 0." };
   }
 
+  // Fit on z = (x − meanX)/scaleX so x ~ 1e9 (or 1e-9) stays identifiable;
+  // coefficients/SEs are transformed back below. ll is invariant.
+  const meanX = rows.reduce((acc, r) => acc + r.x, 0) / rows.length;
+  const scaleX = Math.max(...rows.map((r) => Math.abs(r.x - meanX))) || 1;
+  const zRows = rows.map((r) => ({
+    x: (r.x - meanX) / scaleX,
+    count: r.count,
+    logExp: r.logExp,
+  }));
   let b0 = Math.log(totalCount / totalExposure);
   let b1 = 0;
-  const llNull = poissonLogLik(rows, b0, 0);
+  const llNull = poissonLogLik(zRows, b0, 0);
   let llFull = llNull;
 
   let converged = false;
@@ -127,8 +150,8 @@ export function fitPoissonRegressionQuick(
     let h01 = 0;
     let h11 = 0;
 
-    for (const r of rows) {
-      const mu = Math.exp(Math.min(50, r.logExp + b0 + b1 * r.x));
+    for (const r of zRows) {
+      const mu = poissonMu(r.logExp + b0 + b1 * r.x);
       const diff = r.count - mu;
       g0 += diff;
       g1 += diff * r.x;
@@ -138,7 +161,8 @@ export function fitPoissonRegressionQuick(
     }
 
     const det = h00 * h11 - h01 * h01;
-    if (!Number.isFinite(det) || det <= 1e-18) {
+    // Scale-relative singularity check (Cauchy–Schwarz ratio).
+    if (!Number.isFinite(det) || det <= 1e-12 * h00 * h11) {
       return { error: "Singular Fisher information matrix during Poisson MLE." };
     }
     const s0 = (h11 * g0 - h01 * g1) / det;
@@ -147,13 +171,13 @@ export function fitPoissonRegressionQuick(
     let frac = 1;
     let nextB0 = b0 + s0;
     let nextB1 = b1 + s1;
-    let nextLl = poissonLogLik(rows, nextB0, nextB1);
+    let nextLl = poissonLogLik(zRows, nextB0, nextB1);
 
     while (frac > 1e-6 && (!Number.isFinite(nextLl) || nextLl < llFull - 1e-10)) {
       frac *= 0.5;
       nextB0 = b0 + frac * s0;
       nextB1 = b1 + frac * s1;
-      nextLl = poissonLogLik(rows, nextB0, nextB1);
+      nextLl = poissonLogLik(zRows, nextB0, nextB1);
     }
 
     const delta = Math.max(Math.abs(nextB0 - b0), Math.abs(nextB1 - b1));
@@ -168,7 +192,11 @@ export function fitPoissonRegressionQuick(
   }
 
   if (!converged) {
-    return { error: "Poisson regression failed to converge." };
+    return {
+      error:
+        "Poisson regression failed to converge (possible complete separation: " +
+        "zero counts perfectly separated from positive counts by X).",
+    };
   }
 
   let h00 = 0;
@@ -177,11 +205,13 @@ export function fitPoissonRegressionQuick(
   let residualDeviance = 0;
   let pearsonChi2 = 0;
 
-  for (const r of rows) {
-    const mu = Math.exp(Math.min(50, r.logExp + b0 + b1 * r.x));
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    const mu = poissonMu(zRows[i]!.logExp + b0 + b1 * zRows[i]!.x);
+    const z = zRows[i]!.x;
     h00 += mu;
-    h01 += mu * r.x;
-    h11 += mu * r.x * r.x;
+    h01 += mu * z;
+    h11 += mu * z * z;
     if (r.count > 0) {
       residualDeviance += 2 * (r.count * Math.log(r.count / mu) - (r.count - mu));
     } else {
@@ -192,8 +222,20 @@ export function fitPoissonRegressionQuick(
   residualDeviance = Math.max(0, residualDeviance);
 
   const det = h00 * h11 - h01 * h01;
-  const interceptSe = Math.sqrt(Math.max(0, h11 / det));
-  const slopeSe = Math.sqrt(Math.max(0, h00 / det));
+  // Covariance in z-space, then transform: slope = b1/scaleX,
+  // intercept = b0 − (meanX/scaleX)·b1.
+  const varB0 = h11 / det;
+  const varB1 = h00 / det;
+  const covB01 = -h01 / det;
+  const slope = b1 / scaleX;
+  const intercept = b0 - slope * meanX;
+  const slopeSe = Math.sqrt(Math.max(0, varB1)) / scaleX;
+  const ratio = meanX / scaleX;
+  const interceptSe = Math.sqrt(
+    Math.max(0, varB0 + ratio * ratio * varB1 - 2 * ratio * covB01),
+  );
+  b0 = intercept;
+  b1 = slope;
   const zCrit = normalQuantile(1 - alpha / 2);
 
   const interceptP = twoSidedNormalP(interceptSe > 0 ? b0 / interceptSe : Infinity);
@@ -212,7 +254,15 @@ export function fitPoissonRegressionQuick(
   const dispersionPhi = pearsonChi2 / dfResidual;
   const pearsonPValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(pearsonChi2, dfResidual)));
   const overdispersed = dispersionPhi > 1.5 && pearsonPValue < alpha;
-  const quasiScale = Math.sqrt(Math.max(1, dispersionPhi));
+  // Quasi SEs only when overdispersion is actually flagged; otherwise the
+  // table showed inflated quasi SEs with no flag.
+  const quasiScale = overdispersed ? Math.sqrt(Math.max(1, dispersionPhi)) : 1;
+  const warnings: string[] = [];
+  if (dfResidual < 5) {
+    warnings.push(
+      `Only ${dfResidual} residual df: dispersion/overdispersion estimates are unreliable.`,
+    );
+  }
   const quasiSlopeSe = slopeSe * quasiScale;
   const quasiSlopeP = twoSidedNormalP(quasiSlopeSe > 0 ? b1 / quasiSlopeSe : Infinity);
 
@@ -278,6 +328,7 @@ export function fitPoissonRegressionQuick(
     quasiSlopeP,
     converged,
     iterations,
+    warnings,
     table,
   };
 }

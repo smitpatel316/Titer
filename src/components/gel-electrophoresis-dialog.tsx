@@ -9,12 +9,31 @@ import {
   fitGelLadder,
 } from "../lib/gel-electrophoresis";
 
-const DEFAULT_LADDER = [
-  { distanceMm: 10, size: 100 },
-  { distanceMm: 20, size: 50 },
-  { distanceMm: 30, size: 25 },
-  { distanceMm: 40, size: 12.5 },
-];
+const DEFAULT_LADDER_TEXT = ["10, 100", "20, 50", "30, 25", "40, 12.5"].join("\n");
+
+const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+function parseDecimal(tok: string): number {
+  return DECIMAL_RE.test(tok) ? Number(tok) : Number.NaN;
+}
+
+function parseLadder(raw: string): { distanceMm: number; size: number }[] | { error: string } {
+  if (raw.length > 200_000) return { error: "Input too large (200k character cap)." };
+  const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const bands: { distanceMm: number; size: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const tokens = lines[i]!.split(/[\s,;]+/).filter(Boolean);
+    if (tokens.length !== 2) {
+      return { error: `Ladder row ${i + 1} must have 2 numbers (distance mm, size).` };
+    }
+    const distanceMm = parseDecimal(tokens[0]!);
+    const size = parseDecimal(tokens[1]!);
+    if (!Number.isFinite(distanceMm) || !Number.isFinite(size)) {
+      return { error: `Ladder row ${i + 1} contains a non-numeric value.` };
+    }
+    bands.push({ distanceMm, size });
+  }
+  return bands;
+}
 
 export function GelElectrophoresisDialog({
   open,
@@ -26,6 +45,8 @@ export function GelElectrophoresisDialog({
   onCreateTable?: (table: TableData) => void;
 }) {
   const [tab, setTab] = useState<"ladder" | "sds" | "agarose">("ladder");
+  const [ladderText, setLadderText] = useState(DEFAULT_LADDER_TEXT);
+  const [ladderUnit, setLadderUnit] = useState<"kDa" | "bp">("kDa");
   const [unknownDist, setUnknownDist] = useState("25");
 
   const [sdsPct, setSdsPct] = useState("10");
@@ -35,20 +56,20 @@ export function GelElectrophoresisDialog({
   const [agarPct, setAgarPct] = useState("1.0");
   const [agarVol, setAgarVol] = useState("50");
 
-  const ladder = useMemo(
-    () =>
-      fitGelLadder({
-        ladder: DEFAULT_LADDER,
-        unknowns: [Number(unknownDist)],
-        unit: "kDa",
-      }),
-    [unknownDist],
-  );
+  const ladder = useMemo(() => {
+    const bands = parseLadder(ladderText);
+    if ("error" in bands) return bands;
+    return fitGelLadder({
+      ladder: bands,
+      unknowns: [parseDecimal(unknownDist.trim())],
+      unit: ladderUnit,
+    });
+  }, [ladderText, ladderUnit, unknownDist]);
   const sds = useMemo(
     () =>
       computeSdsPageRecipe({
-        targetPct: Number(sdsPct),
-        volumeMl: Number(sdsVol),
+        targetPct: parseDecimal(sdsPct),
+        volumeMl: parseDecimal(sdsVol),
         stockPct: sdsStock,
       }),
     [sdsPct, sdsVol, sdsStock],
@@ -56,8 +77,8 @@ export function GelElectrophoresisDialog({
   const agarose = useMemo(
     () =>
       computeAgaroseGelRecipe({
-        agarosePct: Number(agarPct),
-        bufferVolumeMl: Number(agarVol),
+        agarosePct: parseDecimal(agarPct),
+        bufferVolumeMl: parseDecimal(agarVol),
       }),
     [agarPct, agarVol],
   );
@@ -103,9 +124,22 @@ export function GelElectrophoresisDialog({
               key={id}
               type="button"
               role="tab"
+              id={`ge-tabbtn-${id}`}
+              aria-controls={`ge-panel-${id}`}
               aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
               data-testid={`ge-tab-${id}`}
               onClick={() => setTab(id)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                const tabIds = ["ladder", "sds", "agarose"] as const;
+                const idx = tabIds.indexOf(id);
+                const next =
+                  tabIds[(idx + (e.key === "ArrowRight" ? 1 : -1) + tabIds.length) % tabIds.length]!;
+                setTab(next);
+                document.getElementById(`ge-tabbtn-${next}`)?.focus();
+              }}
               className={`rounded px-2.5 py-1 text-small-strong ${
                 tab === id
                   ? "bg-accent text-on-accent"
@@ -118,11 +152,30 @@ export function GelElectrophoresisDialog({
         </div>
 
         {tab === "ladder" && (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2" role="tabpanel" id="ge-panel-ladder" aria-labelledby="ge-tabbtn-ladder">
             <label className="flex flex-col gap-0.5 text-secondary">
-              <span>Unknown Band Distance (mm)</span>
-              <input value={unknownDist} onChange={(e) => setUnknownDist(e.target.value)} className="w-32 rounded border border-separator bg-control px-2 py-1 text-primary" />
+              <span>Ladder bands (<code>distance mm, size</code> per line)</span>
+              <textarea
+                data-testid="ge-ladder"
+                value={ladderText}
+                onChange={(e) => setLadderText(e.target.value)}
+                rows={4}
+                className="rounded border border-separator bg-control p-2 font-mono text-small text-primary"
+              />
             </label>
+            <div className="flex gap-2">
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Unknown Band Distance (mm)</span>
+                <input value={unknownDist} onChange={(e) => setUnknownDist(e.target.value)} className="w-32 rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Size unit</span>
+                <select value={ladderUnit} onChange={(e) => setLadderUnit(e.target.value as "kDa" | "bp")} className="rounded border border-separator bg-control px-2 py-1 text-primary">
+                  <option value="kDa">kDa</option>
+                  <option value="bp">bp</option>
+                </select>
+              </label>
+            </div>
             {"error" in ladder ? (
               <div role="alert" className="rounded bg-control p-2 text-support-red">{ladder.error}</div>
             ) : (
@@ -143,7 +196,7 @@ export function GelElectrophoresisDialog({
         )}
 
         {tab === "sds" && (
-          <div className="flex flex-col gap-2">
+          <div role="tabpanel" id="ge-panel-sds" aria-labelledby="ge-tabbtn-sds" className="flex flex-col gap-2">
             <div className="grid grid-cols-3 gap-2">
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Target %</span>
@@ -185,7 +238,7 @@ export function GelElectrophoresisDialog({
         )}
 
         {tab === "agarose" && (
-          <div className="flex flex-col gap-2">
+          <div role="tabpanel" id="ge-panel-agarose" aria-labelledby="ge-tabbtn-agarose" className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-0.5 text-secondary">
                 <span>Agarose %</span>
