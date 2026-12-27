@@ -29,10 +29,14 @@ export function computeSpheroidVolume(input: {
   if (lengthUm <= 0 || widthUm <= 0) {
     return { ok: false, error: "Length and width must be strictly positive (µm)." };
   }
-  // Prolate ellipsoid: V = (pi/6) * L * W^2; 1e6 µm³ = 1 nL
-  const volumeNl = (Math.PI / 6) * lengthUm * widthUm * widthUm * 1e-6;
-  const equivDiamUm = Math.cbrt(lengthUm * widthUm * widthUm);
-  const aspectRatio = Math.max(lengthUm, widthUm) / Math.min(lengthUm, widthUm);
+  // Prolate ellipsoid: V = (pi/6) * major * minor^2; 1e6 µm³ = 1 nL.
+  // Sweep 181: length is not guaranteed the major axis; L=100,W=200
+  // previously doubled the volume vs the same spheroid entered L=200,W=100.
+  const majorUm = Math.max(lengthUm, widthUm);
+  const minorUm = Math.min(lengthUm, widthUm);
+  const volumeNl = (Math.PI / 6) * majorUm * minorUm * minorUm * 1e-6;
+  const equivDiamUm = Math.cbrt(majorUm * minorUm * minorUm);
+  const aspectRatio = majorUm / minorUm;
 
   return {
     ok: true,
@@ -44,7 +48,7 @@ export function computeSpheroidVolume(input: {
       rows: [
         ["Prolate volume", volumeNl.toFixed(4), "nL"],
         ["Equivalent diameter", equivDiamUm.toFixed(1), "µm"],
-        ["Aspect ratio", aspectRatio.toFixed(2), "L / W"],
+        ["Aspect ratio", aspectRatio.toFixed(2), "major / minor"],
       ],
     },
   };
@@ -132,7 +136,7 @@ export function computeMatrigelDomes(input: {
   ) {
     return { ok: false, error: "All Matrigel dome inputs must be finite numbers." };
   }
-  if (domes < 1 || domeVolUl <= 0 || organoidsPerDome <= 0 || overagePct < 0) {
+  if (!Number.isInteger(domes) || domes < 1 || domeVolUl <= 0 || organoidsPerDome <= 0 || overagePct < 0) {
     return { ok: false, error: "Domes ≥ 1, vol/count > 0, and overage ≥ 0 required." };
   }
   const factor = 1 + overagePct / 100;

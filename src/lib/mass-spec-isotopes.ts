@@ -71,7 +71,9 @@ export function parseMolecularFormula(raw: string): FormulaSuccess | CalcError {
   const n = counts.N ?? 0;
   const p = counts.P ?? 0;
   const hal = (counts.F ?? 0) + (counts.Cl ?? 0) + (counts.Br ?? 0) + (counts.I ?? 0);
-  const dbe = c - (h + hal) / 2 + (n + p) / 2 + 1;
+  // Sweep 181: Si is tetravalent like C; Na/K are monovalent like H/halogen.
+  // (C4H12Si previously gave DBE -1; sodium acetate C2H3NaO2 gave 1.5, not 1.)
+  const dbe = c + (counts.Si ?? 0) - (h + hal + (counts.Na ?? 0) + (counts.K ?? 0)) / 2 + (n + p) / 2 + 1;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Units / Notes"],
@@ -147,14 +149,14 @@ export function computeIsotopePattern(formulaRaw: string): IsotopePatternSuccess
   const si = k.Si ?? 0;
 
   // Approximate first- & second-order abundances relative to M = 100%
-  const r1 = c * 0.010816 + n * 0.00369 + s * 0.00789 + si * 0.0506;
+  const r1 = c * 0.010816 + n * 0.00369 + s * 0.00789 + si * 0.0506 + (k.H ?? 0) * 0.000115 + o * 0.00038;
   const r2 =
     cl * 0.3198 +
     br * 0.9728 +
     s * 0.0447 +
     o * 0.00205 +
     si * 0.0336 +
-    (c * Math.max(0, c - 1)) / 2 * (0.010816 * 0.010816);
+    (r1 * r1) / 2; // two +1 isotopes (all elements, not only 13C pairs)
 
   const m0Pct = 100;
   const m1Pct = r1 * 100;

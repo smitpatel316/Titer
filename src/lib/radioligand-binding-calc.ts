@@ -123,6 +123,9 @@ export function parseScatchardRows(
   const points: { freeNm: number; totalBoundFmol: number; nsbFmol: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[\s,;]+/).filter(Boolean);
+    if (parts.length > 3) {
+      return { ok: false, error: `Line ${i + 1}: expected exactly "free_nM, total_fmol, nsb_fmol" (extra columns are not ignored).` };
+    }
     if (parts.length < 3) {
       if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
       return { ok: false, error: `Line ${i + 1}: expected "free_nM, total_fmol, nsb_fmol".` };
@@ -172,7 +175,7 @@ export function computeScatchardLinear(
     sxy += dx * dy;
     syy += dy * dy;
   }
-  if (!(sxx > 1e-12)) {
+  if (!(sxx > 0)) { // exact-zero: absolute 1e-12 rejected valid fmol-scale data (sweep 181)
     return { ok: false, error: "Specific bound values must vary." };
   }
   const slope = sxy / sxx;
