@@ -41,10 +41,10 @@ if (pot.ok) {
 passed++;
 
 // 3. Ernst angle + 5*T1/7*T1 + strict rejections
-const r = computeQnmrRelaxation({ t1Sec: 3, trSec: 5, d1Sec: 15 });
+const r = computeQnmrRelaxation({ t1Sec: 3, trSec: 17, d1Sec: 15 });
 assert.equal(r.ok, true);
 if (r.ok) {
-  assert.ok(Math.abs(r.ernstDeg - (180 / Math.PI) * Math.acos(Math.exp(-5 / 3))) < 1e-9);
+  assert.ok(Math.abs(r.ernstDeg - (180 / Math.PI) * Math.acos(Math.exp(-17 / 3))) < 1e-9);
   assert.ok(Math.abs(r.recoveryPct - 100 * (1 - Math.exp(-5))) < 1e-9);
   assert.equal(r.delay5T1Sec, 15);
   assert.equal(r.delay7T1Sec, 21);

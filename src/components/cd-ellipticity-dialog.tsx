@@ -191,7 +191,7 @@ export function CdEllipticityDialog({
                   </div>
                 </div>
                 <div className="rounded bg-control p-2">
-                  <div className="text-secondary">Δε (M⁻¹·cm⁻¹)</div>
+                  <div className="text-secondary">Δε per residue (M⁻¹·cm⁻¹)</div>
                   <div data-testid="cd-de" className="text-regular-strong text-primary">
                     {mreRes.deltaEpsilon.toFixed(3)}
                   </div>
