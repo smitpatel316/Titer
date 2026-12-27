@@ -714,7 +714,10 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
           : analyzeRocCutoffs(arr(input.pairs, "pairs"), input.positive, input.options ?? input);
       case "diagnostic-accuracy": return computeDiagnosticAccuracy(input as never, input.options ?? input);
       case "risk-ratios": return computeContingencyRiskMetrics(input as never, input.options ?? input);
-      case "noninferiority-tost": return runNonInferiorityTost(input as never);
+      case "noninferiority-tost":
+        // Sweep 181: mode was passed through unvalidated; a typo
+        // silently ran the noninferiority branch (179 A4 pattern).
+        return runNonInferiorityTost({ ...input, mode: modeOf(input, ["equivalence", "noninferiority"], "noninferiority") } as never);
       case "power-suite": return computePowerSuite(input as never);
       case "survival-power":
         return modeOf(input, ["sample-size", "power-for-events"], "sample-size") === "power-for-events"
@@ -1050,9 +1053,13 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "spheroid-volume") return computeSpheroidVolume(input as never);
         return computeGrowthTgi(input as never);
       }
-      case "path-analysis": return fitPathAnalysis(arr(input.matrix, "matrix"), input.mode);
+      case "path-analysis":
+        // Sweep 181: a typo mode fit the serial model with
+        // saturated df (neither branch matched).
+        return fitPathAnalysis(arr(input.matrix, "matrix"), modeOf(input, ["serial", "saturated"], "serial") as never);
       case "permanova-distance": return analyzePermanova(input as never);
-      case "permutation-test": return analyzePermutationTest(input as never);
+      case "permutation-test":
+        return analyzePermutationTest({ ...input, mode: modeOf(input, ["two-sample", "paired"], "paired") } as never);
       case "pharmacokinetics-allometry": {
         const mode = modeOf(input, ["allometric-scaling", "fda-hed-mrsd", "mabel-dose"], "allometric-scaling");
         if (mode === "fda-hed-mrsd") return computeFdaHedMrsd(input as never);
@@ -1084,7 +1091,8 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "ridge-collinearity": return computeRidgeCollinearity(input as never);
       case "rmst-suite": return computeRmstComparison(input as never);
       case "rsm-quadratic": return fitRsmQuadratic(input as never);
-      case "seasonal-trend": return decomposeSeasonalTrend(input as never);
+      case "seasonal-trend":
+        return decomposeSeasonalTrend({ ...input, mode: modeOf(input, ["additive", "multiplicative"], "additive") } as never);
       case "segmented-regression": return fitSegmentedRegression(input as never);
       case "single-cell-depth": {
         const mode = modeOf(input, ["capture-doublets", "rare-cell-power", "sequencing-budget"], "capture-doublets");
