@@ -87,6 +87,7 @@ export function HillSchildPanel({ onCreateTable }: { onCreateTable?: (table: Tab
         <div
           className="flex gap-1"
           role="tablist"
+          tabIndex={-1}
           aria-label="PD analysis"
           onKeyDown={(e) => {
             if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;

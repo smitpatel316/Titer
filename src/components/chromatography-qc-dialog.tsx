@@ -96,6 +96,7 @@ export function ChromatographyQcDialog({
         <div
           className="flex gap-1"
           role="tablist"
+          tabIndex={-1}
           aria-label="Suitability check"
           onKeyDown={(e) => {
             if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
