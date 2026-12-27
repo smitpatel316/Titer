@@ -28,7 +28,9 @@ export function parseSpatialText(
     const y = parseStrictFinite(parts[1]);
     const v = parseStrictFinite(parts[2]);
     if (x === null || y === null || v === null) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      // Skip only a genuine header row (all three fields non-numeric); a
+      // malformed first data row such as "1, 2, foo" must not vanish silently.
+      if (i === 0 && x === null && y === null && v === null && /[a-zA-Z]/.test(lines[i])) continue;
       return { ok: false, error: `Line ${i + 1} contains non-finite or invalid numbers.` };
     }
     xs.push(x);
@@ -66,6 +68,9 @@ export function computeSpatialAutocorr(
   if (n !== ys.length || n !== values.length || n < 5) {
     return { ok: false, error: "At least 5 spatial points (x, y, value) are required." };
   }
+  if (n > 2000) {
+    return { ok: false, error: "At most 2000 spatial points are supported (dense weight matrix)." };
+  }
   if (!Number.isFinite(power) || power <= 0) {
     return { ok: false, error: "Distance decay power must be finite and > 0." };
   }
@@ -75,27 +80,56 @@ export function computeSpatialAutocorr(
     }
   }
 
-  const mean = values.reduce((s, v) => s + v, 0) / n;
-  const zs = values.map((v) => v - mean);
-  const m2 = zs.reduce((s, z) => s + z * z, 0);
-  const m4 = zs.reduce((s, z) => s + z * z * z * z, 0);
-  if (!(m2 > 1e-12)) {
+  // Moran's I / Geary's C are invariant to uniform rescaling of the values
+  // and of the coordinates, so normalize both first: this keeps tiny/huge
+  // scales from under/overflowing and makes the variance check relative
+  // rather than an absolute threshold.
+  const valueScale = Math.max(...values.map((v) => Math.abs(v)));
+  if (!(valueScale > 0)) {
     return { ok: false, error: "Observed values must have positive variance." };
   }
+  const scaledValues = values.map((v) => v / valueScale);
+  const mean = scaledValues.reduce((s, v) => s + v, 0) / n;
+  const zRaw = scaledValues.map((v) => v - mean);
+  const maxAbsZ = Math.max(...zRaw.map((z) => Math.abs(z)));
+  if (!(maxAbsZ > 8 * Number.EPSILON)) {
+    return { ok: false, error: "Observed values must have positive variance." };
+  }
+  const zs = zRaw.map((z) => z / maxAbsZ);
+  const m2 = zs.reduce((s, z) => s + z * z, 0);
+  const m4 = zs.reduce((s, z) => s + z * z * z * z, 0);
 
-  // Inverse-distance row-standardized weight matrix
+  const coordScale = Math.max(
+    ...xs.map((v) => Math.abs(v)),
+    ...ys.map((v) => Math.abs(v)),
+  );
+  if (!(coordScale > 0)) {
+    return { ok: false, error: "Duplicate coordinates detected at points 1 and 2." };
+  }
+  const sx = xs.map((v) => v / coordScale);
+  const sy = ys.map((v) => v / coordScale);
+
+  // Inverse-distance row-standardized weight matrix. Weights are formed as
+  // (dMin/d)^power (the common dMin^-power factor cancels in row
+  // standardization), so a large power or extreme coordinate scale cannot
+  // overflow/underflow every weight in a row to Inf/0.
   const W: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
   for (let i = 0; i < n; i++) {
-    let rowSum = 0;
+    const dists = new Array<number>(n).fill(0);
+    let dMin = Infinity;
     for (let j = 0; j < n; j++) {
       if (i === j) continue;
-      const dx = xs[i] - xs[j];
-      const dy = ys[i] - ys[j];
-      const d = Math.hypot(dx, dy);
+      const d = Math.hypot(sx[i] - sx[j], sy[i] - sy[j]);
       if (!(d > 0)) {
         return { ok: false, error: `Duplicate coordinates detected at points ${i + 1} and ${j + 1}.` };
       }
-      const w = 1 / (d ** power);
+      dists[j] = d;
+      if (d < dMin) dMin = d;
+    }
+    let rowSum = 0;
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const w = (dMin / dists[j]) ** power;
       W[i][j] = w;
       rowSum += w;
     }
@@ -119,7 +153,7 @@ export function computeSpatialAutocorr(
       wRow += wij;
       wCol += wji;
       crossSum += wij * zs[i] * zs[j];
-      const dv = values[i] - values[j];
+      const dv = zs[i] - zs[j];
       diffSqSum += wij * dv * dv;
     }
     S2 += (wRow + wCol) * (wRow + wCol);
@@ -132,10 +166,18 @@ export function computeSpatialAutocorr(
   const A = n * ((n * n - 3 * n + 3) * S1 - n * S2 + 3 * S0 * S0);
   const B = b2 * ((n * n - n) * S1 - 2 * n * S2 + 6 * S0 * S0);
   const C = (n - 1) * (n - 2) * (n - 3) * S0 * S0;
-  const varRand = Math.max((A - B) / C - expectedI * expectedI, 1e-18);
+  const varRand = (A - B) / C - expectedI * expectedI;
+  if (!Number.isFinite(varRand) || !(varRand > 0)) {
+    return { ok: false, error: "Randomization variance is degenerate for these points/values." };
+  }
   const zScore = (moranI - expectedI) / Math.sqrt(varRand);
-  const pValue = 2 * (1 - normalCdf(Math.abs(zScore)));
+  // Lower-tail form: 2*(1 - Phi(|z|)) cancels to exactly 0 for |z| >~ 8.3,
+  // while Phi(-|z|) uses the accurate upper-tail branch there.
+  const pValue = Math.min(1, Math.max(0, 2 * normalCdf(-Math.abs(zScore))));
   const gearyC = ((n - 1) / (2 * S0)) * (diffSqSum / m2);
+  if (![moranI, zScore, pValue, gearyC].every((v) => Number.isFinite(v))) {
+    return { ok: false, error: "Spatial autocorrelation overflowed; rescale the inputs." };
+  }
 
   const pattern: "Clustered" | "Dispersed" | "Random" =
     pValue < 0.05 && moranI > expectedI
@@ -160,7 +202,7 @@ export function computeSpatialAutocorr(
         ["Moran's I", moranI.toFixed(4), `E[I] = ${expectedI.toFixed(4)}`],
         ["Randomization z / p", zScore.toFixed(3), pValue < 1e-4 ? pValue.toExponential(2) : pValue.toFixed(4)],
         ["Geary's C", gearyC.toFixed(4), "<1 clustered, >1 dispersed"],
-        ["Spatial pattern", pattern, `IDW power = ${power}`],
+        ["Spatial pattern", pattern, `IDW power = ${power}, row-standardized weights`],
       ],
     },
   };

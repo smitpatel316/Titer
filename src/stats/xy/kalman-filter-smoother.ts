@@ -75,15 +75,14 @@ export function runKalmanFilterSmoother(
   xFilt[0] = observations[0];
   pFilt[0] = r;
 
+  // Conditional (on the first observation) innovation log-likelihood.
   let logLik = 0;
-  let lastGain = 0;
   for (let t = 1; t < n; t++) {
     xPred[t] = xFilt[t - 1];
     pPred[t] = pFilt[t - 1] + q;
     const nu = observations[t] - xPred[t];
     const S = pPred[t] + r;
     const K = pPred[t] / S;
-    lastGain = K;
     xFilt[t] = xPred[t] + K * nu;
     pFilt[t] = (1 - K) * pPred[t];
     logLik += -0.5 * (Math.log(2 * Math.PI * S) + (nu * nu) / S);
@@ -108,6 +107,31 @@ export function runKalmanFilterSmoother(
     observations.reduce((s, z, i) => s + (z - xSmooth[i]) * (z - xSmooth[i]), 0) / n,
   );
 
+  // Analytic steady-state gain: K solves K^2/(1-K) = Q/R. The final
+  // finite-sample gain can be far from this when Q << R and n is small.
+  const a = Math.sqrt(q) / Math.sqrt(r);
+  const steadyStateGain =
+    a < 1 ? (2 * a) / (a + Math.sqrt(a * a + 4)) : 2 / (1 + Math.sqrt(1 + 4 / (a * a)));
+
+  const outputs = [
+    ...xFilt,
+    ...pFilt,
+    ...xSmooth,
+    ...pSmooth,
+    steadyStateGain,
+    meanPFilt,
+    meanPSmooth,
+    rmseFilt,
+    rmseSmooth,
+    logLik,
+  ];
+  if (outputs.some((v) => !Number.isFinite(v))) {
+    return {
+      ok: false,
+      error: "Inputs overflow double precision; rescale the observations, Q, and R.",
+    };
+  }
+
   return {
     ok: true,
     n,
@@ -117,7 +141,7 @@ export function runKalmanFilterSmoother(
     pFilt,
     xSmooth,
     pSmooth,
-    steadyStateGain: lastGain,
+    steadyStateGain,
     meanPFilt,
     meanPSmooth,
     rmseFilt,
