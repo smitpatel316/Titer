@@ -28051,6 +28051,18 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     sweep180: "test:sweep180",
     sweep181: "test:sweep181",
     "app-state-dialogs": "test:app-state-dialogs",
+    "ordinal-logistic-suite": "test:ordinal-logistic-suite",
+    "beta-regression-suite": "test:beta-regression-suite",
+    "qnmr-purity-calc": "test:qnmr-purity-calc",
+    "cd-ellipticity-calc": "test:cd-ellipticity-calc",
+    "kalman-filter-smoother": "test:kalman-filter-smoother",
+    "markov-chain-suite": "test:markov-chain-suite",
+    "hts-zprime-ssmd": "test:hts-zprime-ssmd",
+    "protein-purification-table": "test:protein-purification-table",
+    "firth-logistic-suite": "test:firth-logistic-suite",
+    "moran-spatial-autocorr": "test:moran-spatial-autocorr",
+    "gibson-assembly-calc": "test:gibson-assembly-calc",
+    "itc-thermodynamics-calc": "test:itc-thermodynamics-calc",
   };
   // Sweep 138 (seq-551 substring softness, owed): boundary-anchored
   // matching — `includes("npm run test:sweep137")` also matched
