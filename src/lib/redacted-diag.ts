@@ -82,12 +82,15 @@ export function scrubSensitiveText(text: string): string {
     .replace(/\bya29\.[A-Za-z0-9_-]{8,}\b/g, "<REDACTED_SECRET>")
     .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "<REDACTED_SECRET>")
     // key=value / key: value credential assignments (quoted or bare).
+    // Sweep 179 A3: a bare value may contain "&" ("password=abc&def"
+    // leaked "&def"); "&name=" still terminates it, so a URL query's
+    // following parameters survive.
     // Compound snake_case keys too (client_secret, my_password,
     // aws_secret_access_key): "_" is a word character, so a \b before
     // "secret" never matched inside them (E1). The optional quote
     // between key and separator covers JSON "client_secret": "…".
     .replace(
-      /([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)[A-Za-z0-9_-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]&]+)/gi,
+      /([A-Za-z0-9_-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|password|passwd|secret|token|authorization)[A-Za-z0-9_-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s"',;)\]&]+(?:&(?![A-Za-z0-9_-]+=)[^\s"',;)\]&]+)*)/gi,
       "$1$2<REDACTED_SECRET>",
     )
     // URL userinfo and credential query parameters.
@@ -108,14 +111,25 @@ export function scrubSensitiveText(text: string): string {
   // slashes from being read as a drive/UNC root.
   const roots = String.raw`(?:/(?:Users|home|Volumes|private|var|tmp|etc|opt|mnt|media|srv|root|usr/local)/|~[A-Za-z0-9._-]*/|(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<![:/])//[A-Za-z0-9._-]+/|\$(?:HOME|\{HOME\})/|%(?:USERPROFILE|HOME|APPDATA|LOCALAPPDATA)%[\\/]|(?<![\w/])(?:Documents|Desktop|Downloads)/)`;
   out = out
-    // Quoted path: everything up to the closing quote, spaces included.
-    .replace(new RegExp(String.raw`(["'])${roots}[^"'\n]*\1`, "g"), "$1<REDACTED_PATH>$1")
-    .replace(new RegExp(String.raw`${roots}[^"'\n;)\]]*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])`, "g"), "<REDACTED_PATH>")
+    // Quoted path: everything up to the SAME closing quote, spaces and
+    // the other quote character included (sweep 179 A3:
+    // "/Users/o'brien/secret.txt" used to stop at the apostrophe and
+    // leak the tail).
+    .replace(new RegExp(String.raw`"(${roots}[^"\n]*)"`, "g"), '"<REDACTED_PATH>"')
+    .replace(new RegExp(String.raw`'(${roots}[^'\n]*)'`, "g"), "'<REDACTED_PATH>'")
+    .replace(new RegExp(String.raw`${roots}(?:[^"'\n;)\]]|'(?=[A-Za-z0-9]))*?\.[A-Za-z0-9]{1,10}(?=$|[\s"'),;\]])`, "g"), "<REDACTED_PATH>")
     // Extensionless with spaces inside a segment ("My Documents/secret"):
     // a segment may contain spaces when a slash follows it, so the
     // folder/file names do not survive past the first space (E2).
-    .replace(new RegExp(String.raw`${roots}(?:[^/"'\n;)\]]+/)+[^\s"'/)\]&?]*`, "g"), "<REDACTED_PATH>")
-    .replace(new RegExp(String.raw`${roots}[^\s"')\]&?]*`, "g"), "<REDACTED_PATH>");
+    // Sweep 179 A3: the final segment may also carry space-separated
+    // Capitalized words ("/Users/john/Secret Patient" leaked
+    // "Patient"), an apostrophe between letters is path content
+    // (o'brien) but a closing quote is not, and "&" is path
+    // content, not a terminator
+    // ("/Users/secret&more" leaked "&more"). Lowercase prose after
+    // the path ("…/secret failed") is not consumed.
+    .replace(new RegExp(String.raw`${roots}(?:(?:[^/"'\n;)\]]|'(?=[A-Za-z0-9]))+/)+(?:[^\s"/)\]?']|'(?=[A-Za-z0-9]))*(?: [A-Z](?:[^\s"/)\]?']|'(?=[A-Za-z0-9]))*)*`, "g"), "<REDACTED_PATH>")
+    .replace(new RegExp(String.raw`${roots}(?:[^\s")\]?']|'(?=[A-Za-z0-9]))*`, "g"), "<REDACTED_PATH>");
   return out;
 }
 

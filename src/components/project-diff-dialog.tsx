@@ -13,6 +13,7 @@ import { fileName } from "../lib/paths";
 import {
   applySelectiveMerge,
   diffProjects,
+  FOLDER_DECISION_ID,
   type ProjectDiffReport,
   type SelectiveMergeDecision,
 } from "../lib/project-diff";
@@ -41,6 +42,7 @@ export function ProjectDiffDialog() {
     nodes: typeof nodes;
     rootOrder: typeof rootOrder;
     childOrder: typeof childOrder;
+    tableFolders: typeof tableFolders;
   } | null>(null);
   const [comparedPath, setComparedPath] = React.useState<string | null>(null);
   const [report, setReport] = React.useState<ProjectDiffReport | null>(null);
@@ -81,7 +83,9 @@ export function ProjectDiffDialog() {
     try {
       const text = await readText(trimmed);
       const parsed = parseIncomingProject(text, fileName(trimmed));
-      const base = { nodes, rootOrder, childOrder };
+      // Sweep 179 A1: folders are part of the base, or every incoming
+      // folder reads as an addition and folder removals never show.
+      const base = { nodes, rootOrder, childOrder, tableFolders };
       const next = diffProjects(base, parsed.incoming);
       setBaseSnapshot(base);
       setComparedPath(trimmed);
@@ -121,13 +125,21 @@ export function ProjectDiffDialog() {
   };
 
   const changed = report?.nodes.filter((node) => node.kind !== "unchanged") ?? [];
-  const acceptedCount = changed.filter((node) => decisions[node.id] === "accept").length;
+  const folderChanges = report?.folderChanges;
+  const acceptedCount =
+    changed.filter((node) => decisions[node.id] === "accept").length +
+    (folderChanges && decisions[FOLDER_DECISION_ID] === "accept" ? 1 : 0);
 
   const apply = () => {
     if (!report || !incoming || !baseSnapshot || acceptedCount === 0) return;
     // The project changed since the compare: merging the snapshot
     // would silently overwrite those edits. Compare again instead.
-    if (nodes !== baseSnapshot.nodes || rootOrder !== baseSnapshot.rootOrder || childOrder !== baseSnapshot.childOrder) {
+    if (
+      nodes !== baseSnapshot.nodes ||
+      rootOrder !== baseSnapshot.rootOrder ||
+      childOrder !== baseSnapshot.childOrder ||
+      tableFolders !== baseSnapshot.tableFolders
+    ) {
       setError("This project changed since the comparison — compare again before applying.");
       setReport(null);
       setIncoming(null);
@@ -144,7 +156,9 @@ export function ProjectDiffDialog() {
         activeNodeId && result.merged.nodes[activeNodeId]
           ? activeNodeId
           : (result.merged.rootOrder[0] ?? null),
-      tableFolders,
+      // Sweep 179 A1: the merged folders (accepted folder decision, or
+      // folders riding on accepted sheets), not the pre-compare ones.
+      tableFolders: result.merged.tableFolders ?? tableFolders,
     });
     const reparented =
       result.reparentedIds.length > 0
@@ -172,7 +186,7 @@ export function ProjectDiffDialog() {
       size="wide"
       description="Compare this project with another .hlx file, then choose which changes to take. Nothing changes until you apply, and applying is one undo step."
       footer={
-        report && changed.length > 0 ? (
+        report && (changed.length > 0 || folderChanges) ? (
           <Button variant="accent" disabled={busy || acceptedCount === 0} onClick={apply}>
             Apply {acceptedCount} Selected Change{acceptedCount === 1 ? "" : "s"}
           </Button>
@@ -237,7 +251,7 @@ export function ProjectDiffDialog() {
               {report.summary.modified} modified, {report.summary.unchanged} unchanged
               {report.orderChanged ? "; sheet order changed (order is not applied)" : ""}.
             </p>
-            {changed.length === 0 ? (
+            {changed.length === 0 && !folderChanges ? (
               <p className="text-regular text-secondary">No differences found.</p>
             ) : (
               <ul className="flex max-h-80 flex-col gap-2 overflow-auto">
@@ -286,6 +300,36 @@ export function ProjectDiffDialog() {
                     </li>
                   );
                 })}
+                {folderChanges && (
+                  <li className="flex items-start gap-2">
+                    <Checkbox
+                      checked={decisions[FOLDER_DECISION_ID] === "accept"}
+                      aria-label="Take the table folder changes from the other file"
+                      onChange={(checked) =>
+                        setDecisions((prev) => ({
+                          ...prev,
+                          [FOLDER_DECISION_ID]: checked ? "accept" : "reject",
+                        }))
+                      }
+                    />
+                    <span className="text-regular">
+                      <strong>Table folders</strong> —{" "}
+                      {[
+                        folderChanges.added.length
+                          ? `${folderChanges.added.length} added`
+                          : "",
+                        folderChanges.removed.length
+                          ? `${folderChanges.removed.length} removed`
+                          : "",
+                        folderChanges.modified.length
+                          ? `${folderChanges.modified.length} renamed/changed`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  </li>
+                )}
               </ul>
             )}
             {changed.some((node) => node.kind === "removed") && (

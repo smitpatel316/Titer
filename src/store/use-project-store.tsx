@@ -1264,7 +1264,10 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                 }
                 // Significance pair selections scoped to a removed
                 // analysis go with it (sweep 117): scoped keys are
-                // "<analysisId>^A<pair>", so dead entries otherwise
+                // "<analysisId>\u0001<pair>" (SIG_PAIR_SCOPE_SEPARATOR
+                // in significance-overlay.ts; sweep 179 A2 restored the
+                // escape — the literal "^A" never matched), so dead
+                // entries otherwise
                 // persist in the file forever. Unscoped pairs belong
                 // to the singular link — when that link was just
                 // removed and no list remains, they would resurface
@@ -1277,7 +1280,7 @@ function applyAction(state: ProjectState, action: Action): ProjectState {
                     Array.isArray(options.sigAnalysisIds) && options.sigAnalysisIds.length > 0;
                   const kept = (options.sigPairs as unknown[]).filter((v) => {
                     if (typeof v !== "string") return true;
-                    const scoped = v.indexOf("^A");
+                    const scoped = v.indexOf("\u0001");
                     if (scoped >= 0) return !remove.has(v.slice(0, scoped));
                     return !(singularRemoved && !listRemains);
                   });

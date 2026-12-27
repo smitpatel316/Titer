@@ -68,6 +68,25 @@ export function PlateLayoutDialog({
     setMessage("");
   };
 
+  const handleEdgeToggle = (exclude: boolean) => {
+    // Sweep 179 A10: excluding edge wells clears their assignments
+    // and toggling back does not restore them — confirm first, like
+    // the format switch (C3).
+    const assignedEdge = layout.wells.filter(
+      (w) => w.isEdge && (w.role !== "empty" || w.label !== "" || w.concentration !== null),
+    ).length;
+    if (
+      exclude &&
+      assignedEdge > 0 &&
+      !window.confirm(
+        `Excluding edge wells clears the ${assignedEdge} assigned edge well${assignedEdge === 1 ? "" : "s"} (role, label and concentration), and turning exclusion back off does not restore them. Continue?`,
+      )
+    ) {
+      return;
+    }
+    setLayout(toggleEdgeExclusion(layout, exclude));
+  };
+
   const cycleWell = (wellId: string, role: WellRole) => {
     const next = ROLE_CYCLE[(ROLE_CYCLE.indexOf(role) + 1) % ROLE_CYCLE.length]!;
     // Clear first so a standard's concentration/replicate never rides
@@ -141,7 +160,7 @@ export function PlateLayoutDialog({
                 type="checkbox"
                 data-testid="pl-exclude-edges"
                 checked={layout.excludeEdgeWells}
-                onChange={(e) => setLayout(toggleEdgeExclusion(layout, e.target.checked))}
+                onChange={(e) => handleEdgeToggle(e.target.checked)}
               />
               Exclude edge wells
             </label>

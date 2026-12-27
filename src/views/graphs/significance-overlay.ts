@@ -74,7 +74,13 @@ export function sigAnalysisIdsOf(options: GraphOptions): string[] {
 
 /** A comparison's selection key: scoped to its source analysis, so two
  *  analyses' same pair are ticked apart. */
-export const sigPairKey = (c: SigComparison) => (c.analysisId ? `${c.analysisId}\u0001${c.key}` : c.key);
+/** Scope separator inside a scoped sigPair key (sweep 179 A2): a
+ *  control character no analysis id or pair key can contain. Every
+ *  reader/writer of scoped keys must use this exact separator — the
+ *  literal "^A" spelling is a different, dead string. */
+export const SIG_PAIR_SCOPE_SEPARATOR = "\u0001";
+export const sigPairKey = (c: SigComparison) =>
+  c.analysisId ? `${c.analysisId}${SIG_PAIR_SCOPE_SEPARATOR}${c.key}` : c.key;
 
 /** Whether `sigPairs` selects a comparison: by its scoped key, by its own
  *  key, by the pairKey of the two groups it compares, or by both group

@@ -88797,6 +88797,73 @@ check("the Linux AppImage staging refuses directory destinations and arms its tr
   );
 });
 
+// Sweep 179 lane A (A1-A15): source pins for the drain-regression
+// fixes. Behavioural suites for these engines exist separately; these
+// pins keep the wiring from silently unwiring again.
+check("sweep179 A1-A15: folder merge, escapes, redaction, adapter validation, warnings, CSS escapes, glyphs, whats-new, plate confirm, bioequivalence sequences, tombstone, RO-Crate dirs, counts, publish exit (sweep179-lane-a)", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  // A1: folder decision wired in dialog + MCP + defaults.
+  const dialog = read("src/components/project-diff-dialog.tsx");
+  ok(dialog.includes("FOLDER_DECISION_ID"), "dialog must offer the folder decision (A1)");
+  ok(dialog.includes("result.merged.tableFolders"), "dialog must apply merged folders (A1)");
+  ok(dialog.includes("tableFolders !== baseSnapshot.tableFolders"), "stale guard must cover folders (A1)");
+  const mcpRepro = read("src/store/mcp-repro.ts");
+  ok(mcpRepro.includes("folder_decision_id"), "MCP diff must expose the folder decision (A1)");
+  ok(mcpRepro.includes("changedIds.add(FOLDER_DECISION_ID)"), "MCP apply must admit the folder decision (A1)");
+  ok(read("src/lib/repro-wiring.ts").includes("decisions[FOLDER_DECISION_ID]"), "defaults must set the folder decision (A1)");
+  // A2: control-char escapes, never the literal caret spellings.
+  ok(read("src/views/graphs/significance-overlay.ts").includes('SIG_PAIR_SCOPE_SEPARATOR = "\\u0001"'), "separator must be the control escape (A2)");
+  ok(!read("src/store/use-project-store.tsx").includes('indexOf("^A")'), "store must not search the literal ^A (A2)");
+  ok(!read("src/views/graphs/graph-view.tsx").includes('"^@probe"'), "rename probe must not be the literal ^@probe (A2)");
+  ok(!read("src/views/graphs/format-sections-stats.tsx").includes('startsWith(`${id}^A`)'), "pair filter must use the separator constant (A2)");
+  // A3: redaction tails.
+  const redact = read("src/lib/redacted-diag.ts");
+  ok(redact.includes("o'brien"), "quoted-path rule must be keyed to the quote char (A3)");
+  ok(redact.includes("Secret Patient"), "extensionless final segment must carry Capitalized words (A3)");
+  ok(redact.includes("&(?![A-Za-z0-9_-]+=)"), "bare secret values must consume & tails but not query params (A3)");
+  // A4: workbench adapter validation.
+  const workbench = read("src/lib/workbench-calculator.ts");
+  ok(workbench.includes("function modeOf"), "adapter modes must be validated (A4)");
+  ok(workbench.includes("input.format must be 96 or 384"), "plate format must be validated (A4)");
+  ok(workbench.includes("input.excludeEdgeWells must be a boolean"), "plate boolean must be validated (A4)");
+  // A5/A6: warnings rendered; no-valid-range not exported/creatable.
+  ok(read("src/components/oligo-pcr-dialog.tsx").includes("oligo.warnings"), "oligo warnings must render (A5)");
+  const elisaDialog = read("src/components/elisa-curve-dialog.tsx");
+  ok(elisaDialog.includes("result.warnings"), "ELISA warnings must render (A5)");
+  ok(elisaDialog.includes("result.lloq === null"), "create-table must disable with no valid range (A6)");
+  ok(read("src/lib/elisa-standard-curve.ts").includes('u.status !== "no-valid-range"'), "no-valid-range values must not export (A6)");
+  // A7: CSS escapes decoded before the style scan.
+  ok(read("src/lib/hybrid-svg-export.ts").includes("decodeCssEscapes"), "style scan must decode CSS escapes (A7)");
+  // A8: glyph callback on the live export path.
+  const graphExport = read("src/views/graphs/graph-export.ts");
+  ok(graphExport.includes("Some Characters Were Drawn as Boxes"), "live export must surface boxed glyphs (A8)");
+  ok(graphExport.split("onUnmappedGlyphs").length > 6, "glyph callback must thread toImage/saveGraphImage (A8)");
+  // A9: shipped 2.25.0 whats-new text; hub claim only in 2.26.0.
+  const whatsNew = read("src/lib/whats-new.ts");
+  ok(whatsNew.includes("not yet reachable from the Analyze picker"), "2.25.0 entry must keep its shipped text (A9)");
+  ok(!whatsNew.includes("New engines, now reachable"), "2.25.0 entry must not claim the 2.26.0 hub (A9)");
+  // A10: plate edge-exclusion confirm.
+  ok(read("src/components/plate-layout-dialog.tsx").includes("handleEdgeToggle"), "edge toggle must confirm before clearing (A10)");
+  // A11: sequence model + honest paired-approximation label.
+  const bioeq = read("src/stats/xy/bioequivalence.ts");
+  ok(bioeq.includes("sequences?:"), "bioequivalence must accept sequences (A11)");
+  ok(bioeq.includes("paired approximation, df n-2"), "no-sequence result must be labelled (A11)");
+  ok(read("src/components/bioequivalence-panel.tsx").includes("be-sequences"), "panel must offer sequence input (A11)");
+  // A12: tombstone cleared when legacy already gone + plaintext auth.
+  ok(read("src-tauri/src/ai.rs").includes("legacy-gone plaintext auth clears the stale tombstone"), "tombstone must clear without a legacy record (A12)");
+  // A13: directory entry vs same-name file.
+  ok(read("src/lib/ro-crate.ts").includes("Sweep 179 A13"), "RO-Crate inspect must flag dir/file name conflicts (A13)");
+  // A14: roadmap count.
+  const roadmap = read("docs/roadmap-2027.md");
+  ok(roadmap.includes("142-tool MCP"), "roadmap must carry the 142-tool count (A14)");
+  ok(!roadmap.includes("141-tool MCP"), "roadmap must not carry the stale 141-tool count (A14)");
+  // A15: pre-rotation publish failure is exit 2, not partial-upload 3.
+  const publish = read("scripts/publish-v1.2.py");
+  ok(publish.includes("rotation_began"), "publish must distinguish pre-rotation failure (A15)");
+  ok(publish.includes("nothing was rotated or uploaded"), "pre-rotation failure must say nothing uploaded (A15)");
+});
+
 const only = process.env.CHECK;
 const filterAllowed = process.env.TITER_ALLOW_CHECK_FILTER === "1";
 const selected = only ? checks.filter(([name]) => name.includes(only)) : checks;
