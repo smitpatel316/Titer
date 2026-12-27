@@ -19,10 +19,10 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 63 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 63);
+check("registry has 76 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 76);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 63);
+  assert.equal(ids.size, 76);
   // Sweep 176 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
@@ -42,10 +42,10 @@ check("registry has 63 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 11);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 15);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 6);
-  assert.equal(byCategory.get("Statistics & Power"), 26);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 12);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 19);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 8);
+  assert.equal(byCategory.get("Statistics & Power"), 32);
   assert.equal(byCategory.get("Publishing & QC"), 5);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -58,7 +58,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   assert.equal(byQuery[0]!.id, "roc-cutoff");
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 15);
+  assert.equal(byCat.length, 19);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");
@@ -101,7 +101,10 @@ check("sweep176 C4: strict numeric parsing never drops tokens or coerces blank t
 check("sweep176 C1/C19: whats-new and AI-connections counts agree with source", () => {
   const whatsNew = readFileSync("src/lib/whats-new.ts", "utf8");
   assert.ok(whatsNew.includes(`hub of ${WORKBENCH_TOOLS.length} tools`));
-  assert.ok(!whatsNew.includes("not yet reachable from the Analyze picker"));
+  // Only the newest entry must not claim unwired tools; historical
+  // entries legitimately describe their own release.
+  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.27.0"'));
+  assert.ok(!newest.includes("not yet reachable"));
   const totalMatch = whatsNew.match(/(\d+) MCP tools, (\d+) on by default/);
   assert.ok(totalMatch, "whats-new MCP count claim missing");
   const ai = readFileSync("src/components/ai-connections-dialog.tsx", "utf8");
@@ -122,40 +125,7 @@ check("sweep179 E1: every panel/dialog component has a src caller (reachability 
   // staleness assert below then fails until the allowlist is deleted,
   // so it cannot silently outlive the wiring. On main without either
   // branch this pin fails listing all 40 dead suites (by design).
-  const KNOWN_UNWIRED_676 = [
-    "ancova-suite-panel",
-    "assumption-diagnostics-panel",
-    "bayes-t-panel",
-    "bench-biophysics-dialog",
-    "calibration-lod-panel",
-    "chisq-table-panel",
-    "chromatography-qc-dialog",
-    "cloning-calculator-dialog",
-    "correlation-suite-panel",
-    "exp-decay-panel",
-    "friedman-posthoc-panel",
-    "hill-schild-panel",
-    "hotelling-mahalanobis-panel",
-    "kruskal-dunn-panel",
-    "logistic-quick-panel",
-    "microbiology-titer-dialog",
-    "nonparam-rank-panel",
-    "paired-proportions-panel",
-    "parametric-survival-panel",
-    "pk-dosing-panel",
-    "poisson-rates-panel",
-    "proportion-trend-panel",
-    "radioisotope-decay-dialog",
-    "randomization-dialog",
-    "reference-intervals-panel",
-    "reliability-suite-panel",
-    "rm-sphericity-panel",
-    "spectroscopy-optics-dialog",
-    "trend-changepoint-panel",
-    "two-way-anova-panel",
-    "viability-assay-dialog",
-    "welch-anova-panel",
-  ];
+  const KNOWN_UNWIRED_676: string[] = []; // union done in 2.28.0 (76 tools)
   // Pre-existing zero-caller components that are not workbench suites
   // (found by this pin, sweep 179); triage/wire separately, then remove.
   const EXCLUDED_PREEXISTING = [

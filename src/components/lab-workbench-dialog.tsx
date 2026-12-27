@@ -82,6 +82,11 @@ import { ToleranceIntervalsPanel } from "./tolerance-intervals-panel";
 import { IccRepeatabilityPanel } from "./icc-repeatability-panel";
 import { PoissonRegressionPanel } from "./poisson-regression-panel";
 import { CellMediaOsmolarityDialog } from "./cell-media-osmolarity-dialog";
+import { WestgardSpcPanel } from "./westgard-spc-panel";
+import { HardyWeinbergPanel } from "./hardy-weinberg-panel";
+import { ProbitLd50Panel } from "./probit-ld50-panel";
+import { BiophysicsThermoDialog } from "./biophysics-thermo-dialog";
+import { FlowCompControlsPanel } from "./flow-comp-controls-panel";
 
 export function LabWorkbenchDialog({
   open,
@@ -249,6 +254,14 @@ export function LabWorkbenchDialog({
         return <IccRepeatabilityPanel onCreateTable={createTable("ICC repeatability")} />;
       case "poisson-regression-quick":
         return <PoissonRegressionPanel onCreateTable={createTable("Poisson regression")} />;
+      case "westgard-spc":
+        return <WestgardSpcPanel onCreateTable={createTable("Westgard QC")} />;
+      case "hardy-weinberg-ld":
+        return <HardyWeinbergPanel onCreateTable={createTable("Hardy-Weinberg / LD")} />;
+      case "probit-ld50":
+        return <ProbitLd50Panel onCreateTable={createTable("Probit LD50")} />;
+      case "flow-comp-controls":
+        return <FlowCompControlsPanel onCreateTable={createTable("Spillover matrix")} />;
       default:
         return null;
     }
@@ -435,6 +448,7 @@ export function LabWorkbenchDialog({
         open={openDialogId === "radioisotope-decay"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Radioisotope decay")}
+      />
       <GelElectrophoresisDialog
         open={openDialogId === "gel-electrophoresis"}
         onClose={() => setOpenDialogId(null)}
@@ -444,6 +458,11 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cell-media-osmolarity"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cell media osmolarity")}
+      />
+      <BiophysicsThermoDialog
+        open={openDialogId === "biophysics-thermo"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Biophysics thermo")}
       />
     </>
   );

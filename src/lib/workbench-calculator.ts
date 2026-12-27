@@ -75,6 +75,11 @@ import { computeToleranceIntervals } from "../stats/column/tolerance-intervals";
 import { runIccRepeatability } from "../stats/column/icc-repeatability";
 import { fitPoissonRegressionQuick } from "../stats/xy/poisson-regression-quick";
 import { computeCryoMediaMix, computeIncubatorGas, computeSolutionOsmolarity } from "./cell-media-osmolarity";
+import { runWestgardSpc } from "../stats/column/westgard-spc";
+import { computeLinkageDisequilibrium, testHardyWeinberg, testSnpAssociation } from "../stats/contingency/hardy-weinberg-ld";
+import { fitProbitLd50 } from "../stats/xy/probit-ld50";
+import { computeNernstGhk, fitArrhenius, fitVantHoff } from "./biophysics-thermo";
+import { computeSpilloverFromControls } from "../flow/comp-controls";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -160,6 +165,11 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "icc-repeatability": { matrix: [[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]] },
   "poisson-regression-quick": { rows: [{ x: 0, count: 5, exposure: 1 }, { x: 1, count: 10, exposure: 1 }, { x: 2, count: 20, exposure: 1 }, { x: 3, count: 40, exposure: 1 }, { x: 4, count: 80, exposure: 1 }] },
   "cell-media-osmolarity": { solutes: [{ name: "NaCl", molarityM: 0.14, dissociationI: 2 }, { name: "KCl", molarityM: 0.005, dissociationI: 2 }, { name: "Glucose", molarityM: 0.01, dissociationI: 1 }] },
+  "westgard-spc": { values: [99, 101, 100, 99.5, 100.5, 100.2, 99.8], options: { targetMean: 100, targetSd: 2, lsl: 92, usl: 108 } },
+  "hardy-weinberg-ld": { nAA: 25, nAB: 50, nBB: 25 },
+  "probit-ld50": { rows: [{ dose: 10, dead: 1, total: 20 }, { dose: 31.62, dead: 4, total: 20 }, { dose: 100, dead: 10, total: 20 }, { dose: 316.23, dead: 16, total: 20 }, { dose: 1000, dead: 19, total: 20 }] },
+  "biophysics-thermo": { points: [{ tempC: 15, rateK: 0.001 }, { tempC: 25, rateK: 0.002 }, { tempC: 35, rateK: 0.0038 }, { tempC: 45, rateK: 0.007 }] },
+  "flow-comp-controls": {"fluorochromes": ["FITC", "PE"], "tubes": [{"fluorochrome": "FITC", "channels": {"FITC": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090], "PE": [90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109]}}, {"fluorochrome": "PE", "channels": {"FITC": [45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64], "PE": [900, 910, 920, 930, 940, 950, 960, 970, 980, 990, 1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090]}}]},
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -335,17 +345,41 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "mantel-haenszel": return runMantelHaenszel(arr(input.strata, "strata"), input.options ?? {});
       case "circular-stats": return runCircularStats(arr(input.angles, "angles"), input.options ?? {});
       case "polynomial-model-select": return fitPolynomialModelSelect(arr(input.points, "points"), input.options ?? {});
-      case "gel-electrophoresis":
-        if (input.mode === "sds-page") return computeSdsPageRecipe(input as never);
-        if (input.mode === "agarose") return computeAgaroseGelRecipe(input as never);
+      case "gel-electrophoresis": {
+        const mode = modeOf(input, ["ladder", "sds-page", "agarose"], "ladder");
+        if (mode === "sds-page") return computeSdsPageRecipe(input as never);
+        if (mode === "agarose") return computeAgaroseGelRecipe(input as never);
         return fitGelLadder(input as never);
+      }
       case "tolerance-intervals": return computeToleranceIntervals(arr(input.values, "values"), input.options ?? {});
       case "icc-repeatability": return runIccRepeatability(arr(input.matrix, "matrix"), input.options ?? {});
       case "poisson-regression-quick": return fitPoissonRegressionQuick(arr(input.rows, "rows"), input.options ?? {});
-      case "cell-media-osmolarity":
-        if (input.mode === "cryo") return computeCryoMediaMix(input as never);
-        if (input.mode === "gas") return computeIncubatorGas(input as never);
+      case "cell-media-osmolarity": {
+        const mode = modeOf(input, ["osmolarity", "cryo", "gas"], "osmolarity");
+        if (mode === "cryo") return computeCryoMediaMix(input as never);
+        if (mode === "gas") return computeIncubatorGas(input as never);
         return computeSolutionOsmolarity(arr(input.solutes, "solutes"));
+      }
+      case "westgard-spc": return runWestgardSpc(arr(input.values, "values"), input.options ?? {});
+      case "hardy-weinberg-ld": {
+        const mode = modeOf(input, ["hwe", "ld", "snp"], "hwe");
+        if (mode === "ld") return computeLinkageDisequilibrium(input as never);
+        if (mode === "snp") return testSnpAssociation(input as never);
+        return testHardyWeinberg(input as never);
+      }
+      case "probit-ld50": return fitProbitLd50(arr(input.rows, "rows"), input.options ?? {});
+      case "biophysics-thermo": {
+        const mode = modeOf(input, ["arrhenius", "vant-hoff", "nernst-ghk"], "arrhenius");
+        if (mode === "vant-hoff") return fitVantHoff(arr(input.points, "points"));
+        if (mode === "nernst-ghk") return computeNernstGhk(input as never);
+        return fitArrhenius(arr(input.points, "points"));
+      }
+      case "flow-comp-controls":
+        return computeSpilloverFromControls(arr(input.tubes, "tubes"), {
+          fluorochromes: arr(input.fluorochromes, "fluorochromes"),
+          ...(input.unstained ? { unstained: input.unstained } : {}),
+          ...(input.method ? { method: input.method } : {}),
+        });
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {

@@ -533,6 +533,7 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     kind: "dialog",
     description: "Decay correction, activity unit conversion and specific-activity calculator.",
     keywords: ["radioisotope", "decay", "half-life", "activity", "specific activity", "mci"],
+  },
   // Sweep 179: suites #681-#688, wired here because staging/2.27.0
   // (#676) wires #645-#680 only. Union at drain: 63 + 8 = 71 tools.
   {
@@ -598,6 +599,47 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     kind: "dialog",
     description: "Solution osmolarity from your solute list, 2x cryo-media mix and incubator gas partial pressures.",
     keywords: ["osmolarity", "mosm", "tonicity", "cryo", "dmso", "incubator", "co2", "media"],
+  },
+  // Post-2.27.0 (#689-#692), wired in 2.28.0: hub 71 -> 75 tools.
+  {
+    id: "westgard-spc",
+    title: "Westgard QC, I-MR & Cp/Cpk",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Westgard multirules (1_2s-10_x), individuals/moving-range chart stats and Cp/Cpk process capability.",
+    keywords: ["westgard", "qc", "spc", "levey", "jennings", "cpk", "capability", "control"],
+  },
+  {
+    id: "hardy-weinberg-ld",
+    title: "Hardy-Weinberg, LD & SNP Association",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact Hardy-Weinberg test, linkage disequilibrium D/D'/r2 and SNP association (allelic, dominant, recessive, trend).",
+    keywords: ["hardy", "weinberg", "hwe", "linkage", "disequilibrium", "snp", "genotype", "allele"],
+  },
+  {
+    id: "probit-ld50",
+    title: "Finney Probit LD10/LD50/LD90",
+    category: "Pharmacology & Assays",
+    kind: "panel",
+    description: "Finney probit dose-mortality fit with Abbott correction and Fieller confidence intervals.",
+    keywords: ["probit", "ld50", "ld10", "ld90", "finney", "abbott", "fieller", "mortality", "dose"],
+  },
+  {
+    id: "biophysics-thermo",
+    title: "Arrhenius, van 't Hoff & Nernst/GHK",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Arrhenius activation energy, van 't Hoff enthalpy/entropy and Nernst/GHK membrane potentials.",
+    keywords: ["arrhenius", "vant hoff", "nernst", "ghk", "membrane", "potential", "activation", "enthalpy"],
+  },
+  {
+    id: "flow-comp-controls",
+    title: "Flow Compensation Controls (Spillover Solver)",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Spillover matrix from single-stain compensation controls (median or OLS), with invertibility check.",
+    keywords: ["flow", "compensation", "spillover", "single-stain", "fcs", "fluorochrome", "controls"],
   },
 ];
 

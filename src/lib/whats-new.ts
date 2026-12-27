@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.28.0",
+    title: "Titer 2.28.0 \u2014 Scientific Workbench grows to 76 tools; sweep 179 correctness fixes",
+    items: [
+      "Scientific Workbench & Calculators: the searchable hub of 76 tools (Analysis menu) now also includes Cochran-Mantel-Haenszel/Woolf stratified odds ratios, circular statistics (Rayleigh, V-test, Watson-Williams), polynomial AICc degree selection, gel ladder calibration and recipes, statistical tolerance intervals, ICC repeatability (SEM/MDC95), Poisson rate regression, media osmolarity/cryo/incubator gas, Westgard QC with Cp/Cpk, Hardy-Weinberg/LD/SNP association, Finney probit LD10/LD50/LD90, Arrhenius/van 't Hoff/Nernst-GHK, and a flow-cytometry single-stain compensation-controls spillover solver \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 179: correctness fixes across the new statistics and lab suites \u2014 real editable inputs instead of hard-coded demo data (gel ladder, osmolarity solutes, circular V-test/Watson-Williams), strict numeric parsing, honest verdicts and guards, and drain regressions in graph export/significance overlays.",
+    ],
+  },
+  {
     version: "2.27.0",
     title: "Titer 2.27.0 \u2014 Scientific Workbench grows to 63 tools, all wired for AI assistants",
     items: [
@@ -49,7 +57,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.26.0",
     title: "Titer 2.26.0 \u2014 Scientific Workbench hub wired for AI assistants; sweep 176 correctness fixes",
     items: [
-      "Scientific Workbench & Calculators: the searchable hub of 39 tools is now reachable from Analysis, and AI assistants can run every one of those engines through a single read-only MCP tool (titer_run_workbench_calculator; call it with tool_id \"list\" for example inputs) \u2014 142 MCP tools, 96 on by default. Export-preflight inspection moved to the opt-in project group.",
+      "Scientific Workbench & Calculators: the searchable hub of 31 tools is now reachable from Analysis, and AI assistants can run every one of those engines through a single read-only MCP tool (titer_run_workbench_calculator; call it with tool_id \"list\" for example inputs) \u2014 142 MCP tools, 96 on by default. Export-preflight inspection moved to the opt-in project group.",
       "Correction (sweep 179): the 20 suites in the next two lines shipped as engines in 2.26.0 but were not yet reachable from Analysis, the workbench hub or MCP in that release; their hub/MCP wiring lands in the following release together with Cochran-Mantel-Haenszel/Woolf, circular statistics (Rayleigh/V-test/Watson-Williams), polynomial AICc degree selection, gel ladder calibration, tolerance intervals, ICC repeatability, Poisson rate regression and media osmolarity. New analyses and lab calculators (engines added; wiring as just described): paired proportions (McNemar exact/mid-p, Cochran Q), normality/variance assumption diagnostics, 1-compartment PK dosing simulator, molecular cloning ligation/Gibson calculator, nonparametric rank suite (Mann-Whitney, Wilcoxon, Hodges-Lehmann), analytical calibration with ICH Q2(R1) LOD/LOQ, internal consistency and inter-rater reliability (Cronbach alpha, Fleiss kappa), and a bench biophysics dialog (centrifuge, NanoDrop, Beer-Lambert).",
       "More new analyses and lab calculators (same wiring note as above): Kruskal-Wallis/Dunn, correlation and partial-correlation matrix, proportion CIs with Cochran-Armitage trend, seeded block randomization and blinding codebook, one-way Welch ANOVA, Bayesian t-test (JZS), Poisson incidence rates, cell viability/cytotoxicity QC, Friedman/Nemenyi, R x C chi-square/G-test suite, one-phase exponential decay fitter, and microbiology CFU/TCID50/MOI calculator.",
       "Sweep 176: correctness fixes across calculators, statistics, publish/marketplace claims, reproducibility/Office/Prism export, MCP/AI/store, and UI wiring \u2014 including ELISA dilution-override recovery, collision-free manuscript pair keys, and fail-loud validation throughout.",

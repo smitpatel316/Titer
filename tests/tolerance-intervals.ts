@@ -17,7 +17,7 @@ check("sweep179 D10: Wilks min-n beyond old 1e6 cap; percent labels not rounded 
 
   const res = computeToleranceIntervals(vals, { coverageP: 0.995, confidence: 0.95 });
   assert.ok(!("error" in res));
-  assert.ok(res.table.rows[0]!.some((c) => c.includes("99.5%")));
+  assert.ok(res.table.rows[0]!.some((c) => c?.includes("99.5%")));
 });
 
 console.log(`ok   ${name}`);

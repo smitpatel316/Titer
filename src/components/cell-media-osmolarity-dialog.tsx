@@ -170,8 +170,6 @@ export function CellMediaOsmolarityDialog({
               </div>
             )}
           </div>
-            )}
-          </div>
         )}
 
         {tab === "cryo" && (
