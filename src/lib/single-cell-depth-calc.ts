@@ -36,7 +36,7 @@ export function computeCaptureDoublets(input: {
     return { ok: false, error: "All capture inputs must be finite numbers." };
   }
   if (
-    targetRecoveredCells < 1 ||
+    !Number.isInteger(targetRecoveredCells) || targetRecoveredCells < 1 ||
     captureEfficiencyPct <= 0 ||
     captureEfficiencyPct > 100 ||
     doubletRatePer1kPct < 0
@@ -49,6 +49,9 @@ export function computeCaptureDoublets(input: {
 
   const cellsToLoad = Math.ceil(targetRecoveredCells / (captureEfficiencyPct / 100));
   const expectedDoubletPct = (targetRecoveredCells / 1000) * doubletRatePer1kPct;
+  if (expectedDoubletPct >= 100) {
+    return { ok: false, error: "Linear doublet model exceeds 100% at this loading; reduce target cells or doublet rate (model is only valid well below saturation)." };
+  }
   const expectedSinglets = Math.round(targetRecoveredCells * Math.max(0, 1 - expectedDoubletPct / 100));
 
   return {

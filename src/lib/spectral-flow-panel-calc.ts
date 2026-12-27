@@ -133,7 +133,7 @@ export function computeAntibodyMasterMix(input: {
   ) {
     return { ok: false, error: "All antibody master mix inputs must be finite numbers." };
   }
-  if (samples < 1 || volumePerTestUl <= 0 || abVolPerTestUl <= 0 || overagePct < 0) {
+  if (!Number.isInteger(samples) || samples < 1 || volumePerTestUl <= 0 || abVolPerTestUl <= 0 || overagePct < 0) {
     return { ok: false, error: "Samples ≥ 1, volumes > 0, and overage ≥ 0 required." };
   }
   if (abVolPerTestUl >= volumePerTestUl) {

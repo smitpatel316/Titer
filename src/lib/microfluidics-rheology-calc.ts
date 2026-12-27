@@ -43,8 +43,12 @@ export function computeChannelShear(input: {
   const qM3s = (flowRateUlMin * 1e-9) / 60;
   const muPas = viscosityCp * 1e-3;
 
-  // Rectangular slit wall shear stress: tau = 6 * mu * Q / (w * h^2)
-  const tauPa = (6 * muPas * qM3s) / (wM * hM * hM);
+  // Rectangular slit wall shear stress: tau = 6 * mu * Q / (breadth * gap^2),
+  // where gap is the SMALLER dimension (sweep 181: using height as gap when
+  // height > width understated tau by width/height, e.g. 10x at 100x1000 um).
+  const gapM = Math.min(wM, hM);
+  const breadthM = Math.max(wM, hM);
+  const tauPa = (6 * muPas * qM3s) / (breadthM * gapM * gapM);
   const tauDynCm2 = tauPa * 10;
   const shearRatePerSec = tauPa / muPas;
   const areaM2 = wM * hM;
