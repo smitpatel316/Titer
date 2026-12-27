@@ -66,4 +66,38 @@ check("refuses complete separation and degenerate outcomes loudly", () => {
   assert.ok("error" in allZero);
 });
 
+check("sweep179 C3/C9/C16: unit-invariant guards, integer counts, Fieller unbounded", () => {
+  const base = [
+    { x: 0, events: 1, trials: 20 },
+    { x: 1, events: 3, trials: 20 },
+    { x: 2, events: 10, trials: 20 },
+    { x: 3, events: 17, trials: 20 },
+    { x: 4, events: 19, trials: 20 },
+  ];
+  const grams = fitLogisticQuick(base.map((r) => ({ ...r, x: r.x / 1000 })));
+  assert.ok(!("error" in grams));
+  assert.ok(grams.ld50 !== null && Math.abs(grams.ld50 - 0.002) < 1e-6);
+  const centred = fitLogisticQuick(base.map((r) => ({ ...r, x: r.x + 1000 })));
+  assert.ok(!("error" in centred));
+  assert.ok(centred.ld50 !== null && Math.abs(centred.ld50 - 1002) < 1e-6);
+  assert.ok(
+    "error" in
+      fitLogisticQuick([
+        { x: 0, events: 2.5, trials: 10 },
+        { x: 1, events: 5, trials: 10 },
+      ]),
+  );
+  const ns = fitLogisticQuick([
+    { x: 0, events: 10, trials: 20 },
+    { x: 1, events: 9, trials: 20 },
+    { x: 2, events: 11, trials: 20 },
+    { x: 3, events: 10, trials: 20 },
+    { x: 4, events: 10, trials: 20 },
+  ]);
+  assert.ok(!("error" in ns));
+  assert.equal(ns.ld50CiMethod, "unbounded");
+  assert.equal(ns.ld50CiLow, null);
+  assert.ok(ns.warnings.some((w) => w.includes("unbounded")));
+});
+
 console.log(`logistic-quick: ${passed} passed`);

@@ -25,7 +25,9 @@ function parseCells(raw: string): TwoWayCellInput[] | { error: string } {
   }
   const cells: TwoWayCellInput[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const tokens = lines[i]!.split(/[,;\t]+/).map((t) => t.trim()).filter(Boolean);
+    const tokens = lines[i]!.split(/[,;\t]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
     if (tokens.length < 3) {
       return { error: `Row ${i + 1} needs FactorA, FactorB, and at least one numeric value.` };
     }
@@ -42,6 +44,12 @@ function parseCells(raw: string): TwoWayCellInput[] | { error: string } {
   return cells;
 }
 
+function fmtSig(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
+  return v.toFixed(2);
+}
+
 export function TwoWayAnovaPanel({
   onCreateTable,
 }: {
@@ -49,23 +57,37 @@ export function TwoWayAnovaPanel({
 }) {
   const [text, setText] = useState(DEFAULT_CELLS);
   const [alpha, setAlpha] = useState(0.05);
+  const [factorAName, setFactorAName] = useState("Treatment");
+  const [factorBName, setFactorBName] = useState("Dose");
 
   const result = useMemo(() => {
     const parsed = parseCells(text);
     if ("error" in parsed) return parsed;
-    return runTwoWayAnovaSuite(parsed, {
-      factorAName: "Treatment",
-      factorBName: "Dose",
-      alpha,
-    });
-  }, [text, alpha]);
+    return runTwoWayAnovaSuite(parsed, { factorAName, factorBName, alpha });
+  }, [text, alpha, factorAName, factorBName]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-regular-strong text-primary">
-          Two-Way ANOVA (Type III SS) &amp; Simple Main Effects
-        </h2>
+        <h2 className="text-regular-strong text-primary">Two-Way ANOVA (Type III SS) &amp; Simple Main Effects</h2>
+        <label className="flex items-center gap-1.5 text-secondary">
+          <span>Factor A</span>
+          <input
+            data-testid="twa-factor-a"
+            value={factorAName}
+            onChange={(e) => setFactorAName(e.target.value)}
+            className="w-24 rounded border border-separator bg-control px-2 py-0.5 text-primary"
+          />
+        </label>
+        <label className="flex items-center gap-1.5 text-secondary">
+          <span>Factor B</span>
+          <input
+            data-testid="twa-factor-b"
+            value={factorBName}
+            onChange={(e) => setFactorBName(e.target.value)}
+            className="w-24 rounded border border-separator bg-control px-2 py-0.5 text-primary"
+          />
+        </label>
         <label className="flex items-center gap-1.5 text-secondary">
           <span>α</span>
           <select
@@ -140,6 +162,39 @@ export function TwoWayAnovaPanel({
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="rounded border border-separator p-2">
+            <div className="mb-1 text-small-strong text-primary">
+              Simple Effects of {result.factorAName} within {result.factorBName}
+            </div>
+            <ul className="flex flex-col gap-0.5 text-secondary">
+              {result.simpleEffectsAWithinB.map((s) => (
+                <li key={s.atFactorB}>
+                  {s.atFactorB}: F({s.df}, {result.errorDf}) = {s.f.toFixed(2)}, p ={" "}
+                  {s.pValue < 0.0001 ? s.pValue.toExponential(2) : s.pValue.toFixed(4)}
+                  {s.significant ? " *" : ""}
+                </li>
+              ))}
+            </ul>
+            <div className="mb-1 mt-2 text-small-strong text-primary">Cell Summaries &amp; LS Marginal Means</div>
+            <ul className="flex flex-col gap-0.5 text-secondary">
+              {result.cellSummaries.map((c) => (
+                <li key={`${c.factorA}-${c.factorB}`}>
+                  {c.factorA} × {c.factorB}: n={c.n}, mean {fmtSig(c.mean)}, sd {fmtSig(c.sd)}
+                </li>
+              ))}
+              {result.marginalMeans.map((m) => (
+                <li key={`${m.factor}-${m.level}`}>
+                  {m.factor} = {m.level}: LS mean {fmtSig(m.lsMean)} (SE {fmtSig(m.se)})
+                </li>
+              ))}
+            </ul>
+            {result.notes.map((n) => (
+              <div key={n} className="mt-1 text-secondary">
+                {n}
+              </div>
+            ))}
           </div>
 
           <div className="flex items-center justify-between gap-2">

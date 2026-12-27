@@ -38,6 +38,8 @@ export interface ParametricSurvivalResult {
   lrChi2: number;
   lrPValue: number;
   hazardTrend: string;
+  weibullEstimable: boolean;
+  warnings: string[];
   table: TableData;
 }
 
@@ -83,11 +85,18 @@ export function fitParametricSurvival(
     }
   }
 
-  if (nEvents < 2) {
-    return { error: "Need at least 2 observed events to fit Weibull/Exponential MLE." };
+  if (nEvents < 1) {
+    return { error: "Need at least 1 observed event to fit Exponential MLE." };
   }
-  if (distinctEventTimes.size < 2) {
-    return { error: "Need at least 2 distinct event times to estimate Weibull shape." };
+  if (opts.milestoneTime !== undefined && (!Number.isFinite(opts.milestoneTime) || opts.milestoneTime <= 0)) {
+    return { error: "Milestone time must be a positive finite number (omit it for the Weibull median)." };
+  }
+  // Exponential is defined with 1 event / 1 distinct event time; Weibull is
+  // not — report it as not estimable instead of refusing the whole suite (C16).
+  const weibullEstimable = nEvents >= 2 && distinctEventTimes.size >= 2;
+  const warnings: string[] = [];
+  if (!weibullEstimable) {
+    warnings.push("Weibull shape not estimable (needs >= 2 events at >= 2 distinct times); Exponential fit only.");
   }
 
   const zCrit = normalQuantile(1 - alpha / 2);
@@ -101,6 +110,71 @@ export function fitParametricSurvival(
   const expMedianCiHigh = expMedian * rateFactor;
   const llExp = nEvents * Math.log(expRate) - nEvents;
   const aicExp = 2 - 2 * llExp;
+
+  if (!weibullEstimable) {
+    const milestoneTime = opts.milestoneTime ?? expMedian;
+    const ciPct0 = Math.round((1 - alpha) * 100);
+    return {
+      nTotal: obs.length,
+      nEvents,
+      alpha,
+      milestoneTime,
+      expRate,
+      expScale,
+      expMedian,
+      expMedianCiLow,
+      expMedianCiHigh,
+      expMilestoneS: Math.exp(-expRate * milestoneTime),
+      llExp,
+      aicExp,
+      weibullShape: NaN,
+      weibullShapeSe: NaN,
+      weibullScale: NaN,
+      weibullScaleSe: NaN,
+      weibullMedian: NaN,
+      weibullMedianCiLow: NaN,
+      weibullMedianCiHigh: NaN,
+      weibullMilestoneS: NaN,
+      llWeibull: NaN,
+      aicWeibull: NaN,
+      lrChi2: NaN,
+      lrPValue: NaN,
+      hazardTrend: "Weibull not estimable — Exponential only",
+      weibullEstimable,
+      warnings,
+      table: {
+        columns: [
+          "Model",
+          "Shape (k)",
+          "Scale (λ)",
+          "Median",
+          `${ciPct0}% CI Low`,
+          `${ciPct0}% CI High`,
+          "AIC",
+          "Milestone S(t)",
+          "LR p vs Exp",
+          "Shape SE",
+          "Scale SE",
+        ],
+        rows: [
+          [
+            "Exponential",
+            "1.000",
+            fmt(expScale),
+            fmt(expMedian),
+            fmt(expMedianCiLow),
+            fmt(expMedianCiHigh),
+            fmt(aicExp, 2),
+            fmt(Math.exp(-expRate * milestoneTime)),
+            "—",
+            "—",
+            "—",
+          ],
+          ["Weibull (not estimable)", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—"],
+        ],
+      },
+    };
+  }
 
   // Normalize times by geometric mean to prevent overflow in u_i^k
   const lnGeo = sumLnAll / obs.length;
@@ -133,12 +207,19 @@ export function fitParametricSurvival(
     return { g, dg, sumUk: s0 * Math.exp(maxLog) };
   };
 
+  // Expand the bracket until g actually changes sign — a fixed hi=100 silently
+  // capped tight event times whose true shape is ~700 (C6). g is decreasing.
   let lo = 1e-3;
   let hi = 100;
-  let k = 1.0;
+  while (evalG(hi).g > 0 && hi < 1e9) hi *= 10;
+  while (evalG(lo).g < 0 && lo > 1e-12) lo /= 10;
+  if (evalG(hi).g > 0 || evalG(lo).g < 0) {
+    return { error: "Weibull shape MLE is outside the searchable bracket [1e-12, 1e9]." };
+  }
+  let k = Math.min(Math.max(1.0, lo * 1.0001), hi * 0.9999);
 
   let converged = false;
-  for (let iter = 0; iter < 100; iter++) {
+  for (let iter = 0; iter < 300; iter++) {
     const { g, dg } = evalG(k);
     if (Math.abs(g) < 1e-11) {
       converged = true;
@@ -153,7 +234,7 @@ export function fitParametricSurvival(
     if (!Number.isFinite(next) || next <= lo || next >= hi) {
       next = 0.5 * (lo + hi);
     }
-    if (Math.abs(hi - lo) < 1e-10) {
+    if (Math.abs(hi - lo) < 1e-10 * Math.max(1, k)) {
       k = next;
       converged = true;
       break;
@@ -191,17 +272,9 @@ export function fitParametricSurvival(
     const lRatio = Math.log(o.time) - lnScale;
     const z = Math.exp(k * lRatio);
     iKK += z * lRatio * lRatio;
-    iKS += z * (1 + k * lRatio);
-    iSS += k * k * z;
-  }
-  // Exact sign: ∂²(-ℓ)/∂k∂lnλ = Σ z (1 + k ln(t/λ)) - d; check: at MLE Σ z = d
-  // Re-evaluate directly: ∂ℓ/∂lnλ = -d k + k Σ z => ∂²(-ℓ)/∂k∂lnλ = d - Σ z - k Σ z ln(t/λ) = -k Σ z ln(t/λ)
-  // Wait: ∂²(-ℓ)/∂k∂lnλ = -k Σ z ln(t/λ) since d = Σ z!
-  iKS = 0;
-  for (const o of obs) {
-    const lRatio = Math.log(o.time) - lnScale;
-    const z = Math.exp(k * lRatio);
+    // ∂²(-ℓ)/∂k∂lnλ = -k Σ z ln(t/λ) at the MLE (where Σ z = d).
     iKS += -k * z * lRatio;
+    iSS += k * k * z;
   }
 
   const det = iKK * iSS - iKS * iKS;
@@ -212,7 +285,7 @@ export function fitParametricSurvival(
 
   const weibullMedian = weibullScale * Math.pow(Math.LN2, 1 / k);
 
-  if (Number.isFinite(det) && det > 1e-18) {
+  if (Number.isFinite(det) && det > 1e-18 * Math.max(1e-300, iKK * iSS)) {
     const vKK = iSS / det;
     const vKS = -iKS / det;
     const vSS = iKK / det;
@@ -228,29 +301,42 @@ export function fitParametricSurvival(
     weibullMedianCiHigh = weibullMedian * Math.exp(zCrit * seLnMed);
   }
 
+  if (!Number.isFinite(weibullShapeSe)) {
+    warnings.push("Weibull standard errors / median CI unavailable (singular Fisher information).");
+  }
+
   const lrChi2 = Math.max(0, 2 * (llWeibull - llExp));
   const lrPValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(lrChi2, 1)));
 
   let hazardTrend: string;
   if (lrPValue >= alpha) {
-    hazardTrend = "Constant hazard (≈ Exponential)";
+    hazardTrend = `No significant departure from constant hazard (LR p=${lrPValue < 0.0001 ? "<0.0001" : lrPValue.toFixed(4)}; not proof of Exponential)`;
   } else if (k > 1) {
     hazardTrend = "Increasing hazard (k > 1)";
   } else {
     hazardTrend = "Decreasing hazard (k < 1)";
   }
 
-  const milestoneTime =
-    opts.milestoneTime !== undefined && Number.isFinite(opts.milestoneTime) && opts.milestoneTime > 0
-      ? opts.milestoneTime
-      : weibullMedian;
+  const milestoneTime = opts.milestoneTime ?? weibullMedian;
 
   const expMilestoneS = Math.exp(-expRate * milestoneTime);
   const weibullMilestoneS = Math.exp(-Math.pow(milestoneTime / weibullScale, k));
 
   const ciPct = Math.round((1 - alpha) * 100);
   const table: TableData = {
-    columns: ["Model", "Shape (k)", "Scale (λ)", "Median", `${ciPct}% CI Low`, `${ciPct}% CI High`, "AIC"],
+    columns: [
+      "Model",
+      "Shape (k)",
+      "Scale (λ)",
+      "Median",
+      `${ciPct}% CI Low`,
+      `${ciPct}% CI High`,
+      "AIC",
+      "Milestone S(t)",
+      "LR p vs Exp",
+      "Shape SE",
+      "Scale SE",
+    ],
     rows: [
       [
         "Exponential",
@@ -260,6 +346,10 @@ export function fitParametricSurvival(
         fmt(expMedianCiLow),
         fmt(expMedianCiHigh),
         fmt(aicExp, 2),
+        fmt(expMilestoneS),
+        "—",
+        "—",
+        "—",
       ],
       [
         "Weibull",
@@ -269,6 +359,10 @@ export function fitParametricSurvival(
         fmt(weibullMedianCiLow),
         fmt(weibullMedianCiHigh),
         fmt(aicWeibull, 2),
+        fmt(weibullMilestoneS),
+        lrPValue < 0.0001 ? "<0.0001" : lrPValue.toFixed(4),
+        fmt(weibullShapeSe),
+        fmt(weibullScaleSe),
       ],
     ],
   };
@@ -299,6 +393,8 @@ export function fitParametricSurvival(
     lrChi2,
     lrPValue,
     hazardTrend,
+    weibullEstimable,
+    warnings,
     table,
   };
 }

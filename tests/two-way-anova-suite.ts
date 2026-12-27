@@ -84,4 +84,21 @@ check("refuses missing cells and zero residual df loudly", () => {
   assert.ok("error" in noDf);
 });
 
+check("sweep179 C10: unbalanced table has no Total, sd null at n=1, A-within-B", () => {
+  const res = runTwoWayAnovaSuite([
+    { factorA: "A1", factorB: "B1", values: [10] },
+    { factorA: "A1", factorB: "B2", values: [12, 13, 14] },
+    { factorA: "A2", factorB: "B1", values: [14, 15, 16] },
+    { factorA: "A2", factorB: "B2", values: [24, 25, 26] },
+  ]);
+  assert.ok(!("error" in res));
+  assert.equal(res.balanced, false);
+  assert.ok(!res.table.rows.some((r) => r[0] === "Total"));
+  assert.ok(res.table.rows.some((r) => String(r[0]).includes("do not sum")));
+  assert.equal(res.cellSummaries[0]!.sd, null);
+  assert.equal(res.simpleEffectsAWithinB.length, 2);
+  assert.equal(res.marginalMeans.length, 4);
+  assert.ok(res.notes.some((n) => n.includes("multiplicity")));
+});
+
 console.log(`two-way-anova-suite: ${passed} passed`);

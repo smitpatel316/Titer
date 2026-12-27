@@ -46,6 +46,12 @@ function parseObs(raw: string): SurvivalObs[] | { error: string } {
   return obs;
 }
 
+function fmtSig(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v !== 0 && (Math.abs(v) < 0.01 || Math.abs(v) >= 1e6)) return v.toExponential(3);
+  return v.toFixed(2);
+}
+
 export function ParametricSurvivalPanel({
   onCreateTable,
 }: {
@@ -57,20 +63,19 @@ export function ParametricSurvivalPanel({
   const result = useMemo(() => {
     const parsed = parseObs(text);
     if ("error" in parsed) return parsed;
-    const ms = Number(milestone);
+    // Blank = Weibull median; a typed invalid value errors in the lib instead
+    // of silently becoming the median (C14).
     return fitParametricSurvival(parsed, {
-      milestoneTime: Number.isFinite(ms) && ms > 0 ? ms : undefined,
+      milestoneTime: milestone.trim() === "" ? undefined : Number(milestone),
     });
   }, [text, milestone]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-regular-strong text-primary">
-          Parametric Survival (Exponential &amp; Weibull MLE)
-        </h2>
+        <h2 className="text-regular-strong text-primary">Parametric Survival (Exponential &amp; Weibull MLE)</h2>
         <label className="flex items-center gap-1.5 text-secondary">
-          <span>Milestone t</span>
+          <span>Milestone t (blank = median)</span>
           <input
             data-testid="ps-milestone"
             value={milestone}
@@ -103,21 +108,23 @@ export function ParametricSurvivalPanel({
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Weibull Shape (k)</div>
               <div data-testid="ps-shape" className="text-regular-strong text-primary">
-                {result.weibullShape.toFixed(2)}
+                {fmtSig(result.weibullShape)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Weibull Median</div>
               <div data-testid="ps-median" className="text-regular-strong text-primary">
-                {result.weibullMedian.toFixed(2)}
+                {fmtSig(result.weibullMedian)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
               <div className="text-secondary">LR p (vs Exp)</div>
               <div data-testid="ps-lr-p" className="text-regular-strong text-primary">
-                {result.lrPValue < 0.0001
-                  ? result.lrPValue.toExponential(2)
-                  : result.lrPValue.toFixed(4)}
+                {!Number.isFinite(result.lrPValue)
+                  ? "—"
+                  : result.lrPValue < 0.0001
+                    ? result.lrPValue.toExponential(2)
+                    : result.lrPValue.toFixed(4)}
               </div>
             </div>
             <div className="rounded bg-control p-2">
@@ -130,8 +137,9 @@ export function ParametricSurvivalPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-secondary">
             <span>
-              S({result.milestoneTime}) Weibull: {(result.weibullMilestoneS * 100).toFixed(1)}% · Exp:{" "}
-              {(result.expMilestoneS * 100).toFixed(1)}%
+              S({fmtSig(result.milestoneTime)}) Weibull:{" "}
+              {Number.isFinite(result.weibullMilestoneS) ? `${(result.weibullMilestoneS * 100).toFixed(1)}%` : "—"} ·
+              Exp: {(result.expMilestoneS * 100).toFixed(1)}%
             </span>
             {onCreateTable && (
               <Button
@@ -143,6 +151,11 @@ export function ParametricSurvivalPanel({
               </Button>
             )}
           </div>
+          {result.warnings.map((w) => (
+            <div key={w} className="rounded bg-control p-2 text-secondary">
+              {w}
+            </div>
+          ))}
         </>
       )}
     </section>

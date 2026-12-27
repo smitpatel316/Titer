@@ -75,6 +75,7 @@ export function computeFret(input: FretInput): FretResult | { error: string } {
       ["FRET Efficiency (E)", efficiencyPct.toFixed(2), "%"],
       ["Donor–Acceptor Distance (r)", distanceNm.toFixed(2), "nm"],
       ["Normalized Distance (r/R0)", ratio.toFixed(3), "—"],
+      ...warnings.map((w) => ["Warning", w, "—"]),
     ],
   };
 
@@ -119,6 +120,9 @@ export function computeMicroscopyResolution(
   if (!Number.isFinite(refractiveIndex) || refractiveIndex <= 0) {
     return { error: "Refractive index (n) must be a positive finite number." };
   }
+  if (modality !== "widefield" && modality !== "confocal") {
+    return { error: `Unknown modality "${String(modality)}"; use "widefield" or "confocal".` };
+  }
   if (na >= refractiveIndex) {
     return { error: "Numerical aperture (NA) must be less than the immersion medium refractive index." };
   }
@@ -127,8 +131,10 @@ export function computeMicroscopyResolution(
   const halfAngleDeg = alphaRad * (180 / Math.PI);
   const abbeLateralNm = wavelengthNm / (2 * na);
   const rayleighLateralNm = ((modality === "confocal" ? 0.44 : 0.61) * wavelengthNm) / na;
-  const axialResolutionNm =
-    ((modality === "confocal" ? 1.4 : 2.0) * wavelengthNm * refractiveIndex) / (na * na);
+  // Axial FWHM: 0.88λ/(n − √(n²−NA²)) widefield, 0.64λ/(n − √(n²−NA²))
+  // confocal — not the Rayleigh-style 2.0λn/NA² previously labelled FWHM (C12).
+  const axialDenom = refractiveIndex - Math.sqrt(refractiveIndex ** 2 - na ** 2);
+  const axialResolutionNm = ((modality === "confocal" ? 0.64 : 0.88) * wavelengthNm) / axialDenom;
   const nyquistLateralNm = wavelengthNm / ((modality === "confocal" ? 8 : 4) * na);
   const nyquistAxialNm =
     wavelengthNm / ((modality === "confocal" ? 4 : 2) * refractiveIndex * (1 - Math.cos(alphaRad)));
@@ -170,10 +176,7 @@ export interface DegreeOfLabelingInput {
 }
 
 export type DolAssessment =
-  | "Under-labeled"
-  | "Optimal (2–6)"
-  | "Moderate (1–2 or 6–8)"
-  | "Over-labeled (quenching risk)";
+  "Under-labeled" | "Optimal (2–6)" | "Moderate (1–<2 or >6–8)" | "Over-labeled (quenching risk)";
 
 export interface DegreeOfLabelingResult {
   a280Corrected: number;
@@ -184,9 +187,7 @@ export interface DegreeOfLabelingResult {
   table: TableData;
 }
 
-export function computeDegreeOfLabeling(
-  input: DegreeOfLabelingInput,
-): DegreeOfLabelingResult | { error: string } {
+export function computeDegreeOfLabeling(input: DegreeOfLabelingInput): DegreeOfLabelingResult | { error: string } {
   const pathLengthCm = input.pathLengthCm ?? 1;
   if (
     !Number.isFinite(input.a280) ||
@@ -223,7 +224,7 @@ export function computeDegreeOfLabeling(
   } else if (dol > 8) {
     assessment = "Over-labeled (quenching risk)";
   } else {
-    assessment = "Moderate (1–2 or 6–8)";
+    assessment = "Moderate (1–<2 or >6–8)";
   }
 
   const proteinMicroMolar = proteinM * 1e6;
