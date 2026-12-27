@@ -238,8 +238,8 @@ function assertNoExecutableSvg(svg: string): void {
       const rawValue = decodeEntities(m[3] ?? m[4] ?? m[5] ?? "");
       // Style attributes are CSS too: decode escapes before the scan
       // (sweep 179 A7); other attributes keep the plain value.
-      // eslint-disable-next-line no-control-regex -- stripping controls is the point
       const value = (attrLocal === "style" ? decodeCssEscapes(rawValue) : rawValue).replace(
+        // eslint-disable-next-line no-control-regex -- stripping controls is the point
         /[\u0000-\u0020]+/g,
         "",
       );
