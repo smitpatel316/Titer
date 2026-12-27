@@ -159,6 +159,13 @@ export function fitBetaRegression(xs: number[], ys: number[]): BetaRegResult {
     return { ok: false, error: "Predictor x must have positive variance." };
   }
   const zs = xs.map((x) => (x - mx) / sx);
+  if (ys.every((y) => y === ys[0])) {
+    return {
+      ok: false,
+      error:
+        "All proportions y are identical, so the beta precision phi diverges and no finite MLE exists.",
+    };
+  }
   const logits = ys.map((y) => Math.log(y / (1 - y)));
   const logYs = ys.map((y) => Math.log(y));
   const log1mYs = ys.map((y) => Math.log(1 - y));
@@ -228,19 +235,49 @@ export function fitBetaRegression(xs: number[], ys: number[]): BetaRegResult {
     if (!moved) break;
   }
 
+  if (!theta.every(Number.isFinite) || theta[2] >= 9.999 || theta[2] <= -4.999) {
+    return {
+      ok: false,
+      error:
+        "Beta precision phi ran to the boundary of the search range (near-perfect or degenerate fit), so no finite MLE with estimable standard errors exists.",
+    };
+  }
   const b1 = theta[1] / sx;
   const b0 = theta[0] - b1 * mx;
   const phi = Math.exp(theta[2]);
   const rawTheta = [b0, b1, theta[2]];
   const logLik = llEval(xs, rawTheta);
 
-  const Hraw = centralHess((t) => llEval(xs, t), rawTheta, 1e-4);
-  const info = Hraw.map((row) => row.map((v) => -v));
+  // Covariance in the standardized parameterization, then transform
+  // (b1 = b1Std / sx, b0 = b0Std - (mx / sx) * b1Std): a fixed absolute
+  // Hessian step on raw parameters is not scale-invariant (x rescaled by
+  // 1e6 or 1e-6 makes the step swamp or vanish against b1), which
+  // silently produced seB1 = 0 and p = 1.
+  const Hstd = centralHess((t) => llEval(zs, t), theta, 1e-4);
+  const info = Hstd.map((row) => row.map((v) => -v));
   const cov = invertMatrix(info);
-  const seB0 = cov && cov[0][0] > 0 ? Math.sqrt(cov[0][0]) : 0;
-  const seB1 = cov && cov[1][1] > 0 ? Math.sqrt(cov[1][1]) : 0;
-  const zB1 = seB1 > 0 ? b1 / seB1 : 0;
-  const pValue = seB1 > 0 ? 2 * (1 - normalCdf(Math.abs(zB1))) : 1;
+  const ratio = mx / sx;
+  const varB1 = cov ? cov[1][1] / (sx * sx) : NaN;
+  const varB0 = cov ? cov[0][0] - 2 * ratio * cov[0][1] + ratio * ratio * cov[1][1] : NaN;
+  if (
+    !Number.isFinite(b0) ||
+    !Number.isFinite(b1) ||
+    !Number.isFinite(logLik) ||
+    !(varB0 > 0) ||
+    !(varB1 > 0) ||
+    !Number.isFinite(varB0) ||
+    !Number.isFinite(varB1)
+  ) {
+    return {
+      ok: false,
+      error:
+        "Beta fit did not yield a finite estimate with estimable standard errors (singular information matrix); no Wald inference is reported.",
+    };
+  }
+  const seB0 = Math.sqrt(varB0);
+  const seB1 = Math.sqrt(varB1);
+  const zB1 = b1 / seB1;
+  const pValue = 2 * (1 - normalCdf(Math.abs(zB1)));
 
   // Ferrari & Cribari-Neto pseudo-R² = corr(logit(y), eta)^2
   const etas = xs.map((x) => b0 + b1 * x);
@@ -255,7 +292,7 @@ export function fitBetaRegression(xs: number[], ys: number[]): BetaRegResult {
     d1 += a * a;
     d2 += b * b;
   }
-  const pseudoR2 = d1 > 0 && d2 > 0 ? (num * num) / (d1 * d2) : 0;
+  const pseudoR2 = d1 > 0 && d2 > 0 ? Math.min(1, Math.max(0, (num * num) / (d1 * d2))) : 0;
   const aic = 6 - 2 * logLik;
 
   return {
