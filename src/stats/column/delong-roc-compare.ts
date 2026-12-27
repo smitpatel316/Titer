@@ -143,11 +143,18 @@ export function compareRocDeLong(rows: RocPairRow[]): DelongResult {
   const diff = aucA - aucB;
   const varDiff = Math.max(0, s00 + s11 - 2 * s01Cov);
   const seDiff = Math.sqrt(varDiff);
-  const ciLow = diff - 1.96 * seDiff;
-  const ciHigh = diff + 1.96 * seDiff;
-  const zStat = seDiff > 1e-12 ? diff / seDiff : 0;
+  const ciLow = Math.max(-1, diff - 1.96 * seDiff);
+  const ciHigh = Math.min(1, diff + 1.96 * seDiff);
+  // seDiff = 0 with diff != 0 is complete separation in opposite
+  // directions (e.g. AUC 1 vs 0): z is +/-Infinity with p = 0, not z = 0/p = 1.
+  const zStat =
+    seDiff > 1e-12 ? diff / seDiff : diff === 0 ? 0 : Math.sign(diff) * Infinity;
   const pValue =
-    seDiff > 1e-12 ? Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(zStat))))) : 1;
+    seDiff > 1e-12
+      ? Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(zStat)))))
+      : diff === 0
+        ? 1
+        : 0;
   const fmtP = pValue < 1e-4 && pValue > 0 ? pValue.toExponential(2) : pValue.toFixed(4);
 
   const tableData: TableData = {
