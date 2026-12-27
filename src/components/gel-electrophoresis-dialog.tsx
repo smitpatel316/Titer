@@ -9,12 +9,24 @@ import {
   fitGelLadder,
 } from "../lib/gel-electrophoresis";
 
-const DEFAULT_LADDER = [
-  { distanceMm: 10, size: 100 },
-  { distanceMm: 20, size: 50 },
-  { distanceMm: 30, size: 25 },
-  { distanceMm: 40, size: 12.5 },
-];
+// Worked example only; the user replaces it with their own ladder bands
+// (sweep 179 D1: calibration previously used this hard-coded ladder).
+const DEFAULT_LADDER_TEXT = ["10, 100", "20, 50", "30, 25", "40, 12.5"].join("\n");
+
+function parseLadder(
+  raw: string,
+): { distanceMm: number; size: number }[] | { error: string } {
+  const bands: { distanceMm: number; size: number }[] = [];
+  for (const line of raw.split(/\n+/).map((l) => l.trim()).filter(Boolean)) {
+    const parts = line.split(/[,\s]+/).filter(Boolean).map(Number);
+    if (parts.length !== 2 || parts.some((v) => !Number.isFinite(v))) {
+      return { error: `Ladder line "${line}" must be: distance (mm), size` };
+    }
+    bands.push({ distanceMm: parts[0]!, size: parts[1]! });
+  }
+  if (bands.length === 0) return { error: "Enter at least 3 ladder bands." };
+  return bands;
+}
 
 export function GelElectrophoresisDialog({
   open,
@@ -26,6 +38,8 @@ export function GelElectrophoresisDialog({
   onCreateTable?: (table: TableData) => void;
 }) {
   const [tab, setTab] = useState<"ladder" | "sds" | "agarose">("ladder");
+  const [ladderText, setLadderText] = useState(DEFAULT_LADDER_TEXT);
+  const [ladderUnit, setLadderUnit] = useState<"kDa" | "bp">("kDa");
   const [unknownDist, setUnknownDist] = useState("25");
 
   const [sdsPct, setSdsPct] = useState("10");
@@ -35,15 +49,15 @@ export function GelElectrophoresisDialog({
   const [agarPct, setAgarPct] = useState("1.0");
   const [agarVol, setAgarVol] = useState("50");
 
-  const ladder = useMemo(
-    () =>
-      fitGelLadder({
-        ladder: DEFAULT_LADDER,
-        unknowns: [Number(unknownDist)],
-        unit: "kDa",
-      }),
-    [unknownDist],
-  );
+  const ladder = useMemo(() => {
+    const parsed = parseLadder(ladderText);
+    if ("error" in parsed) return parsed;
+    return fitGelLadder({
+      ladder: parsed,
+      unknowns: [Number(unknownDist)],
+      unit: ladderUnit,
+    });
+  }, [ladderText, ladderUnit, unknownDist]);
   const sds = useMemo(
     () =>
       computeSdsPageRecipe({
@@ -120,9 +134,33 @@ export function GelElectrophoresisDialog({
         {tab === "ladder" && (
           <div className="flex flex-col gap-2">
             <label className="flex flex-col gap-0.5 text-secondary">
-              <span>Unknown Band Distance (mm)</span>
-              <input value={unknownDist} onChange={(e) => setUnknownDist(e.target.value)} className="w-32 rounded border border-separator bg-control px-2 py-1 text-primary" />
+              <span>Ladder bands, one per line: distance (mm), size (worked example shown - replace with your gel)</span>
+              <textarea
+                data-testid="ge-ladder"
+                value={ladderText}
+                onChange={(e) => setLadderText(e.target.value)}
+                rows={4}
+                className="rounded border border-separator bg-control p-2 font-mono text-small text-primary"
+              />
             </label>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Unknown Band Distance (mm)</span>
+                <input value={unknownDist} onChange={(e) => setUnknownDist(e.target.value)} className="w-32 rounded border border-separator bg-control px-2 py-1 text-primary" />
+              </label>
+              <label className="flex flex-col gap-0.5 text-secondary">
+                <span>Size unit</span>
+                <select
+                  data-testid="ge-unit"
+                  value={ladderUnit}
+                  onChange={(e) => setLadderUnit(e.target.value as "kDa" | "bp")}
+                  className="rounded border border-separator bg-control px-2 py-1 text-primary"
+                >
+                  <option value="kDa">kDa</option>
+                  <option value="bp">bp</option>
+                </select>
+              </label>
+            </div>
             {"error" in ladder ? (
               <div role="alert" className="rounded bg-control p-2 text-support-red">{ladder.error}</div>
             ) : (

@@ -9,11 +9,30 @@ import {
   computeSolutionOsmolarity,
 } from "../lib/cell-media-osmolarity";
 
-const DEFAULT_SOLUTES = [
-  { name: "NaCl", molarityM: 0.14, dissociationI: 2 },
-  { name: "KCl", molarityM: 0.005, dissociationI: 2 },
-  { name: "Glucose", molarityM: 0.01, dissociationI: 1 },
-];
+// Worked example only; the user replaces it with their own solutes
+// (sweep 179 D1: osmolarity previously used this hard-coded list).
+const DEFAULT_SOLUTES_TEXT = [
+  "NaCl, 0.14, 2",
+  "KCl, 0.005, 2",
+  "Glucose, 0.01, 1",
+].join("\n");
+
+function parseSolutes(
+  raw: string,
+): { name: string; molarityM: number; dissociationI: number }[] | { error: string } {
+  const solutes: { name: string; molarityM: number; dissociationI: number }[] = [];
+  for (const line of raw.split(/\n+/).map((l) => l.trim()).filter(Boolean)) {
+    const parts = line.split(",").map((p) => p.trim());
+    const molarityM = Number(parts[1]);
+    const dissociationI = Number(parts[2]);
+    if (parts.length !== 3 || !parts[0] || !Number.isFinite(molarityM) || !Number.isFinite(dissociationI)) {
+      return { error: `Solute line "${line}" must be: name, molarity (M), dissociation i` };
+    }
+    solutes.push({ name: parts[0], molarityM, dissociationI });
+  }
+  if (solutes.length === 0) return { error: "Enter at least one solute." };
+  return solutes;
+}
 
 export function CellMediaOsmolarityDialog({
   open,
@@ -34,7 +53,12 @@ export function CellMediaOsmolarityDialog({
   const [co2, setCo2] = useState("5");
   const [o2, setO2] = useState("20.95");
 
-  const osm = useMemo(() => computeSolutionOsmolarity(DEFAULT_SOLUTES), []);
+  const [solutesText, setSolutesText] = useState(DEFAULT_SOLUTES_TEXT);
+  const osm = useMemo(() => {
+    const parsed = parseSolutes(solutesText);
+    if ("error" in parsed) return parsed;
+    return computeSolutionOsmolarity(parsed);
+  }, [solutesText]);
   const cryo = useMemo(
     () =>
       computeCryoMediaMix({
@@ -113,7 +137,21 @@ export function CellMediaOsmolarityDialog({
           ))}
         </div>
 
-        {tab === "osm" && !("error" in osm) && (
+        {tab === "osm" && (
+          <div className="flex flex-col gap-2">
+            <label className="flex flex-col gap-0.5 text-secondary">
+              <span>Solutes, one per line: name, molarity (M), dissociation i (worked example shown - replace with your medium)</span>
+              <textarea
+                data-testid="cm-solutes"
+                value={solutesText}
+                onChange={(e) => setSolutesText(e.target.value)}
+                rows={3}
+                className="rounded border border-separator bg-control p-2 font-mono text-small text-primary"
+              />
+            </label>
+            {"error" in osm ? (
+              <div role="alert" className="rounded bg-control p-2 text-support-red">{osm.error}</div>
+            ) : (
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded bg-control p-2">
               <div className="text-secondary">Total Osmolarity</div>
@@ -125,6 +163,8 @@ export function CellMediaOsmolarityDialog({
               <div className="text-secondary">Tonicity</div>
               <div className="text-regular-strong text-primary">{osm.tonicity}</div>
             </div>
+          </div>
+            )}
           </div>
         )}
 

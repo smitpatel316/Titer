@@ -27,12 +27,23 @@ export function CircularStatsPanel({
 }) {
   const [text, setText] = useState(DEFAULT_ANGLES);
   const [unit, setUnit] = useState<CircularUnit>("degrees");
+  // Sweep 179 D1: V-test / Watson-Williams were lib-only; expose inputs.
+  const [expectedText, setExpectedText] = useState("");
+  const [compareText, setCompareText] = useState("");
 
   const result = useMemo(() => {
     const parsed = parseAngles(text);
     if ("error" in parsed) return parsed;
-    return runCircularStats(parsed, { unit });
-  }, [text, unit]);
+    const expectedAngle =
+      expectedText.trim() === "" ? undefined : Number(expectedText);
+    let compareAngles: number[] | undefined;
+    if (compareText.trim() !== "") {
+      const cmp = parseAngles(compareText);
+      if ("error" in cmp) return { error: `Comparison group: ${cmp.error}` };
+      compareAngles = cmp;
+    }
+    return runCircularStats(parsed, { unit, expectedAngle, compareAngles });
+  }, [text, unit, expectedText, compareText]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
@@ -62,6 +73,30 @@ export function CircularStatsPanel({
           className="rounded border border-separator bg-control p-2 font-mono text-small text-primary"
         />
       </label>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-secondary">Expected angle for V-test (optional, same unit)</span>
+          <input
+            data-testid="cs-expected"
+            value={expectedText}
+            onChange={(e) => setExpectedText(e.target.value)}
+            placeholder="e.g. 0"
+            className="rounded border border-separator bg-control px-2 py-1 text-primary"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-secondary">Comparison group for Watson-Williams (optional)</span>
+          <textarea
+            data-testid="cs-compare"
+            value={compareText}
+            onChange={(e) => setCompareText(e.target.value)}
+            rows={2}
+            placeholder="e.g. 170, 175, 180, 185, 190"
+            className="rounded border border-separator bg-control p-2 font-mono text-small text-primary"
+          />
+        </label>
+      </div>
 
       {"error" in result ? (
         <div role="alert" className="rounded bg-control p-2 text-support-red">
@@ -101,6 +136,27 @@ export function CircularStatsPanel({
               </div>
             </div>
           </div>
+
+          {(result.vTest || result.watsonWilliams) && (
+            <div className="grid grid-cols-2 gap-2">
+              {result.vTest && (
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">V-test p</div>
+                  <div data-testid="cs-vtest-p" className="text-regular-strong text-primary">
+                    {result.vTest.pValue.toFixed(4)}
+                  </div>
+                </div>
+              )}
+              {result.watsonWilliams && (
+                <div className="rounded bg-control p-2">
+                  <div className="text-secondary">Watson-Williams F / p</div>
+                  <div data-testid="cs-ww" className="text-regular-strong text-primary">
+                    {result.watsonWilliams.f.toFixed(2)} / {result.watsonWilliams.pValue.toFixed(4)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 text-secondary">
             <span>{result.directed ? "Significant unimodal directionality" : "Uniform (no significant direction)"}</span>

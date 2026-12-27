@@ -41,6 +41,15 @@ import { ElisaCurveDialog } from "./elisa-curve-dialog";
 import { QpcrDialog } from "./qpcr-dialog";
 import { WesternBlotDialog } from "./western-blot-dialog";
 import { PlateLayoutDialog } from "./plate-layout-dialog";
+// Sweep 179 (#681-#688; #676 wires #645-#680, union = 71 tools).
+import { MantelHaenszelPanel } from "./mantel-haenszel-panel";
+import { CircularStatsPanel } from "./circular-stats-panel";
+import { PolynomialModelPanel } from "./polynomial-model-panel";
+import { GelElectrophoresisDialog } from "./gel-electrophoresis-dialog";
+import { ToleranceIntervalsPanel } from "./tolerance-intervals-panel";
+import { IccRepeatabilityPanel } from "./icc-repeatability-panel";
+import { PoissonRegressionPanel } from "./poisson-regression-panel";
+import { CellMediaOsmolarityDialog } from "./cell-media-osmolarity-dialog";
 
 export function LabWorkbenchDialog({
   open,
@@ -148,6 +157,18 @@ export function LabWorkbenchDialog({
         );
       case "plate-qc":
         return <PlateQcPanel />;
+      case "mantel-haenszel":
+        return <MantelHaenszelPanel onCreateTable={createTable("Mantel-Haenszel")} />;
+      case "circular-stats":
+        return <CircularStatsPanel onCreateTable={createTable("Circular statistics")} />;
+      case "polynomial-model-select":
+        return <PolynomialModelPanel onCreateTable={createTable("Polynomial model selection")} />;
+      case "tolerance-intervals":
+        return <ToleranceIntervalsPanel onCreateTable={createTable("Tolerance intervals")} />;
+      case "icc-repeatability":
+        return <IccRepeatabilityPanel onCreateTable={createTable("ICC repeatability")} />;
+      case "poisson-regression-quick":
+        return <PoissonRegressionPanel onCreateTable={createTable("Poisson regression")} />;
       default:
         return null;
     }
@@ -294,6 +315,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "plate-layout"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Plate map")}
+      />
+      <GelElectrophoresisDialog
+        open={openDialogId === "gel-electrophoresis"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gel electrophoresis")}
+      />
+      <CellMediaOsmolarityDialog
+        open={openDialogId === "cell-media-osmolarity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cell media osmolarity")}
       />
     </>
   );

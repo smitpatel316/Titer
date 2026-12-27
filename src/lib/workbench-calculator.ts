@@ -34,6 +34,15 @@ import { classifyVolcanoHits } from "../stats/column/multiple-testing";
 import { detectOutliers } from "../stats/column/outlier-suite";
 import { computePlateQc } from "./plate-qc";
 import { formatManuscriptStats } from "./manuscript-stats-format";
+// Sweep 179 (#681-#688; #676 wires #645-#680, union = 71 tools).
+import { runMantelHaenszel } from "../stats/contingency/mantel-haenszel";
+import { runCircularStats } from "../stats/column/circular-stats";
+import { fitPolynomialModelSelect } from "../stats/xy/polynomial-model-select";
+import { computeAgaroseGelRecipe, computeSdsPageRecipe, fitGelLadder } from "./gel-electrophoresis";
+import { computeToleranceIntervals } from "../stats/column/tolerance-intervals";
+import { runIccRepeatability } from "../stats/column/icc-repeatability";
+import { fitPoissonRegressionQuick } from "../stats/xy/poisson-regression-quick";
+import { computeCryoMediaMix, computeIncubatorGas, computeSolutionOsmolarity } from "./cell-media-osmolarity";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -79,6 +88,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "outlier-suite": { values: [1, 2, 3, 100], method: "grubbs" },
   "plate-qc": { positiveControls: [100, 105], negativeControls: [5, 6] },
   "manuscript-stats": { comparisons: [{ id: "c1", groupA: "A", groupB: "B", pValue: 0.01 }], adjustment: "bh" },
+  "mantel-haenszel": { strata: [{ name: "Site 1", a: 20, b: 10, c: 10, d: 20 }, { name: "Site 2", a: 40, b: 20, c: 10, d: 20 }, { name: "Site 3", a: 16, b: 8, c: 12, d: 24 }] },
+  "circular-stats": { angles: [350, 355, 0, 5, 10, 358, 2, 352, 8, 0], options: { unit: "degrees", expectedAngle: 0, compareAngles: [170, 175, 180, 185, 190] } },
+  "polynomial-model-select": { points: [0, 1, 2, 3, 4, 5, 6, 7].map((x) => ({ x, y: 2 + 3 * x + 0.5 * x * x })), options: { maxDegree: 3 } },
+  "gel-electrophoresis": { ladder: [{ distanceMm: 10, size: 100 }, { distanceMm: 20, size: 50 }, { distanceMm: 30, size: 25 }, { distanceMm: 40, size: 12.5 }], unknowns: [25], unit: "kDa" },
+  "tolerance-intervals": { values: [97, 98, 98, 99, 100, 100, 101, 102, 102, 103], options: { coverageP: 0.95, confidence: 0.95, sided: "two-sided" } },
+  "icc-repeatability": { matrix: [[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]] },
+  "poisson-regression-quick": { rows: [{ x: 0, count: 5, exposure: 1 }, { x: 1, count: 10, exposure: 1 }, { x: 2, count: 20, exposure: 1 }, { x: 3, count: 40, exposure: 1 }, { x: 4, count: 80, exposure: 1 }] },
+  "cell-media-osmolarity": { solutes: [{ name: "NaCl", molarityM: 0.14, dissociationI: 2 }, { name: "KCl", molarityM: 0.005, dissociationI: 2 }, { name: "Glucose", molarityM: 0.01, dissociationI: 1 }] },
 };
 
 export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unknown {
@@ -155,6 +172,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
       case "outlier-suite": return detectOutliers(arr(input.values, "values"), input);
       case "plate-qc": return computePlateQc(input as never);
       case "manuscript-stats": return formatManuscriptStats(arr(input.comparisons, "comparisons"), input.options ?? input);
+      case "mantel-haenszel": return runMantelHaenszel(arr(input.strata, "strata"), input.options ?? {});
+      case "circular-stats": return runCircularStats(arr(input.angles, "angles"), input.options ?? {});
+      case "polynomial-model-select": return fitPolynomialModelSelect(arr(input.points, "points"), input.options ?? {});
+      case "gel-electrophoresis":
+        if (input.mode === "sds-page") return computeSdsPageRecipe(input as never);
+        if (input.mode === "agarose") return computeAgaroseGelRecipe(input as never);
+        return fitGelLadder(input as never);
+      case "tolerance-intervals": return computeToleranceIntervals(arr(input.values, "values"), input.options ?? {});
+      case "icc-repeatability": return runIccRepeatability(arr(input.matrix, "matrix"), input.options ?? {});
+      case "poisson-regression-quick": return fitPoissonRegressionQuick(arr(input.rows, "rows"), input.options ?? {});
+      case "cell-media-osmolarity":
+        if (input.mode === "cryo") return computeCryoMediaMix(input as never);
+        if (input.mode === "gas") return computeIncubatorGas(input as never);
+        return computeSolutionOsmolarity(arr(input.solutes, "solutes"));
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
   } catch (e) {
