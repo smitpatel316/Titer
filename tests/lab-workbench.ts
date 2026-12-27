@@ -105,7 +105,7 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   assert.ok(whatsNew.includes(`hub of ${WORKBENCH_TOOLS.length} tools`));
   // Only the newest entry must not claim unwired tools; historical
   // entries legitimately describe their own release.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.28.0"'));
+  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.29.0"'));
   assert.ok(!newest.includes("not yet reachable"));
   const totalMatch = whatsNew.match(/(\d+) MCP tools, (\d+) on by default/);
   assert.ok(totalMatch, "whats-new MCP count claim missing");
