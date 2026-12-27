@@ -16,6 +16,7 @@ export function PoissonRatesPanel() {
   const [t1, setT1] = useState("100");
   const [k2, setK2] = useState("10");
   const [t2, setT2] = useState("100");
+  const edited = k1 !== "24" || t1 !== "100" || k2 !== "10" || t2 !== "100";
 
   const cmp = useMemo(
     () =>
@@ -43,7 +44,7 @@ export function PoissonRatesPanel() {
         <h2 className="text-regular-strong text-primary">
           Poisson Rates &amp; Incidence Rate Ratio (IRR)
         </h2>
-        <div className="flex gap-1" role="tablist" aria-label="Poisson analysis">
+        <div className="flex gap-1" role="group" aria-label="Poisson analysis">
           {(
             [
               ["compare", "Two-Group IRR"],
@@ -53,8 +54,7 @@ export function PoissonRatesPanel() {
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={tab === id}
+              aria-pressed={tab === id}
               data-testid={`pr-tab-${id}`}
               onClick={() => setTab(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
@@ -69,6 +69,7 @@ export function PoissonRatesPanel() {
         </div>
       </div>
 
+      {!edited && <p data-testid="pr-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data."}</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <label className="flex flex-col gap-1 text-secondary">
           <span>Events A (k₁)</span>
@@ -94,7 +95,7 @@ export function PoissonRatesPanel() {
 
       {tab === "compare" ? (
         "error" in cmp ? (
-          <p data-testid="pr-error" className="text-support-red">{cmp.error}</p>
+          <p role="alert" data-testid="pr-error" className="text-support-red">{cmp.error}</p>
         ) : (
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-3 gap-2">
@@ -111,7 +112,7 @@ export function PoissonRatesPanel() {
                 </div>
               </div>
               <div className="rounded bg-control p-2">
-                <div className="text-secondary">Exact p-value</div>
+                <div className="text-secondary">{cmp.pExactApprox ? "Approx p-value (large counts)" : "Exact p-value"}</div>
                 <div data-testid="pr-pval" className="text-regular-strong text-primary">
                   {cmp.pExact < 0.0001 ? "< 0.0001" : cmp.pExact.toFixed(4)}
                 </div>
@@ -121,7 +122,7 @@ export function PoissonRatesPanel() {
           </div>
         )
       ) : "error" in single ? (
-        <p data-testid="pr-error" className="text-support-red">{single.error}</p>
+        <p role="alert" data-testid="pr-error" className="text-support-red">{single.error}</p>
       ) : (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded bg-control p-2">

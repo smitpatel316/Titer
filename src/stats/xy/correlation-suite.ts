@@ -69,8 +69,14 @@ function fisherCi(r: number, n: number, alpha: number): { ciLow: number; ciHigh:
   };
 }
 
-function pearsonCell(x: readonly number[], y: readonly number[], alpha: number): CorrelationCell {
-  const n = x.length;
+function pearsonCell(xIn: readonly number[], yIn: readonly number[], alpha: number): CorrelationCell {
+  const n = xIn.length;
+  // Scale each variable by its max magnitude (r is scale-invariant) so
+  // values ~1e200 do not overflow the sums of squares (sweep 179 B15).
+  const sx = Math.max(...xIn.map((v) => Math.abs(v))) || 1;
+  const sy = Math.max(...yIn.map((v) => Math.abs(v))) || 1;
+  const x = xIn.map((v) => v / sx);
+  const y = yIn.map((v) => v / sy);
   const mx = x.reduce((a, b) => a + b, 0) / n;
   const my = y.reduce((a, b) => a + b, 0) / n;
   let sxx = 0;
@@ -84,7 +90,9 @@ function pearsonCell(x: readonly number[], y: readonly number[], alpha: number):
     sxy += dx * dy;
   }
   if (sxx <= 0 || syy <= 0) {
-    return { r: 0, pValue: 1, ciLow: 0, ciHigh: 0 };
+    // Zero variance: correlation is undefined, not 0 (B3). Callers turn
+    // this NaN sentinel into a named error before presenting anything.
+    return { r: NaN, pValue: NaN, ciLow: NaN, ciHigh: NaN };
   }
   const r = Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
   if (Math.abs(r) >= 1 - 1e-12) {
@@ -97,6 +105,19 @@ function pearsonCell(x: readonly number[], y: readonly number[], alpha: number):
   return { r, pValue, ciLow, ciHigh };
 }
 
+function tieGroupSizes(values: readonly number[]): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const sizes: number[] = [];
+  let i = 0;
+  while (i < sorted.length) {
+    let j = i;
+    while (j < sorted.length && sorted[j] === sorted[i]) j++;
+    if (j - i > 1) sizes.push(j - i);
+    i = j;
+  }
+  return sizes;
+}
+
 function kendallCell(x: readonly number[], y: readonly number[], alpha: number): CorrelationCell {
   const n = x.length;
   let concordant = 0;
@@ -105,8 +126,9 @@ function kendallCell(x: readonly number[], y: readonly number[], alpha: number):
   let tieY = 0;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const dx = x[j]! - x[i]!;
-      const dy = y[j]! - y[i]!;
+      // Sign comparisons, not differences/products (overflow-safe, B15).
+      const dx = x[j]! > x[i]! ? 1 : x[j]! < x[i]! ? -1 : 0;
+      const dy = y[j]! > y[i]! ? 1 : y[j]! < y[i]! ? -1 : 0;
       if (dx === 0 && dy === 0) {
         tieX++;
         tieY++;
@@ -123,10 +145,28 @@ function kendallCell(x: readonly number[], y: readonly number[], alpha: number):
   }
   const n0 = (n * (n - 1)) / 2;
   const denom = Math.sqrt((n0 - tieX) * (n0 - tieY));
-  if (denom <= 0) return { r: 0, pValue: 1, ciLow: 0, ciHigh: 0 };
-  const tau = Math.max(-1, Math.min(1, (concordant - discordant) / denom));
-  const se = Math.sqrt((2 * (2 * n + 5)) / (9 * n * (n - 1)));
-  const z = se > 0 ? tau / se : 0;
+  if (denom <= 0) return { r: NaN, pValue: NaN, ciLow: NaN, ciHigh: NaN };
+  const s = concordant - discordant;
+  const tau = Math.max(-1, Math.min(1, s / denom));
+  // Tie-corrected Var(S) (Kendall), not the tie-free variance (B4):
+  // tau-b is tie-corrected, so its SE/p must be too.
+  const tx = tieGroupSizes(x);
+  const ty = tieGroupSizes(y);
+  const sum = (arr: number[], f: (t: number) => number) => arr.reduce((a, t) => a + f(t), 0);
+  let varS =
+    (n * (n - 1) * (2 * n + 5) -
+      sum(tx, (t) => t * (t - 1) * (2 * t + 5)) -
+      sum(ty, (t) => t * (t - 1) * (2 * t + 5))) /
+    18;
+  if (n > 2) {
+    varS +=
+      (sum(tx, (t) => t * (t - 1) * (t - 2)) * sum(ty, (t) => t * (t - 1) * (t - 2))) /
+      (9 * n * (n - 1) * (n - 2));
+  }
+  varS += (sum(tx, (t) => t * (t - 1)) * sum(ty, (t) => t * (t - 1))) / (2 * n * (n - 1));
+  const se = varS > 0 ? Math.sqrt(varS) / denom : 0;
+  // Continuity correction on S for the p-value.
+  const z = varS > 0 ? (Math.max(0, Math.abs(s) - 1) / Math.sqrt(varS)) * Math.sign(s) : 0;
   const pValue = Math.max(0, Math.min(1, 2 * (1 - normalCdf(Math.abs(z)))));
   const zCrit = normalQuantile(1 - alpha / 2);
   return {
@@ -158,6 +198,11 @@ export function computeCorrelationMatrix(
     }
     if (v.values.some((x) => !Number.isFinite(x))) {
       return { error: `Variable "${v.name}" contains non-finite values.` };
+    }
+    if (v.values.every((x) => x === v.values[0])) {
+      return {
+        error: `Variable "${v.name}" is constant (zero variance); its correlations are undefined. Remove or replace it.`,
+      };
     }
   }
 
@@ -211,6 +256,13 @@ export function computePartialCorrelation(
     return { error: "All values must be finite numbers." };
   }
 
+  for (const [label, arr] of [["X", x], ["Y", y], ["control Z", zControl]] as const) {
+    if (arr.every((v) => v === arr[0])) {
+      return {
+        error: `${label} is constant (zero variance); partial correlation is undefined (a constant control cannot adjust anything).`,
+      };
+    }
+  }
   const rXY = pearsonCell(x, y, alpha).r;
   const rXZ = pearsonCell(x, zControl, alpha).r;
   const rYZ = pearsonCell(y, zControl, alpha).r;

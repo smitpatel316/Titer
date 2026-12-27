@@ -19,6 +19,7 @@ export function BayesTPanel() {
   const [aText, setAText] = useState("10.2, 11.1, 10.8, 12.0, 11.5, 10.9, 11.8, 11.2");
   const [bText, setBText] = useState("8.1, 8.9, 8.4, 9.2, 8.7, 8.5, 9.0, 8.6");
   const [nullMean, setNullMean] = useState("10");
+  const edited = aText !== "10.2, 11.1, 10.8, 12.0, 11.5, 10.9, 11.8, 11.2" || bText !== "8.1, 8.9, 8.4, 9.2, 8.7, 8.5, 9.0, 8.6" || nullMean !== "10";
 
   const result = useMemo(() => {
     const a = parseStrictList(aText);
@@ -73,6 +74,7 @@ export function BayesTPanel() {
         </div>
       </div>
 
+      {!edited && <p data-testid="bt-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data."}</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-secondary">
           <span>Group A</span>
@@ -92,7 +94,7 @@ export function BayesTPanel() {
       </div>
 
       {"error" in result ? (
-        <p data-testid="bt-error" className="text-support-red">{result.error}</p>
+        <p role="alert" data-testid="bt-error" className="text-support-red">{result.error}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -115,7 +117,7 @@ export function BayesTPanel() {
               </div>
             </div>
             <div className="rounded bg-control p-2">
-              <div className="text-secondary">P(H₁ | data)</div>
+              <div className="text-secondary">P(H₁ | data, equal prior odds)</div>
               <div data-testid="bt-post" className="text-regular-strong text-primary">
                 {(result.posteriorH1 * 100).toFixed(1)}%
               </div>

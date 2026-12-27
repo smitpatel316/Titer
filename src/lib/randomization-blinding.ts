@@ -57,8 +57,11 @@ export function generateRandomizationPlan(input: {
   if (!Number.isInteger(input.nPerArm) || input.nPerArm < 1) {
     return { error: "Subjects per arm per stratum must be a positive integer." };
   }
-  if (!Number.isFinite(input.seed)) {
-    return { error: "Random seed must be a finite number." };
+  if (!Number.isInteger(input.seed)) {
+    return { error: "Random seed must be an integer (it is used as an unsigned 32-bit value)." };
+  }
+  if (arms.length > 50) {
+    return { error: "At most 50 treatment arms are supported." };
   }
 
   const defaultBlock =
@@ -73,12 +76,27 @@ export function generateRandomizationPlan(input: {
   }
 
   const rawStrata = (input.strata ?? []).map((s) => s.trim()).filter(Boolean);
-  const strata = rawStrata.length > 0 ? [...new Set(rawStrata)] : ["All"];
-  const rand = mulberry32(Math.floor(input.seed));
+  if (new Set(rawStrata).size !== rawStrata.length) {
+    // Silently deduping changed the total subject count vs the request (B17).
+    return { error: "Stratum names must be unique (duplicates would change the total subject count)." };
+  }
+  if (rawStrata.length > 100) {
+    return { error: "At most 100 strata are supported." };
+  }
+  const strata = rawStrata.length > 0 ? rawStrata : ["All"];
+  const seedUsed = input.seed >>> 0;
+  const rand = mulberry32(seedUsed);
   const prefix = input.blindPrefix?.trim() || "BLD";
 
   const totalPerStratum = input.nPerArm * arms.length;
   const totalSubjects = totalPerStratum * strata.length;
+  // Cap total allocation (B10): the dialog recomputes per keystroke, so an
+  // unbounded n froze the UI allocating millions of assignments.
+  if (totalSubjects > 100_000) {
+    return {
+      error: `Plan would allocate ${totalSubjects} subjects; the cap is 100,000 (reduce n/arm, arms, or strata).`,
+    };
+  }
 
   // Shuffled unique blind IDs for allocation concealment
   const padWidth = Math.max(3, String(totalSubjects).length);
@@ -88,17 +106,17 @@ export function generateRandomizationPlan(input: {
   );
 
   const assignments: RandomizationAssignment[] = [];
-  const balance: Record<string, Record<string, number>> = {};
+  // Maps keyed by user strings (B10): a plain object made an arm/stratum
+  // named "__proto__" a prototype-setter no-op and hung the allocator.
+  const balanceMap = new Map<string, Map<string, number>>();
   let subjectCounter = 1;
   let blindIdx = 0;
 
   for (const stratum of strata) {
-    const stratumBalance: Record<string, number> = {};
-    for (const arm of arms) stratumBalance[arm] = 0;
-    balance[stratum] = stratumBalance;
+    const stratumBalance = new Map<string, number>(arms.map((arm) => [arm, 0]));
+    balanceMap.set(stratum, stratumBalance);
 
-    const remaining: Record<string, number> = {};
-    for (const arm of arms) remaining[arm] = input.nPerArm;
+    const remaining = new Map<string, number>(arms.map((arm) => [arm, input.nPerArm]));
 
     let blockNum = 1;
     let allocated = 0;
@@ -107,10 +125,10 @@ export function generateRandomizationPlan(input: {
       const repsPerArm = thisBlockTarget / arms.length;
       const pool: string[] = [];
       for (const arm of arms) {
-        const take = Math.min(repsPerArm, remaining[arm]!);
+        const take = Math.min(repsPerArm, remaining.get(arm)!);
         for (let r = 0; r < take; r++) {
           pool.push(arm);
-          remaining[arm] = remaining[arm]! - 1;
+          remaining.set(arm, remaining.get(arm)! - 1);
         }
       }
       shuffleInPlace(pool, rand);
@@ -122,7 +140,7 @@ export function generateRandomizationPlan(input: {
           block: blockNum,
           arm,
         });
-        stratumBalance[arm] = stratumBalance[arm]! + 1;
+        stratumBalance.set(arm, stratumBalance.get(arm)! + 1);
         allocated++;
       }
       blockNum++;
@@ -149,8 +167,12 @@ export function generateRandomizationPlan(input: {
     rows: blindedRows,
   };
 
+  const balance: Record<string, Record<string, number>> = Object.fromEntries(
+    [...balanceMap].map(([stratum, m]) => [stratum, Object.fromEntries(m)]),
+  );
   return {
-    seed: Math.floor(input.seed),
+    // The seed actually used (unsigned 32-bit), not the raw input (B17).
+    seed: seedUsed,
     blockSize,
     totalSubjects,
     arms,

@@ -19,8 +19,10 @@ check("FDA BAM weighted CFU/mL computes exact titer and flags TFTC/TNTC", () => 
     { dilutionFactor: 1e-5, volumePlatedMl: 0.1, colonies: 20 },
   ]);
   assert.ok(!("error" in res));
-  // sumCol = 400, sumVolDil = 2.1e-5 -> 1.90476e7 CFU/mL
-  assert.ok(Math.abs(res.weightedCfuPerMl - 400 / 2.1e-5) < 1);
+  // Countable plates only (sweep 179 B9): TFTC 20-colony plate excluded,
+  // sumCol = 380, sumVolDil = 2e-5 -> 1.9e7 CFU/mL
+  assert.ok(Math.abs(res.weightedCfuPerMl - 380 / 2e-5) < 1);
+  assert.equal(res.countablePlates, 2);
   assert.ok(res.warnings.some((w) => w.includes("TFTC")));
 });
 

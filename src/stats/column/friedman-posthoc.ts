@@ -1,4 +1,7 @@
-// Pure Repeated-Measures Nonparametric Suite: Friedman χ², Iman-Davenport F, Kendall's W & Nemenyi Post-Hoc (Roadmap S2-39).
+// Pure Repeated-Measures Nonparametric Suite: Friedman χ², Iman-Davenport F, Kendall's W & Dunn-style z Post-Hoc (Roadmap S2-39).
+// NOTE (sweep 179 B5): pairwise z with Holm/Bonferroni/BH is Dunn-style, NOT
+// Nemenyi (which uses the studentized-range q / critical difference); it was
+// previously mislabelled Nemenyi in the header, panel and whats-new.
 import { centralChiSquareCdf, centralFCdf, normalCdf } from "../distributions";
 import type { TableData } from "../../store/types";
 
@@ -123,7 +126,11 @@ export function runFriedmanPostHoc(
   const imanDavenportDf2 = (k - 1) * (n - 1);
   let imanDavenportF: number | null = null;
   let imanDavenportP: number | null = null;
-  if (denom > 0 && chi2 < n * (k - 1)) {
+  if (denom > 0 && chi2 >= n * (k - 1) - 1e-9) {
+    // Perfect concordance: F is +Infinity with p = 0, not missing (B6).
+    imanDavenportF = Number.POSITIVE_INFINITY;
+    imanDavenportP = 0;
+  } else if (denom > 0) {
     imanDavenportF = ((n - 1) * chi2) / (n * (k - 1) - chi2);
     imanDavenportP = Math.max(0, Math.min(1, 1 - centralFCdf(imanDavenportF, df, imanDavenportDf2)));
   }
@@ -133,7 +140,11 @@ export function runFriedmanPostHoc(
     meanRank: r / n,
   }));
 
-  const se = Math.sqrt((k * (k + 1)) / (6 * n));
+  // Tie-adjusted SE of a mean-rank difference (B5): within-row ties shrink
+  // the rank variance, matching the tie-corrected omnibus chi2.
+  const se = Math.sqrt(
+    Math.max(0, (k * (k + 1) - totalTieSum / (n * (k - 1))) / (6 * n)),
+  );
   const rawPairs: { condA: string; condB: string; meanRankDiff: number; se: number; z: number; rawP: number }[] = [];
   for (let i = 0; i < k; i++) {
     for (let j = i + 1; j < k; j++) {

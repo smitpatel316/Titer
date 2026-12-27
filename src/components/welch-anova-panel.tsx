@@ -25,26 +25,23 @@ export function WelchAnovaPanel({
   onCreateTable?: (table: TableData, result: WelchAnovaSuiteResult) => void;
 }) {
   const [adjustment, setAdjustment] = useState<AnovaAdjustment>("holm");
-  const [g1, setG1] = useState("10.1, 9.8, 10.2, 10.0, 9.9");
-  const [g2, setG2] = useState("12.5, 13.8, 11.2, 14.0, 12.1");
-  const [g3, setG3] = useState("18.0, 21.5, 16.2, 23.1, 19.4");
+  const [groups, setGroups] = useState([
+    { name: "Control", text: "10.1, 9.8, 10.2, 10.0, 9.9" },
+    { name: "Low", text: "12.5, 13.8, 11.2, 14.0, 12.1" },
+    { name: "High", text: "18.0, 21.5, 16.2, 23.1, 19.4" },
+  ]);
+  const [initialGroups] = useState(() => JSON.stringify(groups));
+  const edited = JSON.stringify(groups) !== initialGroups;
 
   const result = useMemo(() => {
-    const v1 = parseStrictList(g1);
-    if ("error" in v1) return v1;
-    const v2 = parseStrictList(g2);
-    if ("error" in v2) return v2;
-    const v3 = parseStrictList(g3);
-    if ("error" in v3) return v3;
-    return runWelchAnovaSuite(
-      [
-        { name: "Control", values: v1 },
-        { name: "Low", values: v2 },
-        { name: "High", values: v3 },
-      ],
-      { adjustment },
-    );
-  }, [g1, g2, g3, adjustment]);
+    const parsed = [];
+    for (const g of groups) {
+      const v = parseStrictList(g.text);
+      if ("error" in v) return v;
+      parsed.push({ name: g.name.trim() || "Group", values: v });
+    }
+    return runWelchAnovaSuite(parsed, { adjustment });
+  }, [groups, adjustment]);
 
   return (
     <section className="flex flex-col gap-3 rounded-md border border-separator p-3 text-small">
@@ -65,23 +62,22 @@ export function WelchAnovaPanel({
         </select>
       </div>
 
+      {!edited && <p data-testid="wa-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data. Export is disabled until edited."}</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>Control</span>
-          <input data-testid="wa-g1" value={g1} onChange={(e) => setG1(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>Low</span>
-          <input data-testid="wa-g2" value={g2} onChange={(e) => setG2(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
-        <label className="flex flex-col gap-1 text-secondary">
-          <span>High</span>
-          <input data-testid="wa-g3" value={g3} onChange={(e) => setG3(e.target.value)} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
-        </label>
+        {groups.map((g, i) => (
+          <label key={i} className="flex flex-col gap-1 text-secondary">
+            <span>{g.name}</span>
+            <input data-testid={`wa-g${i + 1}`} aria-label={`${g.name} values`} value={g.text} onChange={(e) => setGroups(groups.map((h, j) => (j === i ? { ...h, text: e.target.value } : h)))} className="h-7 rounded-md border border-separator bg-control px-2 text-primary" />
+          </label>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Button size="small" data-testid="wa-add-group" onClick={() => setGroups([...groups, { name: `Group ${groups.length + 1}`, text: "" }])}>Add group</Button>
+        <Button size="small" data-testid="wa-remove-group" disabled={groups.length <= 3} onClick={() => setGroups(groups.slice(0, -1))}>Remove last group</Button>
       </div>
 
       {"error" in result ? (
-        <p data-testid="wa-error" className="text-support-red">{result.error}</p>
+        <p role="alert" data-testid="wa-error" className="text-support-red">{result.error}</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -112,9 +108,9 @@ export function WelchAnovaPanel({
           </div>
 
           <div className="flex items-center justify-between gap-2 text-secondary">
-            <span data-testid="wa-summary">{result.summary}</span>
+            <span data-testid="wa-summary">{result.summary} Pairwise CIs in the table are unadjusted 95% CIs; significance uses the adjusted p-value.</span>
             {onCreateTable && (
-              <Button size="small" variant="accent" data-testid="wa-create-table" onClick={() => onCreateTable(result.table, result)}>
+              <Button size="small" variant="accent" data-testid="wa-create-table" disabled={!edited} onClick={() => onCreateTable(result.table, result)}>
                 Create Post-Hoc Table
               </Button>
             )}

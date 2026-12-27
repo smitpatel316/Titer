@@ -40,6 +40,7 @@ export function ProportionTrendPanel() {
   const [nText, setNText] = useState("20");
   const [nullPText, setNullPText] = useState("0.5");
   const [trendText, setTrendText] = useState(DEFAULT_TREND);
+  const edited = kText !== "15" || nText !== "20" || nullPText !== "0.5" || trendText !== DEFAULT_TREND;
 
   const cis = useMemo(
     () =>
@@ -63,7 +64,7 @@ export function ProportionTrendPanel() {
         <h2 className="text-regular-strong text-primary">
           Proportion CIs &amp; Cochran-Armitage Trend
         </h2>
-        <div className="flex gap-1" role="tablist" aria-label="Proportion analysis">
+        <div className="flex gap-1" role="group" aria-label="Proportion analysis">
           {(
             [
               ["ci", "Proportion CIs"],
@@ -73,8 +74,7 @@ export function ProportionTrendPanel() {
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={tab === id}
+              aria-pressed={tab === id}
               data-testid={`pt-tab-${id}`}
               onClick={() => setTab(id)}
               className={`rounded px-2.5 py-1 text-small-strong ${
@@ -89,6 +89,7 @@ export function ProportionTrendPanel() {
         </div>
       </div>
 
+      {!edited && <p data-testid="pt-sample-note" className="text-secondary">{"Worked example data — edit the inputs to use your own data."}</p>}
       {tab === "ci" ? (
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-3 gap-2">
@@ -106,7 +107,7 @@ export function ProportionTrendPanel() {
             </label>
           </div>
           {"error" in cis ? (
-            <p data-testid="pt-error" className="text-support-red">{cis.error}</p>
+            <p role="alert" data-testid="pt-error" className="text-support-red">{cis.error}</p>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded bg-control p-2">
@@ -128,7 +129,7 @@ export function ProportionTrendPanel() {
                 </div>
               </div>
               <div className="rounded bg-control p-2">
-                <div className="text-secondary">Exact p (vs p₀)</div>
+                <div className="text-secondary">{cis.exactBinomialApprox ? "Approx p (large n, vs p₀)" : "Exact p (vs p₀)"}</div>
                 <div data-testid="pt-pval" className="text-regular-strong text-primary">
                   {cis.exactBinomialP !== null ? cis.exactBinomialP.toFixed(4) : "—"}
                 </div>
@@ -149,7 +150,7 @@ export function ProportionTrendPanel() {
             />
           </label>
           {"error" in trend ? (
-            <p data-testid="pt-error" className="text-support-red">{trend.error}</p>
+            <p role="alert" data-testid="pt-error" className="text-support-red">{trend.error}</p>
           ) : (
             <div className="flex flex-col gap-2">
               <div className="grid grid-cols-3 gap-2">

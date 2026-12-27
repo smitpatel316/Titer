@@ -57,6 +57,14 @@ export function analyzeContingencyTable(
   if (R < 2) return { error: "Contingency table requires at least 2 rows." };
   const C = observed[0]?.length ?? 0;
   if (C < 2) return { error: "Contingency table requires at least 2 columns." };
+  // Name lengths must match the table (B12): longer crashed on an undefined
+  // residuals row, shorter silently truncated the exported table.
+  if (opts?.rowNames && opts.rowNames.length !== R) {
+    return { error: `rowNames has ${opts.rowNames.length} entries; expected ${R}.` };
+  }
+  if (opts?.colNames && opts.colNames.length !== C) {
+    return { error: `colNames has ${opts.colNames.length} entries; expected ${C}.` };
+  }
 
   const rowSums = new Array<number>(R).fill(0);
   const colSums = new Array<number>(C).fill(0);
@@ -90,7 +98,8 @@ export function analyzeContingencyTable(
   for (let i = 0; i < R; i++) {
     for (let j = 0; j < C; j++) {
       const o = observed[i]![j]!;
-      const e = (rowSums[i]! * colSums[j]!) / totalN;
+      // Divide before multiplying so huge counts do not overflow (B15).
+      const e = (rowSums[i]! / totalN) * colSums[j]!;
       expected[i]![j] = e;
       if (e < 5) lowExpectedCount++;
       if (e < 1) anyBelowOne = true;
@@ -101,6 +110,9 @@ export function analyzeContingencyTable(
     }
   }
 
+  if (!Number.isFinite(chi2) || !Number.isFinite(gStat) || !Number.isFinite(totalN)) {
+    return { error: "Counts are too large in magnitude (statistics overflow); rescale or aggregate categories." };
+  }
   const df = (R - 1) * (C - 1);
   const pValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(chi2, df)));
   const gPValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(gStat, df)));
@@ -118,7 +130,9 @@ export function analyzeContingencyTable(
   const warnings: string[] = [];
   if (anyBelowOne || lowExpectedCount > 0.2 * R * C) {
     warnings.push(
-      `Sparse table: ${lowExpectedCount}/${R * C} cells have expected count < 5; prefer exact tests or G-test.`,
+      // The G-test is equally asymptotic (often worse) at small expected
+      // counts (B12) — do not recommend it here.
+      `Sparse table: ${lowExpectedCount}/${R * C} cells have expected count < 5; prefer an exact/Monte Carlo test or pooling categories (the G-test is also asymptotic and does not fix sparsity).`,
     );
   }
 
@@ -178,7 +192,10 @@ export function runGoodnessOfFit(
   if (totalN === 0) return { error: "Total observed count must be > 0." };
 
   const sumW = expectedWeights.reduce((a, b) => a + b, 0);
-  const expected = expectedWeights.map((w) => (totalN * w) / sumW);
+  if (!Number.isFinite(sumW) || !Number.isFinite(totalN)) {
+    return { error: "Counts/weights are too large in magnitude (overflow); rescale them." };
+  }
+  const expected = expectedWeights.map((w) => totalN * (w / sumW));
   let chi2 = 0;
   let gStat = 0;
   const pearsonResiduals = observed.map((o, i) => {
@@ -187,6 +204,9 @@ export function runGoodnessOfFit(
     if (o > 0) gStat += 2 * o * Math.log(o / e);
     return (o - e) / Math.sqrt(e);
   });
+  if (!Number.isFinite(chi2) || !Number.isFinite(gStat)) {
+    return { error: "Counts are too large in magnitude (statistics overflow); rescale them." };
+  }
   const df = observed.length - 1;
   const pValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(chi2, df)));
   const gPValue = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(gStat, df)));
