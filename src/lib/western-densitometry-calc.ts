@@ -54,6 +54,10 @@ export function computeDensitometry(input: {
     return { ok: false, error: "At least one lane is required." };
   const rows = [];
   for (const lane of input.lanes) {
+    // MCP input is arbitrary JSON: a truthy non-boolean control
+    // (e.g. the string "false") must not mark a lane as control.
+    if (lane.control !== undefined && typeof lane.control !== "boolean")
+      return { ok: false, error: `Lane "${lane.name}" control must be a boolean.` };
     if (!Number.isFinite(lane.target) || !Number.isFinite(lane.loading))
       return { ok: false, error: `Lane "${lane.name}" intensities must be finite.` };
     const t = lane.target - background;

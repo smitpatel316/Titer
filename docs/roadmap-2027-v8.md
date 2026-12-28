@@ -27,3 +27,14 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027.md](roadmap-2027.md) t
 - **`nelson-aalen-hazard`:** Nelson–Aalen cumulative hazard & Fleming–Harrington survival estimator with Greenwood/Aalen 95% CIs.
 - **`electroporation-field`:** Electroporation field strength, RC decay time constant, and energy density calculator.
 - **`bioprocess-oxygen-mass-transfer`:** Bioreactor $k_La$, oxygen transfer rate (OTR), and power-per-volume ($P/V$) scale-up.
+
+## Reconciliation — Batches 59-60 merged for Titer 2.33.0 (228 tools)
+
+Batches 59-60 (S2-131..134, D4-68..71, Track V5-D) were built on
+`staging/2.33.0` in parallel with Batches 61-68 on `main`, so the counts
+above (188 -> 220 across Batches 61-68) omit those 8 tools. The 2.33.0
+merge unions both lines: **228 registered, hub-dispatched, MCP-adapted
+tools** (Pharmacology & Assays 29, Molecular & Wet Lab 67, Clinical &
+Method Comparison 22, Statistics & Power 100, Publishing & QC 10).
+Batch 69 therefore runs `228 -> 232` and Batch 70 `232 -> 236`; the
+S2/D4 numbering is unchanged (next: S2-151, D4-88).

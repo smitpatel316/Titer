@@ -66,22 +66,44 @@ export function computeDemingPassingBablok(
   if (sxy === 0)
     return { ok: false, error: "x and y are uncorrelated (Sxy = 0); Deming slope is undefined." };
   const deming = lambdas.map((lambda) => {
-    const slope =
-      (syy - lambda * sxx + Math.sqrt((syy - lambda * sxx) ** 2 + 4 * lambda * sxy ** 2)) / (2 * sxy);
+    // Numerically stable root: rationalize when syy - lambda*sxx < 0
+    // so the sqrt term does not cancel it (CR #817).
+    const d = syy - lambda * sxx;
+    const root = Math.sqrt(d ** 2 + 4 * lambda * sxy ** 2);
+    const slope = d >= 0
+      ? (d + root) / (2 * sxy)
+      : (2 * lambda * sxy) / (root - d);
     return { lambda, slope, intercept: my - slope * mx };
   });
+  // Passing-Bablok per Passing & Bablok (1983), matching the XY
+  // engine: exclude slopes of exactly -1, retain signed-infinite
+  // slopes for vertical pairs (skip identical points), shifted
+  // median averaging both central slopes for even counts (CR #817).
   const pairSlopes: number[] = [];
+  let K = 0;
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    if (xs[j] !== xs[i]) pairSlopes.push((ys[j] - ys[i]) / (xs[j] - xs[i]));
+    const dx = xs[j] - xs[i]; const dy = ys[j] - ys[i];
+    if (dx === 0 && dy === 0) continue;
+    if (dx === 0) {
+      pairSlopes.push(dy > 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+      if (dy < 0) K++;
+      continue;
+    }
+    const s = dy / dx;
+    if (Math.abs(s + 1) < 1e-12) continue;
+    pairSlopes.push(s);
+    if (s < -1) K++;
   }
   if (pairSlopes.length === 0)
-    return { ok: false, error: "All x values are tied; Passing-Bablok slope is undefined." };
+    return { ok: false, error: "No valid pairwise slopes remain after exclusions." };
   pairSlopes.sort((a, b) => a - b);
-  // Passing-Bablok shifted median (shift by K = #{slopes < -1}).
-  const K = pairSlopes.filter((s) => s < -1).length;
   const m = pairSlopes.length;
-  const idx = (m % 2 === 1 ? (m + 1) / 2 + K : m / 2 + K) - 1;
-  const pbSlope = idx >= 0 && idx < m ? pairSlopes[idx] : median(pairSlopes);
+  const clamp = (idx: number) => Math.max(0, Math.min(m - 1, idx));
+  const pbSlope = m % 2 === 1
+    ? pairSlopes[clamp((m - 1) / 2 + K)]
+    : 0.5 * (pairSlopes[clamp(m / 2 - 1 + K)] + pairSlopes[clamp(m / 2 + K)]);
+  if (!Number.isFinite(pbSlope))
+    return { ok: false, error: "Passing-Bablok slope is non-finite (degenerate vertical pairs)." };
   const pbIntercept = median(ys.map((y, i) => y - pbSlope * xs[i]).sort((a, b) => a - b));
   const olsSlope = sxy / sxx;
   const slopes = deming.map((d) => d.slope);

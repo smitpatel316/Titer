@@ -12,7 +12,7 @@ import * as React from "react";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/dialog";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
-import { readText } from "../native";
+import { confirmDiscardEdits, readText } from "../native";
 import { runScript, scriptImportFiles, type ScriptDoc } from "../lib/prism-script";
 import {
   formatScriptPreviewMarkdown,
@@ -182,17 +182,21 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
             onClick={() => {
               // Sweep 176 C14: never silently overwrite the user's
               // script (and never mid-run).
-              if (
-                script !== SAMPLE_SCRIPT &&
-                script.trim() !== "" &&
-                !window.confirm("Replace the current script with the sample? Your edits will be lost.")
-              ) {
-                return;
-              }
-              setScript(SAMPLE_SCRIPT);
-              setLog([]);
-              setPreview(null);
-              setPreviewRevision(null);
+              void (async () => {
+                if (
+                  script !== SAMPLE_SCRIPT &&
+                  script.trim() !== "" &&
+                  !(await confirmDiscardEdits(
+                    "Replace the current script with the sample? Your edits will be lost.",
+                  ))
+                ) {
+                  return;
+                }
+                setScript(SAMPLE_SCRIPT);
+                setLog([]);
+                setPreview(null);
+                setPreviewRevision(null);
+              })();
             }}
           >
             Load sample
@@ -236,22 +240,51 @@ export function ScriptDialog({ onSave, onSaveAs }: { onSave: () => void; onSaveA
                 projectName: get().projectName,
                 filePath: get().filePath,
               }}
+              onConfirmReplace={() =>
+                confirmDiscardEdits("Replace the current script? Your edits will be lost.")
+              }
               onApply={(nextDoc, scriptText, effects) => {
+                // Same guard as Run: a double-click (or Apply during a
+                // run) must not apply twice / duplicate effects.
+                if (running) return;
+                setRunning(true);
                 void (async () => {
-                  if (JSON.stringify(nextDoc) !== JSON.stringify(get())) applyScript(nextDoc);
-                  setScript(scriptText);
-                  const lines: string[] = ["Applied the drafted script (one undo step)."];
-                  for (const effect of effects) {
-                    try {
-                      const warning = await executeEffect(effect, nextDoc, onSave, onSaveAs, closeSelector);
-                      if (warning) lines.push(warning);
-                    } catch (err) {
-                      lines.push(
-                        `Couldn't run ${effect.type}: ${err instanceof Error ? err.message : String(err)}`,
-                      );
+                  try {
+                    // Compare like with like: nextDoc is a ScriptDoc,
+                    // get() is the whole store — the old comparison was
+                    // always unequal, so even a no-op draft marked the
+                    // project dirty and added an undo step (183 E).
+                    const cur = get();
+                    const curDoc: ScriptDoc = {
+                      nodes: cur.nodes,
+                      rootOrder: cur.rootOrder,
+                      childOrder: cur.childOrder,
+                      activeNodeId: cur.activeNodeId,
+                      projectName: cur.projectName,
+                      filePath: cur.filePath,
+                    };
+                    const changed = JSON.stringify(nextDoc) !== JSON.stringify(curDoc);
+                    if (changed) applyScript(nextDoc);
+                    setScript(scriptText);
+                    const lines: string[] = [
+                      changed
+                        ? "Applied the drafted script (one undo step)."
+                        : "Applied the drafted script (no project changes).",
+                    ];
+                    for (const effect of effects) {
+                      try {
+                        const warning = await executeEffect(effect, nextDoc, onSave, onSaveAs, closeSelector);
+                        if (warning) lines.push(warning);
+                      } catch (err) {
+                        lines.push(
+                          `Couldn't run ${effect.type}: ${err instanceof Error ? err.message : String(err)}`,
+                        );
+                      }
                     }
+                    setLog(lines);
+                  } finally {
+                    setRunning(false);
                   }
-                  setLog(lines);
                 })();
               }}
               onSaveScript={(scriptText) => {

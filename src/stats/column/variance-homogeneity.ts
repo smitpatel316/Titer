@@ -209,8 +209,8 @@ export function computeVarianceHomogeneity(
     bf.p < alpha ? "Unequal variances" : "Homogeneous";
 
   const rows: (string | null)[][] = [
-    ["Brown-Forsythe (median)", bf.f.toFixed(3), `${bf.df1}, ${bf.df2}`, fmtP(bf.p), verdict],
-    ["Levene (mean)", lev.f.toFixed(3), `${lev.df1}, ${lev.df2}`, fmtP(lev.p), lev.p < alpha ? "Unequal" : "Homogeneous"],
+    ["Brown-Forsythe (median)", Number.isFinite(bf.f) ? bf.f.toFixed(3) : "∞", `${bf.df1}, ${bf.df2}`, fmtP(bf.p), verdict],
+    ["Levene (mean)", Number.isFinite(lev.f) ? lev.f.toFixed(3) : "∞", `${lev.df1}, ${lev.df2}`, fmtP(lev.p), lev.p < alpha ? "Unequal" : "Homogeneous"],
     [
       "Bartlett χ²",
       bartlettChi2 !== null ? bartlettChi2.toFixed(3) : "—",

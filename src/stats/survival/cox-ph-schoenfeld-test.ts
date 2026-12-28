@@ -89,21 +89,24 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     return { ok: false, error: "At least 5 uncensored events are required." };
   }
 
-  const mx = rows.reduce((s, r) => s + r.x, 0) / n;
-  const sxx = rows.reduce((s, r) => s + (r.x - mx) * (r.x - mx), 0);
-  if (!(sxx > 0)) {
+  const mx = rows.reduce((s, r) => s + r.x / n, 0);
+  // Scale-safe sd: raw sum of squared deviations overflows at
+  // |x| ~ 1e200 and underflows to 0 at |x| ~ 1e-200.
+  const dmax = rows.every((r) => r.x === rows[0].x) ? 0 : rows.reduce((m, r) => Math.max(m, Math.abs(r.x - mx)), 0);
+  if (!(dmax > 0)) {
     return { ok: false, error: "Covariate x must have non-zero variance." };
   }
+  const sdX = dmax * Math.sqrt(rows.reduce((s, r) => s + ((r.x - mx) / dmax) ** 2, 0) / n);
   // Fit on z = (x - mx)/sd: the Newton step clamp (+-2) and iteration cap
   // are only meaningful on a unit-scale covariate. With x ~ 1e-7 the true
   // beta ~ 1e7 was unreachable and the fit silently stopped near beta = 0.
   // beta/se transform back by 1/sd; the Schoenfeld chi-square is invariant.
-  const sdX = Math.sqrt(sxx / n);
   const zRows: CoxPhRow[] = rows.map((r) => ({ time: r.time, event: r.event, x: (r.x - mx) / sdX }));
 
   // Breslow partial likelihood Newton–Raphson
   let beta = 0;
   let info = 1;
+  let converged = false;
   for (let iter = 0; iter < 25; iter++) {
     let U = 0;
     let I = 0;
@@ -136,16 +139,36 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     if (!(I > 1e-12)) break;
     const step = Math.max(-2, Math.min(2, U / I));
     beta += step;
-    if (Math.abs(step) < 1e-8) break;
+    if (Math.abs(step) < 1e-8) {
+      converged = true;
+      break;
+    }
   }
 
+  // Non-convergence on the z scale means (quasi-)separation: beta is
+  // diverging, information collapses, and the old code reported an
+  // iteration-cap beta with se = 0, a degenerate HR CI, and HR =
+  // Infinity. There is no finite MLE to report.
+  if (!converged || !(info > 1e-12)) {
+    return {
+      ok: false,
+      error:
+        "Cox fit did not converge (possible separation: the covariate perfectly orders the events), so no finite hazard ratio exists.",
+    };
+  }
   // beta stays on the z scale through the Schoenfeld loop below;
   // betaX is the per-unit-x coefficient reported to the user.
   const betaX = beta / sdX;
-  const seBeta = info > 1e-12 ? 1 / Math.sqrt(info) / sdX : 0;
-  const hr = Math.exp(betaX);
-  const hrCiLow = Math.exp(betaX - 1.96 * seBeta);
-  const hrCiHigh = Math.exp(betaX + 1.96 * seBeta);
+  const seBeta = 1 / Math.sqrt(info) / sdX;
+  if (!Number.isFinite(betaX) || !Number.isFinite(seBeta)) {
+    return { ok: false, error: "Covariate scale is outside the representable range; rescale x." };
+  }
+  // Cap the exponent symmetrically (as in the Firth/ordinal suites):
+  // per-unit HR overflows purely from measuring x on a tiny scale.
+  const clampExp = (v: number) => Math.exp(Math.min(Math.max(v, -50), 50));
+  const hr = clampExp(betaX);
+  const hrCiLow = clampExp(betaX - 1.96 * seBeta);
+  const hrCiHigh = clampExp(betaX + 1.96 * seBeta);
 
   // Schoenfeld residuals & Grambsch–Therneau score test
   const evTimes: number[] = [];
@@ -182,7 +205,7 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
     sumDt2 += dt * dt;
   }
   const denom = (info / events) * sumDt2;
-  const schoenfeldChiSq = denom > 1e-12 ? (num * num) / denom : 0;
+  const schoenfeldChiSq = denom > 0 ? (num * num) / denom : 0;
   const pPhTest = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(schoenfeldChiSq, 1)));
   const phStatus =
     pPhTest < 0.05 ? "PH Violated (Time-Varying HR)" : "PH Assumption Holds";

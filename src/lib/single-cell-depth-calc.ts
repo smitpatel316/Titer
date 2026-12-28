@@ -101,13 +101,16 @@ export function computeSequencingBudget(input: {
   ) {
     return { ok: false, error: "All sequencing budget inputs must be finite numbers." };
   }
-  if (recoveredCells < 1 || readsPerCell <= 0 || readLengthBp <= 0 || laneCapacityMillions <= 0) {
-    return { ok: false, error: "Cells, reads/cell, read length, and lane capacity must be > 0." };
+  if (!Number.isInteger(recoveredCells) || recoveredCells < 1 || readsPerCell <= 0 || !Number.isInteger(readLengthBp) || readLengthBp < 1 || laneCapacityMillions <= 0) {
+    return { ok: false, error: "Integer cells/read length ≥ 1, reads/cell and lane capacity > 0 required." };
   }
 
   const totalReadsMillions = (recoveredCells * readsPerCell) / 1e6;
   const totalGb = (recoveredCells * readsPerCell * readLengthBp) / 1e9;
   const lanesRequired = totalReadsMillions / laneCapacityMillions;
+  if (![totalReadsMillions, totalGb, lanesRequired].every(Number.isFinite)) {
+    return { ok: false, error: "Sequencing budget is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -182,6 +185,9 @@ export function computeRareCellPower(input: {
   const cellsRequired = Math.ceil(hi / p);
   const expectedRareCells = cellsRequired * p;
   const achievedConfidencePct = poissonUpperTail(expectedRareCells, minCellsWanted) * 100;
+  if (![cellsRequired, expectedRareCells, achievedConfidencePct].every(Number.isFinite)) {
+    return { ok: false, error: "Rare-cell power is out of range (overflow); check frequency magnitude." };
+  }
 
   return {
     ok: true,

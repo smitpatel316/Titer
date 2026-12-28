@@ -163,7 +163,10 @@ export function analyzeCompositionalClr(input: {
     const replaced = rawClosed.map((p) => {
       if (p === 0) {
         zerosReplaced++;
-        return pseudocount * minPositive;
+        // Floor at the smallest subnormal: pseudocount * minPositive
+        // underflows to 0 when minPositive is subnormal, which would
+        // make log(0) = -Infinity and the CLR row NaN.
+        return Math.max(pseudocount * minPositive, Number.MIN_VALUE);
       }
       return p;
     });

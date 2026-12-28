@@ -12,7 +12,7 @@ import {
 
 const STATUS_META: Record<OfficeRelinkRowStatus, { label: string; cls: string }> = {
   matched: { label: "Matched", cls: "bg-control text-secondary" },
-  changed: { label: "Update available", cls: "bg-accent/15 text-accent" },
+  changed: { label: "Ready to update", cls: "bg-accent/15 text-accent" },
   "hash-mismatch": { label: "Hash mismatch", cls: "bg-support-red/15 text-support-red" },
   unmatched: { label: "Unmatched", cls: "bg-control text-tertiary" },
 };

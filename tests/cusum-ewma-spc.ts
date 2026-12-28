@@ -25,4 +25,17 @@ assert.equal(computeCusumEwma([1, 2, 3], { target: 1, sigma: 0 }).ok, false);
 assert.equal(computeCusumEwma([1, 2, 3], { target: 1, sigma: 1, lambda: 0 }).ok, false);
 assert.equal(parseSeriesText("1, x, 3").ok, false);
 passed++;
-console.log(`cusum-ewma-spc: ${passed}/4 checks passed`);
+
+// CodeRabbit #817: tiny lambda keeps nonzero EWMA limits (no false
+// signal); tableData keeps full precision at small magnitudes.
+const tinyLambda = computeCusumEwma([1, 1, 1], { target: 0, sigma: 1, lambda: 1e-17 });
+assert.equal(tinyLambda.ok, true);
+if (tinyLambda.ok) {
+  assert.ok(tinyLambda.ewmaUcl[0] > 0);
+  assert.equal(tinyLambda.ewmaSignalIndex, null);
+}
+const small = computeCusumEwma([1e-6, 2e-6, 3e-6], { target: 0, sigma: 1e-6 });
+assert.equal(small.ok, true);
+if (small.ok) assert.ok(small.tableData.rows[0][1] !== "0.0000" && Number(small.tableData.rows[0][1]) === 1e-6);
+passed++;
+console.log(`cusum-ewma-spc: ${passed}/5 checks passed`);

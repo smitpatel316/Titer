@@ -25,6 +25,10 @@ export interface ScriptPreviewPanelProps {
    *  explicitly decline them (sweep 175 C12). */
   onApply: (nextDoc: ScriptDoc, scriptText: string, effects: ScriptEffect[]) => void;
   onSaveScript?: (scriptText: string) => void;
+  /** Confirm replacing an edited script. The host routes this through
+   *  the native dialog gate (seq 750); window.confirm presented
+   *  unserialized (sweep 183 E). Absent: replace without asking. */
+  onConfirmReplace?: () => Promise<boolean>;
 }
 
 export function ScriptPreviewPanel({
@@ -33,6 +37,7 @@ export function ScriptPreviewPanel({
   initialScript = "",
   onApply,
   onSaveScript,
+  onConfirmReplace,
 }: ScriptPreviewPanelProps) {
   const [templateId, setTemplateId] = useState<ScriptTemplateId>("duplicate-and-export-table");
   const [prompt, setPrompt] = useState("");
@@ -59,26 +64,23 @@ export function ScriptPreviewPanel({
     [doc, scriptText, files],
   );
 
-  // Replacing a non-empty edited script asks first (D15).
-  const replaceScript = (next: string) => {
-    if (
-      scriptText.trim() &&
-      next !== scriptText &&
-      typeof globalThis.confirm === "function" &&
-      !globalThis.confirm("Replace the current script? Your edits will be lost.")
-    )
-      return;
+  // Replacing a non-empty edited script asks first (D15), through the
+  // host's gated confirmation when one is supplied.
+  const replaceScript = async (next: string) => {
+    if (scriptText.trim() && next !== scriptText && onConfirmReplace) {
+      if (!(await onConfirmReplace())) return;
+    }
     dirtyRef.current = false;
     prevInitialRef.current = next;
     setScriptText(next);
   };
 
   const handleUseTemplate = () => {
-    replaceScript(draftScriptFromTemplate(templateId));
+    void replaceScript(draftScriptFromTemplate(templateId));
   };
 
   const handleDraftPrompt = () => {
-    replaceScript(draftScriptFromPrompt(prompt, doc));
+    void replaceScript(draftScriptFromPrompt(prompt, doc));
   };
 
   return (

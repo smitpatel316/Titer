@@ -38,6 +38,8 @@ export function TransfectionDdctDialog({ open, onClose, onCreateTable }: {
   const [ctRt, setCtRt] = useState("18.0");
   const [ctTc, setCtTc] = useState("22.0");
   const [ctRc, setCtRc] = useState("18.1");
+  const [effT, setEffT] = useState("2");
+  const [effR, setEffR] = useState("2");
 
   const num = (vals: string[]) => vals.map(parseStrictFinite);
   const sirnaRes = useMemo(() => {
@@ -53,11 +55,11 @@ export function TransfectionDdctDialog({ open, onClose, onCreateTable }: {
     return computePlasmidMasterMix({ ngPerWell: a!, stockNgPerUl: b!, reagentUlPerUg: c!, wells: w!, overagePct: o! });
   }, [ngPerWell, stockNgUl, reagentRatio, wells, overage]);
   const ddctRes = useMemo(() => {
-    const [a, b, c, d] = num([ctTt, ctRt, ctTc, ctRc]);
-    if ([a, b, c, d].some((v) => v === null))
-      return { ok: false as const, error: "All four Ct values are required." };
-    return computeDdctKnockdown({ ctTargetTreated: a!, ctRefTreated: b!, ctTargetControl: c!, ctRefControl: d! });
-  }, [ctTt, ctRt, ctTc, ctRc]);
+    const [a, b, c, d, e, f] = num([ctTt, ctRt, ctTc, ctRc, effT, effR]);
+    if ([a, b, c, d, e, f].some((v) => v === null))
+      return { ok: false as const, error: "All four Ct values and both amplification factors are required." };
+    return computeDdctKnockdown({ ctTargetTreated: a!, ctRefTreated: b!, ctTargetControl: c!, ctRefControl: d!, efficiencyTarget: e!, efficiencyRef: f! });
+  }, [ctTt, ctRt, ctTc, ctRc, effT, effR]);
 
   const active = tab === "sirna" ? sirnaRes : tab === "plasmid" ? plasmidRes : ddctRes;
   return (
@@ -95,6 +97,8 @@ export function TransfectionDdctDialog({ open, onClose, onCreateTable }: {
             <Field label="Reference Ct (treated)" testId="tx-ct-rt" value={ctRt} onChange={setCtRt} />
             <Field label="Target Ct (control)" testId="tx-ct-tc" value={ctTc} onChange={setCtTc} />
             <Field label="Reference Ct (control)" testId="tx-ct-rc" value={ctRc} onChange={setCtRc} />
+            <Field label="Target amplification factor (2 = 100%)" testId="tx-eff-target" value={effT} onChange={setEffT} />
+            <Field label="Reference amplification factor (2 = 100%)" testId="tx-eff-ref" value={effR} onChange={setEffR} />
           </>)}
         </div>
         {!active.ok ? (

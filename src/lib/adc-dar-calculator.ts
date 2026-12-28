@@ -56,6 +56,9 @@ export function computeUvVisDar(input: {
     return { ok: false, error: "Calculated concentrations are unphysical (check absorbances/ε)." };
   }
   const dar = cDrugM / cMabM;
+  if (![cMabM, cDrugM, dar].every(Number.isFinite)) {
+    return { ok: false, error: "UV-Vis DAR is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -122,8 +125,8 @@ export function computeHicWeightedDar(
   let dar0 = 0;
   let highDar = 0;
   for (const p of peaks) {
-    if (!Number.isFinite(p.darState) || !Number.isFinite(p.areaPct) || p.darState < 0 || p.areaPct < 0) {
-      return { ok: false, error: "DAR states and peak areas must be finite and ≥ 0." };
+    if (!Number.isInteger(p.darState) || !Number.isFinite(p.areaPct) || p.darState < 0 || p.areaPct < 0) {
+      return { ok: false, error: "DAR states must be non-negative integers and peak areas finite and ≥ 0." };
     }
     totalArea += p.areaPct;
     weighted += p.darState * p.areaPct;
@@ -136,6 +139,9 @@ export function computeHicWeightedDar(
   const avgDar = weighted / totalArea;
   const unconjugatedPct = (100 * dar0) / totalArea;
   const highDarPct = (100 * highDar) / totalArea;
+  if (![totalArea, avgDar, unconjugatedPct, highDarPct].every(Number.isFinite)) {
+    return { ok: false, error: "HIC DAR is out of range (overflow); check peak magnitudes." };
+  }
 
   return {
     ok: true,
@@ -197,7 +203,12 @@ export function computeConjugationReaction(input: {
   const mabNmol = (mabMassMg * 1000) / mabMwKda;
   const payloadNmol = mabNmol * payloadEquiv;
   const payloadVolUl = payloadNmol / payloadStockMm; // nmol / (nmol/µL) = µL
-  if (payloadVolUl > reactionVolMl * 1000) {
+  if (![mabNmol, payloadNmol, payloadVolUl].every(Number.isFinite)) {
+    return { ok: false, error: "Conjugation result is out of range (overflow); check magnitudes." };
+  }
+  // Equality is also impossible: payload stock alone would fill the final
+  // volume (100% DMSO, no room for the mAb solution).
+  if (payloadVolUl >= reactionVolMl * 1000) {
     return {
       ok: false,
       error: "Payload stock volume exceeds the final reaction volume (DMSO would exceed 100%); increase reaction volume or stock concentration.",

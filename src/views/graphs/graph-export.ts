@@ -385,16 +385,21 @@ export async function renderHybridExportInputs(
   size: Size,
   plotBox: { x: number; y: number; width: number; height: number },
   objects?: DrawingObjectsExport,
+  dpi: Resolution = "600",
 ): Promise<{
   vectorSvg: string;
   rasterPngBase64: string;
   plotBox: { x: number; y: number; width: number; height: number };
+  rasterBox: { x: number; y: number; width: number; height: number };
   pointCount: number;
 }> {
   const drawn = el as HTMLElement & { data: unknown[] };
   const pointCount = exportShapeCount(vectorTraces(withoutSelection(drawn.data)));
-  const svg = await toImage(el, size, "svg", "600", "color", "24bit", false, objects);
-  const png = await toImage(el, size, "png", "600", "color", "24bit", false, objects);
+  const svg = await toImage(el, size, "svg", dpi, "color", "24bit", false, objects);
+  // The raster is a FULL-graph render: it spans the whole frame and is
+  // clipped to the plot box at compose time (sweep 183 E) — placing it
+  // inside plotBox squished axes/text/points into the plot area.
+  const png = await toImage(el, size, "png", dpi, "color", "24bit", false, objects);
   const bytes = new Uint8Array(await png.blob.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -404,6 +409,7 @@ export async function renderHybridExportInputs(
     vectorSvg: await svg.blob.text(),
     rasterPngBase64: btoa(binary),
     plotBox,
+    rasterBox: { x: 0, y: 0, width: size.width, height: size.height },
     pointCount,
   };
 }

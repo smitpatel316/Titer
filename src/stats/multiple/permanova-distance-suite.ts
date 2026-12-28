@@ -173,12 +173,25 @@ export function analyzePermanova(input: {
     return { ok: false, error: "PERMANOVA requires at least 2 groups with >= 2 samples per group." };
   }
 
+  // Pseudo-F / R2 / permutation p are invariant to a common rescaling
+  // of the values, so scale by the max |value| first: unscaled d^2
+  // overflows to Infinity at |v| ~ 1e200 (F = NaN, fabricated
+  // p = 1/(nPerm+1)) and underflows to 0 at |v| ~ 1e-200 (F = 0).
+  // Reported SS are rescaled back below (Bray-Curtis SS are already
+  // dimensionless, so they are not rescaled).
+  const valueScale = samples.reduce(
+    (m, s) => s.values.reduce((mm, v) => Math.max(mm, Math.abs(v)), m),
+    0,
+  );
+  const scaledValues =
+    valueScale > 0 ? samples.map((s) => s.values.map((v) => v / valueScale)) : samples.map((s) => s.values);
+
   // Precompute symmetric D^2 matrix
   const d2 = new Float64Array(n * n);
   let totalPairSum = 0;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const val = pairDistanceSq(samples[i].values, samples[j].values, metric);
+      const val = pairDistanceSq(scaledValues[i], scaledValues[j], metric);
       d2[i * n + j] = val;
       d2[j * n + i] = val;
       totalPairSum += val;
@@ -227,14 +240,19 @@ export function analyzePermanova(input: {
   }
   const pValue = (extreme + 1) / (nPerm + 1);
 
+  const ssFactor = metric === "bray-curtis" || valueScale === 0 ? 1 : valueScale * valueScale;
+  const ssBetweenOut = obs.ssB * ssFactor;
+  const ssWithinOut = obs.ssW * ssFactor;
+  const ssTotalOut = ssTotal * ssFactor;
+  const fmtSs = (v: number) => (Number.isFinite(v) ? v.toFixed(4) : "Inf");
   const fmtF = Number.isFinite(obs.f) ? obs.f.toFixed(3) : "Inf";
   const fmtP = pValue < 1e-4 && pValue > 0 ? pValue.toExponential(2) : pValue.toFixed(4);
   const tableData: TableData = {
     columns: ["Source", "df", "SS", "Pseudo-F", "R² / p-value"],
     rows: [
-      ["Groups", String(dfBetween), obs.ssB.toFixed(4), fmtF, `R² = ${(r2 * 100).toFixed(1)}%`],
-      ["Residual", String(dfWithin), obs.ssW.toFixed(4), "—", `p = ${fmtP}`],
-      ["Total", String(n - 1), ssTotal.toFixed(4), metric, `${nPerm} permutations`],
+      ["Groups", String(dfBetween), fmtSs(ssBetweenOut), fmtF, `R² = ${(r2 * 100).toFixed(1)}%`],
+      ["Residual", String(dfWithin), fmtSs(ssWithinOut), "—", `p = ${fmtP}`],
+      ["Total", String(n - 1), fmtSs(ssTotalOut), metric, `${nPerm} permutations`],
     ],
   };
 
@@ -245,9 +263,9 @@ export function analyzePermanova(input: {
     kGroups,
     dfBetween,
     dfWithin,
-    ssBetween: obs.ssB,
-    ssWithin: obs.ssW,
-    ssTotal,
+    ssBetween: ssBetweenOut,
+    ssWithin: ssWithinOut,
+    ssTotal: ssTotalOut,
     pseudoF: obs.f,
     r2,
     pValue,

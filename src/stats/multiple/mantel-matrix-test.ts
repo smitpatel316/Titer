@@ -80,20 +80,33 @@ function ranks(values: number[]): number[] {
 
 function pearson(xs: number[], ys: number[]): number | null {
   const n = xs.length;
-  const mx = xs.reduce((s, v) => s + v, 0) / n;
-  const my = ys.reduce((s, v) => s + v, 0) / n;
+  // Mean as sum of v/n (a plain sum overflows at |v| ~ 1e308), then
+  // normalize deviations by their max magnitude: r is scale-invariant,
+  // but unnormalized dx*dx overflows to Infinity at |dx| ~ 1e200
+  // (silently giving r = 0 against a small-scale partner) and
+  // underflows to 0 at |dx| ~ 1e-200.
+  if (xs.every((v) => v === xs[0]) || ys.every((v) => v === ys[0])) return null;
+  const mx = xs.reduce((s, v) => s + v / n, 0);
+  const my = ys.reduce((s, v) => s + v / n, 0);
+  let maxDx = 0;
+  let maxDy = 0;
+  for (let i = 0; i < n; i++) {
+    maxDx = Math.max(maxDx, Math.abs(xs[i] - mx));
+    maxDy = Math.max(maxDy, Math.abs(ys[i] - my));
+  }
+  if (!(maxDx > 0) || !(maxDy > 0)) return null;
   let sxy = 0;
   let sxx = 0;
   let syy = 0;
   for (let i = 0; i < n; i++) {
-    const dx = xs[i] - mx;
-    const dy = ys[i] - my;
+    const dx = (xs[i] - mx) / maxDx;
+    const dy = (ys[i] - my) / maxDy;
     sxy += dx * dy;
     sxx += dx * dx;
     syy += dy * dy;
   }
   if (!(sxx > 0) || !(syy > 0) || !Number.isFinite(sxy)) return null;
-  return sxy / Math.sqrt(sxx * syy);
+  return Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
 }
 
 function validateMatrix(m: number[][], name: string): string | null {
@@ -139,6 +152,13 @@ export function computeMantelTest(
 
   const pairs: Array<[number, number]> = [];
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) pairs.push([i, j]);
+  // Each permutation costs O(pairs); cap the total work so a large
+  // matrix at 99999 permutations cannot freeze the panel for hours.
+  if (pairs.length * permutations > 50_000_000)
+    return {
+      ok: false,
+      error: `Matrix size (${n}x${n}, ${pairs.length} pairs) x ${permutations} permutations is too much work; reduce the permutations or the matrix size.`,
+    };
   const aVals = pairs.map(([i, j]) => matrixA[i][j]);
   const bVals = pairs.map(([i, j]) => matrixB[i][j]);
   const aVec = method === "spearman" ? ranks(aVals) : aVals;

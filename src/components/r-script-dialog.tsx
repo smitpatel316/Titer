@@ -17,12 +17,15 @@ export function RScriptDialog({
   onClose,
   inputs,
   initialAnalysisId,
+  omittedCount = 0,
   onDownloadScript,
 }: {
   open: boolean;
   onClose: () => void;
   inputs: readonly ProjectRScriptInput[];
   initialAnalysisId?: string;
+  /** Analyses not listed at all (plugin analyses / no parent table). */
+  omittedCount?: number;
   onDownloadScript?: (filename: string, script: string) => void;
 }) {
   const bundle = useMemo(() => buildProjectRScripts(inputs), [inputs]);
@@ -141,6 +144,7 @@ export function RScriptDialog({
           </div>
           <span data-testid="r-script-counts" className="text-secondary">
             {bundle.supportedCount} reproducible, {bundle.refusedCount} unsupported
+            {omittedCount > 0 ? `, ${omittedCount} not listed (plugin or no data table)` : ""}
           </span>
         </div>
 

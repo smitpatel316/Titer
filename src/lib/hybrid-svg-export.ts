@@ -20,6 +20,12 @@ export interface HybridSvgInput {
   vectorSvg: string;
   rasterPngBase64: string;
   plotBox: HybridPlotBox;
+  /** Where the raster image itself sits. A full-graph render must span
+   *  the whole frame (0,0,graphW,graphH) and be CLIPPED to plotBox;
+   *  squeezing it into plotBox misplaces every point and duplicates a
+   *  distorted axes/text layer (sweep 183 E). Defaults to plotBox for
+   *  a raster already cropped to the plot area. */
+  rasterBox?: HybridPlotBox;
   pointCount: number;
   clipId?: string;
   /** Strip raw SVG scatter point nodes (<g class="points">...</g>) when replaced by raster. */
@@ -299,6 +305,14 @@ export function composeHybridVectorSvg(input: HybridSvgInput): HybridSvgResult {
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
     throw new Error("Hybrid SVG plotBox must have finite x/y and positive width/height.");
   }
+  const raster = input.rasterBox ?? input.plotBox;
+  if (
+    ![raster.x, raster.y, raster.width, raster.height].every(Number.isFinite) ||
+    raster.width <= 0 ||
+    raster.height <= 0
+  ) {
+    throw new Error("Hybrid SVG rasterBox must have finite x/y and positive width/height.");
+  }
   if (!Number.isFinite(input.pointCount) || input.pointCount < 0) {
     throw new Error("Hybrid SVG pointCount must be a non-negative finite number.");
   }
@@ -336,7 +350,7 @@ export function composeHybridVectorSvg(input: HybridSvgInput): HybridSvgResult {
   const defsClip = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs>`;
   const rasterLayer =
     `<g data-titer-hybrid-layer="points" clip-path="url(#${clipId})">` +
-    `<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/png;base64,${cleanB64}"/>` +
+    `<image x="${raster.x}" y="${raster.y}" width="${raster.width}" height="${raster.height}" preserveAspectRatio="none" href="data:image/png;base64,${cleanB64}"/>` +
     `</g>`;
 
   // Inject right after the root <svg ...> open tag (quote-aware, so a

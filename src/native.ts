@@ -169,6 +169,20 @@ export async function confirmRevert(title: string, detail: string): Promise<bool
   return answer === "Revert" || answer === "Ok";
 }
 
+/** A Replace / Cancel confirmation for discarding edited text (the
+ *  script drafter / sample loader): through the dialog gate like
+ *  every other native panel — window.confirm presented unserialized
+ *  (seq 750; sweep 183 E). */
+export async function confirmDiscardEdits(detail: string): Promise<boolean> {
+  if (!isNative) return dialogGate.runDialog("confirmDiscardEdits", async () => window.confirm(detail));
+  const answer = await showMessage("confirmDiscardEdits", detail, {
+    title: "Replace the current script?",
+    kind: "warning",
+    buttons: { ok: "Replace", cancel: "Cancel" },
+  });
+  return answer === "Replace" || answer === "Ok";
+}
+
 /** A Replace / Cancel confirmation for a drag-and-drop onto an occupied
  *  figure panel (seq 307): the caller passes the title and detail — the
  *  drop plan's, from src/lib/figure.ts. */

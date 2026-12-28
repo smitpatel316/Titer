@@ -18,4 +18,12 @@ assert.equal(computeDensitometry({ lanes: [{ name: "A", target: 10, loading: 5 }
 assert.equal(computeDensitometry({ lanes: [{ name: "A", target: 10, loading: 50, control: true }], background: 100 }).ok, false);
 assert.equal(parseLaneText("A, x, 5").ok, false);
 passed++;
-console.log(`western-densitometry-calc: ${passed}/2 checks passed`);
+
+// CodeRabbit #817: non-boolean control from MCP JSON is refused,
+// not truthiness-coerced ("false" string marked both lanes control).
+assert.equal(computeDensitometry({ lanes: [
+  { name: "Ctrl", target: 100, loading: 100, control: true },
+  { name: "Treat", target: 200, loading: 100, control: "false" as never },
+] }).ok, false);
+passed++;
+console.log(`western-densitometry-calc: ${passed}/3 checks passed`);

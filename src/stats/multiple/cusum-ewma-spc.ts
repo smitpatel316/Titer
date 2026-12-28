@@ -79,11 +79,15 @@ export function computeCusumEwma(
     if (cusumSignalIndex === null && (cp > h || cm > h)) cusumSignalIndex = i + 1;
     z = lambda * values[i] + (1 - lambda) * z;
     const t = i + 1;
-    const sd = sigma * Math.sqrt((lambda / (2 - lambda)) * (1 - Math.pow(1 - lambda, 2 * t)));
+    // -expm1(2t*log1p(-lambda)) stays accurate for tiny lambda, where
+    // 1 - (1-lambda)^(2t) rounds to 0 and falsely signals (CR #817).
+    const sd = sigma * Math.sqrt((lambda / (2 - lambda)) * (-Math.expm1(2 * t * Math.log1p(-lambda))));
     ewma.push(z); ewmaUcl.push(target + L * sd); ewmaLcl.push(target - L * sd);
     if (ewmaSignalIndex === null && (z > target + L * sd || z < target - L * sd)) ewmaSignalIndex = t;
   }
-  const f = (v: number) => v.toFixed(4);
+  // Full precision in the exported table: toFixed(4) zeroed small-
+  // magnitude series (CR #817).
+  const f = (v: number) => String(v);
   return {
     ok: true, n, target, sigma, cusumPlus, cusumMinus, cusumSignalIndex,
     ewma, ewmaUcl, ewmaLcl, ewmaSignalIndex,

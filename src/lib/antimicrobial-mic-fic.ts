@@ -43,6 +43,9 @@ export function computeFiciSynergy(input: {
   const ficA = micACombo / micAAlone;
   const ficB = micBCombo / micBAlone;
   const fici = ficA + ficB;
+  if (![ficA, ficB, fici].every(Number.isFinite)) {
+    return { ok: false, error: "FICI result is out of range (overflow); check MIC magnitudes." };
+  }
   const classification =
     fici <= 0.5
       ? "Synergy"
@@ -90,6 +93,9 @@ export function computeMbcMicRatio(input: {
     return { ok: false, error: "MIC must be > 0 and MBC must be ≥ MIC." };
   }
   const ratio = mbcUgMl / micUgMl;
+  if (!Number.isFinite(ratio)) {
+    return { ok: false, error: "MBC/MIC ratio is out of range (overflow); check magnitudes." };
+  }
   const activity = ratio <= 4 ? "Bactericidal (≤4×)" : "Bacteriostatic (>4×)";
   return {
     ok: true,
@@ -139,10 +145,17 @@ export function computeBrothMicrodilution(input: {
   }
 
   const workingStock2xUgMl = 2 * topConcUgMl;
-  // The 2x stock is diluted 1:1 with inoculum in the top well, so each
-  // replicate needs finalWellVolUl / 2 of 2x stock (plus 10% overage);
-  // serial wells are diluted from the previous well, not fresh stock.
-  const totalStock2xVolUl = replicates * (finalWellVolUl / 2) * 1.1;
+  // In-plate serial dilution: the top well starts with a full final-well
+  // volume of 2x stock, half is transferred serially (each later well
+  // holds half a final volume of diluent), the last half is discarded,
+  // then half a final volume of inoculum is added to every well. So each
+  // replicate consumes finalWellVolUl of 2x stock (plus 10% overage) --
+  // sweep 181 halved this, ignoring the transfer volume, and would leave
+  // the top well empty before inoculation.
+  const totalStock2xVolUl = replicates * finalWellVolUl * 1.1;
+  if (!Number.isFinite(workingStock2xUgMl) || !Number.isFinite(totalStock2xVolUl)) {
+    return { ok: false, error: "Broth dilution result is out of range (overflow); check magnitudes." };
+  }
   const wells = Array.from({ length: steps }, (_, i) => ({
     step: i + 1,
     concUgMl: topConcUgMl / Math.pow(2, i),

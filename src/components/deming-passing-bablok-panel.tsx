@@ -33,7 +33,7 @@ export function DemingPassingBablokPanel({ onCreateTable }: { onCreateTable?: (t
             <div className="rounded bg-control p-2"><div className="text-secondary">Passing–Bablok slope</div>
               <div data-testid="dpb-pb" className="text-regular-strong text-primary">{result.passingBablokSlope.toFixed(3)}</div></div>
             <div className="rounded bg-control p-2"><div className="text-secondary">Deming slope range λ∈[0.25,4]</div>
-              <div data-testid="dpb-range" className="text-regular-strong text-primary">{`${result.slopeRange[0].toFixed(3)}}–${result.slopeRange[1].toFixed(3)}`}</div></div>
+              <div data-testid="dpb-range" className="text-regular-strong text-primary">{`${result.slopeRange[0].toFixed(3)}–${result.slopeRange[1].toFixed(3)}`}</div></div>
           </div>
           <div className="flex items-center justify-between text-secondary">
             <span>OLS slope {result.olsSlope.toFixed(3)} (attenuated by x error)</span>

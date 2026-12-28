@@ -52,11 +52,14 @@ export function computePurificationTable(text: string): PurificationTableResult 
       if (i === 0 && volMl === null && concMgMl === null && actUMl === null && /[a-zA-Z]/.test(parts[1])) continue;
       return { ok: false, error: `Line ${i + 1} contains invalid numeric values.` };
     }
-    if (volMl <= 0 || concMgMl <= 0 || actUMl < 0) {
-      return { ok: false, error: `Line ${i + 1} volume and concentration must be > 0 and activity must be \u2265 0.` };
+    if (volMl <= 0 || concMgMl < 0 || actUMl < 0) {
+      return { ok: false, error: `Line ${i + 1} volume must be > 0 and concentration/activity must be \u2265 0.` };
     }
-    if (rawSteps.length === 0 && actUMl <= 0) {
-      return { ok: false, error: "First step activity must be > 0 (it is the fold/yield baseline)." };
+    if (concMgMl === 0 && actUMl > 0) {
+      return { ok: false, error: `Line ${i + 1} has activity with zero protein concentration (specific activity undefined).` };
+    }
+    if (rawSteps.length === 0 && (actUMl <= 0 || concMgMl <= 0)) {
+      return { ok: false, error: "First step concentration and activity must be > 0 (it is the fold/yield baseline)." };
     }
     rawSteps.push({ name: parts[0] || `Step ${i + 1}`, volMl, concMgMl, actUMl });
   }
@@ -71,7 +74,9 @@ export function computePurificationTable(text: string): PurificationTableResult 
   const steps: PurificationStep[] = rawSteps.map((s) => {
     const totalProtMg = s.volMl * s.concMgMl;
     const totalActU = s.volMl * s.actUMl;
-    const specActUMg = totalActU / totalProtMg;
+    // Zero-concentration zero-activity step (e.g. blank wash): spec act 0,
+    // not 0/0 = NaN (sibling of the sweep-182 zero-activity fix).
+    const specActUMg = totalProtMg > 0 ? totalActU / totalProtMg : 0;
     const foldPurif = specActUMg / baseSpec;
     const yieldPct = (100 * totalActU) / baseAct;
     return { ...s, totalProtMg, totalActU, specActUMg, foldPurif, yieldPct };
@@ -101,14 +106,19 @@ export function computePurificationTable(text: string): PurificationTableResult 
     finalYieldPct: last.yieldPct,
     tableData: {
       columns: ["Step", "Total Prot (mg)", "Total Act (U)", "Spec Act (U/mg)", "Fold", "Yield (%)"],
-      rows: steps.map((s) => [
-        s.name,
-        s.totalProtMg.toFixed(1),
-        s.totalActU.toFixed(0),
-        s.specActUMg.toFixed(2),
-        s.foldPurif.toFixed(2),
-        s.yieldPct.toFixed(1),
-      ]),
+      rows: [
+        ...steps.map((s) => [
+          s.name,
+          s.totalProtMg.toFixed(1),
+          s.totalActU.toFixed(0),
+          s.specActUMg.toFixed(2),
+          s.foldPurif.toFixed(2),
+          s.yieldPct.toFixed(1),
+        ]),
+        // Warnings must travel with the exported table, not only the
+        // dialog banner (sweep 182 added the banner only).
+        ...warnings.map((w) => ["Warning", w, "", "", "", ""]),
+      ],
     },
   };
 }

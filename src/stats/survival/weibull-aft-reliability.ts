@@ -122,7 +122,6 @@ export function fitWeibullReliability(rows: SurvivalRow[]): WeibullResult {
     return { ok: false, error: "At least 5 observations are required." };
   }
   let events = 0;
-  let sumT = 0;
   let minEventT = Infinity;
   let maxEventT = -Infinity;
   for (const r of rows) {
@@ -132,7 +131,6 @@ export function fitWeibullReliability(rows: SurvivalRow[]): WeibullResult {
     if (r.event !== 0 && r.event !== 1) {
       return { ok: false, error: "Event indicators must be 0 or 1." };
     }
-    sumT += r.time;
     if (r.event === 1) {
       events++;
       if (r.time < minEventT) minEventT = r.time;
@@ -188,10 +186,20 @@ export function fitWeibullReliability(rows: SurvivalRow[]): WeibullResult {
   const meanLife = scaleLambda * Math.exp(lgamma(1 + 1 / shapeK));
 
   const llWeibull = weibullLogLik(rows, shapeK, scaleLambda);
-  const lambdaExp = sumT / events;
+  // Scale-safe exponential MLE: a plain sum of times overflows at
+  // t ~ 1e308, making llExp = -Infinity and the LRT fabricated.
+  const maxT = rows.reduce((m, r) => Math.max(m, r.time), 0);
+  const lambdaExp = maxT * (rows.reduce((s, r) => s + r.time / maxT, 0) / events);
   const llExp = weibullLogLik(rows, 1, lambdaExp);
   const lrtStat = Math.max(0, 2 * (llWeibull - llExp));
   const pLrtExp = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(lrtStat, 1)));
+  if (
+    ![shapeK, scaleLambda, b10Life, medianLife, b90Life, meanLife, llWeibull, llExp, lrtStat].every(
+      (v) => Number.isFinite(v),
+    )
+  ) {
+    return { ok: false, error: "Weibull fit overflowed double precision; rescale the times." };
+  }
 
   const hazardRegime =
     shapeK < 0.9

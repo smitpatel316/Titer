@@ -19,10 +19,10 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 220 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 220);
+check("registry has 228 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 228);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 220);
+  assert.equal(ids.size, 228);
   // Sweep 180 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
@@ -43,9 +43,9 @@ check("registry has 220 unique tools covering all 5 categories", () => {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
   assert.equal(byCategory.get("Pharmacology & Assays"), 29);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 63);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 67);
   assert.equal(byCategory.get("Clinical & Method Comparison"), 22);
-  assert.equal(byCategory.get("Statistics & Power"), 96);
+  assert.equal(byCategory.get("Statistics & Power"), 100);
   assert.equal(byCategory.get("Publishing & QC"), 10);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -60,7 +60,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   );
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 63);
+  assert.equal(byCat.length, 67);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");
@@ -105,7 +105,7 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   assert.ok(whatsNew.includes(`hub of ${WORKBENCH_TOOLS.length} tools`));
   // Only the newest entry must not claim unwired tools; historical
   // entries legitimately describe their own release.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.31.0"'));
+  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.32.0"'));
   assert.ok(!newest.includes("not yet reachable"));
   const totalMatch = whatsNew.match(/(\d+) MCP tools, (\d+) on by default/);
   assert.ok(totalMatch, "whats-new MCP count claim missing");

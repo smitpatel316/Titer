@@ -1,5 +1,5 @@
 // PCR Primer Tm / GC / Salt Correction (Roadmap D4-66).
-// Wallace rule, basic salt-adjusted formula, and SantaLucia (1998)
+// Wallace rule, basic unadjusted estimate, and SantaLucia (1998)
 // unified nearest-neighbour Tm with monovalent + Mg2+ (von Ahsen
 // equivalent) salt correction.
 import type { TableData } from "../store/types";
@@ -65,9 +65,15 @@ export function computePrimerTm(input: {
   const naEqMm = naMm + 120 * Math.sqrt(Math.max(mgMm - dntpMm, 0));
   if (!(naEqMm > 0))
     return { ok: false, error: "Effective salt concentration is zero; Tm is undefined." };
-  const dSSalt = dS + 0.368 * (len - 1) * Math.log(naEqMm / 1000);
+  // Self-complementary sequences take the SantaLucia symmetry
+  // correction: dS -= 1.4 cal/(mol K) and Ct (not Ct/4) in the
+  // concentration term (CodeRabbit #817).
+  const complement: Record<string, string> = { A: "T", C: "G", G: "C", T: "A" };
+  const selfComplementary = [...sequence].every((b, i) => complement[b] === sequence[len - 1 - i]);
+  const dSSalt = dS + (selfComplementary ? -1.4 : 0) + 0.368 * (len - 1) * Math.log(naEqMm / 1000);
   const R = 1.987; // cal/(mol K)
-  const nnTm = (dH * 1000) / (dSSalt + R * Math.log((primerNm * 1e-9) / 4)) - 273.15;
+  const concTerm = selfComplementary ? primerNm * 1e-9 : (primerNm * 1e-9) / 4;
+  const nnTm = (dH * 1000) / (dSSalt + R * Math.log(concTerm)) - 273.15;
   const threePrimeGc = [...sequence.slice(-5)].filter((b) => b === "G" || b === "C").length;
   return {
     ok: true, sequence, length: len, gcPct, wallaceTm, basicTm, nnTm, threePrimeGc,
@@ -76,7 +82,7 @@ export function computePrimerTm(input: {
       rows: [
         ["Length / GC", `${len} nt / ${gcPct.toFixed(1)}%`, sequence],
         ["Tm nearest-neighbour", `${nnTm.toFixed(1)} °C`, `Na+ eq ${naEqMm.toFixed(0)} mM, primer ${primerNm} nM`],
-        ["Tm basic salt-adjusted", `${basicTm.toFixed(1)} °C`, "64.9 + 41(GC-16.4)/len"],
+        ["Tm basic (unadjusted estimate)", `${basicTm.toFixed(1)} °C`, "64.9 + 41(GC-16.4)/len, no salt/concentration correction"],
         ["Tm Wallace", `${wallaceTm.toFixed(1)} °C`, "2(A+T) + 4(G+C), short primers only"],
         ["3' GC clamp (last 5)", String(threePrimeGc), "1-3 is typical"],
       ],
