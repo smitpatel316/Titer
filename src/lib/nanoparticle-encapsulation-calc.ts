@@ -22,7 +22,7 @@ export function parseReleaseProfileText(
     .filter((l) => l.length > 0);
   const points: ReleasePoint[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: time(h), fraction_released(0-1).` };
     }
@@ -150,12 +150,13 @@ export function computeKorsmeyerPeppas(input: {
   const kConstant = Math.exp(intercept);
   const r2 = syy > 0 ? Math.min(1, (sxy * sxy) / (sxx * syy)) : 1;
   const t50H = Math.pow(0.5 / kConstant, 1 / nExponent);
+  // Spherical-geometry thresholds (nanoparticles): 0.43 / 0.85.
   const mechanism =
-    nExponent <= 0.45
-      ? "Fickian diffusion"
-      : nExponent < 0.89
-        ? "Anomalous (non-Fickian)"
-        : "Case-II / erosion";
+    nExponent <= 0.43
+      ? "Fickian diffusion (sphere)"
+      : nExponent < 0.85
+        ? "Anomalous (non-Fickian, sphere)"
+        : "Case-II / erosion (sphere)";
 
   return {
     ok: true,
@@ -169,9 +170,9 @@ export function computeKorsmeyerPeppas(input: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
         ["Release Exponent (n)", nExponent.toFixed(3), mechanism],
-        ["Rate Constant (k)", kConstant.toFixed(4), "h⁻ⁿ"],
+        ["Rate Constant (k)", kConstant.toPrecision(4), "h⁻ⁿ"],
         ["Fit R²", r2.toFixed(4), `${valid.length} pts (≤ 60% rel.)`],
-        ["Predicted t₅₀", t50H.toFixed(2), "h"],
+        ["Predicted t₅₀", t50H.toPrecision(4), t50H > Math.max(...valid.map((p) => p.timeH)) ? "h (extrapolated beyond fitted points)" : "h"],
       ],
     },
   };

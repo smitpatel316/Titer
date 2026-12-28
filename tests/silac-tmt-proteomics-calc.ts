@@ -25,5 +25,7 @@ assert.equal(d.proteaseUg, 2);
 assert.equal(d.proteaseUl, 4);
 assert.equal(d.dttUl, 5);
 assert.equal(d.iaaUl, 7.5);
+assert.equal(d.finalPeptideUgUl, 1); // final-volume semantics
+assert.equal(s.doublingsForTarget, 0); // 96% already past 95% target
 
 console.log("silac-tmt-proteomics-calc: 3/3 checks passed");
