@@ -30,7 +30,10 @@ export function parseObservationSeries(
 }
 
 function logGaussPdf(x: number, mu: number, sd: number): number {
-  const z = (x - mu) / sd;
+  // x - mu overflows for opposite-sign extremes (1e308 vs -1e308) even
+  // when z itself is modest because sd is also huge.
+  const diff = x - mu;
+  const z = Number.isFinite(diff) ? diff / sd : x / sd - mu / sd;
   return -Math.log(sd) - 0.5 * Math.log(2 * Math.PI) - 0.5 * z * z;
 }
 
@@ -63,11 +66,16 @@ export function decodeGaussianHmm2(input: {
   if (n < 6) {
     return { ok: false, error: "At least 6 observations are required for 2-state HMM decoding." };
   }
+  if (n > 20000) {
+    return { ok: false, error: "At most 20000 observations are supported." };
+  }
   if (![mu0, sd0, mu1, sd1, p00, p11].every((v) => Number.isFinite(v))) {
     return { ok: false, error: "All HMM parameters must be finite numbers." };
   }
-  if (mu0 === mu1) {
-    return { ok: false, error: "State means μ0 and μ1 must differ." };
+  if (mu0 === mu1 && sd0 === sd1) {
+    // Equal means with different sds are identifiable (variance regimes);
+    // only identical emission distributions are degenerate.
+    return { ok: false, error: "State emission distributions must differ (μ and σ both equal)." };
   }
   if (sd0 <= 0 || sd1 <= 0) {
     return { ok: false, error: "State standard deviations σ0 and σ1 must be > 0." };
@@ -145,6 +153,16 @@ export function decodeGaussianHmm2(input: {
   states[n - 1] = v0 >= v1 ? 0 : 1;
   for (let t = n - 2; t >= 0; t--) {
     states[t] = states[t + 1] === 0 ? back0[t + 1] : back1[t + 1];
+  }
+
+  if (!Number.isFinite(logLik)) {
+    // Observations astronomically far from both states (z^2 overflow)
+    // made every emission -Infinity: forward weights became NaN and
+    // Viterbi tie-broke to an all-state-0 path with logLik = NaN.
+    return {
+      ok: false,
+      error: "Observations are too far from both state distributions (log-likelihood underflows); check μ/σ scale.",
+    };
   }
 
   let state0Count = 0;

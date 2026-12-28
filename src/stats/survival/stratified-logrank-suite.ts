@@ -33,7 +33,14 @@ export function parseStratifiedSurvivalText(
     const ev = parseStrictFinite(parts[1]);
     const grp = parseStrictFinite(parts[2]);
     if (time === null || ev === null || grp === null) {
-      if (i === 0 && /[a-zA-Z]/.test(parts[0])) continue;
+      if (
+        i === 0 &&
+        !/^-?\d/.test(parts[0]) &&
+        /[a-zA-Z]/.test(parts[0]) &&
+        !/^(nan|inf)/i.test(parts[0])
+      ) {
+        continue;
+      }
       return { ok: false, error: `Line ${i + 1} contains invalid numeric values.` };
     }
     if (time < 0) return { ok: false, error: `Line ${i + 1} time must be ≥ 0.` };
@@ -155,12 +162,16 @@ export function computeStratifiedLogRank(rows: StratifiedSurvivalRow[]): Stratif
     return { ok: false, error: "Stratified log-rank variance is zero; check risk-set overlap." };
   }
   const chiSq = (sumOE * sumOE) / sumV;
-  const pValue = Math.max(0, 1 - centralChiSquareCdf(chiSq, 1));
+  const pValue = chiSq === Infinity ? 0 : Math.min(1, Math.max(0, 1 - centralChiSquareCdf(chiSq, 1)));
   const logHr = sumOE / sumV;
   const seLogHr = 1 / Math.sqrt(sumV);
-  const hazardRatio = Math.exp(logHr);
-  const hrCiLow = Math.exp(logHr - 1.95996398454 * seLogHr);
-  const hrCiHigh = Math.exp(logHr + 1.95996398454 * seLogHr);
+  // Peto log-HR explodes when variance is tiny (e.g. one group-1 subject
+  // dies first among ~10k at risk: logHr ~ 1e4, HR = Infinity). Cap the
+  // exponent like the Cox/Firth suites instead of leaking Infinity.
+  const expCap = (v: number) => Math.exp(Math.max(-50, Math.min(50, v)));
+  const hazardRatio = expCap(logHr);
+  const hrCiLow = expCap(logHr - 1.95996398454 * seLogHr);
+  const hrCiHigh = expCap(logHr + 1.95996398454 * seLogHr);
 
   return {
     ok: true,

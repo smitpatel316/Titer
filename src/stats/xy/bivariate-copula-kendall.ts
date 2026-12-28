@@ -69,7 +69,9 @@ function kendallTauB(xs: number[], ys: number[]): number {
         tieX++;
       } else if (dy === 0) {
         tieY++;
-      } else if (dx * dy > 0) {
+      } else if ((dx > 0) === (dy > 0)) {
+        // Sign comparison, not dx*dy: the product underflows to 0 (counted
+        // discordant) for differences ~1e-200 and overflows at ~1e200.
         conc++;
       } else {
         disc++;
@@ -108,25 +110,36 @@ export function fitBivariateCopulas(xs: number[], ys: number[]): BivariateCopula
   if (n !== ys.length || n < 8) {
     return { ok: false, error: "At least 8 paired (x, y) observations are required." };
   }
+  if (n > 5000) {
+    // Kendall tau-b here is O(n^2) pairs; refuse rather than freeze the panel.
+    return { ok: false, error: "At most 5000 paired observations are supported (Kendall tau is O(n^2))." };
+  }
   for (let i = 0; i < n; i++) {
     if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) {
       return { ok: false, error: "All x and y values must be finite numbers." };
     }
   }
-  const mx = xs.reduce((s, v) => s + v, 0) / n;
-  const my = ys.reduce((s, v) => s + v, 0) / n;
-  const vx = xs.reduce((s, v) => s + (v - mx) * (v - mx), 0);
-  const vy = ys.reduce((s, v) => s + (v - my) * (v - my), 0);
-  if (!(vx > 1e-12) || !(vy > 1e-12)) {
+  // Rank-based: only exact constancy is degenerate. The old absolute
+  // variance floor (1e-12) refused x/y on a 1e-7 scale, and raw squared
+  // deviations overflow at |v| ~1e200.
+  if (xs.every((v) => v === xs[0]) || ys.every((v) => v === ys[0])) {
     return { ok: false, error: "Both x and y must have positive variance." };
   }
 
   const tau = kendallTauB(xs, ys);
+  if (Math.abs(tau) >= 1) {
+    // Perfect monotone dependence puts every copula parameter on its
+    // boundary (rho -> +/-1, theta -> Infinity); capped values would
+    // fabricate log-likelihoods and a "best family".
+    return { ok: false, error: "Perfect monotone dependence (|tau| = 1): copula parameters lie on the boundary." };
+  }
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const rx = rankWithTies(xs);
   const ry = rankWithTies(ys);
-  const us = rx.map((r) => clamp(r / (n + 1), 1e-4, 1 - 1e-4));
-  const vs = ry.map((r) => clamp(r / (n + 1), 1e-4, 1 - 1e-4));
+  // r/(n+1) is already in (0,1); the old 1e-4 clamp distorted extreme
+  // ranks whenever n > 9999.
+  const us = rx.map((r) => r / (n + 1));
+  const vs = ry.map((r) => r / (n + 1));
 
   // Gaussian copula
   const rho = clamp(Math.sin((Math.PI * tau) / 2), -0.995, 0.995);
@@ -151,14 +164,19 @@ export function fitBivariateCopulas(xs: number[], ys: number[]): BivariateCopula
   const candidates: CopulaFit[] = [gaussian];
 
   if (tau > 0.02) {
-    // Clayton copula (lower tail dependence)
-    const thetaC = Math.min((2 * tau) / Math.max(1 - tau, 0.02), 50);
+    // Clayton copula (lower tail dependence). Log-space evaluation:
+    // u^-theta overflows for large theta (tau near 1), which the old
+    // theta cap of 50 silently masked by distorting the parameter.
+    const thetaC = Math.min((2 * tau) / Math.max(1 - tau, 1e-6), 1000);
     let llC = 0;
     for (let i = 0; i < n; i++) {
       const u = us[i];
       const v = vs[i];
-      const s = Math.max(u ** -thetaC + v ** -thetaC - 1, 1e-12);
-      llC += Math.log(1 + thetaC) + (-1 - thetaC) * (Math.log(u) + Math.log(v)) + (-2 - 1 / thetaC) * Math.log(s);
+      const a = -thetaC * Math.log(u);
+      const b = -thetaC * Math.log(v);
+      const m = Math.max(a, b, 0);
+      const logS = m + Math.log(Math.exp(a - m) + Math.exp(b - m) - Math.exp(-m));
+      llC += Math.log(1 + thetaC) + (-1 - thetaC) * (Math.log(u) + Math.log(v)) + (-2 - 1 / thetaC) * logS;
     }
     if (Number.isFinite(llC)) {
       clayton = {
@@ -172,22 +190,25 @@ export function fitBivariateCopulas(xs: number[], ys: number[]): BivariateCopula
       candidates.push(clayton);
     }
 
-    // Gumbel copula (upper tail dependence)
-    const thetaG = Math.min(1 / Math.max(1 - tau, 0.02), 50);
+    // Gumbel copula (upper tail dependence), log-space for large theta.
+    const thetaG = Math.min(1 / Math.max(1 - tau, 1e-6), 1000);
     let llG = 0;
     for (let i = 0; i < n; i++) {
       const u = us[i];
       const v = vs[i];
       const tx = -Math.log(u);
       const ty = -Math.log(v);
-      const A = Math.max(tx ** thetaG + ty ** thetaG, 1e-30);
-      const aPow = A ** (1 / thetaG);
+      const a = thetaG * Math.log(tx);
+      const b = thetaG * Math.log(ty);
+      const m = Math.max(a, b);
+      const logA = m + Math.log(Math.exp(a - m) + Math.exp(b - m));
+      const aPow = Math.exp(logA / thetaG);
       llG +=
         -aPow +
         tx +
         ty +
         (thetaG - 1) * (Math.log(tx) + Math.log(ty)) +
-        (1 / thetaG - 2) * Math.log(A) +
+        (1 / thetaG - 2) * logA +
         Math.log(aPow + thetaG - 1);
     }
     if (Number.isFinite(llG)) {

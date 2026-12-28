@@ -208,7 +208,11 @@ export function computeCompetingRisksCif(input: {
     if (rTot > 0 && dTotal > 0) {
       const p1 = r1 / rTot;
       score += d1 - dTotal * p1;
-      variance += dTotal * p1 * (1 - p1);
+      // Hypergeometric tie factor: when every subject at risk has the primary
+      // event at t (dTotal == rTot) the score contribution is identically 0,
+      // so its variance must be 0 too (unweighted case is exact).
+      const tieFactor = rTot > 1 ? Math.max(0, (rTot - dTotal) / (rTot - 1)) : 0;
+      variance += dTotal * p1 * (1 - p1) * tieFactor;
     }
   }
 
@@ -217,7 +221,7 @@ export function computeCompetingRisksCif(input: {
   }
 
   const chiSq = (score * score) / variance;
-  const pValue = Math.max(0, 1 - centralChiSquareCdf(chiSq, 1));
+  const pValue = chiSq === Infinity ? 0 : Math.min(1, Math.max(0, 1 - centralChiSquareCdf(chiSq, 1)));
 
   return {
     ok: true,

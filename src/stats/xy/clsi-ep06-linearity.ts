@@ -136,11 +136,24 @@ export function computeClsiEp06Linearity(input: {
   }
 
   const n = rows.length;
-  const xMean = rows.reduce((s, r) => s + r.x, 0) / n;
-  const xSd = Math.sqrt(rows.reduce((s, r) => s + (r.x - xMean) ** 2, 0) / n);
-  if (!(xSd > 0)) return { ok: false, error: "Concentration levels must not be constant." };
-  const z = rows.map((r) => (r.x - xMean) / xSd);
-  const y = rows.map((r) => r.y);
+  // Scale-safe standardization in both axes: raw x mean/sd overflow at
+  // x ~1e200 and underflow at x ~1e-200; raw y RSS overflows at y ~1e200
+  // (F = NaN, verdict silently "Linear") and the old absolute RSS floor
+  // (1e-18) broke the scale-invariant F test at y ~1e-10. F, R^2 and
+  // %-deviation are all invariant to these rescalings.
+  const xShift = rows[0].x;
+  let xRange = 0;
+  for (const r of rows) xRange = Math.max(xRange, Math.abs(r.x - xShift));
+  if (!(xRange > 0)) return { ok: false, error: "Concentration levels must not be constant." };
+  const xScaled = Number.isFinite(xRange)
+    ? rows.map((r) => (r.x - xShift) / xRange)
+    : rows.map((r) => r.x / Math.max(...rows.map((s) => Math.abs(s.x))));
+  const xMeanS = xScaled.reduce((s, v) => s + v, 0) / n;
+  const xSdS = Math.sqrt(xScaled.reduce((s, v) => s + (v - xMeanS) ** 2, 0) / n);
+  if (!(xSdS > 0)) return { ok: false, error: "Concentration levels must not be constant." };
+  const z = xScaled.map((v) => (v - xMeanS) / xSdS);
+  const yScale = Math.max(...rows.map((r) => Math.abs(r.y)));
+  const y = yScale > 0 ? rows.map((r) => r.y / yScale) : rows.map(() => 0);
   const yMean = y.reduce((a, b) => a + b, 0) / n;
   const sst = y.reduce((s, v) => s + (v - yMean) ** 2, 0);
 
@@ -151,11 +164,18 @@ export function computeClsiEp06Linearity(input: {
     return { ok: false, error: "Polynomial design matrix is singular; check concentration spread." };
   }
 
-  const r2Linear = sst > 0 ? Math.max(0, 1 - f1.rss / sst) : 1;
-  const f21 = f2.rss > 1e-18 ? Math.max(0, (f1.rss - f2.rss) / (f2.rss / (n - 3))) : f1.rss > 1e-18 ? 1e12 : 0;
-  const pQuadVsLin = Math.max(0, 1 - centralFCdf(f21, 1, n - 3));
-  const f32 = f3.rss > 1e-18 ? Math.max(0, (f2.rss - f3.rss) / (f3.rss / (n - 4))) : f2.rss > 1e-18 ? 1e12 : 0;
-  const pCubicVsQuad = Math.max(0, 1 - centralFCdf(f32, 1, n - 4));
+  // R^2 is undefined (0/0), not 1, for constant y.
+  const r2Linear = sst > 0 ? Math.min(1, Math.max(0, 1 - f1.rss / sst)) : NaN;
+  const fStat = (rssReduced: number, rssFull: number, dfFull: number) =>
+    rssFull > 0
+      ? Math.max(0, (rssReduced - rssFull) / (rssFull / dfFull))
+      : rssReduced > 0
+        ? 1e300 // centralFCdf(Infinity) is NaN; p underflows to 0
+        : 0;
+  const f21 = fStat(f1.rss, f2.rss, n - 3);
+  const pQuadVsLin = Math.min(1, Math.max(0, 1 - centralFCdf(f21, 1, n - 3)));
+  const f32 = fStat(f2.rss, f3.rss, n - 4);
+  const pCubicVsQuad = Math.min(1, Math.max(0, 1 - centralFCdf(f32, 1, n - 4)));
 
   const selectedDegree: 1 | 2 | 3 = pCubicVsQuad < 0.05 ? 3 : pQuadVsLin < 0.05 ? 2 : 1;
   const bestFit = selectedDegree === 3 ? f3 : selectedDegree === 2 ? f2 : f1;
@@ -163,11 +183,13 @@ export function computeClsiEp06Linearity(input: {
   let maxDeviationPct = 0;
   if (selectedDegree > 1) {
     for (let i = 0; i < n; i++) {
+      // No absolute denominator floor (it zeroed the deviation at small
+      // y scales and forced a "Linear" verdict); a zero linear prediction
+      // with nonzero polynomial deviation is an infinite % deviation.
       const denom = Math.abs(f1.preds[i]);
-      if (denom > 1e-12) {
-        const dev = (100 * Math.abs(bestFit.preds[i] - f1.preds[i])) / denom;
-        if (dev > maxDeviationPct) maxDeviationPct = dev;
-      }
+      const numer = 100 * Math.abs(bestFit.preds[i] - f1.preds[i]);
+      const dev = denom > 0 ? numer / denom : numer > 0 ? Infinity : 0;
+      if (dev > maxDeviationPct) maxDeviationPct = dev;
     }
   }
   const verdict: "Linear" | "Nonlinear" =
@@ -190,7 +212,7 @@ export function computeClsiEp06Linearity(input: {
         ["Linearity Verdict", verdict, `ADL = ±${adlPct}%`],
         ["Selected Poly Degree", `Degree ${selectedDegree}`, `Quad p = ${pQuadVsLin.toFixed(4)}, Cubic p = ${pCubicVsQuad.toFixed(4)}`],
         ["Max % Deviation (DL)", `${maxDeviationPct.toFixed(2)}%`, selectedDegree === 1 ? "no significant curvature" : "poly vs linear"],
-        ["Linear Fit R²", r2Linear.toFixed(5), `${distinctLevels} levels, n = ${n}`],
+        ["Linear Fit R²", Number.isFinite(r2Linear) ? r2Linear.toFixed(5) : "—", `${distinctLevels} levels, n = ${n}`],
       ],
     },
   };
