@@ -141,6 +141,21 @@ import { SurvivalCureMixturePanel } from "./survival-cure-mixture-panel";
 import { ExactSignWilcoxonSignedPanel } from "./exact-sign-wilcoxon-signed-panel";
 import { FermentationChemostatMonodDialog } from "./fermentation-chemostat-monod-dialog";
 import { IvInfusionBolusLoadingDialog } from "./iv-infusion-bolus-loading-dialog";
+// Batch 80 wiring (S2-173/174, D4-110/111 — Roadmap v12 Track V12-A).
+import { WinRatioHierarchicalPanel } from "./win-ratio-hierarchical-panel";
+import { BayesFactorProportionPanel } from "./bayes-factor-proportion-panel";
+import { MembraneLipidCmcDialog } from "./membrane-lipid-cmc-dialog";
+import { BioavailabilityFlipFlopDialog } from "./bioavailability-flip-flop-dialog";
+// Batch 81 wiring (S2-175/176, D4-112/113 — Roadmap v12 Track V12-B).
+import { SteigersDependentCorrPanel } from "./steigers-dependent-corr-panel";
+import { DiagnosticNetBenefitNntPanel } from "./diagnostic-net-benefit-nnt-panel";
+import { ChromatinChipEnrichmentDialog } from "./chromatin-chip-enrichment-dialog";
+import { ToxicologyMarginTiDialog } from "./toxicology-margin-ti-dialog";
+// Batch 82 wiring (S2-177/178, D4-114/115 — Roadmap v12 Track V12-C completion).
+import { BlandAltmanReplicatesPanel } from "./bland-altman-replicates-panel";
+import { MultivariatePowerManovaPanel } from "./multivariate-power-manova-panel";
+import { SpectroscopyCircularFluoDialog } from "./spectroscopy-circular-fluo-dialog";
+import { BiologicsFormulationViscDialog } from "./biologics-formulation-visc-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -461,6 +476,18 @@ export function LabWorkbenchDialog({
         return <SurvivalCureMixturePanel onCreateTable={createTable("Mixture Cure Model")} />;
       case "exact-sign-wilcoxon-signed":
         return <ExactSignWilcoxonSignedPanel onCreateTable={createTable("Exact Paired Nonparam")} />;
+      case "win-ratio-hierarchical":
+        return <WinRatioHierarchicalPanel onCreateTable={createTable("Hierarchical Win Ratio")} />;
+      case "bayes-factor-proportion":
+        return <BayesFactorProportionPanel onCreateTable={createTable("Bayes Factor")} />;
+      case "steigers-dependent-corr":
+        return <SteigersDependentCorrPanel onCreateTable={createTable("Dependent Correlations")} />;
+      case "diagnostic-net-benefit-nnt":
+        return <DiagnosticNetBenefitNntPanel onCreateTable={createTable("Screening NNS & Utility")} />;
+      case "bland-altman-replicates":
+        return <BlandAltmanReplicatesPanel onCreateTable={createTable("Bland-Altman Replicates")} />;
+      case "multivariate-power-manova":
+        return <MultivariatePowerManovaPanel onCreateTable={createTable("MANOVA & Power")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1331,6 +1358,36 @@ export function LabWorkbenchDialog({
         open={openDialogId === "iv-infusion-bolus-loading"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("IV Infusion & Loading")}
+      />
+      <MembraneLipidCmcDialog
+        open={openDialogId === "membrane-lipid-cmc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Detergent CMC & Lipids")}
+      />
+      <BioavailabilityFlipFlopDialog
+        open={openDialogId === "bioavailability-flip-flop"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oral PK & Flip-Flop")}
+      />
+      <ChromatinChipEnrichmentDialog
+        open={openDialogId === "chromatin-chip-enrichment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIP-qPCR & Spike-In")}
+      />
+      <ToxicologyMarginTiDialog
+        open={openDialogId === "toxicology-margin-ti"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Toxicology Safety Margins")}
+      />
+      <SpectroscopyCircularFluoDialog
+        open={openDialogId === "spectroscopy-circular-fluo"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluorescence Spec")}
+      />
+      <BiologicsFormulationViscDialog
+        open={openDialogId === "biologics-formulation-visc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Biologics Viscosity")}
       />
     </>
   );

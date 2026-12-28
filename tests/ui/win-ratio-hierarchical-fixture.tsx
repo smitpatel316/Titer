@@ -1,0 +1,3 @@
+import { useState } from "react"; import { createRoot } from "react-dom/client"; import { WinRatioHierarchicalPanel } from "../../src/components/win-ratio-hierarchical-panel";
+function Fixture() { const [created, setCreated] = useState("none"); return <main className="p-4"><WinRatioHierarchicalPanel onCreateTable={(t) => setCreated(t.columns.join(","))} /><p id="created">{created}</p></main>; }
+createRoot(document.getElementById("root")!).render(<Fixture />);

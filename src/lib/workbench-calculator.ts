@@ -278,6 +278,18 @@ import { computeMixtureCureModel } from "../stats/survival/survival-cure-mixture
 import { computeExactPairedNonparam } from "../stats/column/exact-sign-wilcoxon-signed";
 import { computeChemostatSteady, computeWashoutProductivity, computeYieldRqBalance } from "./fermentation-chemostat-monod-calc";
 import { computeBolusPlusInfusion, computeInfusionProfile, computePostInfusionDecay } from "./iv-infusion-bolus-loading-calc";
+import { computeWinRatioHierarchical } from "../stats/survival/win-ratio-hierarchical";
+import { computeBinomialBf10, computeCorrelationBf10 } from "../stats/column/bayes-factor-proportion";
+import { computeDetergentMicelle, computeLipidStockFilm, computeLiposomeLamellarity } from "./membrane-lipid-cmc-calc";
+import { computeBatemanTmax, computeFlipFlopCheck, computeWagnerNelson } from "./bioavailability-flip-flop-calc";
+import { computeNonoverlappingSteiger, computeOverlappingWilliams } from "../stats/column/steigers-dependent-corr";
+import { computeScreeningNns, computeThresholdUtility } from "../stats/column/diagnostic-net-benefit-nnt";
+import { computeChipFoldEnrichment, computeChipPercentInput, computeChipSpikeinScale } from "./chromatin-chip-enrichment-calc";
+import { computeExposureMos, computeHergSafetyMargin, computeTiCsf } from "./toxicology-margin-ti-calc";
+import { computeBlandAltmanReplicates } from "../stats/column/bland-altman-replicates";
+import { computeManovaPower, computeManovaWilksPillai } from "../stats/column/multivariate-power-manova";
+import { computeInnerFilter, computeQuantumYield, computeSternVolmer } from "./spectroscopy-circular-fluo-calc";
+import { computeInjectableDoseVol, computeRossMintonVisc, computeSyringeGlideForce } from "./biologics-formulation-visc-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1157,6 +1169,91 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     vdL: 50,
     timeH: 10,
   },
+  "win-ratio-hierarchical": {
+    patients: [
+      { arm: "T", tier1Time: 24, tier1Event: 0, tier2Score: 8 },
+      { arm: "T", tier1Time: 20, tier1Event: 0, tier2Score: 7 },
+      { arm: "T", tier1Time: 9, tier1Event: 1, tier2Score: 6 },
+      { arm: "C", tier1Time: 10, tier1Event: 1, tier2Score: 4 },
+      { arm: "C", tier1Time: 22, tier1Event: 0, tier2Score: 5 },
+      { arm: "C", tier1Time: 8, tier1Event: 1, tier2Score: 2 },
+    ],
+  },
+  "bayes-factor-proportion": {
+    mode: "binomial-bf10",
+    k: 15,
+    n: 20,
+    p0: 0.5,
+  },
+  "membrane-lipid-cmc": {
+    mode: "detergent-micelle",
+    preset: "DDM",
+    totalConcMm: 2,
+  },
+  "bioavailability-flip-flop": {
+    mode: "bateman-tmax",
+    doseMg: 100,
+    fBio: 0.8,
+    vdL: 20,
+    kaPerH: 1.2,
+    kePerH: 0.2,
+  },
+  "steigers-dependent-corr": {
+    mode: "overlapping-williams",
+    rjk: 0.7,
+    rjh: 0.45,
+    rkh: 0.5,
+    n: 100,
+  },
+  "diagnostic-net-benefit-nnt": {
+    mode: "screening-nns",
+    prevalence: 0.05,
+    sensitivity: 0.9,
+    specificity: 0.85,
+  },
+  "chromatin-chip-enrichment": {
+    mode: "percent-input",
+    ctIp: 24,
+    ctInput: 22,
+    inputFractionPct: 1,
+  },
+  "toxicology-margin-ti": {
+    mode: "ti-csf",
+    td50: 100,
+    ed50: 10,
+  },
+  "bland-altman-replicates": {
+    rows: [
+      { subject: "S1", methodA: 10.2, methodB: 10.0 },
+      { subject: "S1", methodA: 10.4, methodB: 10.1 },
+      { subject: "S2", methodA: 15.1, methodB: 14.8 },
+      { subject: "S2", methodA: 15.3, methodB: 15.0 },
+      { subject: "S3", methodA: 20.0, methodB: 19.7 },
+      { subject: "S3", methodA: 20.2, methodB: 19.8 },
+    ],
+  },
+  "multivariate-power-manova": {
+    mode: "wilks-pillai-f",
+    eigenvalues: [0.45, 0.12],
+    pOutcomes: 3,
+    gGroups: 3,
+    totalN: 60,
+  },
+  "spectroscopy-circular-fluo": {
+    mode: "quantum-yield",
+    phiRef: 0.54,
+    areaSample: 1200,
+    areaRef: 1000,
+    absSample: 0.05,
+    absRef: 0.05,
+  },
+  "biologics-formulation-visc": {
+    mode: "syringe-glide-force",
+    needleGauge: "27G",
+    viscosityCp: 10,
+    volumeMl: 1.0,
+    injectionTimeS: 10,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2031,6 +2128,64 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bolus-plus-infusion") return computeBolusPlusInfusion(input as never);
         if (mode === "post-infusion-decay") return computePostInfusionDecay(input as never);
         return computeInfusionProfile(input as never);
+      }
+      case "win-ratio-hierarchical": return computeWinRatioHierarchical(input as never);
+      case "bayes-factor-proportion": {
+        const mode = modeOf(input, ["binomial-bf10", "correlation-bf10"], "binomial-bf10");
+        if (mode === "correlation-bf10") return computeCorrelationBf10(input as never);
+        return computeBinomialBf10(input as never);
+      }
+      case "membrane-lipid-cmc": {
+        const mode = modeOf(input, ["detergent-micelle", "liposome-lamellarity", "lipid-stock-film"], "detergent-micelle");
+        if (mode === "liposome-lamellarity") return computeLiposomeLamellarity(input as never);
+        if (mode === "lipid-stock-film") return computeLipidStockFilm(input as never);
+        return computeDetergentMicelle(input as never);
+      }
+      case "bioavailability-flip-flop": {
+        const mode = modeOf(input, ["bateman-tmax", "flip-flop-check", "wagner-nelson"], "bateman-tmax");
+        if (mode === "flip-flop-check") return computeFlipFlopCheck(input as never);
+        if (mode === "wagner-nelson") return computeWagnerNelson(input as never);
+        return computeBatemanTmax(input as never);
+      }
+      case "steigers-dependent-corr": {
+        const mode = modeOf(input, ["overlapping-williams", "nonoverlapping-steiger"], "overlapping-williams");
+        if (mode === "nonoverlapping-steiger") return computeNonoverlappingSteiger(input as never);
+        return computeOverlappingWilliams(input as never);
+      }
+      case "diagnostic-net-benefit-nnt": {
+        const mode = modeOf(input, ["screening-nns", "threshold-utility"], "screening-nns");
+        if (mode === "threshold-utility") return computeThresholdUtility(input as never);
+        return computeScreeningNns(input as never);
+      }
+      case "chromatin-chip-enrichment": {
+        const mode = modeOf(input, ["percent-input", "fold-enrichment", "spikein-scale"], "percent-input");
+        if (mode === "fold-enrichment") return computeChipFoldEnrichment(input as never);
+        if (mode === "spikein-scale") return computeChipSpikeinScale(input as never);
+        return computeChipPercentInput(input as never);
+      }
+      case "toxicology-margin-ti": {
+        const mode = modeOf(input, ["ti-csf", "exposure-mos", "herg-safety-margin"], "ti-csf");
+        if (mode === "exposure-mos") return computeExposureMos(input as never);
+        if (mode === "herg-safety-margin") return computeHergSafetyMargin(input as never);
+        return computeTiCsf(input as never);
+      }
+      case "bland-altman-replicates": return computeBlandAltmanReplicates(input as never);
+      case "multivariate-power-manova": {
+        const mode = modeOf(input, ["wilks-pillai-f", "manova-power"], "wilks-pillai-f");
+        if (mode === "manova-power") return computeManovaPower(input as never);
+        return computeManovaWilksPillai(input as never);
+      }
+      case "spectroscopy-circular-fluo": {
+        const mode = modeOf(input, ["quantum-yield", "stern-volmer", "inner-filter"], "quantum-yield");
+        if (mode === "stern-volmer") return computeSternVolmer(input as never);
+        if (mode === "inner-filter") return computeInnerFilter(input as never);
+        return computeQuantumYield(input as never);
+      }
+      case "biologics-formulation-visc": {
+        const mode = modeOf(input, ["syringe-glide-force", "ross-minton-visc", "injectable-dose-vol"], "syringe-glide-force");
+        if (mode === "ross-minton-visc") return computeRossMintonVisc(input as never);
+        if (mode === "injectable-dose-vol") return computeInjectableDoseVol(input as never);
+        return computeSyringeGlideForce(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
