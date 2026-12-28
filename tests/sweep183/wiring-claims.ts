@@ -1,6 +1,6 @@
 // Sweep cycle 183 lane A pins (wiring / claims / gate). UNRUN in-lane
 // (code-reading only); drain wires test:sweep183 script, chain, and
-// scoped leg. Checks 1-3 guard the window's end state (180 tools,
+// scoped leg. Checks 1-3 guard the window's end state (196 tools,
 // Batch 56 modes, gate completeness); checks 4-6 pin this lane's
 // fixes (redacted-diag error log, RO-Crate verify reachability,
 // whats-new R-script wording).
@@ -21,28 +21,28 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry = hub dispatch = MCP cases/examples (180, kind-consistent)", () => {
+check("registry = hub dispatch = MCP cases/examples (196, kind-consistent)", () => {
   const ids = WORKBENCH_TOOLS.map((t) => t.id);
-  assert.equal(ids.length, 180);
-  assert.equal(new Set(ids).size, 180);
+  assert.equal(ids.length, 196);
+  assert.equal(new Set(ids).size, 196);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
   assert.equal(byCategory.get("Pharmacology & Assays"), 24);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 48);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 56);
   assert.equal(byCategory.get("Clinical & Method Comparison"), 19);
-  assert.equal(byCategory.get("Statistics & Power"), 83);
+  assert.equal(byCategory.get("Statistics & Power"), 91);
   assert.equal(byCategory.get("Publishing & QC"), 6);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
   const dialogMounts = [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(panelCases.length, 119, "hub panel cases");
-  assert.equal(dialogMounts.length, 61, "hub dialog mounts");
+  assert.equal(panelCases.length, 127, "hub panel cases");
+  assert.equal(dialogMounts.length, 69, "hub dialog mounts");
   const calc = src("src/lib/workbench-calculator.ts");
   const mcpCases = [...calc.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
-  assert.equal(mcpCases.length, 180, "MCP adapter cases");
-  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 180, "MCP examples");
+  assert.equal(mcpCases.length, 196, "MCP adapter cases");
+  assert.equal(Object.keys(WORKBENCH_MCP_EXAMPLES).length, 196, "MCP examples");
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.includes(tool.id), `hub panel ${tool.id}`);
     else assert.ok(dialogMounts.includes(tool.id), `hub dialog ${tool.id}`);

@@ -28064,6 +28064,7 @@ check("seq 551: the scoped gate runs named legs with cargo first, a shared claim
     "gibson-assembly-calc": "test:gibson-assembly-calc",
     "itc-thermodynamics-calc": "test:itc-thermodynamics-calc",
     sweep182: "test:sweep182",
+    sweep183: "test:sweep183",
     "mantel-matrix-test": "test:mantel-matrix-test",
     "empirical-bayes-shrinkage": "test:empirical-bayes-shrinkage",
     "transfection-ddct-calc": "test:transfection-ddct-calc",

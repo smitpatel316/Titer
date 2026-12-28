@@ -69,14 +69,14 @@ export function AppStateDialogs() {
   // so the "Include scrubbed error log" checkbox bundled nothing
   // (sweep 183 E). `action` (the project title) and `extended`
   // (local-only detail) never enter the bundle.
-  const [diagErrorLog, setDiagErrorLog] = React.useState<string[]>([]);
+  const [errorLogLines, setErrorLogLines] = React.useState<string[]>([]);
   React.useEffect(() => {
     if (kind !== "redacted-diag" || !isNative) return;
     let cancelled = false;
     void mcpErrorLog()
       .then((entries) => {
         if (cancelled) return;
-        setDiagErrorLog(
+        setErrorLogLines(
           entries.map(
             (e) =>
               `${new Date(e.ts).toISOString()} ${e.kind} ${e.error_type}: ${e.message}` +
@@ -85,7 +85,7 @@ export function AppStateDialogs() {
         );
       })
       .catch(() => {
-        if (!cancelled) setDiagErrorLog([]);
+        if (!cancelled) setErrorLogLines([]);
       });
     return () => {
       cancelled = true;
@@ -270,7 +270,7 @@ export function AppStateDialogs() {
               rootOrder: state.rootOrder,
               childOrder: state.childOrder,
             },
-            errorLog: diagErrorLog,
+            errorLog: errorLogLines,
           }}
           forbiddenTokens={[
             ...(state.filePath ? [state.filePath, fileName(state.filePath)] : []),
