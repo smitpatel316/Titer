@@ -2418,6 +2418,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Linear-up/log-down trapezoidal AUC/AUMC, terminal λ_z & t½, MRT, CL, Vss, steady-state accumulation, and FDA/EMA extrapolation QC.",
     keywords: ["nca", "noncompartmental", "auc", "aumc", "mrt", "vss", "clearance", "steady-state", "pharmacokinetics"],
   },
+  {
+    id: "farrington-manning-ni",
+    title: "Farrington-Manning NI & Equivalence (Two Proportions)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Constrained-MLE score test for non-inferiority & equivalence of two independent proportions (RD/RR) with Miettinen-Nurminen CIs and sample size.",
+    keywords: ["farrington", "manning", "miettinen", "nurminen", "non-inferiority", "equivalence", "risk difference", "risk ratio"],
+  },
+  {
+    id: "games-howell-posthoc",
+    title: "Games-Howell Unequal-Variance Post-Hoc Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "All-pairs heteroscedastic post-hoc test using Welch-Satterthwaite df, Studentized Range q p-values, simultaneous CIs, and compact letter display.",
+    keywords: ["games-howell", "post-hoc", "welch", "heteroscedastic", "studentized range", "tukey", "cld", "pairwise"],
+  },
+  {
+    id: "restriction-digest-mix",
+    title: "Restriction Digest Master Mix & Glycerol QC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Single/double restriction digest master mix scaling, star-activity glycerol ceiling (<= 5%) check, and fragment molar-end stoichiometry.",
+    keywords: ["restriction digest", "enzyme", "cutsmart", "glycerol", "star activity", "pmol ends", "ligation", "cloning"],
+  },
+  {
+    id: "pkpd-effect-compartment",
+    title: "PK/PD Effect Compartment (ke0) & Driver Indices",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Sheiner ke0 biophase equilibration lag, Dayneka indirect response turnover (R0, Rss), and fCmax/MIC, fAUC/MIC, fT>MIC% driver indices.",
+    keywords: ["pkpd", "effect compartment", "biophase", "ke0", "indirect response", "turnover", "mic", "ft>mic"],
+  },
 ];
 
 export function searchWorkbenchTools(
