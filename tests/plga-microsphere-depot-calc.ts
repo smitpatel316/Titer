@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePlgaLoading, computePlgaHiguchiRelease, computePlgaDepotDose } from "../src/lib/plga-microsphere-depot-calc";
+const l = computePlgaLoading({ drugMg: 50, polymerMg: 450, actualLoadingPct: 8 });
+assert.ok(l.ok && l.theoreticalLoadingPct === 10 && l.encapsulationEfficiencyPct === 80);
+const h = computePlgaHiguchiRelease({ kHPctPerSqrtDay: 10, days: 25 });
+assert.ok(h.ok && h.releasedPct === 50 && h.t50Days === 25 && h.t90Days === 81);
+const d = computePlgaDepotDose({ targetMgPerDay: 1, durationDays: 30, loadingPct: 10 });
+assert.ok(d.ok && d.drugMg === 30 && d.microsphereMg === 300);
+assert.ok(!computePlgaDepotDose({ targetMgPerDay: 1, durationDays: 30, loadingPct: 0 }).ok);
+console.log("1/1 plga-microsphere-depot-calc tests passed.");

@@ -39,8 +39,8 @@ const NEW_TOOLS = [
   ["itc-thermodynamics", "dialog", "Molecular & Wet Lab"],
 ] as const;
 
-check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (352 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 352);
+check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (368 total)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 368);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);

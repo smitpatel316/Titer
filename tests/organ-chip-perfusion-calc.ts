@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeChipWallShear, computeChipResidenceTime, computeChipOxygenDelivery } from "../src/lib/organ-chip-perfusion-calc";
+const s = computeChipWallShear({ flowUlMin: 60, widthMm: 1, heightUm: 100 });
+assert.ok(s.ok && Math.abs(s.shearPa - 0.6) < 1e-9 && Math.abs(s.shearDynCm2 - 6) < 1e-9);
+const r = computeChipResidenceTime({ flowUlMin: 10, widthMm: 1, heightUm: 100, lengthMm: 20 });
+assert.ok(r.ok && r.channelVolUl === 2 && r.residenceMin === 0.2);
+const o = computeChipOxygenDelivery({ flowUlMin: 60, inletO2Um: 200, cellCount: 2e6 });
+assert.ok(o.ok && o.oxygenNmolMin === 12 && o.perMillionCellsNmolMin === 6);
+assert.ok(!computeChipWallShear({ flowUlMin: 0, widthMm: 1, heightUm: 100 }).ok);
+console.log("1/1 organ-chip-perfusion-calc tests passed.");

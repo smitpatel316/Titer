@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDpiBlendRatio, computeDpiEmittedFineDose, computeUsp905AcceptanceValue } from "../src/lib/inhaled-dry-powder-blending-calc";
+const b = computeDpiBlendRatio({ doseMg: 25, drugPct: 4, finesPctOfCarrier: 10 });
+assert.ok(b.ok && Math.abs(b.finesMg - 2.4) < 1e-9 && Math.abs(b.carrierMg - 21.6) < 1e-9);
+const e = computeDpiEmittedFineDose({ nominalMg: 1, emittedPct: 80, fineParticleFractionPct: 50 });
+assert.ok(e.ok && e.emittedMg === 0.8 && e.fineParticleMg === 0.4);
+const u = computeUsp905AcceptanceValue({ unitsPctLabel: [98,99,100,101,102,99,100,101,98,102] });
+assert.ok(u.ok && u.passesStage1 && u.acceptanceValue < 15);
+assert.ok(!computeUsp905AcceptanceValue({ unitsPctLabel: [100,100,100] }).ok);
+console.log("1/1 inhaled-dry-powder-blending-calc tests passed.");

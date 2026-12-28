@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeVanElteren, parseStratifiedWilcoxonText } from "../src/stats/grouped/van-elteren-stratified-wilcoxon";
+const p = parseStratifiedWilcoxonText("A: 5.1,5.4,5.2,5.6\nB: 6.1,6.4,6.2,6.6\nA: 7.0,7.3,7.1\nB: 8.0,8.2,8.4");
+assert.ok(p.ok && p.strata.length === 2);
+const r = computeVanElteren({ strata: p.strata });
+assert.ok(r.ok && r.z < -2 && r.pTwoSided < 0.05);
+const same = computeVanElteren({ strata: [{ a: [1,2,3], b: [1,2,3] }, { a: [4,5,6], b: [4,5,6] }] });
+assert.ok(same.ok && Math.abs(same.z) < 1e-9 && same.pTwoSided > 0.99);
+assert.ok(!parseStratifiedWilcoxonText("A: 1,2\nB: 3,4").ok);
+console.log("1/1 van-elteren-stratified-wilcoxon tests passed.");
