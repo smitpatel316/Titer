@@ -26,11 +26,14 @@ export function parseIsrPairsText(
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: original, repeat.` };
     }
+    // Header row only when BOTH columns are non-numeric labels; a corrupt
+    // first data row ("bad, 0.1") must error, not be silently dropped.
     if (
       i === 0 &&
-      !/^-?\d/.test(parts[0]) &&
-      /[a-zA-Z]/.test(parts[0]) &&
-      !/^(nan|inf)/i.test(parts[0])
+      parts.every(
+        (part) =>
+          !/^-?\d/.test(part) && /[a-zA-Z]/.test(part) && !/^(nan|inf)/i.test(part),
+      )
     ) {
       continue;
     }
@@ -86,6 +89,9 @@ export function computeMatrixRecovery(input: {
   const recoveryPct = (100 * preSpikeArea) / postSpikeArea;
   const processEfficiencyPct = (100 * preSpikeArea) / neatArea;
 
+    if (![matrixFactor, matrixEffectPct, recoveryPct, processEfficiencyPct, ...(isNormalizedMf !== null ? [isNormalizedMf] : [])].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     matrixFactor,
@@ -144,6 +150,9 @@ export function computeLcmsCarryover(input: {
   }
   const overallPass = analytePass && (isPass ?? true);
 
+    if (![analyteCarryoverPct, ...(isCarryoverPct !== null ? [isCarryoverPct] : [])].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     analyteCarryoverPct,

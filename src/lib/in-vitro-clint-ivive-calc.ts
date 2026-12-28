@@ -41,6 +41,9 @@ export function computeMicrosomalClint(input: {
   const clintUUlMinMg = clintAppUlMinMg / fuInc;
   const clintLiverMlMinKg = (clintUUlMinMg / 1000) * mppgl * liverWeightGKg;
 
+    if (![kelPerMin, clintAppUlMinMg, clintUUlMinMg, clintLiverMlMinKg].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     kelPerMin,
@@ -50,7 +53,7 @@ export function computeMicrosomalClint(input: {
     tableData: {
       columns: ["Metric", "Value", "Units"],
       rows: [
-        ["Elimination k_el", kelPerMin.toFixed(4), "min⁻¹"],
+        ["Elimination k_el", kelPerMin < 0.0001 ? kelPerMin.toExponential(2) : kelPerMin.toFixed(4), "min⁻¹"],
         ["CLint,app", clintAppUlMinMg.toFixed(2), "µL/min/mg"],
         ["CLint,u (corrected)", clintUUlMinMg.toFixed(2), "µL/min/mg"],
         ["Scaled Liver CLint", clintLiverMlMinKg.toFixed(2), "mL/min/kg"],
@@ -95,6 +98,9 @@ export function computeWellStirredCl(input: {
   const extractionClass: "Low" | "Moderate" | "High" =
     extractionRatio < 0.3 ? "Low" : extractionRatio <= 0.7 ? "Moderate" : "High";
 
+    if (![fuBlood, clHepMlMinKg, extractionRatio, fhOral].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     fuBlood,
@@ -108,7 +114,7 @@ export function computeWellStirredCl(input: {
         ["Hepatic Blood CLH", clHepMlMinKg.toFixed(2), "mL/min/kg"],
         ["Extraction Ratio (EH)", extractionRatio.toFixed(3), extractionClass],
         ["Hepatic Availability (FH)", `${(100 * fhOral).toFixed(1)}%`, "1 − EH"],
-        ["Blood fu,b", fuBlood.toFixed(4), "fu,p / RB"],
+        ["Blood fu,b", fuBlood < 0.0001 ? fuBlood.toExponential(2) : fuBlood.toFixed(4), "fu,p / RB"],
       ],
     },
   };
@@ -135,6 +141,9 @@ export function computeAustinFuMic(input: {
   const fuMic = 1 / (1 + proteinMgMl * Math.pow(10, exp));
   const nsbPct = (1 - fuMic) * 100;
 
+    if (![fuMic, nsbPct].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     fuMic,
@@ -142,7 +151,7 @@ export function computeAustinFuMic(input: {
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["Predicted fu,mic", fuMic.toFixed(4), "Hallifax–Houston"],
+        ["Predicted fu,mic", fuMic < 0.0001 ? fuMic.toExponential(2) : fuMic.toFixed(4), "Hallifax–Houston"],
         ["Nonspecific Binding", `${nsbPct.toFixed(1)}%`, `logP = ${logP}, [P] = ${proteinMgMl} mg/mL`],
       ],
     },

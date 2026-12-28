@@ -26,11 +26,14 @@ export function parseAnisotropyCurveText(
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: [Protein](nM), r.` };
     }
+    // Header row only when BOTH columns are non-numeric labels; a corrupt
+    // first data row ("bad, 0.1") must error, not be silently dropped.
     if (
       i === 0 &&
-      !/^-?\d/.test(parts[0]) &&
-      /[a-zA-Z]/.test(parts[0]) &&
-      !/^(nan|inf)/i.test(parts[0])
+      parts.every(
+        (part) =>
+          !/^-?\d/.test(part) && /[a-zA-Z]/.test(part) && !/^(nan|inf)/i.test(part),
+      )
     ) {
       continue;
     }
@@ -87,9 +90,13 @@ export function computeAnisotropyPolarization(input: {
     const den = qRatio * (rBound - anisotropy) + (anisotropy - rFree);
     if (Math.abs(den) > 1e-12) {
       boundFraction = num / den;
+      if (!Number.isFinite(boundFraction)) boundFraction = null;
     }
   }
 
+    if (![anisotropy, polarizationMp, totalIntensity].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     anisotropy,
@@ -104,6 +111,12 @@ export function computeAnisotropyPolarization(input: {
         ["Total Intensity (I∥ + 2GI⊥)", totalIntensity.toFixed(1), "RFU"],
         ...(boundFraction !== null
           ? [["Bound Fraction (fb)", `${(100 * boundFraction).toFixed(1)}%`, `Q = ${qRatio}`]]
+          : []),
+        ...(boundFraction !== null && (boundFraction < 0 || boundFraction > 1)
+          ? [["Warning", "fb outside [0, 1]", "r outside [rFree, rBound]; check endpoints"]]
+          : []),
+        ...(rFree !== undefined && rBound !== undefined && boundFraction === null
+          ? [["Warning", "fb undefined", "Q(rBound − r) + (r − rFree) ≈ 0"]]
           : []),
       ],
     },
@@ -205,6 +218,9 @@ export function fitAnisotropyKd(input: {
   const pBound = (3 * rBound) / (2 + rBound);
   const deltaMp = 1000 * (pBound - pFree);
 
+    if (![kdNm, r2, deltaMp].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     kdNm,
@@ -213,7 +229,7 @@ export function fitAnisotropyKd(input: {
     tableData: {
       columns: ["Metric", "Value", "Units"],
       rows: [
-        ["Dissociation Constant (Kd)", kdNm.toFixed(2), "nM"],
+        ["Dissociation Constant (Kd)", kdNm < 0.01 ? kdNm.toExponential(2) : kdNm.toFixed(2), "nM"],
         ["Fit R²", r2.toFixed(4), `${points.length} pts`],
         ["Assay Window (ΔmP)", deltaMp.toFixed(1), "mP"],
       ],
@@ -260,6 +276,9 @@ export function computePerrinHydrodynamics(input: {
   const volCm3 = (4 / 3) * Math.PI * Math.pow(rhM * 100, 3);
   const approxMwKda = (volCm3 * 6.02214076e23) / (1.03 * 1000);
 
+    if (![thetaNs, rhNm, approxMwKda].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     thetaNs,

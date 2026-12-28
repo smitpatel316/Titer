@@ -44,6 +44,9 @@ export function computeGradientScale(input: {
   const ldp2 = (len2Mm * 1000) / dp2Um;
   const pressureRatio = (flow2MlMin / flow1MlMin) * (len2Mm / len1Mm) * (1 / areaRatio) * ((dp1Um * dp1Um) / (dp2Um * dp2Um));
 
+    if (![flow2MlMin, gradTime2Min, injVol2Ul, ldp1, ldp2, pressureRatio].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     flow2MlMin,
@@ -108,6 +111,9 @@ export function computeDwellVolume(input: {
   const gradientVolCv = (flowMlMin * gradTimeMin) / columnVoidVolMl;
   const slopePctBPerCv = (endPctB - startPctB) / gradientVolCv;
 
+    if (![columnVoidVolMl, t0Min, dwellTimeMin, gradientVolCv, slopePctBPerCv].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     columnVoidVolMl,
@@ -167,6 +173,9 @@ export function computeMobilePhasePrep(input: {
       ? 0.89 * (1 - f) + 0.34 * f + 0.45 * f * (1 - f)
       : 0.89 * (1 - f) + 0.54 * f + 3.4 * f * (1 - f);
 
+    if (![organicVolMl, aqueousVolMl, saltMassMg, estViscosityCp].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     organicType,

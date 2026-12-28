@@ -33,6 +33,9 @@ export function computeEnzymeKcat(input: {
   const effPerMSec = kcatPerSec / (kmUm * 1e-6);
   const turnoverMs = 1000 / kcatPerSec;
 
+    if (![vmaxNmPerSec, kcatPerSec, effPerMSec, turnoverMs].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     vmaxNmPerSec,
@@ -42,7 +45,7 @@ export function computeEnzymeKcat(input: {
     tableData: {
       columns: ["Metric", "Value", "Units"],
       rows: [
-        ["Turnover number (kcat)", kcatPerSec.toFixed(2), "s⁻¹"],
+        ["Turnover number (kcat)", kcatPerSec < 0.01 ? kcatPerSec.toExponential(2) : kcatPerSec.toFixed(2), "s⁻¹"],
         ["Catalytic efficiency (kcat/Km)", effPerMSec.toExponential(2), "M⁻¹·s⁻¹"],
         ["Turnover time (1/kcat)", turnoverMs.toFixed(2), "ms"],
         ["Vmax", vmaxNmPerSec.toFixed(2), "nM/s"],
@@ -75,6 +78,9 @@ export function computeKcatFromSpecAct(input: {
   const kcatPerSec = (specActUMg * mwKda) / (60 * nSites);
   const kcatPerMin = kcatPerSec * 60;
 
+    if (![kcatPerSec, kcatPerMin].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     kcatPerSec,
@@ -82,7 +88,7 @@ export function computeKcatFromSpecAct(input: {
     tableData: {
       columns: ["Metric", "Value", "Units"],
       rows: [
-        ["kcat (per site)", kcatPerSec.toFixed(2), "s⁻¹"],
+        ["kcat (per site)", kcatPerSec < 0.01 ? kcatPerSec.toExponential(2) : kcatPerSec.toFixed(2), "s⁻¹"],
         ["kcat (per minute)", kcatPerMin.toFixed(1), "min⁻¹"],
         ["Active sites", String(nSites), "sites/mol"],
       ],
@@ -114,9 +120,14 @@ export function computeMorrisonKi(input: {
     return { ok: false, error: "IC50, Km, and [E] must be > 0; [S] must be ≥ 0." };
   }
   const kiCpNm = ic50Nm / (1 + substrateUm / kmUm);
-  const kiMorrisonNm = ic50Nm > enzymeNm / 2 ? ic50Nm - enzymeNm / 2 : null;
+  // Morrison: IC50 = Ki(1 + [S]/Km) + [E]/2, so the substrate factor
+  // divides the tight-binding term too (not IC50 - [E]/2 alone).
+  const kiMorrisonNm = ic50Nm > enzymeNm / 2 ? (ic50Nm - enzymeNm / 2) / (1 + substrateUm / kmUm) : null;
   const tightBinding = enzymeNm >= 0.1 * ic50Nm;
 
+    if (![kiCpNm].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     kiCpNm,
@@ -126,7 +137,7 @@ export function computeMorrisonKi(input: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
         ["Cheng–Prusoff Ki", `${kiCpNm.toFixed(2)} nM`, "competitive"],
-        ["Morrison Ki*", kiMorrisonNm !== null ? `${kiMorrisonNm.toFixed(2)} nM` : "— (IC50 ≤ [E]/2)", "IC50 − [E]/2"],
+        ["Morrison Ki*", kiMorrisonNm !== null ? `${kiMorrisonNm.toFixed(2)} nM` : "— (IC50 ≤ [E]/2)", "(IC50 − [E]/2) / (1 + [S]/Km)"],
         ["Tight-binding flag", tightBinding ? "Yes ([E] ≥ 0.1×IC50)" : "No (classic)", `[E] = ${enzymeNm} nM`],
       ],
     },

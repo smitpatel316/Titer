@@ -26,6 +26,9 @@ export function computeStainingIndex(input: {
     return { ok: false, error: "Positive median must exceed negative median (no resolved positive population)." };
   const stainingIndex = (posMedian - negMedian) / (2 * negRsd);
   const separation = (posMedian - negMedian) / negRsd;
+    if (![stainingIndex, separation].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true, stainingIndex, separation,
     tableData: {
@@ -63,6 +66,9 @@ export function computeSpillover(input: {
   // spillover coefficient times the primary signal spread.
   const spreadingSd = Math.sqrt(secondaryNegRsd ** 2 + (spill * primaryRsd) ** 2);
   const resolutionLossPct = (spreadingSd / secondaryNegRsd - 1) * 100;
+    if (![spill, spreadingSd, resolutionLossPct].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true, spilloverPct: spill * 100, spreadingSd, resolutionLossPct,
     tableData: {
