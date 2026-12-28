@@ -160,6 +160,12 @@ export function fitOrdinalLogistic(xs: number[], ys: number[]): OrdinalLogisticR
   if (K < 3) {
     return { ok: false, error: "At least 3 distinct ordered integer levels are required." };
   }
+  if (n <= K) {
+    return {
+      ok: false,
+      error: `Too few observations (${n}) for ${K} ordinal levels: the ${K} parameters (cutpoints + slope) would saturate the data.`,
+    };
+  }
   const levelMap = new Map(levels.map((l, idx) => [l, idx]));
   const yIdx = ys.map((y) => levelMap.get(y)!);
   const counts = new Array<number>(K).fill(0);
@@ -172,6 +178,29 @@ export function fitOrdinalLogistic(xs: number[], ys: number[]): OrdinalLogisticR
     return { ok: false, error: "Predictor x must have positive variance." };
   }
   const zs = xs.map((x) => (x - mx) / sx);
+
+  // (Quasi-)complete separation: level x-ranges ordered without overlap
+  // makes the proportional-odds slope diverge to +/-Infinity; there is no
+  // finite MLE to report (unlike Firth, this suite has no penalization).
+  const minX = new Array<number>(K).fill(Infinity);
+  const maxX = new Array<number>(K).fill(-Infinity);
+  for (let i = 0; i < n; i++) {
+    if (xs[i] < minX[yIdx[i]]) minX[yIdx[i]] = xs[i];
+    if (xs[i] > maxX[yIdx[i]]) maxX[yIdx[i]] = xs[i];
+  }
+  let separatedInc = true;
+  let separatedDec = true;
+  for (let j = 0; j + 1 < K; j++) {
+    if (!(maxX[j] <= minX[j + 1])) separatedInc = false;
+    if (!(minX[j] >= maxX[j + 1])) separatedDec = false;
+  }
+  if (separatedInc || separatedDec) {
+    return {
+      ok: false,
+      error:
+        "Ordinal levels are (quasi-)completely separated by x, so the proportional-odds slope diverges and no finite MLE exists.",
+    };
+  }
 
   // Null log-likelihood
   let llNull = 0;
@@ -258,17 +287,38 @@ export function fitOrdinalLogistic(xs: number[], ys: number[]): OrdinalLogisticR
   const rawParams = [...thresholds, beta];
   const logLik = llRaw(xs, rawParams);
 
-  const Hraw = centralHess((p) => llRaw(xs, p), rawParams, 1e-4);
-  const info = Hraw.map((row) => row.map((v) => -v));
+  // Covariance in the standardized parameterization, then rescale: a
+  // fixed absolute Hessian step on raw parameters is not scale-invariant
+  // (x rescaled by 1e6 or 1e-6 makes the step swamp or vanish against
+  // beta), which silently produced seBeta = 0, p = 1 and a degenerate CI.
+  const Hstd = centralHess((p) => llRaw(zs, p), stdParams, 1e-4);
+  const info = Hstd.map((row) => row.map((v) => -v));
   const cov = invertMatrix(info);
-  const rawVar = cov ? cov[K - 1][K - 1] : NaN;
-  const seBeta = Number.isFinite(rawVar) && rawVar > 0 ? Math.sqrt(rawVar) : 0;
-  const zStat = seBeta > 0 ? beta / seBeta : 0;
-  const pValue = seBeta > 0 ? 2 * (1 - normalCdf(Math.abs(zStat))) : 1;
-  const oddsRatio = Math.exp(beta);
-  const orCiLow = Math.exp(beta - 1.95996398454 * seBeta);
-  const orCiHigh = Math.exp(beta + 1.95996398454 * seBeta);
-  const pseudoR2 = llNull < 0 ? 1 - logLik / llNull : 0;
+  const rawVar = cov ? cov[K - 1][K - 1] / (sx * sx) : NaN;
+  if (
+    !Number.isFinite(beta) ||
+    !Number.isFinite(logLik) ||
+    !thresholds.every(Number.isFinite) ||
+    !(rawVar > 0) ||
+    !Number.isFinite(rawVar)
+  ) {
+    return {
+      ok: false,
+      error:
+        "Ordinal fit did not yield a finite estimate with estimable standard errors (singular information matrix); no Wald inference is reported.",
+    };
+  }
+  const seBeta = Math.sqrt(rawVar);
+  const zStat = beta / seBeta;
+  const pValue = 2 * (1 - normalCdf(Math.abs(zStat)));
+  // Cap the exponent symmetrically (as in the Firth suite) so the OR and
+  // its CI stay finite and ordered even when |beta| is huge purely
+  // because x is measured on a tiny scale.
+  const clampExp = (v: number) => Math.exp(Math.min(Math.max(v, -50), 50));
+  const oddsRatio = clampExp(beta);
+  const orCiLow = clampExp(beta - 1.95996398454 * seBeta);
+  const orCiHigh = clampExp(beta + 1.95996398454 * seBeta);
+  const pseudoR2 = llNull < 0 ? Math.min(1, Math.max(0, 1 - logLik / llNull)) : 0;
   const aic = 2 * K - 2 * logLik;
 
   const rows: string[][] = [

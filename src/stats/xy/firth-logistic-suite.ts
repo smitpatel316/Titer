@@ -123,7 +123,9 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
   if (!(sx > 1e-12)) {
     return { ok: false, error: "Predictor x must have positive variance." };
   }
-  const completeSeparation = maxNeg < minPos || maxPos < minNeg;
+  // Include the quasi-complete case (ranges touching at a shared x):
+  // the unpenalized MLE diverges there too.
+  const completeSeparation = maxNeg <= minPos || maxPos <= minNeg;
   const zs = xs.map((x) => (x - mx) / sx);
 
   const penLogLik = (b0: number, b1: number): number => {
@@ -195,9 +197,17 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
   const seB1 = Math.sqrt(rawInfo.i00 / rawDet);
   const zB1 = seB1 > 0 ? b1 / seB1 : 0;
   const pValue = seB1 > 0 ? 2 * (1 - normalCdf(Math.abs(zB1))) : 1;
-  const oddsRatio = Math.exp(Math.min(b1, 50));
-  const orCiLow = Math.exp(Math.max(b1 - 1.95996398454 * seB1, -50));
-  const orCiHigh = Math.exp(Math.min(b1 + 1.95996398454 * seB1, 50));
+  // Cap the exponent symmetrically for the OR and both CI ends: the old
+  // one-sided caps inverted the CI (low > OR > high) whenever |b1| > 50,
+  // which happens purely from measuring x on a tiny scale.
+  const clampExp = (v: number) => Math.exp(Math.min(Math.max(v, -50), 50));
+  const oddsRatio = clampExp(b1);
+  const orCiLow = clampExp(b1 - 1.95996398454 * seB1);
+  const orCiHigh = clampExp(b1 + 1.95996398454 * seB1);
+  // curPenLl is the penalized log-likelihood in the standardized-z
+  // parameterization; det(I) picks up a factor 1/sx^2 under z = (x-mx)/sx,
+  // so the raw-x penalized log-likelihood is larger by log(sx).
+  const llPenalized = curPenLl + Math.log(sx);
 
   return {
     ok: true,
@@ -211,7 +221,7 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
     oddsRatio,
     orCiLow,
     orCiHigh,
-    llPenalized: curPenLl,
+    llPenalized,
     completeSeparation,
     iterations,
     tableData: {
@@ -221,7 +231,7 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
         ["Slope (β1)", b1.toFixed(4), `SE = ${seB1.toFixed(4)}`],
         ["Odds Ratio (per +1 x)", oddsRatio.toFixed(3), `95% CI [${orCiLow.toFixed(3)}, ${orCiHigh.toFixed(3)}]`],
         ["Wald z / p-value", zB1.toFixed(3), pValue < 1e-4 ? pValue.toExponential(2) : pValue.toFixed(4)],
-        ["Separation detected", completeSeparation ? "Yes (Firth stabilized)" : "No", `ll* = ${curPenLl.toFixed(2)}`],
+        ["Separation detected", completeSeparation ? "Yes (Firth stabilized)" : "No", `ll* = ${llPenalized.toFixed(2)}`],
       ],
     },
   };

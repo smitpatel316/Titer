@@ -37,7 +37,7 @@ export function QnmrPurityDialog({
   const [targetMg, setTargetMg] = useState("10.0");
 
   const [t1, setT1] = useState("3.0");
-  const [tr, setTr] = useState("5.0");
+  const [tr, setTr] = useState("17.0");
   const [d1, setD1] = useState("15.0");
 
   const purityRes = useMemo(() => {

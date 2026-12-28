@@ -36,8 +36,20 @@ export function computeQnmrPurity(input: {
   if (purityStdPct > 100) {
     return { ok: false, error: "Standard purity must be ≤ 100%." };
   }
+  if (!Number.isInteger(nX) || !Number.isInteger(nStd)) {
+    return { ok: false, error: "Proton counts N_x and N_std must be positive integers." };
+  }
   const molarRatio = (ix / nX) / (istd / nStd);
   const purityPct = molarRatio * (mwX / mwStd) * (massStdMg / massXMg) * purityStdPct;
+  if (!Number.isFinite(molarRatio) || !Number.isFinite(purityPct)) {
+    return { ok: false, error: "qNMR result is out of range (overflow); check integral/mass magnitudes." };
+  }
+  if (purityPct > 100) {
+    // A w/w purity above 100% is physically impossible; exporting it
+    // silently manufactures a purity. It signals inconsistent
+    // integrals, proton counts, MWs, or masses.
+    return { ok: false, error: `Computed qNMR purity (${purityPct.toFixed(2)}%) exceeds 100% w/w; check integrals, proton counts, MWs, and masses.` };
+  }
 
   return {
     ok: true,
@@ -81,6 +93,13 @@ export function computeQnmrPotency(input: {
   }
   const anhydrousPct = asIsPct / (1 - (waterPct + solventPct) / 100);
   const weighMg = targetActiveMg / (asIsPct / 100);
+  if (!Number.isFinite(anhydrousPct) || !Number.isFinite(weighMg)) {
+    return { ok: false, error: "Potency result is out of range (overflow); check input magnitudes." };
+  }
+  if (anhydrousPct > 100) {
+    // as-is purity plus volatiles cannot exceed 100% of the sample mass.
+    return { ok: false, error: `Anhydrous purity (${anhydrousPct.toFixed(2)}%) exceeds 100%: as-is purity + water + solvent must be ≤ 100%.` };
+  }
 
   return {
     ok: true,
@@ -120,10 +139,19 @@ export function computeQnmrRelaxation(input: {
   if (t1Sec <= 0 || trSec <= 0 || d1Sec < 0) {
     return { ok: false, error: "T1 > 0, TR > 0, and d1 ≥ 0 seconds are required." };
   }
+  if (d1Sec > trSec) {
+    // Repetition time TR = acquisition time + relaxation delay d1, so
+    // d1 cannot exceed TR; the old defaults (TR 5 s, d1 15 s) claimed
+    // 99.3% recovery inside a 5 s repetition.
+    return { ok: false, error: "Relaxation delay d1 cannot exceed repetition time TR (TR = acquisition + d1)." };
+  }
   const ernstDeg = (180 / Math.PI) * Math.acos(Math.exp(-trSec / t1Sec));
   const recoveryPct = 100 * (1 - Math.exp(-d1Sec / t1Sec));
   const delay5T1Sec = 5 * t1Sec;
   const delay7T1Sec = 7 * t1Sec;
+  if (![ernstDeg, recoveryPct, delay5T1Sec, delay7T1Sec].every(Number.isFinite)) {
+    return { ok: false, error: "Relaxation result is out of range (overflow); check T1 magnitude." };
+  }
 
   return {
     ok: true,

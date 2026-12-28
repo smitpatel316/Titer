@@ -434,6 +434,13 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/kalman-filter-smoother.ts:parseSeries": "one pasted panel table/list",
   "src/stats/xy/ordinal-logistic-suite.ts:parseStrictFinite": "one panel field",
   "src/stats/xy/ordinal-logistic-suite.ts:parseOrdinalText": "one pasted panel table/list",
+  "src/stats/multiple/mantel-matrix-test.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/mantel-matrix-test.ts:parseMatrixText": "one pasted panel table/list",
+  "src/stats/multiple/empirical-bayes-shrinkage.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/empirical-bayes-shrinkage.ts:parseEstimateText": "one pasted panel table/list",
+  "src/lib/transfection-ddct-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/buffer-ionic-strength-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/buffer-ionic-strength-calc.ts:parseIonText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -31,16 +31,22 @@ export function parseNumberList(
 
 function meanAndSd(arr: number[]): { mean: number; sd: number } {
   const n = arr.length;
-  const mean = arr.reduce((s, v) => s + v, 0) / n;
-  const ss = arr.reduce((s, v) => s + (v - mean) * (v - mean), 0);
-  const sd = Math.sqrt(ss / (n - 1));
-  return { mean, sd };
+  // Scale by max |value| first: naive sums/squares overflow to
+  // Infinity/NaN for large-but-finite wells (e.g. 1e200), turning a
+  // huge separation into SSMD 0 / Z' -Infinity. Results are
+  // scale-invariant, so rescale at the end.
+  const scale = arr.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (scale === 0) return { mean: 0, sd: 0 };
+  const scaled = arr.map((v) => v / scale);
+  const meanS = scaled.reduce((s, v) => s + v, 0) / n;
+  const ss = scaled.reduce((s, v) => s + (v - meanS) * (v - meanS), 0);
+  return { mean: meanS * scale, sd: Math.sqrt(ss / (n - 1)) * scale };
 }
 
 function medianOf(arr: number[]): number {
   const sorted = arr.slice().sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 === 1 ? sorted[mid] : sorted[mid - 1] / 2 + sorted[mid] / 2;
 }
 
 export type ZPrimeResult =
@@ -76,9 +82,20 @@ export function computeZPrime(pos: number[], neg: number[]): ZPrimeResult {
     return { ok: false, error: "Control SDs must be > 0." };
   }
   const zPrime = 1 - (3 * (sdPos + sdNeg)) / gap;
-  const sToB = meanNeg !== 0 ? meanPos / meanNeg : null;
+  // S/B is only meaningful for positive raw signals; with
+  // background-subtracted (negative) means it produced huge/negative
+  // ratios instead of "not applicable".
+  const sToBRaw = meanPos > 0 && meanNeg > 0 ? meanPos / meanNeg : null;
+  const sToB = sToBRaw !== null && Number.isFinite(sToBRaw) ? sToBRaw : null;
   const sToN = gap / sdNeg;
-  const signalWindow = (gap - 3 * (sdPos + sdNeg)) / sdPos;
+  // Signal window denominator is the SD of the HIGH signal, whichever
+  // control that is; using sdPos unconditionally inflated SW for
+  // inhibition assays (positive control = low signal).
+  const sdHigh = meanPos > meanNeg ? sdPos : sdNeg;
+  const signalWindow = (gap - 3 * (sdPos + sdNeg)) / sdHigh;
+  if (![zPrime, sToN, signalWindow].every(Number.isFinite)) {
+    return { ok: false, error: "Z' result is out of range (overflow); check control magnitudes." };
+  }
   const grade =
     zPrime >= 0.5 ? "Excellent (≥0.5)" : zPrime >= 0 ? "Marginal (0–0.5)" : "Unusable (<0)";
 
@@ -99,7 +116,7 @@ export function computeZPrime(pos: number[], neg: number[]): ZPrimeResult {
         ["Z'-factor", zPrime.toFixed(4), grade],
         ["S/B ratio", sToB !== null ? sToB.toFixed(2) : "—", "mean+ / mean−"],
         ["S/N ratio", sToN.toFixed(2), "|Δmean| / SD−"],
-        ["Signal window (SW)", signalWindow.toFixed(2), "(|Δmean| − 3(SD++SD−))/SD+"],
+        ["Signal window (SW)", signalWindow.toFixed(2), "(|Δmean| − 3(SD++SD−))/SD(high)"],
       ],
     },
   };
@@ -123,11 +140,14 @@ export function computeSsmd(pos: number[], neg: number[]): SsmdResult {
   }
   const { mean: meanPos, sd: sdPos } = meanAndSd(pos);
   const { mean: meanNeg, sd: sdNeg } = meanAndSd(neg);
-  const denom = Math.sqrt(sdPos * sdPos + sdNeg * sdNeg);
+  const denom = Math.hypot(sdPos, sdNeg); // overflow-safe sqrt(sdP^2+sdN^2)
   if (!(denom > 0)) {
     return { ok: false, error: "Combined control variance must be > 0." };
   }
   const ssmd = (meanPos - meanNeg) / denom;
+  if (!Number.isFinite(ssmd)) {
+    return { ok: false, error: "SSMD result is out of range (overflow); check control magnitudes." };
+  }
   const absS = Math.abs(ssmd);
   const grade =
     absS >= 5 ? "Extremely Strong" : absS >= 3 ? "Strong" : absS >= 2 ? "Moderate" : "Weak";
@@ -172,6 +192,9 @@ export function computeHitCalling(
   if (!Number.isFinite(k) || k <= 0) {
     return { ok: false, error: "Threshold multiplier k must be finite and > 0." };
   }
+  if (direction !== "high" && direction !== "low") {
+    return { ok: false, error: `Hit direction must be "high" or "low", got "${String(direction)}".` };
+  }
   if (wells.some((v) => !Number.isFinite(v))) {
     return { ok: false, error: "All sample well values must be finite numbers." };
   }
@@ -185,7 +208,13 @@ export function computeHitCalling(
   const classicalCutoff = mean + sign * k * sd;
   const robustCutoff = med + sign * k * madScaled;
 
-  const isHit = (v: number, cut: number) => (direction === "high" ? v >= cut : v <= cut);
+  if (![classicalCutoff, robustCutoff].every(Number.isFinite)) {
+    return { ok: false, error: "Hit cutoff is out of range (overflow); check well magnitudes." };
+  }
+  // Strict exceedance: with SD = 0 or MAD = 0 (all/mostly identical
+  // wells) the cutoff equals the mean/median and >= / <= called every
+  // well a hit (100% hit rate on identical wells).
+  const isHit = (v: number, cut: number) => (direction === "high" ? v > cut : v < cut);
   const classicalHits = wells.filter((v) => isHit(v, classicalCutoff)).length;
   const robustHits = wells.filter((v) => isHit(v, robustCutoff)).length;
 

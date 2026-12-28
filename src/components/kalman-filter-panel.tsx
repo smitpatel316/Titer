@@ -99,7 +99,7 @@ export function KalmanFilterPanel({
               </div>
             </div>
             <div className="rounded bg-control p-2">
-              <div className="text-secondary">Innov. Log-Lik</div>
+              <div className="text-secondary">Cond. Log-Lik (t ≥ 2)</div>
               <div data-testid="kf-ll" className="text-regular-strong text-primary">
                 {result.logLik.toFixed(2)}
               </div>

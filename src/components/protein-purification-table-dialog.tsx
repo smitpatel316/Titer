@@ -185,6 +185,12 @@ export function ProteinPurificationTableDialog({
           </div>
         )}
 
+        {tab === "table" && tableRes.ok && tableRes.warnings.length > 0 && (
+          <div role="alert" data-testid="purif-warning" className="rounded bg-control p-2 text-support-red">
+            {tableRes.warnings.join(" ")}
+          </div>
+        )}
+
         {!activeResult.ok ? (
           <div role="alert" data-testid="purif-error" className="rounded bg-control p-2 text-support-red">
             {activeResult.error}

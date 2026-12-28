@@ -24,6 +24,7 @@ export type PurificationTableResult =
   | {
       ok: true;
       steps: PurificationStep[];
+      warnings: string[];
       finalFold: number;
       finalYieldPct: number;
       tableData: TableData;
@@ -45,11 +46,17 @@ export function computePurificationTable(text: string): PurificationTableResult 
     const concMgMl = parseStrictFinite(parts[2]);
     const actUMl = parseStrictFinite(parts[3]);
     if (volMl === null || concMgMl === null || actUMl === null) {
-      if (i === 0 && /[a-zA-Z]/.test(parts[1])) continue;
+      // Skip only a genuine header row (all three numeric fields non-numeric).
+      // A data row with one mistyped field (e.g. "100 mL") must error, not be
+      // silently dropped and shift the fold/yield baseline to the next step.
+      if (i === 0 && volMl === null && concMgMl === null && actUMl === null && /[a-zA-Z]/.test(parts[1])) continue;
       return { ok: false, error: `Line ${i + 1} contains invalid numeric values.` };
     }
-    if (volMl <= 0 || concMgMl <= 0 || actUMl <= 0) {
-      return { ok: false, error: `Line ${i + 1} volume, concentration, and activity must be > 0.` };
+    if (volMl <= 0 || concMgMl <= 0 || actUMl < 0) {
+      return { ok: false, error: `Line ${i + 1} volume and concentration must be > 0 and activity must be \u2265 0.` };
+    }
+    if (rawSteps.length === 0 && actUMl <= 0) {
+      return { ok: false, error: "First step activity must be > 0 (it is the fold/yield baseline)." };
     }
     rawSteps.push({ name: parts[0] || `Step ${i + 1}`, volMl, concMgMl, actUMl });
   }
@@ -70,10 +77,26 @@ export function computePurificationTable(text: string): PurificationTableResult 
     return { ...s, totalProtMg, totalActU, specActUMg, foldPurif, yieldPct };
   });
 
+  if (
+    steps.some(
+      (s) =>
+        ![s.totalProtMg, s.totalActU, s.specActUMg, s.foldPurif, s.yieldPct].every(Number.isFinite),
+    )
+  ) {
+    return { ok: false, error: "Computed purification values are not finite (inputs too large)." };
+  }
+  const warnings: string[] = [];
+  if (steps.some((s) => s.yieldPct > 100)) {
+    warnings.push("Yield exceeds 100% at one or more steps (possible inhibitor removal or assay error).");
+  }
   const last = steps[steps.length - 1];
+  if (last.foldPurif < 1) {
+    warnings.push("Final fold purification is below 1\u00d7 (specific activity fell vs the first step).");
+  }
   return {
     ok: true,
     steps,
+    warnings,
     finalFold: last.foldPurif,
     finalYieldPct: last.yieldPct,
     tableData: {
@@ -108,13 +131,23 @@ export function computeLysisYield(input: {
   cultureVolL: number;
 }): LysisYieldResult {
   const { pelletMassG, mlPerGram, totalTargetMg, cultureVolL } = input;
-  if (![pelletMassG, mlPerGram, totalTargetMg, cultureVolL].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "All lysis and culture volume inputs must be finite and > 0." };
+  if (
+    ![pelletMassG, mlPerGram, cultureVolL].every((v) => Number.isFinite(v) && v > 0) ||
+    !Number.isFinite(totalTargetMg) ||
+    totalTargetMg < 0
+  ) {
+    return {
+      ok: false,
+      error: "Pellet, buffer ratio, and culture volume must be finite and > 0; target mass must be \u2265 0.",
+    };
   }
   const bufferVolMl = pelletMassG * mlPerGram;
   const totalVolMl = bufferVolMl + pelletMassG;
   const yieldMgPerG = totalTargetMg / pelletMassG;
   const yieldMgPerL = totalTargetMg / cultureVolL;
+  if (![bufferVolMl, totalVolMl, yieldMgPerG, yieldMgPerL].every(Number.isFinite)) {
+    return { ok: false, error: "Computed lysis values are not finite (inputs too large)." };
+  }
 
   return {
     ok: true,
@@ -163,6 +196,9 @@ export function computeA280Concentration(input: {
   const concMgMl = (a280 * dilutionFactor) / (e01Pct * pathCm);
   const concUm = (concMgMl / mwKda) * 1000;
   const a260To280 = a260 / a280;
+  if (![concMgMl, concUm, a260To280].every(Number.isFinite)) {
+    return { ok: false, error: "Computed A280 values are not finite (inputs too large or too small)." };
+  }
   const purityStatus =
     a260To280 <= 0.65
       ? "Pure protein"
