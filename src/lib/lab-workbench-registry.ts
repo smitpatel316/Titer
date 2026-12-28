@@ -2578,6 +2578,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Steady-state Franz cell Fick flux Jss, Potts-Guy logKp/Jmax prediction, and lag-time membrane diffusivity.",
     keywords: ["transdermal", "fick", "flux", "potts-guy", "franz cell", "permeability", "lag time", "diffusivity"],
   },
+  {
+    id: "siegel-tukey-ansari",
+    title: "Siegel-Tukey & Ansari-Bradley Scale Tests",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric two-sample rank-dispersion tests (Ansari-Bradley AB, Siegel-Tukey ST with median alignment) plus variance ratio F.",
+    keywords: ["siegel-tukey", "ansari-bradley", "dispersion", "scale", "variance", "nonparametric", "rank"],
+  },
+  {
+    id: "mantel-haenszel-rr",
+    title: "Mantel-Haenszel Pooled Risk Ratio & Risk Difference",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Stratified 2x2 pooled RR_MH (Greenland-Robins 95% CI), RD_MH (Sato 95% CI), and Cochran's Q heterogeneity (I^2, p-value).",
+    keywords: ["mantel-haenszel", "risk ratio", "risk difference", "stratified", "greenland-robins", "sato", "heterogeneity"],
+  },
+  {
+    id: "cell-sorting-purity",
+    title: "FACS Cell Sorting Purity, Abort Rate & Yield",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Poisson droplet abort rate, purity recovery, target sort time/input cells, and nozzle-specific collection tube sheath volume.",
+    keywords: ["facs", "cell sorting", "purity", "poisson", "abort", "nozzle", "sheath", "flow cytometry"],
+  },
+  {
+    id: "first-in-human-mabel",
+    title: "FIH MABEL Receptor Occupancy, MRSD & Escalation",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "First-in-human MABEL starting dose from target RO% & Kd, NOAEL-based MRSD safety comparison, and modified Fibonacci dose escalation.",
+    keywords: ["mabel", "fih", "mrsd", "noael", "receptor occupancy", "dose escalation", "fibonacci", "first in human"],
+  },
 ];
 
 export function searchWorkbenchTools(

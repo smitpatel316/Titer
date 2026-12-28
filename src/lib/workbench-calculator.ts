@@ -322,6 +322,10 @@ import { computeHosmerLemeshowGof } from "../stats/contingency/hosmer-lemeshow-g
 import { computeControlChartXbarR } from "../stats/column/control-chart-xbar-r";
 import { computeBigDyeDilution, computeSangerPremix, computeSangerTilingCoverage } from "./sanger-sequencing-prep-calc";
 import { computeFickSteadyFlux, computeLagTimeDiffusivity, computePottsGuyKp } from "./transdermal-fick-flux-calc";
+import { computeSiegelTukeyAnsari } from "../stats/column/siegel-tukey-ansari";
+import { computeMantelHaenszelRr } from "../stats/contingency/mantel-haenszel-rr";
+import { computeCollectionTubeVol, computeDropletPoissonAbort, computeSortTimeYield } from "./cell-sorting-purity-calc";
+import { computeEscalationCohorts, computeMabelRoDose, computeMrsdSafetyMargin } from "./first-in-human-mabel-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1543,6 +1547,31 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     areaCm2: 1.5,
     donorConcMgMl: 10,
   },
+  "siegel-tukey-ansari": {
+    x: [9.8, 10.0, 10.1, 10.2, 9.9, 10.0],
+    y: [7.5, 12.8, 8.2, 11.9, 6.9, 13.1],
+  },
+  "mantel-haenszel-rr": {
+    strata: [
+      { name: "Site1", a: 12, b: 38, c: 20, d: 30 },
+      { name: "Site2", a: 8, b: 42, c: 15, d: 35 },
+      { name: "Site3", a: 15, b: 35, c: 24, d: 26 },
+    ],
+  },
+  "cell-sorting-purity": {
+    mode: "droplet-poisson-abort",
+    eventRatePerSec: 5000,
+    dropDriveHz: 30000,
+    envelopeDrops: 1.5,
+  },
+  "first-in-human-mabel": {
+    mode: "mabel-ro-dose",
+    targetRoPct: 10,
+    kdNm: 1,
+    mwKda: 150,
+    vdMlKg: 50,
+    bodyWeightKg: 70,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2595,6 +2624,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "potts-guy-kp") return computePottsGuyKp(input as never);
         if (mode === "lag-time-diffusivity") return computeLagTimeDiffusivity(input as never);
         return computeFickSteadyFlux(input as never);
+      }
+      case "siegel-tukey-ansari": return computeSiegelTukeyAnsari(input as never);
+      case "mantel-haenszel-rr": return computeMantelHaenszelRr(input as never);
+      case "cell-sorting-purity": {
+        const mode = modeOf(input, ["droplet-poisson-abort", "sort-time-yield", "collection-tube-vol"], "droplet-poisson-abort");
+        if (mode === "sort-time-yield") return computeSortTimeYield(input as never);
+        if (mode === "collection-tube-vol") return computeCollectionTubeVol(input as never);
+        return computeDropletPoissonAbort(input as never);
+      }
+      case "first-in-human-mabel": {
+        const mode = modeOf(input, ["mabel-ro-dose", "mrsd-safety-margin", "escalation-cohorts"], "mabel-ro-dose");
+        if (mode === "mrsd-safety-margin") return computeMrsdSafetyMargin(input as never);
+        if (mode === "escalation-cohorts") return computeEscalationCohorts(input as never);
+        return computeMabelRoDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

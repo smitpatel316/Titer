@@ -190,6 +190,10 @@ import { HosmerLemeshowGofPanel } from "./hosmer-lemeshow-gof-panel";
 import { ControlChartXbarRPanel } from "./control-chart-xbar-r-panel";
 import { SangerSequencingPrepDialog } from "./sanger-sequencing-prep-dialog";
 import { TransdermalFickFluxDialog } from "./transdermal-fick-flux-dialog";
+import { SiegelTukeyAnsariPanel } from "./siegel-tukey-ansari-panel";
+import { MantelHaenszelRrPanel } from "./mantel-haenszel-rr-panel";
+import { CellSortingPurityDialog } from "./cell-sorting-purity-dialog";
+import { FirstInHumanMabelDialog } from "./first-in-human-mabel-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -554,6 +558,10 @@ export function LabWorkbenchDialog({
         return <HosmerLemeshowGofPanel onCreateTable={createTable("Hosmer-Lemeshow GOF")} />;
       case "control-chart-xbar-r":
         return <ControlChartXbarRPanel onCreateTable={createTable("Shewhart X̄-R Chart")} />;
+      case "siegel-tukey-ansari":
+        return <SiegelTukeyAnsariPanel onCreateTable={createTable("Siegel-Tukey & Ansari-Bradley")} />;
+      case "mantel-haenszel-rr":
+        return <MantelHaenszelRrPanel onCreateTable={createTable("Mantel-Haenszel RR/RD")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1534,6 +1542,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "transdermal-fick-flux"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Transdermal Fick Flux")}
+      />
+      <CellSortingPurityDialog
+        open={openDialogId === "cell-sorting-purity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FACS Cell Sorting")}
+      />
+      <FirstInHumanMabelDialog
+        open={openDialogId === "first-in-human-mabel"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FIH MABEL & MRSD")}
       />
     </>
   );
