@@ -17,7 +17,7 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry = hub panel cases + dialog mounts = MCP cases/examples (188, kind-consistent)", () => {
+check("registry = hub panel cases + dialog mounts = MCP cases/examples (220, kind-consistent)", () => {
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   const panelCases = new Set([...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]));
@@ -54,10 +54,16 @@ check("every mode-bearing MCP example rejects an unknown mode", () => {
 
 check("whats-new 2.29.0 does not overclaim newness or a mode per calculator", () => {
   const whatsNew = src("src/lib/whats-new.ts");
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.28.0"'));
-  assert.ok(newest.includes("hub of 220 tools"));
-  assert.ok(!newest.includes("84 calculators added since 2.28.0"));
-  assert.ok(!newest.includes("with a mode per calculator"));
+  // Sweep 184: scope to the 2.29.0 entry itself — slicing from the
+  // top to 2.28.0 now spans four entries, and asserting the current
+  // registry count there forced retro-editing the 2.32.0 entry.
+  const entry = whatsNew.slice(
+    whatsNew.indexOf('version: "2.29.0"'),
+    whatsNew.indexOf('version: "2.28.0"'),
+  );
+  assert.ok(entry.includes("hub of 164 tools"));
+  assert.ok(!entry.includes("84 calculators added since 2.28.0"));
+  assert.ok(!entry.includes("with a mode per calculator"));
 });
 
 check("cap-registry small-input wording covers pasted panel text honestly", () => {
