@@ -7,7 +7,15 @@
 // Script dialog: those two need the plotted element / script doc.)
 import * as React from "react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
-import { alert, pickOfficeFile, pickSavePath, readDataBytes, writeFile } from "../native";
+import {
+  alert,
+  isNative,
+  mcpErrorLog,
+  pickOfficeFile,
+  pickSavePath,
+  readDataBytes,
+  writeFile,
+} from "../native";
 import { fileName } from "../lib/paths";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
@@ -51,6 +59,43 @@ export function AppStateDialogs() {
       setOffice(null);
       setOfficeError(null);
     }
+  }, [kind]);
+
+  // Redacted diagnostics: feed the dialog the real local error log
+  // (seq 452, newest first) so its "Include scrubbed error log"
+  // toggle has something to include — sweep 183 found the shell
+  // passing a hard-coded empty array, so the bundle's errorLog was
+  // always empty. The entry `action` (can carry the project title)
+  // and `extended` (local-only detail, never sent) are deliberately
+  // not forwarded; the bundle builder scrubs paths/secrets from the
+  // message/stack text and caps each line.
+  const [errorLogLines, setErrorLogLines] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    if (kind !== "redacted-diag") {
+      setErrorLogLines([]);
+      return;
+    }
+    if (!isNative) return;
+    let cancelled = false;
+    mcpErrorLog()
+      .then((entries) => {
+        if (cancelled) return;
+        setErrorLogLines(
+          entries.map(
+            (e) =>
+              `${new Date(e.ts).toISOString()} ${e.kind} ${e.error_type}: ${e.message}` +
+              (e.stack ? `\n${e.stack}` : ""),
+          ),
+        );
+      })
+      .catch(() => {
+        // No log readable (web build, shell hiccup): the bundle
+        // simply carries an empty errorLog, as before.
+        if (!cancelled) setErrorLogLines([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [kind]);
 
   const state = actions.get();
@@ -203,9 +248,14 @@ export function AppStateDialogs() {
               rootOrder: state.rootOrder,
               childOrder: state.childOrder,
             },
-            errorLog: [],
+            errorLog: errorLogLines,
           }}
-          forbiddenTokens={state.filePath ? [state.filePath] : []}
+          forbiddenTokens={[
+            ...(state.filePath ? [state.filePath] : []),
+            ...(state.projectName && state.projectName.trim().length >= 4
+              ? [state.projectName.trim()]
+              : []),
+          ]}
           onDownloadBundle={(filename, json) =>
             void saveTextWithPanel("Save Diagnostic Bundle", filename, json, "json")
           }
