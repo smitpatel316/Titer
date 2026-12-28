@@ -2482,6 +2482,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "RED equilibrium dialysis f_u with Kalvass-Maurer dilution correction & recovery QC, blood-to-plasma Rb/Kp,rbc, and unbound exposure margin.",
     keywords: ["ppb", "protein binding", "fu", "red", "dialysis", "kalvass", "blood plasma", "rb", "unbound"],
   },
+  {
+    id: "harman-bartlett-kmo",
+    title: "KMO Factorability, Bartlett's Sphericity & Scree",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Overall & per-variable Kaiser-Meyer-Olkin MSA, Bartlett's sphericity chi-square test, and Jacobi eigenvalue scree / Kaiser count.",
+    keywords: ["kmo", "kaiser", "bartlett", "sphericity", "factorability", "eigenvalues", "scree", "msa"],
+  },
+  {
+    id: "cochran-q-repeated",
+    title: "Cochran's Q Test & Holm-McNemar Post-Hoc",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Matched binary (0/1) outcomes across >= 3 conditions with Cochran's Q, Berry-Mielke R / eta_Q^2 effect sizes, and Holm-McNemar post-hoc pairs.",
+    keywords: ["cochran", "q test", "repeated binary", "mcnemar", "holm", "berry-mielke", "matched"],
+  },
+  {
+    id: "golden-gate-assembly",
+    title: "Golden Gate Multi-Part Assembly Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Type IIS (BsaI/BsmBI/BbsI) multi-fragment molar stoichiometry, reaction master mix, and cycling/fidelity scaling plan.",
+    keywords: ["golden gate", "bsai", "bsmbi", "bbsi", "type iis", "stoichiometry", "assembly", "cloning"],
+  },
+  {
+    id: "dissolution-f2-weibull",
+    title: "Dissolution Similarity (f1/f2), Peppas & BCS Class",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "FDA/EMA Moore-Flanner f1/f2 similarity factors, Korsmeyer-Peppas & Higuchi release kinetics, and BCS Dose Number classification.",
+    keywords: ["dissolution", "f1", "f2", "peppas", "higuchi", "bcs", "dose number", "formulation"],
+  },
 ];
 
 export function searchWorkbenchTools(
