@@ -30,6 +30,9 @@ export function computeStainIndex(input: {
     return { ok: false, error: "Negative population rSD must be strictly positive." };
   }
   const stainIndex = (mfiPos - mfiNeg) / (2 * rsdNeg);
+  if (!Number.isFinite(stainIndex)) {
+    return { ok: false, error: "Stain index is out of range (overflow); check magnitudes." };
+  }
   const grade =
     stainIndex >= 50
       ? "Excellent"
@@ -92,6 +95,9 @@ export function computeSpilloverSpread(input: {
   const spilloverPct = (100 * (mfiSecPos - mfiSecNeg)) / deltaPri;
   const deltaVar = Math.max(0, rsdSecPos * rsdSecPos - rsdSecNeg * rsdSecNeg);
   const ssm = Math.sqrt(deltaVar) / Math.sqrt(deltaPri);
+  if (!Number.isFinite(spilloverPct) || !Number.isFinite(ssm)) {
+    return { ok: false, error: "Spillover/SSM result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -144,6 +150,9 @@ export function computeAntibodyMasterMix(input: {
   const totalAbUl = effSamples * abVolPerTestUl;
   const totalBufferUl = effSamples * (volumePerTestUl - abVolPerTestUl);
   const totalMixUl = effSamples * volumePerTestUl;
+  if (![effSamples, totalAbUl, totalBufferUl, totalMixUl].every(Number.isFinite)) {
+    return { ok: false, error: "Master mix result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,

@@ -36,6 +36,9 @@ export function computeCellExpansion(input: {
   const populationDoublings = Math.log2(foldExpansion);
   const doublingTimeHours = elapsedHours / populationDoublings;
   const growthRatePerDay = (Math.log(foldExpansion) / elapsedHours) * 24;
+  if (![foldExpansion, populationDoublings, doublingTimeHours, growthRatePerDay].every(Number.isFinite)) {
+    return { ok: false, error: "Expansion result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -106,6 +109,9 @@ export function computeCarTDoseHarvest(input: {
   const dosesAvailable = totalCarPositiveCells / requiredCarCells;
   const meetsReleaseDose = totalCarPositiveCells >= requiredCarCells;
   const cellsPerMlInBag = totalViableCells / bagVolMl;
+  if (![totalCarPositiveCells, requiredCarCells, dosesAvailable, cellsPerMlInBag].every(Number.isFinite)) {
+    return { ok: false, error: "CAR-T dose result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -160,6 +166,9 @@ export function computeEtCoCulture(input: {
   const totalEffectors = effectorsPerWell * wells;
   const effectorVolPerWellUl = (effectorsPerWell / effectorConcPerMl) * 1000;
   const totalEffectorVolMl = totalEffectors / effectorConcPerMl;
+  if (![effectorsPerWell, totalEffectors, effectorVolPerWellUl, totalEffectorVolMl].every(Number.isFinite)) {
+    return { ok: false, error: "E:T result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,

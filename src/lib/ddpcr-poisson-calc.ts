@@ -67,6 +67,9 @@ export function computeDdpcrConcentration(input: {
   const pHi = Math.min(1 - 1e-12, centre + half);
   const ciLowCopiesUl = -Math.log(1 - pLo) * scale + 0;
   const ciHighCopiesUl = -Math.log(1 - pHi) * scale;
+  if (![cpd, copiesPerUl, ciLowCopiesUl, ciHighCopiesUl].every(Number.isFinite)) {
+    return { ok: false, error: "ddPCR concentration is out of range (overflow); check droplet volume/dilution." };
+  }
   const saturationWarning = pPos > 0.95;
 
   return {
@@ -112,6 +115,9 @@ export function computeDdpcrCnv(input: {
   }
   const ratio = targetCopiesUl / refCopiesUl;
   const cnv = refPloidy * ratio;
+  if (!Number.isFinite(ratio) || !Number.isFinite(cnv)) {
+    return { ok: false, error: "CNV result is out of range (overflow); check magnitudes." };
+  }
   return {
     ok: true,
     cnv,
@@ -146,7 +152,11 @@ export function computeRareMutationFa(input: {
   if (mutantCopiesUl < 0 || wtCopiesUl < 0 || mutantCopiesUl + wtCopiesUl <= 0) {
     return { ok: false, error: "Concentrations must be ≥ 0 with positive sum." };
   }
-  const fractionalAbundancePct = (100 * mutantCopiesUl) / (mutantCopiesUl + wtCopiesUl);
+  // Scale by the larger concentration: mutant+wt overflows to Infinity
+  // for two large-but-finite inputs, reporting FA 0% instead of ~50%.
+  const scaleFa = Math.max(mutantCopiesUl, wtCopiesUl);
+  const fractionalAbundancePct =
+    (100 * (mutantCopiesUl / scaleFa)) / (mutantCopiesUl / scaleFa + wtCopiesUl / scaleFa);
   const wtToMutantRatio = mutantCopiesUl > 0 ? wtCopiesUl / mutantCopiesUl : Infinity;
   return {
     ok: true,

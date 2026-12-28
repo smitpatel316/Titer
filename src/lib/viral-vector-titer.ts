@@ -36,10 +36,18 @@ export function computeAavQpcrTiter(input: {
     return { ok: false, error: "Copies > 0, template volume > 0, and dilution ≥ 1 required." };
   }
 
+  if (genomeType !== "ssAAV" && genomeType !== "scAAV") {
+    // Runtime enum validation (sibling of sweep-182 HTS direction): any
+    // non-"ssAAV" value was silently treated as scAAV (factor 1).
+    return { ok: false, error: `Genome type must be "ssAAV" or "scAAV", got "${String(genomeType)}".` };
+  }
   // Against a dsDNA plasmid standard, 1 plasmid = 2 ssAAV single-stranded genomes (or 1 scAAV)
   const genomeFactor: 1 | 2 = genomeType === "ssAAV" ? 2 : 1;
   const vgPerMl = (copiesPerReaction / templateVolUl) * 1000 * dilutionFactor * genomeFactor;
   const log10VgPerMl = Math.log10(vgPerMl);
+  if (!Number.isFinite(vgPerMl) || !Number.isFinite(log10VgPerMl) || vgPerMl <= 0) {
+    return { ok: false, error: "AAV titer is out of range (overflow/underflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -95,6 +103,9 @@ export function computeLentivirusFacsTiter(input: {
   const moi = -Math.log(1 - frac);
   const tuMlLinear = ((cellsSeeded * frac) / virusVolUl) * 1000 * dilutionFactor;
   const tuMlPoisson = ((cellsSeeded * moi) / virusVolUl) * 1000 * dilutionFactor;
+  if (![moi, tuMlLinear, tuMlPoisson].every(Number.isFinite)) {
+    return { ok: false, error: "Lentivirus titer is out of range (overflow); check magnitudes." };
+  }
   const highMoiWarning = percentPositive > 20;
 
   return {
@@ -147,6 +158,9 @@ export function computeInVivoDose(input: {
   const vgPerAnimal = targetVgPerKg * (animalWeightG / 1000);
   const volPerAnimalUl = (vgPerAnimal / stockVgPerMl) * 1000;
   const totalVolUl = volPerAnimalUl * animals;
+  if (![vgPerAnimal, volPerAnimalUl, totalVolUl].every(Number.isFinite)) {
+    return { ok: false, error: "In vivo dose is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,

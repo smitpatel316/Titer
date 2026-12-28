@@ -23,11 +23,13 @@ function check(name: string, fn: () => void) {
   console.log(`ok ${passed} - ${name}`);
 }
 
-// 2x stock is diluted 1:1 in the top well: 3 reps x 50 uL x 1.1 = 165.
-check("broth 2x stock volume halves final well volume", () => {
+// Top well starts with a full final-well volume of 2x stock (half is
+// transferred serially, half remains for 1:1 inoculum): 3 reps x 100 uL
+// x 1.1 = 330. (Sweep 183 corrected the sweep-181 halving.)
+check("broth 2x stock volume covers serial transfer + inoculum", () => {
   const r = computeBrothMicrodilution({ topConcUgMl: 64, steps: 8, replicates: 3 });
   assert.ok(r.ok);
-  assert.ok(Math.abs(r.totalStock2xVolUl - 165) < 1e-9);
+  assert.ok(Math.abs(r.totalStock2xVolUl - 330) < 1e-9);
   assert.equal(computeBrothMicrodilution({ topConcUgMl: 64, steps: 8, replicates: 2.5 }).ok, false);
 });
 check("combo MIC 0 is not synergy", () => {

@@ -37,6 +37,9 @@ export function computeSpheroidVolume(input: {
   const volumeNl = (Math.PI / 6) * majorUm * minorUm * minorUm * 1e-6;
   const equivDiamUm = Math.cbrt(majorUm * minorUm * minorUm);
   const aspectRatio = majorUm / minorUm;
+  if (![volumeNl, equivDiamUm, aspectRatio].every(Number.isFinite)) {
+    return { ok: false, error: "Spheroid volume is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -82,16 +85,21 @@ export function computeGrowthTgi(input: {
   ) {
     return { ok: false, error: "All growth/TGI inputs must be finite numbers." };
   }
-  if (treatedV0 <= 0 || treatedVf <= 0 || controlV0 <= 0 || controlVf <= controlV0 || days <= 0) {
+  // Treated final volume may be 0 (complete regression; TGI > 100%),
+  // sibling of the sweep-182 zero-activity purification fix.
+  if (treatedV0 <= 0 || treatedVf < 0 || controlV0 <= 0 || controlVf <= controlV0 || days <= 0) {
     return {
       ok: false,
-      error: "Volumes/days must be > 0 and control final volume must exceed baseline.",
+      error: "Baseline volumes/days must be > 0, treated final volume ≥ 0, and control final volume must exceed baseline.",
     };
   }
   const controlFold = controlVf / controlV0;
   const treatedFold = treatedVf / treatedV0;
   const controlDoublingDays = (days * Math.LN2) / Math.log(controlFold);
   const tgiPct = 100 * (1 - (treatedVf - treatedV0) / (controlVf - controlV0));
+  if (![controlFold, treatedFold, controlDoublingDays, tgiPct].every(Number.isFinite)) {
+    return { ok: false, error: "Growth/TGI result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -136,8 +144,8 @@ export function computeMatrigelDomes(input: {
   ) {
     return { ok: false, error: "All Matrigel dome inputs must be finite numbers." };
   }
-  if (!Number.isInteger(domes) || domes < 1 || domeVolUl <= 0 || organoidsPerDome <= 0 || overagePct < 0) {
-    return { ok: false, error: "Domes ≥ 1, vol/count > 0, and overage ≥ 0 required." };
+  if (!Number.isInteger(domes) || domes < 1 || domeVolUl <= 0 || !Number.isInteger(organoidsPerDome) || organoidsPerDome < 1 || overagePct < 0) {
+    return { ok: false, error: "Domes ≥ 1, vol > 0, integer organoids/dome ≥ 1, and overage ≥ 0 required." };
   }
   const factor = 1 + overagePct / 100;
   const totalMatrigelUl = domes * domeVolUl * factor;

@@ -43,7 +43,7 @@ export function computeGibsonAssembly(input: {
   if (vectorBp <= 0 || vectorNg <= 0 || molarRatio <= 0) {
     return { ok: false, error: "Vector bp, vector ng, and insert:vector ratio must be > 0." };
   }
-  if (insertBps.length < 1 || insertBps.length > 5) {
+  if (!Array.isArray(insertBps) || insertBps.length < 1 || insertBps.length > 5) {
     return { ok: false, error: "Provide 1 to 5 insert fragment lengths (bp)." };
   }
   if (!Number.isInteger(vectorBp) || insertBps.some((bp) => !Number.isInteger(bp) || bp <= 0)) {

@@ -57,6 +57,10 @@ export function computeExponentialFeed(input: {
   const fEndLPerHr = f0LPerHr * expFactor;
   const cumulativeFeedL = (f0LPerHr / muPerHr) * (expFactor - 1);
   const finalVolL = v0L + cumulativeFeedL;
+  // Sweep 181 guarded expFactor/f0 only; the products can still overflow.
+  if (![fEndLPerHr, cumulativeFeedL, finalVolL].every(Number.isFinite)) {
+    return { ok: false, error: "Exponential feed result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -139,6 +143,9 @@ export function computeIvcdQp(
   }
   // 1 mg/L = 1e6 pg/mL; divided by 1e6 cells*day/mL = pg/cell/day
   const qpPgCellDay = finalTiterMgL / ivcd;
+  if (!Number.isFinite(ivcd) || !Number.isFinite(qpPgCellDay)) {
+    return { ok: false, error: "IVCD/qP result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -186,6 +193,9 @@ export function computeOsmolalityBalance(input: {
 
   const finalVolL = cultureVolL + feedVolL;
   const finalOsm = (cultureVolL * cultureOsm + feedVolL * feedOsm) / finalVolL;
+  if (!Number.isFinite(finalVolL) || !Number.isFinite(finalOsm)) {
+    return { ok: false, error: "Osmolality result is out of range (overflow); check magnitudes." };
+  }
   const hyperOsmWarning = finalOsm > 400;
 
   return {

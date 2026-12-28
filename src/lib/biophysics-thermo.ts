@@ -61,7 +61,7 @@ export function fitArrhenius(
   const eaKcalPerMol = eaKjPerMol / 4.184;
   const preExponentialA = Math.exp(fit.intercept);
   const q10At25to35 = Math.exp((eaJ / R_GAS) * (1 / 298.15 - 1 / 308.15));
-  if (!Number.isFinite(preExponentialA) || !Number.isFinite(q10At25to35) || !Number.isFinite(eaKjPerMol)) {
+  if (!Number.isFinite(preExponentialA) || preExponentialA <= 0 || !Number.isFinite(q10At25to35) || q10At25to35 <= 0 || !Number.isFinite(eaKjPerMol)) {
     return { error: "Arrhenius result is out of range (overflow); check rate magnitudes." };
   }
 
@@ -116,7 +116,9 @@ export function fitVantHoff(
   const tRef = 298.15;
   const deltaG25KjPerMol = (deltaHJ - tRef * deltaSJPerMolK) / 1000;
   const kd25NanoMolar = Math.exp(deltaG25KjPerMol * 1000 / (R_GAS * tRef)) * 1e9;
-  if (!Number.isFinite(kd25NanoMolar) || !Number.isFinite(deltaHKjPerMol) || !Number.isFinite(deltaSJPerMolK)) {
+  // kd25 underflows to exactly 0 for very negative dG; 0.00 nM is not a
+  // measurement (sibling of the sweep-182 ITC log(0) refusal).
+  if (!Number.isFinite(kd25NanoMolar) || kd25NanoMolar <= 0 || !Number.isFinite(deltaHKjPerMol) || !Number.isFinite(deltaSJPerMolK) || !Number.isFinite(deltaG25KjPerMol)) {
     return { error: "van 't Hoff result is out of range (overflow); check Kd magnitudes." };
   }
 
@@ -199,6 +201,9 @@ export function computeNernstGhk(input: NernstGhkInput): NernstGhkResult | { err
   const num = pK * input.kOut + pNa * input.naOut + pCl * input.clIn;
   const den = pK * input.kIn + pNa * input.naIn + pCl * input.clOut;
   const ghkVmMv = rtOverFMv * Math.log(num / den);
+  if (![rtOverFMv, eKMv, eNaMv, eClMv, ghkVmMv].every(Number.isFinite)) {
+    return { error: "Nernst/GHK result is out of range (overflow); check magnitudes." };
+  }
 
   const table: TableData = {
     columns: ["Ion / Model", "Potential (mV)", "Notes"],

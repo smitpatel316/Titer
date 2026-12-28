@@ -69,7 +69,7 @@ export function computeGmtCohort(input: {
   seroconvFold?: number;
 }): GmtCohortResult {
   const { preTiters, postTiters, seroconvFold = 4 } = input;
-  if (postTiters.length < 2) {
+  if (!Array.isArray(postTiters) || postTiters.length < 2) {
     return { ok: false, error: "At least 2 post-vaccination titers are required." };
   }
   if (!Number.isFinite(seroconvFold) || seroconvFold <= 1) {
@@ -81,6 +81,9 @@ export function computeGmtCohort(input: {
     }
   }
   const postStats = logSummary(postTiters);
+  if (![postStats.gm, postStats.gsd, postStats.ciLow, postStats.ciHigh].every(Number.isFinite)) {
+    return { ok: false, error: "GMT result is out of range (overflow); check titer magnitudes." };
+  }
 
   let gmtPre: number | null = null;
   let gmfr: number | null = null;
@@ -111,7 +114,13 @@ export function computeGmtCohort(input: {
     }
     const preStats = logSummary(preTiters);
     const ratios = postTiters.map((p, i) => p / preTiters[i]);
+    if (ratios.some((r) => !Number.isFinite(r) || r <= 0)) {
+      return { ok: false, error: "GMFR result is out of range (overflow); check titer magnitudes." };
+    }
     const ratioStats = logSummary(ratios);
+    if (![preStats.gm, ratioStats.gm, ratioStats.ciLow, ratioStats.ciHigh].every(Number.isFinite)) {
+      return { ok: false, error: "GMT/GMFR result is out of range (overflow); check titer magnitudes." };
+    }
     const conv = ratios.filter((r) => r >= seroconvFold).length;
     gmtPre = preStats.gm;
     gmfr = ratioStats.gm;
@@ -280,6 +289,9 @@ export function computeSerialDilutionPlan(input: {
   const transferUl = finalVolumeUl / (foldFactor - 1);
   const initialWell1Ul = finalVolumeUl + transferUl;
 
+  if (![diluentUl, transferUl, initialWell1Ul].every(Number.isFinite)) {
+    return { ok: false, error: "Dilution plan is out of range (overflow); check magnitudes." };
+  }
   const plan = Array.from({ length: steps }, (_, i) => ({
     step: i + 1,
     dilution: startDilution * Math.pow(foldFactor, i),
