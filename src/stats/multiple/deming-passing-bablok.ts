@@ -55,12 +55,15 @@ export function computeDemingPassingBablok(
   if (!Array.isArray(lambdas) || lambdas.length === 0 || lambdas.some((l) => !(l > 0) || !Number.isFinite(l)))
     return { ok: false, error: "Error-variance ratios (lambda) must all be > 0." };
   const n = xs.length;
+  if (n > 2000) return { ok: false, error: "Passing-Bablok pairwise slopes are capped at n <= 2000." };
   const mx = xs.reduce((s, v) => s + v, 0) / n;
   const my = ys.reduce((s, v) => s + v, 0) / n;
   let sxx = 0; let syy = 0; let sxy = 0;
   for (let i = 0; i < n; i++) {
     sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; sxy += (xs[i] - mx) * (ys[i] - my);
   }
+  if (![sxx, syy, sxy].every(Number.isFinite))
+    return { ok: false, error: "Pairs overflow double precision; rescale units and retry." };
   if (!(sxx > 0) || !(syy > 0))
     return { ok: false, error: "Both x and y must have positive variance." };
   if (sxy === 0)
@@ -80,8 +83,19 @@ export function computeDemingPassingBablok(
   // Passing-Bablok shifted median (shift by K = #{slopes < -1}).
   const K = pairSlopes.filter((s) => s < -1).length;
   const m = pairSlopes.length;
-  const idx = (m % 2 === 1 ? (m + 1) / 2 + K : m / 2 + K) - 1;
-  const pbSlope = idx >= 0 && idx < m ? pairSlopes[idx] : median(pairSlopes);
+  // Shifted median: odd m single order stat; even m mean of the two shifted middle stats.
+  let pbSlope: number;
+  if (m % 2 === 1) {
+    const idx = (m + 1) / 2 + K - 1;
+    if (idx < 0 || idx >= m) return { ok: false, error: "Passing-Bablok shifted median is out of range (most pairwise slopes < -1)." };
+    pbSlope = pairSlopes[idx];
+  } else {
+    const idx = m / 2 + K - 1;
+    if (idx < 0 || idx + 1 >= m) return { ok: false, error: "Passing-Bablok shifted median is out of range (most pairwise slopes < -1)." };
+    pbSlope = (pairSlopes[idx] + pairSlopes[idx + 1]) / 2;
+  }
+  if (!Number.isFinite(pbSlope) || deming.some((d) => !Number.isFinite(d.slope) || !Number.isFinite(d.intercept)))
+    return { ok: false, error: "Pairs overflow double precision; rescale units and retry." };
   const pbIntercept = median(ys.map((y, i) => y - pbSlope * xs[i]).sort((a, b) => a - b));
   const olsSlope = sxy / sxx;
   const slopes = deming.map((d) => d.slope);

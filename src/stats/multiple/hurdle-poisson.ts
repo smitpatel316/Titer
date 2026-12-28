@@ -37,10 +37,15 @@ export type HurdlePoissonResult =
     }
   | { ok: false; error: string };
 
+// Lanczos log-gamma: O(1) log-factorial (looping to y hangs for large counts).
 function logFactorial(n: number): number {
-  let s = 0;
-  for (let i = 2; i <= n; i++) s += Math.log(i);
-  return s;
+  const c = [0.9999999999998099, 676.5203681218851, -1259.1392167224028, 771.3234287776531, -176.6150291621406, 12.507343278686905, -0.13857109526572012, 9.984369578019572e-6, 1.5056327351493116e-7];
+  const x = n + 1;
+  const xm1 = x - 1;
+  let a = c[0];
+  const t = xm1 + 7.5;
+  for (let i = 1; i < c.length; i++) a += c[i] / (xm1 + i);
+  return 0.5 * Math.log(2 * Math.PI) + (xm1 + 0.5) * Math.log(t) - t + Math.log(a);
 }
 
 export function computeHurdlePoisson(counts: number[]): HurdlePoissonResult {
@@ -81,6 +86,8 @@ export function computeHurdlePoisson(counts: number[]): HurdlePoissonResult {
   let logLikPoisson = 0;
   for (const y of counts)
     logLikPoisson += -poissonLambda + (y > 0 ? y * Math.log(poissonLambda) : 0) - logFactorial(y);
+  if (![lambdaTruncated, variance, logLikHurdle].every(Number.isFinite))
+    return { ok: false, error: "Counts overflow double precision; rescale and retry." };
   const aicHurdle = 2 * 2 - 2 * logLikHurdle;
   const aicPoisson = 2 * 1 - 2 * logLikPoisson;
   const expectedZerosPoisson = n * Math.exp(-poissonLambda);

@@ -52,12 +52,12 @@ export function computeWeightedKappaGwet(table: number[][]): KappaGwetResult {
       return { ok: false, error: `Table must be square (${k}x${k}); row ${i + 1} has ${Array.isArray(table[i]) ? table[i].length : 0} entries.` };
     for (let j = 0; j < k; j++) {
       const v = table[i][j];
-      if (!Number.isFinite(v) || v < 0)
-        return { ok: false, error: `Cell (${i + 1},${j + 1}) must be a finite count >= 0.` };
+      if (!Number.isFinite(v) || v < 0 || !Number.isInteger(v))
+        return { ok: false, error: `Cell (${i + 1},${j + 1}) must be a finite integer count >= 0.` };
       n += v; rowTot[i] += v; colTot[j] += v;
     }
   }
-  if (!(n > 0)) return { ok: false, error: "Table total must be > 0." };
+  if (!(n > 0) || !Number.isFinite(n)) return { ok: false, error: "Table total must be finite and > 0." };
   const p = table.map((row) => row.map((v) => v / n));
   const pr = rowTot.map((v) => v / n);
   const pc = colTot.map((v) => v / n);
