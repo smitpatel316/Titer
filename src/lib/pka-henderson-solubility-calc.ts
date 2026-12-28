@@ -31,8 +31,9 @@ export function computeHhPhSolubility(input: {
     return { ok: false, error: "Require S0 > 0 and pH, pKa in [0, 14]." };
   }
   const exp = ionType === "acid" ? pH - pKa : pKa - pH;
-  const clamped = Math.max(-10, Math.min(10, exp));
-  const foldOverIntrinsic = 1 + Math.pow(10, clamped);
+  // No silent clamp: pH/pKa in [0,14] keeps 10^exp within double range,
+  // and clamping at 1e10 understated fold-solubility by up to 1e4x.
+  const foldOverIntrinsic = 1 + Math.pow(10, exp);
   const solubilityMgMl = s0MgMl * foldOverIntrinsic;
   const tableData: TableData = {
     columns: ["Henderson–Hasselbalch Solubility", "Value"],

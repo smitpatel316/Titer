@@ -13,9 +13,9 @@ export function parseStrictFinite(raw: string): number | null {
 export function parseDoseAucText(raw: string): Result<{ doses: number[]; aucs: number[] }> {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 3) return { ok: false, error: "Provide at least 3 (dose, AUC) rows." };
-  const splitRow = (l: string) => l.split(/[,\t;]+/).map((s) => s.trim()).filter(Boolean);
+  const splitRow = (l: string) => { const t = l.split(/[,\t;]/).map((s) => s.trim()); while (t.length && t[t.length - 1] === "") t.pop(); return t; };
   const first = splitRow(lines[0]);
-  const hasHeader = first.length === 2 && (!Number.isFinite(Number(first[0])) || !Number.isFinite(Number(first[1])));
+  const hasHeader = first.length === 2 && first.every((tok) => tok !== "" && !Number.isFinite(Number(tok)));
   const dataLines = hasHeader ? lines.slice(1) : lines;
   const doses: number[] = [];
   const aucs: number[] = [];
@@ -74,8 +74,11 @@ export function computePowerModelSmith(input: {
   const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1;
   const df = n - 2;
   const seBeta = Math.sqrt(Math.max(1e-12, (ssRes / df) / den));
-  // t_0.95 critical value approx for 90% CI
-  const t90 = df === 1 ? 6.314 : df === 2 ? 2.92 : df === 3 ? 2.353 : df === 4 ? 2.132 : 1.6449 + 1.4 / df;
+  // Exact t_0.95 critical values for the 90% CI (df 1..30); the old
+  // 1.6449+1.4/df approximation was ~4% narrow at df=5, which can flip
+  // the Smith proportionality verdict.
+  const T95 = [6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812, 1.796, 1.782, 1.771, 1.761, 1.753, 1.746, 1.740, 1.734, 1.729, 1.725, 1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697];
+  const t90 = df <= 30 ? T95[df - 1] : 1.6449 + 1.4 / df;
   const ci90Lo = beta - t90 * seBeta;
   const ci90Hi = beta + t90 * seBeta;
   const rDose = Math.max(...doses) / Math.min(...doses);
