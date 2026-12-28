@@ -9,6 +9,13 @@ export function parseStrictFinite(raw: string): number | null {
 }
 
 type Err = { ok: false; error: string };
+
+// Sweep 183: fixed-decimal formatting silently zeroed small-but-real
+// values in exported tables (fold change 3e-5 -> "0.0000").
+export function fmtSmall(v: number, digits = 4): string {
+  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 10 ** -digits) return v.toExponential(3);
+  return v.toFixed(digits);
+}
 const err = (error: string): Err => ({ ok: false, error });
 
 function positive(name: string, v: number): string | null {
@@ -54,8 +61,10 @@ export function computeSirnaMasterMix(input: {
   // nM * mL = pmol (1 nM = 1 pmol/mL); uM stock = pmol/uL.
   const pmolPerWell = input.finalNm * input.volumeMlPerWell;
   const stockUlPerWell = pmolPerWell / input.stockUm;
-  if (stockUlPerWell > input.volumeMlPerWell * 1000)
-    return err("Stock is too dilute: required stock volume exceeds the well volume.");
+  if (!(pmolPerWell > 0) || !(stockUlPerWell > 0))
+    return err("siRNA amount underflowed to zero; check the inputs.");
+  if (stockUlPerWell >= input.volumeMlPerWell * 1000)
+    return err("Stock is too dilute: required stock volume fills or exceeds the well volume, leaving no room for medium/reagent.");
   const scale = input.wells * (1 + overagePct / 100);
   const totalStockUl = stockUlPerWell * scale;
   const totalVolumeMl = input.volumeMlPerWell * scale;
@@ -70,10 +79,11 @@ export function computeSirnaMasterMix(input: {
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["siRNA per well (pmol)", pmolPerWell.toFixed(3), `${input.finalNm} nM in ${input.volumeMlPerWell} mL`],
-        ["Stock per well (uL)", stockUlPerWell.toFixed(3), `${input.stockUm} uM stock`],
-        ["Total stock for master mix (uL)", totalStockUl.toFixed(2), `${input.wells} wells + ${overagePct}% overage`],
-        ["Total master-mix volume (mL)", totalVolumeMl.toFixed(3), "bring to volume with medium/reagent mix"],
+        ["siRNA per well (pmol)", fmtSmall(pmolPerWell, 3), `${input.finalNm} nM in ${input.volumeMlPerWell} mL`],
+        ["Stock per well (uL)", fmtSmall(stockUlPerWell, 3), `${input.stockUm} uM stock`],
+        ["Total stock for master mix (uL)", fmtSmall(totalStockUl, 2), `${input.wells} wells + ${overagePct}% overage`],
+        ["Total master-mix volume (mL)", fmtSmall(totalVolumeMl, 3), "stock + medium/reagent below"],
+        ["Medium/reagent to add (mL)", fmtSmall(totalVolumeMl - totalStockUl / 1000, 3), "total volume minus stock volume"],
       ],
     },
   };
@@ -111,6 +121,8 @@ export function computePlasmidMasterMix(input: {
   if (we) return err(we);
   const stockUlPerWell = input.ngPerWell / input.stockNgPerUl;
   const reagentUlPerWell = (input.ngPerWell / 1000) * input.reagentUlPerUg;
+  if (!(stockUlPerWell > 0) || !(reagentUlPerWell > 0))
+    return err("Plasmid/reagent volume underflowed to zero; check the inputs.");
   const scale = input.wells * (1 + overagePct / 100);
   const totalDnaUg = (input.ngPerWell * scale) / 1000;
   const totalStockUl = stockUlPerWell * scale;
@@ -127,11 +139,11 @@ export function computePlasmidMasterMix(input: {
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["Plasmid stock per well (uL)", stockUlPerWell.toFixed(3), `${input.ngPerWell} ng at ${input.stockNgPerUl} ng/uL`],
-        ["Transfection reagent per well (uL)", reagentUlPerWell.toFixed(3), `${input.reagentUlPerUg} uL per ug DNA`],
-        ["Total DNA (ug)", totalDnaUg.toFixed(3), `${input.wells} wells + ${overagePct}% overage`],
-        ["Total stock (uL)", totalStockUl.toFixed(2), ""],
-        ["Total reagent (uL)", totalReagentUl.toFixed(2), ""],
+        ["Plasmid stock per well (uL)", fmtSmall(stockUlPerWell, 3), `${input.ngPerWell} ng at ${input.stockNgPerUl} ng/uL`],
+        ["Transfection reagent per well (uL)", fmtSmall(reagentUlPerWell, 3), `${input.reagentUlPerUg} uL per ug DNA`],
+        ["Total DNA (ug)", fmtSmall(totalDnaUg, 3), `${input.wells} wells + ${overagePct}% overage`],
+        ["Total stock (uL)", fmtSmall(totalStockUl, 2), "plus diluent (e.g. Opti-MEM) per protocol; not included"],
+        ["Total reagent (uL)", fmtSmall(totalReagentUl, 2), ""],
       ],
     },
   };
@@ -198,8 +210,8 @@ export function computeDdctKnockdown(input: {
         ["dCt treated", dCtTreated.toFixed(3), "target - reference"],
         ["dCt control", dCtControl.toFixed(3), "target - reference"],
         ["ddCt", ddCt.toFixed(3), "treated - control"],
-        ["Fold change (treated/control)", foldChange.toFixed(4), effT === 2 && effR === 2 ? "2^-ddCt (Livak)" : "Pfaffl efficiency-corrected"],
-        ["Knockdown (%)", knockdownPct.toFixed(2), knockdownPct < 0 ? "negative = up-regulation" : ""],
+        ["Fold change (treated/control)", fmtSmall(foldChange), effT === 2 && effR === 2 ? "2^-ddCt (Livak)" : "Pfaffl efficiency-corrected"],
+        ["Knockdown (%)", fmtSmall(knockdownPct, 2), knockdownPct < 0 ? "negative = up-regulation" : ""],
       ],
     },
   };

@@ -1463,7 +1463,7 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     title: "Transfection Master Mix & ddCt Knockdown",
     category: "Molecular & Wet Lab",
     kind: "dialog",
-    description: "siRNA and plasmid transfection master mixes with overage, plus delta-delta-Ct knockdown (Pfaffl-corrected).",
+    description: "siRNA and plasmid transfection master mixes with overage, plus delta-delta-Ct knockdown (Pfaffl-corrected) \u2014 worked example prefilled; replace with your data.",
     keywords: ["transfection", "sirna", "plasmid", "ddct", "knockdown", "master", "mix"],
   },
   {
@@ -1471,7 +1471,7 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     title: "Buffer Ionic Strength, Debye Length & Tris pKa(T)",
     category: "Molecular & Wet Lab",
     kind: "dialog",
-    description: "Ionic strength and Debye screening length, Henderson-Hasselbalch speciation/buffer capacity, and Tris pH temperature shift.",
+    description: "Ionic strength and Debye screening length, Henderson-Hasselbalch speciation/buffer capacity, and Tris pH temperature shift \u2014 worked example prefilled; replace with your data.",
     keywords: ["buffer", "ionic", "strength", "debye", "tris", "pka", "henderson"],
   },
   {

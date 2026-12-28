@@ -32,15 +32,26 @@ export function parseIonText(
         continue;
       }
     }
-    if (i === 0 && ions.length === 0 && /[a-zA-Z]/.test(lines[i]) && parseStrictFinite(parts[parts.length - 1]) === null)
+    // Sweep 183: only an all-non-numeric first row is a header. A malformed
+    // first data row ("Na+, 150, one") was silently dropped, understating I.
+    if (i === 0 && ions.length === 0 && /[a-zA-Z]/.test(lines[i]) && parts.every((p) => parseStrictFinite(p) === null))
       continue; // header row
     return { ok: false, error: `Line ${i + 1} must be "name, concentration (mM), charge" (name optional).` };
   }
   if (ions.length === 0) return { ok: false, error: "No valid ion rows found." };
+  if (ions.length > MAX_ION_SPECIES) return { ok: false, error: `Too many ion rows (max ${MAX_ION_SPECIES}).` };
   return { ok: true, ions };
 }
 
 type Err = { ok: false; error: string };
+
+// Sweep 183: fixed-decimal formatting silently zeroed small-but-real
+// values in exported tables (ratio 1e-8 -> "0.0000").
+function fmtSmall(v: number, digits = 4): string {
+  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 10 ** -digits) return v.toExponential(3);
+  return v.toFixed(digits);
+}
+export const MAX_ION_SPECIES = 10000;
 const err = (error: string): Err => ({ ok: false, error });
 
 export type IonicStrengthResult =
@@ -57,15 +68,21 @@ export type IonicStrengthResult =
 export function computeIonicStrength(ions: IonSpecies[], tempC = 25): IonicStrengthResult {
   if (!Array.isArray(ions) || ions.length === 0)
     return err("At least one ion species is required.");
+  if (ions.length > MAX_ION_SPECIES)
+    return err(`Too many ion species (max ${MAX_ION_SPECIES}).`);
   if (!Number.isFinite(tempC) || tempC < -10 || tempC > 100)
     return err("Temperature must be between -10 and 100 C.");
   let sum = 0;
+  let netChargeMm = 0;
   for (const ion of ions) {
+    if (!ion || typeof ion !== "object")
+      return err("Each ion must be an object with name, concMm and charge.");
     if (!Number.isFinite(ion.concMm) || ion.concMm < 0)
       return err(`Concentration for ${ion.name} must be finite and >= 0 mM.`);
     if (!Number.isInteger(ion.charge) || ion.charge === 0 || Math.abs(ion.charge) > 6)
       return err(`Charge for ${ion.name} must be a non-zero integer with |z| <= 6.`);
     sum += ion.concMm * ion.charge * ion.charge;
+    netChargeMm += ion.concMm * ion.charge;
   }
   const ionicStrengthMm = 0.5 * sum;
   if (!(ionicStrengthMm > 0) || !Number.isFinite(ionicStrengthMm))
@@ -90,9 +107,12 @@ export function computeIonicStrength(ions: IonSpecies[], tempC = 25): IonicStren
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["Ionic strength (mM)", ionicStrengthMm.toFixed(3), "I = 1/2 sum c_i z_i^2"],
+        ["Ionic strength (mM)", fmtSmall(ionicStrengthMm, 3), "I = 1/2 sum c_i z_i^2 (concentrations, not activities)"],
         ["Ionic strength (M)", ionicStrengthM.toExponential(3), ""],
-        ["Debye length (nm)", debyeLengthNm.toFixed(3), `water at ${tempC} C, eps_r = ${epsR.toFixed(1)}`],
+        ["Debye length (nm)", fmtSmall(debyeLengthNm, 3), `water at ${tempC} C, eps_r = ${epsR.toFixed(1)}; dilute-limit formula`],
+        ...(Math.abs(netChargeMm) > 1e-9
+          ? [["Net charge (mM of charge)", fmtSmall(netChargeMm, 3), "not electroneutral: a counter-ion may be missing"]]
+          : []),
       ],
     },
   };
@@ -140,10 +160,10 @@ export function computeHendersonHasselbalch(input: {
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["[A-]/[HA] ratio", ratioBaseToAcid.toFixed(4), `pH ${input.pH}, pKa ${input.pKa}`],
-        ["Acid form HA (mM)", acidMm.toFixed(3), ""],
-        ["Base form A- (mM)", baseMm.toFixed(3), ""],
-        ["Buffer capacity (mM per pH unit)", bufferCapacityMmPerPh.toFixed(3), "max at pH = pKa"],
+        ["[A-]/[HA] ratio", fmtSmall(ratioBaseToAcid), `pH ${input.pH}, pKa ${input.pKa}`],
+        ["Acid form HA (mM)", fmtSmall(acidMm, 3), "single-pKa speciation; polyprotic buffers need one step at a time"],
+        ["Base form A- (mM)", fmtSmall(baseMm, 3), ""],
+        ["Buffer capacity (mM per pH unit)", fmtSmall(bufferCapacityMmPerPh, 3), "buffer term peaks at pH = pKa; water term (Kw at 25 C) dominates at pH extremes"],
       ],
     },
   };
@@ -178,6 +198,8 @@ export function computeTrisTemperature(input: {
   }
   const pKaAtTemp = TRIS_PKA_25 + TRIS_DPKA_DT * (input.tempUseC - 25);
   const pHAtTemp = input.pHSet + TRIS_DPKA_DT * (input.tempUseC - input.tempSetC);
+  if (pHAtTemp < 0 || pHAtTemp > 14)
+    return err(`Linear Tris extrapolation gives pH ${pHAtTemp.toFixed(2)} at ${input.tempUseC} C, outside 0-14; check the set pH and temperatures.`);
   const ratioBaseToAcid = 10 ** (pHAtTemp - pKaAtTemp);
   return {
     ok: true,
@@ -189,7 +211,7 @@ export function computeTrisTemperature(input: {
       rows: [
         [`Tris pKa at ${input.tempUseC} C`, pKaAtTemp.toFixed(3), "pKa 8.07 at 25 C, -0.028/C"],
         [`Actual pH at ${input.tempUseC} C`, pHAtTemp.toFixed(3), `set to ${input.pHSet} at ${input.tempSetC} C`],
-        ["[base]/[acid] ratio", ratioBaseToAcid.toFixed(4), "unchanged by temperature"],
+        ["[base]/[acid] ratio", fmtSmall(ratioBaseToAcid), "unchanged by temperature"],
       ],
     },
   };
