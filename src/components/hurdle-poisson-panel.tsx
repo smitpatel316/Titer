@@ -33,7 +33,7 @@ export function HurdlePoissonPanel({ onCreateTable }: { onCreateTable?: (table: 
             <div className="rounded bg-control p-2"><div className="text-secondary">Truncated λ</div>
               <div data-testid="hurdle-lambda" className="text-regular-strong text-primary">{result.lambdaTruncated.toFixed(3)}</div></div>
             <div className="rounded bg-control p-2"><div className="text-secondary">AIC hurdle / Poisson</div>
-              <div data-testid="hurdle-aic" className="text-regular-strong text-primary">{`${result.aicHurdle.toFixed(1)}} / ${result.aicPoisson.toFixed(1)}`}</div></div>
+              <div data-testid="hurdle-aic" className="text-regular-strong text-primary">{`${result.aicHurdle.toFixed(1)} / ${result.aicPoisson.toFixed(1)}`}</div></div>
           </div>
           <div className="flex items-center justify-between text-secondary">
             <span>Mean {result.overallMean.toFixed(2)} · variance {result.variance.toFixed(2)}</span>

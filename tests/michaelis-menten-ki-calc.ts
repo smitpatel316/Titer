@@ -16,4 +16,13 @@ assert.equal(computeMichaelisMenten({ vmax: 100, km: 0, substrate: 50 }).ok, fal
 assert.equal(computeChengPrusoff({ ic50: 200, ki: 100, substrate: 50, km: 50 }).ok, false);
 assert.equal(computeChengPrusoff({ substrate: 50, km: 50 }).ok, false);
 passed++;
-console.log(`michaelis-menten-ki-calc: ${passed}/3 checks passed`);
+
+// CodeRabbit #817: zero substrate / zero inhibitor are valid controls.
+const zeroSub = computeMichaelisMenten({ vmax: 100, km: 50, substrate: 0 });
+assert.equal(zeroSub.ok, true);
+if (zeroSub.ok) assert.equal(zeroSub.velocity, 0);
+const zeroInh = computeChengPrusoff({ ic50: 200, substrate: 50, km: 50, inhibitor: 0 });
+assert.equal(zeroInh.ok, true);
+if (zeroInh.ok) assert.equal(zeroInh.apparentKm, 50);
+passed++;
+console.log(`michaelis-menten-ki-calc: ${passed}/4 checks passed`);

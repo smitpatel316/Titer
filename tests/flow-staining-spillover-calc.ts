@@ -19,4 +19,11 @@ assert.equal(computeStainingIndex({ posMedian: 100, negMedian: 200, negRsd: 80 }
 assert.equal(computeStainingIndex({ posMedian: 500, negMedian: 200, negRsd: 0 }).ok, false);
 assert.equal(computeSpillover({ primaryMedian: 100, secondaryMedian: 650, unstainedMedian: 150, primaryRsd: 10, secondaryNegRsd: 80 }).ok, false);
 passed++;
-console.log(`flow-staining-spillover-calc: ${passed}/3 checks passed`);
+
+// CodeRabbit #817: each detector subtracts its own unstained median:
+// (1050-1000)/(1100-100) = 5%, not 50%.
+const perDetector = computeSpillover({ primaryMedian: 1100, secondaryMedian: 1050, unstainedPrimaryMedian: 100, unstainedSecondaryMedian: 1000, primaryRsd: 100, secondaryNegRsd: 50 });
+assert.equal(perDetector.ok, true);
+if (perDetector.ok) assert.ok(Math.abs(perDetector.spilloverPct - 5) < 1e-9);
+passed++;
+console.log(`flow-staining-spillover-calc: ${passed}/4 checks passed`);

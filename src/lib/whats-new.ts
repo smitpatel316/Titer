@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.33.0",
+    title: "Titer 2.33.0 \u2014 Scientific Workbench grows to 196 tools (Batches 59-60)",
+    items: [
+      "The Scientific Workbench hub of 196 tools adds 8 new calculators \u2014 Bland-Altman limits of agreement with proportional bias, Youden threshold sweep, zero-inflated negative binomial counts, ridge trace/VIF collinearity, ELISA 4PL back-calculation with dilution linearity, replicate-weighted viability IC50, plasmid copy number and ligation ratio, and qPCR efficiency \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "CodeRabbit review fixes from the 2.32.0 batch: Passing-Bablok now excludes -1 slopes, retains vertical pairs and averages even central slopes; Deming slope is cancellation-stable; flow spillover subtracts each detector's own unstained median; primer Tm applies the self-complementary symmetry correction; EWMA limits stay accurate at tiny lambda; large hurdle counts no longer freeze the panel.",
+    ],
+  },
+  {
     version: "2.32.0",
     title: "Titer 2.32.0 \u2014 Scientific Workbench grows to 188 tools (Batches 57-58)",
     items: [

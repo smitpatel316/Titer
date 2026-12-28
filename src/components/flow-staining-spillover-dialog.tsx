@@ -27,6 +27,7 @@ export function FlowStainingSpilloverDialog({ open, onClose, onCreateTable }: {
   const [primary, setPrimary] = useState("10000");
   const [secondary, setSecondary] = useState("650");
   const [unstained, setUnstained] = useState("150");
+  const [unstainedSecondary, setUnstainedSecondary] = useState("150");
   const [primaryRsd, setPrimaryRsd] = useState("1200");
   const stainingRes = useMemo(() => {
     const [a, b, c] = [pos, neg, negRsd].map(parseStrictFinite);
@@ -34,10 +35,10 @@ export function FlowStainingSpilloverDialog({ open, onClose, onCreateTable }: {
     return computeStainingIndex({ posMedian: a!, negMedian: b!, negRsd: c! });
   }, [pos, neg, negRsd]);
   const spillRes = useMemo(() => {
-    const [a, b, c, d, e] = [primary, secondary, unstained, primaryRsd, negRsd].map(parseStrictFinite);
-    if ([a, b, c, d, e].some((v) => v === null)) return { ok: false as const, error: "All medians and rSDs are required." };
-    return computeSpillover({ primaryMedian: a!, secondaryMedian: b!, unstainedMedian: c!, primaryRsd: d!, secondaryNegRsd: e! });
-  }, [primary, secondary, unstained, primaryRsd, negRsd]);
+    const [a, b, c, d, e, f] = [primary, secondary, unstained, primaryRsd, negRsd, unstainedSecondary].map(parseStrictFinite);
+    if ([a, b, c, d, e, f].some((v) => v === null)) return { ok: false as const, error: "All medians and rSDs are required." };
+    return computeSpillover({ primaryMedian: a!, secondaryMedian: b!, unstainedPrimaryMedian: c!, unstainedSecondaryMedian: f!, primaryRsd: d!, secondaryNegRsd: e! });
+  }, [primary, secondary, unstained, unstainedSecondary, primaryRsd, negRsd]);
   const active = tab === "staining" ? stainingRes : spillRes;
   return (
     <Dialog open={open} onClose={onClose} title="Flow Staining Index & Spillover Spreading" size="wide" dismissLabel="Close"
@@ -65,7 +66,8 @@ export function FlowStainingSpilloverDialog({ open, onClose, onCreateTable }: {
           <div className="grid grid-cols-3 gap-2">
             <Field label="Primary median" testId="flowss-primary" value={primary} onChange={setPrimary} />
             <Field label="Secondary median" testId="flowss-secondary" value={secondary} onChange={setSecondary} />
-            <Field label="Unstained median" testId="flowss-unstained" value={unstained} onChange={setUnstained} />
+            <Field label="Unstained median (primary)" testId="flowss-unstained" value={unstained} onChange={setUnstained} />
+            <Field label="Unstained median (secondary)" testId="flowss-unstained-secondary" value={unstainedSecondary} onChange={setUnstainedSecondary} />
             <Field label="Primary rSD" testId="flowss-primary-rsd" value={primaryRsd} onChange={setPrimaryRsd} />
             <Field label="Secondary neg rSD" testId="flowss-sec-rsd" value={negRsd} onChange={setNegRsd} />
           </div>

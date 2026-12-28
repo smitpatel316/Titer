@@ -34,8 +34,19 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027.md](roadmap-2027.md), 
 - **`D4-66` (Batch 58):** PCR Primer Tm / GC / Salt Correction Dialog.
 - **`D4-67` (Batch 58):** Enzyme Michaelis–Menten & Ki/IC50 Cheng–Prusoff Dialog.
 
-## Track V5-D — Upcoming Queue (Batches 59–60)
+## Track V5-D — Agreement, Thresholds, Counts, Collinearity & Wet-Lab (Batches 59–60, shipped 2.33.0)
 
-- **Statistics (`S2-131` .. `S2-134`):** Bland–Altman limits-of-agreement with proportional bias, Youden index / diagnostic threshold sweep, zero-inflated negative binomial counts, ridge trace / VIF collinearity sensitivity.
-- **Wet-Lab (`D4-68` .. `D4-71`):** ELISA 4PL back-calculation & dilution linearity, cell viability IC50 with replicate weighting, plasmid copy number & ligation ratio, qPCR efficiency from standard-curve slope.
+- **`S2-131` (Batch 59):** Bland–Altman Limits of Agreement with Proportional Bias.
+- **`S2-132` (Batch 59):** Youden Index / Diagnostic Threshold Sweep.
+- **`S2-133` (Batch 60):** Zero-Inflated Negative Binomial Count Model.
+- **`S2-134` (Batch 60):** Ridge Trace / VIF Collinearity Sensitivity.
+- **`D4-68` (Batch 59):** ELISA 4PL Back-Calculation & Dilution Linearity Dialog.
+- **`D4-69` (Batch 59):** Cell Viability IC50 with Replicate Weighting Dialog.
+- **`D4-70` (Batch 60):** Plasmid Copy Number & Ligation Ratio Dialog.
+- **`D4-71` (Batch 60):** qPCR Efficiency from Standard-Curve Slope Dialog.
+
+## Track V5-E — Upcoming Queue (Batches 61–62)
+
+- **Statistics (`S2-135` .. `S2-138`):** Passing–Bablok / Deming CI by jackknife, ROC partial AUC, hurdle negative binomial, principal-component regression sensitivity.
+- **Wet-Lab (`D4-72` .. `D4-75`):** ELISA hook-effect / prozone check, viability GR50 growth-rate inhibition, Gibson assembly overlap Tm, qPCR melt-curve Tm calling.
 - **Operating Rules:** Disjoint 4-PR batches, strict finite numeric validation with `role="alert"`, zero-warning `tsc`/`eslint`, unit pins wired into the `package.json` test chain + a scoped-gate leg, panel/dialog registered in the lab-workbench registry + hub dispatch + MCP adapter/example, exported parsers declared in cap-registry (`gate-surface` only inventories test files; it does not wire suites), sequential Playwright E2E specs, rebase onto `origin/main` before merging, clean up every batch.

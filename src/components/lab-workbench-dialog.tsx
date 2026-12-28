@@ -37,6 +37,15 @@ import { FlowStainingSpilloverDialog } from "./flow-staining-spillover-dialog";
 import { WesternDensitometryDialog } from "./western-densitometry-dialog";
 import { PrimerTmGcDialog } from "./primer-tm-gc-dialog";
 import { MichaelisMentenKiDialog } from "./michaelis-menten-ki-dialog";
+// Batch 59-60 wiring (S2-131..134, D4-68..71).
+import { BlandAltmanPanel } from "./bland-altman-panel";
+import { YoudenThresholdPanel } from "./youden-threshold-panel";
+import { ZeroInflatedNbPanel } from "./zero-inflated-nb-panel";
+import { RidgeTraceVifPanel } from "./ridge-trace-vif-panel";
+import { Elisa4plBackcalcDialog } from "./elisa-4pl-backcalc-dialog";
+import { ViabilityIc50Dialog } from "./viability-ic50-dialog";
+import { PlasmidCopyLigationDialog } from "./plasmid-copy-ligation-dialog";
+import { QpcrEfficiencyDialog } from "./qpcr-efficiency-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -273,6 +282,14 @@ export function LabWorkbenchDialog({
         return <HurdlePoissonPanel onCreateTable={createTable("Hurdle Poisson")} />;
       case "deming-passing-bablok":
         return <DemingPassingBablokPanel onCreateTable={createTable("Deming / Passing-Bablok")} />;
+      case "bland-altman-proportional":
+        return <BlandAltmanPanel onCreateTable={createTable("Bland-Altman agreement")} />;
+      case "youden-threshold":
+        return <YoudenThresholdPanel onCreateTable={createTable("Youden threshold sweep")} />;
+      case "zero-inflated-nb":
+        return <ZeroInflatedNbPanel onCreateTable={createTable("Zero-inflated NB")} />;
+      case "ridge-trace-vif":
+        return <RidgeTraceVifPanel onCreateTable={createTable("Ridge trace / VIF")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -933,6 +950,26 @@ export function LabWorkbenchDialog({
         open={openDialogId === "michaelis-menten-ki"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Michaelis-Menten / Ki")}
+      />
+      <Elisa4plBackcalcDialog
+        open={openDialogId === "elisa-4pl-backcalc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ELISA 4PL back-calculation")}
+      />
+      <ViabilityIc50Dialog
+        open={openDialogId === "viability-ic50"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Viability IC50")}
+      />
+      <PlasmidCopyLigationDialog
+        open={openDialogId === "plasmid-copy-ligation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Plasmid copy / ligation")}
+      />
+      <QpcrEfficiencyDialog
+        open={openDialogId === "qpcr-efficiency"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("qPCR efficiency")}
       />
     </>
   );

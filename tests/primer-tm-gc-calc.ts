@@ -22,4 +22,15 @@ assert.equal(computePrimerTm({ sequence: "ACGTXACGTACGT" }).ok, false);
 assert.equal(computePrimerTm({ sequence: "ACG" }).ok, false);
 assert.equal(computePrimerTm({ sequence: "ATGGCTAGCTAGCTACGATCG", naMm: 0, mgMm: 0 }).ok, false);
 passed++;
-console.log(`primer-tm-gc-calc: ${passed}/3 checks passed`);
+
+// CodeRabbit #817: self-complementary symmetry correction and the
+// basic estimate is labelled unadjusted.
+const selfComp = computePrimerTm({ sequence: "GCGCGCGCGCGCGCGCGC", naMm: 50, mgMm: 0, primerNm: 250 });
+assert.equal(selfComp.ok, true);
+if (selfComp.ok) {
+  assert.ok(Math.abs(selfComp.nnTm - 77.252) < 0.01, `${selfComp.nnTm}`);
+  assert.ok(selfComp.tableData.rows.some((row) => row[0]?.includes("unadjusted")));
+  assert.ok(!selfComp.tableData.rows.some((row) => row[0]?.includes("salt-adjusted")));
+}
+passed++;
+console.log(`primer-tm-gc-calc: ${passed}/4 checks passed`);

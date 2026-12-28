@@ -13,6 +13,9 @@ export function parseStrictFinite(raw: string): number | null {
 function positive(name: string, v: number): string | null {
   return Number.isFinite(v) && v > 0 ? null : `${name} must be a finite value > 0.`;
 }
+function nonnegative(name: string, v: number): string | null {
+  return Number.isFinite(v) && v >= 0 ? null : `${name} must be a finite value >= 0.`;
+}
 
 export type MmResult =
   | {
@@ -24,7 +27,7 @@ export type MmResult =
 export function computeMichaelisMenten(input: {
   vmax: number; km: number; substrate: number;
 }): MmResult {
-  const err = positive("Vmax", input.vmax) ?? positive("Km", input.km) ?? positive("[S]", input.substrate);
+  const err = positive("Vmax", input.vmax) ?? positive("Km", input.km) ?? nonnegative("[S]", input.substrate);
   if (err) return { ok: false, error: err };
   const velocity = (input.vmax * input.substrate) / (input.km + input.substrate);
   const fractionVmax = input.substrate / (input.km + input.substrate);
@@ -51,7 +54,7 @@ export type KiResult =
 export function computeChengPrusoff(input: {
   ic50?: number; ki?: number; substrate: number; km: number; inhibitor?: number;
 }): KiResult {
-  const err = positive("[S]", input.substrate) ?? positive("Km", input.km);
+  const err = nonnegative("[S]", input.substrate) ?? positive("Km", input.km);
   if (err) return { ok: false, error: err };
   const hasIc50 = input.ic50 !== undefined;
   const hasKi = input.ki !== undefined;
@@ -70,7 +73,7 @@ export function computeChengPrusoff(input: {
   }
   let apparentKm: number | null = null;
   if (input.inhibitor !== undefined) {
-    const e = positive("[I]", input.inhibitor);
+    const e = nonnegative("[I]", input.inhibitor);
     if (e) return { ok: false, error: e };
     apparentKm = input.km * (1 + input.inhibitor / ki);
   }

@@ -46,19 +46,29 @@ export type SpilloverResult =
   | { ok: false; error: string };
 
 export function computeSpillover(input: {
-  primaryMedian: number; secondaryMedian: number; unstainedMedian: number;
+  primaryMedian: number; secondaryMedian: number;
+  /** Legacy single background, used for both detectors when the
+   * per-detector unstained medians below are not supplied. */
+  unstainedMedian?: number;
+  unstainedPrimaryMedian?: number; unstainedSecondaryMedian?: number;
   primaryRsd: number; secondaryNegRsd: number;
 }): SpilloverResult {
-  const { primaryMedian, secondaryMedian, unstainedMedian, primaryRsd, secondaryNegRsd } = input;
-  if (![primaryMedian, secondaryMedian, unstainedMedian, primaryRsd, secondaryNegRsd].every(Number.isFinite))
+  const { primaryMedian, secondaryMedian, primaryRsd, secondaryNegRsd } = input;
+  // Each detector's signal is background-subtracted with its OWN
+  // unstained median (CodeRabbit #817): the secondary detector's
+  // background can differ by an order of magnitude from the primary's.
+  const unstainedPrimary = input.unstainedPrimaryMedian ?? input.unstainedMedian;
+  const unstainedSecondary = input.unstainedSecondaryMedian ?? input.unstainedMedian;
+  if (unstainedPrimary === undefined || unstainedSecondary === undefined
+    || ![primaryMedian, secondaryMedian, unstainedPrimary, unstainedSecondary, primaryRsd, secondaryNegRsd].every(Number.isFinite))
     return { ok: false, error: "All medians and rSDs must be finite." };
-  if (!(primaryMedian > unstainedMedian))
-    return { ok: false, error: "Primary median must exceed the unstained median (single-stain control not resolved)." };
+  if (!(primaryMedian > unstainedPrimary))
+    return { ok: false, error: "Primary median must exceed its unstained median (single-stain control not resolved)." };
   if (!(primaryRsd > 0) || !(secondaryNegRsd > 0))
     return { ok: false, error: "Primary and secondary rSDs must be > 0." };
-  const spill = (secondaryMedian - unstainedMedian) / (primaryMedian - unstainedMedian);
+  const spill = (secondaryMedian - unstainedSecondary) / (primaryMedian - unstainedPrimary);
   if (spill < 0)
-    return { ok: false, error: "Secondary median is below unstained; spillover coefficient would be negative." };
+    return { ok: false, error: "Secondary median is below its unstained median; spillover coefficient would be negative." };
   // Spreading: variance added in the secondary detector scales with the
   // spillover coefficient times the primary signal spread.
   const spreadingSd = Math.sqrt(secondaryNegRsd ** 2 + (spill * primaryRsd) ** 2);

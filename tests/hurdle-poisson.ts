@@ -21,4 +21,10 @@ assert.equal(computeHurdlePoisson([1, 2, -1, 3, 4]).ok, false);
 assert.equal(computeHurdlePoisson([1, 2, 2.5, 3, 4]).ok, false);
 assert.equal(parseCountsText("1, x").ok, false);
 passed++;
-console.log(`hurdle-poisson: ${passed}/3 checks passed`);
+
+// CodeRabbit #817: large counts must not do count-proportional work.
+const big = computeHurdlePoisson([0, 0, 0, 100000, 200000, 150000, 120000, 180000]);
+assert.equal(big.ok, true);
+if (big.ok) assert.ok(Number.isFinite(big.aicHurdle) && Number.isFinite(big.aicPoisson));
+passed++;
+console.log(`hurdle-poisson: ${passed}/4 checks passed`);

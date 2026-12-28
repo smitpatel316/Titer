@@ -194,6 +194,14 @@ import { computeSpillover, computeStainingIndex } from "./flow-staining-spillove
 import { computeDensitometry } from "./western-densitometry-calc";
 import { computePrimerTm } from "./primer-tm-gc-calc";
 import { computeChengPrusoff as computeKiChengPrusoff, computeMichaelisMenten } from "./michaelis-menten-ki-calc";
+import { computeBlandAltman } from "../stats/multiple/bland-altman-proportional";
+import { computeYoudenThreshold } from "../stats/multiple/youden-threshold-sweep";
+import { computeZeroInflatedNb } from "../stats/multiple/zero-inflated-nb";
+import { computeRidgeVif } from "../stats/multiple/ridge-trace-vif";
+import { computeDilutionLinearity, computeElisaBackcalc } from "./elisa-4pl-backcalc-calc";
+import { computeViabilityIc50 } from "./viability-ic50-calc";
+import { computeLigation, computePlasmidCopy } from "./plasmid-copy-ligation-calc";
+import { computeQpcrEfficiency } from "./qpcr-efficiency-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -679,6 +687,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "western-densitometry": { lanes: [{ name: "Ctrl 1", target: 1200, loading: 1000, control: true }, { name: "Treat A", target: 2400, loading: 1050 }], background: 100 },
   "primer-tm-gc": { sequence: "ATGGCTAGCTAGCTACGATCG", naMm: 50, mgMm: 1.5, primerNm: 250 },
   "michaelis-menten-ki": { vmax: 100, km: 50, substrate: 50, mode: "mm" },
+  "bland-altman-proportional": { xs: [10,12,8,15,20,6,18,11,14,9], ys: [10.4,12.9,8.2,16.1,21.8,6.1,19.4,11.6,15.0,9.3] },
+  "youden-threshold": { positive: [8.1,7.4,9.2,6.8,8.8,7.9,9.5,6.5,8.3,7.1], negative: [4.2,5.1,3.8,5.6,4.9,6.1,3.5,5.3,4.6,5.9] },
+  "zero-inflated-nb": { counts: [0,0,0,0,0,0,0,0,1,2,1,3,0,5,2,8,1,4,12,3,0,2,6,1,9,2] },
+  "ridge-trace-vif": { predictors: [[1,1.1,5],[2,1.9,3],[3,3.2,8],[4,3.8,2],[5,5.1,9],[6,5.9,4],[7,7.2,7],[8,7.8,1],[9,9.1,6],[10,9.9,10]], y: [3.1,4.0,6.2,6.9,9.3,10.1,12.4,13.0,15.2,16.1] },
+  "elisa-4pl-backcalc": { bottom: 0.05, top: 2.5, ec50: 100, hill: 1.1, signals: [0.4,0.9,1.6], dilutionFactor: 10, mode: "backcalc" },
+  "viability-ic50": { points: [{dose:0.1,response:99},{dose:0.1,response:97},{dose:1,response:92},{dose:1,response:90},{dose:10,response:68},{dose:10,response:71},{dose:100,response:35},{dose:100,response:38},{dose:1000,response:12},{dose:1000,response:10},{dose:10000,response:4},{dose:10000,response:5}] },
+  "plasmid-copy-ligation": { ng: 100, lengthBp: 5000, volumeUl: 10, mode: "copy" },
+  "qpcr-efficiency": { standards: [{log10Qty:6,ct:15.1},{log10Qty:5,ct:18.4},{log10Qty:4,ct:21.8},{log10Qty:3,ct:25.1},{log10Qty:2,ct:28.5},{log10Qty:1,ct:31.8}], mode: "standards" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1248,6 +1264,26 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["mm", "ki"], "mm");
         if (mode === "ki") return computeKiChengPrusoff(input as never);
         return computeMichaelisMenten(input as never);
+      }
+      case "bland-altman-proportional": return computeBlandAltman(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "youden-threshold": return computeYoudenThreshold(arr(input.positive, "positive"), arr(input.negative, "negative"));
+      case "zero-inflated-nb": return computeZeroInflatedNb(arr(input.counts, "counts"));
+      case "ridge-trace-vif": return computeRidgeVif(arr(input.predictors, "predictors"), arr(input.y, "y"), input.lambdas);
+      case "elisa-4pl-backcalc": {
+        const mode = modeOf(input, ["backcalc", "linearity"], "backcalc");
+        if (mode === "linearity") return computeDilutionLinearity(input as never);
+        return computeElisaBackcalc(input as never);
+      }
+      case "viability-ic50": return computeViabilityIc50(input as never);
+      case "plasmid-copy-ligation": {
+        const mode = modeOf(input, ["copy", "ligation"], "copy");
+        if (mode === "ligation") return computeLigation(input as never);
+        return computePlasmidCopy(input as never);
+      }
+      case "qpcr-efficiency": {
+        const mode = modeOf(input, ["standards", "slope"], "standards");
+        if (mode === "slope") return computeQpcrEfficiency({ slope: input.slope });
+        return computeQpcrEfficiency({ standards: arr(input.standards, "standards") });
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

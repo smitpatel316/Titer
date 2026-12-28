@@ -63,13 +63,13 @@ export function MichaelisMentenKiDialog({ open, onClose, onCreateTable }: {
           <div className="grid grid-cols-3 gap-2">
             {tab === "mm" && mmRes.ok && (<>
               <div className="rounded bg-control p-2"><div className="text-secondary">Velocity v</div>
-                <div data-testid="mmki-velocity" className="text-regular-strong text-primary">{mmRes.velocity.toFixed(2)}</div></div>
+                <div data-testid="mmki-velocity" className="text-regular-strong text-primary">{mmRes.velocity.toPrecision(4)}</div></div>
               <div className="rounded bg-control p-2"><div className="text-secondary">Fraction of Vmax</div>
                 <div data-testid="mmki-frac" className="text-regular-strong text-primary">{mmRes.fractionVmax.toFixed(3)}</div></div>
             </>)}
             {tab === "ki" && kiRes.ok && (<>
               <div className="rounded bg-control p-2"><div className="text-secondary">Ki (competitive)</div>
-                <div data-testid="mmki-ki" className="text-regular-strong text-primary">{kiRes.ki.toFixed(2)}</div></div>
+                <div data-testid="mmki-ki" className="text-regular-strong text-primary">{kiRes.ki.toPrecision(4)}</div></div>
               <div className="rounded bg-control p-2"><div className="text-secondary">Shift factor</div>
                 <div data-testid="mmki-shift" className="text-regular-strong text-primary">{`${kiRes.shiftFactor.toFixed(2)}×`}</div></div>
             </>)}
