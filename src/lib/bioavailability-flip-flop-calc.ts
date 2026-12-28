@@ -31,13 +31,16 @@ export function computeBatemanTmax(input: {
   if (!Number.isFinite(vdL) || vdL <= 0) return { ok: false, error: "vdL must be > 0." };
   if (!Number.isFinite(kaPerH) || kaPerH <= 0 || !Number.isFinite(kePerH) || kePerH <= 0) return { ok: false, error: "ka and ke must be > 0 h⁻¹." };
   if (!Number.isFinite(evalTimeH) || evalTimeH < 0) return { ok: false, error: "evalTimeH must be >= 0." };
+  // Sweep 185: relative ka~ke test; the old absolute 1e-7 treated
+  // ka=1e-8/ke=2e-8 (2x apart) as equal, misstating t_max by ~28%.
+  const kaNearKe = Math.abs(kaPerH - kePerH) <= 1e-6 * Math.max(kaPerH, kePerH);
   const concAt = (t: number) => {
-    if (Math.abs(kaPerH - kePerH) < 1e-7) {
+    if (kaNearKe) {
       return ((fBio * doseMg * kePerH) / vdL) * t * Math.exp(-kePerH * t);
     }
     return ((fBio * doseMg * kaPerH) / (vdL * (kaPerH - kePerH))) * (Math.exp(-kePerH * t) - Math.exp(-kaPerH * t));
   };
-  const tMaxH = Math.abs(kaPerH - kePerH) < 1e-7 ? 1 / kePerH : Math.log(kaPerH / kePerH) / (kaPerH - kePerH);
+  const tMaxH = kaNearKe ? 1 / kePerH : Math.log(kaPerH / kePerH) / (kaPerH - kePerH);
   const cMaxMgL = concAt(tMaxH);
   const cAtEvalMgL = concAt(evalTimeH);
   const auc0InfMgHPerL = (fBio * doseMg) / (kePerH * vdL);
@@ -79,6 +82,7 @@ export function computeFlipFlopCheck(input: {
   const isFlipFlop = lambdaZOralPerH < 0.8 * keIvPerH;
   const tHalfApparentH = Math.LN2 / lambdaZOralPerH;
   const tHalfIvH = Math.LN2 / keIvPerH;
+  if (hasMrt && mrtOralH! < mrtIvH!) return { ok: false, error: "mrtOralH must be >= mrtIvH (mean absorption time cannot be negative)." };
   const matH = hasMrt ? mrtOralH! - mrtIvH! : null;
   const verdict = isFlipFlop ? "Flip-flop kinetics likely (absorption-limited)" : "Normal elimination-limited decay";
   const tableData: TableData = {

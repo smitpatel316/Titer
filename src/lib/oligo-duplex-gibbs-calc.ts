@@ -113,8 +113,13 @@ export function computeNnDuplexThermo(input: {
   const tK = tempC + 273.15;
   const dGT = dH - (tK * dSSalt) / 1000;
   const kEq = Math.exp(-dGT / (R_KCAL * tK));
+  // Sweep 185: self-complementary 2A<=>D obeys f = 2x(1-f)^2 with
+  // x = K*Ct (f = 0.5 at Tm where K = 1/Ct); the A+B formula below
+  // gave 0.382 at Tm. Non-self equimolar strands obey f = x(1-f)^2.
   const x = kEq * (isSelf ? ctM : ctM * 0.5);
-  const fractionAnnealed = x > 1e6 ? 1 : (1 + 2 * x - Math.sqrt(1 + 4 * x)) / (2 * x);
+  const fractionAnnealed = !(x > 0) ? 0 : x > 1e6 ? 1
+    : isSelf ? (4 * x + 1 - Math.sqrt(8 * x + 1)) / (4 * x)
+    : (1 + 2 * x - Math.sqrt(1 + 4 * x)) / (2 * x);
   const gcCount = (seq.match(/[GC]/g) ?? []).length;
   const gcPct = (gcCount / seq.length) * 100;
 
@@ -151,7 +156,7 @@ export function computeOwczarzySaltTm(input: {
   const { tm1MC, gcFraction, lengthBp, naMm, mgMm = 0 } = input ?? {};
   if (!Number.isFinite(tm1MC) || tm1MC < -20 || tm1MC > 120) return { ok: false, error: "tm1MC must be in [-20, 120] °C." };
   if (!Number.isFinite(gcFraction) || gcFraction < 0 || gcFraction > 1) return { ok: false, error: "gcFraction must be in [0, 1]." };
-  if (!Number.isFinite(lengthBp) || lengthBp < 4) return { ok: false, error: "lengthBp must be >= 4." };
+  if (!Number.isInteger(lengthBp) || lengthBp < 4) return { ok: false, error: "lengthBp must be an integer >= 4." };
   if (!Number.isFinite(naMm) || naMm <= 0) return { ok: false, error: "[Na+] must be > 0 mM." };
   if (!Number.isFinite(mgMm) || mgMm < 0) return { ok: false, error: "[Mg2+] must be >= 0 mM." };
 

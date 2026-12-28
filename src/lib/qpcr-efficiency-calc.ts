@@ -42,6 +42,8 @@ function fromSlope(slope: number, intercept: number | null, rSquared: number | n
   if (!Number.isFinite(slope) || slope >= 0)
     return { ok: false, error: "Standard-curve slope must be finite and negative (Ct falls as quantity rises)." };
   const foldPerCycle = 10 ** (-1 / slope);
+  if (!Number.isFinite(foldPerCycle))
+    return { ok: false, error: "Slope is too close to zero; efficiency overflowed the finite range." };
   const efficiencyPct = (foldPerCycle - 1) * 100;
   return {
     ok: true, slope, intercept, rSquared, efficiencyPct, foldPerCycle,

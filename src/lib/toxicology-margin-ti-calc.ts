@@ -30,6 +30,10 @@ export function computeTiCsf(input: {
   if (hasCsf && (td01 === undefined || ed99 === undefined || !Number.isFinite(td01) || !Number.isFinite(ed99) || td01 <= 0 || ed99 <= 0)) {
     return { ok: false, error: "Provide both positive td01 and ed99, or omit both." };
   }
+  // Sweep 185: TD1 > TD50 or ED99 < ED50 is internally inconsistent.
+  if (hasCsf && (td01! > td50 || ed99! < ed50)) {
+    return { ok: false, error: "Require td01 <= td50 and ed99 >= ed50 for a certain safety factor." };
+  }
   const therapeuticIndex = td50 / ed50;
   const certainSafetyFactor = hasCsf ? td01! / ed99! : null;
   const windowVerdict = therapeuticIndex >= 10 ? "Wide window (TI ≥ 10)" : therapeuticIndex >= 3 ? "Moderate window (3–10)" : "Narrow TI (< 3)";

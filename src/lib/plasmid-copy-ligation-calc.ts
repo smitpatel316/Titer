@@ -26,7 +26,7 @@ export function computePlasmidCopy(input: {
 }): PlasmidCopyResult {
   const { ng, lengthBp } = input;
   if (!Number.isFinite(ng) || !(ng > 0)) return { ok: false, error: "DNA mass (ng) must be finite and > 0." };
-  if (!Number.isFinite(lengthBp) || !(lengthBp > 0)) return { ok: false, error: "Plasmid length (bp) must be finite and > 0." };
+  if (!Number.isInteger(lengthBp) || !(lengthBp > 0)) return { ok: false, error: "Plasmid length (bp) must be an integer > 0." };
   if (input.volumeUl !== undefined && (!Number.isFinite(input.volumeUl) || !(input.volumeUl > 0)))
     return { ok: false, error: "Volume (uL) must be finite and > 0." };
   const molarMass = lengthBp * BP_MOLAR_MASS;
@@ -60,10 +60,10 @@ export function computeLigation(input: {
   const ratio = input.molarRatio ?? 3;
   if (!Number.isFinite(input.vectorNg) || !(input.vectorNg > 0))
     return { ok: false, error: "Vector mass (ng) must be finite and > 0." };
-  if (!Number.isFinite(input.vectorBp) || !(input.vectorBp > 0))
-    return { ok: false, error: "Vector length (bp) must be finite and > 0." };
-  if (!Number.isFinite(input.insertBp) || !(input.insertBp > 0))
-    return { ok: false, error: "Insert length (bp) must be finite and > 0." };
+  if (!Number.isInteger(input.vectorBp) || !(input.vectorBp > 0))
+    return { ok: false, error: "Vector length (bp) must be an integer > 0." };
+  if (!Number.isInteger(input.insertBp) || !(input.insertBp > 0))
+    return { ok: false, error: "Insert length (bp) must be an integer > 0." };
   if (!Number.isFinite(ratio) || !(ratio > 0))
     return { ok: false, error: "Insert:vector molar ratio must be finite and > 0." };
   const insertNg = input.vectorNg * (input.insertBp / input.vectorBp) * ratio;

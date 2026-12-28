@@ -38,7 +38,7 @@ export function computeFormatValency(input: {
 }): Result<FormatValencyResult> {
   const { format = "IgG", concMgMl, mwKda, valency } = input ?? {};
   if (!Number.isFinite(concMgMl) || concMgMl < 0) return { ok: false, error: "concMgMl must be >= 0." };
-  const preset = FORMATS[format];
+  const preset = Object.prototype.hasOwnProperty.call(FORMATS, format) ? FORMATS[format] : undefined;
   const mw = mwKda ?? preset?.mwKda;
   const val = valency ?? preset?.valency;
   if (!preset && (mw === undefined || val === undefined)) {

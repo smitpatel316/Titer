@@ -98,6 +98,9 @@ export function computeSternVolmer(input: { points: SternVolmerPoint[]; tau0Ns?:
   }
   if (sxx === 0) return { ok: false, error: "Quencher concentrations [Q] cannot be identical." };
   const kSvM1 = sxy / sxx;
+  // Sweep 185: F0/F falling with [Q] is not quenching; it was labelled
+  // "Dynamic / collisional" with a negative k_q.
+  if (kSvM1 < 0) return { ok: false, error: "Stern-Volmer slope is negative (F0/F falls as [Q] rises); check for swapped F/F0 or enhancement, not quenching." };
   const intercept = my - kSvM1 * mx;
   const r2 = syy > 0 ? (sxy * sxy) / (sxx * syy) : 1;
   const kqM1S1 = kSvM1 / (tau0Ns * 1e-9);

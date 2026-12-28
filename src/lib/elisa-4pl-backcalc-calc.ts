@@ -60,6 +60,8 @@ export function computeElisaBackcalc(input: {
     const ratio = (a - d) / (y - d) - 1;
     if (!(ratio > 0)) return { ok: false, error: `Signal ${i + 1} does not invert on this curve.` };
     const concentration = c * ratio ** (1 / b);
+    if (!Number.isFinite(concentration) || !Number.isFinite(concentration * dilution))
+      return { ok: false, error: `Signal ${i + 1} back-calculates outside the finite range.` };
     samples.push({ signal: y, concentration, corrected: concentration * dilution });
   }
   return {
@@ -104,6 +106,8 @@ export function computeDilutionLinearity(input: {
     return { ok: false, error: "Expected and observed series must both vary." };
   const slope = sxy / sxx;
   const intercept = my - slope * mx;
+  if (![slope, intercept].every(Number.isFinite))
+    return { ok: false, error: "Dilution-linearity regression overflowed the finite range." };
   const recoveries = observed.map((o, i) => (o / expected[i]) * 100);
   const meanRecoveryPct = recoveries.reduce((s, v) => s + v, 0) / n;
   return {

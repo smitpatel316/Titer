@@ -94,6 +94,9 @@ export function computePeptideChargePi(input: { sequence: string; ph?: number })
     else hi = mid;
   }
   const pi = (lo + hi) / 2;
+  // Sweep 185: poly-Arg peptides are still net-positive at pH 14, so
+  // the bisection clamps at 14; label it as a bound, not an exact pI.
+  const piAboveRange = netChargeAtPh(counts, 14) > 0;
 
   return {
     ok: true,
@@ -107,7 +110,7 @@ export function computePeptideChargePi(input: { sequence: string; ph?: number })
       rows: [
         ["Length", String(seq.length), "residues"],
         ["Average MW", mwDa.toFixed(2), "Da"],
-        ["Isoelectric Point (pI)", pi.toFixed(2), "EMBOSS pKa set"],
+        ["Isoelectric Point (pI)", piAboveRange ? ">14.00" : pi.toFixed(2), piAboveRange ? "still net-positive at pH 14 (EMBOSS pKa set)" : "EMBOSS pKa set"],
         [`Net Charge @ pH ${ph.toFixed(2)}`, netCharge.toFixed(2), "elementary charges"],
       ],
     },

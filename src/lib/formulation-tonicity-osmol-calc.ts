@@ -26,10 +26,9 @@ export function parseExcipientsText(text: string): ExcipientParseResult {
   const excipients: ExcipientRow[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,\t;]+/).map((p) => p.trim());
-    if (i === 0 && !/^-?\d/.test(parts[0] ?? "") && /[a-zA-Z]/.test(parts[0] ?? "") && !/^(nan|inf)/i.test(parts[0] ?? "")) {
-      const p1 = parts[1] ?? "";
-      if (!/^-?\d/.test(p1) && /[a-zA-Z]/.test(p1)) continue;
-    }
+    // Sweep 185: header only when every numeric column is a label;
+    // "NaCl, bad, 58, 2" is corrupt data, not a header.
+    if (i === 0 && parts.length >= 4 && [parts[1], parts[2], parts[3]].every((p) => parseStrictFinite(p) === null) && /[a-zA-Z]/.test(parts[1])) continue;
     if (parts.length < 4) return { ok: false, error: `Row ${i + 1}: expected "name, g/L, MW, i [, phi]".` };
     if (/^(nan|inf(inity)?)$/i.test(parts[0])) {
       return { ok: false, error: `Row ${i + 1}: invalid excipient name "${parts[0]}".` };

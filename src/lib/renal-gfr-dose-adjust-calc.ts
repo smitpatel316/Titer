@@ -100,8 +100,13 @@ export function computeRenalDoseAdjust(input: {
   if (feUnchanged < 0 || feUnchanged > 1) {
     return { ok: false, error: "Renally excreted fraction (fe) must lie in [0, 1]." };
   }
-  const dettliQ = 1 - feUnchanged * (1 - patientClcrMlMin / normalClcrMlMin);
-  if (dettliQ <= 0) return { ok: false, error: "Dettli factor Q <= 0 (fully renal drug with zero clearance)." };
+  const rawQ = 1 - feUnchanged * (1 - patientClcrMlMin / normalClcrMlMin);
+  if (rawQ <= 0) return { ok: false, error: "Dettli factor Q <= 0 (fully renal drug with zero clearance)." };
+  // Sweep 185: patient CrCl above the reference gives Q > 1, which the
+  // table then presented as a "reduced" dose larger than normal and a
+  // shortened "extended" interval. Renal adjustment never exceeds the
+  // normal regimen; cap Q at 1 (no adjustment).
+  const dettliQ = Math.min(1, rawQ);
   const reducedDoseMg = normalDoseMg * dettliQ;
   const extendedIntervalHr = normalIntervalHr / dettliQ;
 
@@ -113,7 +118,7 @@ export function computeRenalDoseAdjust(input: {
     tableData: {
       columns: ["Regimen", "Value", "Note"],
       rows: [
-        ["Dettli Factor (Q)", dettliQ.toFixed(3), `fe = ${feUnchanged.toFixed(2)}`],
+        ["Dettli Factor (Q)", dettliQ.toFixed(3), rawQ > 1 ? `fe = ${feUnchanged.toFixed(2)}; capped at 1 (patient CrCl above reference, no reduction)` : `fe = ${feUnchanged.toFixed(2)}`],
         ["Option A: Reduced Dose", `${reducedDoseMg.toFixed(0)} mg`, `q${normalIntervalHr}h`],
         ["Option B: Extended Interval", `${normalDoseMg.toFixed(0)} mg`, `q${extendedIntervalHr.toFixed(1)}h`],
       ],

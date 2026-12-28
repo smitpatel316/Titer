@@ -41,8 +41,8 @@ export type CfseResult =
 
 export function computeCfseProliferation(input: { genCounts: number[] }): CfseResult {
   const { genCounts } = input;
-  if (!Array.isArray(genCounts) || genCounts.length < 2 || !genCounts.every((v) => Number.isFinite(v) && v >= 0)) {
-    return { ok: false, error: "Provide >= 2 non-negative finite generation counts (G0, G1, ...)." };
+  if (!Array.isArray(genCounts) || genCounts.length < 2 || !genCounts.every((v) => Number.isInteger(v) && v >= 0)) {
+    return { ok: false, error: "Provide >= 2 non-negative integer generation counts (G0, G1, ...)." };
   }
   const totalCells = genCounts.reduce((a, b) => a + b, 0);
   if (!(totalCells > 0)) return { ok: false, error: "Total cell count must be > 0." };
@@ -98,6 +98,10 @@ export function computeSPhaseTransit(input: {
   }
   if (relativeMovement <= 0.5 || relativeMovement > 1.5 || labelingTimeHr <= 0 || labelingIndex <= 0 || labelingIndex >= 1) {
     return { ok: false, error: "RM in (0.5, 1.5], labelingTime > 0, and LI in (0, 1) required." };
+  }
+  // Sweep 185: lambda was unvalidated; lambda <= 0 gave negative T_pot.
+  if (!(lambdaFactor > 0) || lambdaFactor > 1) {
+    return { ok: false, error: "lambdaFactor must lie in (0, 1] (Begg correction, typically 0.7-1.0)." };
   }
   const sPhaseHr = (0.5 * labelingTimeHr) / (relativeMovement - 0.5);
   const tPotHr = (lambdaFactor * sPhaseHr) / labelingIndex;
