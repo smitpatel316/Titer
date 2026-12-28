@@ -131,6 +131,11 @@ import { PoissonSmrAttributablePanel } from "./poisson-smr-attributable-panel";
 import { BootstrapBcaRatioPanel } from "./bootstrap-bca-ratio-panel";
 import { OligoDuplexGibbsDialog } from "./oligo-duplex-gibbs-dialog";
 import { PkRenalHepaticClearanceDialog } from "./pk-renal-hepatic-clearance-dialog";
+// Batch 78 wiring (S2-169/170, D4-106/107 — Roadmap v11 Track V11-B).
+import { GageRrMeasurementPanel } from "./gage-rr-measurement-panel";
+import { MetaHksjPredictionPanel } from "./meta-hksj-prediction-panel";
+import { AntibodyEngineeringScfvDialog } from "./antibody-engineering-scfv-dialog";
+import { BiocalorimetryDscTmDialog } from "./biocalorimetry-dsc-tm-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -443,6 +448,10 @@ export function LabWorkbenchDialog({
         return <PoissonSmrAttributablePanel onCreateTable={createTable("SMR, PAF & DSR")} />;
       case "bootstrap-bca-ratio":
         return <BootstrapBcaRatioPanel onCreateTable={createTable("BCa Bootstrap Ratio")} />;
+      case "gage-rr-measurement":
+        return <GageRrMeasurementPanel onCreateTable={createTable("Gage R&R ANOVA")} />;
+      case "meta-hksj-prediction":
+        return <MetaHksjPredictionPanel onCreateTable={createTable("HKSJ Meta-Analysis")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1293,6 +1302,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-renal-hepatic-clearance"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Hepatic & Renal Clearance")}
+      />
+      <AntibodyEngineeringScfvDialog
+        open={openDialogId === "antibody-engineering-scfv"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Antibody Valency & Avidity")}
+      />
+      <BiocalorimetryDscTmDialog
+        open={openDialogId === "biocalorimetry-dsc-tm"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DSC & Gibbs-Helmholtz")}
       />
     </>
   );

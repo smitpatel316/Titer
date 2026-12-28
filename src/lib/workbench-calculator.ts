@@ -270,6 +270,10 @@ import { computeDirectStdRate, computePafLevin, computeSmrByar } from "../stats/
 import { computeBootstrapBcaRatio } from "../stats/column/bootstrap-bca-ratio";
 import { computeNnDuplexThermo, computeOligoExtinction260, computeOwczarzySaltTm } from "./oligo-duplex-gibbs-calc";
 import { computeHepaticWellStirred, computeOralBioavailability, computeRenalSecretion } from "./pk-renal-hepatic-clearance-calc";
+import { computeGageRrAnova } from "../stats/column/gage-rr-measurement";
+import { computeMetaHksjPrediction } from "../stats/column/meta-hksj-prediction";
+import { computeAffinityKoff, computeAvidityCeff, computeFormatValency } from "./antibody-engineering-scfv-calc";
+import { computeDscCooperativity, computeGibbsStability, computeLigandDtmKd } from "./biocalorimetry-dsc-tm-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1088,6 +1092,37 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     qhMlMin: 1500,
     fuPlasma: 0.1,
     clIntMlMin: 15000,
+  },
+  "gage-rr-measurement": {
+    tolerance: 15,
+    obs: [
+      { part: "P1", operator: "A", value: 10.1 }, { part: "P1", operator: "A", value: 10.3 },
+      { part: "P1", operator: "B", value: 10.2 }, { part: "P1", operator: "B", value: 10.0 },
+      { part: "P2", operator: "A", value: 15.0 }, { part: "P2", operator: "A", value: 15.2 },
+      { part: "P2", operator: "B", value: 15.1 }, { part: "P2", operator: "B", value: 14.9 },
+      { part: "P3", operator: "A", value: 20.1 }, { part: "P3", operator: "A", value: 19.9 },
+      { part: "P3", operator: "B", value: 20.0 }, { part: "P3", operator: "B", value: 20.2 },
+    ],
+  },
+  "meta-hksj-prediction": {
+    estimator: "paule-mandel",
+    studies: [
+      { study: "S1", effect: 0.2, se: 0.1 },
+      { study: "S2", effect: 0.5, se: 0.12 },
+      { study: "S3", effect: 0.35, se: 0.11 },
+      { study: "S4", effect: 0.6, se: 0.15 },
+    ],
+  },
+  "antibody-engineering-scfv": {
+    mode: "format-valency",
+    format: "IgG",
+    concMgMl: 1.5,
+  },
+  "biocalorimetry-dsc-tm": {
+    mode: "dsc-cooperativity",
+    tmC: 65,
+    deltaHCalKcalMol: 100,
+    cpMaxKcalMolK: 11,
   },
 };
 
@@ -1935,6 +1970,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "oral-bioavailability") return computeOralBioavailability(input as never);
         if (mode === "renal-secretion") return computeRenalSecretion(input as never);
         return computeHepaticWellStirred(input as never);
+      }
+      case "gage-rr-measurement": return computeGageRrAnova(input as never);
+      case "meta-hksj-prediction": return computeMetaHksjPrediction(input as never);
+      case "antibody-engineering-scfv": {
+        const mode = modeOf(input, ["format-valency", "avidity-ceff", "affinity-koff"], "format-valency");
+        if (mode === "avidity-ceff") return computeAvidityCeff(input as never);
+        if (mode === "affinity-koff") return computeAffinityKoff(input as never);
+        return computeFormatValency(input as never);
+      }
+      case "biocalorimetry-dsc-tm": {
+        const mode = modeOf(input, ["dsc-cooperativity", "gibbs-stability", "ligand-dtm-kd"], "dsc-cooperativity");
+        if (mode === "gibbs-stability") return computeGibbsStability(input as never);
+        if (mode === "ligand-dtm-kd") return computeLigandDtmKd(input as never);
+        return computeDscCooperativity(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
