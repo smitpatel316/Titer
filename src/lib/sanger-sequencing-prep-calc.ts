@@ -74,7 +74,9 @@ export function computeBigDyeDilution(input: {
   const effectiveFactor = Math.floor(rxns) * (1 + overage / 100);
   const bigDyeUl = bd * effectiveFactor;
   const seqBufferUl = (vol * 0.2 - bd * 0.2) * effectiveFactor;
-  const waterUl = Math.max(0, (vol * 0.5 - bd - (vol * 0.2 - bd * 0.2)) * effectiveFactor);
+  const waterPerRxn = vol * 0.5 - bd - (vol * 0.2 - bd * 0.2);
+  if (waterPerRxn < 0) return { ok: false, error: "BigDye volume too large for the reaction volume (water balance negative)." };
+  const waterUl = waterPerRxn * effectiveFactor;
   const tableData: TableData = {
     columns: ["BigDye Master Mix", "Total (µL)"],
     rows: [
