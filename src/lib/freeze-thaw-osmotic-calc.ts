@@ -54,6 +54,9 @@ export function computeCpaOsmolality(input: {
   const addedOsmMosmKg = molarityM * 1000;
   const totalOsmMosmKg = baseOsmMosmKg + addedOsmMosmKg;
 
+    if (![molarityM, addedOsmMosmKg, totalOsmMosmKg].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     agent,
@@ -98,6 +101,9 @@ export function computeStepwiseDilution(input: {
   const totalFold = stepFactor ** nSteps;
   const achievedFinalM = c0M / totalFold;
 
+    if (![totalFold, achievedFinalM].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     nSteps,
@@ -108,7 +114,7 @@ export function computeStepwiseDilution(input: {
       rows: [
         ["Wash steps required", String(nSteps), "steps"],
         ["Total dilution fold", totalFold.toFixed(1), "×"],
-        ["Achieved final [CPA]", achievedFinalM.toFixed(4), "M"],
+        ["Achieved final [CPA]", achievedFinalM < 0.0001 ? achievedFinalM.toExponential(2) : achievedFinalM.toFixed(4), "M"],
       ],
     },
   };
@@ -139,8 +145,14 @@ export function computeThawRecovery(input: {
   }
   const viabilityPct = (100 * liveCount) / (liveCount + deadCount);
   const recoveryPct = (100 * postViable) / preViable;
-  const effectiveYieldPct = (viabilityPct * recoveryPct) / 100;
+  // postViable is already a viable-cell count, so viable yield vs the
+  // pre-freeze viable count is recovery itself; multiplying by viability
+  // again double-counts the dead fraction.
+  const effectiveYieldPct = recoveryPct;
 
+    if (![viabilityPct, recoveryPct, effectiveYieldPct].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     viabilityPct,

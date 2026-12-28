@@ -46,6 +46,9 @@ export function computeRandlesSevcik(input: {
   const diffusionCm2S = (sqrtTerm * sqrtTerm * R_CONST * T) / (electronsN * F_CONST * scanRateVs);
   const ipOverSqrtNu = peakCurrentUa / Math.sqrt(scanRateVs);
 
+    if (![diffusionCm2S, ipOverSqrtNu].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     diffusionCm2S,
@@ -102,6 +105,9 @@ export function computeCvReversibility(input: {
       ? "Quasi-reversible"
       : "Irreversible";
 
+    if (![eHalfMv, deltaEpMv, deltaEpIdealMv, peakCurrentRatio].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     eHalfMv,
@@ -151,6 +157,9 @@ export function computeCottrellDiffusion(input: {
   const ratio = m / (electronsN * F_CONST * areaCm2 * cMolCm3);
   const diffusionCm2S = Math.PI * ratio * ratio;
 
+    if (![diffusionCm2S].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     diffusionCm2S,

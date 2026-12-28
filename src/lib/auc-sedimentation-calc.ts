@@ -41,6 +41,9 @@ export function computeS20wCorrection(input: {
   const correctionFactor = (buoyWater / buoyBuf) * (bufferViscCp / ETA_20W_CP);
   const s20wS = sObsS * correctionFactor;
 
+    if (![s20wS, correctionFactor].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     s20wS,
@@ -85,6 +88,9 @@ export function computeSvedbergMw(input: {
   const mwKda = (sSi * R_GAS * T) / (dSi * buoy); // kg/mol == kDa
   const stokesRadiusNm = ((K_B * T) / (6 * Math.PI * (ETA_20W_CP * 1e-3) * dSi)) * 1e9;
 
+    if (![mwKda, stokesRadiusNm].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     mwKda,
@@ -138,6 +144,9 @@ export function computeFrictionalRatio(input: {
           ? "Moderately elongated"
           : "Extended / disordered";
 
+    if (![r0Nm, sMaxS, frictionalRatio].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     r0Nm,
