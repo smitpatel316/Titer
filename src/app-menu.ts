@@ -746,7 +746,8 @@ export function useAppMenu(doc: DocumentActions) {
             // Sweep 173 B1: the FAIR RO-Crate archive (project +
             // provenance + report + table CSVs, checksummed).
             text: "Export RO-Crate Archive…",
-            enabled: Object.keys(nodes).length > 0,
+            // No node gate: the dialog also verifies an existing
+            // archive, which an empty project must still allow.
             // 2.30.0: the dialog exports (title/description/scripts
             // readme) and verifies an existing archive.
             action: () => latest.current.store.openSelector({ kind: "ro-crate" }),

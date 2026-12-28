@@ -7,7 +7,8 @@
 // Script dialog: those two need the plotted element / script doc.)
 import * as React from "react";
 import { useProjectActions, useProjectStore } from "../store/use-project-store";
-import { alert, pickOfficeFile, pickSavePath, readDataBytes, writeFile } from "../native";
+import { alert, isNative, mcpErrorLog, pickOfficeFile, pickSavePath, readDataBytes, writeFile } from "../native";
+import { reproExportStem } from "../lib/repro-export";
 import { fileName } from "../lib/paths";
 import { Dialog } from "../ui/dialog";
 import { Button } from "../ui/controls";
@@ -26,9 +27,19 @@ import { officeProjectBytes, renderOfficeRelinkUpdates } from "../store/mcp-expo
 import pkg from "../../package.json" with { type: "json" };
 
 async function saveTextWithPanel(title: string, filename: string, text: string, ext: string) {
-  const path = await pickSavePath(title, filename, ext.toUpperCase(), ext);
-  if (!path) return;
-  await writeFile(path, text);
+  // A failed write must say so — a silent unhandled rejection reads as
+  // a successful export (sweep 183 E).
+  try {
+    const path = await pickSavePath(title, filename, ext.toUpperCase(), ext);
+    if (!path) return;
+    await writeFile(path, text);
+  } catch (err) {
+    await alert(
+      `Couldn't Save ${filename}`,
+      err instanceof Error ? err.message : String(err),
+      "error",
+    );
+  }
 }
 
 export function AppStateDialogs() {
@@ -51,6 +62,30 @@ export function AppStateDialogs() {
       setOffice(null);
       setOfficeError(null);
     }
+  }, [kind]);
+
+  // The diagnostic bundle's error log is the app's real captured log
+  // (seq 452), loaded when the dialog opens — it was hardcoded empty,
+  // so the "Include scrubbed error log" checkbox bundled nothing
+  // (sweep 183 E). `action` (the project title) and `extended`
+  // (local-only detail) never enter the bundle.
+  const [diagErrorLog, setDiagErrorLog] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    if (kind !== "redacted-diag" || !isNative) return;
+    let cancelled = false;
+    void mcpErrorLog()
+      .then((entries) => {
+        if (cancelled) return;
+        setDiagErrorLog(
+          entries.map((e) => `${e.kind} ${e.error_type}: ${e.message}`),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setDiagErrorLog([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [kind]);
 
   const state = actions.get();
@@ -85,6 +120,11 @@ export function AppStateDialogs() {
     }
     return inputs;
   }, [nodes]);
+  // Analyses the exporter cannot even list (plugin analyses, or a
+  // parent without table data) were silently absent from the counts
+  // (sweep 183 E) — the dialog names how many were left out.
+  const rScriptOmitted =
+    Object.values(nodes).filter((n) => n.type === "analysis").length - rScriptInputs.length;
 
   const pickOffice = async () => {
     const path = await pickOfficeFile("Inspect Word/PowerPoint Graphs");
@@ -113,6 +153,12 @@ export function AppStateDialogs() {
       const graphs = rows.map((r) => ({
         graphId: r.localGraphId ?? r.graphId,
         title: r.localTitle ?? r.embeddedTitle,
+        // Replace the manifest slot the row came from: a title-matched
+        // legacy slot has no graphId, so key by imageIndex — keying by
+        // the local id matched no slot and the update silently failed
+        // or partially applied (sweep 183 E).
+        slotGraphId: r.graphId,
+        imageIndex: r.imageIndex,
       }));
       const { updates, unmatched } = await renderOfficeRelinkUpdates(project, graphs, "300", {});
       if (updates.length === 0) {
@@ -131,10 +177,14 @@ export function AppStateDialogs() {
         return;
       }
       await writeFile(office.path, updated.bytes);
+      const skipped = rows.length - updated.updatedCount;
       await alert(
         "Graphs Updated",
-        `Updated ${updated.updatedCount} graph${updated.updatedCount === 1 ? "" : "s"} in “${fileName(office.path)}”.`,
-        "info",
+        `Updated ${updated.updatedCount} graph${updated.updatedCount === 1 ? "" : "s"} in “${fileName(office.path)}”.` +
+          (skipped > 0
+            ? ` ${skipped} selected graph${skipped === 1 ? " was" : "s were"} not updated (${[...unmatched, ...updated.unmatchedIds].join(", ") || "no matching slot"}).`
+            : ""),
+        skipped > 0 ? "warning" : "info",
       );
       closeSelector();
     } catch (err) {
@@ -146,10 +196,14 @@ export function AppStateDialogs() {
 
   const extractEmbedded = async () => {
     if (!office?.inspection.projectBytes) return;
-    const path = await pickSavePath("Extract Embedded Project", "embedded-project.hlx", "Titer Project", "hlx");
-    if (!path) return;
-    await writeFile(path, office.inspection.projectBytes);
-    await alert("Project Extracted", `Wrote the embedded project to “${path}”.`, "info");
+    try {
+      const path = await pickSavePath("Extract Embedded Project", "embedded-project.hlx", "Titer Project", "hlx");
+      if (!path) return;
+      await writeFile(path, office.inspection.projectBytes);
+      await alert("Project Extracted", `Wrote the embedded project to “${fileName(path)}”.`, "info");
+    } catch (err) {
+      setOfficeError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
@@ -159,6 +213,7 @@ export function AppStateDialogs() {
           open
           onClose={closeSelector}
           inputs={rScriptInputs}
+          omittedCount={rScriptOmitted}
           onDownloadScript={(filename, script) =>
             void saveTextWithPanel("Save R Script", filename, script, "R")
           }
@@ -169,23 +224,31 @@ export function AppStateDialogs() {
           open
           onClose={closeSelector}
           project={project}
-          defaultTitle={state.projectName?.trim() || "Titer Reproducible Archive"}
+          defaultTitle={reproExportStem(project)}
           onBuildComplete={(result) => {
             void (async () => {
-              const path = await pickSavePath(
-                "Export RO-Crate Archive",
-                "titer-ro-crate.zip",
-                "RO-Crate Archive",
-                "zip",
-              );
-              if (!path) return;
-              await writeFile(path, result.bytes);
-              await alert(
-                "RO-Crate Archive Exported",
-                `Wrote ${result.files.length} files (${result.bytes.byteLength} bytes) to “${path}”.`,
-                "info",
-              );
-              closeSelector();
+              try {
+                const path = await pickSavePath(
+                  "Export RO-Crate Archive",
+                  `${reproExportStem(project)} RO-Crate.zip`,
+                  "RO-Crate Archive",
+                  "zip",
+                );
+                if (!path) return;
+                await writeFile(path, result.bytes);
+                await alert(
+                  "RO-Crate Archive Exported",
+                  `Wrote ${result.files.length} files (${result.bytes.byteLength} bytes) to “${fileName(path)}”.`,
+                  "info",
+                );
+                closeSelector();
+              } catch (err) {
+                await alert(
+                  "Couldn't Export RO-Crate Archive",
+                  err instanceof Error ? err.message : String(err),
+                  "error",
+                );
+              }
             })();
           }}
         />
@@ -203,9 +266,12 @@ export function AppStateDialogs() {
               rootOrder: state.rootOrder,
               childOrder: state.childOrder,
             },
-            errorLog: [],
+            errorLog: diagErrorLog,
           }}
-          forbiddenTokens={state.filePath ? [state.filePath] : []}
+          forbiddenTokens={[
+            ...(state.filePath ? [state.filePath, fileName(state.filePath)] : []),
+            ...(state.projectName?.trim() ? [state.projectName.trim()] : []),
+          ]}
           onDownloadBundle={(filename, json) =>
             void saveTextWithPanel("Save Diagnostic Bundle", filename, json, "json")
           }

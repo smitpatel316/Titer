@@ -50,7 +50,7 @@ check("composeHybridVectorSvg composes valid SVG and rejects script injection", 
 check("sweep176 C11: compose and export are separate, result snapshots DPI", () => {
   const src = readFileSync("src/components/hybrid-export-dialog.tsx", "utf8");
   ok(src.includes('data-testid="hybrid-export-export"'));
-  ok(src.includes("onExportHybrid(result.composed, result.dpi)"));
+  ok(src.includes("onExportHybrid(result.composed, result.dpi, result.stripVectorPoints)"));
   ok(!src.includes("onExportHybrid?.(composed, dpi)"));
   ok(src.includes("composed.byteLength - pngBytes"));
 });

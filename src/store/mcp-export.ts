@@ -1491,7 +1491,16 @@ export async function executeExportPreflight(job: McpJob, deps: ExportJobDeps): 
  *  doesn't hold, come back unmatched — never guessed at. */
 export async function renderOfficeRelinkUpdates(
   state: ExportJobState,
-  graphs: { graphId?: string; title: string }[],
+  graphs: {
+    graphId?: string;
+    title: string;
+    /** Manifest slot to replace when it differs from the local graph
+     *  id (title-matched legacy slots carry no graphId): the update is
+     *  keyed by slotGraphId/imageIndex, never by the local id, which
+     *  matches no manifest slot (sweep 183 E). Defaults to graphId. */
+    slotGraphId?: string;
+    imageIndex?: number;
+  }[],
   dpi: Resolution,
   deps: Pick<ExportJobDeps, "run">,
 ): Promise<{ updates: OfficeGraphUpdate[]; unmatched: string[] }> {
@@ -1507,7 +1516,15 @@ export async function renderOfficeRelinkUpdates(
       const out = await renderGraphImage(
         node, state.nodes, "png", dpi, graphDrawSize(node), deps.run, "color", state.rootOrder,
       );
-      updates.push({ graphId: entry.graphId, png: out.bytes, title: node.name });
+      updates.push({
+        graphId:
+          entry.imageIndex !== undefined
+            ? entry.slotGraphId
+            : (entry.slotGraphId ?? entry.graphId),
+        ...(entry.imageIndex !== undefined ? { imageIndex: entry.imageIndex } : {}),
+        png: out.bytes,
+        title: node.name,
+      });
     } else {
       if (!node.panels?.length) {
         unmatched.push(entry.graphId);
@@ -1519,7 +1536,11 @@ export async function renderOfficeRelinkUpdates(
         projectPath: state.filePath,
       });
       updates.push({
-        graphId: entry.graphId,
+        graphId:
+          entry.imageIndex !== undefined
+            ? entry.slotGraphId
+            : (entry.slotGraphId ?? entry.graphId),
+        ...(entry.imageIndex !== undefined ? { imageIndex: entry.imageIndex } : {}),
         png: new Uint8Array(await out.blob.arrayBuffer()),
         title: node.name,
       });
