@@ -1762,6 +1762,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Implantable osmotic pump fill concentration, batch volume with overfill, steady-state infusion Css and Q10 thermal shift.",
     keywords: ["osmotic", "minipump", "alzet", "infusion", "css", "dosing", "steady-state"],
   },
+  {
+    id: "clsi-ep17-lob-lod",
+    title: "CLSI EP17-A2 Detection Limits (LoB / LoD)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Parametric and nonparametric rank-interpolated LoB, pooled low-level SD, cp adjustment and LoD per CLSI EP17-A2.",
+    keywords: ["clsi", "ep17", "lob", "lod", "detection", "blank", "sensitivity", "validation"],
+  },
+  {
+    id: "grim-sprite-audit",
+    title: "GRIM & GRIMMER Granularity Audit",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Checks reported integer-scale means (GRIM) and SDs (GRIMMER parity and integer variance floor) for mathematical consistency.",
+    keywords: ["grim", "grimmer", "integrity", "audit", "granularity", "reproducibility", "rounding"],
+  },
+  {
+    id: "silac-tmt-proteomics",
+    title: "SILAC, TMT Labeling & Trypsin Digest",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SILAC heavy/light incorporation and doublings, TMT isobaric multiplexing reagent prep and trypsin/DTT/IAA digestion recipe.",
+    keywords: ["silac", "tmt", "proteomics", "trypsin", "mass spec", "digest", "labeling", "dtt"],
+  },
+  {
+    id: "in-vitro-clint-ivive",
+    title: "Microsomal CLint IVIVE & Well-Stirred CLH",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Microsomal intrinsic clearance scaling, well-stirred hepatic blood clearance/extraction/FH and Hallifax-Houston fu,mic prediction.",
+    keywords: ["clint", "ivive", "dmpk", "microsomes", "well-stirred", "hepatic", "clearance", "fumic"],
+  },
 ];
 
 export function searchWorkbenchTools(

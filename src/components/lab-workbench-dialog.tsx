@@ -72,6 +72,11 @@ import { MantelCoxTrendPanel } from "./mantel-cox-trend-panel";
 import { NonparamEquivalenceTostPanel } from "./nonparam-equivalence-tost-panel";
 import { CyclicVoltammetryDialog } from "./cyclic-voltammetry-dialog";
 import { OsmoticPumpDosingDialog } from "./osmotic-pump-dosing-dialog";
+// Batch 68 wiring (S2-149/150, D4-86/87 — Roadmap v8 launch).
+import { ClsiEp17LobLodPanel } from "./clsi-ep17-lob-lod-panel";
+import { GrimSpriteAuditPanel } from "./grim-sprite-audit-panel";
+import { SilacTmtProteomicsDialog } from "./silac-tmt-proteomics-dialog";
+import { InVitroClintIviveDialog } from "./in-vitro-clint-ivive-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -336,6 +341,10 @@ export function LabWorkbenchDialog({
         return <MantelCoxTrendPanel onCreateTable={createTable("Mantel-Cox trend")} />;
       case "nonparam-equivalence-tost":
         return <NonparamEquivalenceTostPanel onCreateTable={createTable("Nonparametric TOST")} />;
+      case "clsi-ep17-lob-lod":
+        return <ClsiEp17LobLodPanel onCreateTable={createTable("CLSI EP17 LoB/LoD")} />;
+      case "grim-sprite-audit":
+        return <GrimSpriteAuditPanel onCreateTable={createTable("GRIM/GRIMMER audit")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1066,6 +1075,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "osmotic-pump-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Osmotic pump dosing")}
+      />
+      <SilacTmtProteomicsDialog
+        open={openDialogId === "silac-tmt-proteomics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SILAC/TMT proteomics")}
+      />
+      <InVitroClintIviveDialog
+        open={openDialogId === "in-vitro-clint-ivive"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CLint IVIVE")}
       />
     </>
   );
