@@ -92,8 +92,10 @@ export function computeCalibrationRecalibration(input: { pairs: CalibPair[]; bin
   const minX0 = Math.min(...xs.filter((_, i) => ys[i] === 0));
   const maxX1 = Math.max(...xs.filter((_, i) => ys[i] === 1));
   const minX1 = Math.min(...xs.filter((_, i) => ys[i] === 1));
-  if (maxX0 < minX1 || maxX1 < minX0)
-    return { ok: false, error: "Predicted probabilities perfectly separate outcomes; the calibration slope diverges (separation)." };
+  // <=, not <: touching ranges (maxX0 == minX1) are quasi-separation and
+  // the slope still diverges (sweep-186; all-identical x refused above).
+  if (maxX0 <= minX1 || maxX1 <= minX0)
+    return { ok: false, error: "Predicted probabilities (quasi-)separate outcomes; the calibration slope diverges (separation)." };
   // Logistic recalibration slope & intercept: logit(Y) = a + b * logit(p)
   let a = 0; let b = 1; let slopeConverged = false;
   for (let it = 0; it < 30; it++) {

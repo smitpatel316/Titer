@@ -191,14 +191,15 @@ export function computeCompetingRisksCif(input: {
     let r1 = 0;
     let d1 = 0;
     let dTotal = 0;
+    let riskCount = 0;
     for (const r of g0) {
-      if (r.time >= t) r0 += 1;
-      else if (r.status === 2) r0 += G0(t, false) / G0(r.time, true);
+      if (r.time >= t) { r0 += 1; riskCount++; }
+      else if (r.status === 2) { r0 += G0(t, false) / G0(r.time, true); riskCount++; }
       if (r.time === t && r.status === 1) dTotal++;
     }
     for (const r of g1) {
-      if (r.time >= t) r1 += 1;
-      else if (r.status === 2) r1 += G1(t, false) / G1(r.time, true);
+      if (r.time >= t) { r1 += 1; riskCount++; }
+      else if (r.status === 2) { r1 += G1(t, false) / G1(r.time, true); riskCount++; }
       if (r.time === t && r.status === 1) {
         d1++;
         dTotal++;
@@ -208,10 +209,12 @@ export function computeCompetingRisksCif(input: {
     if (rTot > 0 && dTotal > 0) {
       const p1 = r1 / rTot;
       score += d1 - dTotal * p1;
-      // Hypergeometric tie factor: when every subject at risk has the primary
-      // event at t (dTotal == rTot) the score contribution is identically 0,
-      // so its variance must be 0 too (unweighted case is exact).
-      const tieFactor = rTot > 1 ? Math.max(0, (rTot - dTotal) / (rTot - 1)) : 0;
+      // Hypergeometric tie factor on the UNWEIGHTED subdistribution risk
+      // count (sweep-186): when every subject at risk has the primary event
+      // at t (dTotal == riskCount) the score contribution is identically 0.
+      // Using the IPCW-weighted rTot instead zeroed the variance whenever
+      // censoring weights shrank rTot to/below dTotal, inflating chiSq.
+      const tieFactor = riskCount > 1 ? Math.max(0, (riskCount - dTotal) / (riskCount - 1)) : 0;
       variance += dTotal * p1 * (1 - p1) * tieFactor;
     }
   }
