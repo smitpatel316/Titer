@@ -171,10 +171,14 @@ export function fitOrdinalLogistic(xs: number[], ys: number[]): OrdinalLogisticR
   const counts = new Array<number>(K).fill(0);
   for (const idx of yIdx) counts[idx]++;
 
-  const mx = xs.reduce((s, v) => s + v, 0) / n;
-  const vx = xs.reduce((s, v) => s + (v - mx) * (v - mx), 0) / n;
-  const sx = Math.sqrt(vx);
-  if (!(sx > 1e-12)) {
+  const mx = xs.reduce((s, v) => s + v / n, 0);
+  // Scale-safe sd (raw squared deviations overflow at |x| ~ 1e200 and
+  // underflow at |x| ~ 1e-200); no absolute sx floor, so x measured on
+  // a 1e-13 scale standardizes exactly like x on a unit scale. Exact
+  // constant x is still refused via dmax = 0.
+  const dmax = xs.every((v) => v === xs[0]) ? 0 : xs.reduce((m, v) => Math.max(m, Math.abs(v - mx)), 0);
+  const sx = dmax > 0 ? dmax * Math.sqrt(xs.reduce((s, v) => s + ((v - mx) / dmax) ** 2, 0) / n) : 0;
+  if (!(sx > 0) || !Number.isFinite(sx)) {
     return { ok: false, error: "Predictor x must have positive variance." };
   }
   const zs = xs.map((x) => (x - mx) / sx);
@@ -310,7 +314,7 @@ export function fitOrdinalLogistic(xs: number[], ys: number[]): OrdinalLogisticR
   }
   const seBeta = Math.sqrt(rawVar);
   const zStat = beta / seBeta;
-  const pValue = 2 * (1 - normalCdf(Math.abs(zStat)));
+  const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zStat)))));
   // Cap the exponent symmetrically (as in the Firth suite) so the OR and
   // its CI stay finite and ordered even when |beta| is huge purely
   // because x is measured on a tiny scale.
