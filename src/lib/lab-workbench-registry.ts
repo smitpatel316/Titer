@@ -2287,6 +2287,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Therapeutic Index / Certain Safety Factor, NOAEL exposure Margin of Safety and Redfern hERG IC50 / free C_max QT safety margin.",
     keywords: ["toxicology", "therapeutic index", "csf", "mos", "noael", "herg", "qt", "safety margin"],
   },
+  // Batch 82 (S2-177/178, D4-114/115 — Roadmap v12 Track V12-C completion)
+  {
+    id: "bland-altman-replicates",
+    title: "Bland-Altman Replicates (2007 Variance Comp.)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Bland-Altman (2007) limits of agreement with repeated measurements per subject, variance components and repeatability coefficient.",
+    keywords: ["bland-altman", "replicates", "repeated", "loa", "repeatability", "agreement"],
+  },
+  {
+    id: "multivariate-power-manova",
+    title: "MANOVA Wilks/Pillai Rao F & Power",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Wilks' Λ, Pillai's V, Hotelling-Lawley U, Roy's root, Rao's F approximation and Patnaik multivariate power / sample-size planning.",
+    keywords: ["manova", "wilks", "pillai", "hotelling", "roy", "multivariate", "power"],
+  },
+  {
+    id: "spectroscopy-circular-fluo",
+    title: "Fluorescence QY, Stern-Volmer & Inner-Filter",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Relative fluorescence quantum yield (Φ), Stern-Volmer dynamic/static quenching and Lakowicz inner-filter absorbance correction.",
+    keywords: ["fluorescence", "quantum yield", "stern-volmer", "quenching", "inner-filter", "spectroscopy"],
+  },
+  {
+    id: "biologics-formulation-visc",
+    title: "Biologics Viscosity, Syringe Force & Dose Vol",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Hagen-Poiseuille syringe glide force, Ross-Minton high-concentration mAb viscosity and injectable dose volume / site count.",
+    keywords: ["viscosity", "ross-minton", "syringe", "glide force", "mab", "injectable", "formulation"],
+  },
 ];
 
 export function searchWorkbenchTools(

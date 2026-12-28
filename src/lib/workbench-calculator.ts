@@ -286,6 +286,10 @@ import { computeNonoverlappingSteiger, computeOverlappingWilliams } from "../sta
 import { computeScreeningNns, computeThresholdUtility } from "../stats/column/diagnostic-net-benefit-nnt";
 import { computeChipFoldEnrichment, computeChipPercentInput, computeChipSpikeinScale } from "./chromatin-chip-enrichment-calc";
 import { computeExposureMos, computeHergSafetyMargin, computeTiCsf } from "./toxicology-margin-ti-calc";
+import { computeBlandAltmanReplicates } from "../stats/column/bland-altman-replicates";
+import { computeManovaPower, computeManovaWilksPillai } from "../stats/column/multivariate-power-manova";
+import { computeInnerFilter, computeQuantumYield, computeSternVolmer } from "./spectroscopy-circular-fluo-calc";
+import { computeInjectableDoseVol, computeRossMintonVisc, computeSyringeGlideForce } from "./biologics-formulation-visc-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1218,6 +1222,38 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     td50: 100,
     ed50: 10,
   },
+  "bland-altman-replicates": {
+    rows: [
+      { subject: "S1", methodA: 10.2, methodB: 10.0 },
+      { subject: "S1", methodA: 10.4, methodB: 10.1 },
+      { subject: "S2", methodA: 15.1, methodB: 14.8 },
+      { subject: "S2", methodA: 15.3, methodB: 15.0 },
+      { subject: "S3", methodA: 20.0, methodB: 19.7 },
+      { subject: "S3", methodA: 20.2, methodB: 19.8 },
+    ],
+  },
+  "multivariate-power-manova": {
+    mode: "wilks-pillai-f",
+    eigenvalues: [0.45, 0.12],
+    pOutcomes: 3,
+    gGroups: 3,
+    totalN: 60,
+  },
+  "spectroscopy-circular-fluo": {
+    mode: "quantum-yield",
+    phiRef: 0.54,
+    areaSample: 1200,
+    areaRef: 1000,
+    absSample: 0.05,
+    absRef: 0.05,
+  },
+  "biologics-formulation-visc": {
+    mode: "syringe-glide-force",
+    needleGauge: "27G",
+    viscosityCp: 10,
+    volumeMl: 1.0,
+    injectionTimeS: 10,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2132,6 +2168,24 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "exposure-mos") return computeExposureMos(input as never);
         if (mode === "herg-safety-margin") return computeHergSafetyMargin(input as never);
         return computeTiCsf(input as never);
+      }
+      case "bland-altman-replicates": return computeBlandAltmanReplicates(input as never);
+      case "multivariate-power-manova": {
+        const mode = modeOf(input, ["wilks-pillai-f", "manova-power"], "wilks-pillai-f");
+        if (mode === "manova-power") return computeManovaPower(input as never);
+        return computeManovaWilksPillai(input as never);
+      }
+      case "spectroscopy-circular-fluo": {
+        const mode = modeOf(input, ["quantum-yield", "stern-volmer", "inner-filter"], "quantum-yield");
+        if (mode === "stern-volmer") return computeSternVolmer(input as never);
+        if (mode === "inner-filter") return computeInnerFilter(input as never);
+        return computeQuantumYield(input as never);
+      }
+      case "biologics-formulation-visc": {
+        const mode = modeOf(input, ["syringe-glide-force", "ross-minton-visc", "injectable-dose-vol"], "syringe-glide-force");
+        if (mode === "ross-minton-visc") return computeRossMintonVisc(input as never);
+        if (mode === "injectable-dose-vol") return computeInjectableDoseVol(input as never);
+        return computeSyringeGlideForce(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
