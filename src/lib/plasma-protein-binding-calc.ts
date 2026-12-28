@@ -43,7 +43,7 @@ export function computeRedFuDilution(input: {
       ["Diluted f_u,d", fuDiluted.toFixed(4), `D=${d}`],
       ["Kalvass-Maurer f_u", fuCorrected.toFixed(4), `${pctBound.toFixed(1)}% bound`],
       ["Mass-balance recovery", `${recoveryPct.toFixed(1)}%`, recoveryPass ? "PASS (70-130%)" : "WARN"],
-      ...(fuRaw > 1 ? [["QC", "WARN: buffer conc > plasma conc (f_u capped at 1)"]] : []),
+      ...(fuRaw > 1 ? [["QC", "WARN: buffer conc > plasma conc (f_u capped at 1)", ""]] : []),
     ],
   };
   return { ok: true, fuDiluted, fuCorrected, pctBound, recoveryPct, recoveryPass, tableData };

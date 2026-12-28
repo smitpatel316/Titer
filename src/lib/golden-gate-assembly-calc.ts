@@ -74,6 +74,9 @@ export function computeGgReactionMasterMix(input: {
   overagePct?: number;
 }): Result<GgMasterMixResult> {
   const { enzymeName, reactionVolUl, totalDnaVolUl } = input ?? {};
+  if (enzymeName !== "BsaI-HFv2" && enzymeName !== "BsmBI-v2" && enzymeName !== "BbsI") {
+    return { ok: false, error: 'enzymeName must be "BsaI-HFv2", "BsmBI-v2", or "BbsI".' };
+  }
   const replicates = input?.replicates ?? 1;
   const overagePct = input?.overagePct ?? 10;
   if ([reactionVolUl, totalDnaVolUl, replicates, overagePct].some((v) => !Number.isFinite(v)) || reactionVolUl <= 0 || totalDnaVolUl < 0 || replicates < 1 || overagePct < 0) {
@@ -112,6 +115,9 @@ export function computeGgCycleEfficiencyPlan(input: {
   enzymeName: "BsaI-HFv2" | "BsmBI-v2" | "BbsI";
 }): Result<GgCyclePlanResult> {
   const { partCount, enzymeName } = input ?? {};
+  if (enzymeName !== "BsaI-HFv2" && enzymeName !== "BsmBI-v2" && enzymeName !== "BbsI") {
+    return { ok: false, error: 'enzymeName must be "BsaI-HFv2", "BsmBI-v2", or "BbsI".' };
+  }
   if (!Number.isFinite(partCount) || partCount < 2 || partCount > 30) {
     return { ok: false, error: "Part count must be in [2, 30]." };
   }

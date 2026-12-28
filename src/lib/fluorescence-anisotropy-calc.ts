@@ -22,7 +22,7 @@ export function parseAnisotropyCurveText(
     .filter((l) => l.length > 0);
   const points: AnisotropyPoint[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: [Protein](nM), r.` };
     }
@@ -82,6 +82,9 @@ export function computeAnisotropyPolarization(input: {
   const polarizationMp = 1000 * ((iParallel - corrPerp) / (iParallel + corrPerp));
 
   let boundFraction: number | null = null;
+  if ((rFree === undefined) !== (rBound === undefined)) {
+    return { ok: false, error: "Provide both rFree and rBound, or omit both." };
+  }
   if (rFree !== undefined && rBound !== undefined) {
     if (!Number.isFinite(rFree) || !Number.isFinite(rBound) || !(rBound > rFree)) {
       return { ok: false, error: "rBound must be finite and strictly greater than rFree." };

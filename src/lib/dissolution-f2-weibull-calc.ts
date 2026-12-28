@@ -118,6 +118,9 @@ export function computePeppasReleaseKinetics(input: {
   }
   if (den <= 0) return { ok: false, error: "Times must not be identical." };
   const exponentN = num / den;
+  // A decreasing profile fits n <= 0, which is not Fickian release
+  // (the nanoparticle Peppas sibling already refuses n <= 0).
+  if (!(exponentN > 0)) return { ok: false, error: "Fitted Peppas exponent n must be positive; check the profile increases with time." };
   const intercept = my - exponentN * mx;
   const rateK = Math.exp(intercept);
   const ssRes = lx.reduce((s, x, i) => s + (ly[i] - (intercept + exponentN * x)) ** 2, 0);

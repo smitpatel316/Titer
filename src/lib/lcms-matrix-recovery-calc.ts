@@ -22,7 +22,7 @@ export function parseIsrPairsText(
     .filter((l) => l.length > 0);
   const pairs: IsrPair[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: original, repeat.` };
     }
@@ -77,6 +77,9 @@ export function computeMatrixRecovery(input: {
     return { ok: false, error: "Neat, post-spike, and pre-spike peak areas must be finite and > 0." };
   }
   let isNormalizedMf: number | null = null;
+  if ((isNeatArea === undefined) !== (isPostArea === undefined)) {
+    return { ok: false, error: "Provide both IS neat and post-spike areas, or omit both." };
+  }
   if (isNeatArea !== undefined && isPostArea !== undefined) {
     if (!Number.isFinite(isNeatArea) || !Number.isFinite(isPostArea) || isNeatArea <= 0 || isPostArea <= 0) {
       return { ok: false, error: "Internal standard areas must be finite and > 0 when provided." };
@@ -141,6 +144,9 @@ export function computeLcmsCarryover(input: {
 
   let isCarryoverPct: number | null = null;
   let isPass: boolean | null = null;
+  if ((isBlankArea === undefined) !== (isLloqArea === undefined)) {
+    return { ok: false, error: "Provide both IS blank and LLOQ areas, or omit both." };
+  }
   if (isBlankArea !== undefined && isLloqArea !== undefined) {
     if (!Number.isFinite(isBlankArea) || !Number.isFinite(isLloqArea) || isBlankArea < 0 || isLloqArea <= 0) {
       return { ok: false, error: "IS blank area must be ≥ 0 and IS LLOQ area must be > 0." };
