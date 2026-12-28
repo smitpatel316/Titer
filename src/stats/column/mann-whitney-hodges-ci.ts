@@ -128,7 +128,7 @@ export function computeMannWhitneyHodges(input: {
   const hodgesLehmannShift = m % 2 === 1 ? diffs[m >> 1] : 0.5 * (diffs[(m >> 1) - 1] + diffs[m >> 1]);
 
   const zCrit = normInv(1 - alpha / 2);
-  const kIdx = Math.max(0, Math.min(m - 1, Math.floor(meanU - zCrit * sdU)));
+  const kIdx = Math.max(0, Math.min(m - 1, Math.ceil(meanU - zCrit * sdU - 0.5) - 1));
   const hiIdx = Math.max(0, Math.min(m - 1, m - 1 - kIdx));
   const ciLow = diffs[kIdx];
   const ciHigh = diffs[hiIdx];

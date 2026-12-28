@@ -186,7 +186,7 @@ export function computeGageRrAnova(input: { obs: GageRrObs[]; tolerance?: number
   const msInt = ssInt / dfInt;
   const msEquip = ssEquip / dfEquip;
 
-  const interactionP = msEquip > 0 ? fUpperP(msInt / msEquip, dfInt, dfEquip) : 1;
+  const interactionP = msEquip > 0 ? fUpperP(msInt / msEquip, dfInt, dfEquip) : msInt > 0 ? 0 : 1;
   const pooled = interactionP > 0.25;
 
   const varEquip = pooled ? (ssEquip + ssInt) / (dfEquip + dfInt) : msEquip;

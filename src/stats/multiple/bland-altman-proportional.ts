@@ -72,7 +72,9 @@ export function computeBlandAltman(xs: number[], ys: number[]): BlandAltmanResul
   const intercept = bias - slope * meanLevel;
   const residSs = Math.max(syy - slope * sxy, 0);
   const slopeSe = Math.sqrt(residSs / (n - 2) / sxx);
-  const slopeT = slopeSe > 0 ? slope / slopeSe : (slope === 0 ? 0 : Number.POSITIVE_INFINITY);
+  if (!(slopeSe > 0))
+    return { ok: false, error: "Difference is an exact linear function of pair mean; slope SE is zero and t is not finite." };
+  const slopeT = slope / slopeSe;
   const correlation = sxy / Math.sqrt(sxx * syy);
   const f = (v: number) => v.toPrecision(5);
   return {

@@ -86,8 +86,16 @@ export function computeCalibrationRecalibration(input: { pairs: CalibPair[]; bin
     if (Math.abs(step) < 1e-9) break;
   }
 
+  if (xs.every((v) => v === xs[0]))
+    return { ok: false, error: "All predicted probabilities are identical; the calibration slope is not identifiable." };
+  const maxX0 = Math.max(...xs.filter((_, i) => ys[i] === 0));
+  const minX0 = Math.min(...xs.filter((_, i) => ys[i] === 0));
+  const maxX1 = Math.max(...xs.filter((_, i) => ys[i] === 1));
+  const minX1 = Math.min(...xs.filter((_, i) => ys[i] === 1));
+  if (maxX0 < minX1 || maxX1 < minX0)
+    return { ok: false, error: "Predicted probabilities perfectly separate outcomes; the calibration slope diverges (separation)." };
   // Logistic recalibration slope & intercept: logit(Y) = a + b * logit(p)
-  let a = 0; let b = 1;
+  let a = 0; let b = 1; let slopeConverged = false;
   for (let it = 0; it < 30; it++) {
     let g0 = 0; let g1 = 0; let h00 = 0; let h01 = 0; let h11 = 0;
     for (let i = 0; i < n; i++) {
@@ -103,9 +111,11 @@ export function computeCalibrationRecalibration(input: { pairs: CalibPair[]; bin
     const db = (-h01 * g0 + h00 * g1) / det;
     a += Math.max(-2, Math.min(2, da));
     b += Math.max(-2, Math.min(2, db));
-    if (Math.abs(da) + Math.abs(db) < 1e-8) break;
+    if (Math.abs(da) + Math.abs(db) < 1e-8) { slopeConverged = true; break; }
   }
 
+  if (!slopeConverged || !Number.isFinite(a) || !Number.isFinite(b))
+    return { ok: false, error: "Calibration slope fit did not converge (possible separation); no finite slope to report." };
   // Quantile-binned Expected Calibration Error (ECE)
   const sorted = [...pairs].sort((u, v) => u.prob - v.prob);
   let ece = 0;

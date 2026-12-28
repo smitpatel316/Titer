@@ -66,14 +66,14 @@ function wilcoxonExactCdfTable(n: number): number[] {
 
 function exactBinomTwoSidedP(k: number, n: number): number {
   const m = Math.min(k, n - k);
-  const total = Math.pow(2, n);
-  let tail = 0;
-  let binom = 1;
-  for (let j = 0; j <= m; j++) {
-    if (j > 0) binom = (binom * (n - j + 1)) / j;
-    tail += binom;
+  // Log-space recurrence: raw binom coefficients / 2^n overflow for n > ~1024.
+  let logPmf = -n * Math.LN2;
+  let tail = Math.exp(logPmf);
+  for (let j = 1; j <= m; j++) {
+    logPmf += Math.log(n - j + 1) - Math.log(j);
+    tail += Math.exp(logPmf);
   }
-  return Math.min(1, (2 * tail) / total);
+  return Math.min(1, 2 * tail);
 }
 
 export interface PairedRow {
@@ -174,8 +174,8 @@ export function computeExactPairedNonparam(input: { pairs: PairedRow[]; alpha?: 
 
   // Exact Walsh averages & Hodges-Lehmann pseudomedian (over all pairs)
   const walsh: number[] = [];
-  for (let a = 0; a < diffs.length; a++) {
-    for (let b = a; b < diffs.length; b++) walsh.push(0.5 * (diffs[a] + diffs[b]));
+  for (let a = 0; a < nonZero.length; a++) {
+    for (let b = a; b < nonZero.length; b++) walsh.push(0.5 * (nonZero[a] + nonZero[b]));
   }
   walsh.sort((x, y) => x - y);
   const mid = Math.floor(walsh.length / 2);
@@ -184,17 +184,17 @@ export function computeExactPairedNonparam(input: { pairs: PairedRow[]; alpha?: 
   // Tukey CI index on Walsh averages
   const mWalsh = walsh.length;
   let kIdx = 0;
-  if (nNonZero <= 20) {
-    const cdf = wilcoxonExactCdfTable(diffs.length);
+  if (!hasTies && nNonZero <= 20) {
+    const cdf = wilcoxonExactCdfTable(nNonZero);
     for (let s = 0; s < cdf.length; s++) {
-      if (cdf[s] <= alpha / 2) kIdx = s + 1;
+      if (cdf[s] <= alpha / 2) kIdx = s;
       else break;
     }
   } else {
-    const n = diffs.length;
+    const n = nNonZero;
     const meanW = (n * (n + 1)) / 4;
-    const sdW = Math.sqrt((n * (n + 1) * (2 * n + 1)) / 24);
-    kIdx = Math.max(0, Math.floor(meanW - normInv(1 - alpha / 2) * sdW));
+    const sdW = Math.sqrt((n * (n + 1) * (2 * n + 1) - 0.5 * tieCorr) / 24);
+    kIdx = Math.max(0, Math.ceil(meanW - normInv(1 - alpha / 2) * sdW - 0.5) - 1);
   }
   const loIdx = Math.min(mWalsh - 1, Math.max(0, kIdx));
   const hiIdx = Math.max(loIdx, Math.min(mWalsh - 1, mWalsh - 1 - kIdx));
@@ -208,7 +208,7 @@ export function computeExactPairedNonparam(input: { pairs: PairedRow[]; alpha?: 
       ["Wilcoxon W+ / W−", `${wPlus.toFixed(1)} / ${wMinus.toFixed(1)}`, `W=${wStat.toFixed(1)}`],
       ["Wilcoxon p-value", wilcoxonPValue < 0.0001 ? "<0.0001" : wilcoxonPValue.toFixed(4), method],
       ["HL Pseudomedian", pseudomedian.toFixed(4), `${mWalsh} Walsh avgs`],
-      ["Tukey 95% CI", `[${ciLo.toFixed(4)}, ${ciHi.toFixed(4)}]`, `k=${loIdx}`],
+      [`Tukey ${((1 - alpha) * 100).toFixed(0)}% CI`, `[${ciLo.toFixed(4)}, ${ciHi.toFixed(4)}]`, `k=${loIdx}`],
     ],
   };
 

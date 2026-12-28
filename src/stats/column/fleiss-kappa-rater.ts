@@ -153,7 +153,7 @@ export function computeFleissKappa(input: {
   const ciHigh = kappa + 1.959964 * seNull;
   const band = landisKoch(kappa);
 
-  const categoryKappa = pj.map((p, j) => {
+  const categoryKappa = pj.map((p, j) => ({ p, j })).filter(({ p }) => p > 0 && p < 1).map(({ p, j }) => {
     const numJ = counts.reduce((acc, row) => acc + row[j] * (nRaters - row[j]), 0);
     const denJ = N * nRaters * (nRaters - 1) * p * (1 - p);
     const kj = denJ > 1e-12 ? 1 - numJ / denJ : 0;

@@ -354,7 +354,7 @@ export function computeScheffeContrast(input: {
     return { ok: false, error: `weights must be an array of ${k} finite numbers.` };
   }
   const wSum = weights.reduce((a, b) => a + b, 0);
-  if (Math.abs(wSum) > 1e-6) {
+  if (Math.abs(wSum) > 1e-6 * weights.reduce((a, b) => a + Math.abs(b), 0)) {
     return { ok: false, error: `Contrast weights must sum to 0 (got ${wSum.toFixed(4)}).` };
   }
   const wNorm = weights.reduce((a, b) => a + b * b, 0);
@@ -387,7 +387,7 @@ export function computeScheffeContrast(input: {
       rows: [
         ["Contrast Estimate (L)", estimate.toFixed(4), `SE = ${se.toFixed(4)}`],
         ["Scheffé F", fStat.toFixed(3), `df = (${df1}, ${df2}), F_crit = ${fCrit.toFixed(3)}`],
-        ["Simultaneous 95% CI", `[${(estimate - halfWidth).toFixed(4)}, ${(estimate + halfWidth).toFixed(4)}]`, `α = ${alpha}`],
+        [`Simultaneous ${((1 - alpha) * 100).toFixed(0)}% CI`, `[${(estimate - halfWidth).toFixed(4)}, ${(estimate + halfWidth).toFixed(4)}]`, `α = ${alpha}`],
         ["Adjusted p-value", pValue < 0.0001 ? "<0.0001" : pValue.toFixed(4), pValue < alpha ? "Significant" : "Not significant"],
       ],
     },

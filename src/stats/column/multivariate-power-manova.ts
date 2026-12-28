@@ -116,6 +116,8 @@ export function computeManovaWilksPillai(input: {
   if (!Number.isInteger(pOutcomes) || pOutcomes < 1 || !Number.isInteger(gGroups) || gGroups < 2 || !Number.isInteger(totalN) || totalN <= gGroups + pOutcomes) {
     return { ok: false, error: "Require integers pOutcomes>=1, gGroups>=2, and totalN > gGroups + pOutcomes." };
   }
+  if (eigenvalues.length > Math.min(pOutcomes, gGroups - 1))
+    return { ok: false, error: `At most s=min(p, g-1)=${Math.min(pOutcomes, gGroups - 1)} eigenvalues can be non-zero for these dimensions.` };
   const dfH = gGroups - 1;
   const dfE = totalN - gGroups;
   const s = Math.min(pOutcomes, dfH);

@@ -116,6 +116,8 @@ export function computeWaldSprt(input: {
   const lowerBoundB = Math.log(beta / (1 - alpha));
 
   // Wald approximate Average Sample Number (ASN)
+  if (!Number.isFinite(eLlrH0) || !Number.isFinite(eLlrH1) || eLlrH0 === 0 || eLlrH1 === 0)
+    return { ok: false, error: "Hypothesis separation is outside the representable range for this sigma; rescale observations/sigma." };
   const asnH0 = ((1 - alpha) * lowerBoundB + alpha * upperBoundA) / eLlrH0;
   const asnH1 = (beta * lowerBoundB + (1 - beta) * upperBoundA) / eLlrH1;
 
@@ -132,7 +134,9 @@ export function computeWaldSprt(input: {
           ? Math.log(h1 / h0)
           : Math.log((1 - h1) / (1 - h0))
         : ((h1 - h0) / (sigma * sigma)) * (x - (h0 + h1) / 2);
+    if (!Number.isFinite(inc)) return { ok: false, error: "Log-likelihood increment overflowed; rescale observations/sigma." };
     llr += inc;
+    if (!Number.isFinite(llr)) return { ok: false, error: "Cumulative log-likelihood ratio overflowed; rescale observations/sigma." };
     let boundary: SprtStep["boundary"] = "Continue";
     if (llr >= upperBoundA) {
       boundary = "Upper (H1)";

@@ -108,6 +108,8 @@ export function computeLachinFoulkesAccrual(input: {
   const nControl = Math.ceil(rawTotal * pCtrl);
   const nTreatment = Math.ceil(rawTotal * pTrt);
   const totalN = nControl + nTreatment;
+  if (![requiredEvents, pEventOverall, nControl, nTreatment, totalN].every(Number.isFinite) || !(pEventOverall > 0))
+    return { ok: false, error: "Required events/sample size overflowed (hazard ratio too close to 1 or event probability too small)." };
 
   return {
     ok: true,

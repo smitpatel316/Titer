@@ -260,7 +260,7 @@ export function analyzeCalibrationBrier(input: {
   // Under separation the slope Newton iteration is capped/ridged and
   // the value is an iteration artefact; do not claim calibration then.
   const calibrated =
-    citlConverged && calSlopeConverged && Number.isFinite(hlChiSq) && pSpiegel >= alpha && pHl >= alpha;
+    citlConverged && calSlopeConverged && hlDf > 0 && Number.isFinite(hlChiSq) && pSpiegel >= alpha && pHl >= alpha;
 
   const fmtP = (p: number) => (p < 1e-4 && p > 0 ? p.toExponential(2) : p.toFixed(4));
   const tableData: TableData = {
