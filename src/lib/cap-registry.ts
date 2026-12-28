@@ -664,6 +664,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/multivariate-mardia-skew.ts:parseMardiaMatrixText": "one pasted panel table/list",
   "src/lib/biopanning-phage-display-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/covalent-kinact-ki-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/contingency/peto-odds-meta-rare.ts:parsePetoStudiesText": "one pasted panel table/list",
+  "src/stats/contingency/wilson-newcombe-diff.ts:parseStrictFinite": "one panel field",
+  "src/lib/protease-cleavage-tev-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/ocular-intravitreal-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

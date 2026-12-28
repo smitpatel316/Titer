@@ -338,6 +338,10 @@ import { computeVanDerWaerdenRank } from "../stats/column/van-der-waerden-rank";
 import { computeMultivariateMardiaSkew } from "../stats/column/multivariate-mardia-skew";
 import { computeLibraryDiversityCov, computePanningEnrichment, computePhageA269Virions } from "./biopanning-phage-display-calc";
 import { computeKinactKiHyperbolic, computePresteadyBurstSite, computeTimeDepIc50Shift } from "./covalent-kinact-ki-calc";
+import { computePetoOddsMetaRare } from "../stats/contingency/peto-odds-meta-rare";
+import { computeWilsonNewcombeDiff } from "../stats/contingency/wilson-newcombe-diff";
+import { computeCleavedBandImac, computeTempTimeScaling, computeTevMolarRatio } from "./protease-cleavage-tev-calc";
+import { computeInjectionVolSafety, computeTroughIntervalIc90, computeVitrealThalfMw } from "./ocular-intravitreal-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1646,6 +1650,30 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     kiUm: 0.5,
     concUm: 1,
   },
+  "peto-odds-meta-rare": {
+    studies: [
+      { name: "TrialA", a: 2, n1: 100, c: 6, n0: 100 },
+      { name: "TrialB", a: 0, n1: 80, c: 3, n0: 80 },
+      { name: "TrialC", a: 1, n1: 120, c: 5, n0: 120 },
+    ],
+  },
+  "wilson-newcombe-diff": {
+    x1: 42,
+    n1: 60,
+    x2: 28,
+    n2: 60,
+  },
+  "protease-cleavage-tev": {
+    mode: "tev-molar-ratio",
+    substrateMg: 10,
+    substrateMwKda: 50,
+    proteaseStockMgMl: 2,
+  },
+  "ocular-intravitreal-pk": {
+    mode: "vitreal-thalf-mw",
+    mwKda: 150,
+    species: "human",
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2754,6 +2782,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "presteady-burst-site") return computePresteadyBurstSite(input as never);
         if (mode === "time-dep-ic50-shift") return computeTimeDepIc50Shift(input as never);
         return computeKinactKiHyperbolic(input as never);
+      }
+      case "peto-odds-meta-rare": return computePetoOddsMetaRare(input as never);
+      case "wilson-newcombe-diff": return computeWilsonNewcombeDiff(input as never);
+      case "protease-cleavage-tev": {
+        const mode = modeOf(input, ["tev-molar-ratio", "temp-time-scaling", "cleaved-band-imac"], "tev-molar-ratio");
+        if (mode === "temp-time-scaling") return computeTempTimeScaling(input as never);
+        if (mode === "cleaved-band-imac") return computeCleavedBandImac(input as never);
+        return computeTevMolarRatio(input as never);
+      }
+      case "ocular-intravitreal-pk": {
+        const mode = modeOf(input, ["vitreal-thalf-mw", "trough-interval-ic90", "injection-vol-safety"], "vitreal-thalf-mw");
+        if (mode === "trough-interval-ic90") return computeTroughIntervalIc90(input as never);
+        if (mode === "injection-vol-safety") return computeInjectionVolSafety(input as never);
+        return computeVitrealThalfMw(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

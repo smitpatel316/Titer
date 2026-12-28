@@ -206,6 +206,10 @@ import { VanDerWaerdenRankPanel } from "./van-der-waerden-rank-panel";
 import { MultivariateMardiaSkewPanel } from "./multivariate-mardia-skew-panel";
 import { BiopanningPhageDisplayDialog } from "./biopanning-phage-display-dialog";
 import { CovalentKinactKiDialog } from "./covalent-kinact-ki-dialog";
+import { PetoOddsMetaRarePanel } from "./peto-odds-meta-rare-panel";
+import { WilsonNewcombeDiffPanel } from "./wilson-newcombe-diff-panel";
+import { ProteaseCleavageTevDialog } from "./protease-cleavage-tev-dialog";
+import { OcularIntravitrealPkDialog } from "./ocular-intravitreal-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -586,6 +590,10 @@ export function LabWorkbenchDialog({
         return <VanDerWaerdenRankPanel onCreateTable={createTable("Van der Waerden ANOVA")} />;
       case "multivariate-mardia-skew":
         return <MultivariateMardiaSkewPanel onCreateTable={createTable("Mardia Multivariate Normality")} />;
+      case "peto-odds-meta-rare":
+        return <PetoOddsMetaRarePanel onCreateTable={createTable("Peto Rare-Event Meta")} />;
+      case "wilson-newcombe-diff":
+        return <WilsonNewcombeDiffPanel onCreateTable={createTable("Wilson-Newcombe Diff")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1606,6 +1614,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "covalent-kinact-ki"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Covalent k_inact/K_I")}
+      />
+      <ProteaseCleavageTevDialog
+        open={openDialogId === "protease-cleavage-tev"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("TEV Protease Cleavage")}
+      />
+      <OcularIntravitrealPkDialog
+        open={openDialogId === "ocular-intravitreal-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ocular Intravitreal PK")}
       />
     </>
   );
