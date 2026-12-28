@@ -55,13 +55,12 @@ export function computeGrimGrimmerAudit(input: {
   const eps = 1e-12;
   const nMax = Math.pow(10, decimals) / items;
 
-  const centerSum = Math.round(mean * M);
+  if (!Number.isFinite(mean * M)) return { ok: false, error: "Mean x n x items overflows double precision." };
+  const sumLo = Math.ceil((mean - halfUlp - eps) * M);
+  const sumHi = Math.floor((mean + halfUlp + eps) * M);
+  if (sumHi - sumLo > 10000) return { ok: false, error: "Too many candidate sums; GRIM is uninformative at this n/decimals." };
   const candidateSums: number[] = [];
-  for (let s = centerSum - 2; s <= centerSum + 2; s++) {
-    if (Math.abs(s / M - mean) <= halfUlp + eps) {
-      candidateSums.push(s);
-    }
-  }
+  for (let s = sumLo; s <= sumHi; s++) candidateSums.push(s);
   const grimConsistent = candidateSums.length > 0;
   const nearestLowerMean = Math.floor(mean * M) / M;
   const nearestUpperMean = Math.ceil(mean * M) / M;
@@ -84,11 +83,18 @@ export function computeGrimGrimmerAudit(input: {
         const lo = Math.max(Math.ceil(sSqMin - 1e-9), minIntSS);
         const hi = Math.floor(sSqMax + 1e-9);
         const parity = ((S % 2) + 2) % 2;
-        for (let T = lo; T <= hi; T++) {
-          if ((((T % 2) + 2) % 2) === parity) {
-            grimmerConsistent = true;
-            break;
+        if (n === 2) {
+          // Exact: values a, S-a => (2a-S)^2 = 2T - S^2 must be a perfect square.
+          const rLo = Math.ceil(Math.sqrt(Math.max(0, 2 * lo - S * S)));
+          for (let r = rLo; r <= rLo + 2; r++) {
+            if ((((r - S) % 2) + 2) % 2 !== 0) continue;
+            const T = (r * r + S * S) / 2;
+            if (T >= lo && T <= hi && (((T % 2) + 2) % 2) === parity) { grimmerConsistent = true; break; }
           }
+        } else if (hi >= lo) {
+          // O(1) parity existence (never loop over a huge SD range).
+          const first = (((lo % 2) + 2) % 2) === parity ? lo : lo + 1;
+          if (first <= hi) grimmerConsistent = true;
         }
         if (grimmerConsistent) break;
       }
