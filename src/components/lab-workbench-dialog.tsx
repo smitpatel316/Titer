@@ -182,6 +182,10 @@ import { HarmanBartlettKmoPanel } from "./harman-bartlett-kmo-panel";
 import { CochranQRepeatedPanel } from "./cochran-q-repeated-panel";
 import { GoldenGateAssemblyDialog } from "./golden-gate-assembly-dialog";
 import { DissolutionF2WeibullDialog } from "./dissolution-f2-weibull-dialog";
+import { TimeDependentRocPanel } from "./time-dependent-roc-panel";
+import { MoodMedianFlignerPanel } from "./mood-median-fligner-panel";
+import { SterileFilterVmaxDialog } from "./sterile-filter-vmax-dialog";
+import { PediatricBsaDosingDialog } from "./pediatric-bsa-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -538,6 +542,10 @@ export function LabWorkbenchDialog({
         return <HarmanBartlettKmoPanel onCreateTable={createTable("KMO & Bartlett Sphericity")} />;
       case "cochran-q-repeated":
         return <CochranQRepeatedPanel onCreateTable={createTable("Cochran's Q & Post-Hoc")} />;
+      case "time-dependent-roc":
+        return <TimeDependentRocPanel onCreateTable={createTable("Time-Dependent IPCW AUC")} />;
+      case "mood-median-fligner":
+        return <MoodMedianFlignerPanel onCreateTable={createTable("Mood Median & Fligner-Killeen")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1498,6 +1506,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "dissolution-f2-weibull"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Dissolution f1/f2 & BCS")}
+      />
+      <SterileFilterVmaxDialog
+        open={openDialogId === "sterile-filter-vmax"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sterile Filter Vmax")}
+      />
+      <PediatricBsaDosingDialog
+        open={openDialogId === "pediatric-bsa-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Pediatric BSA & Calvert")}
       />
     </>
   );

@@ -2514,6 +2514,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "FDA/EMA Moore-Flanner f1/f2 similarity factors, Korsmeyer-Peppas & Higuchi release kinetics, and BCS Dose Number classification.",
     keywords: ["dissolution", "f1", "f2", "peppas", "higuchi", "bcs", "dose number", "formulation"],
   },
+  {
+    id: "time-dependent-roc",
+    title: "Time-Dependent IPCW AUC(t₀) & Optimal Cutoff",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Inverse-probability censoring-weighted sensitivity, specificity, AUC(t₀), and optimal Youden cutoff for survival biomarkers.",
+    keywords: ["time-dependent", "ipcw", "auc", "survival", "biomarker", "youden", "cutoff", "horizon"],
+  },
+  {
+    id: "mood-median-fligner",
+    title: "Mood's Median & Fligner-Killeen Scale Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Mood's median test across k >= 2 groups plus Fligner-Killeen rank-normal-score homogeneity of scale test.",
+    keywords: ["mood", "median test", "fligner", "killeen", "scale", "homogeneity", "nonparametric", "dispersion"],
+  },
+  {
+    id: "sterile-filter-vmax",
+    title: "Sterile Filtration Vmax & Filter Sizing",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Bioprocess sterile filtration Vmax fouling extrapolation, design area safety factor, and Darcy flux / permeability calculator.",
+    keywords: ["sterile filter", "vmax", "filtration", "fouling", "lmh", "flux", "bioprocess", "membrane"],
+  },
+  {
+    id: "pediatric-bsa-dosing",
+    title: "Pediatric BSA Oncology, Calvert & Maturation Dosing",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Mosteller/DuBois BSA oncology dosing, Calvert carboplatin AUC dose (with GFR cap), and pediatric allometric maturation clearance.",
+    keywords: ["pediatric", "bsa", "mosteller", "dubois", "calvert", "carboplatin", "maturation", "allometric"],
+  },
 ];
 
 export function searchWorkbenchTools(

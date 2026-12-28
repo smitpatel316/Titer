@@ -637,6 +637,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/golden-gate-assembly-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/dissolution-f2-weibull-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/dissolution-f2-weibull-calc.ts:parseDissolutionPairsText": "one pasted panel table/list",
+  "src/stats/survival/time-dependent-roc.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/time-dependent-roc.ts:parseTimeDepMarkerRows": "one pasted panel table/list",
+  "src/stats/column/mood-median-fligner.ts:parseMoodGroupsText": "one pasted panel table/list",
+  "src/lib/sterile-filter-vmax-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pediatric-bsa-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

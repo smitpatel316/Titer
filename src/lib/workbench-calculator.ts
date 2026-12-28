@@ -314,6 +314,10 @@ import { computeHarmanBartlettKmo } from "../stats/column/harman-bartlett-kmo";
 import { computeCochranQRepeated } from "../stats/contingency/cochran-q-repeated";
 import { computeGgCycleEfficiencyPlan, computeGgMultipartStoichiometry, computeGgReactionMasterMix } from "./golden-gate-assembly-calc";
 import { computeBcsDoseNumber, computeFdaF1F2Similarity, computePeppasReleaseKinetics } from "./dissolution-f2-weibull-calc";
+import { computeTimeDependentRoc } from "../stats/survival/time-dependent-roc";
+import { computeMoodMedianFligner } from "../stats/column/mood-median-fligner";
+import { computeAreaSafetyFactor, computeFluxPressureDrop, computeVmaxSizing } from "./sterile-filter-vmax-calc";
+import { computeBsaOncologyDose, computeCalvertCarboplatin, computePediatricMaturation } from "./pediatric-bsa-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1475,6 +1479,38 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     refPct: [15, 35, 58, 76, 89],
     testPct: [18, 38, 56, 74, 88],
   },
+  "time-dependent-roc": {
+    horizon: 10,
+    rows: [
+      { time: 2, event: 1, marker: 8.5 },
+      { time: 4, event: 1, marker: 7.2 },
+      { time: 6, event: 1, marker: 6.8 },
+      { time: 11, event: 0, marker: 3.2 },
+      { time: 14, event: 0, marker: 2.4 },
+    ],
+  },
+  "mood-median-fligner": {
+    groups: [
+      { name: "A", values: [10, 12, 11, 9, 13] },
+      { name: "B", values: [15, 22, 18, 25, 20] },
+      { name: "C", values: [11, 14, 13, 12, 15] },
+    ],
+  },
+  "sterile-filter-vmax": {
+    mode: "vmax-sizing",
+    time1Min: 5,
+    vol1Ml: 200,
+    time2Min: 15,
+    vol2Ml: 450,
+    testAreaCm2: 10,
+    batchVolL: 100,
+  },
+  "pediatric-bsa-dosing": {
+    mode: "bsa-oncology-dose",
+    heightCm: 175,
+    weightKg: 70,
+    doseMgM2: 100,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2499,6 +2535,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "peppas-release-kinetics") return computePeppasReleaseKinetics(input as never);
         if (mode === "bcs-dose-number") return computeBcsDoseNumber(input as never);
         return computeFdaF1F2Similarity(input as never);
+      }
+      case "time-dependent-roc": return computeTimeDependentRoc(input as never);
+      case "mood-median-fligner": return computeMoodMedianFligner(input as never);
+      case "sterile-filter-vmax": {
+        const mode = modeOf(input, ["vmax-sizing", "area-safety-factor", "flux-pressure-drop"], "vmax-sizing");
+        if (mode === "area-safety-factor") return computeAreaSafetyFactor(input as never);
+        if (mode === "flux-pressure-drop") return computeFluxPressureDrop(input as never);
+        return computeVmaxSizing(input as never);
+      }
+      case "pediatric-bsa-dosing": {
+        const mode = modeOf(input, ["bsa-oncology-dose", "calvert-carboplatin", "pediatric-maturation"], "bsa-oncology-dose");
+        if (mode === "calvert-carboplatin") return computeCalvertCarboplatin(input as never);
+        if (mode === "pediatric-maturation") return computePediatricMaturation(input as never);
+        return computeBsaOncologyDose(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
