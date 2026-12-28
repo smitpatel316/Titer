@@ -126,6 +126,11 @@ import { McnemarStuartMaxwellPanel } from "./mcnemar-stuart-maxwell-panel";
 import { BrierNetBenefitDcaPanel } from "./brier-net-benefit-dca-panel";
 import { CrystallographyMatthewsDialog } from "./crystallography-matthews-dialog";
 import { RadioligandChengKiDialog } from "./radioligand-cheng-ki-dialog";
+// Batch 77 wiring (S2-167/168, D4-104/105 — Roadmap v11 Track V11-A).
+import { PoissonSmrAttributablePanel } from "./poisson-smr-attributable-panel";
+import { BootstrapBcaRatioPanel } from "./bootstrap-bca-ratio-panel";
+import { OligoDuplexGibbsDialog } from "./oligo-duplex-gibbs-dialog";
+import { PkRenalHepaticClearanceDialog } from "./pk-renal-hepatic-clearance-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -434,6 +439,10 @@ export function LabWorkbenchDialog({
         return <McnemarStuartMaxwellPanel onCreateTable={createTable("Stuart-Maxwell / Bhapkar")} />;
       case "brier-net-benefit-dca":
         return <BrierNetBenefitDcaPanel onCreateTable={createTable("Brier & Recalibration")} />;
+      case "poisson-smr-attributable":
+        return <PoissonSmrAttributablePanel onCreateTable={createTable("SMR, PAF & DSR")} />;
+      case "bootstrap-bca-ratio":
+        return <BootstrapBcaRatioPanel onCreateTable={createTable("BCa Bootstrap Ratio")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1274,6 +1283,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "radioligand-cheng-ki"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Schild & Black-Leff")}
+      />
+      <OligoDuplexGibbsDialog
+        open={openDialogId === "oligo-duplex-gibbs"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oligo Duplex Gibbs")}
+      />
+      <PkRenalHepaticClearanceDialog
+        open={openDialogId === "pk-renal-hepatic-clearance"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hepatic & Renal Clearance")}
       />
     </>
   );

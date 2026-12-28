@@ -2122,6 +2122,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Schild pA2 antagonism regression, Leff-Dougall functional Kb and Black-Leff operational agonist response model.",
     keywords: ["schild", "pa2", "kb", "leff-dougall", "black-leff", "antagonist", "operational"],
   },
+  // Batch 77 (S2-167/168, D4-104/105 — Roadmap v11 Track V11-A)
+  {
+    id: "poisson-smr-attributable",
+    title: "SMR (Exact/Byar), Levin PAF & Direct Std Rate",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Standardized Mortality Ratio with exact Ulm/Byar CIs, Levin/Miettinen PAF and Fay-Feuer direct age-standardized rate.",
+    keywords: ["smr", "byar", "ulm", "paf", "levin", "miettinen", "attributable", "standardized rate"],
+  },
+  {
+    id: "bootstrap-bca-ratio",
+    title: "Two-Sample BCa Bootstrap Ratio CI",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Deterministic Mulberry32 BCa and percentile bootstrap CIs for mean ratio, GMR and median ratio with jackknife acceleration and Fieller CI.",
+    keywords: ["bootstrap", "bca", "ratio", "gmr", "fieller", "jackknife", "resampling"],
+  },
+  {
+    id: "oligo-duplex-gibbs",
+    title: "Oligo Duplex Gibbs, Owczarzy Salt Tm & ε₂₆₀",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SantaLucia 1998 DNA duplex thermodynamics, Owczarzy monovalent/divalent salt Tm correction and nearest-neighbor ssDNA ε260.",
+    keywords: ["oligo", "duplex", "santalucia", "owczarzy", "gibbs", "tm", "extinction", "dna"],
+  },
+  {
+    id: "pk-renal-hepatic-clearance",
+    title: "Hepatic Well-Stirred, Oral F/DDI & Renal Ratio",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Well-stirred hepatic clearance (CL_H, E_H, F_H), oral bioavailability/CYP DDI AUCR and renal secretion vs reabsorption ratio.",
+    keywords: ["hepatic", "well-stirred", "clearance", "bioavailability", "ddi", "aucr", "renal", "secretion"],
+  },
 ];
 
 export function searchWorkbenchTools(
