@@ -186,6 +186,14 @@ import { computeMantelTest } from "../stats/multiple/mantel-matrix-test";
 import { computeEmpiricalBayes } from "../stats/multiple/empirical-bayes-shrinkage";
 import { computeDdctKnockdown, computePlasmidMasterMix, computeSirnaMasterMix } from "./transfection-ddct-calc";
 import { computeHendersonHasselbalch, computeIonicStrength, computeTrisTemperature } from "./buffer-ionic-strength-calc";
+import { computeWeightedKappaGwet } from "../stats/multiple/weighted-kappa-gwet";
+import { computeCusumEwma } from "../stats/multiple/cusum-ewma-spc";
+import { computeHurdlePoisson } from "../stats/multiple/hurdle-poisson";
+import { computeDemingPassingBablok } from "../stats/multiple/deming-passing-bablok";
+import { computeSpillover, computeStainingIndex } from "./flow-staining-spillover-calc";
+import { computeDensitometry } from "./western-densitometry-calc";
+import { computePrimerTm } from "./primer-tm-gc-calc";
+import { computeChengPrusoff as computeKiChengPrusoff, computeMichaelisMenten } from "./michaelis-menten-ki-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -663,6 +671,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "empirical-bayes": { estimates: [0.2,0.55,-0.1,0.9,0.35,0.05,0.6,0.3], ses: [0.1,0.15,0.12,0.3,0.08,0.2,0.25,0.1] },
   "transfection-ddct": { finalNm: 25, volumeMlPerWell: 0.5, stockUm: 20, wells: 24, overagePct: 10, mode: "sirna" },
   "buffer-ionic-strength": { ions: [{ name: "Na+", concMm: 150, charge: 1 }, { name: "Cl-", concMm: 150, charge: -1 }], tempC: 25, mode: "ionic" },
+  "weighted-kappa-gwet": { table: [[45,5,0],[6,30,4],[0,5,25]] },
+  "cusum-ewma-spc": { values: [10.1,9.9,10.2,10.0,9.8,10.1,10.3,10.6,10.8,11.0,11.2,11.1,11.3,11.5], target: 10, sigma: 0.3 },
+  "hurdle-poisson": { counts: [0,0,0,0,0,0,1,2,1,3,2,4,1,2,5,3,2,1,6,3] },
+  "deming-passing-bablok": { xs: [1,2,3,4,5,6,7,8,9,10], ys: [1.2,2.1,3.4,4.2,5.6,6.4,7.7,8.5,9.8,10.6] },
+  "flow-staining-spillover": { posMedian: 5000, negMedian: 200, negRsd: 80, mode: "staining" },
+  "western-densitometry": { lanes: [{ name: "Ctrl 1", target: 1200, loading: 1000, control: true }, { name: "Treat A", target: 2400, loading: 1050 }], background: 100 },
+  "primer-tm-gc": { sequence: "ATGGCTAGCTAGCTACGATCG", naMm: 50, mgMm: 1.5, primerNm: 250 },
+  "michaelis-menten-ki": { vmax: 100, km: 50, substrate: 50, mode: "mm" },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1216,6 +1232,22 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "henderson-hasselbalch") return computeHendersonHasselbalch(input as never);
         if (mode === "tris") return computeTrisTemperature(input as never);
         return computeIonicStrength(arr(input.ions, "ions"), input.tempC ?? 25);
+      }
+      case "weighted-kappa-gwet": return computeWeightedKappaGwet(arr(input.table, "table"));
+      case "cusum-ewma-spc": return computeCusumEwma(arr(input.values, "values"), { target: input.target, sigma: input.sigma, k: input.k, h: input.h, lambda: input.lambda, L: input.L });
+      case "hurdle-poisson": return computeHurdlePoisson(arr(input.counts, "counts"));
+      case "deming-passing-bablok": return computeDemingPassingBablok(arr(input.xs, "xs"), arr(input.ys, "ys"), input.lambdas);
+      case "flow-staining-spillover": {
+        const mode = modeOf(input, ["staining", "spillover"], "staining");
+        if (mode === "spillover") return computeSpillover(input as never);
+        return computeStainingIndex(input as never);
+      }
+      case "western-densitometry": return computeDensitometry(input as never);
+      case "primer-tm-gc": return computePrimerTm(input as never);
+      case "michaelis-menten-ki": {
+        const mode = modeOf(input, ["mm", "ki"], "mm");
+        if (mode === "ki") return computeKiChengPrusoff(input as never);
+        return computeMichaelisMenten(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

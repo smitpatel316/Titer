@@ -28,6 +28,15 @@ import { MantelMatrixPanel } from "./mantel-matrix-panel";
 import { EmpiricalBayesPanel } from "./empirical-bayes-panel";
 import { TransfectionDdctDialog } from "./transfection-ddct-dialog";
 import { BufferIonicStrengthDialog } from "./buffer-ionic-strength-dialog";
+// Batch 57-58 wiring (S2-127..130, D4-64..67).
+import { WeightedKappaGwetPanel } from "./weighted-kappa-gwet-panel";
+import { CusumEwmaPanel } from "./cusum-ewma-panel";
+import { HurdlePoissonPanel } from "./hurdle-poisson-panel";
+import { DemingPassingBablokPanel } from "./deming-passing-bablok-panel";
+import { FlowStainingSpilloverDialog } from "./flow-staining-spillover-dialog";
+import { WesternDensitometryDialog } from "./western-densitometry-dialog";
+import { PrimerTmGcDialog } from "./primer-tm-gc-dialog";
+import { MichaelisMentenKiDialog } from "./michaelis-menten-ki-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -256,6 +265,14 @@ export function LabWorkbenchDialog({
         return <MantelMatrixPanel onCreateTable={createTable("Mantel matrix test")} />;
       case "empirical-bayes":
         return <EmpiricalBayesPanel onCreateTable={createTable("Empirical Bayes shrinkage")} />;
+      case "weighted-kappa-gwet":
+        return <WeightedKappaGwetPanel onCreateTable={createTable("Weighted kappa / Gwet AC1")} />;
+      case "cusum-ewma-spc":
+        return <CusumEwmaPanel onCreateTable={createTable("CUSUM / EWMA SPC")} />;
+      case "hurdle-poisson":
+        return <HurdlePoissonPanel onCreateTable={createTable("Hurdle Poisson")} />;
+      case "deming-passing-bablok":
+        return <DemingPassingBablokPanel onCreateTable={createTable("Deming / Passing-Bablok")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -896,6 +913,26 @@ export function LabWorkbenchDialog({
         open={openDialogId === "buffer-ionic-strength"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Buffer ionic strength")}
+      />
+      <FlowStainingSpilloverDialog
+        open={openDialogId === "flow-staining-spillover"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Flow staining / spillover")}
+      />
+      <WesternDensitometryDialog
+        open={openDialogId === "western-densitometry"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Western densitometry")}
+      />
+      <PrimerTmGcDialog
+        open={openDialogId === "primer-tm-gc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Primer Tm / GC")}
+      />
+      <MichaelisMentenKiDialog
+        open={openDialogId === "michaelis-menten-ki"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Michaelis-Menten / Ki")}
       />
     </>
   );
