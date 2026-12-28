@@ -528,6 +528,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/sequential-sprt-wald.ts:parseSprtSeries": "one pasted panel table/list",
   "src/lib/caco2-papp-efflux-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/isoelectric-charge-peptide-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/simon-two-stage-trial.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/nelson-aalen-hazard.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/nelson-aalen-hazard.ts:parseHazardSurvivalText": "one pasted panel table/list",
+  "src/lib/electroporation-field-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/bioprocess-kla-otr-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

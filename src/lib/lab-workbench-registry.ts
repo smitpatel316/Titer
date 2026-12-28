@@ -1891,6 +1891,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Strict 20-AA IUPAC net charge and isoelectric point (EMBOSS pKa), Pace 280 nm extinction coefficient and Kyte-Doolittle GRAVY/aliphatic index.",
     keywords: ["peptide", "isoelectric", "pi", "charge", "extinction", "pace", "gravy", "hydropathy"],
   },
+  // Batch 70 (S2-153/154, D4-90/91 — Roadmap v8 Track V8-C completion)
+  {
+    id: "simon-two-stage-trial",
+    title: "Simon Two-Stage Phase II Trial Design",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Exact binomial Simon (1989) Optimal and Minimax two-stage oncology trial designs with PET(p₀), EN(p₀), actual Type I error and power.",
+    keywords: ["simon", "two-stage", "phase ii", "oncology", "optimal", "minimax", "trial", "sample size"],
+  },
+  {
+    id: "nelson-aalen-hazard",
+    title: "Nelson-Aalen Cumulative Hazard & FH Survival",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Nelson-Aalen cumulative hazard estimator with Aalen variance, log 95% CIs and Fleming-Harrington survival probabilities.",
+    keywords: ["nelson", "aalen", "fleming", "harrington", "hazard", "survival", "censored", "ci"],
+  },
+  {
+    id: "electroporation-field",
+    title: "Electroporation Field, τ, Heating & Scaling",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Electric field strength (kV/cm), RC decay time constant, adiabatic pulse temperature rise and constant-field cuvette gap scaling.",
+    keywords: ["electroporation", "field", "cuvette", "pulse", "tau", "transfection", "heating", "kv/cm"],
+  },
+  {
+    id: "bioprocess-kla-otr",
+    title: "Bioprocess kLa, OTR & P/V Scale-Up",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Oxygen transfer rate (OTR) from kLa, impeller gassed/ungassed power draw (P/V, tip speed) and geometrically similar scale-up.",
+    keywords: ["kla", "otr", "bioprocess", "bioreactor", "impeller", "scale-up", "oxygen", "pv"],
+  },
 ];
 
 export function searchWorkbenchTools(

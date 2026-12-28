@@ -91,6 +91,11 @@ import { ShewhartPUChartPanel } from "./shewhart-p-u-chart-panel";
 import { SequentialSprtWaldPanel } from "./sequential-sprt-wald-panel";
 import { Caco2PappEffluxDialog } from "./caco2-papp-efflux-dialog";
 import { IsoelectricChargePeptideDialog } from "./isoelectric-charge-peptide-dialog";
+// Batch 70 wiring (S2-153/154, D4-90/91 — Roadmap v8 Track V8-C completion).
+import { SimonTwoStageTrialPanel } from "./simon-two-stage-trial-panel";
+import { NelsonAalenHazardPanel } from "./nelson-aalen-hazard-panel";
+import { ElectroporationFieldDialog } from "./electroporation-field-dialog";
+import { BioprocessKlaOtrDialog } from "./bioprocess-kla-otr-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -371,6 +376,10 @@ export function LabWorkbenchDialog({
         return <ShewhartPUChartPanel onCreateTable={createTable("Shewhart p/u chart")} />;
       case "sequential-sprt-wald":
         return <SequentialSprtWaldPanel onCreateTable={createTable("Wald SPRT")} />;
+      case "simon-two-stage-trial":
+        return <SimonTwoStageTrialPanel onCreateTable={createTable("Simon two-stage")} />;
+      case "nelson-aalen-hazard":
+        return <NelsonAalenHazardPanel onCreateTable={createTable("Nelson-Aalen hazard")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1141,6 +1150,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "isoelectric-charge-peptide"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Peptide properties")}
+      />
+      <ElectroporationFieldDialog
+        open={openDialogId === "electroporation-field"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Electroporation field")}
+      />
+      <BioprocessKlaOtrDialog
+        open={openDialogId === "bioprocess-kla-otr"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioprocess kLa/OTR")}
       />
     </>
   );

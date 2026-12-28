@@ -238,6 +238,10 @@ import { computeAttributeChart } from "../stats/column/shewhart-p-u-chart";
 import { computeWaldSprt } from "../stats/column/sequential-sprt-wald";
 import { computeCaco2Papp, computeTeerIntegrity, computeTranswellRecovery } from "./caco2-papp-efflux-calc";
 import { computePeptideChargePi, computePeptideExtinction, computePeptideHydropathy } from "./isoelectric-charge-peptide-calc";
+import { computeSimonTwoStage } from "../stats/column/simon-two-stage-trial";
+import { computeNelsonAalen } from "../stats/survival/nelson-aalen-hazard";
+import { computeCuvetteScaling, computeElectroporationField, computeElectroporationHeating } from "./electroporation-field-calc";
+import { computeImpellerPower, computeOtrKla, computeScaleUpPv } from "./bioprocess-kla-otr-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -846,6 +850,31 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     mode: "charge",
     sequence: "ACDEFGHIKLMNPQRSTVWY",
     ph: 7.4,
+  },
+  "simon-two-stage-trial": { p0: 0.2, p1: 0.4, alpha: 0.05, beta: 0.2, maxN: 60 },
+  "nelson-aalen-hazard": {
+    rows: [
+      { time: 2, event: 1 },
+      { time: 4, event: 0 },
+      { time: 5, event: 1 },
+      { time: 7, event: 1 },
+      { time: 9, event: 0 },
+      { time: 11, event: 1 },
+    ],
+    horizon: 6,
+  },
+  "electroporation-field": {
+    mode: "field-tau",
+    voltageV: 1800,
+    gapMm: 1,
+    capacitanceUf: 25,
+    resistanceOhm: 200,
+  },
+  "bioprocess-kla-otr": {
+    mode: "otr",
+    klaPerHr: 120,
+    cStarMgL: 7.0,
+    cLiquidMgL: 2.0,
   },
 };
 
@@ -1562,6 +1591,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "extinction") return computePeptideExtinction(input as never);
         if (mode === "hydropathy") return computePeptideHydropathy(input as never);
         return computePeptideChargePi(input as never);
+      }
+      case "simon-two-stage-trial": return computeSimonTwoStage(input as never);
+      case "nelson-aalen-hazard": return computeNelsonAalen(input as never);
+      case "electroporation-field": {
+        const mode = modeOf(input, ["field-tau", "energy", "cuvette-scale"], "field-tau");
+        if (mode === "energy") return computeElectroporationHeating(input as never);
+        if (mode === "cuvette-scale") return computeCuvetteScaling(input as never);
+        return computeElectroporationField(input as never);
+      }
+      case "bioprocess-kla-otr": {
+        const mode = modeOf(input, ["otr", "power", "scale-up"], "otr");
+        if (mode === "power") return computeImpellerPower(input as never);
+        if (mode === "scale-up") return computeScaleUpPv(input as never);
+        return computeOtrKla(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
