@@ -692,6 +692,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/gini-inequality-suite.ts:parseInequalityValuesText": "one pasted panel table/list",
   "src/lib/spri-bead-cleanup-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/protein-crystallization-screen-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/distance-correlation-suite.ts:parsePairedDistanceText": "one pasted panel table/list",
+  "src/stats/column/rosenbaum-sensitivity-bounds.ts:parseMatchedDifferencesText": "one pasted panel table/list",
+  "src/lib/aav-vector-genome-titer-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/plga-microsphere-depot-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

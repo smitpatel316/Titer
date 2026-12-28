@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDistanceCorrelation, parsePairedDistanceText } from "../src/stats/xy/distance-correlation-suite";
+const quad = computeDistanceCorrelation({ x: [-3,-2,-1,0,1,2,3], y: [9,4,1,0,1,4,9] });
+assert.ok(quad.ok && Math.abs(quad.pearsonR) < 1e-9 && quad.distanceCorrelation > 0.4);
+const lin = computeDistanceCorrelation({ x: [1,2,3,4,5,6], y: [2,4,6,8,10,12] });
+assert.ok(lin.ok && Math.abs(lin.distanceCorrelation - 1) < 1e-9);
+const p = parsePairedDistanceText("x,y\n1,2\n2,4\n3,6\n4,8\n5,10");
+assert.ok(p.ok && p.x.length === 5);
+assert.ok(!computeDistanceCorrelation({ x: [1,1,1,1,1], y: [1,2,3,4,5] }).ok);
+console.log("1/1 distance-correlation-suite tests passed.");

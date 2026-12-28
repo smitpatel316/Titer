@@ -2930,6 +2930,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sitting-drop vapour-diffusion equilibration, reservoir precipitant dilution, and cryoprotectant addition volumes.",
     keywords: ["crystallization", "sitting drop", "reservoir", "cryoprotectant", "glycerol", "vapour diffusion", "screen"],
   },
+  {
+    id: "distance-correlation-suite",
+    title: "Distance Correlation (Nonlinear Dependence)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Szekely distance correlation and covariance for nonlinear dependence, with Pearson r for linear contrast.",
+    keywords: ["distance correlation", "dcov", "dcor", "nonlinear", "dependence", "szekely"],
+  },
+  {
+    id: "rosenbaum-sensitivity-bounds",
+    title: "Rosenbaum Sensitivity Bounds (Matched Pairs)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rosenbaum Gamma sensitivity bounds for matched pairs (sign score) and the critical Gamma that explains away the effect.",
+    keywords: ["rosenbaum", "sensitivity", "gamma", "matched pairs", "hidden bias", "observational"],
+  },
+  {
+    id: "aav-vector-genome-titer",
+    title: "AAV Genome Titer, Dose & Empty/Full",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "AAV vector genome titer from ddPCR copies, capsid dose volume by body weight, and empty/full capsid fraction.",
+    keywords: ["aav", "vector genome", "vg", "capsid", "empty full", "ddpcr", "gene therapy"],
+  },
+  {
+    id: "plga-microsphere-depot",
+    title: "PLGA Microsphere Loading, Release & Dose",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "PLGA microsphere theoretical loading and encapsulation efficiency, Higuchi release t50/t90, and depot dose sizing.",
+    keywords: ["plga", "microsphere", "depot", "higuchi", "encapsulation", "loading", "sustained release"],
+  },
 ];
 
 export function searchWorkbenchTools(

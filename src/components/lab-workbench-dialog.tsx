@@ -234,6 +234,10 @@ import { SkillingsMackBlocksPanel } from "./skillings-mack-blocks-panel";
 import { GiniInequalitySuitePanel } from "./gini-inequality-suite-panel";
 import { SpriBeadCleanupDialog } from "./spri-bead-cleanup-dialog";
 import { ProteinCrystallizationScreenDialog } from "./protein-crystallization-screen-dialog";
+import { DistanceCorrelationSuitePanel } from "./distance-correlation-suite-panel";
+import { RosenbaumSensitivityBoundsPanel } from "./rosenbaum-sensitivity-bounds-panel";
+import { AavVectorGenomeTiterDialog } from "./aav-vector-genome-titer-dialog";
+import { PlgaMicrosphereDepotDialog } from "./plga-microsphere-depot-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -642,6 +646,10 @@ export function LabWorkbenchDialog({
         return <SkillingsMackBlocksPanel onCreateTable={createTable("Skillings-Mack Test")} />;
       case "gini-inequality-suite":
         return <GiniInequalitySuitePanel onCreateTable={createTable("Inequality Indices")} />;
+      case "distance-correlation-suite":
+        return <DistanceCorrelationSuitePanel onCreateTable={createTable("Distance Correlation")} />;
+      case "rosenbaum-sensitivity-bounds":
+        return <RosenbaumSensitivityBoundsPanel onCreateTable={createTable("Rosenbaum Sensitivity")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1732,6 +1740,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "protein-crystallization-screen"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Crystallization Screen")}
+      />
+      <AavVectorGenomeTiterDialog
+        open={openDialogId === "aav-vector-genome-titer"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("AAV Titer & Dose")}
+      />
+      <PlgaMicrosphereDepotDialog
+        open={openDialogId === "plga-microsphere-depot"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PLGA Microsphere Depot")}
       />
     </>
   );

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAavGenomeTiter, computeAavCapsidDose, computeAavEmptyFull } from "../src/lib/aav-vector-genome-titer-calc";
+const t = computeAavGenomeTiter({ copiesPerUl: 850, dilutionFactor: 10000 });
+assert.ok(t.ok && t.vgPerMl === 8.5e9);
+const d = computeAavCapsidDose({ doseVgPerKg: 1e14, weightKg: 70, titerVgPerMl: 1e13 });
+assert.ok(d.ok && d.totalVg === 7e15 && d.volumeMl === 700);
+const e = computeAavEmptyFull({ vgPerMl: 8e12, capsidsPerMl: 1e13 });
+assert.ok(e.ok && e.fullPct === 80 && e.emptyPct === 20);
+assert.ok(!computeAavEmptyFull({ vgPerMl: 2e13, capsidsPerMl: 1e13 }).ok);
+console.log("1/1 aav-vector-genome-titer-calc tests passed.");

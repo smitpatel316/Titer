@@ -369,6 +369,11 @@ import { computeGiniInequality } from "../stats/column/gini-inequality-suite";
 import { computeSpriBeadRatio, computeSpriPegNaclFinal, computeSpriEthanolWash } from "./spri-bead-cleanup-calc";
 import { computeDropEquilibration, computeReservoirDilution, computeCryoprotectantAddition } from "./protein-crystallization-screen-calc";
 
+import { computeDistanceCorrelation } from "../stats/xy/distance-correlation-suite";
+import { computeRosenbaumSensitivity } from "../stats/column/rosenbaum-sensitivity-bounds";
+import { computeAavGenomeTiter, computeAavCapsidDose, computeAavEmptyFull } from "./aav-vector-genome-titer-calc";
+import { computePlgaLoading, computePlgaHiguchiRelease, computePlgaDepotDose } from "./plga-microsphere-depot-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1798,6 +1803,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "gini-inequality-suite": { values: [12, 18, 22, 25, 30, 38, 45, 60, 85, 140] },
   "spri-bead-cleanup": { mode: "bead-ratio", sampleVolUl: 50, ratio: 0.8 },
   "protein-crystallization-screen": { mode: "drop-equilibration", proteinStockMgMl: 10, proteinVolUl: 1, reservoirVolUl: 1 },
+  "distance-correlation-suite": { x: [-3,-2,-1,0,1,2,3], y: [9,4,1,0,1,4,9] },
+  "rosenbaum-sensitivity-bounds": { differences: [2.1,1.4,0.8,3.2,1.1,-0.4,2.6,1.9,0.6,2.8,1.3,0.9], gamma: 1.5 },
+  "aav-vector-genome-titer": { mode: "genome-titer", copiesPerUl: 850, dilutionFactor: 10000 },
+  "plga-microsphere-depot": { mode: "loading", drugMg: 50, polymerMg: 450, actualLoadingPct: 8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3004,6 +3013,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "reservoir-dilution") return computeReservoirDilution(input as never);
         if (mode === "cryoprotectant") return computeCryoprotectantAddition(input as never);
         return computeDropEquilibration(input as never);
+      }
+      case "distance-correlation-suite": return computeDistanceCorrelation(input as never);
+      case "rosenbaum-sensitivity-bounds": return computeRosenbaumSensitivity(input as never);
+      case "aav-vector-genome-titer": {
+        const mode = modeOf(input, ["genome-titer", "capsid-dose", "empty-full"], "genome-titer");
+        if (mode === "capsid-dose") return computeAavCapsidDose(input as never);
+        if (mode === "empty-full") return computeAavEmptyFull(input as never);
+        return computeAavGenomeTiter(input as never);
+      }
+      case "plga-microsphere-depot": {
+        const mode = modeOf(input, ["loading", "higuchi-release", "depot-dose"], "loading");
+        if (mode === "higuchi-release") return computePlgaHiguchiRelease(input as never);
+        if (mode === "depot-dose") return computePlgaDepotDose(input as never);
+        return computePlgaLoading(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
