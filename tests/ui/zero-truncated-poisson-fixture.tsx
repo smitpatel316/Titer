@@ -1,0 +1,3 @@
+import { useState } from "react"; import { createRoot } from "react-dom/client"; import { ZeroTruncatedPoissonPanel } from "../../src/components/zero-truncated-poisson-panel";
+function Fixture() { const [created, setCreated] = useState("none"); return <main className="p-4"><ZeroTruncatedPoissonPanel onCreateTable={(t) => setCreated(t.columns.join(","))} /><p id="created">{created}</p></main>; }
+createRoot(document.getElementById("root")!).render(<Fixture />);
