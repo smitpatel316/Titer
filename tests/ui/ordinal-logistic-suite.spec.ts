@@ -11,7 +11,7 @@ test("OrdinalLogisticPanel fits proportional odds, validates levels, emits Table
   await expect(page.getByTestId("ord-error")).toBeVisible();
 
   await page.getByTestId("ord-data-input").fill(
-    "0,0\n0.5,0\n1,0\n1.5,1\n2,1\n2.5,1\n3,2\n3.5,2\n4,2\n4.5,2",
+    "0,0\n0.5,0\n1,1\n1.5,0\n2,1\n2.5,1\n3,1\n3.5,2\n4,1\n4.5,2\n5,2\n5.5,2",
   );
   await page.getByTestId("ord-insert-btn").click();
   await expect(page.locator("#created")).toHaveText("Parameter,Estimate,Details");
