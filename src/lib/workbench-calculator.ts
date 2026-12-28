@@ -354,6 +354,10 @@ import { computeLinConcordanceCcc } from "../stats/xy/lin-concordance-ccc";
 import { computeCramerVonMisesKs } from "../stats/column/cramer-von-mises-ks";
 import { computeDyeDolA280, computeHabaBiotinDol, computeNhsReagentExcess } from "./biotinylation-nhs-labeling-calc";
 import { computeBiomarkerImaxShift, computeCavgToRoTarget, computeFreeDrugRo } from "./target-engagement-ro-pk-calc";
+import { computeShannonSimpsonDiversity } from "../stats/contingency/shannon-simpson-diversity";
+import { computeClsiEp12Qualitative } from "../stats/contingency/clsi-ep12-qualitative";
+import { computeLentiVolumeMoi, computePoissonVcnSingle, computePuromycinKillSplit } from "./lentivirus-transduction-moi-calc";
+import { computeHhPhSolubility, computePkaBcsDoseNumber, computeSaltScreenPhmax } from "./pka-henderson-solubility-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1754,6 +1758,28 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     freeConcNm: 45,
     kdNm: 5,
   },
+  "shannon-simpson-diversity": {
+    counts: [45, 32, 18, 12, 2, 1, 1],
+  },
+  "clsi-ep12-qualitative": {
+    tp: 48,
+    fp: 3,
+    fn: 2,
+    tn: 57,
+  },
+  "lentivirus-transduction-moi": {
+    mode: "lenti-volume-moi",
+    cellCount: 1e6,
+    targetMoi: 0.3,
+    titerTuPerMl: 1e7,
+  },
+  "pka-henderson-solubility": {
+    mode: "hh-ph-solubility",
+    s0MgMl: 0.05,
+    pKa: 8.0,
+    pH: 6.5,
+    ionType: "base",
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2918,6 +2944,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cavg-to-ro-target") return computeCavgToRoTarget(input as never);
         if (mode === "biomarker-imax-shift") return computeBiomarkerImaxShift(input as never);
         return computeFreeDrugRo(input as never);
+      }
+      case "shannon-simpson-diversity": return computeShannonSimpsonDiversity(input as never);
+      case "clsi-ep12-qualitative": return computeClsiEp12Qualitative(input as never);
+      case "lentivirus-transduction-moi": {
+        const mode = modeOf(input, ["lenti-volume-moi", "poisson-vcn-single", "puromycin-kill-split"], "lenti-volume-moi");
+        if (mode === "poisson-vcn-single") return computePoissonVcnSingle(input as never);
+        if (mode === "puromycin-kill-split") return computePuromycinKillSplit(input as never);
+        return computeLentiVolumeMoi(input as never);
+      }
+      case "pka-henderson-solubility": {
+        const mode = modeOf(input, ["hh-ph-solubility", "bcs-dose-number", "salt-screen-phmax"], "hh-ph-solubility");
+        if (mode === "bcs-dose-number") return computePkaBcsDoseNumber(input as never);
+        if (mode === "salt-screen-phmax") return computeSaltScreenPhmax(input as never);
+        return computeHhPhSolubility(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

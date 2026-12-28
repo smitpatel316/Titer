@@ -222,6 +222,10 @@ import { LinConcordanceCccPanel } from "./lin-concordance-ccc-panel";
 import { CramerVonMisesKsPanel } from "./cramer-von-mises-ks-panel";
 import { BiotinylationNhsLabelingDialog } from "./biotinylation-nhs-labeling-dialog";
 import { TargetEngagementRoPkDialog } from "./target-engagement-ro-pk-dialog";
+import { ShannonSimpsonDiversityPanel } from "./shannon-simpson-diversity-panel";
+import { ClsiEp12QualitativePanel } from "./clsi-ep12-qualitative-panel";
+import { LentivirusTransductionMoiDialog } from "./lentivirus-transduction-moi-dialog";
+import { PkaHendersonSolubilityDialog } from "./pka-henderson-solubility-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -618,6 +622,10 @@ export function LabWorkbenchDialog({
         return <LinConcordanceCccPanel onCreateTable={createTable("Lin Concordance CCC")} />;
       case "cramer-von-mises-ks":
         return <CramerVonMisesKsPanel onCreateTable={createTable("Cramer-von Mises & Kuiper")} />;
+      case "shannon-simpson-diversity":
+        return <ShannonSimpsonDiversityPanel onCreateTable={createTable("Alpha Diversity")} />;
+      case "clsi-ep12-qualitative":
+        return <ClsiEp12QualitativePanel onCreateTable={createTable("CLSI EP12 Agreement")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1678,6 +1686,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "target-engagement-ro-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Target Engagement RO")}
+      />
+      <LentivirusTransductionMoiDialog
+        open={openDialogId === "lentivirus-transduction-moi"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Lentivirus MOI & VCN")}
+      />
+      <PkaHendersonSolubilityDialog
+        open={openDialogId === "pka-henderson-solubility"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("pKa Solubility & BCS")}
       />
     </>
   );
