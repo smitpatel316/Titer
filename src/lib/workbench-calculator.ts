@@ -266,6 +266,10 @@ import { computeStuartMaxwell } from "../stats/column/mcnemar-stuart-maxwell";
 import { computeCalibrationRecalibration } from "../stats/column/brier-net-benefit-dca";
 import { computeBraggResolution, computeCryoEmGridDensity, computeMatthewsCoeff } from "./crystallography-matthews-calc";
 import { computeBlackLeffResponse, computeFunctionalKb, computeSchildRegression as computeRadioligandSchild } from "./radioligand-cheng-ki-calc";
+import { computeDirectStdRate, computePafLevin, computeSmrByar } from "../stats/column/poisson-smr-attributable";
+import { computeBootstrapBcaRatio } from "../stats/column/bootstrap-bca-ratio";
+import { computeNnDuplexThermo, computeOligoExtinction260, computeOwczarzySaltTm } from "./oligo-duplex-gibbs-calc";
+import { computeHepaticWellStirred, computeOralBioavailability, computeRenalSecretion } from "./pk-renal-hepatic-clearance-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1061,6 +1065,29 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
       { concM: 1e-8, doseRatio: 11 },
       { concM: 1e-7, doseRatio: 101 },
     ],
+  },
+  "poisson-smr-attributable": {
+    mode: "smr-byar",
+    observed: 15,
+    expected: 10,
+  },
+  "bootstrap-bca-ratio": {
+    control: [10, 12, 9, 11, 10, 13],
+    treated: [20, 22, 19, 24, 21, 23],
+    stat: "mean-ratio",
+    nBoot: 1000,
+    seed: 42,
+  },
+  "oligo-duplex-gibbs": {
+    mode: "nn-duplex",
+    sequence: "ATGCGTACGCAT",
+    naMm: 50,
+  },
+  "pk-renal-hepatic-clearance": {
+    mode: "hepatic-well-stirred",
+    qhMlMin: 1500,
+    fuPlasma: 0.1,
+    clIntMlMin: 15000,
   },
 };
 
@@ -1889,6 +1916,25 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "functional-kb") return computeFunctionalKb(input as never);
         if (mode === "black-leff") return computeBlackLeffResponse(input as never);
         return computeRadioligandSchild(input as never);
+      }
+      case "poisson-smr-attributable": {
+        const mode = modeOf(input, ["smr-byar", "paf-levin", "direct-std-rate"], "smr-byar");
+        if (mode === "paf-levin") return computePafLevin(input as never);
+        if (mode === "direct-std-rate") return computeDirectStdRate(input as never);
+        return computeSmrByar(input as never);
+      }
+      case "bootstrap-bca-ratio": return computeBootstrapBcaRatio(input as never);
+      case "oligo-duplex-gibbs": {
+        const mode = modeOf(input, ["nn-duplex", "salt-correction", "extinction-260"], "nn-duplex");
+        if (mode === "salt-correction") return computeOwczarzySaltTm(input as never);
+        if (mode === "extinction-260") return computeOligoExtinction260(input as never);
+        return computeNnDuplexThermo(input as never);
+      }
+      case "pk-renal-hepatic-clearance": {
+        const mode = modeOf(input, ["hepatic-well-stirred", "oral-bioavailability", "renal-secretion"], "hepatic-well-stirred");
+        if (mode === "oral-bioavailability") return computeOralBioavailability(input as never);
+        if (mode === "renal-secretion") return computeRenalSecretion(input as never);
+        return computeHepaticWellStirred(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
