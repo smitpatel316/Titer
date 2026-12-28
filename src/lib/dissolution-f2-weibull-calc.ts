@@ -13,9 +13,11 @@ export function parseStrictFinite(raw: string): number | null {
 export function parseDissolutionPairsText(raw: string): Result<{ refPct: number[]; testPct: number[] }> {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 3) return { ok: false, error: "Provide at least 3 paired (ref%, test%) rows." };
-  const splitRow = (l: string) => l.split(/[,\t;]+/).map((s) => s.trim()).filter(Boolean);
+  const splitRow = (l: string) => { const t = l.split(/[,\t;]/).map((s) => s.trim()); while (t.length && t[t.length - 1] === "") t.pop(); return t; };
   const first = splitRow(lines[0]);
-  const hasHeader = first.length === 2 && (!Number.isFinite(Number(first[0])) || !Number.isFinite(Number(first[1])));
+  // Header only when BOTH cells are labels; a mixed first row is data
+  // with a typo and must error, not be silently swallowed.
+  const hasHeader = first.length === 2 && first.every((tok) => tok !== "" && !Number.isFinite(Number(tok)));
   const dataLines = hasHeader ? lines.slice(1) : lines;
   const refPct: number[] = [];
   const testPct: number[] = [];
@@ -61,7 +63,7 @@ export function computeFdaF1F2Similarity(input: {
   const f1Difference = (sumAbsDiff / sumRef) * 100;
   const f2Similarity = 50 * Math.log10(Math.pow(1 + sumSqDiff / n, -0.5) * 100);
   const similar = f2Similarity >= 50 && f1Difference <= 15;
-  const pointsOver85PctWarning = refPct.filter((v) => v >= 85).length > 1;
+  const pointsOver85PctWarning = refPct.filter((v) => v >= 85).length > 1 || testPct.filter((v) => v >= 85).length > 1;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "FDA/EMA Criterion"],
@@ -95,9 +97,15 @@ export function computePeppasReleaseKinetics(input: {
   if (times.some((t) => !Number.isFinite(t) || t <= 0) || pctReleased.some((q) => !Number.isFinite(q) || q <= 0 || q > 100)) {
     return { ok: false, error: "Times must be > 0 and % released in (0, 100]." };
   }
-  const n = times.length;
-  const lx = times.map((t) => Math.log(t));
-  const ly = pctReleased.map((q) => Math.log(q));
+  // Korsmeyer-Peppas is only valid for the first <=60% released;
+  // fitting plateau points biases n. Fit that subset only.
+  const fitIdx = pctReleased.map((q, i) => (q <= 60 ? i : -1)).filter((i) => i >= 0);
+  if (fitIdx.length < 3) return { ok: false, error: "Provide >= 3 points at <= 60% released for the Peppas fit." };
+  const fitTimes = fitIdx.map((i) => times[i]);
+  const fitPct = fitIdx.map((i) => pctReleased[i]);
+  const n = fitTimes.length;
+  const lx = fitTimes.map((t) => Math.log(t));
+  const ly = fitPct.map((q) => Math.log(q));
   const mx = lx.reduce((a, b) => a + b, 0) / n;
   const my = ly.reduce((a, b) => a + b, 0) / n;
   let num = 0;
@@ -116,14 +124,16 @@ export function computePeppasReleaseKinetics(input: {
   const r2Peppas = ssTot > 0 ? 1 - ssRes / ssTot : 1;
   const mechanism = exponentN <= 0.45 ? "Fickian diffusion" : exponentN < 0.89 ? "Anomalous (non-Fickian)" : "Case-II transport";
 
-  const st = times.map((t) => Math.sqrt(t));
-  const higuchiKh = st.reduce((s, x, i) => s + x * pctReleased[i], 0) / st.reduce((s, x) => s + x * x, 0);
+  const st = fitTimes.map((t) => Math.sqrt(t));
+  const higuchiKh = st.reduce((s, x, i) => s + x * fitPct[i], 0) / st.reduce((s, x) => s + x * x, 0);
 
   const tableData: TableData = {
     columns: ["Parameter", "Value"],
     rows: [
       ["Korsmeyer-Peppas exponent n", exponentN.toFixed(3)],
-      ["Rate constant k", rateK.toFixed(3)],
+      ["Rate constant k (%/t^n)", rateK.toFixed(3)],
+      ["Points fitted (<=60% released)", `${n} of ${times.length}`],
+      ["Mechanism thresholds", "Cylinder geometry (n=0.45 / 0.89)"],
       ["Release mechanism", mechanism],
       ["Peppas R²", r2Peppas.toFixed(4)],
       ["Higuchi k_H (%/√t)", higuchiKh.toFixed(3)],
