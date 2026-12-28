@@ -618,6 +618,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/grubb-dixon-rosner.ts:parseValuesListText": "one pasted panel table/list",
   "src/lib/chromatography-ion-exchange-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/receptor-reserve-furchgott-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/cronbach-mcdonald-omega.ts:parseCronbachOmegaMatrix": "one pasted panel table/list",
+  "src/stats/survival/kaplan-meier-median-ci.ts:parseKmMedianRows": "one pasted panel table/list",
+  "src/lib/microplate-dilution-matrix-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pk-noncompartmental-mrt-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pk-noncompartmental-mrt-calc.ts:parsePkTimeConcText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
