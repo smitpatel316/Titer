@@ -84,7 +84,7 @@ export function computeGiniInequality(input: { values: number[] }): Result<GiniI
       ["Gini coefficient", gini.toFixed(4)],
       ["Atkinson (epsilon = 0.5 / 1)", `${atkinson05.toFixed(4)} / ${atkinson1.toFixed(4)}`],
       ["Theil T / Theil L (MLD)", `${theilT.toFixed(4)} / ${fmt(theilL)}`],
-      ["Palma ratio (top 10% / bottom 40%)", fmt(palma)],
+      ["Palma ratio (top 10% / bottom 40%, count-based)", fmt(palma)],
     ],
   };
   return { ok: true, n, mean, gini, atkinson05, atkinson1, theilT, theilL, palma, tableData };

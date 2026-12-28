@@ -41,6 +41,7 @@ export interface BowleyMedcoupleResult {
 export function computeBowleyMedcoupleSkew(input: { values: number[] }): Result<BowleyMedcoupleResult> {
   const values = input?.values;
   if (!Array.isArray(values) || values.length < 5) return { ok: false, error: "Provide at least 5 values." };
+  if (values.length > 2000) return { ok: false, error: "Medcouple kernel is O(n^2); provide at most 2000 values." };
   if (values.some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite numbers." };
   const sorted = [...values].sort((a, b) => a - b);
   const q1 = quantile(sorted, 0.25);

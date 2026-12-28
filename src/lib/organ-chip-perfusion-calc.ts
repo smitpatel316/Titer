@@ -28,6 +28,9 @@ export function computeChipWallShear(input: {
   if ([flowUlMin, widthMm, heightUm, viscosityCp].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Flow, channel dimensions and viscosity must be positive." };
   }
+  if (heightUm >= widthMm * 1000) {
+    return { ok: false, error: "Parallel-plate shear formula needs channel height below width." };
+  }
   // tau = 6 mu Q / (w h^2); SI: mu Pa.s = cP*1e-3, Q m3/s = uL/min*1e-9/60,
   // w m = mm*1e-3, h m = um*1e-6.
   const mu = viscosityCp * 1e-3;

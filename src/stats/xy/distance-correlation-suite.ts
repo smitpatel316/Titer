@@ -43,6 +43,7 @@ export function computeDistanceCorrelation(input: { x: number[]; y: number[] }):
   if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || x.length < 5) {
     return { ok: false, error: "Provide at least 5 paired x and y values." };
   }
+  if (x.length > 2000) return { ok: false, error: "Distance matrices are O(n^2); provide at most 2000 pairs." };
   if ([...x, ...y].some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite." };
   const n = x.length;
   const a = doubleCentered(x);

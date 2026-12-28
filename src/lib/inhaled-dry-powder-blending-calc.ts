@@ -95,13 +95,16 @@ export function computeUsp905AcceptanceValue(input: { unitsPctLabel: number[] })
   // Reference value M: mean if 98.5-101.5, else the nearer bound.
   const m = meanPct < 98.5 ? 98.5 : meanPct > 101.5 ? 101.5 : meanPct;
   const acceptanceValue = Math.abs(m - meanPct) + k * sdPct;
-  const passesStage1 = acceptanceValue <= 15;
+  // Stage 2 (30 units) additionally requires every unit within
+  // 75-125% of M (sweep 186).
+  const unitsInRange = units.every((v) => v >= 0.75 * m && v <= 1.25 * m);
+  const passesStage1 = acceptanceValue <= 15 && (n === 10 || unitsInRange);
   const tableData: TableData = {
     columns: ["USP <905> content uniformity", "Value"],
     rows: [
       ["Units / mean / SD (% label)", `${n} / ${meanPct.toFixed(2)} / ${sdPct.toFixed(2)}`],
       ["Acceptance value", acceptanceValue.toFixed(2)],
-      ["Verdict (AV <= 15)", passesStage1 ? "Pass" : "Fail / proceed to stage 2"],
+      ["Verdict (AV <= 15" + (n === 30 ? ", units 75-125% of M" : "") + ")", passesStage1 ? "Pass" : n === 10 ? "Fail / proceed to stage 2" : "Fail"],
     ],
   };
   return { ok: true, acceptanceValue, meanPct, sdPct, passesStage1, tableData };

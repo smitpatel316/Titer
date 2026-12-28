@@ -78,14 +78,23 @@ export function computeBeggMazumdarTrimFill(input: { effects: number[]; ses: num
   // Begg-Mazumdar: Kendall tau between effect and its variance.
   let concordant = 0;
   let discordant = 0;
+  let tiesEffect = 0;
+  let tiesVariance = 0;
   for (let i = 0; i < k; i++) {
     for (let j = i + 1; j < k; j++) {
-      const s = Math.sign(effects[i] - effects[j]) * Math.sign(ses[i] * ses[i] - ses[j] * ses[j]);
+      const de = Math.sign(effects[i] - effects[j]);
+      const dv = Math.sign(ses[i] * ses[i] - ses[j] * ses[j]);
+      if (de === 0) tiesEffect++;
+      if (dv === 0) tiesVariance++;
+      const s = de * dv;
       if (s > 0) concordant++;
       else if (s < 0) discordant++;
     }
   }
-  const beggTau = (concordant - discordant) / ((k * (k - 1)) / 2);
+  // Kendall tau-b: tie pairs leave the denominator (sweep 186).
+  const pairs = (k * (k - 1)) / 2;
+  const tauDenom = Math.sqrt((pairs - tiesEffect) * (pairs - tiesVariance));
+  const beggTau = tauDenom > 0 ? (concordant - discordant) / tauDenom : 0;
 
   // Decide which side is over-represented, then work in signed space
   // where the excess is positive (missing studies on the left).
