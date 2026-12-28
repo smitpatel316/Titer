@@ -246,6 +246,10 @@ import { computeDunnettManyToOne } from "../stats/grouped/dunnett-many-to-one";
 import { computeDtaMetaAnalysis } from "../stats/column/diagnostic-odds-bivariate";
 import { computePcrAnnealing, computePcrMasterMix as computeTouchdownPcrMasterMix, computeTouchdownSchedule } from "./pcr-touchdown-annealing-calc";
 import { computeLigandEfficiency, computeLogDAtPh, computePhSolubility } from "./lipophilicity-logd-pka-calc";
+import { computeScheffeContrast, computeTukeyKramerHsd } from "../stats/grouped/scheffe-tukey-hsd";
+import { computeFleissKappa as computeFleissKappaRater } from "../stats/column/fleiss-kappa-rater";
+import { computeColumnBackpressure, computePurnellResolution, computeVanDeemter } from "./hplc-van-deemter-calc";
+import { computeAucTargetDose, computeEgfrCkdEpi, computeRenalDoseAdjust } from "./renal-gfr-dose-adjust-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -910,6 +914,39 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     pka: 5.4,
     ph: 7.4,
     ionClass: "acid",
+  },
+  "scheffe-tukey-hsd": {
+    mode: "tukey-kramer",
+    groups: [
+      { name: "Ctrl", values: [10.1, 9.8, 10.5, 10.0, 9.6] },
+      { name: "Low", values: [11.2, 11.5, 10.9, 11.4, 11.1] },
+      { name: "High", values: [14.2, 14.5, 13.9, 14.4, 14.0] },
+    ],
+    alpha: 0.05,
+  },
+  "fleiss-kappa-rater": {
+    counts: [
+      [0, 0, 5],
+      [1, 4, 0],
+      [0, 5, 0],
+      [4, 1, 0],
+      [0, 0, 5],
+    ],
+  },
+  "hplc-van-deemter": {
+    mode: "van-deemter",
+    aUm: 2.5,
+    bUmMmS: 4.0,
+    cS: 0.5,
+    linearVelMmS: 2.0,
+    columnLengthMm: 150,
+  },
+  "renal-gfr-dose-adjust": {
+    mode: "egfr",
+    scrMgDl: 1.2,
+    ageYears: 55,
+    sex: "male",
+    weightKg: 75,
   },
 };
 
@@ -1654,6 +1691,24 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "solubility-ph") return computePhSolubility(input as never);
         if (mode === "ligand-efficiency") return computeLigandEfficiency(input as never);
         return computeLogDAtPh(input as never);
+      }
+      case "scheffe-tukey-hsd": {
+        const mode = modeOf(input, ["tukey-kramer", "scheffe-contrast"], "tukey-kramer");
+        if (mode === "scheffe-contrast") return computeScheffeContrast(input as never);
+        return computeTukeyKramerHsd(input as never);
+      }
+      case "fleiss-kappa-rater": return computeFleissKappaRater(input as never);
+      case "hplc-van-deemter": {
+        const mode = modeOf(input, ["van-deemter", "purnell-rs", "backpressure"], "van-deemter");
+        if (mode === "purnell-rs") return computePurnellResolution(input as never);
+        if (mode === "backpressure") return computeColumnBackpressure(input as never);
+        return computeVanDeemter(input as never);
+      }
+      case "renal-gfr-dose-adjust": {
+        const mode = modeOf(input, ["egfr", "renal-adjust", "auc-dosing"], "egfr");
+        if (mode === "renal-adjust") return computeRenalDoseAdjust(input as never);
+        if (mode === "auc-dosing") return computeAucTargetDose(input as never);
+        return computeEgfrCkdEpi(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
