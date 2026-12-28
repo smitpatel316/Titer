@@ -2674,6 +2674,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Log-normal MMAD/GSD Fine Particle Fraction (<5 µm), emitted lung dose, and unbound lung-to-plasma targeting ratio Kp,uu,lung.",
     keywords: ["inhalation", "aerosol", "mmad", "gsd", "fpf", "lung dose", "pulmonary", "deposition"],
   },
+  {
+    id: "van-der-waerden-rank",
+    title: "Van der Waerden Normal-Scores ANOVA",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Normal-scores k-sample nonparametric ANOVA (T1, df, chi-square p, epsilon^2) with Holm-adjusted pairwise contrasts.",
+    keywords: ["van der waerden", "normal scores", "nonparametric", "anova", "ranks", "kruskal", "holm"],
+  },
+  {
+    id: "multivariate-mardia-skew",
+    title: "Mardia Multivariate Skewness, Kurtosis & Outliers",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Mardia's multivariate skewness b_{1,p} (small-sample chi2), kurtosis b_{2,p} (Z), and Mahalanobis D^2 outlier count.",
+    keywords: ["mardia", "multivariate normality", "skewness", "kurtosis", "mahalanobis", "outliers"],
+  },
+  {
+    id: "biopanning-phage-display",
+    title: "Phage Display Biopanning & A269 Virions",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Clarke-Carbon library diversity coverage, panning target/control enrichment factor, and Day-Smith A269/A320 virion quantification.",
+    keywords: ["phage display", "biopanning", "clarke-carbon", "diversity", "enrichment", "a269", "m13"],
+  },
+  {
+    id: "covalent-kinact-ki",
+    title: "Covalent Inhibitor k_inact/K_I & Burst Titration",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Hyperbolic second-order k_inact/K_I efficiency, pre-steady-state burst active-site titration, and time-dependent IC50 shift flagging.",
+    keywords: ["covalent", "kinact", "ki", "tdi", "ic50 shift", "burst", "active site", "enzyme"],
+  },
 ];
 
 export function searchWorkbenchTools(

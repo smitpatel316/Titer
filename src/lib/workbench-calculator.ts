@@ -334,6 +334,10 @@ import { computeTrimmedYuenWelch } from "../stats/column/trimmed-yuen-welch";
 import { computeNelsonRunsWaldWolfowitz } from "../stats/column/nelson-runs-wald-wolfowitz";
 import { computeCapGtpStoich, computeMrnaA260Yield, computeT7IvtMastermix } from "./ivt-mrna-synthesis-calc";
 import { computeDeliveredLungDose, computeMmadGsdFpf, computePulmonarySystemicRatio } from "./inhalation-lung-deposition-calc";
+import { computeVanDerWaerdenRank } from "../stats/column/van-der-waerden-rank";
+import { computeMultivariateMardiaSkew } from "../stats/column/multivariate-mardia-skew";
+import { computeLibraryDiversityCov, computePanningEnrichment, computePhageA269Virions } from "./biopanning-phage-display-calc";
+import { computeKinactKiHyperbolic, computePresteadyBurstSite, computeTimeDepIc50Shift } from "./covalent-kinact-ki-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1620,6 +1624,28 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     mmadUm: 3.2,
     gsd: 2.0,
   },
+  "van-der-waerden-rank": {
+    groups: [
+      { name: "Ctrl", values: [10, 11, 12, 9, 11] },
+      { name: "Low", values: [14, 15, 13, 16, 15] },
+      { name: "High", values: [21, 24, 22, 20, 23] },
+    ],
+  },
+  "multivariate-mardia-skew": {
+    matrix: [[1.0, 2.1], [2.1, 3.9], [2.8, 6.2], [4.2, 7.9], [5.0, 10.1], [3.5, 6.8], [1.8, 3.4], [4.6, 9.2]],
+  },
+  "biopanning-phage-display": {
+    mode: "library-diversity-cov",
+    libraryDiversity: 1e9,
+    inputTiterCfuMl: 1e11,
+    volumeMl: 1,
+  },
+  "covalent-kinact-ki": {
+    mode: "kinact-ki-hyperbolic",
+    kInactPerSec: 0.01,
+    kiUm: 0.5,
+    concUm: 1,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2714,6 +2740,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "delivered-lung-dose") return computeDeliveredLungDose(input as never);
         if (mode === "pulmonary-systemic-ratio") return computePulmonarySystemicRatio(input as never);
         return computeMmadGsdFpf(input as never);
+      }
+      case "van-der-waerden-rank": return computeVanDerWaerdenRank(input as never);
+      case "multivariate-mardia-skew": return computeMultivariateMardiaSkew(input as never);
+      case "biopanning-phage-display": {
+        const mode = modeOf(input, ["library-diversity-cov", "panning-enrichment", "phage-a269-virions"], "library-diversity-cov");
+        if (mode === "panning-enrichment") return computePanningEnrichment(input as never);
+        if (mode === "phage-a269-virions") return computePhageA269Virions(input as never);
+        return computeLibraryDiversityCov(input as never);
+      }
+      case "covalent-kinact-ki": {
+        const mode = modeOf(input, ["kinact-ki-hyperbolic", "presteady-burst-site", "time-dep-ic50-shift"], "kinact-ki-hyperbolic");
+        if (mode === "presteady-burst-site") return computePresteadyBurstSite(input as never);
+        if (mode === "time-dep-ic50-shift") return computeTimeDepIc50Shift(input as never);
+        return computeKinactKiHyperbolic(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
