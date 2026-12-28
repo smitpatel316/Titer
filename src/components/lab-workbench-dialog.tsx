@@ -116,6 +116,11 @@ import { BayesianDiagnosticFaganPanel } from "./bayesian-diagnostic-fagan-panel"
 import { AndersonDarlingNormalityPanel } from "./anderson-darling-normality-panel";
 import { MichaelisInhibitionTypesDialog } from "./michaelis-inhibition-types-dialog";
 import { RnaSeqTpmFpkmDialog } from "./rna-seq-tpm-fpkm-dialog";
+// Batch 75 wiring (S2-163/164, D4-100/101 — Roadmap v10 Track V10-B).
+import { MannWhitneyHodgesCiPanel } from "./mann-whitney-hodges-ci-panel";
+import { CohenDPowerPrecisionPanel } from "./cohen-d-power-precision-panel";
+import { AllometricDoseHedDialog } from "./allometric-dose-hed-dialog";
+import { CentrifugeSucroseGradientDialog } from "./centrifuge-sucrose-gradient-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -416,6 +421,10 @@ export function LabWorkbenchDialog({
         return <BayesianDiagnosticFaganPanel onCreateTable={createTable("Bayesian Fagan chain")} />;
       case "anderson-darling-normality":
         return <AndersonDarlingNormalityPanel onCreateTable={createTable("Normality battery")} />;
+      case "mann-whitney-hodges-ci":
+        return <MannWhitneyHodgesCiPanel onCreateTable={createTable("Mann-Whitney HL CI")} />;
+      case "cohen-d-power-precision":
+        return <CohenDPowerPrecisionPanel onCreateTable={createTable("Precision / Type S&M")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1236,6 +1245,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "rna-seq-tpm-fpkm"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("RNA-seq normalization")}
+      />
+      <AllometricDoseHedDialog
+        open={openDialogId === "allometric-dose-hed"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FDA HED & MABEL")}
+      />
+      <CentrifugeSucroseGradientDialog
+        open={openDialogId === "centrifuge-sucrose-gradient"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Gradient & k-factor")}
       />
     </>
   );

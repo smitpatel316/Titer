@@ -258,6 +258,10 @@ import { computeBayesianFagan } from "../stats/column/bayesian-diagnostic-fagan"
 import { computeNormalityBattery } from "../stats/column/anderson-darling-normality";
 import { computeApparentInhibition, computeDixonKi, computeMixedVelocity } from "./michaelis-inhibition-types-calc";
 import { computeMedianRatioSizeFactors, computeRnaSeqDepthTarget, computeTpmFpkmCpm } from "./rna-seq-tpm-fpkm-calc";
+import { computeMannWhitneyHodges } from "../stats/column/mann-whitney-hodges-ci";
+import { computePrecisionMeanN, computePrecisionPropN, computeTypeSMError } from "../stats/column/cohen-d-power-precision";
+import { computeFdaHedMrsd as computeSpeciesFdaHedMrsd, computeHumanBsaDose, computeMabelStartingDose } from "./allometric-dose-hed-calc";
+import { computeCsclDensityFromRi, computeKFactorRunTime, computeSucroseDensity } from "./centrifuge-sucrose-gradient-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1008,6 +1012,25 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
       { gene: "G2", counts: 500, lengthBp: 1000 },
       { gene: "G3", counts: 250, lengthBp: 500 },
     ],
+  },
+  "mann-whitney-hodges-ci": {
+    groupA: [12.1, 13.4, 14.0, 13.4, 15.2],
+    groupB: [9.8, 10.2, 11.0, 10.5, 9.9],
+  },
+  "cohen-d-power-precision": {
+    mode: "ci-width-mean",
+    sd: 10,
+    halfWidth: 3,
+  },
+  "allometric-dose-hed": {
+    mode: "fda-hed-mrsd",
+    species: "rat",
+    noaelMgKg: 10,
+    safetyFactor: 10,
+  },
+  "centrifuge-sucrose-gradient": {
+    mode: "sucrose-density",
+    pctWw: 20,
   },
 };
 
@@ -1803,6 +1826,25 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "size-factors") return computeMedianRatioSizeFactors(input as never);
         if (mode === "library-depth") return computeRnaSeqDepthTarget(input as never);
         return computeTpmFpkmCpm(input as never);
+      }
+      case "mann-whitney-hodges-ci": return computeMannWhitneyHodges(input as never);
+      case "cohen-d-power-precision": {
+        const mode = modeOf(input, ["ci-width-mean", "ci-width-prop", "type-s-m-error"], "ci-width-mean");
+        if (mode === "ci-width-prop") return computePrecisionPropN(input as never);
+        if (mode === "type-s-m-error") return computeTypeSMError(input as never);
+        return computePrecisionMeanN(input as never);
+      }
+      case "allometric-dose-hed": {
+        const mode = modeOf(input, ["fda-hed-mrsd", "bsa-dose", "mabel-dose"], "fda-hed-mrsd");
+        if (mode === "bsa-dose") return computeHumanBsaDose(input as never);
+        if (mode === "mabel-dose") return computeMabelStartingDose(input as never);
+        return computeSpeciesFdaHedMrsd(input as never);
+      }
+      case "centrifuge-sucrose-gradient": {
+        const mode = modeOf(input, ["sucrose-density", "cscl-ri", "k-factor-scale"], "sucrose-density");
+        if (mode === "cscl-ri") return computeCsclDensityFromRi(input as never);
+        if (mode === "k-factor-scale") return computeKFactorRunTime(input as never);
+        return computeSucroseDensity(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

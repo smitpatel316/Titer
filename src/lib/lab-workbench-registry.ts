@@ -2056,6 +2056,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Gene-length normalized TPM/FPKM/CPM, DESeq2 median-of-ratios size factors and sequencing read-depth Poisson CV targeting.",
     keywords: ["rna-seq", "rnaseq", "tpm", "fpkm", "cpm", "deseq2", "size factor", "depth"],
   },
+  // Batch 75 (S2-163/164, D4-100/101 — Roadmap v10 Track V10-B)
+  {
+    id: "mann-whitney-hodges-ci",
+    title: "Mann-Whitney U & Hodges-Lehmann Shift CI",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Tie-corrected Mann-Whitney U test, exact Hodges-Lehmann median shift with Moses CI, rank-biserial correlation and Vargha-Delaney A12.",
+    keywords: ["mann-whitney", "wilcoxon", "hodges-lehmann", "moses", "nonparametric", "a12", "rank-biserial"],
+  },
+  {
+    id: "cohen-d-power-precision",
+    title: "CI-Width Precision & Type S / M Errors",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Sample size for target CI half-width (t-df mean, Wilson proportion) and Gelman-Carlin Type S sign and Type M exaggeration errors.",
+    keywords: ["precision", "ci width", "type s", "type m", "gelman", "carlin", "exaggeration", "sample size"],
+  },
+  {
+    id: "allometric-dose-hed",
+    title: "FDA 2005 HED/MRSD, BSA Dose & MABEL",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Species Km HED and MRSD conversion, Mosteller/Du Bois BSA total dosing and MABEL receptor-occupancy first-in-human starting dose.",
+    keywords: ["fda", "hed", "mrsd", "allometric", "bsa", "mosteller", "mabel", "noael", "km"],
+  },
+  {
+    id: "centrifuge-sucrose-gradient",
+    title: "Sucrose / CsCl Gradients & k-Factor Scaling",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "20 °C sucrose density/molarity/RI, CsCl density from refractive index and ultracentrifuge rotor k-factor run-time scaling.",
+    keywords: ["sucrose", "cscl", "gradient", "density", "refractive index", "k-factor", "ultracentrifuge"],
+  },
 ];
 
 export function searchWorkbenchTools(
