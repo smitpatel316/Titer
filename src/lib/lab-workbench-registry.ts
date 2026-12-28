@@ -1602,6 +1602,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Two-component Vierordt Beer-Lambert deconvolution, nucleic acid A260/A280/A230 purity and cuvette pathlength normalization.",
     keywords: ["uv-vis", "beer-lambert", "vierordt", "deconvolution", "a260", "a280", "purity", "pathlength"],
   },
+  {
+    id: "log-logistic-aft",
+    title: "Log-Logistic AFT Survival Model",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Right-censored log-logistic accelerated failure time MLE with acceleration factor 95% CI, shape parameter, Wald test and AIC.",
+    keywords: ["aft", "log-logistic", "survival", "acceleration", "factor", "censored", "mle"],
+  },
+  {
+    id: "competing-risks-cif",
+    title: "Competing Risks CIF (Aalen-Johansen)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-group Aalen-Johansen cumulative incidence functions, Fine-Gray subdistribution score test and naive 1-KM comparison.",
+    keywords: ["competing risks", "cif", "aalen", "johansen", "fine-gray", "survival", "subdistribution"],
+  },
+  {
+    id: "sec-mw-calibration",
+    title: "SEC MW Calibration & Resolution",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Size-exclusion chromatography Kav/log(MW) calibration, oligomer ratio, USP peak resolution and column loading calculator.",
+    keywords: ["sec", "size exclusion", "gel filtration", "kav", "molecular weight", "oligomer", "resolution"],
+  },
+  {
+    id: "membrane-dialysis",
+    title: "Membrane Dialysis & MWCO Selector",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Multi-step batch dialysis exchange, continuous TFF diafiltration washout and MWCO retention/clearance window selector.",
+    keywords: ["dialysis", "mwco", "diafiltration", "tff", "buffer exchange", "membrane", "diavolume"],
+  },
 ];
 
 export function searchWorkbenchTools(
