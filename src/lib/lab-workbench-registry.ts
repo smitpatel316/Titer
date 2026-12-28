@@ -2546,6 +2546,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Mosteller/DuBois BSA oncology dosing, Calvert carboplatin AUC dose (with GFR cap), and pediatric allometric maturation clearance.",
     keywords: ["pediatric", "bsa", "mosteller", "dubois", "calvert", "carboplatin", "maturation", "allometric"],
   },
+  {
+    id: "hosmer-lemeshow-gof",
+    title: "Hosmer-Lemeshow GOF & Calibration Deciles",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Hosmer-Lemeshow decile goodness-of-fit chi-square test, O/E calibration ratio, Brier score, and observed-vs-expected table.",
+    keywords: ["hosmer", "lemeshow", "calibration", "goodness of fit", "gof", "brier", "logistic"],
+  },
+  {
+    id: "control-chart-xbar-r",
+    title: "Shewhart X̄-R Subgroup Control Chart",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Subgroup X̄ and R control limits (A2, D3, D4 constants) with Western Electric out-of-control rule detection.",
+    keywords: ["xbar", "r chart", "shewhart", "control chart", "spc", "western electric", "ucl", "lcl"],
+  },
+  {
+    id: "sanger-sequencing-prep",
+    title: "Sanger Sequencing Prep, BigDye & Tiling Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Template mass and primer pmol premix sizing, BigDye v3.1 dilution master mix, and primer tiling coverage planning.",
+    keywords: ["sanger", "sequencing", "bigdye", "premix", "tiling", "primer", "plasmid", "pcr"],
+  },
+  {
+    id: "transdermal-fick-flux",
+    title: "Transdermal Fick Flux, Potts-Guy Kp & Lag Time",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Steady-state Franz cell Fick flux Jss, Potts-Guy logKp/Jmax prediction, and lag-time membrane diffusivity.",
+    keywords: ["transdermal", "fick", "flux", "potts-guy", "franz cell", "permeability", "lag time", "diffusivity"],
+  },
 ];
 
 export function searchWorkbenchTools(

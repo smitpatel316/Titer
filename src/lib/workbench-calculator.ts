@@ -318,6 +318,10 @@ import { computeTimeDependentRoc } from "../stats/survival/time-dependent-roc";
 import { computeMoodMedianFligner } from "../stats/column/mood-median-fligner";
 import { computeAreaSafetyFactor, computeFluxPressureDrop, computeVmaxSizing } from "./sterile-filter-vmax-calc";
 import { computeBsaOncologyDose, computeCalvertCarboplatin, computePediatricMaturation } from "./pediatric-bsa-dosing-calc";
+import { computeHosmerLemeshowGof } from "../stats/contingency/hosmer-lemeshow-gof";
+import { computeControlChartXbarR } from "../stats/column/control-chart-xbar-r";
+import { computeBigDyeDilution, computeSangerPremix, computeSangerTilingCoverage } from "./sanger-sequencing-prep-calc";
+import { computeFickSteadyFlux, computeLagTimeDiffusivity, computePottsGuyKp } from "./transdermal-fick-flux-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1511,6 +1515,34 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     weightKg: 70,
     doseMgM2: 100,
   },
+  "hosmer-lemeshow-gof": {
+    groups: 4,
+    rows: [
+      { y: 0, prob: 0.08 }, { y: 0, prob: 0.12 }, { y: 0, prob: 0.18 }, { y: 0, prob: 0.22 }, { y: 0, prob: 0.31 },
+      { y: 1, prob: 0.42 }, { y: 0, prob: 0.48 }, { y: 1, prob: 0.61 }, { y: 1, prob: 0.72 }, { y: 1, prob: 0.85 },
+    ],
+  },
+  "control-chart-xbar-r": {
+    subgroups: [
+      [10.1, 10.0, 10.2, 9.9],
+      [10.0, 10.1, 9.8, 10.1],
+      [10.2, 10.3, 10.0, 10.1],
+      [9.9, 10.0, 9.8, 10.0],
+    ],
+  },
+  "sanger-sequencing-prep": {
+    mode: "sanger-premix",
+    templateType: "plasmid",
+    ampliconOrPlasmidBp: 5000,
+    templateConcNgUl: 100,
+    primerStockUm: 10,
+  },
+  "transdermal-fick-flux": {
+    mode: "fick-steady-flux",
+    amountSlopeMgH: 0.25,
+    areaCm2: 1.5,
+    donorConcMgMl: 10,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2549,6 +2581,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "calvert-carboplatin") return computeCalvertCarboplatin(input as never);
         if (mode === "pediatric-maturation") return computePediatricMaturation(input as never);
         return computeBsaOncologyDose(input as never);
+      }
+      case "hosmer-lemeshow-gof": return computeHosmerLemeshowGof(input as never);
+      case "control-chart-xbar-r": return computeControlChartXbarR(input as never);
+      case "sanger-sequencing-prep": {
+        const mode = modeOf(input, ["sanger-premix", "bigdye-dilution", "sanger-tiling"], "sanger-premix");
+        if (mode === "bigdye-dilution") return computeBigDyeDilution(input as never);
+        if (mode === "sanger-tiling") return computeSangerTilingCoverage(input as never);
+        return computeSangerPremix(input as never);
+      }
+      case "transdermal-fick-flux": {
+        const mode = modeOf(input, ["fick-steady-flux", "potts-guy-kp", "lag-time-diffusivity"], "fick-steady-flux");
+        if (mode === "potts-guy-kp") return computePottsGuyKp(input as never);
+        if (mode === "lag-time-diffusivity") return computeLagTimeDiffusivity(input as never);
+        return computeFickSteadyFlux(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
