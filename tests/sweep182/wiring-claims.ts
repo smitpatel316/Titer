@@ -40,15 +40,15 @@ const NEW_TOOLS = [
 ] as const;
 
 check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (188 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 192);
+  assert.equal(WORKBENCH_TOOLS.length, 196);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 24);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 54);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 25);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 55);
   assert.equal(byCategory.get("Clinical & Method Comparison"), 19);
-  assert.equal(byCategory.get("Statistics & Power"), 89);
+  assert.equal(byCategory.get("Statistics & Power"), 91);
   assert.equal(byCategory.get("Publishing & QC"), 6);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
