@@ -2155,6 +2155,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Well-stirred hepatic clearance (CL_H, E_H, F_H), oral bioavailability/CYP DDI AUCR and renal secretion vs reabsorption ratio.",
     keywords: ["hepatic", "well-stirred", "clearance", "bioavailability", "ddi", "aucr", "renal", "secretion"],
   },
+  // Batch 78 (S2-169/170, D4-106/107 — Roadmap v11 Track V11-B)
+  {
+    id: "gage-rr-measurement",
+    title: "Gage R&R Crossed ANOVA (AIAG)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Balanced crossed Part × Operator × Replicate Gage R&R ANOVA with AIAG %StudyVar, %Contribution, %Tolerance and ndc.",
+    keywords: ["gage", "r&r", "grr", "msa", "aiag", "repeatability", "reproducibility", "ndc"],
+  },
+  {
+    id: "meta-hksj-prediction",
+    title: "Random-Effects HKSJ Meta & Prediction Interval",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Hartung-Knapp-Sidik-Jonkman meta-analysis (Paule-Mandel / DL) with t(k-1) CI and t(k-2) 95% prediction interval.",
+    keywords: ["meta-analysis", "hksj", "hartung-knapp", "paule-mandel", "prediction interval", "i2"],
+  },
+  {
+    id: "antibody-engineering-scfv",
+    title: "Antibody Valency, Avidity C_eff & k_off / τ",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "IgG/Fab/F(ab')2/scFv/VHH/IgM molarity and paratope conc, bivalent avidity effective concentration and k_off residence time.",
+    keywords: ["antibody", "scfv", "vhh", "igg", "avidity", "valency", "koff", "residence time"],
+  },
+  {
+    id: "biocalorimetry-dsc-tm",
+    title: "DSC Cooperativity, Gibbs-Helmholtz & ΔTm→Kd",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "DSC van 't Hoff cooperativity ratio, Gibbs-Helmholtz protein stability curve with T_cold and Brandts-Lin ligand ΔTm→Kd.",
+    keywords: ["dsc", "calorimetry", "gibbs-helmholtz", "van 't hoff", "cooperativity", "tm", "cold denaturation"],
+  },
 ];
 
 export function searchWorkbenchTools(
