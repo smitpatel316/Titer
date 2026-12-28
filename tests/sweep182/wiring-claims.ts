@@ -99,9 +99,16 @@ check("every npm-test-chained test:* script has a scoped-gate leg", () => {
 
 check("whats-new newest hub count and roadmap v5 wiring note agree with registry", () => {
   const whatsNew = src("src/lib/whats-new.ts");
-  const hubCount = whatsNew.match(/hub of (\d+) tools/);
-  assert.ok(hubCount, "whats-new hub count claim missing");
-  assert.equal(Number(hubCount[1]), WORKBENCH_TOOLS.length);
+  // Sweep 184: the newest entry is historical (2.32.0 shipped at 188;
+  // Batches 61-68 are unreleased on main at 220). Equality with the
+  // registry forced retro-editing that entry — pin title/body
+  // agreement and no overclaim beyond the registry instead.
+  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.31.0"'));
+  const titleCount = newest.match(/grows to (\d+) tools/);
+  const hubCount = newest.match(/hub of (\d+) tools/);
+  assert.ok(titleCount && hubCount, "whats-new hub count claim missing");
+  assert.equal(Number(hubCount[1]), Number(titleCount[1]));
+  assert.ok(Number(hubCount[1]) <= WORKBENCH_TOOLS.length);
   const roadmap = src("docs/roadmap-2027-v5.md");
   assert.ok(roadmap.includes("Baseline Shipped Through Batch 54 (`9154941a`)"));
   assert.ok(roadmap.includes("1,217 `tests/**/*.{ts,tsx}` files inventoried, 330 Playwright E2E specs, 3,491 assertions"));
