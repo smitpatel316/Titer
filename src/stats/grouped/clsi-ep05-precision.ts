@@ -145,6 +145,7 @@ export function computeClsiEp05Precision(rows: Ep05Row[]): ClsiEp05Result {
   const sdWithinLab = Math.sqrt(vWithinLab);
 
   const cvRepeatPct = grandMean !== 0 ? (100 * sdRepeat) / Math.abs(grandMean) : null;
+  const cvBetweenDayPct = grandMean !== 0 ? (100 * sdBetweenDay) / Math.abs(grandMean) : null;
   const cvWithinLabPct = grandMean !== 0 ? (100 * sdWithinLab) / Math.abs(grandMean) : null;
 
   const chiLowR = centralChiSquareQuantile(0.025, dfW);
@@ -156,7 +157,8 @@ export function computeClsiEp05Precision(rows: Ep05Row[]): ClsiEp05Result {
   const chiHighWL = centralChiSquareQuantile(0.975, dfWithinLab);
   const ciWithinLabLow = Math.sqrt((dfWithinLab * vWithinLab) / chiHighWL);
   const ciWithinLabHigh = Math.sqrt((dfWithinLab * vWithinLab) / chiLowWL);
-  if (![grandMean, msB, msW, sdRepeat, sdWithinLab, ciRepeatHigh, ciWithinLabHigh].every(Number.isFinite)) {
+  if (![grandMean, msB, msW, sdRepeat, sdBetweenDay, sdWithinLab, ciRepeatHigh, ciWithinLabHigh].every(Number.isFinite)
+    || ![cvRepeatPct, cvBetweenDayPct, cvWithinLabPct].every((v) => v === null || Number.isFinite(v))) {
     return { ok: false, error: "Observations overflow double precision; rescale units and retry." };
   }
 
@@ -191,7 +193,7 @@ export function computeClsiEp05Precision(rows: Ep05Row[]): ClsiEp05Result {
         [
           "Between-Day",
           sdBetweenDay.toFixed(4),
-          grandMean !== 0 ? `${((100 * sdBetweenDay) / Math.abs(grandMean)).toFixed(2)}%` : "—",
+          cvBetweenDayPct !== null ? `${cvBetweenDayPct.toFixed(2)}%` : "—",
           `n₀ = ${n0.toFixed(2)}`,
         ],
         [

@@ -121,9 +121,12 @@ export function computeClsiEp17LobLod(input: {
   const blankMean = blankValues.reduce((a, b) => a + b, 0) / nB;
   const blankVar = blankValues.reduce((s, v) => s + (v - blankMean) ** 2, 0) / (nB - 1);
   const blankSd = Math.sqrt(blankVar);
-  const m3 = blankValues.reduce((s, v) => s + (v - blankMean) ** 3, 0) / nB;
-  const m2 = blankVar * (nB - 1) / nB;
-  const blankSkewness = m2 > 0 ? m3 / Math.pow(m2, 1.5) : 0;
+  // Standardized deviations: m3 / m2^1.5 underflows to 0/0 = NaN for
+  // blank values ~1e-108 (population m2 denominator, sweep 184).
+  const sdPop = Math.sqrt(blankVar * (nB - 1) / nB);
+  const blankSkewness = sdPop > 0
+    ? blankValues.reduce((s, v) => s + ((v - blankMean) / sdPop) ** 3, 0) / nB
+    : 0;
 
   const zAlpha = normalQuantile(1 - alpha);
   const zBeta = normalQuantile(1 - beta);
@@ -147,7 +150,7 @@ export function computeClsiEp17LobLod(input: {
   const pooledLowSd = Math.sqrt(ssPooled / dfLow);
   const cpFactor = zBeta / (1 - 1 / (4 * dfLow));
   const lodParametric = lobParametric + cpFactor * pooledLowSd;
-  if (![blankMean, blankSd, lobParametric, lobNonparametric, pooledLowSd, lodParametric].every(Number.isFinite)) {
+  if (![blankMean, blankSd, blankSkewness, lobParametric, lobNonparametric, pooledLowSd, lodParametric].every(Number.isFinite)) {
     return { ok: false, error: "Blank/low measurements overflow double precision; rescale units and retry." };
   }
   const lodNonparametric = lobNonparametric + cpFactor * pooledLowSd;

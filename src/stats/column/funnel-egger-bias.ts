@@ -61,17 +61,34 @@ function poolMeta(studies: { effect: number; se: number }[]) {
   const sumW = ws.reduce((a, b) => a + b, 0);
   const sumWSq = ws.reduce((a, b) => a + b * b, 0);
   const pooledFe = scaled.reduce((a, s, i) => a + ws[i] * s.effect, 0) / sumW;
-  // Q and C in original units: scaled versions are seScale^2 times larger.
-  const Q = scaled.reduce((a, s, i) => a + ws[i] * (s.effect - pooledFe) ** 2, 0) / (seScale * seScale);
+  // Q/C in scaled units (Q = qScaled / seScale^2, C = cScaled / seScale^2).
+  // Never form seScale^2: it underflows at seScale ~1e-200 (Q,C -> Inf,
+  // tauSq -> NaN) and overflows at ~1e200. tauSq = (qScaled - df*seScale^2)
+  // / cScaled is exact in scaled units; df*seScale^2 under/overflowing to
+  // 0/Inf gives the correct tauSq limit in both directions.
+  const qScaled = scaled.reduce((a, s, i) => a + ws[i] * (s.effect - pooledFe) ** 2, 0);
   const df = k - 1;
-  const i2Pct = Q > df && Q > 0 ? (100 * (Q - df)) / Q : 0;
-  const C = (sumW - sumWSq / sumW) / (seScale * seScale);
-  const tauSq = C > 0 ? Math.max(0, (Q - df) / C) : 0;
+  const cScaled = sumW - sumWSq / sumW;
+  const tauSq = cScaled > 0 ? Math.max(0, (qScaled - df * seScale * seScale) / cScaled) : 0;
+  // I2 = max(0, 1 - df/Q); df/Q = df*seScale^2/qScaled (0/Inf limits correct).
+  const i2Pct = qScaled > 0 ? Math.max(0, 100 * (1 - (df * seScale * seScale) / qScaled)) : 0;
+  const Q = qScaled / (seScale * seScale);
 
-  const wRe = scaled.map((s) => 1 / (s.se * s.se + tauSq / (seScale * seScale)));
-  const sumWRe = wRe.reduce((a, b) => a + b, 0);
-  const pooledRe = scaled.reduce((a, s, i) => a + wRe[i] * s.effect, 0) / sumWRe;
-  const seRe = seScale / Math.sqrt(sumWRe);
+  // RE weights 1/(se_i^2 + tauSq), factored by tauSq when present so
+  // se_i^2/tauSq under/overflowing gives the correct equal/zero-weight limit.
+  let pooledRe: number;
+  let seRe: number;
+  if (tauSq > 0) {
+    const wNorm = studies.map((s) => 1 / (1 + (s.se * s.se) / tauSq));
+    const sumNorm = wNorm.reduce((a, b) => a + b, 0);
+    pooledRe = studies.reduce((a, s, i) => a + wNorm[i] * s.effect, 0) / sumNorm;
+    seRe = Math.sqrt(tauSq / sumNorm);
+  } else {
+    const wRe = scaled.map((s) => 1 / (s.se * s.se));
+    const sumWRe = wRe.reduce((a, b) => a + b, 0);
+    pooledRe = scaled.reduce((a, s, i) => a + wRe[i] * s.effect, 0) / sumWRe;
+    seRe = seScale / Math.sqrt(sumWRe);
+  }
   return { sumW: sumW / (seScale * seScale), pooledFe, Q, i2Pct, tauSq, pooledRe, seRe };
 }
 
@@ -144,9 +161,18 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
   const dfEgger = k - 2;
   const mse = rss / dfEgger;
   const eggerSe = Math.sqrt(Math.max(0, mse * (1 / k + (pMean * pMean) / spp))) / seMed;
-  // Perfect fit (rss=0): a nonzero intercept is infinitely significant, not p=1.
-  const eggerT = eggerSe > 0 ? eggerIntercept / eggerSe : eggerIntercept === 0 ? 0 : Math.sign(eggerIntercept) * Infinity;
-  const eggerP = eggerSe > 0 ? Math.max(0, 2 * (1 - centralTCdf(Math.abs(eggerT), dfEgger))) : eggerIntercept === 0 ? 1 : 0;
+  // Perfect fit (rss at roundoff level): a genuine nonzero intercept is
+  // infinitely significant (p=0, not p=1), but an intercept that is itself
+  // regression roundoff (equal effects => intercept ~1e-15) is zero (p=1).
+  const zyScale = Math.max(...zy.map((v) => Math.abs(v)), Math.abs(slope) * Math.max(...px), 1e-300);
+  const perfectFit = rss <= k * (1e-12 * zyScale) ** 2;
+  const interceptIsRoundoff = Math.abs(eggerIntercept * seMed) <= 1e-10 * zyScale;
+  const eggerT = perfectFit
+    ? interceptIsRoundoff ? 0 : Math.sign(eggerIntercept) * Infinity
+    : eggerSe > 0 ? eggerIntercept / eggerSe : 0;
+  const eggerP = perfectFit
+    ? interceptIsRoundoff ? 1 : 0
+    : eggerSe > 0 ? Math.max(0, 2 * (1 - centralTCdf(Math.abs(eggerT), dfEgger))) : 1;
 
   // Begg-Mazumdar Kendall rank correlation between t_i* and variance v_i
   // Scaled variances (rank correlation is invariant to the positive scale).
@@ -174,8 +200,23 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
   const pairs = (k * (k - 1)) / 2;
   const tauDen = Math.sqrt(Math.max(0, (pairs - tiesT) * (pairs - tiesV)));
   const beggTau = tauDen > 0 ? (concordant - discordant) / tauDen : 0;
-  const varTau = (2 * (2 * k + 5)) / (9 * k * (k - 1));
-  const beggZ = beggTau / Math.sqrt(varTau);
+  // Tie-adjusted Var(S) for S = concordant - discordant (Kendall): the
+  // untied variance with a tau-b denominator overstates significance
+  // when variances/effects tie (false p<0.05 in the sweep-184 review).
+  const tieGroups = (vals: number[]) => {
+    const counts = new Map<number, number>();
+    for (const v of vals) counts.set(v, (counts.get(v) ?? 0) + 1);
+    return [...counts.values()].filter((c) => c > 1);
+  };
+  const tGroups = tieGroups(tStar);
+  const vGroups = tieGroups(vs);
+  const sumT = (f: (t: number) => number) => tGroups.reduce((a, t) => a + f(t), 0);
+  const sumV = (f: (t: number) => number) => vGroups.reduce((a, t) => a + f(t), 0);
+  const varS =
+    (k * (k - 1) * (2 * k + 5) - sumT((t) => t * (t - 1) * (2 * t + 5)) - sumV((t) => t * (t - 1) * (2 * t + 5))) / 18 +
+    (sumT((t) => t * (t - 1) * (t - 2)) * sumV((t) => t * (t - 1) * (t - 2))) / (9 * k * (k - 1) * (k - 2)) +
+    (sumT((t) => t * (t - 1)) * sumV((t) => t * (t - 1))) / (2 * k * (k - 1));
+  const beggZ = varS > 0 ? (concordant - discordant) / Math.sqrt(varS) : 0;
   const beggP = Math.max(0, 2 * (1 - normalCdf(Math.abs(beggZ))));
 
   // Duval-Tweedie L0 Trim-and-Fill
@@ -224,7 +265,7 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
   const k0Missing = trimSide === "right" ? right.k0 : left.k0;
   const adjustedRe = trimSide === "right" ? right.adjustedRe : left.adjustedRe;
 
-  if (![meta.pooledFe, meta.pooledRe, meta.seRe, eggerIntercept, adjustedRe].every(Number.isFinite)) {
+  if (![meta.pooledFe, meta.pooledRe, meta.seRe, meta.tauSq, meta.i2Pct, eggerIntercept, eggerSe, eggerP, beggTau, beggZ, beggP, adjustedRe].every(Number.isFinite)) {
     return { ok: false, error: "Study effects/SEs overflow double precision; rescale units and retry." };
   }
   return {

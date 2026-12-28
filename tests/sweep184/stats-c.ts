@@ -49,4 +49,18 @@ assert.equal(hurdle.ok, true);
 if (hurdle.ok) assert.ok(Number.isFinite(hurdle.logLikHurdle));
 assert.equal(computeWeightedKappaGwet([[10.5, 1], [1, 10]]).ok, false);
 assert.equal(computeNonparamTost({ groupA: [-1e308, 0, 1, 2], groupB: [1e308, 0, 1, 2], margin: 1 }).ok, false);
+
+// CodeRabbit #837 burn-down pins.
+const equalFx = computeFunnelPublicationBias([0.3, 0.3, 0.3, 0.7, 0.7].map((se, i) => ({ study: `S${i}`, effect: 3.947, se })));
+assert.equal(equalFx.ok && equalFx.eggerP, 1, "equal effects: roundoff intercept is not significant");
+const beggTied = computeFunnelPublicationBias([1.5, 1, 2.2, 1.6, 3.5, 1.8, 1.5, 3.1].map((effect, i) => ({ study: `S${i}`, effect, se: i < 4 ? 1 : 2 })));
+assert.ok(beggTied.ok && Math.abs(beggTied.beggP - 0.083265) < 1e-4, `tie-adjusted Begg p ${beggTied.ok && beggTied.beggP}`);
+assert.equal(computeFunnelPublicationBias([1, -2, 3, -4, 5].map((x, i) => ({ study: `S${i}`, effect: x * 1e155, se: (i + 1) * 1e200 }))).ok, false, "eggerSe overflow refused");
+const ep17Tiny = computeClsiEp17LobLod({ blankValues: Array.from({ length: 10 }, (_, i) => (i % 2 ? 1.3e-108 : -1.3e-108)), lowSamples: [1, 2, 3].map((v) => ({ sample: "A", value: v })).concat([1, 2, 3].map((v) => ({ sample: "B", value: v }))) });
+assert.ok(ep17Tiny.ok && Number.isFinite(ep17Tiny.blankSkewness) && Math.abs(ep17Tiny.blankSkewness) < 1e-9, "tiny blank skewness finite");
+const grimBig = computeGrimGrimmerAudit({ mean: 50000000.5, sd: 0.71, n: 2, decimals: 2 });
+assert.equal(grimBig.ok && grimBig.grimmerConsistent, true, "n=2 large-mean pair achievable");
+const grimHugeSd = computeGrimGrimmerAudit({ mean: 0, sd: 1e154, n: 2, decimals: 2 });
+assert.equal(grimHugeSd.ok, true, "n=2 huge SD returns (no root-search freeze)");
+assert.equal(computeClsiEp05Precision(["D1", "D1", "D2", "D2", "D3", "D3"].map((day, i) => ({ day, value: [-1, 1, -1, 1, -1e-308, -1e-308][i] }))).ok, false, "infinite CV refused");
 console.log("sweep184 stats-c pins: ok");

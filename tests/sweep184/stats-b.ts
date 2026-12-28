@@ -123,7 +123,7 @@ check("Log-logistic AFT: x-scale invariance, time Jacobian in logLik, AF cap, si
 
 check("Copula: tiny-scale tau sign, perfect monotone refused, n cap", () => {
   const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  const ys = [1.1, 1.9, 3.2, 3.8, 5.1, 6.2, 6.9, 8.1, 9.0, 10.3, 10.9, 12.1];
+  const ys = [1.1, 1.9, 3.2, 3.8, 5.1, 6.2, 6.9, 8.1, 9.0, 10.9, 10.3, 12.1]; // one discordant pair: tau<1
   const tiny = fitBivariateCopulas(xs.map((v) => v * 1e-200), ys.map((v) => v * 1e-200));
   assert.ok(tiny.ok && tiny.kendallTau > 0.7);
   assert.equal(fitBivariateCopulas(xs, xs).ok, false);
@@ -244,7 +244,10 @@ check("Changepoint: normal scale invariance, huge Poisson counts, Bonferroni top
     minSegLen: 3,
   });
   assert.ok(huge.ok);
-  assert.deepEqual(huge.changepoints, [7, 13]);
+  // Poisson deviance scales with the counts, so at 1e200 the BIC penalty
+  // is negligible and extra splits inside segments are genuinely optimal;
+  // the pin is overflow-safety plus the true splits being present.
+  assert.ok(huge.changepoints.includes(7) && huge.changepoints.includes(13), `${huge.changepoints}`);
   assert.ok(Number.isFinite(huge.deltaBic) && huge.deltaBic > 0);
   const pRes = detectChangepoints({ values: pSeries, model: "poisson", minSegLen: 3 });
   assert.ok(pRes.ok);
