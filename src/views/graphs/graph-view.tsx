@@ -350,6 +350,7 @@ export function GraphView({ node }: { node: ProjectNode }) {
     vectorSvg: string;
     rasterPngBase64: string;
     plotBox: { x: number; y: number; width: number; height: number };
+    rasterBox: { x: number; y: number; width: number; height: number };
     pointCount: number;
   } | null>(null);
   const [newLineAt, setNewLineAt] = React.useState(0);
@@ -2863,17 +2864,51 @@ export function GraphView({ node }: { node: ProjectNode }) {
               vectorSvg={hybridInputs.vectorSvg}
               rasterPngBase64={hybridInputs.rasterPngBase64}
               plotBox={hybridInputs.plotBox}
-              onExportHybrid={(result) => {
+              rasterBox={hybridInputs.rasterBox}
+              onExportHybrid={(result, dpi, stripVectorPoints) => {
                 void (async () => {
-                  const path = await pickSavePath(
-                    "Export Hybrid SVG",
-                    `${node.name.replace(/[/:]/g, "-")}-hybrid.svg`,
-                    "SVG",
-                    "svg",
-                  );
-                  if (!path) return;
-                  await writeFile(path, result.svg);
-                  setHybridInputs(null);
+                  try {
+                    // The dialog preview renders at 600 DPI; a 300-DPI
+                    // pick re-renders + recomposes so the file matches
+                    // the label (sweep 183 E: the choice was ignored).
+                    let svg = result.svg;
+                    if (dpi !== 600) {
+                      if (!plottedRef.current) return;
+                      const inputs = await renderHybridExportInputs(
+                        plottedRef.current,
+                        size,
+                        hybridInputs.plotBox,
+                        graphDrawingObjectsExport(node),
+                        String(dpi) as "300" | "600",
+                      );
+                      const { composeHybridVectorSvg } = await import(
+                        "../../lib/hybrid-svg-export"
+                      );
+                      svg = composeHybridVectorSvg({
+                        vectorSvg: inputs.vectorSvg,
+                        rasterPngBase64: inputs.rasterPngBase64,
+                        plotBox: inputs.plotBox,
+                        rasterBox: inputs.rasterBox,
+                        pointCount: inputs.pointCount,
+                        stripVectorPoints,
+                      }).svg;
+                    }
+                    const path = await pickSavePath(
+                      "Export Hybrid SVG",
+                      `${node.name.replace(/[/:]/g, "-")}-hybrid.svg`,
+                      "SVG",
+                      "svg",
+                    );
+                    if (!path) return;
+                    await writeFile(path, svg);
+                    setHybridInputs(null);
+                  } catch (err) {
+                    await alert(
+                      "Couldn't Export Hybrid SVG",
+                      err instanceof Error ? err.message : String(err),
+                      "error",
+                    );
+                  }
                 })();
               }}
             />

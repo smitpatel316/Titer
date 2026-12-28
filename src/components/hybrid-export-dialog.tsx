@@ -26,6 +26,7 @@ export function HybridExportDialog({
   vectorSvg,
   rasterPngBase64,
   plotBox,
+  rasterBox,
   onExportHybrid,
 }: {
   open: boolean;
@@ -34,21 +35,29 @@ export function HybridExportDialog({
   vectorSvg: string;
   rasterPngBase64: string;
   plotBox: HybridPlotBox;
-  onExportHybrid?: (result: HybridSvgResult, dpi: HybridExportDpi) => void;
+  /** Full-frame rect for a full-graph raster render (sweep 183 E). */
+  rasterBox?: HybridPlotBox;
+  onExportHybrid?: (
+    result: HybridSvgResult,
+    dpi: HybridExportDpi,
+    stripVectorPoints: boolean,
+  ) => void;
 }) {
   const [dpi, setDpi] = useState<HybridExportDpi>(600);
   const [stripVectorPoints, setStripVectorPoints] = useState(true);
   // The composed result snapshots the DPI/strip choices it was made
   // with; changing any input clears it (sweep 176 C11).
-  const [result, setResult] = useState<{ composed: HybridSvgResult; dpi: HybridExportDpi } | null>(
-    null,
-  );
+  const [result, setResult] = useState<{
+    composed: HybridSvgResult;
+    dpi: HybridExportDpi;
+    stripVectorPoints: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setResult(null);
     setError(null);
-  }, [dpi, stripVectorPoints, vectorSvg, rasterPngBase64, plotBox, pointCount]);
+  }, [dpi, stripVectorPoints, vectorSvg, rasterPngBase64, plotBox, rasterBox, pointCount]);
 
   const estimate = useMemo(() => {
     // Estimate the stripped shell when stripping is on — the full
@@ -61,6 +70,7 @@ export function HybridExportDialog({
           vectorSvg,
           rasterPngBase64,
           plotBox,
+          rasterBox,
           pointCount,
           stripVectorPoints,
         });
@@ -70,7 +80,7 @@ export function HybridExportDialog({
       }
     }
     return estimateHybridExport(pointCount, pngBytes, shellBytes);
-  }, [pointCount, vectorSvg, rasterPngBase64, stripVectorPoints, plotBox]);
+  }, [pointCount, vectorSvg, rasterPngBase64, stripVectorPoints, plotBox, rasterBox]);
 
   const handleCompose = () => {
     setError(null);
@@ -79,10 +89,11 @@ export function HybridExportDialog({
         vectorSvg,
         rasterPngBase64,
         plotBox,
+        rasterBox,
         pointCount,
         stripVectorPoints,
       });
-      setResult({ composed, dpi });
+      setResult({ composed, dpi, stripVectorPoints });
     } catch (err) {
       setResult(null);
       setError(err instanceof Error ? err.message : String(err));
@@ -106,7 +117,7 @@ export function HybridExportDialog({
               variant="accent"
               data-testid="hybrid-export-export"
               disabled={!result}
-              onClick={() => result && onExportHybrid(result.composed, result.dpi)}
+              onClick={() => result && onExportHybrid(result.composed, result.dpi, result.stripVectorPoints)}
             >
               Export Hybrid SVG
             </Button>
