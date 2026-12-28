@@ -57,8 +57,8 @@ export function computeOsmoticFill(input: {
     tableData: {
       columns: ["Parameter", "Value", "Units"],
       rows: [
-        ["Fill Concentration", fillConcMgMl.toFixed(2), "mg/mL"],
-        ["Delivery Rate", deliveryRateUgHr.toFixed(2), "µg/h"],
+        ["Fill Concentration", fillConcMgMl.toPrecision(4), "mg/mL"],
+        ["Delivery Rate", deliveryRateUgHr.toPrecision(4), "µg/h"],
         ["Nominal Duration", durationDays.toFixed(1), "days"],
         ["Total Solution (+overfill)", totalSolutionMl.toFixed(2), `mL (${nPumps} pumps)`],
         ["Total API Mass", totalApiMg.toFixed(2), "mg"],

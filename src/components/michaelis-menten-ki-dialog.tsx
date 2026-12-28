@@ -25,6 +25,7 @@ export function MichaelisMentenKiDialog({ open, onClose, onCreateTable }: {
   const [km, setKm] = useState("50");
   const [substrate, setSubstrate] = useState("50");
   const [ic50, setIc50] = useState("200");
+  const [inhibitor, setInhibitor] = useState("");
   const mmRes = useMemo(() => {
     const [a, b, c] = [vmax, km, substrate].map(parseStrictFinite);
     if ([a, b, c].some((v) => v === null)) return { ok: false as const, error: "Vmax, Km and [S] are required." };
@@ -32,9 +33,11 @@ export function MichaelisMentenKiDialog({ open, onClose, onCreateTable }: {
   }, [vmax, km, substrate]);
   const kiRes = useMemo(() => {
     const [a, b, c] = [ic50, substrate, km].map(parseStrictFinite);
-    if ([a, b, c].some((v) => v === null)) return { ok: false as const, error: "IC50, [S] and Km are required." };
-    return computeChengPrusoff({ ic50: a!, substrate: b!, km: c! });
-  }, [ic50, substrate, km]);
+    const inh = inhibitor.trim() === "" ? undefined : parseStrictFinite(inhibitor);
+    if ([a, b, c].some((v) => v === null) || (inhibitor.trim() !== "" && inh === null))
+      return { ok: false as const, error: "IC50, [S] and Km are required; [I] is optional." };
+    return computeChengPrusoff({ ic50: a!, substrate: b!, km: c!, inhibitor: inh ?? undefined });
+  }, [ic50, substrate, km, inhibitor]);
   const active = tab === "mm" ? mmRes : kiRes;
   return (
     <Dialog open={open} onClose={onClose} title="Michaelis–Menten & Ki/IC50 (Cheng–Prusoff)" size="wide" dismissLabel="Close"
@@ -56,6 +59,7 @@ export function MichaelisMentenKiDialog({ open, onClose, onCreateTable }: {
           {tab === "ki" && <Field label="IC50" testId="mmki-ic50" value={ic50} onChange={setIc50} />}
           <Field label="Km" testId="mmki-km" value={km} onChange={setKm} />
           <Field label="[S]" testId="mmki-substrate" value={substrate} onChange={setSubstrate} />
+          {tab === "ki" && <Field label="[I] (optional, for apparent Km)" testId="mmki-inhibitor" value={inhibitor} onChange={setInhibitor} />}
         </div>
         {!active.ok ? (
           <div role="alert" data-testid="mmki-error" className="rounded bg-control p-2 text-support-red">{active.error}</div>
@@ -72,6 +76,10 @@ export function MichaelisMentenKiDialog({ open, onClose, onCreateTable }: {
                 <div data-testid="mmki-ki" className="text-regular-strong text-primary">{kiRes.ki.toFixed(2)}</div></div>
               <div className="rounded bg-control p-2"><div className="text-secondary">Shift factor</div>
                 <div data-testid="mmki-shift" className="text-regular-strong text-primary">{`${kiRes.shiftFactor.toFixed(2)}×`}</div></div>
+              {kiRes.apparentKm !== null && (
+                <div className="rounded bg-control p-2"><div className="text-secondary">Apparent Km with [I]</div>
+                  <div data-testid="mmki-appkm" className="text-regular-strong text-primary">{kiRes.apparentKm.toPrecision(4)}</div></div>
+              )}
             </>)}
           </div>
         )}

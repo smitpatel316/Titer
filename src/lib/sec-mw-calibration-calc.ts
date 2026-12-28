@@ -22,7 +22,7 @@ export function parseSecStandardsText(
     .filter((l) => l.length > 0);
   const standards: SecStandard[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: Ve(mL), MW(kDa).` };
     }
@@ -118,9 +118,15 @@ export function computeSecCalibration(input: {
     return { ok: false, error: "Standard elution volumes must be distinct." };
   }
 
+  if (!(syy > 0)) {
+    return { ok: false, error: "Standards must span more than one molecular weight." };
+  }
   const slope = sxy / sxx;
+  if (!(slope < 0)) {
+    return { ok: false, error: "Calibration slope must be negative (larger MW elutes earlier); check Ve/MW columns are not swapped." };
+  }
   const intercept = yMean - slope * xMean;
-  const r2 = syy > 0 ? Math.min(1, (sxy * sxy) / (sxx * syy)) : 1;
+  const r2 = Math.min(1, (sxy * sxy) / (sxx * syy));
   const unknownKav = (unknownVeMl - voidVolMl) / span;
   const predictedMwKda = Math.pow(10, intercept + slope * unknownKav);
   const oligomerRatio = monomerMwKda ? predictedMwKda / monomerMwKda : null;
@@ -137,7 +143,7 @@ export function computeSecCalibration(input: {
       columns: ["Metric", "Value", "Units / Notes"],
       rows: [
         ["Unknown Kav", unknownKav.toFixed(4), `Ve = ${unknownVeMl} mL`],
-        ["Predicted MW", predictedMwKda.toFixed(2), "kDa"],
+        ["Predicted MW", predictedMwKda.toPrecision(4), unknownKav < Math.min(...xs) || unknownKav > Math.max(...xs) ? "kDa (extrapolated beyond standards)" : "kDa"],
         ["Calibration R²", r2.toFixed(4), `log₁₀(MW) = ${intercept.toFixed(3)} ${slope >= 0 ? "+" : ""}${slope.toFixed(3)}·Kav`],
         ...(oligomerRatio !== null
           ? [["Oligomer Ratio", `${oligomerRatio.toFixed(2)}×`, `vs ${monomerMwKda} kDa monomer`]]

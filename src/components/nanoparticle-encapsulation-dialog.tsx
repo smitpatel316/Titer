@@ -150,7 +150,7 @@ export function NanoparticleEncapsulationDialog({
               <input value={massKg} onChange={(e) => setMassKg(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">
-              <span>Stock (mg/mL)</span>
+              <span>API Stock (mg/mL)</span>
               <input value={stockConc} onChange={(e) => setStockConc(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">

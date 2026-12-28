@@ -19,7 +19,7 @@ export function parseDsfCurveText(
     .filter((l) => l.length > 0);
   const points: DsfPoint[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: temp(°C), fluorescence.` };
     }
@@ -136,12 +136,16 @@ export function computeDsfMeltTm(input: { points: DsfPoint[] }): DsfMeltResult {
     dk *= 0.65;
   }
 
+  // Derivative peak in the direction of the fitted transition: a
+  // decreasing (quenching) curve peaks at the most negative slope.
+  const decreasing = best.fMax < best.fMin;
   let maxDeriv = -Infinity;
   let tmDerivativeC = bestTm;
   for (let i = 1; i < sorted.length; i++) {
     const dT = sorted[i].tempC - sorted[i - 1].tempC;
     if (dT > 0) {
-      const deriv = (sorted[i].fluorescence - sorted[i - 1].fluorescence) / dT;
+      const raw = (sorted[i].fluorescence - sorted[i - 1].fluorescence) / dT;
+      const deriv = decreasing ? -raw : raw;
       if (deriv > maxDeriv) {
         maxDeriv = deriv;
         tmDerivativeC = (sorted[i].tempC + sorted[i - 1].tempC) / 2;
@@ -165,6 +169,9 @@ export function computeDsfMeltTm(input: { points: DsfPoint[] }): DsfMeltResult {
         ["Derivative-Peak Tm", tmDerivativeC.toFixed(2), "°C"],
         ["Slope Factor (k)", bestK.toFixed(3), "°C"],
         ["Fit R²", r2.toFixed(4), `${sorted.length} pts`],
+        ...(r2 < 0.9
+          ? [["Warning", "Poor Boltzmann fit (R² < 0.9)", "Tm may not describe a single transition"] as string[]]
+          : []),
       ],
     },
   };
@@ -235,7 +242,8 @@ export function computeDsfVanthoff(input: {
   }
   const R = 8.314462618;
   const tmK = tmC + 273.15;
-  const deltaHJ = (4 * R * tmK * tmK) / slopeK;
+  // ln[f/(1-f)] = (T-Tm)/k, so d lnK/dT = 1/k = dH/(R Tm^2).
+  const deltaHJ = (R * tmK * tmK) / slopeK;
   const deltaHKjMol = deltaHJ / 1000;
   const deltaHKcalMol = deltaHKjMol / 4.184;
   const deltaSJMolK = deltaHJ / tmK;

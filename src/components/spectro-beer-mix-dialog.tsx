@@ -22,12 +22,12 @@ export function SpectroBeerMixDialog({
 }) {
   const [tab, setTab] = useState<"mix" | "purity" | "path">("mix");
 
-  const [a1, setA1] = useState("38");
-  const [a2, setA2] = useState("35");
-  const [ea1, setEa1] = useState("10");
-  const [eb1, setEb1] = useState("2");
-  const [ea2, setEa2] = useState("1");
-  const [eb2, setEb2] = useState("8");
+  const [a1, setA1] = useState("0.38");
+  const [a2, setA2] = useState("0.35");
+  const [ea1, setEa1] = useState("0.10");
+  const [eb1, setEb1] = useState("0.02");
+  const [ea2, setEa2] = useState("0.01");
+  const [eb2, setEb2] = useState("0.08");
   const [pathCm, setPathCm] = useState("1");
 
   const [naType, setNaType] = useState<NucleicAcidType>("dsDNA");
@@ -127,14 +127,14 @@ export function SpectroBeerMixDialog({
               <input data-testid="spec-a2" value={a2} onChange={(e) => setA2(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">
-              <span>εA(λ1) / εB(λ1)</span>
+              <span>εA(λ1) / εB(λ1) (µM⁻¹·cm⁻¹)</span>
               <div className="flex gap-1">
                 <input data-testid="spec-ea1" value={ea1} onChange={(e) => setEa1(e.target.value)} className="w-full rounded border border-separator bg-control px-2 py-1 text-primary" />
                 <input data-testid="spec-eb1" value={eb1} onChange={(e) => setEb1(e.target.value)} className="w-full rounded border border-separator bg-control px-2 py-1 text-primary" />
               </div>
             </label>
             <label className="flex flex-col gap-1 text-secondary">
-              <span>εA(λ2) / εB(λ2)</span>
+              <span>εA(λ2) / εB(λ2) (µM⁻¹·cm⁻¹)</span>
               <div className="flex gap-1">
                 <input data-testid="spec-ea2" value={ea2} onChange={(e) => setEa2(e.target.value)} className="w-full rounded border border-separator bg-control px-2 py-1 text-primary" />
                 <input data-testid="spec-eb2" value={eb2} onChange={(e) => setEb2(e.target.value)} className="w-full rounded border border-separator bg-control px-2 py-1 text-primary" />

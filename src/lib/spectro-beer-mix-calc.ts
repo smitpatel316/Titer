@@ -35,6 +35,9 @@ export function computeVierordtMix(input: {
   if (pathCm <= 0) {
     return { ok: false, error: "Cuvette pathlength must be > 0 cm." };
   }
+  if (a1 < 0 || a2 < 0 || eA1 < 0 || eB1 < 0 || eA2 < 0 || eB2 < 0) {
+    return { ok: false, error: "Absorbances and extinction coefficients (µM⁻¹·cm⁻¹) must be >= 0." };
+  }
   const det = eA1 * eB2 - eB1 * eA2;
   if (Math.abs(det) < 1e-12) {
     return { ok: false, error: "Extinction matrix is singular; choose wavelengths with distinct spectra." };
@@ -43,6 +46,9 @@ export function computeVierordtMix(input: {
   const y2 = a2 / pathCm;
   const concAUm = (eB2 * y1 - eB1 * y2) / det;
   const concBUm = (-eA2 * y1 + eA1 * y2) / det;
+  if (concAUm < 0 || concBUm < 0) {
+    return { ok: false, error: "Deconvolution gives a negative concentration; check absorbances and ε values (µM⁻¹·cm⁻¹)." };
+  }
   const totalConcUm = concAUm + concBUm;
   const fracAPct = totalConcUm !== 0 ? (100 * concAUm) / totalConcUm : 0;
 
@@ -55,8 +61,8 @@ export function computeVierordtMix(input: {
     tableData: {
       columns: ["Component", "Concentration", "Share (%)"],
       rows: [
-        ["Analyte A", `${concAUm.toFixed(3)} µM`, `${fracAPct.toFixed(1)}%`],
-        ["Analyte B", `${concBUm.toFixed(3)} µM`, `${(100 - fracAPct).toFixed(1)}%`],
+        ["Analyte A", `${concAUm.toPrecision(4)} µM`, `${fracAPct.toFixed(1)}% (ε in µM⁻¹·cm⁻¹)`],
+        ["Analyte B", `${concBUm.toPrecision(4)} µM`, `${(100 - fracAPct).toFixed(1)}%`],
         ["Total", `${totalConcUm.toFixed(3)} µM`, "100.0%"],
       ],
     },

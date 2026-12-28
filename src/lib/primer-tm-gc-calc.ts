@@ -76,7 +76,7 @@ export function computePrimerTm(input: {
       rows: [
         ["Length / GC", `${len} nt / ${gcPct.toFixed(1)}%`, sequence],
         ["Tm nearest-neighbour", `${nnTm.toFixed(1)} °C`, `Na+ eq ${naEqMm.toFixed(0)} mM, primer ${primerNm} nM`],
-        ["Tm basic salt-adjusted", `${basicTm.toFixed(1)} °C`, "64.9 + 41(GC-16.4)/len"],
+        ["Tm basic (no salt term)", `${basicTm.toFixed(1)} °C`, "64.9 + 41(GC-16.4)/len"],
         ["Tm Wallace", `${wallaceTm.toFixed(1)} °C`, "2(A+T) + 4(G+C), short primers only"],
         ["3' GC clamp (last 5)", String(threePrimeGc), "1-3 is typical"],
       ],

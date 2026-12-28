@@ -26,7 +26,7 @@ assert.equal(kp.ok, true);
 assert.ok(Math.abs(kp.nExponent - nTrue) < 1e-9);
 assert.ok(Math.abs(kp.kConstant - kTrue) < 1e-9);
 assert.ok(kp.r2 > 0.9999);
-assert.equal(kp.mechanism, "Anomalous (non-Fickian)");
+assert.equal(kp.mechanism, "Anomalous (non-Fickian, sphere)");
 
 // 3. Dose & parser
 const dose = computeNanoparticleDose({ doseMgKg: 5, subjectMassKg: 0.02, stockConcMgMl: 1, batchDrugMg: 8.5, dlPct: 10 });
