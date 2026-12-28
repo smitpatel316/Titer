@@ -17,14 +17,14 @@ function check(name: string, fn: () => void) {
 const src = (rel: string) =>
   readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-check("registry = hub panel cases + dialog mounts = MCP cases/examples (344, kind-consistent)", () => {
+check("registry = hub panel cases + dialog mounts = MCP cases/examples (348, kind-consistent)", () => {
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
   const panelCases = new Set([...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]));
   const dialogMounts = new Set(
     [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]),
   );
-  assert.equal(WORKBENCH_TOOLS.length, 344);
+  assert.equal(WORKBENCH_TOOLS.length, 348);
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.has(tool.id), `hub panel case missing ${tool.id}`);
     else assert.ok(dialogMounts.has(tool.id), `hub dialog mount missing ${tool.id}`);
@@ -55,7 +55,7 @@ check("every mode-bearing MCP example rejects an unknown mode", () => {
 check("whats-new 2.29.0 does not overclaim newness or a mode per calculator", () => {
   const whatsNew = src("src/lib/whats-new.ts");
   const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.28.0"'));
-  assert.ok(newest.includes("hub of 344 tools"));
+  assert.ok(newest.includes("hub of 348 tools"));
   assert.ok(!newest.includes("84 calculators added since 2.28.0"));
   assert.ok(!newest.includes("with a mode per calculator"));
 });
