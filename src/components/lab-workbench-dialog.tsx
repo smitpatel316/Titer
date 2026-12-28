@@ -136,6 +136,11 @@ import { GageRrMeasurementPanel } from "./gage-rr-measurement-panel";
 import { MetaHksjPredictionPanel } from "./meta-hksj-prediction-panel";
 import { AntibodyEngineeringScfvDialog } from "./antibody-engineering-scfv-dialog";
 import { BiocalorimetryDscTmDialog } from "./biocalorimetry-dsc-tm-dialog";
+// Batch 79 wiring (S2-171/172, D4-108/109 — Roadmap v11 Track V11-C completion).
+import { SurvivalCureMixturePanel } from "./survival-cure-mixture-panel";
+import { ExactSignWilcoxonSignedPanel } from "./exact-sign-wilcoxon-signed-panel";
+import { FermentationChemostatMonodDialog } from "./fermentation-chemostat-monod-dialog";
+import { IvInfusionBolusLoadingDialog } from "./iv-infusion-bolus-loading-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -452,6 +457,10 @@ export function LabWorkbenchDialog({
         return <GageRrMeasurementPanel onCreateTable={createTable("Gage R&R ANOVA")} />;
       case "meta-hksj-prediction":
         return <MetaHksjPredictionPanel onCreateTable={createTable("HKSJ Meta-Analysis")} />;
+      case "survival-cure-mixture":
+        return <SurvivalCureMixturePanel onCreateTable={createTable("Mixture Cure Model")} />;
+      case "exact-sign-wilcoxon-signed":
+        return <ExactSignWilcoxonSignedPanel onCreateTable={createTable("Exact Paired Nonparam")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1312,6 +1321,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "biocalorimetry-dsc-tm"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("DSC & Gibbs-Helmholtz")}
+      />
+      <FermentationChemostatMonodDialog
+        open={openDialogId === "fermentation-chemostat-monod"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Chemostat Monod")}
+      />
+      <IvInfusionBolusLoadingDialog
+        open={openDialogId === "iv-infusion-bolus-loading"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("IV Infusion & Loading")}
       />
     </>
   );

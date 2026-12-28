@@ -583,6 +583,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/meta-hksj-prediction.ts:parseMetaStudiesText": "one pasted panel table/list",
   "src/lib/antibody-engineering-scfv-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/biocalorimetry-dsc-tm-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/survival-cure-mixture.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/survival-cure-mixture.ts:parseCureSurvivalText": "one pasted panel table/list",
+  "src/stats/column/exact-sign-wilcoxon-signed.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/exact-sign-wilcoxon-signed.ts:parsePairedValuesText": "one pasted panel table/list",
+  "src/lib/fermentation-chemostat-monod-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/iv-infusion-bolus-loading-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

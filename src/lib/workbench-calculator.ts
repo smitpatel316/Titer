@@ -274,6 +274,10 @@ import { computeGageRrAnova } from "../stats/column/gage-rr-measurement";
 import { computeMetaHksjPrediction } from "../stats/column/meta-hksj-prediction";
 import { computeAffinityKoff, computeAvidityCeff, computeFormatValency } from "./antibody-engineering-scfv-calc";
 import { computeDscCooperativity, computeGibbsStability, computeLigandDtmKd } from "./biocalorimetry-dsc-tm-calc";
+import { computeMixtureCureModel } from "../stats/survival/survival-cure-mixture";
+import { computeExactPairedNonparam } from "../stats/column/exact-sign-wilcoxon-signed";
+import { computeChemostatSteady, computeWashoutProductivity, computeYieldRqBalance } from "./fermentation-chemostat-monod-calc";
+import { computeBolusPlusInfusion, computeInfusionProfile, computePostInfusionDecay } from "./iv-infusion-bolus-loading-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1123,6 +1127,35 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     tmC: 65,
     deltaHCalKcalMol: 100,
     cpMaxKcalMolK: 11,
+  },
+  "survival-cure-mixture": {
+    distribution: "weibull",
+    landmarkTime: 20,
+    obs: [
+      { time: 2, event: 1 }, { time: 4, event: 1 }, { time: 6, event: 1 }, { time: 8, event: 1 },
+      { time: 12, event: 0 }, { time: 18, event: 0 }, { time: 24, event: 0 }, { time: 30, event: 0 },
+    ],
+  },
+  "exact-sign-wilcoxon-signed": {
+    pairs: [
+      { pre: 10, post: 13 }, { pre: 12, post: 15 }, { pre: 9, post: 14 }, { pre: 11, post: 12 },
+      { pre: 14, post: 19 }, { pre: 8, post: 12 }, { pre: 13, post: 18 }, { pre: 10, post: 16 },
+    ],
+  },
+  "fermentation-chemostat-monod": {
+    mode: "chemostat-steady",
+    muMaxPerH: 0.6,
+    ksGL: 0.2,
+    sInGL: 10,
+    dilutionRatePerH: 0.3,
+    yieldXS: 0.5,
+  },
+  "iv-infusion-bolus-loading": {
+    mode: "infusion-profile",
+    rateMgPerH: 100,
+    clLPerH: 5,
+    vdL: 50,
+    timeH: 10,
   },
 };
 
@@ -1984,6 +2017,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "gibbs-stability") return computeGibbsStability(input as never);
         if (mode === "ligand-dtm-kd") return computeLigandDtmKd(input as never);
         return computeDscCooperativity(input as never);
+      }
+      case "survival-cure-mixture": return computeMixtureCureModel(input as never);
+      case "exact-sign-wilcoxon-signed": return computeExactPairedNonparam(input as never);
+      case "fermentation-chemostat-monod": {
+        const mode = modeOf(input, ["chemostat-steady", "washout-productivity", "yield-rq-balance"], "chemostat-steady");
+        if (mode === "washout-productivity") return computeWashoutProductivity(input as never);
+        if (mode === "yield-rq-balance") return computeYieldRqBalance(input as never);
+        return computeChemostatSteady(input as never);
+      }
+      case "iv-infusion-bolus-loading": {
+        const mode = modeOf(input, ["infusion-profile", "bolus-plus-infusion", "post-infusion-decay"], "infusion-profile");
+        if (mode === "bolus-plus-infusion") return computeBolusPlusInfusion(input as never);
+        if (mode === "post-infusion-decay") return computePostInfusionDecay(input as never);
+        return computeInfusionProfile(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
