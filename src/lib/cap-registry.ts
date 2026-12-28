@@ -473,6 +473,14 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/sec-mw-calibration-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/sec-mw-calibration-calc.ts:parseSecStandardsText": "one pasted panel table/list",
   "src/lib/membrane-dialysis-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/bliss-loewe-synergy.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/bliss-loewe-synergy.ts:parseCombinationMatrixText": "one pasted panel table/list",
+  "src/stats/xy/poisson-changepoint-pelt.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/poisson-changepoint-pelt.ts:parseChangepointSeries": "one pasted panel table/list",
+  "src/lib/nanoparticle-encapsulation-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/nanoparticle-encapsulation-calc.ts:parseReleaseProfileText": "one pasted panel table/list",
+  "src/lib/fluorescence-anisotropy-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/fluorescence-anisotropy-calc.ts:parseAnisotropyCurveText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

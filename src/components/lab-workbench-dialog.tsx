@@ -52,6 +52,11 @@ import { LogLogisticAftPanel } from "./log-logistic-aft-panel";
 import { CompetingRisksCifPanel } from "./competing-risks-cif-panel";
 import { SecMwCalibrationDialog } from "./sec-mw-calibration-dialog";
 import { MembraneDialysisDialog } from "./membrane-dialysis-dialog";
+// Batch 64 wiring (S2-141/142, D4-78/79).
+import { BlissLoeweSynergyPanel } from "./bliss-loewe-synergy-panel";
+import { PoissonChangepointPanel } from "./poisson-changepoint-panel";
+import { NanoparticleEncapsulationDialog } from "./nanoparticle-encapsulation-dialog";
+import { FluorescenceAnisotropyDialog } from "./fluorescence-anisotropy-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -300,6 +305,10 @@ export function LabWorkbenchDialog({
         return <LogLogisticAftPanel onCreateTable={createTable("Log-logistic AFT")} />;
       case "competing-risks-cif":
         return <CompetingRisksCifPanel onCreateTable={createTable("Competing risks CIF")} />;
+      case "bliss-loewe-synergy":
+        return <BlissLoeweSynergyPanel onCreateTable={createTable("Bliss / HSA synergy")} />;
+      case "poisson-changepoint":
+        return <PoissonChangepointPanel onCreateTable={createTable("Changepoint detection")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -990,6 +999,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "membrane-dialysis"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Membrane dialysis & MWCO")}
+      />
+      <NanoparticleEncapsulationDialog
+        open={openDialogId === "nanoparticle-encapsulation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nanoparticle encapsulation")}
+      />
+      <FluorescenceAnisotropyDialog
+        open={openDialogId === "fluorescence-anisotropy"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluorescence anisotropy")}
       />
     </>
   );
