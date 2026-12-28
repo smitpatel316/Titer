@@ -101,6 +101,11 @@ import { DunnettManyToOnePanel } from "./dunnett-many-to-one-panel";
 import { DiagnosticOddsBivariatePanel } from "./diagnostic-odds-bivariate-panel";
 import { PcrTouchdownAnnealingDialog } from "./pcr-touchdown-annealing-dialog";
 import { LipophilicityLogdPkaDialog } from "./lipophilicity-logd-pka-dialog";
+// Batch 72 wiring (S2-157/158, D4-94/95 — Roadmap v9 Track V9-B).
+import { ScheffeTukeyHsdPanel } from "./scheffe-tukey-hsd-panel";
+import { FleissKappaRaterPanel } from "./fleiss-kappa-rater-panel";
+import { HplcVanDeemterDialog } from "./hplc-van-deemter-dialog";
+import { RenalGfrDoseAdjustDialog } from "./renal-gfr-dose-adjust-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -389,6 +394,10 @@ export function LabWorkbenchDialog({
         return <DunnettManyToOnePanel onCreateTable={createTable("Dunnett comparisons")} />;
       case "diagnostic-odds-bivariate":
         return <DiagnosticOddsBivariatePanel onCreateTable={createTable("DTA meta-analysis")} />;
+      case "scheffe-tukey-hsd":
+        return <ScheffeTukeyHsdPanel onCreateTable={createTable("Tukey/Scheffé post-hoc")} />;
+      case "fleiss-kappa-rater":
+        return <FleissKappaRaterPanel onCreateTable={createTable("Fleiss kappa")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1179,6 +1188,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "lipophilicity-logd-pka"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("logD & LE")}
+      />
+      <HplcVanDeemterDialog
+        open={openDialogId === "hplc-van-deemter"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC Van Deemter")}
+      />
+      <RenalGfrDoseAdjustDialog
+        open={openDialogId === "renal-gfr-dose-adjust"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Renal dose adjust")}
       />
     </>
   );

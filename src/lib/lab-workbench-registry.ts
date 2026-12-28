@@ -1957,6 +1957,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Henderson-Hasselbalch logD(pH) for acids/bases/zwitterions, pH-dependent solubility and medicinal-chemistry LE/LLE/LELP metrics.",
     keywords: ["logd", "logp", "pka", "solubility", "ligand efficiency", "le", "lle", "lelp"],
   },
+  // Batch 72 (S2-157/158, D4-94/95 — Roadmap v9 Track V9-B)
+  {
+    id: "scheffe-tukey-hsd",
+    title: "Tukey–Kramer HSD & Scheffé Contrasts",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact studentized-range Tukey-Kramer pairwise comparisons and Scheffé linear contrasts with simultaneous CIs and adjusted p-values.",
+    keywords: ["tukey", "kramer", "hsd", "scheffe", "contrast", "studentized range", "post-hoc"],
+  },
+  {
+    id: "fleiss-kappa-rater",
+    title: "Fleiss' Multi-Rater Kappa (Exact Variance)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Fleiss' kappa across multiple raters and categories with Fleiss (1979) exact null variance, z-test, 95% CI and per-category kappa.",
+    keywords: ["fleiss", "kappa", "inter-rater", "agreement", "reliability", "landis-koch"],
+  },
+  {
+    id: "hplc-van-deemter",
+    title: "HPLC Van Deemter, Purnell Rs & Backpressure",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Van Deemter plate height (H, N, u_opt), Purnell chromatographic resolution (Rs) and Kozeny-Carman column backpressure drop.",
+    keywords: ["hplc", "van deemter", "purnell", "resolution", "plates", "backpressure", "chromatography"],
+  },
+  {
+    id: "renal-gfr-dose-adjust",
+    title: "CKD-EPI 2021 eGFR, Renal Adjust & AUC₂₄/MIC",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Race-free 2021 CKD-EPI eGFR, Cockcroft-Gault CrCl, Dettli renal dose/interval adjustment and AUC24/MIC target daily dosing.",
+    keywords: ["egfr", "ckd-epi", "renal", "dettli", "crcl", "cockcroft", "auc", "mic", "dosing"],
+  },
 ];
 
 export function searchWorkbenchTools(
