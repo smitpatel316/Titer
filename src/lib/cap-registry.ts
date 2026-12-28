@@ -460,6 +460,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/bivariate-copula-kendall.ts:parsePairText": "one pasted panel table/list",
   "src/lib/maldi-ms-adduct-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/freeze-thaw-osmotic-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/hidden-markov-viterbi.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/hidden-markov-viterbi.ts:parseObservationSeries": "one pasted panel table/list",
+  "src/stats/survival/stratified-logrank-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/stratified-logrank-suite.ts:parseStratifiedSurvivalText": "one pasted panel table/list",
+  "src/lib/enzyme-turnover-kcat-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/spectro-beer-mix-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

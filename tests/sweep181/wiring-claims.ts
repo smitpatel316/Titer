@@ -24,7 +24,7 @@ check("registry = hub panel cases + dialog mounts = MCP cases/examples (188, kin
   const dialogMounts = new Set(
     [...hub.matchAll(/openDialogId === "([^"]+)"/g)].map((m) => m[1]),
   );
-  assert.equal(WORKBENCH_TOOLS.length, 192);
+  assert.equal(WORKBENCH_TOOLS.length, 196);
   for (const tool of WORKBENCH_TOOLS) {
     if (tool.kind === "panel") assert.ok(panelCases.has(tool.id), `hub panel case missing ${tool.id}`);
     else assert.ok(dialogMounts.has(tool.id), `hub dialog mount missing ${tool.id}`);
@@ -55,7 +55,7 @@ check("every mode-bearing MCP example rejects an unknown mode", () => {
 check("whats-new 2.29.0 does not overclaim newness or a mode per calculator", () => {
   const whatsNew = src("src/lib/whats-new.ts");
   const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.28.0"'));
-  assert.ok(newest.includes("hub of 192 tools"));
+  assert.ok(newest.includes("hub of 196 tools"));
   assert.ok(!newest.includes("84 calculators added since 2.28.0"));
   assert.ok(!newest.includes("with a mode per calculator"));
 });

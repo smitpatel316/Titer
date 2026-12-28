@@ -1570,6 +1570,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "CPA molarity and osmolality (DMSO, glycerol, ethylene glycol, trehalose), stepwise wash dilutions and post-thaw viable recovery.",
     keywords: ["freeze", "thaw", "cryoprotectant", "dmso", "osmolality", "recovery", "viability"],
   },
+  {
+    id: "hidden-markov-viterbi",
+    title: "2-State Gaussian HMM (Viterbi)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Scaled forward log-likelihood and log-space Viterbi decoding for two-state Gaussian Hidden Markov time series.",
+    keywords: ["hmm", "hidden markov", "viterbi", "forward", "regime", "state", "switching"],
+  },
+  {
+    id: "stratified-logrank",
+    title: "Stratified Log-Rank Survival Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Stratified Mantel-Haenszel log-rank test across strata with per-stratum O-E, variance, chi-square, p-value and HR 95% CI.",
+    keywords: ["log-rank", "stratified", "survival", "mantel", "haenszel", "hazard ratio", "censoring"],
+  },
+  {
+    id: "enzyme-turnover-kcat",
+    title: "Enzyme Turnover (kcat) & Morrison Ki",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Enzyme kcat and kcat/Km from Vmax or specific activity, plus Cheng-Prusoff and Morrison tight-binding Ki estimation.",
+    keywords: ["kcat", "turnover", "enzyme", "morrison", "tight-binding", "cheng-prusoff", "ki", "specific activity"],
+  },
+  {
+    id: "spectro-beer-mix",
+    title: "UV-Vis Beer-Lambert Mix & Purity",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Two-component Vierordt Beer-Lambert deconvolution, nucleic acid A260/A280/A230 purity and cuvette pathlength normalization.",
+    keywords: ["uv-vis", "beer-lambert", "vierordt", "deconvolution", "a260", "a280", "purity", "pathlength"],
+  },
 ];
 
 export function searchWorkbenchTools(

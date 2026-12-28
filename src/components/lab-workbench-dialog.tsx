@@ -42,6 +42,11 @@ import { MultinomialLogitPanel } from "./multinomial-logit-panel";
 import { BivariateCopulaPanel } from "./bivariate-copula-panel";
 import { MaldiMsAdductDialog } from "./maldi-ms-adduct-dialog";
 import { FreezeThawOsmoticDialog } from "./freeze-thaw-osmotic-dialog";
+// Batch 62 wiring (S2-137/138, D4-74/75).
+import { HiddenMarkovPanel } from "./hidden-markov-panel";
+import { StratifiedLogRankPanel } from "./stratified-logrank-panel";
+import { EnzymeTurnoverKcatDialog } from "./enzyme-turnover-kcat-dialog";
+import { SpectroBeerMixDialog } from "./spectro-beer-mix-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -282,6 +287,10 @@ export function LabWorkbenchDialog({
         return <MultinomialLogitPanel onCreateTable={createTable("Multinomial logistic")} />;
       case "bivariate-copula":
         return <BivariateCopulaPanel onCreateTable={createTable("Bivariate copula")} />;
+      case "hidden-markov-viterbi":
+        return <HiddenMarkovPanel onCreateTable={createTable("2-State Gaussian HMM")} />;
+      case "stratified-logrank":
+        return <StratifiedLogRankPanel onCreateTable={createTable("Stratified log-rank")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -952,6 +961,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "freeze-thaw-osmotic"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Freeze-thaw cryoprotectant")}
+      />
+      <EnzymeTurnoverKcatDialog
+        open={openDialogId === "enzyme-turnover-kcat"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme turnover & Morrison Ki")}
+      />
+      <SpectroBeerMixDialog
+        open={openDialogId === "spectro-beer-mix"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("UV-Vis Beer-Lambert mix")}
       />
     </>
   );

@@ -198,6 +198,10 @@ import { fitMultinomialLogit } from "../stats/xy/multinomial-logit-suite";
 import { fitBivariateCopulas } from "../stats/xy/bivariate-copula-kendall";
 import { computeChargeLadder, computeMsAdducts, computePpmError } from "./maldi-ms-adduct-calc";
 import { computeCpaOsmolality, computeStepwiseDilution, computeThawRecovery } from "./freeze-thaw-osmotic-calc";
+import { decodeGaussianHmm2 } from "../stats/xy/hidden-markov-viterbi";
+import { computeStratifiedLogRank } from "../stats/survival/stratified-logrank-suite";
+import { computeEnzymeKcat, computeKcatFromSpecAct, computeMorrisonKi } from "./enzyme-turnover-kcat-calc";
+import { computeNucleicAcidPurity, computePathlengthNorm, computeVierordtMix } from "./spectro-beer-mix-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -687,6 +691,23 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "bivariate-copula": { xs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ys: [1.1, 2.0, 3.2, 3.9, 5.1, 6.0, 7.1, 8.2, 8.9, 10.1] },
   "maldi-ms-adduct": { mode: "ladder", neutralMassDa: 1000, polarity: "positive" },
   "freeze-thaw-osmotic": { mode: "cpa", agent: "dmso", concPct: 10, baseOsmMosmKg: 300 },
+  "hidden-markov-viterbi": { observations: [0.1, -0.2, 0.3, 0.0, 5.1, 4.9, 5.2, 4.8, 0.2, -0.1], mu0: 0, sd0: 0.5, mu1: 5, sd1: 0.5, p00: 0.9, p11: 0.9 },
+  "stratified-logrank": { rows: [
+    { time: 4, event: 1, group: 0, stratum: "A" },
+    { time: 7, event: 1, group: 0, stratum: "A" },
+    { time: 9, event: 0, group: 0, stratum: "A" },
+    { time: 10, event: 1, group: 1, stratum: "A" },
+    { time: 12, event: 1, group: 1, stratum: "A" },
+    { time: 15, event: 0, group: 1, stratum: "A" },
+    { time: 3, event: 1, group: 0, stratum: "B" },
+    { time: 5, event: 1, group: 0, stratum: "B" },
+    { time: 8, event: 0, group: 0, stratum: "B" },
+    { time: 9, event: 1, group: 1, stratum: "B" },
+    { time: 11, event: 0, group: 1, stratum: "B" },
+    { time: 14, event: 1, group: 1, stratum: "B" },
+  ] },
+  "enzyme-turnover-kcat": { mode: "kcat", vmaxUmPerMin: 12, enzymeNm: 50, kmUm: 25 },
+  "spectro-beer-mix": { mode: "mix", a1: 0.85, a2: 0.62, eA1: 0.04, eB1: 0.01, eA2: 0.015, eB2: 0.035, pathCm: 1 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1270,6 +1291,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dilution") return computeStepwiseDilution(input as never);
         if (mode === "recovery") return computeThawRecovery(input as never);
         return computeCpaOsmolality(input as never);
+      }
+      case "hidden-markov-viterbi": return decodeGaussianHmm2(input as never);
+      case "stratified-logrank": return computeStratifiedLogRank(arr(input.rows, "rows"));
+      case "enzyme-turnover-kcat": {
+        const mode = modeOf(input, ["kcat", "specact", "morrison"], "kcat");
+        if (mode === "specact") return computeKcatFromSpecAct(input as never);
+        if (mode === "morrison") return computeMorrisonKi(input as never);
+        return computeEnzymeKcat(input as never);
+      }
+      case "spectro-beer-mix": {
+        const mode = modeOf(input, ["mix", "purity", "path"], "mix");
+        if (mode === "purity") return computeNucleicAcidPurity(input as never);
+        if (mode === "path") return computePathlengthNorm(input as never);
+        return computeVierordtMix(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
