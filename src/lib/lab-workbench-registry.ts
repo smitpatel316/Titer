@@ -2802,6 +2802,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "ATCM orthosteric affinity shift (alpha), NAM ceiling Schild dose ratio (1/alpha), and operational alpha*beta efficacy modulation.",
     keywords: ["allosteric", "atcm", "pam", "nam", "cooperativity", "schild", "ceiling", "receptor"],
   },
+  {
+    id: "lin-concordance-ccc",
+    title: "Lin's Concordance Correlation Coefficient (CCC)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Lin's CCC (precision r x accuracy Cb), location/scale shifts u and v, Fisher-z 95% CI, and McBride agreement rating.",
+    keywords: ["lin", "ccc", "concordance", "agreement", "accuracy", "precision", "mcbride", "method comparison"],
+  },
+  {
+    id: "cramer-von-mises-ks",
+    title: "Cramer-von Mises & Kuiper Two-Sample Tests",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-sample Cramer-von Mises (T/omega^2) and Kuiper (V = D+ + D-) nonparametric distribution tests with asymptotic p-values.",
+    keywords: ["cramer-von mises", "kuiper", "ks", "ecdf", "two-sample", "nonparametric", "distribution"],
+  },
+  {
+    id: "biotinylation-nhs-labeling",
+    title: "NHS Biotinylation & Dye DOL Calculator",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "NHS-ester molar excess reagent volume, HABA/avidin biotin degree of labeling (DOL), and dye-to-protein DOL from A280/Amax.",
+    keywords: ["biotinylation", "nhs", "haba", "avidin", "dol", "labeling", "dye", "a280"],
+  },
+  {
+    id: "target-engagement-ro-pk",
+    title: "Target Engagement Receptor Occupancy (RO)",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Free-drug receptor occupancy (Cu/(Cu+Kd)), required Cavg for target RO, and biomarker Imax inhibition modeling.",
+    keywords: ["receptor occupancy", "target engagement", "ro", "pkpd", "cavg", "imax", "biomarker"],
+  },
 ];
 
 export function searchWorkbenchTools(

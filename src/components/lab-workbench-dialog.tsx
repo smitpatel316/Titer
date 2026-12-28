@@ -218,6 +218,10 @@ import { DurbinBibdRankPanel } from "./durbin-bibd-rank-panel";
 import { SpearmanBrownProphecyPanel } from "./spearman-brown-prophecy-panel";
 import { BaculovirusSf9ExpressionDialog } from "./baculovirus-sf9-expression-dialog";
 import { AllostericTernModulatorDialog } from "./allosteric-tern-modulator-dialog";
+import { LinConcordanceCccPanel } from "./lin-concordance-ccc-panel";
+import { CramerVonMisesKsPanel } from "./cramer-von-mises-ks-panel";
+import { BiotinylationNhsLabelingDialog } from "./biotinylation-nhs-labeling-dialog";
+import { TargetEngagementRoPkDialog } from "./target-engagement-ro-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -610,6 +614,10 @@ export function LabWorkbenchDialog({
         return <DurbinBibdRankPanel onCreateTable={createTable("Durbin BIBD Rank Test")} />;
       case "spearman-brown-prophecy":
         return <SpearmanBrownProphecyPanel onCreateTable={createTable("Spearman-Brown Prophecy")} />;
+      case "lin-concordance-ccc":
+        return <LinConcordanceCccPanel onCreateTable={createTable("Lin Concordance CCC")} />;
+      case "cramer-von-mises-ks":
+        return <CramerVonMisesKsPanel onCreateTable={createTable("Cramer-von Mises & Kuiper")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1660,6 +1668,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "allosteric-tern-modulator"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Allosteric ATCM")}
+      />
+      <BiotinylationNhsLabelingDialog
+        open={openDialogId === "biotinylation-nhs-labeling"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NHS Biotinylation & DOL")}
+      />
+      <TargetEngagementRoPkDialog
+        open={openDialogId === "target-engagement-ro-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Target Engagement RO")}
       />
     </>
   );

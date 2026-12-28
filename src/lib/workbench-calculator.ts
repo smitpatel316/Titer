@@ -350,6 +350,10 @@ import { computeDurbinBibdRank } from "../stats/grouped/durbin-bibd-rank";
 import { computeSpearmanBrownProphecy } from "../stats/column/spearman-brown-prophecy";
 import { computeHarvestYieldQc, computeMoiVirusInoculum, computeSf9CultureSplit } from "./baculovirus-sf9-expression-calc";
 import { computeAllostericEfficacyAb, computeAtcmAffinityShift, computeSchildCeilingAlpha } from "./allosteric-tern-modulator-calc";
+import { computeLinConcordanceCcc } from "../stats/xy/lin-concordance-ccc";
+import { computeCramerVonMisesKs } from "../stats/column/cramer-von-mises-ks";
+import { computeDyeDolA280, computeHabaBiotinDol, computeNhsReagentExcess } from "./biotinylation-nhs-labeling-calc";
+import { computeBiomarkerImaxShift, computeCavgToRoTarget, computeFreeDrugRo } from "./target-engagement-ro-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1732,6 +1736,24 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     modulatorConcNm: 500,
     alpha: 10,
   },
+  "lin-concordance-ccc": {
+    x: [10, 15, 20, 25, 30, 35],
+    y: [10.2, 14.8, 20.5, 24.9, 30.4, 34.7],
+  },
+  "cramer-von-mises-ks": {
+    a: [1.1, 1.4, 1.9, 2.1, 2.4, 2.8],
+    b: [2.3, 2.7, 3.1, 3.6, 4.0, 4.5],
+  },
+  "biotinylation-nhs-labeling": {
+    mode: "nhs-reagent-excess",
+    proteinMg: 2,
+    proteinMwKda: 150,
+  },
+  "target-engagement-ro-pk": {
+    mode: "free-drug-ro",
+    freeConcNm: 45,
+    kdNm: 5,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2882,6 +2904,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "schild-ceiling-alpha") return computeSchildCeilingAlpha(input as never);
         if (mode === "allosteric-efficacy-ab") return computeAllostericEfficacyAb(input as never);
         return computeAtcmAffinityShift(input as never);
+      }
+      case "lin-concordance-ccc": return computeLinConcordanceCcc(input as never);
+      case "cramer-von-mises-ks": return computeCramerVonMisesKs(input as never);
+      case "biotinylation-nhs-labeling": {
+        const mode = modeOf(input, ["nhs-reagent-excess", "haba-biotin-dol", "dye-dol-a280"], "nhs-reagent-excess");
+        if (mode === "haba-biotin-dol") return computeHabaBiotinDol(input as never);
+        if (mode === "dye-dol-a280") return computeDyeDolA280(input as never);
+        return computeNhsReagentExcess(input as never);
+      }
+      case "target-engagement-ro-pk": {
+        const mode = modeOf(input, ["free-drug-ro", "cavg-to-ro-target", "biomarker-imax-shift"], "free-drug-ro");
+        if (mode === "cavg-to-ro-target") return computeCavgToRoTarget(input as never);
+        if (mode === "biomarker-imax-shift") return computeBiomarkerImaxShift(input as never);
+        return computeFreeDrugRo(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
