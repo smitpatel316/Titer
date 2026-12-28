@@ -688,6 +688,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/begg-mazumdar-trimfill.ts:parseTrimFillText": "one pasted panel table/list",
   "src/lib/cryoem-grid-blotting-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-accumulation-ss-index-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/grouped/skillings-mack-blocks.ts:parseIncompleteBlocksText": "one pasted panel table/list",
+  "src/stats/column/gini-inequality-suite.ts:parseInequalityValuesText": "one pasted panel table/list",
+  "src/lib/spri-bead-cleanup-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/protein-crystallization-screen-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

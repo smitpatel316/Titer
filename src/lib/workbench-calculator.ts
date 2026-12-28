@@ -364,6 +364,11 @@ import { computeBeggMazumdarTrimFill } from "../stats/column/begg-mazumdar-trimf
 import { computeCryoemParticleDensity, computeCryoemElectronDose, computeCtfNyquistPixel } from "./cryoem-grid-blotting-calc";
 import { computePkAccumulationIndex, computePkPeakTroughFluctuation, computePkWashoutThreshold } from "./pk-accumulation-ss-index-calc";
 
+import { computeSkillingsMack } from "../stats/grouped/skillings-mack-blocks";
+import { computeGiniInequality } from "../stats/column/gini-inequality-suite";
+import { computeSpriBeadRatio, computeSpriPegNaclFinal, computeSpriEthanolWash } from "./spri-bead-cleanup-calc";
+import { computeDropEquilibration, computeReservoirDilution, computeCryoprotectantAddition } from "./protein-crystallization-screen-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1789,6 +1794,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "begg-mazumdar-trimfill": { effects: [0.82, 0.64, 0.55, 0.48, 0.41, 0.35, 0.30, 0.22], ses: [0.30, 0.26, 0.22, 0.20, 0.18, 0.16, 0.15, 0.14] },
   "cryoem-grid-blotting": { mode: "particle-density", concMgMl: 1.0, mwKda: 500, iceThicknessNm: 50 },
   "pk-accumulation-ss-index": { mode: "accumulation-index", halfLifeH: 12, tauH: 24 },
+  "skillings-mack-blocks": { blocks: [[5.1, 6.2, 7.4, null], [4.8, 6.0, null, 8.1], [5.5, null, 7.1, 8.4], [5.0, 6.4, 7.0, 8.0], [5.3, 6.1, 7.6, null], [4.9, null, 7.2, 8.2]] },
+  "gini-inequality-suite": { values: [12, 18, 22, 25, 30, 38, 45, 60, 85, 140] },
+  "spri-bead-cleanup": { mode: "bead-ratio", sampleVolUl: 50, ratio: 0.8 },
+  "protein-crystallization-screen": { mode: "drop-equilibration", proteinStockMgMl: 10, proteinVolUl: 1, reservoirVolUl: 1 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2981,6 +2990,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "peak-trough-fluctuation") return computePkPeakTroughFluctuation(input as never);
         if (mode === "washout-threshold") return computePkWashoutThreshold(input as never);
         return computePkAccumulationIndex(input as never);
+      }
+      case "skillings-mack-blocks": return computeSkillingsMack(input as never);
+      case "gini-inequality-suite": return computeGiniInequality(input as never);
+      case "spri-bead-cleanup": {
+        const mode = modeOf(input, ["bead-ratio", "peg-nacl-final", "ethanol-wash"], "bead-ratio");
+        if (mode === "peg-nacl-final") return computeSpriPegNaclFinal(input as never);
+        if (mode === "ethanol-wash") return computeSpriEthanolWash(input as never);
+        return computeSpriBeadRatio(input as never);
+      }
+      case "protein-crystallization-screen": {
+        const mode = modeOf(input, ["drop-equilibration", "reservoir-dilution", "cryoprotectant"], "drop-equilibration");
+        if (mode === "reservoir-dilution") return computeReservoirDilution(input as never);
+        if (mode === "cryoprotectant") return computeCryoprotectantAddition(input as never);
+        return computeDropEquilibration(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

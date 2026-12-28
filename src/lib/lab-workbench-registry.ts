@@ -2898,6 +2898,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Steady-state accumulation index R_ss, peak-to-trough fluctuation swing, and washout half-lives to a threshold concentration.",
     keywords: ["accumulation", "steady state", "r_ss", "fluctuation", "peak trough", "washout", "half-life", "pk"],
   },
+  {
+    id: "skillings-mack-blocks",
+    title: "Skillings-Mack Incomplete Block Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Skillings-Mack rank test for incomplete block designs with missing treatment cells, chi-square p-value and adjusted rank sums.",
+    keywords: ["skillings", "mack", "incomplete block", "friedman", "missing data", "rank test", "blocks"],
+  },
+  {
+    id: "gini-inequality-suite",
+    title: "Gini, Atkinson, Theil & Palma Inequality",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Gini coefficient, Atkinson indices, Theil T/L entropy measures and Palma ratio for a non-negative distribution.",
+    keywords: ["gini", "atkinson", "theil", "palma", "inequality", "lorenz", "distribution"],
+  },
+  {
+    id: "spri-bead-cleanup",
+    title: "SPRI Bead Cleanup & Size Selection",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "SPRI bead ratio volumes with size-cutoff guide, final PEG/NaCl binding concentrations, and ethanol wash prep.",
+    keywords: ["spri", "ampure", "beads", "cleanup", "size selection", "peg", "ethanol wash", "ngs"],
+  },
+  {
+    id: "protein-crystallization-screen",
+    title: "Crystallization Drop, Reservoir & Cryo",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Sitting-drop vapour-diffusion equilibration, reservoir precipitant dilution, and cryoprotectant addition volumes.",
+    keywords: ["crystallization", "sitting drop", "reservoir", "cryoprotectant", "glycerol", "vapour diffusion", "screen"],
+  },
 ];
 
 export function searchWorkbenchTools(

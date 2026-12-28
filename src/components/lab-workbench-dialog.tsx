@@ -230,6 +230,10 @@ import { BowleyMedcoupleSkewPanel } from "./bowley-medcouple-skew-panel";
 import { BeggMazumdarTrimFillPanel } from "./begg-mazumdar-trimfill-panel";
 import { CryoemGridBlottingDialog } from "./cryoem-grid-blotting-dialog";
 import { PkAccumulationSsIndexDialog } from "./pk-accumulation-ss-index-dialog";
+import { SkillingsMackBlocksPanel } from "./skillings-mack-blocks-panel";
+import { GiniInequalitySuitePanel } from "./gini-inequality-suite-panel";
+import { SpriBeadCleanupDialog } from "./spri-bead-cleanup-dialog";
+import { ProteinCrystallizationScreenDialog } from "./protein-crystallization-screen-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -634,6 +638,10 @@ export function LabWorkbenchDialog({
         return <BowleyMedcoupleSkewPanel onCreateTable={createTable("Bowley & Medcouple Skewness")} />;
       case "begg-mazumdar-trimfill":
         return <BeggMazumdarTrimFillPanel onCreateTable={createTable("Trim-and-Fill Meta-Analysis")} />;
+      case "skillings-mack-blocks":
+        return <SkillingsMackBlocksPanel onCreateTable={createTable("Skillings-Mack Test")} />;
+      case "gini-inequality-suite":
+        return <GiniInequalitySuitePanel onCreateTable={createTable("Inequality Indices")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1714,6 +1722,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-accumulation-ss-index"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PK Accumulation & Washout")}
+      />
+      <SpriBeadCleanupDialog
+        open={openDialogId === "spri-bead-cleanup"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SPRI Bead Cleanup")}
+      />
+      <ProteinCrystallizationScreenDialog
+        open={openDialogId === "protein-crystallization-screen"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Crystallization Screen")}
       />
     </>
   );
