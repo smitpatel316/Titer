@@ -226,6 +226,10 @@ import { ShannonSimpsonDiversityPanel } from "./shannon-simpson-diversity-panel"
 import { ClsiEp12QualitativePanel } from "./clsi-ep12-qualitative-panel";
 import { LentivirusTransductionMoiDialog } from "./lentivirus-transduction-moi-dialog";
 import { PkaHendersonSolubilityDialog } from "./pka-henderson-solubility-dialog";
+import { BowleyMedcoupleSkewPanel } from "./bowley-medcouple-skew-panel";
+import { BeggMazumdarTrimFillPanel } from "./begg-mazumdar-trimfill-panel";
+import { CryoemGridBlottingDialog } from "./cryoem-grid-blotting-dialog";
+import { PkAccumulationSsIndexDialog } from "./pk-accumulation-ss-index-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -626,6 +630,10 @@ export function LabWorkbenchDialog({
         return <ShannonSimpsonDiversityPanel onCreateTable={createTable("Alpha Diversity")} />;
       case "clsi-ep12-qualitative":
         return <ClsiEp12QualitativePanel onCreateTable={createTable("CLSI EP12 Agreement")} />;
+      case "bowley-medcouple-skew":
+        return <BowleyMedcoupleSkewPanel onCreateTable={createTable("Bowley & Medcouple Skewness")} />;
+      case "begg-mazumdar-trimfill":
+        return <BeggMazumdarTrimFillPanel onCreateTable={createTable("Trim-and-Fill Meta-Analysis")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1696,6 +1704,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pka-henderson-solubility"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("pKa Solubility & BCS")}
+      />
+      <CryoemGridBlottingDialog
+        open={openDialogId === "cryoem-grid-blotting"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cryo-EM Grid & Dose")}
+      />
+      <PkAccumulationSsIndexDialog
+        open={openDialogId === "pk-accumulation-ss-index"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PK Accumulation & Washout")}
       />
     </>
   );

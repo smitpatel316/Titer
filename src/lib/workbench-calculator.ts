@@ -359,6 +359,11 @@ import { computeClsiEp12Qualitative } from "../stats/contingency/clsi-ep12-quali
 import { computeLentiVolumeMoi, computePoissonVcnSingle, computePuromycinKillSplit } from "./lentivirus-transduction-moi-calc";
 import { computeHhPhSolubility, computePkaBcsDoseNumber, computeSaltScreenPhmax } from "./pka-henderson-solubility-calc";
 
+import { computeBowleyMedcoupleSkew } from "../stats/column/bowley-medcouple-skew";
+import { computeBeggMazumdarTrimFill } from "../stats/column/begg-mazumdar-trimfill";
+import { computeCryoemParticleDensity, computeCryoemElectronDose, computeCtfNyquistPixel } from "./cryoem-grid-blotting-calc";
+import { computePkAccumulationIndex, computePkPeakTroughFluctuation, computePkWashoutThreshold } from "./pk-accumulation-ss-index-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1780,6 +1785,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     pH: 6.5,
     ionType: "base",
   },
+  "bowley-medcouple-skew": { values: [1.2, 1.5, 1.7, 1.9, 2.1, 2.4, 2.9, 3.8, 5.6, 9.2] },
+  "begg-mazumdar-trimfill": { effects: [0.82, 0.64, 0.55, 0.48, 0.41, 0.35, 0.30, 0.22], ses: [0.30, 0.26, 0.22, 0.20, 0.18, 0.16, 0.15, 0.14] },
+  "cryoem-grid-blotting": { mode: "particle-density", concMgMl: 1.0, mwKda: 500, iceThicknessNm: 50 },
+  "pk-accumulation-ss-index": { mode: "accumulation-index", halfLifeH: 12, tauH: 24 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2958,6 +2967,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bcs-dose-number") return computePkaBcsDoseNumber(input as never);
         if (mode === "salt-screen-phmax") return computeSaltScreenPhmax(input as never);
         return computeHhPhSolubility(input as never);
+      }
+      case "bowley-medcouple-skew": return computeBowleyMedcoupleSkew(input as never);
+      case "begg-mazumdar-trimfill": return computeBeggMazumdarTrimFill(input as never);
+      case "cryoem-grid-blotting": {
+        const mode = modeOf(input, ["particle-density", "electron-dose", "ctf-nyquist"], "particle-density");
+        if (mode === "electron-dose") return computeCryoemElectronDose(input as never);
+        if (mode === "ctf-nyquist") return computeCtfNyquistPixel(input as never);
+        return computeCryoemParticleDensity(input as never);
+      }
+      case "pk-accumulation-ss-index": {
+        const mode = modeOf(input, ["accumulation-index", "peak-trough-fluctuation", "washout-threshold"], "accumulation-index");
+        if (mode === "peak-trough-fluctuation") return computePkPeakTroughFluctuation(input as never);
+        if (mode === "washout-threshold") return computePkWashoutThreshold(input as never);
+        return computePkAccumulationIndex(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

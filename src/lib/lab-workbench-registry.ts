@@ -2866,6 +2866,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Henderson-Hasselbalch pH-dependent solubility, BCS dose number D0 classification, and salt-screen pH_max transition.",
     keywords: ["pka", "henderson-hasselbalch", "solubility", "bcs", "dose number", "salt screen", "phmax"],
   },
+  {
+    id: "bowley-medcouple-skew",
+    title: "Bowley & Medcouple Robust Skewness",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Bowley quartile skewness, Hubert-Vandervieren medcouple, and skewness-adjusted boxplot outlier fences.",
+    keywords: ["bowley", "medcouple", "skewness", "robust", "adjusted boxplot", "outliers", "quartile"],
+  },
+  {
+    id: "begg-mazumdar-trimfill",
+    title: "Begg-Mazumdar & Trim-and-Fill Meta-Analysis",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Duval-Tweedie L0 trim-and-fill imputed missing studies with original vs adjusted pooled effect, plus Begg-Mazumdar rank correlation.",
+    keywords: ["trim and fill", "duval tweedie", "begg", "mazumdar", "publication bias", "meta-analysis", "funnel"],
+  },
+  {
+    id: "cryoem-grid-blotting",
+    title: "Cryo-EM Grid Density, Dose & Nyquist",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Particle surface density in vitreous ice, total electron dose exposure (e-/A^2), and CTF Nyquist pixel sizing.",
+    keywords: ["cryo-em", "grid", "blotting", "particle density", "electron dose", "ctf", "nyquist", "vitreous ice"],
+  },
+  {
+    id: "pk-accumulation-ss-index",
+    title: "PK Accumulation, Fluctuation & Washout",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Steady-state accumulation index R_ss, peak-to-trough fluctuation swing, and washout half-lives to a threshold concentration.",
+    keywords: ["accumulation", "steady state", "r_ss", "fluctuation", "peak trough", "washout", "half-life", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(
