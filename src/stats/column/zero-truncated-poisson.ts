@@ -33,7 +33,7 @@ export interface ZeroTruncatedPoissonResult {
   n0HorvitzThompson: number;
   nTotalHt: number;
   chao1Total: number;
-  zeltermanTotal: number;
+  zeltermanTotal: number | null;
   tableData: TableData;
 }
 
@@ -71,7 +71,8 @@ export function computeZeroTruncatedPoisson(input: { counts: number[] }): Result
   const f1 = counts.filter((c) => c === 1).length;
   const f2 = counts.filter((c) => c === 2).length;
   const chao1Total = f2 > 0 ? n + (f1 * f1) / (2 * f2) : n + (f1 * (f1 - 1)) / 2;
-  const zeltermanTotal = f1 > 0 ? n / (1 - Math.exp(-(2 * f2) / f1)) : n;
+  // f2=0 => Zelterman lambda=0 => total is infinite/undefined, not a number.
+  const zeltermanTotal = f1 > 0 && f2 > 0 ? n / (1 - Math.exp(-(2 * f2) / f1)) : f1 === 0 ? n : null;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Note"],
@@ -80,7 +81,7 @@ export function computeZeroTruncatedPoisson(input: { counts: number[] }): Result
       ["Unobserved n₀ (HT)", n0HorvitzThompson.toFixed(1), `p₀ = ${(em * 100).toFixed(2)}%`],
       ["Total N̂ (Horvitz–Thompson)", nTotalHt.toFixed(1), `n_obs = ${n}`],
       ["Total N̂ (Chao1)", chao1Total.toFixed(1), `f₁=${f1}, f₂=${f2}`],
-      ["Total N̂ (Zelterman)", Number.isFinite(zeltermanTotal) ? zeltermanTotal.toFixed(1) : "∞", "Robust"],
+      ["Total N̂ (Zelterman)", zeltermanTotal === null ? "undefined (f₂=0)" : zeltermanTotal.toFixed(1), "Robust"],
     ],
   };
 

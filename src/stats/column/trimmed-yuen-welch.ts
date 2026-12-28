@@ -119,7 +119,7 @@ export function computeTrimmedYuenWelch(input: {
   const sx = trimmedStats(x, trim);
   const sy = trimmedStats(y, trim);
   const dSum = sx.d + sy.d;
-  if (dSum <= 1e-18) return { ok: false, error: "Winsorized variance is zero in both samples." };
+  if (dSum <= 0) return { ok: false, error: "Winsorized variance is zero in both samples." };
   const diff = sx.trimmedMean - sy.trimmedMean;
   const se = Math.sqrt(dSum);
   const df = (dSum * dSum) / ((sx.d * sx.d) / (sx.h - 1) + (sy.d * sy.d) / (sy.h - 1));
@@ -129,7 +129,22 @@ export function computeTrimmedYuenWelch(input: {
   const ci95Lo = diff - tCrit * se;
   const ci95Hi = diff + tCrit * se;
   const swPooled = Math.sqrt(((sx.n - 1) * sx.winVar + (sy.n - 1) * sy.winVar) / (sx.n + sy.n - 2));
-  const robustDeltaR = swPooled > 1e-12 ? (0.642 * diff) / swPooled : 0;
+  // AKP constant c_gamma = sqrt(Var of normal winsorized at gamma-quantile);
+  // 0.642 is only the gamma=0.20 value, but trim here ranges 0.05-0.25.
+  const cGamma = (() => {
+    const z = (() => {
+      const a = [-39.6968302866538, 220.946098424521, -275.928510446969, 138.357751867269, -30.6647980661472, 2.50662827745924];
+      const b = [-54.4760987982241, 161.585836858041, -155.698979859887, 66.8013118877197, -13.2806815528857];
+      const p = 1 - trim;
+      const r = p - 0.5;
+      const s = r * r;
+      return (((((a[0] * s + a[1]) * s + a[2]) * s + a[3]) * s + a[4]) * s + a[5]) * r / (((((b[0] * s + b[1]) * s + b[2]) * s + b[3]) * s + b[4]) * s + 1);
+    })();
+    const phiZ = Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI);
+    const varW = (1 - 2 * trim) - 2 * z * phiZ + 2 * trim * z * z;
+    return Math.sqrt(Math.max(0, varW));
+  })();
+  const robustDeltaR = swPooled > 0 ? (cGamma * diff) / swPooled : 0;
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Note"],

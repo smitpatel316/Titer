@@ -70,11 +70,12 @@ function chi2Quantile(p: number, df: number): number {
 
 function invertMatrix(mat: number[][]): number[][] | null {
   const n = mat.length;
+  const scale = Math.max(...mat.map((row, i) => Math.abs(row[i])), 0);
   const aug = mat.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
   for (let i = 0; i < n; i++) {
     let pivot = i;
     for (let r = i + 1; r < n; r++) if (Math.abs(aug[r][i]) > Math.abs(aug[pivot][i])) pivot = r;
-    if (Math.abs(aug[pivot][i]) < 1e-10) return null;
+    if (Math.abs(aug[pivot][i]) < 1e-10 * scale) return null; // relative: absolute pivot rejected micro-scale data
     if (pivot !== i) { const tmp = aug[i]; aug[i] = aug[pivot]; aug[pivot] = tmp; }
     const diag = aug[i][i];
     for (let j = 0; j < 2 * n; j++) aug[i][j] /= diag;

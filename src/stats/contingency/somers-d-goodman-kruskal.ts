@@ -53,7 +53,7 @@ export function computeSomersDGoodmanKruskal(input: { table: number[][] }): Resu
   const c = table[0]?.length ?? 0;
   if (c < 2) return { ok: false, error: "Table must have at least 2 columns." };
   for (let i = 0; i < r; i++) {
-    if (!Array.isArray(table[i]) || table[i].length !== c || table[i].some((v) => !Number.isFinite(v) || v < 0)) {
+    if (!Array.isArray(table[i]) || table[i].length !== c || table[i].some((v) => !Number.isInteger(v) || v < 0)) {
       return { ok: false, error: "All table counts must be finite and >= 0." };
     }
   }
@@ -113,9 +113,11 @@ export function computeSomersDGoodmanKruskal(input: { table: number[][] }): Resu
     }
     return sr + nij * ((Q * aij - P * dij) ** 2);
   }, 0), 0);
-  const aseExact = Math.sqrt(Math.max(1e-12, vGamma));
-  const zGamma = gamma / aseExact;
-  const pGamma = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zGamma)))));
+  const aseExact = Math.sqrt(Math.max(0, vGamma));
+  // At gamma=+-1 the ASE is 0 (boundary); the old 1e-12 floor gave z~1e6 and
+  // p=0 even for a 2-observation table. Report no significance claim there.
+  const zGamma = aseExact > 0 ? gamma / aseExact : 0;
+  const pGamma = aseExact > 0 ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zGamma))))) : 1;
   void aseGamma;
 
   const tableData: TableData = {

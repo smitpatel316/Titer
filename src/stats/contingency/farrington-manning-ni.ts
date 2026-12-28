@@ -167,8 +167,8 @@ export function computeFarringtonManningNi(input: {
   if ([x1, n1, x2, n2, margin, alpha, power].some((v) => !Number.isFinite(v))) {
     return { ok: false, error: "All inputs must be finite numbers." };
   }
-  if (n1 < 2 || n2 < 2 || x1 < 0 || x1 > n1 || x2 < 0 || x2 > n2) {
-    return { ok: false, error: "Require n1, n2 >= 2 and 0 <= x_i <= n_i." };
+  if (![x1, n1, x2, n2].every(Number.isInteger) || n1 < 2 || n2 < 2 || x1 < 0 || x1 > n1 || x2 < 0 || x2 > n2) {
+    return { ok: false, error: "Require integer counts with n1, n2 >= 2 and 0 <= x_i <= n_i." };
   }
   if (alpha <= 0 || alpha >= 0.25 || power <= 0.5 || power >= 0.999) {
     return { ok: false, error: "Require alpha in (0, 0.25) and power in (0.5, 0.999)." };
@@ -210,15 +210,17 @@ export function computeFarringtonManningNi(input: {
       pValue = 1 - normalCdf(zStat);
       passes = pValue < alpha;
     }
-    const pBar = (p1 + p2) / 2;
+    const pBar = Math.max(0.01, Math.min(0.99, (p1 + p2) / 2));
     const num = (zCrit + zBeta) * Math.sqrt(2 * pBar * (1 - pBar));
     requiredPerArmN = Math.ceil((num * num) / (margin * margin));
   } else {
     if (p2 === 0) return { ok: false, error: "Control proportion p2 is 0; risk ratio is undefined." };
     estimate = p1 / p2;
     const adjZ = (r: number) => scoreZRr(x1, n1, x2, n2, r) / mnCorr;
-    ciLo = bisectScore((r) => adjZ(r) - zCrit, 0.01, 20);
-    ciHi = bisectScore((r) => adjZ(r) + zCrit, 0.01, 20);
+    // Bisect on log(RR) over a wide bracket; the old [0.01, 20] bracket
+    // silently truncated CIs for large/small risk ratios.
+    ciLo = Math.exp(bisectScore((lr) => adjZ(Math.exp(lr)) - zCrit, -14, 14));
+    ciHi = Math.exp(bisectScore((lr) => adjZ(Math.exp(lr)) + zCrit, -14, 14));
     if (hypothesis === "non-inferiority") {
       zStat = scoreZRr(x1, n1, x2, n2, margin);
       pValue = 1 - normalCdf(zStat);

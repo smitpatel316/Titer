@@ -89,7 +89,7 @@ export function computeMantelHaenszelRr(input: { strata: Stratum2x2[] }): Result
 
   for (const s of strata) {
     const { a, b, c, d } = s;
-    if ([a, b, c, d].some((v) => !Number.isFinite(v) || v < 0)) return { ok: false, error: "All cell counts must be finite >= 0." };
+    if ([a, b, c, d].some((v) => !Number.isInteger(v) || v < 0)) return { ok: false, error: "All cell counts must be non-negative integers." };
     const n1 = a + b;
     const n0 = c + d;
     const n = n1 + n0;
@@ -118,16 +118,17 @@ export function computeMantelHaenszelRr(input: { strata: Stratum2x2[] }): Result
   const rdCiLo = rdMh - Z_95 * seRd;
   const rdCiHi = rdMh + Z_95 * seRd;
 
-  // Inverse-variance log(RR) heterogeneity Q
-  const logRrPooled = Math.log(rrMh);
-  let qHeterogeneity = 0;
-  for (const s of strata) {
-    const a = s.a + 0.5; const b = s.b + 0.5; const c = s.c + 0.5; const d = s.d + 0.5;
+  // Inverse-variance log(RR) heterogeneity Q, centred on the IV pooled
+  // estimate (not the MH estimate), 0.5 correction only for zero-cell strata.
+  const ivTerms = strata.map((s) => {
+    const corr = s.a === 0 || s.b === 0 || s.c === 0 || s.d === 0 ? 0.5 : 0;
+    const a = s.a + corr; const b = s.b + corr; const c = s.c + corr; const d = s.d + corr;
     const n1 = a + b; const n0 = c + d;
-    const lrr = Math.log((a / n1) / (c / n0));
-    const v = 1 / a - 1 / n1 + 1 / c - 1 / n0;
-    if (v > 0) qHeterogeneity += ((lrr - logRrPooled) ** 2) / v;
-  }
+    return { lrr: Math.log((a / n1) / (c / n0)), v: 1 / a - 1 / n1 + 1 / c - 1 / n0 };
+  }).filter((t) => t.v > 0);
+  const ivPooled = ivTerms.reduce((s, t) => s + t.lrr / t.v, 0) / ivTerms.reduce((s, t) => s + 1 / t.v, 0);
+  let qHeterogeneity = 0;
+  for (const t of ivTerms) qHeterogeneity += ((t.lrr - ivPooled) ** 2) / t.v;
   const df = strata.length - 1;
   const qPValue = Math.min(1, Math.max(0, 1 - gammaP(df / 2, qHeterogeneity / 2)));
   const i2Pct = qHeterogeneity > df ? ((qHeterogeneity - df) / qHeterogeneity) * 100 : 0;

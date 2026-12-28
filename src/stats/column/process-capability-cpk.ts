@@ -63,16 +63,20 @@ export function computeProcessCapabilityCpk(input: {
   if (!Number.isFinite(lsl) || !Number.isFinite(usl) || usl <= lsl) {
     return { ok: false, error: "Require finite LSL and USL with USL > LSL." };
   }
-  const target = input?.target !== undefined && Number.isFinite(input.target) ? input.target : (lsl + usl) / 2;
+  if (input?.target !== undefined && !Number.isFinite(input.target)) {
+    return { ok: false, error: "target must be finite when supplied." };
+  }
+  const target = input?.target ?? (lsl + usl) / 2;
   const n = values.length;
   const mean = values.reduce((s, x) => s + x, 0) / n;
   const variance = values.reduce((s, x) => s + (x - mean) * (x - mean), 0) / (n - 1);
   const sigmaOverall = Math.sqrt(variance);
-  if (sigmaOverall <= 1e-12) return { ok: false, error: "Measurement variance is zero." };
+  if (sigmaOverall <= 0) return { ok: false, error: "Measurement variance is zero." };
 
   let mrSum = 0;
   for (let i = 1; i < n; i++) mrSum += Math.abs(values[i] - values[i - 1]);
-  const sigmaWithin = Math.max(1e-12, (mrSum / (n - 1)) / 1.128);
+  const sigmaWithin = (mrSum / (n - 1)) / 1.128;
+  if (sigmaWithin <= 0) return { ok: false, error: "Within-subgroup (moving-range) variance is zero." };
 
   const specWidth = usl - lsl;
   const cp = specWidth / (6 * sigmaWithin);

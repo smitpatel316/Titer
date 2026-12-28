@@ -134,7 +134,7 @@ export function computeSiegelTukeyAnsari(input: {
   const siegelTukeyP = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(siegelTukeyZ)))));
   const vx = variance(x);
   const vy = variance(y);
-  const varianceRatioF = vy > 1e-12 ? vx / vy : Infinity;
+  const varianceRatioF = vy > 0 ? vx / vy : vx > 0 ? Infinity : 1;
 
   const tableData: TableData = {
     columns: ["Test", "Statistic / Z", "Two-sided p"],

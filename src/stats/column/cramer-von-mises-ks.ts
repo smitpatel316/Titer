@@ -25,11 +25,34 @@ export function parseTwoSampleListsText(raw: string): Result<{ a: number[]; b: n
 
 function cvmAsympP(t: number): number {
   if (t <= 0) return 1;
-  // Anderson (1962) / Csörgő-Faraway asymptotic survival curve for omega^2
-  if (t < 0.028) return 1;
-  if (t > 2.5) return 1e-6;
-  // Smooth monotonic approximation calibrated to Anderson 1962 exact quantiles
-  return Math.min(1, Math.max(0, Math.exp(0.11 - 4.75 * t + 0.35 * Math.sqrt(t))));
+  // Asymptotic law: omega^2 = sum_j Z_j^2/(pi*j)^2. Survival function by
+  // Imhof inversion of that eigen-expansion (the previous exp() curve gave
+  // p=0.16 at the true 95th percentile t=0.461, where p=0.05).
+  const lam: number[] = [];
+  for (let j = 1; j <= 60; j++) lam.push(1 / (Math.PI * j) ** 2);
+  const mean = lam.reduce((a, b) => a + b, 0);
+  const integrand = (u: number): number => {
+    if (u === 0) return mean - t;
+    let theta = 0;
+    let logRho = 0;
+    for (const l of lam) {
+      theta += 0.5 * Math.atan(2 * l * u);
+      logRho += 0.25 * Math.log(1 + 4 * l * l * u * u);
+    }
+    return Math.sin(theta - t * u) / (u * Math.exp(logRho));
+  };
+  // Simpson on u = exp(s), s in [-8, 6]
+  const nSeg = 800;
+  const a = -8;
+  const b = 6;
+  const h = (b - a) / nSeg;
+  let sum = 0;
+  for (let i = 0; i <= nSeg; i++) {
+    const u = Math.exp(a + i * h);
+    const w = i === 0 || i === nSeg ? 1 : i % 2 === 1 ? 4 : 2;
+    sum += w * integrand(u) * u;
+  }
+  return Math.min(1, Math.max(0, 0.5 + (sum * h) / (3 * Math.PI)));
 }
 
 function kuiperAsympP(v: number, ne: number): number {
