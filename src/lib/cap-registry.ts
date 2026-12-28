@@ -559,6 +559,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/rna-seq-tpm-fpkm-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/rna-seq-tpm-fpkm-calc.ts:parseGeneCountsText": "one pasted panel table/list",
   "src/lib/rna-seq-tpm-fpkm-calc.ts:parseTwoSampleCountsText": "one pasted panel table/list",
+  "src/stats/column/mann-whitney-hodges-ci.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/mann-whitney-hodges-ci.ts:parseTwoGroupText": "one pasted panel table/list",
+  "src/stats/column/cohen-d-power-precision.ts:parseStrictFinite": "one panel field",
+  "src/lib/allometric-dose-hed-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/centrifuge-sucrose-gradient-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
