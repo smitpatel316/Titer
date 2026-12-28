@@ -660,6 +660,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/nelson-runs-wald-wolfowitz.ts:parseSequenceValuesText": "one pasted panel table/list",
   "src/lib/ivt-mrna-synthesis-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/inhalation-lung-deposition-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/van-der-waerden-rank.ts:parseVdwGroupsText": "one pasted panel table/list",
+  "src/stats/column/multivariate-mardia-skew.ts:parseMardiaMatrixText": "one pasted panel table/list",
+  "src/lib/biopanning-phage-display-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/covalent-kinact-ki-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

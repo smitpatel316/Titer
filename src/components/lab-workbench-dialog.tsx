@@ -202,6 +202,10 @@ import { TrimmedYuenWelchPanel } from "./trimmed-yuen-welch-panel";
 import { NelsonRunsWaldWolfowitzPanel } from "./nelson-runs-wald-wolfowitz-panel";
 import { IvtMrnaSynthesisDialog } from "./ivt-mrna-synthesis-dialog";
 import { InhalationLungDepositionDialog } from "./inhalation-lung-deposition-dialog";
+import { VanDerWaerdenRankPanel } from "./van-der-waerden-rank-panel";
+import { MultivariateMardiaSkewPanel } from "./multivariate-mardia-skew-panel";
+import { BiopanningPhageDisplayDialog } from "./biopanning-phage-display-dialog";
+import { CovalentKinactKiDialog } from "./covalent-kinact-ki-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -578,6 +582,10 @@ export function LabWorkbenchDialog({
         return <TrimmedYuenWelchPanel onCreateTable={createTable("Yuen Trimmed t-Test")} />;
       case "nelson-runs-wald-wolfowitz":
         return <NelsonRunsWaldWolfowitzPanel onCreateTable={createTable("Runs & Von Neumann QC")} />;
+      case "van-der-waerden-rank":
+        return <VanDerWaerdenRankPanel onCreateTable={createTable("Van der Waerden ANOVA")} />;
+      case "multivariate-mardia-skew":
+        return <MultivariateMardiaSkewPanel onCreateTable={createTable("Mardia Multivariate Normality")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1588,6 +1596,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "inhalation-lung-deposition"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Inhalation Aerosol FPF")}
+      />
+      <BiopanningPhageDisplayDialog
+        open={openDialogId === "biopanning-phage-display"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Phage Display Biopanning")}
+      />
+      <CovalentKinactKiDialog
+        open={openDialogId === "covalent-kinact-ki"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Covalent k_inact/K_I")}
       />
     </>
   );
