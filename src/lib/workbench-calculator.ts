@@ -294,6 +294,10 @@ import { computeRrEvalue, computeSmdHrEvalue } from "../stats/column/sensitivity
 import { computeZeroTruncatedPoisson } from "../stats/column/zero-truncated-poisson";
 import { computeDolSpectro, computeHydrolysisHalfLife, computeMolarExcessRxn } from "./protein-crosslink-nhs-calc";
 import { computeR1Reversible, computeR2TdiMbi, computeR3Induction } from "./drug-interaction-ddi-static-calc";
+import { computePairedTost } from "../stats/column/equivalence-paired-tost";
+import { computeDixonQ, computeRosnerEsd } from "../stats/column/grubb-dixon-rosner";
+import { computeDbcLoadSizing, computeIexResinPh, computeSaltGradientCv } from "./chromatography-ion-exchange-calc";
+import { computeFurchgottKa, computePartialAgonistKp, computeReceptorReservePct } from "./receptor-reserve-furchgott-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1280,6 +1284,28 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     kiUM: 5,
     iGutUM: 100,
   },
+  "equivalence-paired-tost": {
+    scale: "ratio",
+    pairs: [
+      { ref: 10.0, test: 10.2 }, { ref: 12.0, test: 11.9 }, { ref: 15.0, test: 15.3 },
+      { ref: 18.0, test: 17.8 }, { ref: 20.0, test: 20.2 }, { ref: 14.0, test: 14.1 },
+    ],
+  },
+  "grubb-dixon-rosner": {
+    mode: "rosner-esd",
+    values: [10, 11, 10.5, 10.2, 10.8, 10.4, 9.9, 10.1, 25.0],
+    maxOutliers: 2,
+  },
+  "chromatography-ion-exchange": {
+    mode: "iex-resin-ph",
+    proteinPi: 6.0,
+    bufferPh: 8.0,
+  },
+  "receptor-reserve-furchgott": {
+    mode: "furchgott-ka",
+    slope: 2,
+    intercept: 1e7,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2230,6 +2256,24 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "r2-tdi-mbi") return computeR2TdiMbi(input as never);
         if (mode === "r3-induction") return computeR3Induction(input as never);
         return computeR1Reversible(input as never);
+      }
+      case "equivalence-paired-tost": return computePairedTost(input as never);
+      case "grubb-dixon-rosner": {
+        const mode = modeOf(input, ["rosner-esd", "dixon-q"], "rosner-esd");
+        if (mode === "dixon-q") return computeDixonQ(input as never);
+        return computeRosnerEsd(input as never);
+      }
+      case "chromatography-ion-exchange": {
+        const mode = modeOf(input, ["iex-resin-ph", "salt-gradient-cv", "dbc-load-sizing"], "iex-resin-ph");
+        if (mode === "salt-gradient-cv") return computeSaltGradientCv(input as never);
+        if (mode === "dbc-load-sizing") return computeDbcLoadSizing(input as never);
+        return computeIexResinPh(input as never);
+      }
+      case "receptor-reserve-furchgott": {
+        const mode = modeOf(input, ["furchgott-ka", "receptor-reserve-pct", "partial-agonist-kp"], "furchgott-ka");
+        if (mode === "receptor-reserve-pct") return computeReceptorReservePct(input as never);
+        if (mode === "partial-agonist-kp") return computePartialAgonistKp(input as never);
+        return computeFurchgottKa(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

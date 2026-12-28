@@ -2353,6 +2353,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "FDA / ICH M12 static drug-drug interaction risk flags: R1/R1,gut reversible, R2 time-dependent inactivation and R3 CYP induction.",
     keywords: ["ddi", "ich m12", "fda", "r1", "r2", "r3", "tdi", "mbi", "induction", "cyp"],
   },
+  // Batch 84 (S2-181/182, D4-118/119 — Roadmap v13 Track V13-B)
+  {
+    id: "equivalence-paired-tost",
+    title: "Paired Equivalence TOST (Diff & Log-Ratio)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Paired two one-sided tests (TOST) on raw difference or log-ratio GMR (0.80–1.25) with 90% CI and equivalence verdict.",
+    keywords: ["tost", "equivalence", "paired", "gmr", "bioequivalence", "noninferiority"],
+  },
+  {
+    id: "grubb-dixon-rosner",
+    title: "Rosner ESD & Dixon Q Outlier Tests",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Iterative Rosner generalized ESD many-outlier detection and Rorabacher Dixon Q small-sample (3–30) outlier test.",
+    keywords: ["rosner", "esd", "dixon", "outlier", "qc", "many-outlier", "rorabacher"],
+  },
+  {
+    id: "chromatography-ion-exchange",
+    title: "Ion-Exchange (IEX) Resin, Gradient & DBC",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "IEX resin charge/pH guidance, linear salt gradient CV volume/slope and dynamic binding capacity (DBC) load sizing.",
+    keywords: ["iex", "ion exchange", "anion", "cation", "dbc", "gradient", "chromatography", "pi"],
+  },
+  {
+    id: "receptor-reserve-furchgott",
+    title: "Furchgott K_A, Receptor Reserve & Partial K_p",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Furchgott irreversible inactivation agonist K_A, spare receptor reserve % at EC50 and Barlow-Scott-Stephenson partial agonist K_p.",
+    keywords: ["furchgott", "receptor reserve", "spare receptors", "ka", "kp", "partial agonist", "barlow"],
+  },
 ];
 
 export function searchWorkbenchTools(
