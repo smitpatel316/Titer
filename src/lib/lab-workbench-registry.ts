@@ -2738,6 +2738,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Intravitreal half-life scaling from MW, dosing interval to IC90 trough, and injection-volume IOP safety guideline check.",
     keywords: ["intravitreal", "ocular", "pk", "vitreous", "half-life", "iop", "ic90", "dosing interval"],
   },
+  {
+    id: "mantel-procrustes-rv",
+    title: "Escoufier RV & Modified RV2 Matrix Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Escoufier RV and Smilde zero-diagonal RV2 similarity between two paired multivariate blocks with standardized Z and upper-tail p.",
+    keywords: ["escoufier", "rv", "rv2", "procrustes", "matrix similarity", "multivariate", "omics"],
+  },
+  {
+    id: "acceptance-sampling-aql",
+    title: "Acceptance Sampling AQL / LTPD / AOQL",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Exact binomial OC curve P_a(p), producer risk alpha at AQL, consumer risk beta at LTPD, AOQL, and (n, c) GMP lot-release check.",
+    keywords: ["aql", "ltpd", "aoql", "acceptance sampling", "oc curve", "gmp", "lot release", "qc"],
+  },
+  {
+    id: "yeast-transformation-liac",
+    title: "Yeast LiAc/PEG Transformation Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "LiAc/PEG/ssDNA master mix sizing, OD600 cell harvest volume prep, and CFU/ug library transformation efficiency.",
+    keywords: ["yeast", "liac", "peg", "transformation", "ssdna", "od600", "cfu", "saccharomyces"],
+  },
+  {
+    id: "bioequivalence-rsabe",
+    title: "Bioequivalence RSABE & EMA ABEL",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "FDA reference-scaled average BE linearized bound proxy, EMA widened acceptance limits for HVDs, and CV_WR sample size.",
+    keywords: ["rsabe", "abel", "bioequivalence", "hvd", "fda", "ema", "cvwr", "scaled average"],
+  },
 ];
 
 export function searchWorkbenchTools(

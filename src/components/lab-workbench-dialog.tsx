@@ -210,6 +210,10 @@ import { PetoOddsMetaRarePanel } from "./peto-odds-meta-rare-panel";
 import { WilsonNewcombeDiffPanel } from "./wilson-newcombe-diff-panel";
 import { ProteaseCleavageTevDialog } from "./protease-cleavage-tev-dialog";
 import { OcularIntravitrealPkDialog } from "./ocular-intravitreal-pk-dialog";
+import { MantelProcrustesRvPanel } from "./mantel-procrustes-rv-panel";
+import { AcceptanceSamplingAqlPanel } from "./acceptance-sampling-aql-panel";
+import { YeastTransformationLiacDialog } from "./yeast-transformation-liac-dialog";
+import { BioequivalenceRsabeDialog } from "./bioequivalence-rsabe-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -594,6 +598,10 @@ export function LabWorkbenchDialog({
         return <PetoOddsMetaRarePanel onCreateTable={createTable("Peto Rare-Event Meta")} />;
       case "wilson-newcombe-diff":
         return <WilsonNewcombeDiffPanel onCreateTable={createTable("Wilson-Newcombe Diff")} />;
+      case "mantel-procrustes-rv":
+        return <MantelProcrustesRvPanel onCreateTable={createTable("Escoufier RV Similarity")} />;
+      case "acceptance-sampling-aql":
+        return <AcceptanceSamplingAqlPanel onCreateTable={createTable("Acceptance Sampling AQL")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1624,6 +1632,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "ocular-intravitreal-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Ocular Intravitreal PK")}
+      />
+      <YeastTransformationLiacDialog
+        open={openDialogId === "yeast-transformation-liac"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Yeast LiAc/PEG Transformation")}
+      />
+      <BioequivalenceRsabeDialog
+        open={openDialogId === "bioequivalence-rsabe"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioequivalence RSABE")}
       />
     </>
   );
