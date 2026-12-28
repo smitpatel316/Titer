@@ -202,6 +202,10 @@ import { decodeGaussianHmm2 } from "../stats/xy/hidden-markov-viterbi";
 import { computeStratifiedLogRank } from "../stats/survival/stratified-logrank-suite";
 import { computeEnzymeKcat, computeKcatFromSpecAct, computeMorrisonKi } from "./enzyme-turnover-kcat-calc";
 import { computeNucleicAcidPurity, computePathlengthNorm, computeVierordtMix } from "./spectro-beer-mix-calc";
+import { fitLogLogisticAft } from "../stats/survival/log-logistic-aft";
+import { computeCompetingRisksCif } from "../stats/survival/competing-risks-cif";
+import { computeSecCalibration, computeSecLoading, computeSecResolution } from "./sec-mw-calibration-calc";
+import { computeBatchDialysis, computeDiafiltration as computeDialysisDiafiltration, computeMwcoRecommendation } from "./membrane-dialysis-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -708,6 +712,25 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   ] },
   "enzyme-turnover-kcat": { mode: "kcat", vmaxUmPerMin: 12, enzymeNm: 50, kmUm: 25 },
   "spectro-beer-mix": { mode: "mix", a1: 0.85, a2: 0.62, eA1: 0.04, eB1: 0.01, eA2: 0.015, eB2: 0.035, pathCm: 1 },
+  "log-logistic-aft": { rows: [
+    { time: 4.2, event: 1, x: 0 }, { time: 5.1, event: 1, x: 0 },
+    { time: 6.0, event: 1, x: 0 }, { time: 7.3, event: 1, x: 0 },
+    { time: 8.4, event: 0, x: 0 }, { time: 9.8, event: 1, x: 1 },
+    { time: 12.4, event: 1, x: 1 }, { time: 15.1, event: 1, x: 1 },
+    { time: 18.0, event: 0, x: 1 },
+  ] },
+  "competing-risks-cif": { horizon: 15, rows: [
+    { time: 3, status: 1, group: 0 }, { time: 5, status: 1, group: 0 },
+    { time: 7, status: 2, group: 0 }, { time: 10, status: 0, group: 0 },
+    { time: 12, status: 1, group: 0 }, { time: 4, status: 2, group: 1 },
+    { time: 6, status: 2, group: 1 }, { time: 9, status: 1, group: 1 },
+    { time: 13, status: 0, group: 1 }, { time: 15, status: 1, group: 1 },
+  ] },
+  "sec-mw-calibration": { mode: "calibrate", voidVolMl: 8, totalVolMl: 24, unknownVeMl: 13, standards: [
+    { veMl: 9.5, mwKda: 669 }, { veMl: 11, mwKda: 440 },
+    { veMl: 13, mwKda: 158 }, { veMl: 15, mwKda: 44 },
+  ] },
+  "membrane-dialysis": { mode: "batch", sampleVolMl: 10, bathVolMl: 90, initialConcMm: 500, exchanges: 3, targetConcMm: 1 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1305,6 +1328,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "purity") return computeNucleicAcidPurity(input as never);
         if (mode === "path") return computePathlengthNorm(input as never);
         return computeVierordtMix(input as never);
+      }
+      case "log-logistic-aft": return fitLogLogisticAft(arr(input.rows, "rows"));
+      case "competing-risks-cif": return computeCompetingRisksCif(input as never);
+      case "sec-mw-calibration": {
+        const mode = modeOf(input, ["calibrate", "resolution", "loading"], "calibrate");
+        if (mode === "resolution") return computeSecResolution(input as never);
+        if (mode === "loading") return computeSecLoading(input as never);
+        return computeSecCalibration(input as never);
+      }
+      case "membrane-dialysis": {
+        const mode = modeOf(input, ["batch", "diafiltration", "mwco"], "batch");
+        if (mode === "diafiltration") return computeDialysisDiafiltration(input as never);
+        if (mode === "mwco") return computeMwcoRecommendation(input as never);
+        return computeBatchDialysis(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

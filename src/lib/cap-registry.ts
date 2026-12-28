@@ -466,6 +466,13 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/survival/stratified-logrank-suite.ts:parseStratifiedSurvivalText": "one pasted panel table/list",
   "src/lib/enzyme-turnover-kcat-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/spectro-beer-mix-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/log-logistic-aft.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/log-logistic-aft.ts:parseLogLogisticAftText": "one pasted panel table/list",
+  "src/stats/survival/competing-risks-cif.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/competing-risks-cif.ts:parseCompetingRisksText": "one pasted panel table/list",
+  "src/lib/sec-mw-calibration-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/sec-mw-calibration-calc.ts:parseSecStandardsText": "one pasted panel table/list",
+  "src/lib/membrane-dialysis-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

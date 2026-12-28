@@ -47,6 +47,11 @@ import { HiddenMarkovPanel } from "./hidden-markov-panel";
 import { StratifiedLogRankPanel } from "./stratified-logrank-panel";
 import { EnzymeTurnoverKcatDialog } from "./enzyme-turnover-kcat-dialog";
 import { SpectroBeerMixDialog } from "./spectro-beer-mix-dialog";
+// Batch 63 wiring (S2-139/140, D4-76/77).
+import { LogLogisticAftPanel } from "./log-logistic-aft-panel";
+import { CompetingRisksCifPanel } from "./competing-risks-cif-panel";
+import { SecMwCalibrationDialog } from "./sec-mw-calibration-dialog";
+import { MembraneDialysisDialog } from "./membrane-dialysis-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -291,6 +296,10 @@ export function LabWorkbenchDialog({
         return <HiddenMarkovPanel onCreateTable={createTable("2-State Gaussian HMM")} />;
       case "stratified-logrank":
         return <StratifiedLogRankPanel onCreateTable={createTable("Stratified log-rank")} />;
+      case "log-logistic-aft":
+        return <LogLogisticAftPanel onCreateTable={createTable("Log-logistic AFT")} />;
+      case "competing-risks-cif":
+        return <CompetingRisksCifPanel onCreateTable={createTable("Competing risks CIF")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -971,6 +980,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "spectro-beer-mix"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("UV-Vis Beer-Lambert mix")}
+      />
+      <SecMwCalibrationDialog
+        open={openDialogId === "sec-mw-calibration"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SEC MW calibration")}
+      />
+      <MembraneDialysisDialog
+        open={openDialogId === "membrane-dialysis"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Membrane dialysis & MWCO")}
       />
     </>
   );

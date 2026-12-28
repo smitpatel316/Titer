@@ -23,5 +23,13 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027.md](roadmap-2027.md) t
 
 ## Track V6-C — Upcoming Queue (Batches 63–64)
 
-- **Statistics (`S2-139` .. `S2-142`):** Accelerated failure time log-logistic model, generalized Pareto peaks-over-threshold diagnostics, rank-sum Hodges–Lehmann shift CI, and multi-rater Fleiss' kappa.
-- **Wet-Lab (`D4-76` .. `D4-79`):** Size-exclusion chromatography (SEC) calibration & MW estimation, membrane dialysis buffer exchange, nanoparticle encapsulation efficiency & drug loading, and fluorescence anisotropy binding.
+- **Batch 63 (`196 -> 200` tools):**
+  - `S2-139`: Right-censored log-logistic AFT MLE (`log-logistic-aft`, panel).
+  - `S2-140`: Competing risks cumulative incidence (Aalen-Johansen + Fine-Gray score test) (`competing-risks-cif`, panel).
+  - `D4-76`: Size-exclusion chromatography (SEC) MW calibration, resolution & loading (`sec-mw-calibration`, dialog).
+  - `D4-77`: Membrane dialysis buffer exchange, diafiltration & MWCO selector (`membrane-dialysis`, dialog).
+- **Batch 64 (`200 -> 204` tools):**
+  - `S2-141`: Drug combination synergy (Bliss independence & HSA excess) (`bliss-loewe-synergy`, panel).
+  - `S2-142`: Exact DP optimal-partitioning changepoint detection (`poisson-changepoint`, panel).
+  - `D4-78`: Nanoparticle encapsulation efficiency, drug loading, Korsmeyer-Peppas release & dose (`nanoparticle-encapsulation`, dialog).
+  - `D4-79`: Fluorescence anisotropy / polarization, tight-binding $K_d$ & Perrin hydrodynamics (`fluorescence-anisotropy`, dialog).
