@@ -306,6 +306,10 @@ import { computeFarringtonManningNi } from "../stats/contingency/farrington-mann
 import { computeGamesHowellPosthoc } from "../stats/column/games-howell-posthoc";
 import { computeDigestMasterMix, computeFragmentPmolEnds, computeGlycerolStarCheck } from "./restriction-digest-mix-calc";
 import { computeBiophaseKe0Lag, computeIndirectTurnoverPd, computePkpdDriverIndex } from "./pkpd-effect-compartment-calc";
+import { computeFlemingHarringtonLogrank } from "../stats/survival/fleming-harrington-logrank";
+import { computeProcessCapabilityCpk } from "../stats/column/process-capability-cpk";
+import { computeGradientGelSolutions, computeResolvingStackingMix, computeTargetKdaSelector } from "./sdspage-gel-casting-calc";
+import { computeBloodPlasmaRb, computeRedFuDilution, computeUnboundTargetMargin } from "./plasma-protein-binding-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1398,6 +1402,38 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     hillN: 1.5,
     timeH: 2,
   },
+  "fleming-harrington-logrank": {
+    rho: 0,
+    gamma: 1,
+    rows: [
+      { time: 2, event: 1, group: "Ctrl" },
+      { time: 4, event: 1, group: "Ctrl" },
+      { time: 6, event: 1, group: "Ctrl" },
+      { time: 3, event: 1, group: "IO" },
+      { time: 9, event: 0, group: "IO" },
+      { time: 14, event: 1, group: "IO" },
+    ],
+  },
+  "process-capability-cpk": {
+    values: [99.8, 100.2, 100.1, 99.9, 100.3, 99.7, 100.0],
+    lsl: 98.5,
+    usl: 101.5,
+  },
+  "sdspage-gel-casting": {
+    mode: "resolving-stacking-mix",
+    gelCount: 2,
+    resolvingVolPerGelMl: 7.5,
+    stackingVolPerGelMl: 2.5,
+    resolvingPct: 12,
+    stockAcrylamidePct: 30,
+  },
+  "plasma-protein-binding": {
+    mode: "red-fu-dilution",
+    cBuffer: 10,
+    cPlasma: 90,
+    cInitial: 100,
+    dilutionFactor: 2,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2394,6 +2430,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "indirect-turnover-pd") return computeIndirectTurnoverPd(input as never);
         if (mode === "pkpd-driver-index") return computePkpdDriverIndex(input as never);
         return computeBiophaseKe0Lag(input as never);
+      }
+      case "fleming-harrington-logrank": return computeFlemingHarringtonLogrank(input as never);
+      case "process-capability-cpk": return computeProcessCapabilityCpk(input as never);
+      case "sdspage-gel-casting": {
+        const mode = modeOf(input, ["resolving-stacking-mix", "target-kda-selector", "gradient-gel-solutions"], "resolving-stacking-mix");
+        if (mode === "target-kda-selector") return computeTargetKdaSelector(input as never);
+        if (mode === "gradient-gel-solutions") return computeGradientGelSolutions(input as never);
+        return computeResolvingStackingMix(input as never);
+      }
+      case "plasma-protein-binding": {
+        const mode = modeOf(input, ["red-fu-dilution", "blood-plasma-rb", "unbound-target-margin"], "red-fu-dilution");
+        if (mode === "blood-plasma-rb") return computeBloodPlasmaRb(input as never);
+        if (mode === "unbound-target-margin") return computeUnboundTargetMargin(input as never);
+        return computeRedFuDilution(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -2450,6 +2450,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sheiner ke0 biophase equilibration lag, Dayneka indirect response turnover (R0, Rss), and fCmax/MIC, fAUC/MIC, fT>MIC% driver indices.",
     keywords: ["pkpd", "effect compartment", "biophase", "ke0", "indirect response", "turnover", "mic", "ft>mic"],
   },
+  {
+    id: "fleming-harrington-logrank",
+    title: "Fleming-Harrington Weighted Log-Rank & MaxCombo",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Weighted G(rho,gamma) log-rank survival test suite (log-rank, Peto-Peto early, delayed IO, middle) with custom weights and MaxCombo summary.",
+    keywords: ["fleming", "harrington", "weighted log-rank", "peto-peto", "delayed separation", "maxcombo", "survival"],
+  },
+  {
+    id: "process-capability-cpk",
+    title: "Process Capability (Cp, Cpk, Cpm, Pp, Ppk & PPM)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "GMP / Six Sigma process capability indices using moving-range within sigma, Taguchi Cpm, Bissell 95% CI, Sigma level, and expected OOS PPM.",
+    keywords: ["cpk", "ppk", "cpm", "process capability", "six sigma", "gmp", "oos", "ppm", "spc"],
+  },
+  {
+    id: "sdspage-gel-casting",
+    title: "SDS-PAGE Gel Casting & Gradient Solutions",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Resolving and stacking acrylamide recipes (30%/40% stocks), target kDa %T selector, and linear gradient chamber solutions.",
+    keywords: ["sds-page", "acrylamide", "resolving", "stacking", "gradient gel", "laemmli", "tricine", "western"],
+  },
+  {
+    id: "plasma-protein-binding",
+    title: "Plasma Protein Binding (RED f_u) & Blood:Plasma Rb",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "RED equilibrium dialysis f_u with Kalvass-Maurer dilution correction & recovery QC, blood-to-plasma Rb/Kp,rbc, and unbound exposure margin.",
+    keywords: ["ppb", "protein binding", "fu", "red", "dialysis", "kalvass", "blood plasma", "rb", "unbound"],
+  },
 ];
 
 export function searchWorkbenchTools(
