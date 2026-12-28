@@ -24,6 +24,9 @@ export function computeHhPhSolubility(input: {
 }): Result<HhSolubilityResult> {
   const { s0MgMl, pKa, pH } = input ?? {};
   const ionType = input?.ionType ?? "base";
+  if (ionType !== "acid" && ionType !== "base") {
+    return { ok: false, error: 'ionType must be "acid" or "base".' };
+  }
   if ([s0MgMl, pKa, pH].some((v) => !Number.isFinite(v)) || s0MgMl <= 0 || pH < 0 || pH > 14 || pKa < 0 || pKa > 14) {
     return { ok: false, error: "Require S0 > 0 and pH, pKa in [0, 14]." };
   }
@@ -83,6 +86,9 @@ export function computeSaltScreenPhmax(input: {
 }): Result<SaltPhMaxResult> {
   const { pKa, s0MgMl, kspSaltMgMl } = input ?? {};
   const ionType = input?.ionType ?? "base";
+  if (ionType !== "acid" && ionType !== "base") {
+    return { ok: false, error: 'ionType must be "acid" or "base".' };
+  }
   if ([pKa, s0MgMl, kspSaltMgMl].some((v) => !Number.isFinite(v)) || s0MgMl <= 0 || kspSaltMgMl <= 0 || pKa < 0 || pKa > 14) {
     return { ok: false, error: "Require S0, salt solubility > 0 and pKa in [0, 14]." };
   }

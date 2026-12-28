@@ -27,6 +27,9 @@ export function computeSangerPremix(input: {
   totalPremixVolUl?: number;
 }): Result<SangerPremixResult> {
   const { templateType, ampliconOrPlasmidBp, templateConcNgUl, primerStockUm } = input ?? {};
+  if (templateType !== "plasmid" && templateType !== "pcr") {
+    return { ok: false, error: 'templateType must be "plasmid" or "pcr".' };
+  }
   const primerPmol = input?.primerPmol ?? 5;
   const totalVol = input?.totalPremixVolUl ?? 12;
   if ([ampliconOrPlasmidBp, templateConcNgUl, primerStockUm, primerPmol, totalVol].some((v) => !Number.isFinite(v) || v <= 0)) {
