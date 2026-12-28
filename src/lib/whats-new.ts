@@ -40,9 +40,9 @@ export interface WhatsNewEntry {
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
     version: "2.33.0",
-    title: "Titer 2.33.0 \u2014 Scientific Workbench grows to 196 tools (Batches 59-60)",
+    title: "Titer 2.33.0 \u2014 Scientific Workbench grows to 228 tools (Batches 59-68)",
     items: [
-      "The Scientific Workbench hub of 196 tools adds 8 new calculators \u2014 Bland-Altman limits of agreement with proportional bias, Youden threshold sweep, zero-inflated negative binomial counts, ridge trace/VIF collinearity, ELISA 4PL back-calculation with dilution linearity, replicate-weighted viability IC50, plasmid copy number and ligation ratio, and qPCR efficiency \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "The Scientific Workbench hub of 228 tools adds 40 new calculators \u2014 Bland-Altman proportional bias, Youden threshold sweep, zero-inflated negative binomial, ridge trace/VIF, ELISA 4PL back-calculation, viability IC50, plasmid copy/ligation and qPCR efficiency (Batches 59-60); multinomial logit, bivariate copulas, MALDI adducts, freeze-thaw osmolality, hidden Markov/Viterbi, stratified log-rank, enzyme kcat/Morrison and Beer-Lambert mixes (61-62); log-logistic AFT, competing-risks CIF, SEC molecular weight, membrane dialysis, Bliss/HSA synergy, changepoint BIC, nanoparticle encapsulation and fluorescence anisotropy (63-64); CLSI EP05 precision, Egger/Begg bias, LC-MS matrix recovery, HPLC gradients, CLSI EP06 linearity, p-curve, DSF thermal shift and AUC sedimentation (65-66); Mantel-Cox trend, Hodges-Lehmann TOST, cyclic voltammetry, osmotic-pump dosing, CLSI EP17 LoB/LoD, GRIM/GRIMMER audit, SILAC/TMT proteomics and CLint IVIVE (67-68) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
       "CodeRabbit review fixes from the 2.32.0 batch: Passing-Bablok now excludes -1 slopes, retains vertical pairs and averages even central slopes; Deming slope is cancellation-stable; flow spillover subtracts each detector's own unstained median; primer Tm applies the self-complementary symmetry correction; EWMA limits stay accurate at tiny lambda; large hurdle counts no longer freeze the panel.",
     ],
   },

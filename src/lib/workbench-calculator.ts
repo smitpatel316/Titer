@@ -202,6 +202,38 @@ import { computeDilutionLinearity, computeElisaBackcalc } from "./elisa-4pl-back
 import { computeViabilityIc50 } from "./viability-ic50-calc";
 import { computeLigation, computePlasmidCopy } from "./plasmid-copy-ligation-calc";
 import { computeQpcrEfficiency } from "./qpcr-efficiency-calc";
+import { fitMultinomialLogit } from "../stats/xy/multinomial-logit-suite";
+import { fitBivariateCopulas } from "../stats/xy/bivariate-copula-kendall";
+import { computeChargeLadder, computeMsAdducts, computePpmError } from "./maldi-ms-adduct-calc";
+import { computeCpaOsmolality, computeStepwiseDilution, computeThawRecovery } from "./freeze-thaw-osmotic-calc";
+import { decodeGaussianHmm2 } from "../stats/xy/hidden-markov-viterbi";
+import { computeStratifiedLogRank } from "../stats/survival/stratified-logrank-suite";
+import { computeEnzymeKcat, computeKcatFromSpecAct, computeMorrisonKi } from "./enzyme-turnover-kcat-calc";
+import { computeNucleicAcidPurity, computePathlengthNorm, computeVierordtMix } from "./spectro-beer-mix-calc";
+import { fitLogLogisticAft } from "../stats/survival/log-logistic-aft";
+import { computeCompetingRisksCif } from "../stats/survival/competing-risks-cif";
+import { computeSecCalibration, computeSecLoading, computeSecResolution } from "./sec-mw-calibration-calc";
+import { computeBatchDialysis, computeDiafiltration as computeDialysisDiafiltration, computeMwcoRecommendation } from "./membrane-dialysis-calc";
+import { computeDrugSynergy } from "../stats/xy/bliss-loewe-synergy";
+import { detectChangepoints } from "../stats/xy/poisson-changepoint-pelt";
+import { computeEncapsulationLoading, computeKorsmeyerPeppas, computeNanoparticleDose } from "./nanoparticle-encapsulation-calc";
+import { computeAnisotropyPolarization, computePerrinHydrodynamics, fitAnisotropyKd } from "./fluorescence-anisotropy-calc";
+import { computeClsiEp05Precision } from "../stats/grouped/clsi-ep05-precision";
+import { computeFunnelPublicationBias } from "../stats/column/funnel-egger-bias";
+import { computeIsrCompliance, computeLcmsCarryover, computeMatrixRecovery } from "./lcms-matrix-recovery-calc";
+import { computeDwellVolume, computeGradientScale, computeMobilePhasePrep } from "./chromatography-gradient-calc";
+import { computeClsiEp06Linearity } from "../stats/xy/clsi-ep06-linearity";
+import { computePCurveEvidential } from "../stats/column/p-curve-evidential";
+import { computeDeltaTmShift, computeDsfMeltTm, computeDsfVanthoff } from "./thermal-shift-dsf-calc";
+import { computeFrictionalRatio, computeS20wCorrection, computeSvedbergMw } from "./auc-sedimentation-calc";
+import { computeMantelCoxTrend } from "../stats/survival/mantel-cox-trend";
+import { computeNonparamTost } from "../stats/column/nonparam-equivalence-tost";
+import { computeCottrellDiffusion, computeCvReversibility, computeRandlesSevcik } from "./cyclic-voltammetry-calc";
+import { computeInfusionCss, computeOsmoticFill, computePumpThermalRate } from "./osmotic-pump-dosing-calc";
+import { computeClsiEp17LobLod } from "../stats/column/clsi-ep17-lob-lod";
+import { computeGrimGrimmerAudit } from "../stats/column/grim-sprite-audit";
+import { computeSilacIncorporation, computeTmtLabeling, computeTrypsinDigest } from "./silac-tmt-proteomics-calc";
+import { computeAustinFuMic, computeMicrosomalClint, computeWellStirredCl } from "./in-vitro-clint-ivive-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -695,6 +727,92 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "viability-ic50": { points: [{dose:0.1,response:99},{dose:0.1,response:97},{dose:1,response:92},{dose:1,response:90},{dose:10,response:68},{dose:10,response:71},{dose:100,response:35},{dose:100,response:38},{dose:1000,response:12},{dose:1000,response:10},{dose:10000,response:4},{dose:10000,response:5}] },
   "plasmid-copy-ligation": { ng: 100, lengthBp: 5000, volumeUl: 10, mode: "copy" },
   "qpcr-efficiency": { standards: [{log10Qty:6,ct:15.1},{log10Qty:5,ct:18.4},{log10Qty:4,ct:21.8},{log10Qty:3,ct:25.1},{log10Qty:2,ct:28.5},{log10Qty:1,ct:31.8}], mode: "standards" },
+  "multinomial-logit": { xs: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5], ys: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2] },
+  "bivariate-copula": { xs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ys: [1.1, 2.0, 3.2, 3.9, 5.1, 6.0, 7.1, 8.2, 8.9, 10.1] },
+  "maldi-ms-adduct": { mode: "ladder", neutralMassDa: 1000, polarity: "positive" },
+  "freeze-thaw-osmotic": { mode: "cpa", agent: "dmso", concPct: 10, baseOsmMosmKg: 300 },
+  "hidden-markov-viterbi": { observations: [0.1, -0.2, 0.3, 0.0, 5.1, 4.9, 5.2, 4.8, 0.2, -0.1], mu0: 0, sd0: 0.5, mu1: 5, sd1: 0.5, p00: 0.9, p11: 0.9 },
+  "stratified-logrank": { rows: [
+    { time: 4, event: 1, group: 0, stratum: "A" },
+    { time: 7, event: 1, group: 0, stratum: "A" },
+    { time: 9, event: 0, group: 0, stratum: "A" },
+    { time: 10, event: 1, group: 1, stratum: "A" },
+    { time: 12, event: 1, group: 1, stratum: "A" },
+    { time: 15, event: 0, group: 1, stratum: "A" },
+    { time: 3, event: 1, group: 0, stratum: "B" },
+    { time: 5, event: 1, group: 0, stratum: "B" },
+    { time: 8, event: 0, group: 0, stratum: "B" },
+    { time: 9, event: 1, group: 1, stratum: "B" },
+    { time: 11, event: 0, group: 1, stratum: "B" },
+    { time: 14, event: 1, group: 1, stratum: "B" },
+  ] },
+  "enzyme-turnover-kcat": { mode: "kcat", vmaxUmPerMin: 12, enzymeNm: 50, kmUm: 25 },
+  "spectro-beer-mix": { mode: "mix", a1: 0.85, a2: 0.62, eA1: 0.04, eB1: 0.01, eA2: 0.015, eB2: 0.035, pathCm: 1 },
+  "log-logistic-aft": { rows: [
+    { time: 4.2, event: 1, x: 0 }, { time: 5.1, event: 1, x: 0 },
+    { time: 6.0, event: 1, x: 0 }, { time: 7.3, event: 1, x: 0 },
+    { time: 8.4, event: 0, x: 0 }, { time: 9.8, event: 1, x: 1 },
+    { time: 12.4, event: 1, x: 1 }, { time: 15.1, event: 1, x: 1 },
+    { time: 18.0, event: 0, x: 1 },
+  ] },
+  "competing-risks-cif": { horizon: 15, rows: [
+    { time: 3, status: 1, group: 0 }, { time: 5, status: 1, group: 0 },
+    { time: 7, status: 2, group: 0 }, { time: 10, status: 0, group: 0 },
+    { time: 12, status: 1, group: 0 }, { time: 4, status: 2, group: 1 },
+    { time: 6, status: 2, group: 1 }, { time: 9, status: 1, group: 1 },
+    { time: 13, status: 0, group: 1 }, { time: 15, status: 1, group: 1 },
+  ] },
+  "sec-mw-calibration": { mode: "calibrate", voidVolMl: 8, totalVolMl: 24, unknownVeMl: 13, standards: [
+    { veMl: 9.5, mwKda: 669 }, { veMl: 11, mwKda: 440 },
+    { veMl: 13, mwKda: 158 }, { veMl: 15, mwKda: 44 },
+  ] },
+  "membrane-dialysis": { mode: "batch", sampleVolMl: 10, bathVolMl: 90, initialConcMm: 500, exchanges: 3, targetConcMm: 1 },
+  "bliss-loewe-synergy": { rows: [
+    { doseA: 1, doseB: 1, effA: 0.2, effB: 0.25, effAB: 0.58 },
+    { doseA: 1, doseB: 5, effA: 0.2, effB: 0.45, effAB: 0.74 },
+    { doseA: 5, doseB: 1, effA: 0.4, effB: 0.25, effAB: 0.72 },
+    { doseA: 5, doseB: 5, effA: 0.4, effB: 0.45, effAB: 0.88 },
+  ] },
+  "poisson-changepoint": { values: [3, 2, 4, 3, 2, 3, 14, 16, 15, 13, 17, 15], model: "poisson", minSegLen: 3 },
+  "nanoparticle-encapsulation": { mode: "ee-dl", totalDrugMg: 10, freeDrugMg: 1.5, carrierMg: 76.5 },
+  "fluorescence-anisotropy": { mode: "anisotropy", iParallel: 1500, iPerp: 1000, gFactor: 1, rFree: 0.04, rBound: 0.2 },
+  "clsi-ep05-precision": { rows: [
+    { day: "D1", value: 100.2 }, { day: "D1", value: 101.1 },
+    { day: "D2", value: 102.4 }, { day: "D2", value: 101.9 },
+    { day: "D3", value: 98.7 }, { day: "D3", value: 99.5 },
+  ] },
+  "funnel-egger-bias": { studies: [
+    { study: "S1", effect: 0.12, se: 0.08 }, { study: "S2", effect: 0.15, se: 0.10 },
+    { study: "S3", effect: 0.22, se: 0.14 }, { study: "S4", effect: 0.35, se: 0.20 },
+    { study: "S5", effect: 0.58, se: 0.28 },
+  ] },
+  "lcms-matrix-recovery": { mode: "matrix-recovery", neatArea: 10000, postSpikeArea: 8500, preSpikeArea: 6800 },
+  "chromatography-gradient": { mode: "scale", len1Mm: 150, id1Mm: 4.6, dp1Um: 5, flow1MlMin: 1, gradTime1Min: 20, injVol1Ul: 20, len2Mm: 50, id2Mm: 2.1, dp2Um: 1.7 },
+  "clsi-ep06-linearity": { adlPct: 10, rows: [
+    { x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 40, y: 40.3 },
+    { x: 60, y: 59.7 }, { x: 80, y: 80.5 }, { x: 100, y: 99.6 },
+  ] },
+  "p-curve-evidential": { pValues: [0.001, 0.002, 0.004, 0.007, 0.009, 0.015, 0.021, 0.038] },
+  "thermal-shift-dsf": { mode: "delta-tm", apoTmC: 55, ligandTmC: 60.5, ligandConcUm: 10 },
+  "auc-sedimentation": { mode: "s20w", sObsS: 6.2, bufferDensityGMl: 1.005, bufferViscCp: 1.02, vbarMlG: 0.73 },
+  "mantel-cox-trend": { rows: [
+    { time: 20, event: 1, score: 0 }, { time: 24, event: 1, score: 0 }, { time: 28, event: 0, score: 0 },
+    { time: 10, event: 1, score: 1 }, { time: 14, event: 1, score: 1 }, { time: 18, event: 1, score: 1 },
+    { time: 3, event: 1, score: 2 }, { time: 5, event: 1, score: 2 }, { time: 7, event: 1, score: 2 },
+  ] },
+  "nonparam-equivalence-tost": { groupA: [10, 10.1, 9.9, 10.2, 10, 9.8], groupB: [10.1, 10, 10.2, 9.9, 10.1, 10], margin: 0.5 },
+  "cyclic-voltammetry": { mode: "randles-sevcik", peakCurrentUa: 15, electronsN: 1, areaCm2: 0.0707, concMm: 1, scanRateVs: 0.1 },
+  "osmotic-pump-dosing": { mode: "fill-conc", targetDoseMgKgDay: 10, bodyMassG: 25, pumpRateUlHr: 0.25, reservoirUl: 100, nPumps: 10 },
+  "clsi-ep17-lob-lod": {
+    blankValues: [0.10, 0.12, 0.08, 0.11, 0.09, 0.13, 0.10, 0.11, 0.09, 0.12],
+    lowSamples: [
+      { sample: "L1", value: 0.32 }, { sample: "L1", value: 0.35 }, { sample: "L1", value: 0.31 },
+      { sample: "L2", value: 0.45 }, { sample: "L2", value: 0.48 }, { sample: "L2", value: 0.44 },
+    ],
+  },
+  "grim-sprite-audit": { mean: 3.45, sd: 1.2, n: 20, decimals: 2, items: 1 },
+  "silac-tmt-proteomics": { mode: "silac", heavyIntensity: 960, lightIntensity: 40 },
+  "in-vitro-clint-ivive": { mode: "clint", halfLifeMin: 20, proteinMgMl: 0.5, fuInc: 0.8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1284,6 +1402,118 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["standards", "slope"], "standards");
         if (mode === "slope") return computeQpcrEfficiency({ slope: input.slope });
         return computeQpcrEfficiency({ standards: arr(input.standards, "standards") });
+      }
+      case "multinomial-logit": return fitMultinomialLogit(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "bivariate-copula": return fitBivariateCopulas(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "maldi-ms-adduct": {
+        const mode = modeOf(input, ["ladder", "adducts", "ppm"], "ladder");
+        if (mode === "adducts") return computeMsAdducts(input as never);
+        if (mode === "ppm") return computePpmError(input as never);
+        return computeChargeLadder(input as never);
+      }
+      case "freeze-thaw-osmotic": {
+        const mode = modeOf(input, ["cpa", "dilution", "recovery"], "cpa");
+        if (mode === "dilution") return computeStepwiseDilution(input as never);
+        if (mode === "recovery") return computeThawRecovery(input as never);
+        return computeCpaOsmolality(input as never);
+      }
+      case "hidden-markov-viterbi": return decodeGaussianHmm2(input as never);
+      case "stratified-logrank": return computeStratifiedLogRank(arr(input.rows, "rows"));
+      case "enzyme-turnover-kcat": {
+        const mode = modeOf(input, ["kcat", "specact", "morrison"], "kcat");
+        if (mode === "specact") return computeKcatFromSpecAct(input as never);
+        if (mode === "morrison") return computeMorrisonKi(input as never);
+        return computeEnzymeKcat(input as never);
+      }
+      case "spectro-beer-mix": {
+        const mode = modeOf(input, ["mix", "purity", "path"], "mix");
+        if (mode === "purity") return computeNucleicAcidPurity(input as never);
+        if (mode === "path") return computePathlengthNorm(input as never);
+        return computeVierordtMix(input as never);
+      }
+      case "log-logistic-aft": return fitLogLogisticAft(arr(input.rows, "rows"));
+      case "competing-risks-cif": return computeCompetingRisksCif(input as never);
+      case "sec-mw-calibration": {
+        const mode = modeOf(input, ["calibrate", "resolution", "loading"], "calibrate");
+        if (mode === "resolution") return computeSecResolution(input as never);
+        if (mode === "loading") return computeSecLoading(input as never);
+        return computeSecCalibration(input as never);
+      }
+      case "membrane-dialysis": {
+        const mode = modeOf(input, ["batch", "diafiltration", "mwco"], "batch");
+        if (mode === "diafiltration") return computeDialysisDiafiltration(input as never);
+        if (mode === "mwco") return computeMwcoRecommendation(input as never);
+        return computeBatchDialysis(input as never);
+      }
+      case "bliss-loewe-synergy": return computeDrugSynergy(arr(input.rows, "rows"));
+      case "poisson-changepoint": return detectChangepoints(input as never);
+      case "nanoparticle-encapsulation": {
+        const mode = modeOf(input, ["ee-dl", "release", "dose"], "ee-dl");
+        if (mode === "release") return computeKorsmeyerPeppas(input as never);
+        if (mode === "dose") return computeNanoparticleDose(input as never);
+        return computeEncapsulationLoading(input as never);
+      }
+      case "fluorescence-anisotropy": {
+        const mode = modeOf(input, ["anisotropy", "kd-fit", "perrin"], "anisotropy");
+        if (mode === "kd-fit") return fitAnisotropyKd(input as never);
+        if (mode === "perrin") return computePerrinHydrodynamics(input as never);
+        return computeAnisotropyPolarization(input as never);
+      }
+      case "clsi-ep05-precision": return computeClsiEp05Precision(arr(input.rows, "rows"));
+      case "funnel-egger-bias": return computeFunnelPublicationBias(arr(input.studies, "studies"));
+      case "lcms-matrix-recovery": {
+        const mode = modeOf(input, ["matrix-recovery", "carryover", "isr"], "matrix-recovery");
+        if (mode === "carryover") return computeLcmsCarryover(input as never);
+        if (mode === "isr") return computeIsrCompliance(input as never);
+        return computeMatrixRecovery(input as never);
+      }
+      case "chromatography-gradient": {
+        const mode = modeOf(input, ["scale", "dwell", "mobile-phase"], "scale");
+        if (mode === "dwell") return computeDwellVolume(input as never);
+        if (mode === "mobile-phase") return computeMobilePhasePrep(input as never);
+        return computeGradientScale(input as never);
+      }
+      case "clsi-ep06-linearity": return computeClsiEp06Linearity(input as never);
+      case "p-curve-evidential": return computePCurveEvidential(arr(input.pValues, "pValues"));
+      case "thermal-shift-dsf": {
+        const mode = modeOf(input, ["melt-tm", "delta-tm", "vanthoff"], "melt-tm");
+        if (mode === "delta-tm") return computeDeltaTmShift(input as never);
+        if (mode === "vanthoff") return computeDsfVanthoff(input as never);
+        return computeDsfMeltTm(input as never);
+      }
+      case "auc-sedimentation": {
+        const mode = modeOf(input, ["s20w", "svedberg-mw", "frictional"], "s20w");
+        if (mode === "svedberg-mw") return computeSvedbergMw(input as never);
+        if (mode === "frictional") return computeFrictionalRatio(input as never);
+        return computeS20wCorrection(input as never);
+      }
+      case "mantel-cox-trend": return computeMantelCoxTrend(arr(input.rows, "rows"));
+      case "nonparam-equivalence-tost": return computeNonparamTost(input as never);
+      case "cyclic-voltammetry": {
+        const mode = modeOf(input, ["randles-sevcik", "reversibility", "cottrell"], "randles-sevcik");
+        if (mode === "reversibility") return computeCvReversibility(input as never);
+        if (mode === "cottrell") return computeCottrellDiffusion(input as never);
+        return computeRandlesSevcik(input as never);
+      }
+      case "osmotic-pump-dosing": {
+        const mode = modeOf(input, ["fill-conc", "steady-state", "stability"], "fill-conc");
+        if (mode === "steady-state") return computeInfusionCss(input as never);
+        if (mode === "stability") return computePumpThermalRate(input as never);
+        return computeOsmoticFill(input as never);
+      }
+      case "clsi-ep17-lob-lod": return computeClsiEp17LobLod(input as never);
+      case "grim-sprite-audit": return computeGrimGrimmerAudit(input as never);
+      case "silac-tmt-proteomics": {
+        const mode = modeOf(input, ["silac", "tmt", "digest"], "silac");
+        if (mode === "tmt") return computeTmtLabeling(input as never);
+        if (mode === "digest") return computeTrypsinDigest(input as never);
+        return computeSilacIncorporation(input as never);
+      }
+      case "in-vitro-clint-ivive": {
+        const mode = modeOf(input, ["clint", "well-stirred", "fu-inc"], "clint");
+        if (mode === "well-stirred") return computeWellStirredCl(input as never);
+        if (mode === "fu-inc") return computeAustinFuMic(input as never);
+        return computeMicrosomalClint(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

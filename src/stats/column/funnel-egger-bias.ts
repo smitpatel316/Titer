@@ -1,0 +1,237 @@
+// Funnel Plot Publication Bias: Egger Regression, Begg-Mazumdar & Trim-and-Fill (Roadmap S2-144).
+import { centralTCdf, normalCdf } from "../distributions";
+import type { TableData } from "../../store/types";
+
+export function parseStrictFinite(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const val = Number(trimmed);
+  return Number.isFinite(val) ? val : null;
+}
+
+export type FunnelStudy = {
+  study: string;
+  effect: number;
+  se: number;
+};
+
+export function parseFunnelStudiesText(
+  text: string,
+): { ok: true; studies: FunnelStudy[] } | { ok: false; error: string } {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const studies: FunnelStudy[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(",").map((s) => s.trim());
+    if (parts.length !== 3) {
+      return { ok: false, error: `Line ${i + 1} must be: study, effect, SE.` };
+    }
+    if (
+      i === 0 &&
+      !/^-?\d/.test(parts[1]) &&
+      /[a-zA-Z]/.test(parts[1]) &&
+      !/^(nan|inf)/i.test(parts[1])
+    ) {
+      continue;
+    }
+    const effect = parseStrictFinite(parts[1]);
+    const se = parseStrictFinite(parts[2]);
+    if (effect === null || se === null) {
+      return { ok: false, error: `Line ${i + 1} effect and SE must be finite numbers.` };
+    }
+    if (se <= 0) return { ok: false, error: `Line ${i + 1} SE must be > 0.` };
+    studies.push({ study: parts[0] || `Study ${i + 1}`, effect, se });
+  }
+  if (studies.length === 0) {
+    return { ok: false, error: "No valid study rows found." };
+  }
+  return { ok: true, studies };
+}
+
+function poolMeta(studies: { effect: number; se: number }[]) {
+  const k = studies.length;
+  const ws = studies.map((s) => 1 / (s.se * s.se));
+  const sumW = ws.reduce((a, b) => a + b, 0);
+  const sumWSq = ws.reduce((a, b) => a + b * b, 0);
+  const pooledFe = studies.reduce((a, s, i) => a + ws[i] * s.effect, 0) / sumW;
+  const Q = studies.reduce((a, s, i) => a + ws[i] * (s.effect - pooledFe) ** 2, 0);
+  const df = k - 1;
+  const i2Pct = Q > df && Q > 0 ? (100 * (Q - df)) / Q : 0;
+  const C = sumW - sumWSq / sumW;
+  const tauSq = C > 0 ? Math.max(0, (Q - df) / C) : 0;
+
+  const wRe = studies.map((s) => 1 / (s.se * s.se + tauSq));
+  const sumWRe = wRe.reduce((a, b) => a + b, 0);
+  const pooledRe = studies.reduce((a, s, i) => a + wRe[i] * s.effect, 0) / sumWRe;
+  const seRe = 1 / Math.sqrt(sumWRe);
+  return { sumW, pooledFe, Q, i2Pct, tauSq, pooledRe, seRe };
+}
+
+export type FunnelBiasResult =
+  | {
+      ok: true;
+      k: number;
+      pooledFe: number;
+      pooledRe: number;
+      seRe: number;
+      i2Pct: number;
+      tauSq: number;
+      eggerIntercept: number;
+      eggerSe: number;
+      eggerT: number;
+      eggerP: number;
+      beggTau: number;
+      beggZ: number;
+      beggP: number;
+      trimSide: "right" | "left";
+      k0Missing: number;
+      adjustedRe: number;
+      tableData: TableData;
+    }
+  | { ok: false; error: string };
+
+export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBiasResult {
+  if (!Array.isArray(studies) || studies.length < 5) {
+    return { ok: false, error: "At least 5 studies are required for publication bias tests." };
+  }
+  for (let i = 0; i < studies.length; i++) {
+    const s = studies[i];
+    if (!Number.isFinite(s.effect) || !Number.isFinite(s.se) || s.se <= 0) {
+      return { ok: false, error: `Study ${i + 1} requires finite effect and SE > 0.` };
+    }
+  }
+
+  const k = studies.length;
+  const seMin = Math.min(...studies.map((s) => s.se));
+  const seMax = Math.max(...studies.map((s) => s.se));
+  if (!(seMax - seMin > 1e-12)) {
+    return { ok: false, error: "Study standard errors must not all be identical." };
+  }
+
+  const meta = poolMeta(studies);
+
+  // Egger's regression: z_i = y_i / SE_i on precision p_i = 1 / SE_i
+  const px = studies.map((s) => 1 / s.se);
+  const zy = studies.map((s) => s.effect / s.se);
+  const pMean = px.reduce((a, b) => a + b, 0) / k;
+  const zMean = zy.reduce((a, b) => a + b, 0) / k;
+  let spp = 0;
+  let spz = 0;
+  for (let i = 0; i < k; i++) {
+    const dx = px[i] - pMean;
+    spp += dx * dx;
+    spz += dx * (zy[i] - zMean);
+  }
+  if (!(spp > 1e-14)) {
+    return { ok: false, error: "Insufficient precision spread for Egger regression." };
+  }
+  const slope = spz / spp;
+  const eggerIntercept = zMean - slope * pMean;
+  const rss = zy.reduce((s, y, i) => {
+    const e = y - (eggerIntercept + slope * px[i]);
+    return s + e * e;
+  }, 0);
+  const dfEgger = k - 2;
+  const mse = rss / dfEgger;
+  const eggerSe = Math.sqrt(Math.max(0, mse * (1 / k + (pMean * pMean) / spp)));
+  const eggerT = eggerSe > 0 ? eggerIntercept / eggerSe : 0;
+  const eggerP = eggerSe > 0 ? Math.max(0, 2 * (1 - centralTCdf(Math.abs(eggerT), dfEgger))) : 1;
+
+  // Begg-Mazumdar Kendall rank correlation between t_i* and variance v_i
+  const vs = studies.map((s) => s.se * s.se);
+  const invSumW = 1 / meta.sumW;
+  const tStar = studies.map((s, i) => {
+    const vStar = Math.max(1e-15, vs[i] - invSumW);
+    return (s.effect - meta.pooledFe) / Math.sqrt(vStar);
+  });
+  let concordant = 0;
+  let discordant = 0;
+  for (let i = 0; i < k; i++) {
+    for (let j = i + 1; j < k; j++) {
+      const dt = tStar[j] - tStar[i];
+      const dv = vs[j] - vs[i];
+      const prod = dt * dv;
+      if (prod > 0) concordant++;
+      else if (prod < 0) discordant++;
+    }
+  }
+  const pairs = (k * (k - 1)) / 2;
+  const beggTau = (concordant - discordant) / pairs;
+  const varTau = (2 * (2 * k + 5)) / (9 * k * (k - 1));
+  const beggZ = beggTau / Math.sqrt(varTau);
+  const beggP = Math.max(0, 2 * (1 - normalCdf(Math.abs(beggZ))));
+
+  // Duval-Tweedie L0 Trim-and-Fill
+  function runTrimFill(sign: 1 | -1) {
+    let k0 = 0;
+    for (let iter = 0; iter < 20; iter++) {
+      const trimmed = [...studies]
+        .sort((a, b) => sign * (b.effect - a.effect))
+        .slice(k0);
+      if (trimmed.length < 2) break;
+      const theta = poolMeta(trimmed).pooledRe;
+      const devs = studies.map((s) => ({
+        d: sign * (s.effect - theta),
+        absD: Math.abs(s.effect - theta),
+      }));
+      devs.sort((a, b) => a.absD - b.absD);
+      let tSum = 0;
+      for (let r = 0; r < devs.length; r++) {
+        if (devs[r].d > 0) tSum += r + 1;
+      }
+      const nextK0 = Math.max(
+        0,
+        Math.min(Math.floor(k / 2), Math.round((4 * tSum - k * (k + 1)) / (2 * k - 1))),
+      );
+      if (nextK0 === k0) break;
+      k0 = nextK0;
+    }
+    const center = poolMeta(studies).pooledRe;
+    const extremes = [...studies]
+      .sort((a, b) => sign * (b.effect - a.effect))
+      .slice(0, k0);
+    const imputed = extremes.map((s) => ({
+      effect: 2 * center - s.effect,
+      se: s.se,
+    }));
+    const adjustedRe = poolMeta([...studies, ...imputed]).pooledRe;
+    return { k0, adjustedRe };
+  }
+
+  const right = runTrimFill(1);
+  const left = runTrimFill(-1);
+  const trimSide: "right" | "left" = right.k0 >= left.k0 ? "right" : "left";
+  const k0Missing = trimSide === "right" ? right.k0 : left.k0;
+  const adjustedRe = trimSide === "right" ? right.adjustedRe : left.adjustedRe;
+
+  return {
+    ok: true,
+    k,
+    pooledFe: meta.pooledFe,
+    pooledRe: meta.pooledRe,
+    seRe: meta.seRe,
+    i2Pct: meta.i2Pct,
+    tauSq: meta.tauSq,
+    eggerIntercept,
+    eggerSe,
+    eggerT,
+    eggerP,
+    beggTau,
+    beggZ,
+    beggP,
+    trimSide,
+    k0Missing,
+    adjustedRe,
+    tableData: {
+      columns: ["Metric", "Estimate", "p-value / Detail"],
+      rows: [
+        ["Pooled RE Effect (DL)", meta.pooledRe.toFixed(4), `SE = ${meta.seRe.toFixed(4)} · I² = ${meta.i2Pct.toFixed(1)}%`],
+        ["Egger Intercept (b₀)", eggerIntercept.toFixed(3), `t = ${eggerT.toFixed(2)} · p = ${eggerP < 1e-4 ? eggerP.toExponential(2) : eggerP.toFixed(4)}`],
+        ["Begg–Mazumdar (τ)", beggTau.toFixed(3), `z = ${beggZ.toFixed(2)} · p = ${beggP < 1e-4 ? beggP.toExponential(2) : beggP.toFixed(4)}`],
+        ["Trim-and-Fill (L₀)", `k₀ = ${k0Missing} (${trimSide})`, `Adjusted RE = ${adjustedRe.toFixed(4)}`],
+      ],
+    },
+  };
+}

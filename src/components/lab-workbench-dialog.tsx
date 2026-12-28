@@ -46,6 +46,46 @@ import { Elisa4plBackcalcDialog } from "./elisa-4pl-backcalc-dialog";
 import { ViabilityIc50Dialog } from "./viability-ic50-dialog";
 import { PlasmidCopyLigationDialog } from "./plasmid-copy-ligation-dialog";
 import { QpcrEfficiencyDialog } from "./qpcr-efficiency-dialog";
+// Batch 61 wiring (S2-135/136, D4-72/73).
+import { MultinomialLogitPanel } from "./multinomial-logit-panel";
+import { BivariateCopulaPanel } from "./bivariate-copula-panel";
+import { MaldiMsAdductDialog } from "./maldi-ms-adduct-dialog";
+import { FreezeThawOsmoticDialog } from "./freeze-thaw-osmotic-dialog";
+// Batch 62 wiring (S2-137/138, D4-74/75).
+import { HiddenMarkovPanel } from "./hidden-markov-panel";
+import { StratifiedLogRankPanel } from "./stratified-logrank-panel";
+import { EnzymeTurnoverKcatDialog } from "./enzyme-turnover-kcat-dialog";
+import { SpectroBeerMixDialog } from "./spectro-beer-mix-dialog";
+// Batch 63 wiring (S2-139/140, D4-76/77).
+import { LogLogisticAftPanel } from "./log-logistic-aft-panel";
+import { CompetingRisksCifPanel } from "./competing-risks-cif-panel";
+import { SecMwCalibrationDialog } from "./sec-mw-calibration-dialog";
+import { MembraneDialysisDialog } from "./membrane-dialysis-dialog";
+// Batch 64 wiring (S2-141/142, D4-78/79).
+import { BlissLoeweSynergyPanel } from "./bliss-loewe-synergy-panel";
+import { PoissonChangepointPanel } from "./poisson-changepoint-panel";
+import { NanoparticleEncapsulationDialog } from "./nanoparticle-encapsulation-dialog";
+import { FluorescenceAnisotropyDialog } from "./fluorescence-anisotropy-dialog";
+// Batch 65 wiring (S2-143/144, D4-80/81 — Roadmap v7 launch).
+import { ClsiEp05PrecisionPanel } from "./clsi-ep05-precision-panel";
+import { FunnelEggerBiasPanel } from "./funnel-egger-bias-panel";
+import { LcmsMatrixRecoveryDialog } from "./lcms-matrix-recovery-dialog";
+import { ChromatographyGradientDialog } from "./chromatography-gradient-dialog";
+// Batch 66 wiring (S2-145/146, D4-82/83 — Roadmap v7 Track V7-B).
+import { ClsiEp06LinearityPanel } from "./clsi-ep06-linearity-panel";
+import { PCurveEvidentialPanel } from "./p-curve-evidential-panel";
+import { ThermalShiftDsfDialog } from "./thermal-shift-dsf-dialog";
+import { AucSedimentationDialog } from "./auc-sedimentation-dialog";
+// Batch 67 wiring (S2-147/148, D4-84/85 — Roadmap v7 completion).
+import { MantelCoxTrendPanel } from "./mantel-cox-trend-panel";
+import { NonparamEquivalenceTostPanel } from "./nonparam-equivalence-tost-panel";
+import { CyclicVoltammetryDialog } from "./cyclic-voltammetry-dialog";
+import { OsmoticPumpDosingDialog } from "./osmotic-pump-dosing-dialog";
+// Batch 68 wiring (S2-149/150, D4-86/87 — Roadmap v8 launch).
+import { ClsiEp17LobLodPanel } from "./clsi-ep17-lob-lod-panel";
+import { GrimSpriteAuditPanel } from "./grim-sprite-audit-panel";
+import { SilacTmtProteomicsDialog } from "./silac-tmt-proteomics-dialog";
+import { InVitroClintIviveDialog } from "./in-vitro-clint-ivive-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -290,6 +330,38 @@ export function LabWorkbenchDialog({
         return <ZeroInflatedNbPanel onCreateTable={createTable("Zero-inflated NB")} />;
       case "ridge-trace-vif":
         return <RidgeTraceVifPanel onCreateTable={createTable("Ridge trace / VIF")} />;
+      case "multinomial-logit":
+        return <MultinomialLogitPanel onCreateTable={createTable("Multinomial logistic")} />;
+      case "bivariate-copula":
+        return <BivariateCopulaPanel onCreateTable={createTable("Bivariate copula")} />;
+      case "hidden-markov-viterbi":
+        return <HiddenMarkovPanel onCreateTable={createTable("2-State Gaussian HMM")} />;
+      case "stratified-logrank":
+        return <StratifiedLogRankPanel onCreateTable={createTable("Stratified log-rank")} />;
+      case "log-logistic-aft":
+        return <LogLogisticAftPanel onCreateTable={createTable("Log-logistic AFT")} />;
+      case "competing-risks-cif":
+        return <CompetingRisksCifPanel onCreateTable={createTable("Competing risks CIF")} />;
+      case "bliss-loewe-synergy":
+        return <BlissLoeweSynergyPanel onCreateTable={createTable("Bliss / HSA synergy")} />;
+      case "poisson-changepoint":
+        return <PoissonChangepointPanel onCreateTable={createTable("Changepoint detection")} />;
+      case "clsi-ep05-precision":
+        return <ClsiEp05PrecisionPanel onCreateTable={createTable("CLSI EP05 precision")} />;
+      case "funnel-egger-bias":
+        return <FunnelEggerBiasPanel onCreateTable={createTable("Publication bias")} />;
+      case "clsi-ep06-linearity":
+        return <ClsiEp06LinearityPanel onCreateTable={createTable("CLSI EP06 linearity")} />;
+      case "p-curve-evidential":
+        return <PCurveEvidentialPanel onCreateTable={createTable("P-curve evidential value")} />;
+      case "mantel-cox-trend":
+        return <MantelCoxTrendPanel onCreateTable={createTable("Mantel-Cox trend")} />;
+      case "nonparam-equivalence-tost":
+        return <NonparamEquivalenceTostPanel onCreateTable={createTable("Nonparametric TOST")} />;
+      case "clsi-ep17-lob-lod":
+        return <ClsiEp17LobLodPanel onCreateTable={createTable("CLSI EP17 LoB/LoD")} />;
+      case "grim-sprite-audit":
+        return <GrimSpriteAuditPanel onCreateTable={createTable("GRIM/GRIMMER audit")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -970,6 +1042,86 @@ export function LabWorkbenchDialog({
         open={openDialogId === "qpcr-efficiency"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("qPCR efficiency")}
+      />
+      <MaldiMsAdductDialog
+        open={openDialogId === "maldi-ms-adduct"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MALDI/ESI adducts & ppm")}
+      />
+      <FreezeThawOsmoticDialog
+        open={openDialogId === "freeze-thaw-osmotic"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Freeze-thaw cryoprotectant")}
+      />
+      <EnzymeTurnoverKcatDialog
+        open={openDialogId === "enzyme-turnover-kcat"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme turnover & Morrison Ki")}
+      />
+      <SpectroBeerMixDialog
+        open={openDialogId === "spectro-beer-mix"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("UV-Vis Beer-Lambert mix")}
+      />
+      <SecMwCalibrationDialog
+        open={openDialogId === "sec-mw-calibration"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SEC MW calibration")}
+      />
+      <MembraneDialysisDialog
+        open={openDialogId === "membrane-dialysis"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Membrane dialysis & MWCO")}
+      />
+      <NanoparticleEncapsulationDialog
+        open={openDialogId === "nanoparticle-encapsulation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Nanoparticle encapsulation")}
+      />
+      <FluorescenceAnisotropyDialog
+        open={openDialogId === "fluorescence-anisotropy"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluorescence anisotropy")}
+      />
+      <LcmsMatrixRecoveryDialog
+        open={openDialogId === "lcms-matrix-recovery"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LC-MS matrix & ISR")}
+      />
+      <ChromatographyGradientDialog
+        open={openDialogId === "chromatography-gradient"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC gradient scaling")}
+      />
+      <ThermalShiftDsfDialog
+        open={openDialogId === "thermal-shift-dsf"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DSF thermal shift")}
+      />
+      <AucSedimentationDialog
+        open={openDialogId === "auc-sedimentation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("AUC sedimentation")}
+      />
+      <CyclicVoltammetryDialog
+        open={openDialogId === "cyclic-voltammetry"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cyclic voltammetry")}
+      />
+      <OsmoticPumpDosingDialog
+        open={openDialogId === "osmotic-pump-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Osmotic pump dosing")}
+      />
+      <SilacTmtProteomicsDialog
+        open={openDialogId === "silac-tmt-proteomics"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SILAC/TMT proteomics")}
+      />
+      <InVitroClintIviveDialog
+        open={openDialogId === "in-vitro-clint-ivive"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CLint IVIVE")}
       />
     </>
   );

@@ -45,7 +45,7 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027.md](roadmap-2027.md), 
 - **`D4-70` (Batch 60):** Plasmid Copy Number & Ligation Ratio Dialog.
 - **`D4-71` (Batch 60):** qPCR Efficiency from Standard-Curve Slope Dialog.
 
-## Track V5-E — Upcoming Queue (Batches 61–62)
+## Track V5-E — Upcoming Queue (Batches 61–62) *(superseded by Roadmap v6-v8; Batches 61-68 shipped in 2.33.0, see v8 reconciliation)*
 
 - **Statistics (`S2-135` .. `S2-138`):** Passing–Bablok / Deming CI by jackknife, ROC partial AUC, hurdle negative binomial, principal-component regression sensitivity.
 - **Wet-Lab (`D4-72` .. `D4-75`):** ELISA hook-effect / prozone check, viability GR50 growth-rate inhibition, Gibson assembly overlap Tm, qPCR melt-curve Tm calling.
