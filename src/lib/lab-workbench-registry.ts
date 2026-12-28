@@ -1634,6 +1634,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Multi-step batch dialysis exchange, continuous TFF diafiltration washout and MWCO retention/clearance window selector.",
     keywords: ["dialysis", "mwco", "diafiltration", "tff", "buffer exchange", "membrane", "diavolume"],
   },
+  {
+    id: "bliss-loewe-synergy",
+    title: "Drug Synergy (Bliss & HSA Excess)",
+    category: "Pharmacology & Assays",
+    kind: "panel",
+    description: "Bliss independence and HSA excess scoring across combination dose pairs with one-sample t-test 95% CI and synergy verdict.",
+    keywords: ["synergy", "bliss", "hsa", "combination", "antagonism", "drug", "excess"],
+  },
+  {
+    id: "poisson-changepoint",
+    title: "Changepoint Detection (Poisson / Normal BIC)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact optimal-partitioning dynamic programming changepoint detection with BIC penalty, segment rates/means and top-split LRT.",
+    keywords: ["changepoint", "pelt", "bic", "poisson", "segmentation", "regime", "shift"],
+  },
+  {
+    id: "nanoparticle-encapsulation",
+    title: "Nanoparticle EE%, Release & Dose",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Encapsulation efficiency (EE%), drug loading (DL%), Korsmeyer-Peppas release kinetics (n, k, t50) and in-vivo dosing calculator.",
+    keywords: ["nanoparticle", "encapsulation", "ee", "dl", "korsmeyer", "peppas", "release", "liposome"],
+  },
+  {
+    id: "fluorescence-anisotropy",
+    title: "Fluorescence Anisotropy, Kd & Perrin",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Anisotropy (r), polarization (mP), Q-corrected bound fraction, quadratic tight-binding Kd fit and Perrin hydrodynamic radius.",
+    keywords: ["fluorescence", "anisotropy", "polarization", "kd", "perrin", "binding", "tracer", "mp"],
+  },
 ];
 
 export function searchWorkbenchTools(

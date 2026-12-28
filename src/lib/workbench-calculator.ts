@@ -206,6 +206,10 @@ import { fitLogLogisticAft } from "../stats/survival/log-logistic-aft";
 import { computeCompetingRisksCif } from "../stats/survival/competing-risks-cif";
 import { computeSecCalibration, computeSecLoading, computeSecResolution } from "./sec-mw-calibration-calc";
 import { computeBatchDialysis, computeDiafiltration as computeDialysisDiafiltration, computeMwcoRecommendation } from "./membrane-dialysis-calc";
+import { computeDrugSynergy } from "../stats/xy/bliss-loewe-synergy";
+import { detectChangepoints } from "../stats/xy/poisson-changepoint-pelt";
+import { computeEncapsulationLoading, computeKorsmeyerPeppas, computeNanoparticleDose } from "./nanoparticle-encapsulation-calc";
+import { computeAnisotropyPolarization, computePerrinHydrodynamics, fitAnisotropyKd } from "./fluorescence-anisotropy-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -731,6 +735,15 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     { veMl: 13, mwKda: 158 }, { veMl: 15, mwKda: 44 },
   ] },
   "membrane-dialysis": { mode: "batch", sampleVolMl: 10, bathVolMl: 90, initialConcMm: 500, exchanges: 3, targetConcMm: 1 },
+  "bliss-loewe-synergy": { rows: [
+    { doseA: 1, doseB: 1, effA: 0.2, effB: 0.25, effAB: 0.58 },
+    { doseA: 1, doseB: 5, effA: 0.2, effB: 0.45, effAB: 0.74 },
+    { doseA: 5, doseB: 1, effA: 0.4, effB: 0.25, effAB: 0.72 },
+    { doseA: 5, doseB: 5, effA: 0.4, effB: 0.45, effAB: 0.88 },
+  ] },
+  "poisson-changepoint": { values: [3, 2, 4, 3, 2, 3, 14, 16, 15, 13, 17, 15], model: "poisson", minSegLen: 3 },
+  "nanoparticle-encapsulation": { mode: "ee-dl", totalDrugMg: 10, freeDrugMg: 1.5, carrierMg: 76.5 },
+  "fluorescence-anisotropy": { mode: "anisotropy", iParallel: 1500, iPerp: 1000, gFactor: 1, rFree: 0.04, rBound: 0.2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1342,6 +1355,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "diafiltration") return computeDialysisDiafiltration(input as never);
         if (mode === "mwco") return computeMwcoRecommendation(input as never);
         return computeBatchDialysis(input as never);
+      }
+      case "bliss-loewe-synergy": return computeDrugSynergy(arr(input.rows, "rows"));
+      case "poisson-changepoint": return detectChangepoints(input as never);
+      case "nanoparticle-encapsulation": {
+        const mode = modeOf(input, ["ee-dl", "release", "dose"], "ee-dl");
+        if (mode === "release") return computeKorsmeyerPeppas(input as never);
+        if (mode === "dose") return computeNanoparticleDose(input as never);
+        return computeEncapsulationLoading(input as never);
+      }
+      case "fluorescence-anisotropy": {
+        const mode = modeOf(input, ["anisotropy", "kd-fit", "perrin"], "anisotropy");
+        if (mode === "kd-fit") return fitAnisotropyKd(input as never);
+        if (mode === "perrin") return computePerrinHydrodynamics(input as never);
+        return computeAnisotropyPolarization(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
