@@ -53,6 +53,9 @@ export function computeChannelShear(input: {
   const shearRatePerSec = tauPa / muPas;
   const areaM2 = wM * hM;
   const velMmSec = (qM3s / areaM2) * 1000;
+  if (![tauPa, tauDynCm2, shearRatePerSec, velMmSec].every(Number.isFinite)) {
+    return { ok: false, error: "Shear result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -134,6 +137,9 @@ export function computeReynoldsFlow(input: {
   const dhUm = dhM * 1e6;
   const velMmSec = velMs * 1000;
   const entryLengthMm = entryLengthM * 1000;
+  if (![dhUm, velMmSec, reynolds, entryLengthMm].every(Number.isFinite)) {
+    return { ok: false, error: "Reynolds result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -197,6 +203,9 @@ export function computePecletMixing(input: {
   // Characteristic lateral diffusion time across half-width: t_diff = (w/2)^2 / (2*D)
   const diffTimeSec = ((wM / 2) * (wM / 2)) / (2 * dM2s);
   const mixingLengthMm = velMs * diffTimeSec * 1000;
+  if (![dhM, velMs, peclet, diffTimeSec, mixingLengthMm].every(Number.isFinite)) {
+    return { ok: false, error: "Peclet result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,

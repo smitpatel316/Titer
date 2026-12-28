@@ -33,6 +33,9 @@ export function computeChengPrusoff(input: {
   const shiftFactor = 1 + radioligandNm / kdNm;
   const kiNm = ic50Nm / shiftFactor;
   const pKi = -Math.log10(kiNm * 1e-9);
+  if (![shiftFactor, kiNm, pKi].every(Number.isFinite) || kiNm <= 0) {
+    return { ok: false, error: "Cheng-Prusoff result is out of range (overflow/underflow); check magnitudes." };
+  }
   return {
     ok: true,
     kiNm,
@@ -127,14 +130,17 @@ export function parseScatchardRows(
       return { ok: false, error: `Line ${i + 1}: expected exactly "free_nM, total_fmol, nsb_fmol" (extra columns are not ignored).` };
     }
     if (parts.length < 3) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      // Header only when every token is non-numeric (sweep 181 parser
+      // class; this parser was missed): "1, bad" is a corrupt first
+      // data row, not a header.
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: expected "free_nM, total_fmol, nsb_fmol".` };
     }
     const f = parseStrictFinite(parts[0]);
     const tb = parseStrictFinite(parts[1]);
     const ns = parseStrictFinite(parts[2]);
     if (f === null || tb === null || ns === null) {
-      if (i === 0 && /[a-zA-Z]/.test(lines[i])) continue;
+      if (i === 0 && parts.every((t) => parseStrictFinite(t) === null)) continue;
       return { ok: false, error: `Line ${i + 1}: invalid numeric value.` };
     }
     points.push({ freeNm: f, totalBoundFmol: tb, nsbFmol: ns });
@@ -186,6 +192,9 @@ export function computeScatchardLinear(
   const kdNm = -1 / slope;
   const bmaxFmol = -intercept / slope;
   const r2 = syy > 0 ? Math.max(0, Math.min(1, (sxy * sxy) / (sxx * syy))) : 1;
+  if (![slope, intercept, kdNm, bmaxFmol, r2].every(Number.isFinite)) {
+    return { ok: false, error: "Scatchard result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,

@@ -158,9 +158,13 @@ export function computeClonalScreening(input: {
   }
 
   const p = targetClonePct / 100;
+  // log1p: for tiny p, log(1-p) rounds to -0 and the quotient is -Infinity.
   const clonesRequired =
-    p === 1 ? 1 : Math.ceil(Math.log(1 - confidencePct / 100) / Math.log(1 - p));
+    p === 1 ? 1 : Math.ceil(Math.log1p(-confidencePct / 100) / Math.log1p(-p));
   const expectedHits = clonesRequired * p;
+  if (!Number.isFinite(clonesRequired) || clonesRequired < 1 || !Number.isFinite(expectedHits)) {
+    return { ok: false, error: "Clonal screening result is out of range (overflow); check target frequency." };
+  }
 
   return {
     ok: true,

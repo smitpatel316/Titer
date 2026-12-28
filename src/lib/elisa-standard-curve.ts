@@ -2,7 +2,10 @@
 // recovery QC, LLOQ/ULOQ bounds, and unknown sample interpolation (Roadmap S2-8).
 //
 // Model: y(x) = d + (a - d) / (1 + (x / c)^b)
-//   a = zero-concentration asymptote, d = infinite-concentration asymptote,
+//   For b > 0: a = zero-concentration asymptote, d = infinite-concentration
+//   asymptote. For b < 0 the roles swap (a = infinite, d = zero); the
+//   parameterization is redundant ((a,d,b) == (d,a,-b) for x > 0), so a
+//   decreasing (competitive) curve is normally fit with b > 0 and a > d.
 //   c = EC50 (> 0), b = Hill slope. Zero external dependencies.
 import type { TableData } from "../store/types";
 

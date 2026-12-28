@@ -74,6 +74,9 @@ export function computeZPrime(pos: number[], neg: number[]): ZPrimeResult {
   }
   const { mean: meanPos, sd: sdPos } = meanAndSd(pos);
   const { mean: meanNeg, sd: sdNeg } = meanAndSd(neg);
+  if (![meanPos, sdPos, meanNeg, sdNeg].every(Number.isFinite)) {
+    return { ok: false, error: "Z' result is out of range (overflow); check control magnitudes." };
+  }
   const gap = Math.abs(meanPos - meanNeg);
   if (!(gap > 0)) {
     return { ok: false, error: "Positive and negative control means must differ." };
@@ -140,6 +143,11 @@ export function computeSsmd(pos: number[], neg: number[]): SsmdResult {
   }
   const { mean: meanPos, sd: sdPos } = meanAndSd(pos);
   const { mean: meanNeg, sd: sdNeg } = meanAndSd(neg);
+  // Scaled SD can still overflow when the true SD exceeds float range;
+  // without this, diff/Infinity reported SSMD 0 "Weak".
+  if (![meanPos, sdPos, meanNeg, sdNeg].every(Number.isFinite)) {
+    return { ok: false, error: "SSMD result is out of range (overflow); check control magnitudes." };
+  }
   const denom = Math.hypot(sdPos, sdNeg); // overflow-safe sqrt(sdP^2+sdN^2)
   if (!(denom > 0)) {
     return { ok: false, error: "Combined control variance must be > 0." };
@@ -200,6 +208,9 @@ export function computeHitCalling(
   }
   const n = wells.length;
   const { mean, sd } = meanAndSd(wells);
+  if (!Number.isFinite(mean) || !Number.isFinite(sd)) {
+    return { ok: false, error: "Hit cutoff is out of range (overflow); check well magnitudes." };
+  }
   const med = medianOf(wells);
   const mad = medianOf(wells.map((v) => Math.abs(v - med)));
   const madScaled = 1.4826 * mad;

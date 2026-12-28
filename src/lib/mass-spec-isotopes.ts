@@ -35,6 +35,9 @@ export interface FormulaSuccess {
 }
 
 export function parseMolecularFormula(raw: string): FormulaSuccess | CalcError {
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Enter a molecular formula (e.g. C8H10N4O2)." };
+  }
   const formula = raw.trim();
   if (formula === "") {
     return { ok: false, error: "Enter a molecular formula (e.g. C8H10N4O2)." };
@@ -74,6 +77,9 @@ export function parseMolecularFormula(raw: string): FormulaSuccess | CalcError {
   // Sweep 181: Si is tetravalent like C; Na/K are monovalent like H/halogen.
   // (C4H12Si previously gave DBE -1; sodium acetate C2H3NaO2 gave 1.5, not 1.)
   const dbe = c + (counts.Si ?? 0) - (h + hal + (counts.Na ?? 0) + (counts.K ?? 0)) / 2 + (n + p) / 2 + 1;
+  if (!Number.isFinite(monoisotopicMass) || !Number.isFinite(dbe)) {
+    return { ok: false, error: "Formula mass is out of range (overflow); check atom counts." };
+  }
 
   const tableData: TableData = {
     columns: ["Metric", "Value", "Units / Notes"],
@@ -118,6 +124,9 @@ export function computeEsiAdducts(neutralMass: number): AdductsSuccess | CalcErr
     { label: "[M+HCOO]⁻", polarity: "−", mz: neutralMass + MONO_MASS.C + 2 * MONO_MASS.O + MONO_MASS.H + ELECTRON_MASS },
   ];
 
+  if (adducts.some((a) => !Number.isFinite(a.mz))) {
+    return { ok: false, error: "Adduct m/z is out of range (overflow); check neutral mass." };
+  }
   const tableData: TableData = {
     columns: ["Adduct", "Polarity", "m/z"],
     rows: adducts.map((a) => [a.label, a.polarity, a.mz.toFixed(5)]),
@@ -161,6 +170,9 @@ export function computeIsotopePattern(formulaRaw: string): IsotopePatternSuccess
   const m0Pct = 100;
   const m1Pct = r1 * 100;
   const m2Pct = r2 * 100;
+  if (![m1Pct, m2Pct].every(Number.isFinite)) {
+    return { ok: false, error: "Isotope pattern is out of range (overflow); check atom counts." };
+  }
 
   const tableData: TableData = {
     columns: ["Peak", "Relative Mass (Da)", "Rel. Intensity (M=100%)"],

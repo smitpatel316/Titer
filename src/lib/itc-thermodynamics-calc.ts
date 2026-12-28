@@ -16,7 +16,7 @@ export type ItcThermoResult =
       deltaGKjMol: number;
       minusTDeltaSKjMol: number;
       deltaSJmolK: number;
-      drivingForce: "Enthalpy-driven" | "Entropy-driven" | "Mixed";
+      drivingForce: "Enthalpy-driven" | "Entropy-driven" | "Mixed" | "Neither (both opposed)";
       tableData: TableData;
     }
   | { ok: false; error: string };
@@ -56,7 +56,7 @@ export function computeItcThermo(input: {
             : Math.abs(minusTDeltaSKjMol) > Math.abs(deltaHKjMol)
               ? "Entropy-driven"
               : "Mixed"
-          : "Mixed";
+          : "Neither (both opposed)"; // dH >= 0 and -TdS >= 0: nothing drives binding (cf. van 't Hoff "Neither")
 
   return {
     ok: true,

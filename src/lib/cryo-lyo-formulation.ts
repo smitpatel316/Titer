@@ -51,6 +51,9 @@ export function computeCryoFreezeMix(input: {
   const dmsoStockVolMl = freezeMixTotalMl * (twoXConcPct / stockDmsoPct);
   const baseMediaVolMl = freezeMixTotalMl - dmsoStockVolMl;
   const finalTotalVolMl = 2 * cellSuspensionMl;
+  if (![dmsoStockVolMl, baseMediaVolMl, finalTotalVolMl].every(Number.isFinite)) {
+    return { ok: false, error: "Cryo mix result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -114,6 +117,9 @@ export function computeLyoCake(input: {
   const areaMm2 = Math.PI * radiusMm * radiusMm;
   const cakeHeightMm = (fillVolMl * 1000) / areaMm2; // 1 mL = 1000 mm^3
   const reconVolMl = totalSolidsMg / targetReconConcMgMl;
+  if (![totalSolidsMg, cakeHeightMm, reconVolMl].every(Number.isFinite)) {
+    return { ok: false, error: "Lyo cake result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -164,6 +170,9 @@ export function computePostThawRecovery(input: {
   const grossRecoveryPct = (100 * cellsRecovered) / cellsFrozen;
   const viableCellsRecovered = cellsRecovered * (viabilityPct / 100);
   const viableYieldPct = (100 * viableCellsRecovered) / cellsFrozen;
+  if (![grossRecoveryPct, viableCellsRecovered, viableYieldPct].every(Number.isFinite)) {
+    return { ok: false, error: "Post-thaw result is out of range (overflow); check magnitudes." };
+  }
 
   return {
     ok: true,
@@ -173,7 +182,7 @@ export function computePostThawRecovery(input: {
     tableData: {
       columns: ["Metric", "Value", "Notes"],
       rows: [
-        ["Gross recovery", `${grossRecoveryPct.toFixed(1)}%`, "Total recovered / frozen"],
+        ["Gross recovery", `${grossRecoveryPct.toFixed(1)}%`, grossRecoveryPct > 100 ? "WARNING: recovered exceeds frozen (counting error?)" : "Total recovered / frozen"],
         ["Viable cells recovered", viableCellsRecovered.toExponential(2), `${viabilityPct}% viable`],
         ["Viable yield", `${viableYieldPct.toFixed(1)}%`, "Viable recovered / frozen"],
       ],

@@ -85,6 +85,9 @@ export function computeHelixScholtzBaldwin(input: {
   if (!Number.isInteger(nResidues) || nResidues < 3) {
     return { ok: false, error: "Residue count must be an integer ≥ 3 for the Scholtz–Baldwin formula." };
   }
+  if (tempC <= -273.15) {
+    return { ok: false, error: "Temperature must be > -273.15 °C." };
+  }
   const mre100 = -40000 * (1 - 2.5 / nResidues);
   const mre0 = 640 - 45 * tempC;
   if (!(mre0 > mre100)) {
