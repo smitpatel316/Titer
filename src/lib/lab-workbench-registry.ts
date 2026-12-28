@@ -2834,6 +2834,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Free-drug receptor occupancy (Cu/(Cu+Kd)), required Cavg for target RO, and biomarker Imax inhibition modeling.",
     keywords: ["receptor occupancy", "target engagement", "ro", "pkpd", "cavg", "imax", "biomarker"],
   },
+  {
+    id: "shannon-simpson-diversity",
+    title: "Alpha Diversity (Shannon, Simpson, Chao1)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Ecological and microbiome alpha diversity: Shannon H', effective species exp(H'), Pielou evenness J', Simpson 1-D/1/D, and Chao1.",
+    keywords: ["shannon", "simpson", "pielou", "chao1", "alpha diversity", "microbiome", "ecology", "evenness"],
+  },
+  {
+    id: "clsi-ep12-qualitative",
+    title: "CLSI EP12 Qualitative Agreement (PPA/NPA/OPA)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "CLSI EP12 qualitative diagnostic agreement: PPA, NPA, and OPA with Wilson 95% CIs, Cohen's kappa, and McNemar CC p-value.",
+    keywords: ["clsi", "ep12", "ppa", "npa", "opa", "qualitative", "kappa", "mcnemar", "agreement"],
+  },
+  {
+    id: "lentivirus-transduction-moi",
+    title: "Lentivirus MOI, Poisson VCN & Selection",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Lentiviral stock volume from MOI/TU, Poisson single-copy integration fraction, and puromycin kill-curve selection prep.",
+    keywords: ["lentivirus", "moi", "vcn", "poisson", "transduction", "puromycin", "single copy", "tu"],
+  },
+  {
+    id: "pka-henderson-solubility",
+    title: "pKa Henderson-Hasselbalch Solubility & BCS",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Henderson-Hasselbalch pH-dependent solubility, BCS dose number D0 classification, and salt-screen pH_max transition.",
+    keywords: ["pka", "henderson-hasselbalch", "solubility", "bcs", "dose number", "salt screen", "phmax"],
+  },
 ];
 
 export function searchWorkbenchTools(

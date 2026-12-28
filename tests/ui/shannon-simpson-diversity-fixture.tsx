@@ -1,0 +1,3 @@
+import { useState } from "react"; import { createRoot } from "react-dom/client"; import { ShannonSimpsonDiversityPanel } from "../../src/components/shannon-simpson-diversity-panel";
+function Fixture() { const [created, setCreated] = useState("none"); return <main className="p-4"><ShannonSimpsonDiversityPanel onCreateTable={(t) => setCreated(t.columns.join(","))} /><p id="created">{created}</p></main>; }
+createRoot(document.getElementById("root")!).render(<Fixture />);
