@@ -1538,6 +1538,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Michaelis-Menten velocity and competitive Ki/IC50 conversion via Cheng-Prusoff, with apparent Km under inhibition.",
     keywords: ["michaelis", "menten", "ki", "ic50", "cheng", "prusoff", "enzyme"],
   },
+  {
+    id: "multinomial-logit",
+    title: "Multinomial Logistic Regression",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Baseline-category softmax MLE for 3+ unordered outcome classes with relative risk ratios, McFadden pseudo-R², AIC and accuracy.",
+    keywords: ["multinomial", "logistic", "softmax", "rrr", "classification", "categorical"],
+  },
+  {
+    id: "bivariate-copula",
+    title: "Bivariate Copula Dependence",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact Kendall's tau with Gaussian, Clayton and Gumbel copula fits, tail dependence coefficients and AIC model selection.",
+    keywords: ["copula", "kendall", "tau", "gaussian", "clayton", "gumbel", "tail", "dependence"],
+  },
+  {
+    id: "maldi-ms-adduct",
+    title: "MALDI/ESI Adducts & ppm Error",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ESI charge-state ladder (z=1-6, positive/negative), 8 common MS adducts and exact ppm mass error checker.",
+    keywords: ["maldi", "esi", "mass spec", "adduct", "ppm", "charge", "ladder", "mz"],
+  },
+  {
+    id: "freeze-thaw-osmotic",
+    title: "Freeze-Thaw Cryoprotectant & Recovery",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "CPA molarity and osmolality (DMSO, glycerol, ethylene glycol, trehalose), stepwise wash dilutions and post-thaw viable recovery.",
+    keywords: ["freeze", "thaw", "cryoprotectant", "dmso", "osmolality", "recovery", "viability"],
+  },
 ];
 
 export function searchWorkbenchTools(

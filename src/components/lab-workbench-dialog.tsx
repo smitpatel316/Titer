@@ -37,6 +37,11 @@ import { FlowStainingSpilloverDialog } from "./flow-staining-spillover-dialog";
 import { WesternDensitometryDialog } from "./western-densitometry-dialog";
 import { PrimerTmGcDialog } from "./primer-tm-gc-dialog";
 import { MichaelisMentenKiDialog } from "./michaelis-menten-ki-dialog";
+// Batch 61 wiring (S2-135/136, D4-72/73).
+import { MultinomialLogitPanel } from "./multinomial-logit-panel";
+import { BivariateCopulaPanel } from "./bivariate-copula-panel";
+import { MaldiMsAdductDialog } from "./maldi-ms-adduct-dialog";
+import { FreezeThawOsmoticDialog } from "./freeze-thaw-osmotic-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -273,6 +278,10 @@ export function LabWorkbenchDialog({
         return <HurdlePoissonPanel onCreateTable={createTable("Hurdle Poisson")} />;
       case "deming-passing-bablok":
         return <DemingPassingBablokPanel onCreateTable={createTable("Deming / Passing-Bablok")} />;
+      case "multinomial-logit":
+        return <MultinomialLogitPanel onCreateTable={createTable("Multinomial logistic")} />;
+      case "bivariate-copula":
+        return <BivariateCopulaPanel onCreateTable={createTable("Bivariate copula")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -933,6 +942,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "michaelis-menten-ki"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Michaelis-Menten / Ki")}
+      />
+      <MaldiMsAdductDialog
+        open={openDialogId === "maldi-ms-adduct"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("MALDI/ESI adducts & ppm")}
+      />
+      <FreezeThawOsmoticDialog
+        open={openDialogId === "freeze-thaw-osmotic"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Freeze-thaw cryoprotectant")}
       />
     </>
   );
