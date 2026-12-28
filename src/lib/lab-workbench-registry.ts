@@ -1858,6 +1858,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Microsomal intrinsic clearance scaling, well-stirred hepatic blood clearance/extraction/FH and Hallifax-Houston fu,mic prediction.",
     keywords: ["clint", "ivive", "dmpk", "microsomes", "well-stirred", "hepatic", "clearance", "fumic"],
   },
+  // Batch 69 (S2-151/152, D4-88/89 — Roadmap v8 Track V8-B)
+  {
+    id: "shewhart-p-u-chart",
+    title: "Shewhart p/u Attribute Charts (Laney σz)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Variable-subgroup Shewhart p- and u-control charts with exact 3σ limits, standardized z-scores and Laney σz overdispersion adjustment.",
+    keywords: ["shewhart", "p-chart", "u-chart", "laney", "spc", "attribute", "control chart", "qc"],
+  },
+  {
+    id: "sequential-sprt-wald",
+    title: "Wald Sequential Probability Ratio Test (SPRT)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sequential hypothesis testing for Binomial and Normal streams with exact Wald log-likelihood boundaries, stopping step and approximate ASN.",
+    keywords: ["sprt", "wald", "sequential", "stopping", "asn", "binomial", "normal", "llr"],
+  },
+  {
+    id: "caco2-papp-efflux",
+    title: "Caco-2 Permeability, Efflux Ratio & TEER QC",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Apparent permeability (Papp AB/BA), P-gp/BCRP efflux ratio, Transwell mass-balance recovery and TEER tight-junction integrity.",
+    keywords: ["caco2", "caco-2", "papp", "efflux", "pgp", "transwell", "teer", "permeability"],
+  },
+  {
+    id: "isoelectric-charge-peptide",
+    title: "Peptide Charge, pI, ε₂₈₀ & Hydropathy",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Strict 20-AA IUPAC net charge and isoelectric point (EMBOSS pKa), Pace 280 nm extinction coefficient and Kyte-Doolittle GRAVY/aliphatic index.",
+    keywords: ["peptide", "isoelectric", "pi", "charge", "extinction", "pace", "gravy", "hydropathy"],
+  },
 ];
 
 export function searchWorkbenchTools(

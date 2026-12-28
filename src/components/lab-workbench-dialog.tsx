@@ -86,6 +86,11 @@ import { ClsiEp17LobLodPanel } from "./clsi-ep17-lob-lod-panel";
 import { GrimSpriteAuditPanel } from "./grim-sprite-audit-panel";
 import { SilacTmtProteomicsDialog } from "./silac-tmt-proteomics-dialog";
 import { InVitroClintIviveDialog } from "./in-vitro-clint-ivive-dialog";
+// Batch 69 wiring (S2-151/152, D4-88/89 — Roadmap v8 Track V8-B).
+import { ShewhartPUChartPanel } from "./shewhart-p-u-chart-panel";
+import { SequentialSprtWaldPanel } from "./sequential-sprt-wald-panel";
+import { Caco2PappEffluxDialog } from "./caco2-papp-efflux-dialog";
+import { IsoelectricChargePeptideDialog } from "./isoelectric-charge-peptide-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -362,6 +367,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp17LobLodPanel onCreateTable={createTable("CLSI EP17 LoB/LoD")} />;
       case "grim-sprite-audit":
         return <GrimSpriteAuditPanel onCreateTable={createTable("GRIM/GRIMMER audit")} />;
+      case "shewhart-p-u-chart":
+        return <ShewhartPUChartPanel onCreateTable={createTable("Shewhart p/u chart")} />;
+      case "sequential-sprt-wald":
+        return <SequentialSprtWaldPanel onCreateTable={createTable("Wald SPRT")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1122,6 +1131,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "in-vitro-clint-ivive"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CLint IVIVE")}
+      />
+      <Caco2PappEffluxDialog
+        open={openDialogId === "caco2-papp-efflux"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Caco-2 permeability")}
+      />
+      <IsoelectricChargePeptideDialog
+        open={openDialogId === "isoelectric-charge-peptide"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Peptide properties")}
       />
     </>
   );
