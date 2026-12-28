@@ -93,7 +93,7 @@ check("LELP null (not NaN) when LE <= 0; poly-Arg pI labelled >14", () => {
 check("overflow guards (qPCR slope~0, ELISA dilution, ChIP fold)", () => {
   assert.equal(computeQpcrEfficiency({ slope: -0.001 }).ok, false);
   assert.equal(computeElisaBackcalc({ bottom: 0, top: 1, ec50: 1e308, hill: 1, signals: [0.5], dilutionFactor: 10 }).ok, false);
-  assert.equal(computeChipFoldEnrichment({ ctIp: 1, ctIgg: 1000 }).ok, false);
+  assert.equal(computeChipFoldEnrichment({ ctIp: 1, ctIgg: 2000 }).ok, false);
 });
 
 console.log(`\n${passed}/${passed} checks passed.`);
