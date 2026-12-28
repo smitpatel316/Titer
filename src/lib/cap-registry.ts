@@ -607,6 +607,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/spectroscopy-circular-fluo-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/spectroscopy-circular-fluo-calc.ts:parseSternVolmerText": "one pasted panel table/list",
   "src/lib/biologics-formulation-visc-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/sensitivity-evalue-bias.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/zero-truncated-poisson.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/zero-truncated-poisson.ts:parsePositiveCountsText": "one pasted panel table/list",
+  "src/lib/protein-crosslink-nhs-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/drug-interaction-ddi-static-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

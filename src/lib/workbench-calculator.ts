@@ -290,6 +290,10 @@ import { computeBlandAltmanReplicates } from "../stats/column/bland-altman-repli
 import { computeManovaPower, computeManovaWilksPillai } from "../stats/column/multivariate-power-manova";
 import { computeInnerFilter, computeQuantumYield, computeSternVolmer } from "./spectroscopy-circular-fluo-calc";
 import { computeInjectableDoseVol, computeRossMintonVisc, computeSyringeGlideForce } from "./biologics-formulation-visc-calc";
+import { computeRrEvalue, computeSmdHrEvalue } from "../stats/column/sensitivity-evalue-bias";
+import { computeZeroTruncatedPoisson } from "../stats/column/zero-truncated-poisson";
+import { computeDolSpectro, computeHydrolysisHalfLife, computeMolarExcessRxn } from "./protein-crosslink-nhs-calc";
+import { computeR1Reversible, computeR2TdiMbi, computeR3Induction } from "./drug-interaction-ddi-static-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1254,6 +1258,28 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     volumeMl: 1.0,
     injectionTimeS: 10,
   },
+  "sensitivity-evalue-bias": {
+    mode: "rr-evalue",
+    rr: 2.5,
+    ciLimit: 1.5,
+  },
+  "zero-truncated-poisson": {
+    counts: [1, 1, 1, 2, 2, 3, 1, 2, 4, 1, 2, 3],
+  },
+  "protein-crosslink-nhs": {
+    mode: "molar-excess-rxn",
+    proteinMg: 1,
+    proteinMwKda: 150,
+    rxnVolMl: 1,
+    molarExcess: 10,
+    reagentStockMm: 10,
+  },
+  "drug-interaction-ddi-static": {
+    mode: "r1-reversible",
+    iMaxUM: 0.2,
+    kiUM: 5,
+    iGutUM: 100,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2186,6 +2212,24 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ross-minton-visc") return computeRossMintonVisc(input as never);
         if (mode === "injectable-dose-vol") return computeInjectableDoseVol(input as never);
         return computeSyringeGlideForce(input as never);
+      }
+      case "sensitivity-evalue-bias": {
+        const mode = modeOf(input, ["rr-evalue", "smd-hr-evalue"], "rr-evalue");
+        if (mode === "smd-hr-evalue") return computeSmdHrEvalue(input as never);
+        return computeRrEvalue(input as never);
+      }
+      case "zero-truncated-poisson": return computeZeroTruncatedPoisson(input as never);
+      case "protein-crosslink-nhs": {
+        const mode = modeOf(input, ["molar-excess-rxn", "dol-spectro", "hydrolysis-half-life"], "molar-excess-rxn");
+        if (mode === "dol-spectro") return computeDolSpectro(input as never);
+        if (mode === "hydrolysis-half-life") return computeHydrolysisHalfLife(input as never);
+        return computeMolarExcessRxn(input as never);
+      }
+      case "drug-interaction-ddi-static": {
+        const mode = modeOf(input, ["r1-reversible", "r2-tdi-mbi", "r3-induction"], "r1-reversible");
+        if (mode === "r2-tdi-mbi") return computeR2TdiMbi(input as never);
+        if (mode === "r3-induction") return computeR3Induction(input as never);
+        return computeR1Reversible(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -2320,6 +2320,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Hagen-Poiseuille syringe glide force, Ross-Minton high-concentration mAb viscosity and injectable dose volume / site count.",
     keywords: ["viscosity", "ross-minton", "syringe", "glide force", "mab", "injectable", "formulation"],
   },
+  // Batch 83 (S2-179/180, D4-116/117 — Roadmap v13 Track V13-A)
+  {
+    id: "sensitivity-evalue-bias",
+    title: "E-Value Confounding Sensitivity (VanderWeele-Ding)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "VanderWeele-Ding (2017) E-values for point RR/OR and CI limit, bias factor B(UD,EU) and Cohen's d / HR conversions.",
+    keywords: ["e-value", "evalue", "vanderweele", "ding", "confounding", "sensitivity", "bias factor"],
+  },
+  {
+    id: "zero-truncated-poisson",
+    title: "Zero-Truncated Poisson, Chao1 & Zelterman",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact Newton-Raphson zero-truncated Poisson MLE, Horvitz-Thompson unobserved n0/N̂, Chao1 and Zelterman population estimators.",
+    keywords: ["zero-truncated", "ztp", "poisson", "chao1", "zelterman", "capture-recapture", "horvitz-thompson"],
+  },
+  {
+    id: "protein-crosslink-nhs",
+    title: "NHS Crosslinking, Dye DOL & Hydrolysis",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "NHS/maleimide molar excess and DMSO% setup, dual-wavelength fluorophore DOL and pH-dependent NHS aqueous hydrolysis half-life.",
+    keywords: ["nhs", "maleimide", "crosslink", "bioconjugation", "dol", "labeling", "hydrolysis", "dmso"],
+  },
+  {
+    id: "drug-interaction-ddi-static",
+    title: "ICH M12 Static DDI Risk Flags (R₁, R₂, R₃)",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "FDA / ICH M12 static drug-drug interaction risk flags: R1/R1,gut reversible, R2 time-dependent inactivation and R3 CYP induction.",
+    keywords: ["ddi", "ich m12", "fda", "r1", "r2", "r3", "tdi", "mbi", "induction", "cyp"],
+  },
 ];
 
 export function searchWorkbenchTools(

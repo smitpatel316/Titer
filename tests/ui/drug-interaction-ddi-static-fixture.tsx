@@ -1,0 +1,3 @@
+import { useState } from "react"; import { createRoot } from "react-dom/client"; import { DrugInteractionDdiStaticDialog } from "../../src/components/drug-interaction-ddi-static-dialog";
+function Fixture() { const [created, setCreated] = useState("none"); return <main className="p-4"><DrugInteractionDdiStaticDialog open={true} onClose={() => {}} onCreateTable={(t) => setCreated(t.columns.join(","))} /><p id="created">{created}</p></main>; }
+createRoot(document.getElementById("root")!).render(<Fixture />);

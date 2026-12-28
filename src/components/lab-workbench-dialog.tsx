@@ -156,6 +156,11 @@ import { BlandAltmanReplicatesPanel } from "./bland-altman-replicates-panel";
 import { MultivariatePowerManovaPanel } from "./multivariate-power-manova-panel";
 import { SpectroscopyCircularFluoDialog } from "./spectroscopy-circular-fluo-dialog";
 import { BiologicsFormulationViscDialog } from "./biologics-formulation-visc-dialog";
+// Batch 83 wiring (S2-179/180, D4-116/117 — Roadmap v13 Track V13-A).
+import { SensitivityEvalueBiasPanel } from "./sensitivity-evalue-bias-panel";
+import { ZeroTruncatedPoissonPanel } from "./zero-truncated-poisson-panel";
+import { ProteinCrosslinkNhsDialog } from "./protein-crosslink-nhs-dialog";
+import { DrugInteractionDdiStaticDialog } from "./drug-interaction-ddi-static-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -488,6 +493,10 @@ export function LabWorkbenchDialog({
         return <BlandAltmanReplicatesPanel onCreateTable={createTable("Bland-Altman Replicates")} />;
       case "multivariate-power-manova":
         return <MultivariatePowerManovaPanel onCreateTable={createTable("MANOVA & Power")} />;
+      case "sensitivity-evalue-bias":
+        return <SensitivityEvalueBiasPanel onCreateTable={createTable("E-Value Sensitivity")} />;
+      case "zero-truncated-poisson":
+        return <ZeroTruncatedPoissonPanel onCreateTable={createTable("Zero-Truncated Poisson")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1388,6 +1397,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "biologics-formulation-visc"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Biologics Viscosity")}
+      />
+      <ProteinCrosslinkNhsDialog
+        open={openDialogId === "protein-crosslink-nhs"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NHS Crosslinking & DOL")}
+      />
+      <DrugInteractionDdiStaticDialog
+        open={openDialogId === "drug-interaction-ddi-static"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ICH M12 Static DDI")}
       />
     </>
   );
