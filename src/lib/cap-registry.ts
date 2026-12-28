@@ -642,6 +642,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/mood-median-fligner.ts:parseMoodGroupsText": "one pasted panel table/list",
   "src/lib/sterile-filter-vmax-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pediatric-bsa-dosing-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/contingency/hosmer-lemeshow-gof.ts:parseHosmerLemeshowRows": "one pasted panel table/list",
+  "src/stats/column/control-chart-xbar-r.ts:parseXbarRSubgroupsText": "one pasted panel table/list",
+  "src/lib/sanger-sequencing-prep-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/transdermal-fick-flux-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

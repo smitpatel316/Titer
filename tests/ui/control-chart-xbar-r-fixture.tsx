@@ -1,0 +1,3 @@
+import { useState } from "react"; import { createRoot } from "react-dom/client"; import { ControlChartXbarRPanel } from "../../src/components/control-chart-xbar-r-panel";
+function Fixture() { const [created, setCreated] = useState("none"); return <main className="p-4"><ControlChartXbarRPanel onCreateTable={(t) => setCreated(t.columns.join(","))} /><p id="created">{created}</p></main>; }
+createRoot(document.getElementById("root")!).render(<Fixture />);

@@ -186,6 +186,10 @@ import { TimeDependentRocPanel } from "./time-dependent-roc-panel";
 import { MoodMedianFlignerPanel } from "./mood-median-fligner-panel";
 import { SterileFilterVmaxDialog } from "./sterile-filter-vmax-dialog";
 import { PediatricBsaDosingDialog } from "./pediatric-bsa-dosing-dialog";
+import { HosmerLemeshowGofPanel } from "./hosmer-lemeshow-gof-panel";
+import { ControlChartXbarRPanel } from "./control-chart-xbar-r-panel";
+import { SangerSequencingPrepDialog } from "./sanger-sequencing-prep-dialog";
+import { TransdermalFickFluxDialog } from "./transdermal-fick-flux-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -546,6 +550,10 @@ export function LabWorkbenchDialog({
         return <TimeDependentRocPanel onCreateTable={createTable("Time-Dependent IPCW AUC")} />;
       case "mood-median-fligner":
         return <MoodMedianFlignerPanel onCreateTable={createTable("Mood Median & Fligner-Killeen")} />;
+      case "hosmer-lemeshow-gof":
+        return <HosmerLemeshowGofPanel onCreateTable={createTable("Hosmer-Lemeshow GOF")} />;
+      case "control-chart-xbar-r":
+        return <ControlChartXbarRPanel onCreateTable={createTable("Shewhart X̄-R Chart")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1516,6 +1524,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pediatric-bsa-dosing"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Pediatric BSA & Calvert")}
+      />
+      <SangerSequencingPrepDialog
+        open={openDialogId === "sanger-sequencing-prep"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Sanger Sequencing Prep")}
+      />
+      <TransdermalFickFluxDialog
+        open={openDialogId === "transdermal-fick-flux"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Transdermal Fick Flux")}
       />
     </>
   );
