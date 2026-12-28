@@ -62,6 +62,7 @@ export function computeRosenbaumSensitivity(input: {
   if (!Array.isArray(differences) || differences.length < 5) {
     return { ok: false, error: "Provide at least 5 matched-pair differences." };
   }
+  if (differences.length > 20000) return { ok: false, error: "Provide at most 20000 matched-pair differences." };
   if (differences.some((v) => !Number.isFinite(v))) return { ok: false, error: "Differences must be finite." };
   if (!Number.isFinite(gamma) || gamma < 1) return { ok: false, error: "Gamma must be >= 1." };
   const nonzero = differences.filter((d) => d !== 0);
@@ -73,26 +74,28 @@ export function computeRosenbaumSensitivity(input: {
   const pUpper = binomialUpperTail(n, m, gamma / (1 + gamma));
   const pLower = binomialUpperTail(n, m, 1 / (1 + gamma));
 
-  // Critical Gamma: upper-bound p crosses 0.05 (bisection, if it does by 100).
+  // Critical Gamma: upper-bound p crosses 0.05. The crossing always
+  // exists for a significant-at-Gamma=1 result (upper p -> 1 as Gamma
+  // grows), so expand the bracket instead of giving up at Gamma = 100
+  // and mislabelling a strong effect "not significant" (sweep 186).
   let criticalGamma: number | null = null;
   if (binomialUpperTail(n, m, 0.5) < 0.05) {
     let lo = 1;
-    let hi = 100;
-    if (binomialUpperTail(n, m, hi / (1 + hi)) >= 0.05) {
-      for (let i = 0; i < 80; i++) {
-        const mid = (lo + hi) / 2;
-        if (binomialUpperTail(n, m, mid / (1 + mid)) < 0.05) lo = mid;
-        else hi = mid;
-      }
-      criticalGamma = (lo + hi) / 2;
+    let hi = 2;
+    while (binomialUpperTail(n, m, hi / (1 + hi)) < 0.05 && hi < 2 ** 40) hi *= 2;
+    for (let i = 0; i < 100; i++) {
+      const mid = (lo + hi) / 2;
+      if (binomialUpperTail(n, m, mid / (1 + mid)) < 0.05) lo = mid;
+      else hi = mid;
     }
+    criticalGamma = (lo + hi) / 2;
   }
 
   const tableData: TableData = {
     columns: ["Rosenbaum sensitivity (sign score)", "Value"],
     rows: [
       ["Non-zero pairs / in effect direction", `${n} / ${m}`],
-      [`P-value bounds at Gamma = ${gamma}`, `${pLower.toExponential(3)} to ${pUpper.toExponential(3)}`],
+      [`One-sided p-value bounds at Gamma = ${gamma} (effect direction)`, `${pLower.toExponential(3)} to ${pUpper.toExponential(3)}`],
       ["Critical Gamma (upper p = 0.05)", criticalGamma === null ? "not significant even at Gamma = 1" : criticalGamma.toFixed(2)],
     ],
   };

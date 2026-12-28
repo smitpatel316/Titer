@@ -13,6 +13,14 @@ export function parseStratifiedWilcoxonText(raw: string): Result<{ strata: { a: 
   const strata: { a: number[]; b: number[] }[] = [];
   for (let i = 0; i < lines.length; i += 2) {
     const parseRow = (line: string, label: string): number[] | string => {
+      // A colon label, when present, must match the expected arm; a
+      // swapped "B:"/"A:" pair must not silently flip the statistic.
+      if (line.includes(":")) {
+        const prefix = line.slice(0, line.indexOf(":")).trim();
+        if (/^[ab]$/i.test(prefix) && prefix.toUpperCase() !== label) {
+          return `Expected an '${label}:' row but found '${prefix}:'; rows must alternate A then B per stratum.`;
+        }
+      }
       const body = line.includes(":") ? line.slice(line.indexOf(":") + 1) : line;
       const toks = body.split(/[,;\t\s]+/).filter(Boolean);
       if (toks.length < 2) return `${label} row needs at least 2 values.`;

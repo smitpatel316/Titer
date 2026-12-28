@@ -21,7 +21,7 @@ export function RosenbaumSensitivityBoundsPanel({ onCreateTable }: { onCreateTab
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="rosen-output">
-            p-upper={result.pUpper.toExponential(2)} | critical Gamma={result.criticalGamma?.toFixed(2) ?? 'n/a'}
+            Gamma=1.5 p-upper={result.pUpper.toExponential(2)} | critical Gamma={result.criticalGamma?.toFixed(2) ?? 'n/a'}
           </div>
           {onCreateTable && <div className="flex justify-end"><Button variant="accent" data-testid="rosen-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button></div>}
         </>

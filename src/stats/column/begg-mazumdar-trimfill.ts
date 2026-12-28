@@ -11,7 +11,7 @@ export function parseTrimFillText(raw: string): Result<{ effects: number[]; ses:
   const ses: number[] = [];
   for (let i = 0; i < lines.length; i++) {
     const toks = lines[i].split(/[,;\t\s]+/).filter(Boolean);
-    if (toks.length === 2 && !Number.isFinite(Number(toks[0])) && i === 0) continue; // header
+    if (toks.length === 2 && i === 0 && toks.every((t) => !Number.isFinite(Number(t)) && !/^(nan|inf(inity)?)$/i.test(t))) continue; // header (both cells non-numeric)
     if (toks.length !== 2) return { ok: false, error: `Row ${i + 1} needs 2 columns (effect, SE).` };
     if (toks.some((t) => /^(nan|inf(inity)?)$/i.test(t))) return { ok: false, error: `Row ${i + 1} contains NaN/Infinity.` };
     const e = Number(toks[0]);
@@ -25,14 +25,18 @@ export function parseTrimFillText(raw: string): Result<{ effects: number[]; ses:
 }
 
 function poolFE(effects: number[], ses: number[]): { mu: number; se: number } {
+  // Scale weights by the smallest SE so 1/SE^2 cannot over/underflow
+  // for very small or very large (but finite) SEs (sweep 186).
+  const seMin = Math.min(...ses);
   let sw = 0;
   let swy = 0;
   for (let i = 0; i < effects.length; i++) {
-    const w = 1 / (ses[i] * ses[i]);
+    const ratio = seMin / ses[i];
+    const w = ratio * ratio;
     sw += w;
     swy += w * effects[i];
   }
-  return { mu: swy / sw, se: Math.sqrt(1 / sw) };
+  return { mu: swy / sw, se: seMin / Math.sqrt(sw) };
 }
 
 /** Average ranks (1-based) of |values|, ties averaged. */
@@ -60,7 +64,7 @@ export interface TrimFillResult {
   adjustedSe: number;
   adjustedLo: number;
   adjustedHi: number;
-  beggTau: number;
+  beggTau: number | null;
   tableData: TableData;
 }
 
@@ -69,6 +73,7 @@ export function computeBeggMazumdarTrimFill(input: { effects: number[]; ses: num
   if (!Array.isArray(effects) || !Array.isArray(ses) || effects.length !== ses.length || effects.length < 4) {
     return { ok: false, error: "Provide at least 4 paired effects and SEs." };
   }
+  if (effects.length > 5000) return { ok: false, error: "Begg rank correlation is O(k^2); provide at most 5000 studies." };
   if (effects.some((v) => !Number.isFinite(v)) || ses.some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Effects must be finite and every SE must be > 0." };
   }
@@ -83,7 +88,7 @@ export function computeBeggMazumdarTrimFill(input: { effects: number[]; ses: num
   for (let i = 0; i < k; i++) {
     for (let j = i + 1; j < k; j++) {
       const de = Math.sign(effects[i] - effects[j]);
-      const dv = Math.sign(ses[i] * ses[i] - ses[j] * ses[j]);
+      const dv = Math.sign(ses[i] - ses[j]); // SE > 0, so variance order = SE order (no squaring overflow)
       if (de === 0) tiesEffect++;
       if (dv === 0) tiesVariance++;
       const s = de * dv;
@@ -94,11 +99,18 @@ export function computeBeggMazumdarTrimFill(input: { effects: number[]; ses: num
   // Kendall tau-b: tie pairs leave the denominator (sweep 186).
   const pairs = (k * (k - 1)) / 2;
   const tauDenom = Math.sqrt((pairs - tiesEffect) * (pairs - tiesVariance));
-  const beggTau = tauDenom > 0 ? (concordant - discordant) / tauDenom : 0;
+  // Tau is undefined (not 0) when every effect or every SE is tied.
+  const beggTau = tauDenom > 0 ? (concordant - discordant) / tauDenom : null;
 
   // Decide which side is over-represented, then work in signed space
   // where the excess is positive (missing studies on the left).
+  if (!Number.isFinite(orig.mu) || !Number.isFinite(orig.se)) {
+    return { ok: false, error: "Pooled effect overflowed; rescale the effects/SEs to a smaller magnitude." };
+  }
   const centered = effects.map((e) => e - orig.mu);
+  if (centered.some((d) => !Number.isFinite(d))) {
+    return { ok: false, error: "Effect range overflowed; rescale the effects to a smaller magnitude." };
+  }
   const ranks = ranksAbs(centered);
   const tPos = centered.reduce((s, d, i) => s + (d > 0 ? ranks[i] : 0), 0);
   const expected = (k * (k + 1)) / 4;
@@ -147,7 +159,7 @@ export function computeBeggMazumdarTrimFill(input: { effects: number[]; ses: num
     rows: [
       ["Studies (k)", String(k)],
       ["Original pooled effect (SE)", `${orig.mu.toFixed(4)} (${orig.se.toFixed(4)})`],
-      ["Begg-Mazumdar Kendall tau", beggTau.toFixed(4)],
+      ["Begg-Mazumdar Kendall tau", beggTau === null ? "undefined (all effects or all SEs tied)" : beggTau.toFixed(4)],
       ["Imputed missing studies (k0)", k0 === 0 ? "0" : `${k0} on the ${side}`],
       ["Adjusted pooled effect (SE)", `${adjustedMu.toFixed(4)} (${adjustedSe.toFixed(4)})`],
       ["Adjusted 95% CI", `${(adjustedMu - z * adjustedSe).toFixed(4)} to ${(adjustedMu + z * adjustedSe).toFixed(4)}`],

@@ -21,7 +21,7 @@ export function BeggMazumdarTrimFillPanel({ onCreateTable }: { onCreateTable?: (
       ) : (
         <>
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="trimfill-output">
-            k0={result.k0} | adjusted={result.adjustedMu.toFixed(3)} | tau={result.beggTau.toFixed(3)}
+            k0={result.k0} | adjusted={result.adjustedMu.toFixed(3)} | tau={result.beggTau?.toFixed(3) ?? 'undefined'}
           </div>
           {onCreateTable && <div className="flex justify-end"><Button variant="accent" data-testid="trimfill-insert-btn" onClick={() => onCreateTable(result.tableData)}>Insert Table</Button></div>}
         </>
