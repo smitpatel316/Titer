@@ -2254,6 +2254,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Bateman oral t_max/C_max/AUC (with ka=ke limit), flip-flop absorption kinetics check and Wagner-Nelson fraction-absorbed profile.",
     keywords: ["bateman", "flip-flop", "wagner-nelson", "oral", "absorption", "tmax", "bioavailability"],
   },
+  // Batch 81 (S2-175/176, D4-112/113 — Roadmap v12 Track V12-B)
+  {
+    id: "steigers-dependent-corr",
+    title: "Dependent Correlations (Williams & Steiger)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Overlapping Williams t / Steiger Z and non-overlapping Pearson-Filon / Steiger Z tests for dependent correlations.",
+    keywords: ["steiger", "williams", "dependent", "correlation", "overlapping", "fisher-z"],
+  },
+  {
+    id: "diagnostic-net-benefit-nnt",
+    title: "Screening NNS & Clinical Threshold Utility",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Number Needed to Screen (NNS), workups per true case (NND), false-positive burden and decision-threshold net benefit utility.",
+    keywords: ["nns", "nnd", "screening", "utility", "net benefit", "threshold", "ppv"],
+  },
+  {
+    id: "chromatin-chip-enrichment",
+    title: "ChIP-qPCR % Input, Fold & Spike-In Scaling",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "ChIP-qPCR dilution-adjusted % Input, fold enrichment over IgG control and Orlando ChIP-Rx spike-in normalization factor.",
+    keywords: ["chip", "chip-qpcr", "chip-rx", "percent input", "fold enrichment", "spike-in", "chromatin"],
+  },
+  {
+    id: "toxicology-margin-ti",
+    title: "Toxicology TI/CSF, Exposure MoS & hERG Margin",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Therapeutic Index / Certain Safety Factor, NOAEL exposure Margin of Safety and Redfern hERG IC50 / free C_max QT safety margin.",
+    keywords: ["toxicology", "therapeutic index", "csf", "mos", "noael", "herg", "qt", "safety margin"],
+  },
 ];
 
 export function searchWorkbenchTools(

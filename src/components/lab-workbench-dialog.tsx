@@ -146,6 +146,11 @@ import { WinRatioHierarchicalPanel } from "./win-ratio-hierarchical-panel";
 import { BayesFactorProportionPanel } from "./bayes-factor-proportion-panel";
 import { MembraneLipidCmcDialog } from "./membrane-lipid-cmc-dialog";
 import { BioavailabilityFlipFlopDialog } from "./bioavailability-flip-flop-dialog";
+// Batch 81 wiring (S2-175/176, D4-112/113 — Roadmap v12 Track V12-B).
+import { SteigersDependentCorrPanel } from "./steigers-dependent-corr-panel";
+import { DiagnosticNetBenefitNntPanel } from "./diagnostic-net-benefit-nnt-panel";
+import { ChromatinChipEnrichmentDialog } from "./chromatin-chip-enrichment-dialog";
+import { ToxicologyMarginTiDialog } from "./toxicology-margin-ti-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -470,6 +475,10 @@ export function LabWorkbenchDialog({
         return <WinRatioHierarchicalPanel onCreateTable={createTable("Hierarchical Win Ratio")} />;
       case "bayes-factor-proportion":
         return <BayesFactorProportionPanel onCreateTable={createTable("Bayes Factor")} />;
+      case "steigers-dependent-corr":
+        return <SteigersDependentCorrPanel onCreateTable={createTable("Dependent Correlations")} />;
+      case "diagnostic-net-benefit-nnt":
+        return <DiagnosticNetBenefitNntPanel onCreateTable={createTable("Screening NNS & Utility")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1350,6 +1359,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "bioavailability-flip-flop"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Oral PK & Flip-Flop")}
+      />
+      <ChromatinChipEnrichmentDialog
+        open={openDialogId === "chromatin-chip-enrichment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ChIP-qPCR & Spike-In")}
+      />
+      <ToxicologyMarginTiDialog
+        open={openDialogId === "toxicology-margin-ti"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Toxicology Safety Margins")}
       />
     </>
   );
