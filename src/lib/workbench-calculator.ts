@@ -214,6 +214,10 @@ import { computeClsiEp05Precision } from "../stats/grouped/clsi-ep05-precision";
 import { computeFunnelPublicationBias } from "../stats/column/funnel-egger-bias";
 import { computeIsrCompliance, computeLcmsCarryover, computeMatrixRecovery } from "./lcms-matrix-recovery-calc";
 import { computeDwellVolume, computeGradientScale, computeMobilePhasePrep } from "./chromatography-gradient-calc";
+import { computeClsiEp06Linearity } from "../stats/xy/clsi-ep06-linearity";
+import { computePCurveEvidential } from "../stats/column/p-curve-evidential";
+import { computeDeltaTmShift, computeDsfMeltTm, computeDsfVanthoff } from "./thermal-shift-dsf-calc";
+import { computeFrictionalRatio, computeS20wCorrection, computeSvedbergMw } from "./auc-sedimentation-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -760,6 +764,13 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   ] },
   "lcms-matrix-recovery": { mode: "matrix-recovery", neatArea: 10000, postSpikeArea: 8500, preSpikeArea: 6800 },
   "chromatography-gradient": { mode: "scale", len1Mm: 150, id1Mm: 4.6, dp1Um: 5, flow1MlMin: 1, gradTime1Min: 20, injVol1Ul: 20, len2Mm: 50, id2Mm: 2.1, dp2Um: 1.7 },
+  "clsi-ep06-linearity": { adlPct: 10, rows: [
+    { x: 10, y: 10.2 }, { x: 20, y: 19.8 }, { x: 40, y: 40.3 },
+    { x: 60, y: 59.7 }, { x: 80, y: 80.5 }, { x: 100, y: 99.6 },
+  ] },
+  "p-curve-evidential": { pValues: [0.001, 0.002, 0.004, 0.007, 0.009, 0.015, 0.021, 0.038] },
+  "thermal-shift-dsf": { mode: "delta-tm", apoTmC: 55, ligandTmC: 60.5, ligandConcUm: 10 },
+  "auc-sedimentation": { mode: "s20w", sObsS: 6.2, bufferDensityGMl: 1.005, bufferViscCp: 1.02, vbarMlG: 0.73 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1399,6 +1410,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dwell") return computeDwellVolume(input as never);
         if (mode === "mobile-phase") return computeMobilePhasePrep(input as never);
         return computeGradientScale(input as never);
+      }
+      case "clsi-ep06-linearity": return computeClsiEp06Linearity(input as never);
+      case "p-curve-evidential": return computePCurveEvidential(arr(input.pValues, "pValues"));
+      case "thermal-shift-dsf": {
+        const mode = modeOf(input, ["melt-tm", "delta-tm", "vanthoff"], "melt-tm");
+        if (mode === "delta-tm") return computeDeltaTmShift(input as never);
+        if (mode === "vanthoff") return computeDsfVanthoff(input as never);
+        return computeDsfMeltTm(input as never);
+      }
+      case "auc-sedimentation": {
+        const mode = modeOf(input, ["s20w", "svedberg-mw", "frictional"], "s20w");
+        if (mode === "svedberg-mw") return computeSvedbergMw(input as never);
+        if (mode === "frictional") return computeFrictionalRatio(input as never);
+        return computeS20wCorrection(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
