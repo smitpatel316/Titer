@@ -262,6 +262,10 @@ import { computeMannWhitneyHodges } from "../stats/column/mann-whitney-hodges-ci
 import { computePrecisionMeanN, computePrecisionPropN, computeTypeSMError } from "../stats/column/cohen-d-power-precision";
 import { computeFdaHedMrsd as computeSpeciesFdaHedMrsd, computeHumanBsaDose, computeMabelStartingDose } from "./allometric-dose-hed-calc";
 import { computeCsclDensityFromRi, computeKFactorRunTime, computeSucroseDensity } from "./centrifuge-sucrose-gradient-calc";
+import { computeStuartMaxwell } from "../stats/column/mcnemar-stuart-maxwell";
+import { computeCalibrationRecalibration } from "../stats/column/brier-net-benefit-dca";
+import { computeBraggResolution, computeCryoEmGridDensity, computeMatthewsCoeff } from "./crystallography-matthews-calc";
+import { computeBlackLeffResponse, computeFunctionalKb, computeSchildRegression as computeRadioligandSchild } from "./radioligand-cheng-ki-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1031,6 +1035,32 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "centrifuge-sucrose-gradient": {
     mode: "sucrose-density",
     pctWw: 20,
+  },
+  "mcnemar-stuart-maxwell": {
+    matrix: [[20, 5, 1], [2, 18, 4], [0, 3, 22]],
+  },
+  "brier-net-benefit-dca": {
+    pairs: [
+      { prob: 0.1, outcome: 0 }, { prob: 0.2, outcome: 0 }, { prob: 0.25, outcome: 0 },
+      { prob: 0.3, outcome: 1 }, { prob: 0.4, outcome: 0 }, { prob: 0.55, outcome: 1 },
+      { prob: 0.65, outcome: 1 }, { prob: 0.7, outcome: 0 }, { prob: 0.8, outcome: 1 },
+      { prob: 0.9, outcome: 1 },
+    ],
+  },
+  "crystallography-matthews": {
+    mode: "matthews-vm",
+    unitCellVolumeA3: 500000,
+    zSymmetryOps: 4,
+    mwDa: 50000,
+    copiesInAsu: 1,
+  },
+  "radioligand-cheng-ki": {
+    mode: "schild-pa2",
+    points: [
+      { concM: 1e-9, doseRatio: 2 },
+      { concM: 1e-8, doseRatio: 11 },
+      { concM: 1e-7, doseRatio: 101 },
+    ],
   },
 };
 
@@ -1845,6 +1875,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "cscl-ri") return computeCsclDensityFromRi(input as never);
         if (mode === "k-factor-scale") return computeKFactorRunTime(input as never);
         return computeSucroseDensity(input as never);
+      }
+      case "mcnemar-stuart-maxwell": return computeStuartMaxwell(input as never);
+      case "brier-net-benefit-dca": return computeCalibrationRecalibration(input as never);
+      case "crystallography-matthews": {
+        const mode = modeOf(input, ["matthews-vm", "bragg-resolution", "cryoem-grid"], "matthews-vm");
+        if (mode === "bragg-resolution") return computeBraggResolution(input as never);
+        if (mode === "cryoem-grid") return computeCryoEmGridDensity(input as never);
+        return computeMatthewsCoeff(input as never);
+      }
+      case "radioligand-cheng-ki": {
+        const mode = modeOf(input, ["schild-pa2", "functional-kb", "black-leff"], "schild-pa2");
+        if (mode === "functional-kb") return computeFunctionalKb(input as never);
+        if (mode === "black-leff") return computeBlackLeffResponse(input as never);
+        return computeRadioligandSchild(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

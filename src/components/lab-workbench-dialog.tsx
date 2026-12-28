@@ -121,6 +121,11 @@ import { MannWhitneyHodgesCiPanel } from "./mann-whitney-hodges-ci-panel";
 import { CohenDPowerPrecisionPanel } from "./cohen-d-power-precision-panel";
 import { AllometricDoseHedDialog } from "./allometric-dose-hed-dialog";
 import { CentrifugeSucroseGradientDialog } from "./centrifuge-sucrose-gradient-dialog";
+// Batch 76 wiring (S2-165/166, D4-102/103 — Roadmap v10 Track V10-C completion).
+import { McnemarStuartMaxwellPanel } from "./mcnemar-stuart-maxwell-panel";
+import { BrierNetBenefitDcaPanel } from "./brier-net-benefit-dca-panel";
+import { CrystallographyMatthewsDialog } from "./crystallography-matthews-dialog";
+import { RadioligandChengKiDialog } from "./radioligand-cheng-ki-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -425,6 +430,10 @@ export function LabWorkbenchDialog({
         return <MannWhitneyHodgesCiPanel onCreateTable={createTable("Mann-Whitney HL CI")} />;
       case "cohen-d-power-precision":
         return <CohenDPowerPrecisionPanel onCreateTable={createTable("Precision / Type S&M")} />;
+      case "mcnemar-stuart-maxwell":
+        return <McnemarStuartMaxwellPanel onCreateTable={createTable("Stuart-Maxwell / Bhapkar")} />;
+      case "brier-net-benefit-dca":
+        return <BrierNetBenefitDcaPanel onCreateTable={createTable("Brier & Recalibration")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1255,6 +1264,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "centrifuge-sucrose-gradient"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Gradient & k-factor")}
+      />
+      <CrystallographyMatthewsDialog
+        open={openDialogId === "crystallography-matthews"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Matthews & Cryo-EM")}
+      />
+      <RadioligandChengKiDialog
+        open={openDialogId === "radioligand-cheng-ki"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Schild & Black-Leff")}
       />
     </>
   );
