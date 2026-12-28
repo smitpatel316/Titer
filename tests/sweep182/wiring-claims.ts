@@ -99,11 +99,15 @@ check("every npm-test-chained test:* script has a scoped-gate leg", () => {
 
 check("whats-new newest hub count and roadmap v5 wiring note agree with registry", () => {
   const whatsNew = src("src/lib/whats-new.ts");
-  // Sweep 184: the newest entry is historical (2.32.0 shipped at 188;
-  // Batches 61-68 are unreleased on main at 220). Equality with the
-  // registry forced retro-editing that entry — pin title/body
-  // agreement and no overclaim beyond the registry instead.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.31.0"'));
+  // Sweep 184: the newest entry is historical (it describes its own
+  // release; newer batches may be unreleased on main). Equality with
+  // the registry forced retro-editing shipped entries — pin title/body
+  // agreement and no overclaim beyond the registry instead. Slice the
+  // newest entry generically (first to second version:) so the pin
+  // does not span older entries as releases land (sweep 186 lane A).
+  const firstVersion = whatsNew.indexOf('version: "');
+  const secondVersion = whatsNew.indexOf('version: "', firstVersion + 1);
+  const newest = whatsNew.slice(firstVersion, secondVersion);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "whats-new hub count claim missing");
