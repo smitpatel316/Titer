@@ -342,6 +342,10 @@ import { computePetoOddsMetaRare } from "../stats/contingency/peto-odds-meta-rar
 import { computeWilsonNewcombeDiff } from "../stats/contingency/wilson-newcombe-diff";
 import { computeCleavedBandImac, computeTempTimeScaling, computeTevMolarRatio } from "./protease-cleavage-tev-calc";
 import { computeInjectionVolSafety, computeTroughIntervalIc90, computeVitrealThalfMw } from "./ocular-intravitreal-pk-calc";
+import { computeMantelProcrustesRv } from "../stats/multiple/mantel-procrustes-rv";
+import { computeAcceptanceSamplingAql } from "../stats/contingency/acceptance-sampling-aql";
+import { computeCfuEfficiencyLib, computeLiAcPegMix, computeOd600HarvestPrep } from "./yeast-transformation-liac-calc";
+import { computeCvwrSampleSize, computeEmaWidenedLimits, computeFdaRsabeBound } from "./bioequivalence-rsabe-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1674,6 +1678,28 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     mwKda: 150,
     species: "human",
   },
+  "mantel-procrustes-rv": {
+    x: [[1, 2], [2, 4], [3, 6], [4, 8], [5, 9]],
+    y: [[1.1, 0.5], [1.9, 1.2], [3.1, 1.8], [3.8, 2.5], [5.2, 3.1]],
+  },
+  "acceptance-sampling-aql": {
+    n: 80,
+    c: 2,
+    aqlPct: 1.0,
+    ltpdPct: 6.5,
+  },
+  "yeast-transformation-liac": {
+    mode: "liac-peg-mix",
+    reactions: 6,
+    overagePct: 10,
+  },
+  "bioequivalence-rsabe": {
+    mode: "fda-rsabe-bound",
+    gmrPct: 98,
+    ci90LoPct: 86,
+    ci90HiPct: 112,
+    sWr: 0.35,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2796,6 +2822,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "trough-interval-ic90") return computeTroughIntervalIc90(input as never);
         if (mode === "injection-vol-safety") return computeInjectionVolSafety(input as never);
         return computeVitrealThalfMw(input as never);
+      }
+      case "mantel-procrustes-rv": return computeMantelProcrustesRv(input as never);
+      case "acceptance-sampling-aql": return computeAcceptanceSamplingAql(input as never);
+      case "yeast-transformation-liac": {
+        const mode = modeOf(input, ["liac-peg-mix", "od600-harvest-prep", "cfu-efficiency-lib"], "liac-peg-mix");
+        if (mode === "od600-harvest-prep") return computeOd600HarvestPrep(input as never);
+        if (mode === "cfu-efficiency-lib") return computeCfuEfficiencyLib(input as never);
+        return computeLiAcPegMix(input as never);
+      }
+      case "bioequivalence-rsabe": {
+        const mode = modeOf(input, ["fda-rsabe-bound", "ema-widened-limits", "cvwr-sample-size"], "fda-rsabe-bound");
+        if (mode === "ema-widened-limits") return computeEmaWidenedLimits(input as never);
+        if (mode === "cvwr-sample-size") return computeCvwrSampleSize(input as never);
+        return computeFdaRsabeBound(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

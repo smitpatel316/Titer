@@ -668,6 +668,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/contingency/wilson-newcombe-diff.ts:parseStrictFinite": "one panel field",
   "src/lib/protease-cleavage-tev-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/ocular-intravitreal-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/multiple/mantel-procrustes-rv.ts:parsePairedBlocksText": "one pasted panel table/list",
+  "src/stats/contingency/acceptance-sampling-aql.ts:parseStrictFinite": "one panel field",
+  "src/lib/yeast-transformation-liac-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/bioequivalence-rsabe-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
