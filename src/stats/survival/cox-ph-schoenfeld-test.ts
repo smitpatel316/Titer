@@ -208,7 +208,11 @@ export function fitCoxSchoenfeldTest(rows: CoxPhRow[]): CoxSchoenfeldResult {
   const schoenfeldChiSq = denom > 0 ? (num * num) / denom : 0;
   const pPhTest = Math.max(0, Math.min(1, 1 - centralChiSquareCdf(schoenfeldChiSq, 1)));
   const phStatus =
-    pPhTest < 0.05 ? "PH Violated (Time-Varying HR)" : "PH Assumption Holds";
+    sumDt2 === 0
+      ? "PH Test Not Applicable (all event times tied)"
+      : pPhTest < 0.05
+        ? "PH Violated (Time-Varying HR)"
+        : "PH Assumption Holds";
   const fmtP = pPhTest < 1e-4 && pPhTest > 0 ? pPhTest.toExponential(2) : pPhTest.toFixed(4);
 
   const tableData: TableData = {

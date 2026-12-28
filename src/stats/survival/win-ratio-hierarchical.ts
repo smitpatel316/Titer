@@ -154,7 +154,9 @@ export function computeWinRatioHierarchical(input: { patients: WinRatioPatient[]
   const varW = sWW1 / nT + sWW2 / nC;
   const varL = sLL1 / nT + sLL2 / nC;
   const covWL = sWL1 / nT + sWL2 / nC;
-  const varLogWr = Math.max(1e-12, varW / (pW * pW) + varL / (pL * pL) - (2 * covWL) / (pW * pL));
+  const varLogWr = varW / (pW * pW) + varL / (pL * pL) - (2 * covWL) / (pW * pL);
+  if (!(varLogWr > 0) || !Number.isFinite(varLogWr))
+    return { ok: false, error: "Bebu-Lachin variance estimate is zero (every patient has identical win/loss proportions); no finite SE/CI exists." };
   const seLogWr = Math.sqrt(varLogWr);
   const logWr = Math.log(winRatio);
   const ciLo = Math.exp(logWr - 1.959964 * seLogWr);

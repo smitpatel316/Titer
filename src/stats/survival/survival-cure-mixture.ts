@@ -157,7 +157,7 @@ export function computeMixtureCureModel(input: {
       for (let i = 0; i < n; i++) sumWTk += w[i] * Math.pow(obs[i].time, k);
       lambda = Math.max(1e-8, Math.pow(sumWTk / nEvents, 1 / k));
     }
-    if (Math.abs(pi - prevPi) < 1e-8 && Math.abs(lambda - prevLam) < 1e-8 && Math.abs(k - prevK) < 1e-8) break;
+    if (Math.abs(pi - prevPi) < 1e-8 && Math.abs(lambda - prevLam) < 1e-8 * Math.max(lambda, prevLam) && Math.abs(k - prevK) < 1e-8) break;
   }
 
   let logLik = 0;

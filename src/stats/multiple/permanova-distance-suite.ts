@@ -212,7 +212,8 @@ export function analyzePermanova(input: {
     }
     let ssW = 0;
     for (let g = 0; g < kGroups; g++) ssW += gSum[g] / groupCounts[g];
-    const ssB = Math.max(0, ssTotal - ssW);
+    const ssBRaw = ssTotal - ssW;
+    const ssB = ssBRaw < 0 && ssBRaw > -1e-12 * Math.max(ssTotal, 1e-300) ? 0 : ssBRaw;
     const msB = ssB / dfBetween;
     const msW = ssW / dfWithin;
     // Exact-zero tests only: pseudo-F is scale-invariant, so absolute
@@ -236,7 +237,8 @@ export function analyzePermanova(input: {
       perm[j] = tmp;
     }
     const pf = evalPseudoF(perm);
-    if (pf.f >= obs.f - 1e-12 * Math.max(1, Math.abs(obs.f))) extreme++;
+    const tol = Number.isFinite(obs.f) ? 1e-12 * Math.max(1, Math.abs(obs.f)) : 0;
+    if (pf.f >= obs.f - tol) extreme++;
   }
   const pValue = (extreme + 1) / (nPerm + 1);
 

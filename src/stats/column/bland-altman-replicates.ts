@@ -85,6 +85,7 @@ export function computeBlandAltmanReplicates(input: { rows: ReplicatePairRow[] }
   const s2Between = Math.max(0, (msBetween - msWithin) / m0);
   const s2Total = s2Within + s2Between;
   const sdTotal = Math.sqrt(s2Total);
+  if (!(sdTotal > 0)) return { ok: false, error: "All differences are identical; limits of agreement are degenerate." };
   const loaLo = bias - 1.96 * sdTotal;
   const loaHi = bias + 1.96 * sdTotal;
   const rcWithin = 2.77 * Math.sqrt(s2Within);

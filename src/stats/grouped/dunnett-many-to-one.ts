@@ -318,9 +318,7 @@ export function computeDunnettManyToOne(input: {
     const adjPValue =
       alternative === "two-sided"
         ? Math.max(0, Math.min(1, 1 - dunnettCdf(statForP, df, lambdas, as, "two-sided")))
-        : statForP <= 0
-          ? 1
-          : Math.max(0, Math.min(1, 1 - dunnettCdf(statForP, df, lambdas, as, alternative)));
+        : Math.max(0, Math.min(1, 1 - dunnettCdf(statForP, df, lambdas, as, alternative)));
     return {
       treatment,
       control: controlName,

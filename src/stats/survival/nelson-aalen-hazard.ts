@@ -124,6 +124,8 @@ export function computeNelsonAalen(input: {
   }
 
   const times = [...byTime.keys()].sort((a, b) => a - b);
+  if (horizon !== undefined && horizon > times[times.length - 1])
+    return { ok: false, error: "Horizon is beyond the last observed time; cumulative hazard there is not identified by the data." };
   let atRisk = rows.length;
   let cumH = 0;
   let varH = 0;

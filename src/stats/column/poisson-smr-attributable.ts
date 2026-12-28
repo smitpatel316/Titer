@@ -171,7 +171,7 @@ export function computeSmrByar(input: { observed: number; expected: number; alph
       ["Exact CI high", exactHi.toFixed(4), `${((1 - alpha) * 100).toFixed(0)}% Ulm`],
       ["Byar CI low", byarLo.toFixed(4), "Wilson-Hilferty"],
       ["Byar CI high", byarHi.toFixed(4), "Wilson-Hilferty"],
-      ["Exact two-sided p", pValue < 0.0001 ? "<0.0001" : pValue.toFixed(4), "Poisson exact"],
+      [observed > 500 || expected > 500 ? "Two-sided p (normal approx.)" : "Exact two-sided p", pValue < 0.0001 ? "<0.0001" : pValue.toFixed(4), observed > 500 || expected > 500 ? "Normal approximation (O or E > 500)" : "Poisson exact"],
     ],
   };
   return { ok: true, smr, exactLo, exactHi, byarLo, byarHi, pValue, tableData };

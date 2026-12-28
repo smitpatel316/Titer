@@ -217,7 +217,7 @@ export function computeMetaHksjPrediction(input: {
     if (qStat > k - 1) {
       let lo = 0;
       let hi = Math.max(1e-6, (qStat - (k - 1)) / fe.sw);
-      while (qOf(hi).q > k - 1 && hi < 1e12) hi *= 2;
+      for (let dbl = 0; dbl < 300 && qOf(hi).q > k - 1; dbl++) hi *= 2;
       for (let iter = 0; iter < 80; iter++) {
         const mid = 0.5 * (lo + hi);
         if (qOf(mid).q > k - 1) lo = mid;
@@ -254,9 +254,9 @@ export function computeMetaHksjPrediction(input: {
     columns: ["Metric", "Value", "Note"],
     rows: [
       ["Pooled estimate", estimate.toFixed(4), `${est} (k=${k})`],
-      ["HKSJ 95% CI", `[${hksjLo.toFixed(4)}, ${hksjHi.toFixed(4)}]`, `t(${k - 1}), q_KH=${qKh.toFixed(3)}`],
+      [`HKSJ ${((1 - alpha) * 100).toFixed(0)}% CI`, `[${hksjLo.toFixed(4)}, ${hksjHi.toFixed(4)}]`, `t(${k - 1}), q_KH=${qKh.toFixed(3)}`],
       ["Standard RE CI", `[${dlLo.toFixed(4)}, ${dlHi.toFixed(4)}]`, `SE=${seDl.toFixed(4)}`],
-      ["95% Prediction Interval", piLo === null ? "—" : `[${piLo.toFixed(4)}, ${piHi!.toFixed(4)}]`, k >= 3 ? `t(${k - 2})` : "Needs k>=3"],
+      [`${((1 - alpha) * 100).toFixed(0)}% Prediction Interval`, piLo === null ? "—" : `[${piLo.toFixed(4)}, ${piHi!.toFixed(4)}]`, k >= 3 ? `t(${k - 2})` : "Needs k>=3"],
       ["τ² / I²", `${tau2.toFixed(4)} / ${i2.toFixed(1)}%`, `Q=${qStat.toFixed(3)} (p=${qPValue.toFixed(4)})`],
     ],
   };
