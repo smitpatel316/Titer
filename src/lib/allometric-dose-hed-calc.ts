@@ -29,7 +29,8 @@ export function computeFdaHedMrsd(input: {
   humanWeightKg?: number;
 }): { ok: true; hedMgKg: number; mrsdMgKg: number; mrsdTotalMg: number; kmAnimal: number; tableData: TableData } | { ok: false; error: string } {
   const { species, noaelMgKg, safetyFactor = 10, humanWeightKg = 60 } = input;
-  if (!(species in FDA_KM)) {
+  // Sweep 185: `in` matches prototype keys ("toString" gave NaN HED).
+  if (!Object.prototype.hasOwnProperty.call(FDA_KM, species)) {
     return { ok: false, error: `species must be one of ${Object.keys(FDA_KM).join(", ")}.` };
   }
   if (![noaelMgKg, safetyFactor, humanWeightKg].every(Number.isFinite) || noaelMgKg <= 0 || safetyFactor < 1 || humanWeightKg <= 0) {

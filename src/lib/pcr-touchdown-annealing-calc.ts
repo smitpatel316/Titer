@@ -48,8 +48,13 @@ export function computePcrAnnealing(input: {
       : polymerase === "phusion"
         ? Math.min(72, minTmC + 3)
         : Math.min(72, minTmC + 1);
-  const recommendedTaC = Math.max(40, baseTa - 1.5 * mismatches);
-  const warning = deltaTmC > 5 ? `Large ΔTm (${deltaTmC.toFixed(1)} °C) between primers.` : null;
+  // Sweep 185: the old silent 40 C floor could recommend annealing
+  // above the lower primer Tm (Tm 30 C, Taq: 25 C floored to 40 C).
+  const recommendedTaC = baseTa - 1.5 * mismatches;
+  const warnings: string[] = [];
+  if (deltaTmC > 5) warnings.push(`Large ΔTm (${deltaTmC.toFixed(1)} °C) between primers.`);
+  if (recommendedTaC < 40) warnings.push(`Recommended Ta (${recommendedTaC.toFixed(1)} °C) is below 40 °C; primer Tm/mismatches make specific annealing unlikely.`);
+  const warning = warnings.length ? warnings.join(" ") : null;
 
   return {
     ok: true,
@@ -89,6 +94,9 @@ export function computeTouchdownSchedule(input: {
   const { startTempC, endTempC, stepPerCycleC, plateauCycles } = input;
   if (![startTempC, endTempC, stepPerCycleC, plateauCycles].every(Number.isFinite)) {
     return { ok: false, error: "All touchdown schedule parameters must be finite numbers." };
+  }
+  if (startTempC < 30 || startTempC > 95 || endTempC < 30 || endTempC > 95) {
+    return { ok: false, error: "Touchdown temperatures must lie in [30, 95] °C." };
   }
   if (startTempC <= endTempC || stepPerCycleC <= 0) {
     return { ok: false, error: "startTempC must be > endTempC and stepPerCycleC must be > 0." };

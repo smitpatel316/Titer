@@ -36,6 +36,7 @@ export function computeChipPercentInput(input: {
   const adjustedInputCt = ctInput - Math.log(dilutionFactor) / Math.log(efficiency);
   const deltaCt = adjustedInputCt - ctIp;
   const percentInput = 100 * Math.pow(efficiency, deltaCt);
+  if (!Number.isFinite(percentInput)) return { ok: false, error: "% Input overflowed the finite range; check Ct values." };
   const tableData: TableData = {
     columns: ["Parameter", "Value"],
     rows: [
@@ -69,6 +70,7 @@ export function computeChipFoldEnrichment(input: {
   }
   const deltaCt = ctIgg - ctIp;
   const foldEnrichment = Math.pow(efficiency, deltaCt);
+  if (!Number.isFinite(foldEnrichment)) return { ok: false, error: "Fold enrichment overflowed the finite range; check Ct values." };
   const log2Fold = Math.log2(foldEnrichment);
   const tableData: TableData = {
     columns: ["Parameter", "Value"],
