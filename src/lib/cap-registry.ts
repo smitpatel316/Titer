@@ -696,6 +696,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/rosenbaum-sensitivity-bounds.ts:parseMatchedDifferencesText": "one pasted panel table/list",
   "src/lib/aav-vector-genome-titer-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/plga-microsphere-depot-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/grouped/van-elteren-stratified-wilcoxon.ts:parseStratifiedWilcoxonText": "one pasted panel table/list",
+  "src/stats/grouped/quade-rank-ancova.ts:parseQuadeRowsText": "one pasted panel table/list",
+  "src/lib/organ-chip-perfusion-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/inhaled-dry-powder-blending-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

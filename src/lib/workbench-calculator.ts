@@ -374,6 +374,11 @@ import { computeRosenbaumSensitivity } from "../stats/column/rosenbaum-sensitivi
 import { computeAavGenomeTiter, computeAavCapsidDose, computeAavEmptyFull } from "./aav-vector-genome-titer-calc";
 import { computePlgaLoading, computePlgaHiguchiRelease, computePlgaDepotDose } from "./plga-microsphere-depot-calc";
 
+import { computeVanElteren } from "../stats/grouped/van-elteren-stratified-wilcoxon";
+import { computeQuadeRankAncova } from "../stats/grouped/quade-rank-ancova";
+import { computeChipWallShear, computeChipResidenceTime, computeChipOxygenDelivery } from "./organ-chip-perfusion-calc";
+import { computeDpiBlendRatio, computeDpiEmittedFineDose, computeUsp905AcceptanceValue } from "./inhaled-dry-powder-blending-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1807,6 +1812,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "rosenbaum-sensitivity-bounds": { differences: [2.1,1.4,0.8,3.2,1.1,-0.4,2.6,1.9,0.6,2.8,1.3,0.9], gamma: 1.5 },
   "aav-vector-genome-titer": { mode: "genome-titer", copiesPerUl: 850, dilutionFactor: 10000 },
   "plga-microsphere-depot": { mode: "loading", drugMg: 50, polymerMg: 450, actualLoadingPct: 8 },
+  "van-elteren-stratified-wilcoxon": { strata: [{ a: [5.1,5.4,5.2,5.6], b: [6.1,6.4,6.2,6.6] }, { a: [7.0,7.3,7.1], b: [8.0,8.2,8.4] }] },
+  "quade-rank-ancova": { groups: ['A','A','A','A','B','B','B','B'], x: [1,2,3,4,1,2,3,4], y: [2.1,3.0,4.2,5.1,4.0,5.2,6.1,7.3] },
+  "organ-chip-perfusion": { mode: "wall-shear", flowUlMin: 60, widthMm: 1, heightUm: 100 },
+  "inhaled-dry-powder-blending": { mode: "blend-ratio", doseMg: 25, drugPct: 4 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3027,6 +3036,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "higuchi-release") return computePlgaHiguchiRelease(input as never);
         if (mode === "depot-dose") return computePlgaDepotDose(input as never);
         return computePlgaLoading(input as never);
+      }
+      case "van-elteren-stratified-wilcoxon": return computeVanElteren(input as never);
+      case "quade-rank-ancova": return computeQuadeRankAncova(input as never);
+      case "organ-chip-perfusion": {
+        const mode = modeOf(input, ["wall-shear", "residence-time", "oxygen-delivery"], "wall-shear");
+        if (mode === "residence-time") return computeChipResidenceTime(input as never);
+        if (mode === "oxygen-delivery") return computeChipOxygenDelivery(input as never);
+        return computeChipWallShear(input as never);
+      }
+      case "inhaled-dry-powder-blending": {
+        const mode = modeOf(input, ["blend-ratio", "emitted-fine-dose", "usp905-acceptance"], "blend-ratio");
+        if (mode === "emitted-fine-dose") return computeDpiEmittedFineDose(input as never);
+        if (mode === "usp905-acceptance") return computeUsp905AcceptanceValue(input as never);
+        return computeDpiBlendRatio(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

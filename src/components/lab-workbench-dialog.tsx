@@ -238,6 +238,10 @@ import { DistanceCorrelationSuitePanel } from "./distance-correlation-suite-pane
 import { RosenbaumSensitivityBoundsPanel } from "./rosenbaum-sensitivity-bounds-panel";
 import { AavVectorGenomeTiterDialog } from "./aav-vector-genome-titer-dialog";
 import { PlgaMicrosphereDepotDialog } from "./plga-microsphere-depot-dialog";
+import { VanElterenStratifiedWilcoxonPanel } from "./van-elteren-stratified-wilcoxon-panel";
+import { QuadeRankAncovaPanel } from "./quade-rank-ancova-panel";
+import { OrganChipPerfusionDialog } from "./organ-chip-perfusion-dialog";
+import { InhaledDryPowderBlendingDialog } from "./inhaled-dry-powder-blending-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -650,6 +654,10 @@ export function LabWorkbenchDialog({
         return <DistanceCorrelationSuitePanel onCreateTable={createTable("Distance Correlation")} />;
       case "rosenbaum-sensitivity-bounds":
         return <RosenbaumSensitivityBoundsPanel onCreateTable={createTable("Rosenbaum Sensitivity")} />;
+      case "van-elteren-stratified-wilcoxon":
+        return <VanElterenStratifiedWilcoxonPanel onCreateTable={createTable("Van Elteren Test")} />;
+      case "quade-rank-ancova":
+        return <QuadeRankAncovaPanel onCreateTable={createTable("Quade Rank ANCOVA")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1750,6 +1758,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "plga-microsphere-depot"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PLGA Microsphere Depot")}
+      />
+      <OrganChipPerfusionDialog
+        open={openDialogId === "organ-chip-perfusion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Organ-Chip Perfusion")}
+      />
+      <InhaledDryPowderBlendingDialog
+        open={openDialogId === "inhaled-dry-powder-blending"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DPI Blend & Uniformity")}
       />
     </>
   );

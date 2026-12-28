@@ -2962,6 +2962,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "PLGA microsphere theoretical loading and encapsulation efficiency, Higuchi release t50/t90, and depot dose sizing.",
     keywords: ["plga", "microsphere", "depot", "higuchi", "encapsulation", "loading", "sustained release"],
   },
+  {
+    id: "van-elteren-stratified-wilcoxon",
+    title: "Van Elteren Stratified Wilcoxon Test",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Van Elteren stratified Wilcoxon rank-sum test with 1/(N+1) stratum weights and tie-corrected variance.",
+    keywords: ["van elteren", "stratified wilcoxon", "rank sum", "strata", "nonparametric"],
+  },
+  {
+    id: "quade-rank-ancova",
+    title: "Quade Rank ANCOVA",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Quade rank analysis of covariance: ranked outcome regressed on ranked covariate, group F test on residuals.",
+    keywords: ["quade", "rank ancova", "covariate", "nonparametric ancova", "residuals"],
+  },
+  {
+    id: "organ-chip-perfusion",
+    title: "Organ-Chip Shear, Residence & Oxygen",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Organ-chip rectangular-channel wall shear stress, mean residence time, and oxygen delivery per million cells.",
+    keywords: ["organ chip", "microfluidics", "shear stress", "perfusion", "residence time", "oxygen"],
+  },
+  {
+    id: "inhaled-dry-powder-blending",
+    title: "DPI Blend, Emitted Dose & USP <905>",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Dry-powder inhaler carrier/fines blend ratio, emitted and fine particle dose, and USP <905> acceptance value.",
+    keywords: ["dpi", "dry powder", "inhaler", "lactose carrier", "fine particle", "usp 905", "content uniformity"],
+  },
 ];
 
 export function searchWorkbenchTools(
