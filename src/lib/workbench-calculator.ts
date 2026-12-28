@@ -210,6 +210,10 @@ import { computeDrugSynergy } from "../stats/xy/bliss-loewe-synergy";
 import { detectChangepoints } from "../stats/xy/poisson-changepoint-pelt";
 import { computeEncapsulationLoading, computeKorsmeyerPeppas, computeNanoparticleDose } from "./nanoparticle-encapsulation-calc";
 import { computeAnisotropyPolarization, computePerrinHydrodynamics, fitAnisotropyKd } from "./fluorescence-anisotropy-calc";
+import { computeClsiEp05Precision } from "../stats/grouped/clsi-ep05-precision";
+import { computeFunnelPublicationBias } from "../stats/column/funnel-egger-bias";
+import { computeIsrCompliance, computeLcmsCarryover, computeMatrixRecovery } from "./lcms-matrix-recovery-calc";
+import { computeDwellVolume, computeGradientScale, computeMobilePhasePrep } from "./chromatography-gradient-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -744,6 +748,18 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "poisson-changepoint": { values: [3, 2, 4, 3, 2, 3, 14, 16, 15, 13, 17, 15], model: "poisson", minSegLen: 3 },
   "nanoparticle-encapsulation": { mode: "ee-dl", totalDrugMg: 10, freeDrugMg: 1.5, carrierMg: 76.5 },
   "fluorescence-anisotropy": { mode: "anisotropy", iParallel: 1500, iPerp: 1000, gFactor: 1, rFree: 0.04, rBound: 0.2 },
+  "clsi-ep05-precision": { rows: [
+    { day: "D1", value: 100.2 }, { day: "D1", value: 101.1 },
+    { day: "D2", value: 102.4 }, { day: "D2", value: 101.9 },
+    { day: "D3", value: 98.7 }, { day: "D3", value: 99.5 },
+  ] },
+  "funnel-egger-bias": { studies: [
+    { study: "S1", effect: 0.12, se: 0.08 }, { study: "S2", effect: 0.15, se: 0.10 },
+    { study: "S3", effect: 0.22, se: 0.14 }, { study: "S4", effect: 0.35, se: 0.20 },
+    { study: "S5", effect: 0.58, se: 0.28 },
+  ] },
+  "lcms-matrix-recovery": { mode: "matrix-recovery", neatArea: 10000, postSpikeArea: 8500, preSpikeArea: 6800 },
+  "chromatography-gradient": { mode: "scale", len1Mm: 150, id1Mm: 4.6, dp1Um: 5, flow1MlMin: 1, gradTime1Min: 20, injVol1Ul: 20, len2Mm: 50, id2Mm: 2.1, dp2Um: 1.7 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1369,6 +1385,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "kd-fit") return fitAnisotropyKd(input as never);
         if (mode === "perrin") return computePerrinHydrodynamics(input as never);
         return computeAnisotropyPolarization(input as never);
+      }
+      case "clsi-ep05-precision": return computeClsiEp05Precision(arr(input.rows, "rows"));
+      case "funnel-egger-bias": return computeFunnelPublicationBias(arr(input.studies, "studies"));
+      case "lcms-matrix-recovery": {
+        const mode = modeOf(input, ["matrix-recovery", "carryover", "isr"], "matrix-recovery");
+        if (mode === "carryover") return computeLcmsCarryover(input as never);
+        if (mode === "isr") return computeIsrCompliance(input as never);
+        return computeMatrixRecovery(input as never);
+      }
+      case "chromatography-gradient": {
+        const mode = modeOf(input, ["scale", "dwell", "mobile-phase"], "scale");
+        if (mode === "dwell") return computeDwellVolume(input as never);
+        if (mode === "mobile-phase") return computeMobilePhasePrep(input as never);
+        return computeGradientScale(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
