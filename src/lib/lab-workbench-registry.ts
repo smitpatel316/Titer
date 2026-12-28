@@ -1924,6 +1924,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Oxygen transfer rate (OTR) from kLa, impeller gassed/ungassed power draw (P/V, tip speed) and geometrically similar scale-up.",
     keywords: ["kla", "otr", "bioprocess", "bioreactor", "impeller", "scale-up", "oxygen", "pv"],
   },
+  // Batch 71 (S2-155/156, D4-92/93 — Roadmap v9 Track V9-A launch)
+  {
+    id: "dunnett-many-to-one",
+    title: "Dunnett Many-to-One Comparisons",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact equicorrelated multivariate-t Dunnett comparisons vs a single control group with simultaneous CIs and adjusted p-values.",
+    keywords: ["dunnett", "many-to-one", "control", "multiple comparisons", "simultaneous ci", "anova"],
+  },
+  {
+    id: "diagnostic-odds-bivariate",
+    title: "DTA Meta-Analysis (DOR, Se/Sp & SROC)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Diagnostic test accuracy meta-analysis with DerSimonian-Laird pooled DOR, Se/Sp, LR+/LR-, I²/τ² and Moses-Littenberg SROC Q*.",
+    keywords: ["dta", "diagnostic", "meta-analysis", "dor", "sroc", "sensitivity", "specificity", "likelihood"],
+  },
+  {
+    id: "pcr-touchdown-annealing",
+    title: "PCR Annealing, Touchdown Ramp & Master Mix",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Polymerase-specific annealing Ta (Taq/Phusion/Q5), touchdown ramp schedules and overage-adjusted PCR master-mix recipes.",
+    keywords: ["pcr", "touchdown", "annealing", "ta", "phusion", "q5", "taq", "master mix"],
+  },
+  {
+    id: "lipophilicity-logd-pka",
+    title: "logD(pH), pH Solubility & Ligand Efficiency",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Henderson-Hasselbalch logD(pH) for acids/bases/zwitterions, pH-dependent solubility and medicinal-chemistry LE/LLE/LELP metrics.",
+    keywords: ["logd", "logp", "pka", "solubility", "ligand efficiency", "le", "lle", "lelp"],
+  },
 ];
 
 export function searchWorkbenchTools(
