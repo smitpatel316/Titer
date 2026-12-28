@@ -194,6 +194,10 @@ import { computeSpillover, computeStainingIndex } from "./flow-staining-spillove
 import { computeDensitometry } from "./western-densitometry-calc";
 import { computePrimerTm } from "./primer-tm-gc-calc";
 import { computeChengPrusoff as computeKiChengPrusoff, computeMichaelisMenten } from "./michaelis-menten-ki-calc";
+import { fitMultinomialLogit } from "../stats/xy/multinomial-logit-suite";
+import { fitBivariateCopulas } from "../stats/xy/bivariate-copula-kendall";
+import { computeChargeLadder, computeMsAdducts, computePpmError } from "./maldi-ms-adduct-calc";
+import { computeCpaOsmolality, computeStepwiseDilution, computeThawRecovery } from "./freeze-thaw-osmotic-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -679,6 +683,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "western-densitometry": { lanes: [{ name: "Ctrl 1", target: 1200, loading: 1000, control: true }, { name: "Treat A", target: 2400, loading: 1050 }], background: 100 },
   "primer-tm-gc": { sequence: "ATGGCTAGCTAGCTACGATCG", naMm: 50, mgMm: 1.5, primerNm: 250 },
   "michaelis-menten-ki": { vmax: 100, km: 50, substrate: 50, mode: "mm" },
+  "multinomial-logit": { xs: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5], ys: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2] },
+  "bivariate-copula": { xs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ys: [1.1, 2.0, 3.2, 3.9, 5.1, 6.0, 7.1, 8.2, 8.9, 10.1] },
+  "maldi-ms-adduct": { mode: "ladder", neutralMassDa: 1000, polarity: "positive" },
+  "freeze-thaw-osmotic": { mode: "cpa", agent: "dmso", concPct: 10, baseOsmMosmKg: 300 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1248,6 +1256,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         const mode = modeOf(input, ["mm", "ki"], "mm");
         if (mode === "ki") return computeKiChengPrusoff(input as never);
         return computeMichaelisMenten(input as never);
+      }
+      case "multinomial-logit": return fitMultinomialLogit(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "bivariate-copula": return fitBivariateCopulas(arr(input.xs, "xs"), arr(input.ys, "ys"));
+      case "maldi-ms-adduct": {
+        const mode = modeOf(input, ["ladder", "adducts", "ppm"], "ladder");
+        if (mode === "adducts") return computeMsAdducts(input as never);
+        if (mode === "ppm") return computePpmError(input as never);
+        return computeChargeLadder(input as never);
+      }
+      case "freeze-thaw-osmotic": {
+        const mode = modeOf(input, ["cpa", "dilution", "recovery"], "cpa");
+        if (mode === "dilution") return computeStepwiseDilution(input as never);
+        if (mode === "recovery") return computeThawRecovery(input as never);
+        return computeCpaOsmolality(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

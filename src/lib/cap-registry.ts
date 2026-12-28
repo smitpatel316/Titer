@@ -454,6 +454,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/western-densitometry-calc.ts:parseLaneText": "one pasted panel table/list",
   "src/lib/primer-tm-gc-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/michaelis-menten-ki-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/multinomial-logit-suite.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/multinomial-logit-suite.ts:parseMultinomialText": "one pasted panel table/list",
+  "src/stats/xy/bivariate-copula-kendall.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/bivariate-copula-kendall.ts:parsePairText": "one pasted panel table/list",
+  "src/lib/maldi-ms-adduct-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/freeze-thaw-osmotic-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
