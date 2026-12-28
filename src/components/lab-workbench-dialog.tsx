@@ -198,6 +198,10 @@ import { PageTrendRepeatedPanel } from "./page-trend-repeated-panel";
 import { SomersDGoodmanKruskalPanel } from "./somers-d-goodman-kruskal-panel";
 import { ProteinPrecipAmsulfDialog } from "./protein-precip-amsulf-dialog";
 import { DoseProportionalityPkDialog } from "./dose-proportionality-pk-dialog";
+import { TrimmedYuenWelchPanel } from "./trimmed-yuen-welch-panel";
+import { NelsonRunsWaldWolfowitzPanel } from "./nelson-runs-wald-wolfowitz-panel";
+import { IvtMrnaSynthesisDialog } from "./ivt-mrna-synthesis-dialog";
+import { InhalationLungDepositionDialog } from "./inhalation-lung-deposition-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -570,6 +574,10 @@ export function LabWorkbenchDialog({
         return <PageTrendRepeatedPanel onCreateTable={createTable("Page's L Ordered Trend")} />;
       case "somers-d-goodman-kruskal":
         return <SomersDGoodmanKruskalPanel onCreateTable={createTable("Somers' D & Gamma")} />;
+      case "trimmed-yuen-welch":
+        return <TrimmedYuenWelchPanel onCreateTable={createTable("Yuen Trimmed t-Test")} />;
+      case "nelson-runs-wald-wolfowitz":
+        return <NelsonRunsWaldWolfowitzPanel onCreateTable={createTable("Runs & Von Neumann QC")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1570,6 +1578,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "dose-proportionality-pk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PK Dose Proportionality")}
+      />
+      <IvtMrnaSynthesisDialog
+        open={openDialogId === "ivt-mrna-synthesis"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("T7 IVT mRNA Synthesis")}
+      />
+      <InhalationLungDepositionDialog
+        open={openDialogId === "inhalation-lung-deposition"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Inhalation Aerosol FPF")}
       />
     </>
   );

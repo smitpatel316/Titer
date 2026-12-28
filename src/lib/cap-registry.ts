@@ -655,6 +655,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/protein-precip-amsulf-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/dose-proportionality-pk-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/dose-proportionality-pk-calc.ts:parseDoseAucText": "one pasted panel table/list",
+  "src/stats/column/trimmed-yuen-welch.ts:parseTwoSampleTrimmedText": "one pasted panel table/list",
+  "src/stats/column/trimmed-yuen-welch.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/nelson-runs-wald-wolfowitz.ts:parseSequenceValuesText": "one pasted panel table/list",
+  "src/lib/ivt-mrna-synthesis-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/inhalation-lung-deposition-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
