@@ -2188,6 +2188,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "DSC van 't Hoff cooperativity ratio, Gibbs-Helmholtz protein stability curve with T_cold and Brandts-Lin ligand ΔTm→Kd.",
     keywords: ["dsc", "calorimetry", "gibbs-helmholtz", "van 't hoff", "cooperativity", "tm", "cold denaturation"],
   },
+  // Batch 79 (S2-171/172, D4-108/109 — Roadmap v11 Track V11-C completion)
+  {
+    id: "survival-cure-mixture",
+    title: "Mixture Cure Survival Model (EM)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Parametric exponential/Weibull mixture cure model via EM estimating cure fraction π, uncured median, landmark survival and Maller-Zhou plateau.",
+    keywords: ["cure", "survival", "mixture", "weibull", "em", "maller-zhou", "plateau"],
+  },
+  {
+    id: "exact-sign-wilcoxon-signed",
+    title: "Exact Paired Sign & Wilcoxon Signed-Rank",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact binomial sign test, exact DP Wilcoxon signed-rank test (tie-corrected normal fallback), Walsh-average Hodges-Lehmann pseudomedian and Tukey CI.",
+    keywords: ["wilcoxon", "signed-rank", "sign test", "exact", "walsh", "hodges-lehmann", "paired"],
+  },
+  {
+    id: "fermentation-chemostat-monod",
+    title: "Monod Chemostat, Washout & RQ/Pirt Balance",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Steady-state Monod chemostat biomass/substrate, critical washout D_crit/D_opt productivity and respiratory quotient (RQ) / Pirt maintenance balance.",
+    keywords: ["chemostat", "monod", "washout", "fermentation", "rq", "pirt", "bioprocess"],
+  },
+  {
+    id: "iv-infusion-bolus-loading",
+    title: "IV Infusion, Bolus Loading & Post-Infusion",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Constant-rate IV infusion accumulation, exact loading bolus + maintenance rate invariance and post-infusion exponential decay with AUC_0→∞.",
+    keywords: ["infusion", "bolus", "loading dose", "iv", "pk", "auc", "steady state"],
+  },
 ];
 
 export function searchWorkbenchTools(
