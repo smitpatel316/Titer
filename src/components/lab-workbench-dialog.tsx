@@ -141,6 +141,11 @@ import { SurvivalCureMixturePanel } from "./survival-cure-mixture-panel";
 import { ExactSignWilcoxonSignedPanel } from "./exact-sign-wilcoxon-signed-panel";
 import { FermentationChemostatMonodDialog } from "./fermentation-chemostat-monod-dialog";
 import { IvInfusionBolusLoadingDialog } from "./iv-infusion-bolus-loading-dialog";
+// Batch 80 wiring (S2-173/174, D4-110/111 — Roadmap v12 Track V12-A).
+import { WinRatioHierarchicalPanel } from "./win-ratio-hierarchical-panel";
+import { BayesFactorProportionPanel } from "./bayes-factor-proportion-panel";
+import { MembraneLipidCmcDialog } from "./membrane-lipid-cmc-dialog";
+import { BioavailabilityFlipFlopDialog } from "./bioavailability-flip-flop-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -461,6 +466,10 @@ export function LabWorkbenchDialog({
         return <SurvivalCureMixturePanel onCreateTable={createTable("Mixture Cure Model")} />;
       case "exact-sign-wilcoxon-signed":
         return <ExactSignWilcoxonSignedPanel onCreateTable={createTable("Exact Paired Nonparam")} />;
+      case "win-ratio-hierarchical":
+        return <WinRatioHierarchicalPanel onCreateTable={createTable("Hierarchical Win Ratio")} />;
+      case "bayes-factor-proportion":
+        return <BayesFactorProportionPanel onCreateTable={createTable("Bayes Factor")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1331,6 +1340,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "iv-infusion-bolus-loading"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("IV Infusion & Loading")}
+      />
+      <MembraneLipidCmcDialog
+        open={openDialogId === "membrane-lipid-cmc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Detergent CMC & Lipids")}
+      />
+      <BioavailabilityFlipFlopDialog
+        open={openDialogId === "bioavailability-flip-flop"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Oral PK & Flip-Flop")}
       />
     </>
   );

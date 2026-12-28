@@ -2221,6 +2221,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Constant-rate IV infusion accumulation, exact loading bolus + maintenance rate invariance and post-infusion exponential decay with AUC_0→∞.",
     keywords: ["infusion", "bolus", "loading dose", "iv", "pk", "auc", "steady state"],
   },
+  // Batch 80 (S2-173/174, D4-110/111 — Roadmap v12 Track V12-A)
+  {
+    id: "win-ratio-hierarchical",
+    title: "Hierarchical Win Ratio (Bebu-Lachin)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Unmatched Finkelstein-Schoenfeld / Pocock 2-tier hierarchical win ratio, win odds, net benefit and Bebu-Lachin U-statistic CI/p-value.",
+    keywords: ["win ratio", "win odds", "finkelstein", "pocock", "net benefit", "hierarchical", "composite"],
+  },
+  {
+    id: "bayes-factor-proportion",
+    title: "Exact Bayes Factors (Binomial & Correlation)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Exact Beta-Binomial BF10 with credible interval and Ly-Verhagen-Wagenmakers Pearson correlation BF10 with Jeffreys evidence labels.",
+    keywords: ["bayes factor", "bf10", "binomial", "correlation", "jeffreys", "beta", "posterior"],
+  },
+  {
+    id: "membrane-lipid-cmc",
+    title: "Detergent CMC, Liposomes & Lipid Film Stocks",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Detergent free monomer/micelle solver (DDM/LMNG/CHAPS/OG/SDS), unilamellar liposome lamellarity/trapped volume and thin-film lipid stock recipe.",
+    keywords: ["detergent", "cmc", "micelle", "ddm", "liposome", "lipid", "lamellarity", "vesicle"],
+  },
+  {
+    id: "bioavailability-flip-flop",
+    title: "Bateman Oral PK, Flip-Flop & Wagner-Nelson",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Bateman oral t_max/C_max/AUC (with ka=ke limit), flip-flop absorption kinetics check and Wagner-Nelson fraction-absorbed profile.",
+    keywords: ["bateman", "flip-flop", "wagner-nelson", "oral", "absorption", "tmax", "bioavailability"],
+  },
 ];
 
 export function searchWorkbenchTools(

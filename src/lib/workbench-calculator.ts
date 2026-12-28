@@ -278,6 +278,10 @@ import { computeMixtureCureModel } from "../stats/survival/survival-cure-mixture
 import { computeExactPairedNonparam } from "../stats/column/exact-sign-wilcoxon-signed";
 import { computeChemostatSteady, computeWashoutProductivity, computeYieldRqBalance } from "./fermentation-chemostat-monod-calc";
 import { computeBolusPlusInfusion, computeInfusionProfile, computePostInfusionDecay } from "./iv-infusion-bolus-loading-calc";
+import { computeWinRatioHierarchical } from "../stats/survival/win-ratio-hierarchical";
+import { computeBinomialBf10, computeCorrelationBf10 } from "../stats/column/bayes-factor-proportion";
+import { computeDetergentMicelle, computeLipidStockFilm, computeLiposomeLamellarity } from "./membrane-lipid-cmc-calc";
+import { computeBatemanTmax, computeFlipFlopCheck, computeWagnerNelson } from "./bioavailability-flip-flop-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1157,6 +1161,35 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     vdL: 50,
     timeH: 10,
   },
+  "win-ratio-hierarchical": {
+    patients: [
+      { arm: "T", tier1Time: 24, tier1Event: 0, tier2Score: 8 },
+      { arm: "T", tier1Time: 20, tier1Event: 0, tier2Score: 7 },
+      { arm: "T", tier1Time: 9, tier1Event: 1, tier2Score: 6 },
+      { arm: "C", tier1Time: 10, tier1Event: 1, tier2Score: 4 },
+      { arm: "C", tier1Time: 22, tier1Event: 0, tier2Score: 5 },
+      { arm: "C", tier1Time: 8, tier1Event: 1, tier2Score: 2 },
+    ],
+  },
+  "bayes-factor-proportion": {
+    mode: "binomial-bf10",
+    k: 15,
+    n: 20,
+    p0: 0.5,
+  },
+  "membrane-lipid-cmc": {
+    mode: "detergent-micelle",
+    preset: "DDM",
+    totalConcMm: 2,
+  },
+  "bioavailability-flip-flop": {
+    mode: "bateman-tmax",
+    doseMg: 100,
+    fBio: 0.8,
+    vdL: 20,
+    kaPerH: 1.2,
+    kePerH: 0.2,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2031,6 +2064,24 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "bolus-plus-infusion") return computeBolusPlusInfusion(input as never);
         if (mode === "post-infusion-decay") return computePostInfusionDecay(input as never);
         return computeInfusionProfile(input as never);
+      }
+      case "win-ratio-hierarchical": return computeWinRatioHierarchical(input as never);
+      case "bayes-factor-proportion": {
+        const mode = modeOf(input, ["binomial-bf10", "correlation-bf10"], "binomial-bf10");
+        if (mode === "correlation-bf10") return computeCorrelationBf10(input as never);
+        return computeBinomialBf10(input as never);
+      }
+      case "membrane-lipid-cmc": {
+        const mode = modeOf(input, ["detergent-micelle", "liposome-lamellarity", "lipid-stock-film"], "detergent-micelle");
+        if (mode === "liposome-lamellarity") return computeLiposomeLamellarity(input as never);
+        if (mode === "lipid-stock-film") return computeLipidStockFilm(input as never);
+        return computeDetergentMicelle(input as never);
+      }
+      case "bioavailability-flip-flop": {
+        const mode = modeOf(input, ["bateman-tmax", "flip-flop-check", "wagner-nelson"], "bateman-tmax");
+        if (mode === "flip-flop-check") return computeFlipFlopCheck(input as never);
+        if (mode === "wagner-nelson") return computeWagnerNelson(input as never);
+        return computeBatemanTmax(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
