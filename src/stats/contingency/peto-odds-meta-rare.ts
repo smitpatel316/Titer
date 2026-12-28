@@ -21,7 +21,7 @@ export function parsePetoStudiesText(raw: string): Result<{ studies: PetoStudy[]
     const name = toks.length === 5 ? toks[0] : `Study ${i + 1}`;
     if (/^(nan|inf(inity)?)$/i.test(name)) return { ok: false, error: `Invalid study name "${name}".` };
     const [a, n1, c, n0] = toks.slice(off).map(Number);
-    if ([a, n1, c, n0].some((v) => !Number.isFinite(v) || v < 0) || n1 < 1 || n0 < 1 || a > n1 || c > n0) {
+    if ([a, n1, c, n0].some((v) => !Number.isInteger(v) || v < 0) || n1 < 1 || n0 < 1 || a > n1 || c > n0) {
       return { ok: false, error: `Study ${i + 1} requires 0 <= e_i <= n_i and n_i >= 1.` };
     }
     studies.push({ name, a, n1, c, n0 });

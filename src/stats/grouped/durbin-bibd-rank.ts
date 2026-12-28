@@ -139,6 +139,25 @@ export function computeDurbinBibdRank(input: { observations: DurbinObs[] }): Res
   if (lambda < 1 || Math.abs(lamRaw - lambda) > 1e-9) {
     return { ok: false, error: `BIBD λ = r(k-1)/(t-1) = ${lamRaw.toFixed(3)} must be a positive integer.` };
   }
+  // Equal k/r and integer lambda are necessary, not sufficient: every pair of
+  // treatments must co-occur in exactly lambda blocks.
+  const pairCount = new Map<string, number>();
+  for (const arr of byBlock.values()) {
+    const trs = arr.map((o) => o.treatment).sort();
+    for (let i = 0; i < trs.length; i++) {
+      for (let j = i + 1; j < trs.length; j++) {
+        const key = `${trs[i]}\0${trs[j]}`;
+        pairCount.set(key, (pairCount.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  for (let i = 0; i < treatments.length; i++) {
+    for (let j = i + 1; j < treatments.length; j++) {
+      if ((pairCount.get(`${treatments[i]}\0${treatments[j]}`) ?? 0) !== lambda) {
+        return { ok: false, error: `Not a BIBD: pair (${treatments[i]}, ${treatments[j]}) does not co-occur in exactly λ=${lambda} blocks.` };
+      }
+    }
+  }
 
   const rSum = new Map<string, number>();
   for (const tr of treatments) rSum.set(tr, 0);
@@ -163,13 +182,26 @@ export function computeDurbinBibdRank(input: { observations: DurbinObs[] }): Res
   const df1 = t - 1;
   const df2 = b * k - b - t + 1;
   const pChiSq = Math.min(1, Math.max(0, 1 - gammaP(df1 / 2, t1ChiSq / 2)));
-  const t2Denom = b * k - b - t1ChiSq;
-  const t2F = t2Denom > 1e-12 ? ((b - 1) * t1ChiSq) / t2Denom : 0;
+  const t2Denom = b * (k - 1) - t1ChiSq;
+  // Conover T2 = (T1/(t-1)) / ((b(k-1)-T1)/(bk-b-t+1)) ~ F(t-1, bk-b-t+1).
+  // (Previously (b-1)*T1/(bk-b-T1), which is not an F statistic on those df.)
+  const t2F = t2Denom > 1e-12 && df2 >= 1 ? (t1ChiSq / df1) / (t2Denom / df2) : 0;
   const pF = df2 >= 1 && t2F > 0 ? Math.min(1, Math.max(0, betai(df2 / (df2 + df1 * t2F), df2 / 2, df1 / 2))) : 1;
 
-  // Conover pairwise LSD threshold using normal/t approx (z_0.975 * sqrt(1 + 2/df2))
-  const tCrit = 1.95996398454005 * (1 + 1.2 / Math.max(1, df2));
-  const conoverLsd = tCrit * Math.sqrt((2 * (denom * b * k * (1 - t1ChiSq / (b * (k - 1))))) / Math.max(1, df2 * (b * k - b)));
+  // Conover pairwise critical difference:
+  // t_{0.975,df2} * sqrt(2r(A-C)/df2 * (1 - T1/(b(k-1)))), t by bisection on betai.
+  let tLo = 0;
+  let tHi = 40;
+  for (let i = 0; i < 60; i++) {
+    const mid = (tLo + tHi) / 2;
+    const twoSided = df2 >= 1 ? betai(df2 / (df2 + mid * mid), df2 / 2, 0.5) : 0;
+    if (twoSided > 0.05) tLo = mid;
+    else tHi = mid;
+  }
+  const tCrit = (tLo + tHi) / 2;
+  const conoverLsd = df2 >= 1
+    ? tCrit * Math.sqrt(Math.max(0, (2 * r * denom / df2) * (1 - t1ChiSq / (b * (k - 1)))))
+    : Infinity;
   let sigPairs = 0;
   const pairRows: string[][] = [];
   for (let i = 0; i < treatments.length; i++) {

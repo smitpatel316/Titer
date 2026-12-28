@@ -144,6 +144,9 @@ export function computeGamesHowellPosthoc(input: {
     return { ok: false, error: "Every group must have >= 2 finite numeric observations." };
   }
   const valid = stats as Array<{ name: string; n: number; mean: number; var: number }>;
+  if (new Set(valid.map((g) => g.name)).size !== valid.length) {
+    return { ok: false, error: "Group names must be unique." };
+  }
   const k = valid.length;
   const pairs: GamesHowellPair[] = [];
 
@@ -154,7 +157,7 @@ export function computeGamesHowellPosthoc(input: {
       const vi = a.var / a.n;
       const vj = b.var / b.n;
       const vSum = vi + vj;
-      if (vSum <= 1e-18) {
+      if (vSum <= 0) {
         return { ok: false, error: `Pair "${a.name}" vs "${b.name}" has zero combined variance.` };
       }
       const se = Math.sqrt(vSum);
@@ -187,17 +190,28 @@ export function computeGamesHowellPosthoc(input: {
   const sigSet = new Set(
     pairs.filter((p) => p.significant).flatMap((p) => [`${p.groupA}|${p.groupB}`, `${p.groupB}|${p.groupA}`]),
   );
-  const cliques: string[][] = [];
-  for (const g of ordered) {
-    let placed = false;
-    for (const c of cliques) {
-      if (c.every((member) => !sigSet.has(`${member}|${g.name}`))) {
-        c.push(g.name);
-        placed = true;
-      }
-    }
-    if (!placed) cliques.push([g.name]);
+  // Compact letter display = maximal cliques of the non-significance graph
+  // (Bron-Kerbosch). The previous greedy pass could leave two non-significant
+  // groups sharing no letter (implying a significant difference).
+  const names = ordered.map((g) => g.name);
+  const adj = new Map<string, Set<string>>();
+  for (const a of names) {
+    adj.set(a, new Set(names.filter((b) => b !== a && !sigSet.has(`${a}|${b}`))));
   }
+  const cliques: string[][] = [];
+  const bk = (r: string[], p: string[], x: string[]): void => {
+    if (p.length === 0 && x.length === 0) {
+      cliques.push([...r]);
+      return;
+    }
+    for (const v of [...p]) {
+      bk([...r, v], p.filter((u) => adj.get(v)!.has(u)), x.filter((u) => adj.get(v)!.has(u)));
+      p = p.filter((u) => u !== v);
+      x = [...x, v];
+    }
+  };
+  bk([], [...names], []);
+  cliques.sort((a, b) => Math.min(...a.map((n) => names.indexOf(n))) - Math.min(...b.map((n) => names.indexOf(n))));
   const letters: Record<string, string> = {};
   const alphabet = "abcdefghijklmnopqrstuvwxyz";
   for (const g of valid) {

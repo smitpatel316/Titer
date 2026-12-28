@@ -10,22 +10,16 @@ export function parseStrictFinite(raw: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function logGamma(z: number): number {
-  const c = [76.1800917294715, -86.5053203294168, 24.0140982408309, -1.23173957245016, 0.00120865097386618, -5.395239384953e-6];
-  let y = z; let tmp = z + 5.5; tmp -= (z + 0.5) * Math.log(tmp); let ser = 1.000000000190015;
-  for (let j = 0; j < 6; j++) ser += c[j] / ++y;
-  return -tmp + Math.log((2.506628274631 * ser) / z);
-}
-
 function binomAcceptProb(n: number, c: number, p: number): number {
   if (p <= 0) return 1;
   if (p >= 1) return c >= n ? 1 : 0;
-  const lnN = logGamma(n + 1);
-  const lnP = Math.log(p);
-  const lnQ = Math.log(1 - p);
-  let sum = 0;
-  for (let k = 0; k <= c; k++) {
-    sum += Math.exp(lnN - logGamma(k + 1) - logGamma(n - k + 1) + k * lnP + (n - k) * lnQ);
+  // Recurrence from the k=0 term (was 3 logGamma calls per term; the AOQL
+  // search made that ~10M logGamma evaluations at n=10000).
+  let term = Math.exp(n * Math.log(1 - p));
+  let sum = term;
+  for (let k = 1; k <= c; k++) {
+    term *= ((n - k + 1) / k) * (p / (1 - p));
+    sum += term;
   }
   return Math.max(0, Math.min(1, sum));
 }
@@ -54,23 +48,27 @@ export function computeAcceptanceSamplingAql(input: {
   const { n, c, aqlPct, ltpdPct } = input ?? {};
   const defects = input?.defectsObserved ?? 0;
   if ([n, c, aqlPct, ltpdPct, defects].some((v) => !Number.isFinite(v)) || !Number.isInteger(n) || !Number.isInteger(c) ||
-      !Number.isInteger(defects) || n < 1 || n > 10000 || c < 0 || c >= n || defects < 0 ||
+      !Number.isInteger(defects) || n < 1 || n > 10000 || c < 0 || c >= n || defects < 0 || defects > n ||
       aqlPct <= 0 || ltpdPct <= aqlPct || ltpdPct >= 100) {
     return { ok: false, error: "Require integer 0 <= c < n <= 10000, defects >= 0, and 0 < AQL < LTPD < 100%." };
   }
   const paAtAql = binomAcceptProb(n, c, aqlPct / 100);
   const producerAlpha = 1 - paAtAql;
   const consumerBeta = binomAcceptProb(n, c, ltpdPct / 100);
-  let bestAoq = 0;
-  let bestP = 0;
-  for (let i = 1; i <= 999; i++) {
-    const p = i / 1000;
-    const aoq = p * binomAcceptProb(n, c, p);
-    if (aoq > bestAoq) {
-      bestAoq = aoq;
-      bestP = p;
-    }
+  // AOQL by golden-section maximisation of p*Pa(p) (the old 0.1% grid missed
+  // the peak entirely for large n / small AQL).
+  let lo = 1e-9;
+  let hi = 0.999999;
+  const phi = (Math.sqrt(5) - 1) / 2;
+  const aoqAt = (p: number) => p * binomAcceptProb(n, c, p);
+  for (let i = 0; i < 100; i++) {
+    const c1 = hi - phi * (hi - lo);
+    const c2 = lo + phi * (hi - lo);
+    if (aoqAt(c1) < aoqAt(c2)) lo = c1;
+    else hi = c2;
   }
+  const bestP = (lo + hi) / 2;
+  const bestAoq = aoqAt(bestP);
   const aoqlPct = bestAoq * 100;
   const aoqlDefectsPct = bestP * 100;
   const lotAccepted = defects <= c;

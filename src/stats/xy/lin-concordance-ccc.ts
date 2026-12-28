@@ -62,7 +62,7 @@ export function computeLinConcordanceCcc(input: { x: number[]; y: number[] }): R
     cov += dx * dy;
   }
   vx /= n; vy /= n; cov /= n;
-  if (vx <= 1e-24 || vy <= 1e-24) return { ok: false, error: "Zero variance in x or y." };
+  if (vx <= 0 || vy <= 0) return { ok: false, error: "Zero variance in x or y." };
   const sx = Math.sqrt(vx);
   const sy = Math.sqrt(vy);
   const pearsonR = Math.max(-1, Math.min(1, cov / (sx * sy)));
@@ -75,13 +75,16 @@ export function computeLinConcordanceCcc(input: { x: number[]; y: number[] }): R
   const r2 = pearsonR * pearsonR;
   const c2 = ccc * ccc;
   const u2 = locationShiftU * locationShiftU;
-  let seZ = 0;
-  if (n > 2 && Math.abs(ccc) < 0.999999 && r2 < 0.999999) {
+  // Fisher-z SE; at r=0 the Lin variance formula is 0/0 (previously NaN CI
+  // with ok:true) and at |ccc|=1 it collapses to a zero-width CI. Fall back
+  // to the ordinary Fisher-z variance 1/(n-2) in those degenerate cases.
+  let seZ = Math.sqrt(1 / Math.max(1, n - 2));
+  if (n > 2 && Math.abs(ccc) < 0.999999 && r2 > 1e-12 && r2 < 0.999999) {
     const t1 = ((1 - r2) * c2) / ((1 - c2) * r2);
     const t2 = (2 * ccc * ccc * ccc * (1 - ccc) * u2) / (pearsonR * Math.pow(1 - c2, 2));
     const t3 = (Math.pow(ccc, 4) * u2 * u2) / (2 * r2 * Math.pow(1 - c2, 2));
-    const varZ = Math.max(1e-12, (t1 + t2 - t3) / (n - 2));
-    seZ = Math.sqrt(varZ);
+    const varZ = (t1 + t2 - t3) / (n - 2);
+    if (Number.isFinite(varZ) && varZ > 0) seZ = Math.sqrt(varZ);
   }
   const zCcc = 0.5 * Math.log((1 + Math.min(0.999999, Math.max(-0.999999, ccc))) / (1 - Math.min(0.999999, Math.max(-0.999999, ccc))));
   const zCrit = 1.95996398454005;

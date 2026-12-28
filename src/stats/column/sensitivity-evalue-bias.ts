@@ -35,6 +35,7 @@ export function computeRrEvalue(input: {
   if (hasBias && (rrUd === undefined || rrEu === undefined || !Number.isFinite(rrUd) || !Number.isFinite(rrEu) || rrUd < 1 || rrEu < 1)) {
     return { ok: false, error: "Confounder strengths rrUd and rrEu must both be >= 1." };
   }
+  if (rr > 1e150 || rr < 1e-150) return { ok: false, error: "RR magnitude too large for a finite E-value." };
   const eValuePoint = eValueFromRr(rr);
   let eValueCi: number | null = null;
   if (ciLimit !== undefined) {
@@ -78,7 +79,9 @@ export function computeSmdHrEvalue(input: {
     if (value <= 0) return { ok: false, error: "Hazard ratio must be > 0." };
     approxRr = source === "hr-rare" ? value : (1 - Math.pow(0.5, Math.sqrt(value))) / (1 - Math.pow(0.5, Math.sqrt(1 / value)));
   }
+  if (!Number.isFinite(approxRr) || approxRr <= 0) return { ok: false, error: "Approximate RR is not finite for this input." };
   const eValue = eValueFromRr(approxRr);
+  if (!Number.isFinite(eValue)) return { ok: false, error: "E-value is not finite for this input." };
   const tableData: TableData = {
     columns: ["Metric", "Value"],
     rows: [

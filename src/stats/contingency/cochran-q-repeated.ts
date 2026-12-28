@@ -152,7 +152,22 @@ export function computeCochranQRepeated(input: {
         else if (matrix[r][i] === 0 && matrix[r][j] === 1) c++;
       }
       const chi2 = b + c > 0 ? ((Math.abs(b - c) - 0) ** 2) / (b + c) : 0;
-      const pRaw = b + c > 0 ? Math.min(1, Math.max(0, 1 - gammaP(0.5, chi2 / 2))) : 1;
+      // Exact two-sided binomial McNemar for few discordant pairs (the
+      // chi-square approximation fabricates small p there, e.g. b=5,c=0).
+      let pRaw = 1;
+      if (b + c > 0 && b + c < 25) {
+        const m = b + c;
+        const kMin = Math.min(b, c);
+        let tail = 0;
+        let term = Math.pow(0.5, m);
+        for (let kk = 0; kk <= kMin; kk++) {
+          if (kk > 0) term *= (m - kk + 1) / kk;
+          tail += term;
+        }
+        pRaw = Math.min(1, 2 * tail);
+      } else if (b + c > 0) {
+        pRaw = Math.min(1, Math.max(0, 1 - gammaP(0.5, chi2 / 2)));
+      }
       pairs.push({ a: condNames[i], b: condNames[j], discordantB: b, discordantC: c, pRaw, pHolm: pRaw });
     }
   }

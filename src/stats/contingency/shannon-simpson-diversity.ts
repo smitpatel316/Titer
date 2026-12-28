@@ -83,7 +83,7 @@ export function computeShannonSimpsonDiversity(input: { counts: number[] }): Res
     if (c === 2) f2++;
   }
   const effectiveSpecies = Math.exp(shannonH);
-  const pielouJ = richnessS > 1 ? shannonH / Math.log(richnessS) : 1;
+  const pielouJ = richnessS > 1 ? shannonH / Math.log(richnessS) : 0; // undefined at S=1 (0/0), not perfect evenness
   const simpsonOneMinusD = 1 - simpsonD;
   const inverseSimpson = simpsonD > 0 ? 1 / simpsonD : 1;
   const chao1 = f2 > 0 ? richnessS + (f1 * f1) / (2 * f2) : richnessS + (f1 * (f1 - 1)) / 2;
