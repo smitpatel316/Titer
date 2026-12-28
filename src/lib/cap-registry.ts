@@ -495,6 +495,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/thermal-shift-dsf-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/thermal-shift-dsf-calc.ts:parseDsfCurveText": "one pasted panel table/list",
   "src/lib/auc-sedimentation-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/mantel-cox-trend.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/mantel-cox-trend.ts:parseTrendSurvivalText": "one pasted panel table/list",
+  "src/stats/column/nonparam-equivalence-tost.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/nonparam-equivalence-tost.ts:parseNumberSeries": "one pasted panel table/list",
+  "src/lib/cyclic-voltammetry-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/osmotic-pump-dosing-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

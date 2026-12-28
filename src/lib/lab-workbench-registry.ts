@@ -1730,6 +1730,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Analytical ultracentrifugation s20,w buffer correction, Svedberg molecular weight, Stokes radius and frictional ratio f/f0.",
     keywords: ["auc", "ultracentrifugation", "svedberg", "s20w", "frictional", "sedimentation"],
   },
+  {
+    id: "mantel-cox-trend",
+    title: "Mantel-Cox Log-Rank Trend Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Affine-invariant Tarone / Mantel-Cox log-rank test for trend across 3+ ordered survival groups with O/E table.",
+    keywords: ["mantel-cox", "log-rank", "trend", "tarone", "survival", "ordered"],
+  },
+  {
+    id: "nonparam-equivalence-tost",
+    title: "Nonparametric Equivalence (HL TOST)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Distribution-free Hodges-Lehmann shift, Moses-Lehmann CI and two one-sided tie-corrected Mann-Whitney equivalence tests.",
+    keywords: ["tost", "equivalence", "nonparametric", "hodges-lehmann", "mann-whitney"],
+  },
+  {
+    id: "cyclic-voltammetry",
+    title: "Cyclic Voltammetry (Randles-Sevcik)",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Randles-Sevcik diffusion coefficient D, Nernstian peak separation reversibility diagnostic and Cottrell chronoamperometry.",
+    keywords: ["cv", "voltammetry", "randles", "sevcik", "cottrell", "electrochemistry", "diffusion"],
+  },
+  {
+    id: "osmotic-pump-dosing",
+    title: "Osmotic Minipump Formulation & Css",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Implantable osmotic pump fill concentration, batch volume with overfill, steady-state infusion Css and Q10 thermal shift.",
+    keywords: ["osmotic", "minipump", "alzet", "infusion", "css", "dosing", "steady-state"],
+  },
 ];
 
 export function searchWorkbenchTools(
