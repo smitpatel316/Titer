@@ -49,7 +49,9 @@ export function computeYoudenThreshold(positive: number[], negative: number[]): 
   for (const p of positive) for (const q of negative) u += p > q ? 1 : p === q ? 0.5 : 0;
   const auc = u / (positive.length * negative.length);
   const unique = [...new Set([...positive, ...negative])].sort((a, b) => a - b);
-  const thresholds = [unique[0] - 1, ...unique.slice(0, -1).map((v, i) => (v + unique[i + 1]) / 2), unique[unique.length - 1] + 1];
+  const loGap = unique.length > 1 ? (unique[1] - unique[0]) / 2 : 0;
+  const hiGap = unique.length > 1 ? (unique[unique.length - 1] - unique[unique.length - 2]) / 2 : 0;
+  const thresholds = [unique[0] - loGap, ...unique.slice(0, -1).map((v, i) => v + (unique[i + 1] - v) / 2), unique[unique.length - 1] + hiGap];
   const sweep = thresholds.map((threshold) => {
     const tp = positive.filter((v) => v >= threshold).length;
     const tn = negative.filter((v) => v < threshold).length;

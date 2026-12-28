@@ -156,7 +156,7 @@ export function computeBootstrapBcaRatio(input: {
     return num / den;
   };
   const den0 = st === "mean-ratio" ? mean(control) : st === "gmr" ? geoMean(control) : median(control);
-  if (Math.abs(den0) < 1e-12) {
+  if (den0 === 0) {
     return { ok: false, error: "Control denominator is zero; ratio is undefined." };
   }
   const thetaHat = ratioFn(control, treated);

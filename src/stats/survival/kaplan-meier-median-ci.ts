@@ -136,10 +136,13 @@ function computeOneGroup(group: string, obs: SurvivalRow[], milestoneTimes: numb
       ciLo = Math.pow(surv, Math.exp(Z_95 * seLogLog));
       ciHi = Math.pow(surv, Math.exp(-Z_95 * seLogLog));
     } else if (surv === 0) {
+      // Log-log CI is undefined at S=0; [0,0] claimed certainty. Carry the
+      // previous upper bound forward (monotone, honest non-reached median CI).
       ciLo = 0;
-      ciHi = 0;
+      ciHi = steps.length > 0 ? steps[steps.length - 1].ciHi : 1;
     } else if (surv === 1) {
-      ciLo = 1;
+      // No events yet: exact-ish lower bound for zero events in atRisk.
+      ciLo = Math.pow(0.05, 1 / Math.max(1, atRisk));
       ciHi = 1;
     }
     steps.push({ time: t, atRisk, events, censored, survival: surv, seGreenwood, ciLo, ciHi });

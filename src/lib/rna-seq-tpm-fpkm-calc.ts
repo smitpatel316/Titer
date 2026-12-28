@@ -20,9 +20,9 @@ export function parseGeneCountsText(text: string): { ok: true; genes: GeneCountR
   const genes: GeneCountRow[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,\t;]+/).map((p) => p.trim());
-    if (i === 0 && !/^-?\d/.test(parts[0] ?? "") && /[a-zA-Z]/.test(parts[0] ?? "") && !/^(nan|inf)/i.test(parts[0] ?? "")) {
-      if (parts.length >= 2 && !/^-?\d/.test(parts[1] ?? "") && /[a-zA-Z]/.test(parts[1] ?? "")) continue;
-    }
+    // Sweep 185: header only when both numeric columns are labels;
+    // "GENE1, bad, 1000" is corrupt data, not a header.
+    if (i === 0 && parts.length >= 3 && parseStrictFinite(parts[1]) === null && parseStrictFinite(parts[2]) === null && /[a-zA-Z]/.test(parts[1])) continue;
     if (parts.length < 3) return { ok: false, error: `Row ${i + 1}: expected "gene, counts, lengthBp".` };
     if (/^(nan|inf(inity)?)$/i.test(parts[0])) return { ok: false, error: `Row ${i + 1}: invalid gene name "${parts[0]}".` };
     const counts = parseStrictFinite(parts[1]);
@@ -46,9 +46,9 @@ export function parseTwoSampleCountsText(text: string): { ok: true; pairs: TwoSa
   const pairs: TwoSampleGeneRow[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,\t;]+/).map((p) => p.trim());
-    if (i === 0 && !/^-?\d/.test(parts[0] ?? "") && /[a-zA-Z]/.test(parts[0] ?? "") && !/^(nan|inf)/i.test(parts[0] ?? "")) {
-      if (parts.length >= 2 && !/^-?\d/.test(parts[1] ?? "") && /[a-zA-Z]/.test(parts[1] ?? "")) continue;
-    }
+    // Sweep 185: header only when both numeric columns are labels;
+    // "GENE1, bad, 1000" is corrupt data, not a header.
+    if (i === 0 && parts.length >= 3 && parseStrictFinite(parts[1]) === null && parseStrictFinite(parts[2]) === null && /[a-zA-Z]/.test(parts[1])) continue;
     if (parts.length < 3) return { ok: false, error: `Row ${i + 1}: expected "gene, countA, countB".` };
     if (/^(nan|inf(inity)?)$/i.test(parts[0])) return { ok: false, error: `Row ${i + 1}: invalid gene name "${parts[0]}".` };
     const countA = parseStrictFinite(parts[1]);

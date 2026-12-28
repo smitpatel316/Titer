@@ -16,7 +16,9 @@ export function parseSchildPairsText(text: string): { ok: true; points: SchildPo
   const points: SchildPoint[] = [];
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,\t;]+/).map((p) => p.trim());
-    if (i === 0 && !/^-?\d/.test(parts[0] ?? "") && /[a-zA-Z]/.test(parts[0] ?? "") && !/^(nan|inf)/i.test(parts[0] ?? "")) continue;
+    // Sweep 185: only an all-non-numeric first row is a header; "bad, 2"
+    // is a corrupt data row and must not be silently dropped.
+    if (i === 0 && parts.every((p) => parseStrictFinite(p) === null) && /[a-zA-Z]/.test(lines[i])) continue;
     if (parts.length < 2) return { ok: false, error: `Row ${i + 1}: expected "concM, doseRatio".` };
     const concM = parseStrictFinite(parts[0]);
     const doseRatio = parseStrictFinite(parts[1]);
@@ -122,7 +124,10 @@ export function computeBlackLeffResponse(input: {
   }
   const tnAn = (tau * agonistConcM) ** hillN;
   const response = (emax * tnAn) / ((kaM + agonistConcM) ** hillN + tnAn);
-  const apparentEc50M = kaM / ((1 + tau ** hillN) ** (1 / hillN));
+  // Sweep 185: half of the asymptote Em*tau^n/(1+tau^n) is reached at
+  // Ka / ((2 + tau^n)^(1/n) - 1); the old Ka/(1+tau^n)^(1/n) coincides
+  // only at n = 1 and understates EC50 for n != 1 (tau=3, n=2: 27% low).
+  const apparentEc50M = kaM / ((2 + tau ** hillN) ** (1 / hillN) - 1);
   return {
     ok: true,
     response,

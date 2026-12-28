@@ -110,14 +110,14 @@ export function computeMantelProcrustesRv(input: { x: number[][]; y: number[][] 
   const b = gramMatrix(yc);
   const aa = frobInner(a, a, false);
   const bb = frobInner(b, b, false);
-  if (aa <= 1e-24 || bb <= 1e-24) return { ok: false, error: "At least one block has zero variance." };
+  if (aa <= 0 || bb <= 0 || !Number.isFinite(aa) || !Number.isFinite(bb)) return { ok: false, error: "At least one block has zero (or non-finite) variance." };
   const ab = frobInner(a, b, false);
   const rv = Math.max(0, Math.min(1, ab / Math.sqrt(aa * bb)));
 
   const aa0 = frobInner(a, a, true);
   const bb0 = frobInner(b, b, true);
   const ab0 = frobInner(a, b, true);
-  const rv2 = aa0 > 1e-24 && bb0 > 1e-24 ? Math.max(-1, Math.min(1, ab0 / Math.sqrt(aa0 * bb0))) : 0;
+  const rv2 = aa0 > 0 && bb0 > 0 ? Math.max(-1, Math.min(1, ab0 / Math.sqrt(aa0 * bb0))) : 0;
 
   const m = n - 1;
   const bx = (trace(a) * trace(a)) / aa;

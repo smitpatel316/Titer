@@ -105,6 +105,9 @@ export function computeMoodMedianFligner(input: { groups: MoodGroup[] }): Result
   });
   const totAbove = counts.reduce((s, c) => s + c.above, 0);
   const totNot = n - totAbove;
+  if (totAbove === 0 || totNot === 0) {
+    return { ok: false, error: "All values are tied at the grand median; Mood test undefined." };
+  }
   let moodChi2 = 0;
   if (totAbove > 0 && totNot > 0) {
     for (const c of counts) {

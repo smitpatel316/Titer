@@ -72,7 +72,9 @@ export function computeBlandAltman(xs: number[], ys: number[]): BlandAltmanResul
   const intercept = bias - slope * meanLevel;
   const residSs = Math.max(syy - slope * sxy, 0);
   const slopeSe = Math.sqrt(residSs / (n - 2) / sxx);
-  const slopeT = slopeSe > 0 ? slope / slopeSe : (slope === 0 ? 0 : Number.POSITIVE_INFINITY);
+  // Exact linear diff-on-mean (perfect proportional bias) is a real
+  // result, not a refusal: SE 0, t = +/-Infinity (0 when slope is 0).
+  const slopeT = slopeSe > 0 ? slope / slopeSe : (slope === 0 ? 0 : Number.POSITIVE_INFINITY * Math.sign(slope));
   const correlation = sxy / Math.sqrt(sxx * syy);
   const f = (v: number) => v.toPrecision(5);
   return {
@@ -87,7 +89,7 @@ export function computeBlandAltman(xs: number[], ys: number[]): BlandAltmanResul
         ["Bias (mean B - A)", f(bias), `95% CI ${f(bias - 1.96 * biasSe)} to ${f(bias + 1.96 * biasSe)}`],
         ["SD of differences", f(sdDiff), `n = ${n} pairs`],
         ["95% limits of agreement", `${f(loaLower)} to ${f(loaUpper)}`, `${((within / n) * 100).toFixed(1)}% of pairs inside`],
-        ["Proportional bias slope", f(slope), `diff on mean, SE ${f(slopeSe)}, t = ${f(slopeT)}`],
+        ["Proportional bias slope", f(slope), `diff on mean, SE ${f(slopeSe)}, t = ${Number.isFinite(slopeT) ? f(slopeT) : "inf (exact fit)"}`],
         ["Proportional bias intercept", f(intercept), `r(diff, mean) = ${f(correlation)}`],
       ],
     },

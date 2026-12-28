@@ -133,6 +133,8 @@ export function computeViabilityIc50(input: {
     [(top0 - bottom0) * 0.1, (top0 - bottom0) * 0.1, 0.5, 0.3]);
   const [top, bottom, logIc50, logHill] = theta;
   const ic50 = Math.exp(logIc50); const hill = Math.exp(logHill);
+  if (![top, bottom, ic50, hill].every(Number.isFinite))
+    return { ok: false, error: "Viability fit diverged outside the finite range; check dose/response scaling." };
   const wMean = points.reduce((s, p) => s + (weightOf.get(p.dose) ?? 1) * p.response, 0)
     / points.reduce((s, p) => s + (weightOf.get(p.dose) ?? 1), 0);
   const ssTot = points.reduce((s, p) => s + (weightOf.get(p.dose) ?? 1) * (p.response - wMean) ** 2, 0);

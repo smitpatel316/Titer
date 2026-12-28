@@ -41,7 +41,7 @@ export function computeDetergentMicelle(input: {
 }): Result<DetergentMicelleResult> {
   const { preset = "DDM", totalConcMm, cmcMm, aggNumber, mwDa } = input ?? {};
   if (!Number.isFinite(totalConcMm) || totalConcMm < 0) return { ok: false, error: "totalConcMm must be >= 0." };
-  const p = DETERGENTS[preset];
+  const p = Object.prototype.hasOwnProperty.call(DETERGENTS, preset) ? DETERGENTS[preset] : undefined;
   const cmc = cmcMm ?? p?.cmcMm;
   const agg = aggNumber ?? p?.aggNumber;
   const mw = mwDa ?? p?.mwDa;
@@ -121,7 +121,9 @@ export function parseLipidFilmText(text: string): Result<{ components: LipidFilm
     const parts = lines[i].split(/[,\t;]+/).map((p) => p.trim());
     if (parts.length !== 4) return { ok: false, error: `Row ${i + 1}: expected 4 columns (name, molPct, mwDa, stockMgMl).` };
     const [name, mpStr, mwStr, stStr] = parts;
-    if (i === 0 && parseStrictFinite(mpStr) === null && !BAD_LABEL.test(name)) continue;
+    // Sweep 185: header only when all numeric columns are labels;
+    // "POPC, bad, 760, 25" is corrupt data, not a header.
+    if (i === 0 && parseStrictFinite(mpStr) === null && parseStrictFinite(mwStr) === null && parseStrictFinite(stStr) === null && !BAD_LABEL.test(name)) continue;
     if (!name || BAD_LABEL.test(name)) return { ok: false, error: `Row ${i + 1}: lipid name cannot be empty, NaN, or Infinity.` };
     const molPct = parseStrictFinite(mpStr);
     const mwDa = parseStrictFinite(mwStr);

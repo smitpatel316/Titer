@@ -78,15 +78,23 @@ export function computeHosmerLemeshowGof(input: { rows: HlRow[]; groups?: number
   if (rows.some((r) => (r.y !== 0 && r.y !== 1) || !Number.isFinite(r.prob) || r.prob <= 0 || r.prob >= 1)) {
     return { ok: false, error: "Each row needs y in {0,1} and 0 < prob < 1." };
   }
-  const gCount = Math.max(3, Math.min(10, Math.floor(input?.groups ?? Math.min(10, Math.floor(rows.length / 2)))));
+  const gReq = input?.groups ?? Math.min(10, Math.floor(rows.length / 2));
+  if (!Number.isInteger(gReq) || gReq < 3 || gReq > 10) {
+    return { ok: false, error: "groups must be an integer in [3, 10]." };
+  }
+  const gCount = gReq;
   const sorted = [...rows].sort((a, b) => a.prob - b.prob);
   const n = sorted.length;
   const bins: HlBin[] = [];
   let chi2 = 0;
-  for (let g = 0; g < gCount; g++) {
-    const start = Math.floor((g * n) / gCount);
-    const end = Math.floor(((g + 1) * n) / gCount);
+  let start = 0;
+  for (let g = 0; g < gCount && start < n; g++) {
+    let end = g === gCount - 1 ? n : Math.max(start + 1, Math.floor(((g + 1) * n) / gCount));
+    // Never split tied predicted probabilities across bins (arbitrary order
+    // among ties could manufacture misfit).
+    while (end < n && sorted[end].prob === sorted[end - 1].prob) end++;
     const slice = sorted.slice(start, end);
+    start = end;
     if (slice.length === 0) continue;
     const obsEvents = slice.reduce((s, r) => s + r.y, 0);
     const expEvents = slice.reduce((s, r) => s + r.prob, 0);
@@ -96,7 +104,8 @@ export function computeHosmerLemeshowGof(input: { rows: HlRow[]; groups?: number
     if (expNon > 1e-9) chi2 += ((obsNon - expNon) ** 2) / expNon;
     bins.push({ bin: g + 1, n: slice.length, obsEvents, expEvents, meanProb: expEvents / slice.length });
   }
-  const df = Math.max(1, bins.length - 2);
+  if (bins.length < 3) return { ok: false, error: "Too few distinct predicted probabilities for Hosmer-Lemeshow bins." };
+  const df = bins.length - 2;
   const pValue = Math.min(1, Math.max(0, 1 - gammaP(df / 2, chi2 / 2)));
   const goodFit = pValue >= 0.05;
   const totalObs = rows.reduce((s, r) => s + r.y, 0);

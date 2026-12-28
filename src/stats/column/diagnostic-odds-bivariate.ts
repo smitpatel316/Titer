@@ -179,7 +179,9 @@ export function computeDtaMetaAnalysis(input: { studies: DtaStudyInput[] }): Dta
     num += wSroc[i] * (sVals[i] - sBar) * (logDors[i] - dBar);
     den += wSroc[i] * (sVals[i] - sBar) ** 2;
   }
-  const srocSlope = den > 1e-12 ? num / den : 0;
+  if (!(den > 0))
+    return { ok: false, error: "All studies have identical S = logit(Se)-logit(Sp); the SROC slope and Q* are not identifiable." };
+  const srocSlope = num / den;
   const srocIntercept = dBar - srocSlope * sBar;
   const qStar = invLogit(srocIntercept / 2);
 

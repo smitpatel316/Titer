@@ -130,7 +130,9 @@ export function computeRidgeVif(
   const vif = corrInv.map((row, j) => row[j]);
   const eigenvalues = jacobiEigenvalues(corr);
   const lamMax = Math.max(...eigenvalues); const lamMin = Math.min(...eigenvalues);
-  const conditionNumber = lamMin > 0 ? Math.sqrt(lamMax / lamMin) : Number.POSITIVE_INFINITY;
+  if (!(lamMin > 0) || vif.some((v) => !Number.isFinite(v) || v < 1 - 1e-9))
+    return { ok: false, error: "Predictor correlation matrix is numerically singular; VIF/condition number are not finite." };
+  const conditionNumber = Math.sqrt(lamMax / lamMin);
   const trace = lambdas.map((lambda) => {
     const shifted = corr.map((row, i) => row.map((v, j) => v + (i === j ? lambda : 0)));
     const inv = invert(shifted);

@@ -43,7 +43,7 @@ const Z_95 = 1.95996398454005;
 
 export function computeWilsonNewcombeDiff(input: { x1: number; n1: number; x2: number; n2: number }): Result<WilsonNewcombeResult> {
   const { x1, n1, x2, n2 } = input ?? {};
-  if ([x1, n1, x2, n2].some((v) => !Number.isFinite(v)) || n1 < 1 || n2 < 1 || x1 < 0 || x1 > n1 || x2 < 0 || x2 > n2) {
+  if ([x1, n1, x2, n2].some((v) => !Number.isInteger(v)) || n1 < 1 || n2 < 1 || x1 < 0 || x1 > n1 || x2 < 0 || x2 > n2) {
     return { ok: false, error: "Require n1, n2 >= 1 and 0 <= x_i <= n_i." };
   }
   const p1 = x1 / n1;

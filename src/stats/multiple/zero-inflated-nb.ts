@@ -97,6 +97,7 @@ export function computeZeroInflatedNb(counts: number[]): ZinbResult {
   if (zeros === n) return { ok: false, error: "All counts are zero; the NB part is undefined." };
   const overallMean = counts.reduce((s, v) => s + v, 0) / n;
   const variance = counts.reduce((s, v) => s + (v - overallMean) ** 2, 0) / (n - 1);
+  if (!(variance > 0)) return { ok: false, error: "All counts are identical; pi, mu and k are not jointly identifiable (k diverges)." };
   const negLogLik = (theta: number[]) => {
     const pi = 1 / (1 + Math.exp(-theta[0]));
     const mu = Math.exp(theta[1]); const k = Math.exp(theta[2]);

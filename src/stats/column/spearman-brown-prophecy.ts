@@ -39,7 +39,7 @@ export function computeSpearmanBrownProphecy(input: {
   const rPredicted = (kFactor * r1) / (1 + (kFactor - 1) * r1);
   const iccGain = rPredicted - r1;
   const requiredK = (targetR * (1 - r1)) / (r1 * (1 - targetR));
-  const rTrueAtten = rxyObs / Math.sqrt(rxx * ryy);
+  const rTrueAtten = Math.max(-1, Math.min(1, rxyObs / Math.sqrt(rxx * ryy)));
 
   const tableData: TableData = {
     columns: ["Metric", "Value"],
@@ -47,7 +47,7 @@ export function computeSpearmanBrownProphecy(input: {
       [`Predicted r_k (k=${kFactor})`, rPredicted.toFixed(4)],
       ["Reliability gain (r_k − r_1)", `${iccGain >= 0 ? "+" : ""}${iccGain.toFixed(4)}`],
       [`Required k for r=${targetR.toFixed(2)}`, requiredK.toFixed(2)],
-      ["Attenuation-corrected r_true", Math.max(-1, Math.min(1, rTrueAtten)).toFixed(4)],
+      ["Attenuation-corrected r_true", rTrueAtten.toFixed(4)],
     ],
   };
 

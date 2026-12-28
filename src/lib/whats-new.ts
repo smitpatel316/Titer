@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.35.0",
+    title: "Titer 2.35.0 \u2014 Scientific Workbench grows to 352 tools (Batches 83-99)",
+    items: [
+      "The Scientific Workbench hub of 352 tools adds 68 new calculators \u2014 sensitivity E-values, zero-truncated Poisson/Chao1, NHS crosslinking and ICH M12 DDI (Batch 83); paired TOST equivalence, Grubbs/Dixon/Rosner outliers, ion-exchange chromatography and receptor reserve (84); Cronbach alpha/McDonald omega, Kaplan-Meier median CIs, microplate dilution matrices and NCA MRT (85); Farrington-Manning noninferiority, Games-Howell, restriction digest mixes and PK/PD effect compartments (86); Fleming-Harrington log-rank, process capability Cpk/Ppk, SDS-PAGE casting and plasma protein binding (87); Harman/Bartlett KMO, Cochran Q, Golden Gate assembly and dissolution f2/Weibull (88); time-dependent ROC, Mood median/Fligner-Killeen, sterile-filter Vmax and pediatric BSA dosing (89); Hosmer-Lemeshow, Xbar-R control charts, Sanger prep and transdermal Fick flux (90); Siegel-Tukey/Ansari-Bradley, Mantel-Haenszel RR/RD, cell-sorting purity and first-in-human MABEL (91); Page trend, Somers D/gamma, ammonium-sulfate precipitation and dose-proportionality PK (92); Yuen trimmed t, runs/Von Neumann, IVT mRNA synthesis and inhalation lung deposition (93); Van der Waerden, Mardia normality, phage display and covalent kinact/KI (94); Peto meta-analysis, Wilson-Newcombe CIs, TEV protease cleavage and intravitreal PK (95); Escoufier RV/Procrustes, acceptance sampling AQL, yeast LiAc transformation and RSABE bioequivalence (96); Durbin BIBD ranks, Spearman-Brown prophecy, Sf9 baculovirus expression and allosteric ternary-complex models (97); Lin concordance CCC, Cramer-von Mises/Kuiper, NHS biotinylation and target-engagement RO (98); alpha diversity, CLSI EP12 qualitative performance, lentivirus MOI and pKa Henderson solubility (99) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 185 fixes ride along: first-in-human MABEL corrected (was 1000x), Black-Leff EC50 and oligo annealed-fraction fixes, Cramer-von Mises/Durbin/Lin/RSABE scale and degenerate-input honesty, Peppas/NCA/parser corrections, Dettli/PCR/Bateman fixes, and non-mode enum typos in calculator inputs now fail loudly instead of silently computing the other branch.",
+    ],
+  },
+  {
     version: "2.34.0",
     title: "Titer 2.34.0 \u2014 Scientific Workbench grows to 284 tools (Batches 69-82)",
     items: [

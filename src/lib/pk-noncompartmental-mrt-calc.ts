@@ -23,9 +23,9 @@ export function parsePkTimeConcText(raw: string): Result<{ points: PkPoint[] }> 
   if (lines.length < 3) {
     return { ok: false, error: "Provide at least 3 time,conc rows." };
   }
-  const splitRow = (l: string) => l.split(/[,\t;]+/).map((s) => s.trim()).filter(Boolean);
+  const splitRow = (l: string) => { const t = l.split(/[,\t;]/).map((s) => s.trim()); while (t.length && t[t.length - 1] === "") t.pop(); return t; };
   const first = splitRow(lines[0]);
-  const hasHeader = first.length >= 2 && (!Number.isFinite(Number(first[0])) || !Number.isFinite(Number(first[1])));
+  const hasHeader = first.length >= 2 && first.slice(0, 2).every((tok) => tok !== "" && !Number.isFinite(Number(tok)));
   if (hasHeader && first.some((tok) => /^(nan|inf(inity)?)$/i.test(tok))) {
     return { ok: false, error: "Header contains invalid label (NaN/Inf)." };
   }
@@ -73,6 +73,9 @@ export function computeNcaLinLog(input: {
   terminalPoints?: number;
 }): Result<NcaLinLogResult> {
   const { points, dose, route } = input ?? {};
+  if (route !== "iv-bolus" && route !== "extravascular") {
+    return { ok: false, error: 'route must be "iv-bolus" or "extravascular".' };
+  }
   if (!Array.isArray(points) || points.length < 3 || !Number.isFinite(dose) || dose <= 0) {
     return { ok: false, error: "Provide >= 3 time,conc points and finite dose > 0." };
   }
@@ -85,7 +88,10 @@ export function computeNcaLinLog(input: {
       return { ok: false, error: "Times must be strictly increasing." };
     }
   }
-  const k = Math.max(3, Math.min(pts.length, Math.floor(input.terminalPoints ?? 3)));
+  const k = input.terminalPoints ?? 3;
+  if (!Number.isInteger(k) || k < 3 || k > pts.length) {
+    return { ok: false, error: "terminalPoints must be an integer in [3, number of points]." };
+  }
   const term = pts.slice(pts.length - k);
   if (term.some((p) => p.conc <= 0)) {
     return { ok: false, error: "Terminal elimination points must have conc > 0." };
@@ -120,6 +126,27 @@ export function computeNcaLinLog(input: {
   // Linear-up / log-down trapezoidal rule
   let aucLast = 0;
   let aumcLast = 0;
+  // AUC_0->t must start at t=0: if the first sample is later, add the
+  // 0->t_first segment (extravascular: linear from C=0 at dose time;
+  // IV bolus: log-linear back-extrapolation of C0 from the first two
+  // points). Omitting it understated AUC and overstated CL/MRT error.
+  if (pts[0].time > 0) {
+    const t1 = pts[0].time;
+    const c1 = pts[0].conc;
+    let c0 = 0;
+    if (route === "iv-bolus" && pts[1].conc > 0 && c1 > pts[1].conc) {
+      const kBack = Math.log(c1 / pts[1].conc) / (pts[1].time - t1);
+      c0 = c1 * Math.exp(kBack * t1);
+    }
+    if (c0 > c1 && c1 > 0) {
+      const lnRatio = Math.log(c0 / c1);
+      aucLast += ((c0 - c1) / lnRatio) * t1;
+      aumcLast += ((t1 * c1) / -lnRatio + ((c0 - c1) * t1) / (lnRatio * lnRatio)) * t1;
+    } else {
+      aucLast += 0.5 * (c0 + c1) * t1;
+      aumcLast += 0.5 * (t1 * c1) * t1;
+    }
+  }
   for (let i = 0; i < pts.length - 1; i++) {
     const t0 = pts[i].time;
     const t1 = pts[i + 1].time;

@@ -27,6 +27,9 @@ export function computeSangerPremix(input: {
   totalPremixVolUl?: number;
 }): Result<SangerPremixResult> {
   const { templateType, ampliconOrPlasmidBp, templateConcNgUl, primerStockUm } = input ?? {};
+  if (templateType !== "plasmid" && templateType !== "pcr") {
+    return { ok: false, error: 'templateType must be "plasmid" or "pcr".' };
+  }
   const primerPmol = input?.primerPmol ?? 5;
   const totalVol = input?.totalPremixVolUl ?? 12;
   if ([ampliconOrPlasmidBp, templateConcNgUl, primerStockUm, primerPmol, totalVol].some((v) => !Number.isFinite(v) || v <= 0)) {
@@ -74,7 +77,9 @@ export function computeBigDyeDilution(input: {
   const effectiveFactor = Math.floor(rxns) * (1 + overage / 100);
   const bigDyeUl = bd * effectiveFactor;
   const seqBufferUl = (vol * 0.2 - bd * 0.2) * effectiveFactor;
-  const waterUl = Math.max(0, (vol * 0.5 - bd - (vol * 0.2 - bd * 0.2)) * effectiveFactor);
+  const waterPerRxn = vol * 0.5 - bd - (vol * 0.2 - bd * 0.2);
+  if (waterPerRxn < 0) return { ok: false, error: "BigDye volume too large for the reaction volume (water balance negative)." };
+  const waterUl = waterPerRxn * effectiveFactor;
   const tableData: TableData = {
     columns: ["BigDye Master Mix", "Total (µL)"],
     rows: [

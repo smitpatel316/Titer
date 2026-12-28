@@ -30,7 +30,8 @@ export function computeRedFuDilution(input: {
   if ([cBuffer, cPlasma, cInitial, d].some((v) => !Number.isFinite(v)) || cBuffer < 0 || cPlasma <= 0 || cInitial <= 0 || d < 1) {
     return { ok: false, error: "Require finite cBuffer >= 0, cPlasma > 0, cInitial > 0, dilutionFactor >= 1." };
   }
-  const fuDiluted = Math.min(1, cBuffer / cPlasma);
+  const fuRaw = cBuffer / cPlasma;
+  const fuDiluted = Math.min(1, fuRaw);
   const fuCorrected = fuDiluted <= 0 ? 0 : 1 / (d * (1 / fuDiluted - 1) + 1);
   const pctBound = (1 - fuCorrected) * 100;
   const recoveryPct = ((cBuffer + cPlasma) / cInitial) * 100;
@@ -42,6 +43,7 @@ export function computeRedFuDilution(input: {
       ["Diluted f_u,d", fuDiluted.toFixed(4), `D=${d}`],
       ["Kalvass-Maurer f_u", fuCorrected.toFixed(4), `${pctBound.toFixed(1)}% bound`],
       ["Mass-balance recovery", `${recoveryPct.toFixed(1)}%`, recoveryPass ? "PASS (70-130%)" : "WARN"],
+      ...(fuRaw > 1 ? [["QC", "WARN: buffer conc > plasma conc (f_u capped at 1)"]] : []),
     ],
   };
   return { ok: true, fuDiluted, fuCorrected, pctBound, recoveryPct, recoveryPass, tableData };
@@ -73,6 +75,7 @@ export function computeBloodPlasmaRb(input: {
       ["Blood:Plasma ratio (R_b)", rbRatio.toFixed(3)],
       ["RBC partition (K_p,rbc)", kpRbc.toFixed(3)],
       ["% drug in RBCs", `${pctInRbc.toFixed(1)}%`],
+      ...(kpRbc < 0 ? [["QC", "WARN: R_b below plasma fraction — K_p,rbc negative, check inputs"]] : []),
     ],
   };
   return { ok: true, rbRatio, kpRbc, pctInRbc, tableData };

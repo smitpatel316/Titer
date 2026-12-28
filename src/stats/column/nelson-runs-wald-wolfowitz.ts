@@ -73,7 +73,7 @@ export function computeNelsonRunsWaldWolfowitz(input: { values: number[] }): Res
   const mean = values.reduce((a, b) => a + b, 0) / n;
   const ssTot = values.reduce((s, v) => s + (v - mean) ** 2, 0);
   const ssDiff = values.slice(1).reduce((s, v, i) => s + (v - values[i]) ** 2, 0);
-  const vonNeumannEta = ssTot > 1e-12 ? ssDiff / ssTot : 2;
+  const vonNeumannEta = ssTot > 0 ? ssDiff / ssTot : 2; // absolute floor fabricated eta=2 at micro scale
 
   const tableData: TableData = {
     columns: ["Randomness Test", "Statistic", "p-value / Note"],

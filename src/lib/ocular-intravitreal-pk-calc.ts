@@ -19,6 +19,9 @@ export interface VitrealThalfResult {
 export function computeVitrealThalfMw(input: { mwKda: number; species?: "human" | "rabbit" | "nhp" }): Result<VitrealThalfResult> {
   const mwKda = input?.mwKda;
   const species = input?.species ?? "human";
+  if (species !== "human" && species !== "rabbit" && species !== "nhp") {
+    return { ok: false, error: 'species must be "human", "rabbit", or "nhp".' };
+  }
   if (!Number.isFinite(mwKda) || mwKda < 0.1 || mwKda > 1000) {
     return { ok: false, error: "MW must be in [0.1, 1000] kDa." };
   }

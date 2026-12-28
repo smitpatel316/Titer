@@ -70,12 +70,29 @@ export function computeTimeDependentRoc(input: {
   for (const t of times) {
     const atT = rows.filter((r) => r.time === t);
     const cens = atT.filter((r) => r.event === 0).length;
-    gMap.set(t, Math.max(0.05, gSurv));
+    gMap.set(t, gSurv);
     if (cens > 0) gSurv *= (atRisk - cens) / atRisk;
     atRisk -= atT.length;
   }
-  const gAtHorizon = Math.max(0.05, gSurv);
-  const cases = rows.filter((r) => r.time <= horizon && r.event === 1).map((r) => ({ marker: r.marker, w: 1 / (gMap.get(r.time) ?? 1) }));
+  // G(horizon): censoring survival just after horizon (previously G at the
+  // last observed time, with an arbitrary 0.05 floor fabricating weights).
+  let gAtHorizon = 1;
+  {
+    let ar = rows.length;
+    for (const t of times) {
+      if (t > horizon) break;
+      const atT = rows.filter((r) => r.time === t);
+      const cens = atT.filter((r) => r.event === 0).length;
+      if (cens > 0) gAtHorizon *= (ar - cens) / ar;
+      ar -= atT.length;
+    }
+  }
+  if (gAtHorizon <= 0) return { ok: false, error: "Censoring survival G(horizon) is zero; IPCW undefined." };
+  const caseRows = rows.filter((r) => r.time <= horizon && r.event === 1);
+  if (caseRows.some((r) => (gMap.get(r.time) ?? 0) <= 0)) {
+    return { ok: false, error: "Censoring survival is zero at a case time; IPCW undefined." };
+  }
+  const cases = caseRows.map((r) => ({ marker: r.marker, w: 1 / (gMap.get(r.time) ?? 1) }));
   const controls = rows.filter((r) => r.time > horizon).map((r) => ({ marker: r.marker, w: 1 / gAtHorizon }));
   if (cases.length < 1 || controls.length < 1) {
     return { ok: false, error: `Horizon ${horizon} needs >= 1 event before/at horizon and >= 1 surviving control after.` };

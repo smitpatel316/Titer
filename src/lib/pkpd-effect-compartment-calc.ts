@@ -37,8 +37,7 @@ export function computeBiophaseKe0Lag(input: {
     ? c0 * ke0 * timeH * Math.exp(-ke * timeH)
     : (c0 * ke0 / (ke0 - ke)) * (Math.exp(-ke * timeH) - Math.exp(-ke0 * timeH));
   const tMaxEffect = nearEq ? 1 / ke : Math.log(ke0 / ke) / (ke0 - ke);
-  const ceN = Math.pow(Math.max(0, ceAtTime), hillN);
-  const effectAtTimePct = (ceN / (ceN + Math.pow(ec50, hillN))) * 100;
+  const effectAtTimePct = ceAtTime <= 0 ? 0 : 100 / (1 + Math.exp(-hillN * Math.log(ceAtTime / ec50)));
   const tableData: TableData = {
     columns: ["Parameter", "Value"],
     rows: [

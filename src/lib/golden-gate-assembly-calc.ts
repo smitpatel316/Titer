@@ -80,8 +80,10 @@ export function computeGgReactionMasterMix(input: {
     return { ok: false, error: "Provide valid positive reaction volume, non-negative DNA volume, and replicates >= 1." };
   }
   const bufferUl = reactionVolUl / 10;
-  const typeIisEnzymeUl = enzymeName === "BbsI" ? 1.0 : 1.0;
-  const t4LigaseUl = 1.0;
+  // Standard Golden Gate: 1 µL Type IIS + 1 µL T4 ligase per 20 µL
+  // reaction; scale with reaction volume instead of fixing 1 µL.
+  const typeIisEnzymeUl = reactionVolUl / 20;
+  const t4LigaseUl = reactionVolUl / 20;
   const waterUl = reactionVolUl - bufferUl - typeIisEnzymeUl - t4LigaseUl - totalDnaVolUl;
   if (waterUl < 0) return { ok: false, error: `DNA and enzyme volumes exceed ${reactionVolUl} µL reaction volume.` };
   const scaleFactor = Math.floor(replicates) * (1 + overagePct / 100);

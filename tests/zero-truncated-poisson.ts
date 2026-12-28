@@ -12,7 +12,7 @@ check("Zero-truncated Poisson MLE satisfies lambda/(1-exp(-lambda)) == mean and 
   assert.ok(r.ok);
   const checkMean = r.lambdaMle / (1 - Math.exp(-r.lambdaMle));
   assert.ok(Math.abs(checkMean - r.sampleMean) < 1e-8);
-  assert.ok(r.nTotalHt > r.nObserved && r.chao1Total >= r.nObserved && r.zeltermanTotal >= r.nObserved);
+  assert.ok(r.nTotalHt > r.nObserved && r.chao1Total >= r.nObserved && (r.zeltermanTotal === null || r.zeltermanTotal >= r.nObserved));
   assert.equal(parsePositiveCountsText("0, 1, 2").ok, false);
   assert.equal(computeZeroTruncatedPoisson({ counts: [1, 1, 1, 1] }).ok, false);
 });

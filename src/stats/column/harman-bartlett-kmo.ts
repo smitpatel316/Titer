@@ -187,7 +187,7 @@ export function computeHarmanBartlettKmo(input: {
   const means = Array.from({ length: p }, (_, j) => matrix.reduce((s, row) => s + row[j], 0) / n);
   const sds = Array.from({ length: p }, (_, j) => Math.sqrt(matrix.reduce((s, row) => s + (row[j] - means[j]) ** 2, 0) / (n - 1)));
   for (let j = 0; j < p; j++) {
-    if (sds[j] <= 1e-12) return { ok: false, error: `Variable "${varNames[j]}" has zero variance.` };
+    if (sds[j] <= 0) return { ok: false, error: `Variable "${varNames[j]}" has zero variance.` };
   }
   const R: number[][] = Array.from({ length: p }, (_, i) =>
     Array.from({ length: p }, (_, j) => {

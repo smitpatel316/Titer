@@ -36,6 +36,9 @@ export function computeLogDAtPh(input: {
     return { ok: false, error: "pH must be in [0, 14] and pKa in [-2, 16]." };
   }
 
+  if (ionClass === "zwitterion" && pkaBase <= pka) {
+    return { ok: false, error: "For a zwitterion, pkaBase (conjugate acid of the base) must exceed the acid pKa." };
+  }
   let denom: number;
   if (ionClass === "acid") denom = 1 + 10 ** (ph - pka);
   else if (ionClass === "base") denom = 1 + 10 ** (pka - ph);
@@ -110,7 +113,7 @@ export type LigandEfficiencyResult =
       pIc50: number;
       le: number;
       lle: number;
-      lelp: number;
+      lelp: number | null;
       tableData: TableData;
     }
   | { ok: false; error: string };
@@ -130,7 +133,8 @@ export function computeLigandEfficiency(input: {
   const pIc50 = 9 - Math.log10(ic50Nm);
   const le = (1.37 * pIc50) / heavyAtomCount;
   const lle = pIc50 - cLogP;
-  const lelp = le > 0 ? cLogP / le : Number.NaN;
+  // Sweep 185: was NaN in the numeric result when LE <= 0.
+  const lelp = le > 0 ? cLogP / le : null;
 
   return {
     ok: true,
@@ -144,7 +148,7 @@ export function computeLigandEfficiency(input: {
         ["pIC₅₀", pIc50.toFixed(2), "−log₁₀(IC₅₀ M)"],
         ["LE (kcal/mol/HA)", le.toFixed(3), "Target ≥ 0.30"],
         ["LLE (LipE)", lle.toFixed(2), "Target ≥ 5.0"],
-        ["LELP", Number.isFinite(lelp) ? lelp.toFixed(2) : "—", "Target < 10"],
+        ["LELP", lelp !== null ? lelp.toFixed(2) : "— (LE <= 0)", "Target < 10"],
       ],
     },
   };

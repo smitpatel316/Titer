@@ -23,8 +23,11 @@ export function FirstInHumanMabelDialog({ open, onClose, onCreateTable }: { open
 
   const mrsdRes = useMemo(() => {
     const n = parseStrictFinite(noael);
-    return n === null ? { ok: false as const, error: "NOAEL must be finite." } : computeMrsdSafetyMargin({ noaelMgKg: n, animalKm: 12, safetyFactor: 10, mabelMgKg: 0.05 });
-  }, [noael]);
+    // Compare against the MABEL tab's own dose (70 kg), not a fixed
+    // 0.05 mg/kg placeholder; animal Km=12 (monkey), safety factor 10.
+    const mabelMgKg = mabRes.ok ? mabRes.mabelDoseMg / 70 : 0.05;
+    return n === null ? { ok: false as const, error: "NOAEL must be finite." } : computeMrsdSafetyMargin({ noaelMgKg: n, animalKm: 12, safetyFactor: 10, mabelMgKg });
+  }, [noael, mabRes]);
 
   const escRes = useMemo(() => {
     const s = parseStrictFinite(startDose);
@@ -47,7 +50,7 @@ export function FirstInHumanMabelDialog({ open, onClose, onCreateTable }: { open
           <label className="flex flex-col gap-1 text-secondary"><span>Target RO (%)</span><input data-testid="fih-ro" value={ro} onChange={(e) => setRo(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>
         )}
         {tab === "mrsd-safety-margin" && (
-          <label className="flex flex-col gap-1 text-secondary"><span>Animal NOAEL (mg/kg)</span><input value={noael} onChange={(e) => setNoael(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>
+          <label className="flex flex-col gap-1 text-secondary"><span>Animal NOAEL (mg/kg) [Km=12, SF=10, vs MABEL tab]</span><input value={noael} onChange={(e) => setNoael(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>
         )}
         {tab === "escalation-cohorts" && (
           <label className="flex flex-col gap-1 text-secondary"><span>Starting dose (mg)</span><input value={startDose} onChange={(e) => setStartDose(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" /></label>

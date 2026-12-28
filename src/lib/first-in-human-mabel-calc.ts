@@ -32,8 +32,8 @@ export function computeMabelRoDose(input: {
   }
   const ro = targetRoPct / 100;
   const targetConcNm = kdNm * (ro / (1 - ro));
-  // nM * kDa * 1e-6 = mg/L
-  const targetConcMgL = targetConcNm * mwKda * 1e-6;
+  // nM (1e-9 mol/L) * kDa (1e3 g/mol) = 1e-6 g/L = 1e-3 mg/L per unit
+  const targetConcMgL = targetConcNm * mwKda * 1e-3;
   const vdL = (vdMlKg * bw) / 1000;
   const mabelDoseMg = targetConcMgL * vdL;
   const mabelDoseUgKg = (mabelDoseMg * 1000) / bw;
@@ -42,8 +42,8 @@ export function computeMabelRoDose(input: {
     rows: [
       ["Target plasma conc (nM)", targetConcNm.toFixed(3)],
       ["Target conc (mg/L)", targetConcMgL.toExponential(3)],
-      ["MABEL starting dose (mg)", mabelDoseMg.toFixed(4)],
-      ["MABEL dose (µg/kg)", mabelDoseUgKg.toFixed(3)],
+      ["MABEL starting dose (mg)", mabelDoseMg.toPrecision(4)],
+      ["MABEL dose (µg/kg)", mabelDoseUgKg.toPrecision(4)],
     ],
   };
   return { ok: true, targetConcNm, targetConcMgL, mabelDoseMg, mabelDoseUgKg, tableData };

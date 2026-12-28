@@ -243,7 +243,7 @@ export function computeCronbachMcdonaldOmega(input: {
     }
   }
   for (let j = 0; j < k; j++) {
-    if (cov[j][j] <= 1e-12) {
+    if (cov[j][j] <= 0) {
       return { ok: false, error: `Item "${itemNames[j]}" has zero variance.` };
     }
   }
@@ -255,7 +255,7 @@ export function computeCronbachMcdonaldOmega(input: {
   // Total variance and Cronbach's alpha
   const sumItemVar = cov.reduce((s, row, i) => s + row[i], 0);
   const totalVar = cov.reduce((s, row) => s + row.reduce((a, b) => a + b, 0), 0);
-  if (totalVar <= 1e-12) {
+  if (totalVar <= 0) {
     return { ok: false, error: "Total scale variance is zero." };
   }
   const cronbachAlpha = (k / (k - 1)) * (1 - sumItemVar / totalVar);
@@ -283,7 +283,7 @@ export function computeCronbachMcdonaldOmega(input: {
   const smcs = Array.from({ length: k }, (_, j) => {
     if (!invR || invR[j][j] <= 1e-12) return 0.5;
     const smc = 1 - 1 / invR[j][j];
-    return Math.min(0.99, Math.max(0.05, smc));
+    return Math.min(0.999, Math.max(0, smc)); // SMC can legitimately be ~0/negative
   });
   const sumErrorVar = cov.reduce((s, row, j) => s + row[j] * (1 - smcs[j]), 0);
   const guttmanLambda6 = 1 - sumErrorVar / totalVar;

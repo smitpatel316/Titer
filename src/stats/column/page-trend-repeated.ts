@@ -79,9 +79,21 @@ export function computePageTrendRepeated(input: {
     }
   }
   const rankSums = Array<number>(k).fill(0);
+  let tieRankSs = 0;
+  let tieCorrection = 0;
   for (const row of matrix) {
     const rk = rankRow(row);
     for (let j = 0; j < k; j++) rankSums[j] += rk[j];
+    const meanRank = (k + 1) / 2;
+    tieRankSs += rk.reduce((s, r) => s + (r - meanRank) ** 2, 0);
+    const sortedRow = [...row].sort((a, b) => a - b);
+    for (let i = 0; i < k;) {
+      let j = i;
+      while (j < k && sortedRow[j] === sortedRow[i]) j++;
+      const t = j - i;
+      if (t > 1) tieCorrection += t ** 3 - t;
+      i = j;
+    }
   }
   const lStat = rankSums.reduce((s, rj, j) => s + (j + 1) * rj, 0);
   const expectedL = (n * k * (k + 1) * (k + 1)) / 4;
@@ -89,10 +101,14 @@ export function computePageTrendRepeated(input: {
   // Page's L standard variance = n * k^2 * (k+1)^2 * (k-1) / 144? Wait: exact Var[L] = n * k * (k+1)^2 * (k-1)? Let's verify for k=3, n=1!
   // For k=3, permutations of (1,2,3): L = sum j*r_j takes values {10,11,11,13,13,14}, mean=12, Var = (4+1+1+1+1+4)/6 = 2.
   // Check exact formula: n * (k^3 - k)^2 / (144 * (k - 1)): for k=3 => (27-3)^2 / (144*2) = 576 / 288 = 2! Exact!
-  const varExact = (n * ((k * k * k - k) ** 2)) / (144 * (k - 1));
+  // Tie-corrected Var[L]: per block Sww*Srr/(k-1), Sww=k(k^2-1)/12, Srr from
+  // the block's midranks (reduces to the untied formula when there are no ties).
+  const varExact = (k * (k * k - 1) / 12) * tieRankSs / (k - 1);
   const zStat = varExact > 0 ? (lStat - expectedL) / Math.sqrt(varExact) : 0;
   const pOneSided = Math.min(1, Math.max(0, 1 - normalCdf(zStat)));
-  const friedmanChi2 = (12 / (n * k * (k + 1))) * rankSums.reduce((s, rj) => s + rj * rj, 0) - 3 * n * (k + 1);
+  const friedmanRaw = (12 / (n * k * (k + 1))) * rankSums.reduce((s, rj) => s + rj * rj, 0) - 3 * n * (k + 1);
+  const friedmanDenom = 1 - tieCorrection / (n * k * (k * k - 1));
+  const friedmanChi2 = friedmanDenom > 0 ? friedmanRaw / friedmanDenom : 0;
   void varianceL;
 
   const tableData: TableData = {

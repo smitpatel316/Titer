@@ -24,12 +24,16 @@ export function computeHhPhSolubility(input: {
 }): Result<HhSolubilityResult> {
   const { s0MgMl, pKa, pH } = input ?? {};
   const ionType = input?.ionType ?? "base";
+  if (ionType !== "acid" && ionType !== "base") {
+    return { ok: false, error: 'ionType must be "acid" or "base".' };
+  }
   if ([s0MgMl, pKa, pH].some((v) => !Number.isFinite(v)) || s0MgMl <= 0 || pH < 0 || pH > 14 || pKa < 0 || pKa > 14) {
     return { ok: false, error: "Require S0 > 0 and pH, pKa in [0, 14]." };
   }
   const exp = ionType === "acid" ? pH - pKa : pKa - pH;
-  const clamped = Math.max(-10, Math.min(10, exp));
-  const foldOverIntrinsic = 1 + Math.pow(10, clamped);
+  // No silent clamp: pH/pKa in [0,14] keeps 10^exp within double range,
+  // and clamping at 1e10 understated fold-solubility by up to 1e4x.
+  const foldOverIntrinsic = 1 + Math.pow(10, exp);
   const solubilityMgMl = s0MgMl * foldOverIntrinsic;
   const tableData: TableData = {
     columns: ["Henderson–Hasselbalch Solubility", "Value"],
@@ -83,6 +87,9 @@ export function computeSaltScreenPhmax(input: {
 }): Result<SaltPhMaxResult> {
   const { pKa, s0MgMl, kspSaltMgMl } = input ?? {};
   const ionType = input?.ionType ?? "base";
+  if (ionType !== "acid" && ionType !== "base") {
+    return { ok: false, error: 'ionType must be "acid" or "base".' };
+  }
   if ([pKa, s0MgMl, kspSaltMgMl].some((v) => !Number.isFinite(v)) || s0MgMl <= 0 || kspSaltMgMl <= 0 || pKa < 0 || pKa > 14) {
     return { ok: false, error: "Require S0, salt solubility > 0 and pKa in [0, 14]." };
   }

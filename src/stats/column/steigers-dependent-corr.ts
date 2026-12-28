@@ -107,8 +107,9 @@ export function computeOverlappingWilliams(input: {
 
   // Steiger (1980) Fisher-z asymptotic test
   const psi = rkh * (1 - rBar * rBar - rBar * rBar) - 0.5 * (rBar * rBar) * (1 - rBar * rBar - rBar * rBar - rkh * rkh);
-  const sBar = Math.max(1e-12, psi / ((1 - rBar * rBar) ** 2));
-  const steigerZ = (atanh(rjk) - atanh(rjh)) * Math.sqrt((n - 3) / Math.max(1e-12, 2 - 2 * sBar));
+  const sBar = psi / ((1 - rBar * rBar) ** 2);
+  if (!(2 - 2 * sBar > 0)) return { ok: false, error: "Steiger covariance term is degenerate (s >= 1)." };
+  const steigerZ = (atanh(rjk) - atanh(rjh)) * Math.sqrt((n - 3) / (2 - 2 * sBar));
   const steigerP = Math.min(1, 2 * (1 - normCdf(Math.abs(steigerZ))));
 
   const tableData: TableData = {
