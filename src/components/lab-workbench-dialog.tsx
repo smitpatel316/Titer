@@ -106,6 +106,11 @@ import { ScheffeTukeyHsdPanel } from "./scheffe-tukey-hsd-panel";
 import { FleissKappaRaterPanel } from "./fleiss-kappa-rater-panel";
 import { HplcVanDeemterDialog } from "./hplc-van-deemter-dialog";
 import { RenalGfrDoseAdjustDialog } from "./renal-gfr-dose-adjust-dialog";
+// Batch 73 wiring (S2-159/160, D4-96/97 — Roadmap v9 Track V9-C completion).
+import { KaplanMeierSampleAccrualPanel } from "./kaplan-meier-sample-accrual-panel";
+import { PowerEquivalenceTostNPanel } from "./power-equivalence-tost-n-panel";
+import { CellCycleDoublingFlowDialog } from "./cell-cycle-doubling-flow-dialog";
+import { FormulationTonicityOsmolDialog } from "./formulation-tonicity-osmol-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -398,6 +403,10 @@ export function LabWorkbenchDialog({
         return <ScheffeTukeyHsdPanel onCreateTable={createTable("Tukey/Scheffé post-hoc")} />;
       case "fleiss-kappa-rater":
         return <FleissKappaRaterPanel onCreateTable={createTable("Fleiss kappa")} />;
+      case "kaplan-meier-sample-accrual":
+        return <KaplanMeierSampleAccrualPanel onCreateTable={createTable("Survival accrual")} />;
+      case "power-equivalence-tost-n":
+        return <PowerEquivalenceTostNPanel onCreateTable={createTable("TOST sample size")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1198,6 +1207,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "renal-gfr-dose-adjust"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Renal dose adjust")}
+      />
+      <CellCycleDoublingFlowDialog
+        open={openDialogId === "cell-cycle-doubling-flow"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CFSE & cell cycle")}
+      />
+      <FormulationTonicityOsmolDialog
+        open={openDialogId === "formulation-tonicity-osmol"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tonicity & osmolality")}
       />
     </>
   );

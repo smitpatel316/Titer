@@ -1990,6 +1990,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Race-free 2021 CKD-EPI eGFR, Cockcroft-Gault CrCl, Dettli renal dose/interval adjustment and AUC24/MIC target daily dosing.",
     keywords: ["egfr", "ckd-epi", "renal", "dettli", "crcl", "cockcroft", "auc", "mic", "dosing"],
   },
+  // Batch 73 (S2-159/160, D4-96/97 — Roadmap v9 Track V9-C completion)
+  {
+    id: "kaplan-meier-sample-accrual",
+    title: "Survival Trial Sample Size (Accrual & Dropout)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Lachin-Foulkes / Schoenfeld survival trial events and total N with uniform accrual, follow-up duration and competing dropout hazard.",
+    keywords: ["survival", "accrual", "dropout", "lachin", "foulkes", "schoenfeld", "sample size", "trial"],
+  },
+  {
+    id: "power-equivalence-tost-n",
+    title: "TOST Equivalence Sample Size Planner",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Sample size planning for TOST parallel means, 2×2 crossover bioequivalence (exact t-df critical values) and two-proportion equivalence.",
+    keywords: ["tost", "equivalence", "bioequivalence", "crossover", "sample size", "power", "gmr"],
+  },
+  {
+    id: "cell-cycle-doubling-flow",
+    title: "CFSE Proliferation, S-Phase & Passage Schedule",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Roederer (2011) CFSE division/proliferation/expansion indices, Begg S-phase transit time (Ts, Tpot) and flask passage scheduling.",
+    keywords: ["cfse", "proliferation", "cell cycle", "begg", "s-phase", "passage", "doubling", "flow"],
+  },
+  {
+    id: "formulation-tonicity-osmol",
+    title: "Formulation Tonicity & Excipient Osmolality",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "NaCl E-value tonicity adjustment, freezing-point depression (ΔTf) and multi-excipient mOsm/L tonicity classification.",
+    keywords: ["tonicity", "osmolality", "osmolarity", "isotonic", "excipient", "nacl", "formulation"],
+  },
 ];
 
 export function searchWorkbenchTools(
