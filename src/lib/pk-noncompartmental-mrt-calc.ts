@@ -73,6 +73,9 @@ export function computeNcaLinLog(input: {
   terminalPoints?: number;
 }): Result<NcaLinLogResult> {
   const { points, dose, route } = input ?? {};
+  if (route !== "iv-bolus" && route !== "extravascular") {
+    return { ok: false, error: 'route must be "iv-bolus" or "extravascular".' };
+  }
   if (!Array.isArray(points) || points.length < 3 || !Number.isFinite(dose) || dose <= 0) {
     return { ok: false, error: "Provide >= 3 time,conc points and finite dose > 0." };
   }

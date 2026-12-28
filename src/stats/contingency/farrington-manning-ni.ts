@@ -156,6 +156,12 @@ export function computeFarringtonManningNi(input: {
   power?: number;
 }): Result<FarringtonManningResult> {
   const { x1, n1, x2, n2, metric, hypothesis, margin } = input ?? {};
+  if (metric !== "risk-difference" && metric !== "risk-ratio") {
+    return { ok: false, error: 'metric must be "risk-difference" or "risk-ratio".' };
+  }
+  if (hypothesis !== "non-inferiority" && hypothesis !== "equivalence") {
+    return { ok: false, error: 'hypothesis must be "non-inferiority" or "equivalence".' };
+  }
   const alpha = input?.alpha ?? 0.025;
   const power = input?.power ?? 0.8;
   if ([x1, n1, x2, n2, margin, alpha, power].some((v) => !Number.isFinite(v))) {
