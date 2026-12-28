@@ -105,12 +105,52 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
   const counts = new Array<number>(K).fill(0);
   for (const idx of yIdx) counts[idx]++;
 
-  const mx = xs.reduce((s, v) => s + v, 0) / n;
-  const sx = Math.sqrt(xs.reduce((s, v) => s + (v - mx) * (v - mx), 0) / n);
-  if (!(sx > 1e-12)) {
+  // Exact 1-D separability: if each class occupies a disjoint x-interval
+  // (no class reappears as x increases, no cross-class x ties), the MLE
+  // diverges and any reported coefficients are an arbitrary stopping point.
+  {
+    const order = xs.map((x, i) => ({ x, y: yIdx[i] })).sort((a, b) => a.x - b.x);
+    const seen = new Set<number>();
+    let separable = true;
+    for (let i = 0; i < n; i++) {
+      if (i > 0 && order[i].x === order[i - 1].x && order[i].y !== order[i - 1].y) separable = false;
+      if (i > 0 && order[i].y !== order[i - 1].y && seen.has(order[i].y)) separable = false;
+      seen.add(order[i].y);
+    }
+    if (separable) {
+      return {
+        ok: false,
+        error: "Classes are perfectly separated by x; multinomial MLE coefficients diverge (no finite fit).",
+      };
+    }
+  }
+  if (n > 10000 || K > 20) {
+    return { ok: false, error: "At most 10000 observations and 20 classes are supported." };
+  }
+  // Scale-safe standardization: the old absolute sx floor (1e-12) refused
+  // x on a 1e-13 scale, and raw mean/variance overflow at |x| ~1e200.
+  const xShift = xs[0];
+  let xRange = 0;
+  for (const v of xs) xRange = Math.max(xRange, Math.abs(v - xShift));
+  if (!(xRange > 0)) {
     return { ok: false, error: "Predictor x must have positive variance." };
   }
-  const zs = xs.map((x) => (x - mx) / sx);
+  const xScaleFactor = Number.isFinite(xRange)
+    ? xRange
+    : Math.max(...xs.map((v) => Math.abs(v)));
+  const xScaled = Number.isFinite(xRange)
+    ? xs.map((v) => (v - xShift) / xRange)
+    : xs.map((v) => v / xScaleFactor);
+  const scaledMean = xScaled.reduce((s, v) => s + v, 0) / n;
+  const scaledSd = Math.sqrt(
+    xScaled.reduce((s, v) => s + (v - scaledMean) * (v - scaledMean), 0) / n,
+  );
+  if (!(scaledSd > 0)) {
+    return { ok: false, error: "Predictor x must have positive variance." };
+  }
+  const mx = Number.isFinite(xRange) ? xShift + scaledMean * xRange : scaledMean * xScaleFactor;
+  const sx = scaledSd * xScaleFactor;
+  const zs = xScaled.map((v) => (v - scaledMean) / scaledSd);
 
   let llNull = 0;
   for (const c of counts) {
@@ -142,13 +182,16 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
       }
       let sumExp = 0;
       for (let k = 0; k < K; k++) {
-        probs[k] = Math.exp(Math.max(etas[k] - maxEta, -50));
+        probs[k] = Math.exp(etas[k] - maxEta);
         sumExp += probs[k];
       }
       for (let k = 0; k < K; k++) probs[k] /= sumExp;
 
       const yi = yIdx[i];
-      ll += Math.log(Math.max(probs[yi], 1e-15));
+      // Exact log-sum-exp log-likelihood. The old exp(-50) floor and
+      // log(max(p, 1e-15)) cap reported ll >= -34.5 per observation no
+      // matter how badly the model fit, corrupting AIC/pseudo-R^2.
+      ll += etas[yi] - maxEta - Math.log(sumExp);
 
       for (let m = 0; m < M; m++) {
         const ind = yi === m + 1 ? 1 : 0;
@@ -209,6 +252,20 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
     if (!moved) break;
   }
 
+  // Separation / non-convergence must not be reported as an MLE fit:
+  // perfectly classified data (ll ~ 0) has its MLE at |theta| = Infinity,
+  // and a stalled loop leaves a large gradient outstanding.
+  const finalGNorm = Math.sqrt(cur.g.reduce((s, v) => s + v * v, 0));
+  if (cur.ll > -1e-7) {
+    return {
+      ok: false,
+      error: "Classes are perfectly separated by x; multinomial MLE coefficients diverge (no finite fit).",
+    };
+  }
+  if (!(finalGNorm < 1e-3) || !Number.isFinite(cur.ll)) {
+    return { ok: false, error: "Multinomial logit did not converge; check class overlap / separation." };
+  }
+
   const coefficients: MultinomialClassCoef[] = [];
   for (let m = 0; m < M; m++) {
     const slope = theta[2 * m + 1] / sx;
@@ -217,17 +274,25 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
       level: levels[m + 1],
       intercept,
       slope,
-      rrr: Math.exp(Math.min(Math.max(slope, -40), 40)),
+      // Cap at e^50 like Cox/Firth; the old e^40 cap silently contradicted
+      // the printed slope for legitimately large per-unit effects.
+      rrr: Math.exp(Math.min(Math.max(slope, -50), 50)),
     });
   }
 
-  // Classification accuracy
+  if (!coefficients.every((c) => Number.isFinite(c.intercept) && Number.isFinite(c.slope))) {
+    return { ok: false, error: "Multinomial logit produced non-finite coefficients (x scale too extreme)." };
+  }
+
+  // Classification accuracy in standardized units: raw intercept +
+  // slope*x overflows to Inf - Inf = NaN at extreme x scales, silently
+  // classifying everything as the reference class.
   let correct = 0;
   for (let i = 0; i < n; i++) {
     let bestK = 0;
     let bestEta = 0;
     for (let m = 0; m < M; m++) {
-      const e = coefficients[m].intercept + coefficients[m].slope * xs[i];
+      const e = theta[2 * m] + theta[2 * m + 1] * zs[i];
       if (e > bestEta) {
         bestEta = e;
         bestK = m + 1;
@@ -236,7 +301,7 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
     if (bestK === yIdx[i]) correct++;
   }
   const accuracyPct = (100 * correct) / n;
-  const pseudoR2 = llNull < 0 ? 1 - cur.ll / llNull : 0;
+  const pseudoR2 = llNull < 0 ? Math.min(1, Math.max(0, 1 - cur.ll / llNull)) : 0;
   const aic = 4 * M - 2 * cur.ll;
 
   return {

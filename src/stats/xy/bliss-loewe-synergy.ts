@@ -120,13 +120,18 @@ export function computeDrugSynergy(rows: SynergyRow[]): DrugSynergyResult {
   let ciHigh = meanBlissExcess;
   if (se > 0) {
     tStat = meanBlissExcess / se;
-    pValue = Math.max(0, 2 * (1 - centralTCdf(Math.abs(tStat), df)));
+    pValue = Math.min(1, Math.max(0, 2 * (1 - centralTCdf(Math.abs(tStat), df))));
     const tCrit = centralTQuantile(0.975, df);
     ciLow = meanBlissExcess - tCrit * se;
     ciHigh = meanBlissExcess + tCrit * se;
   } else if (meanBlissExcess !== 0) {
-    tStat = meanBlissExcess > 0 ? Infinity : -Infinity;
-    pValue = 0;
+    // Zero spread across dose pairs is not infinite evidence: the t
+    // statistic is undefined (0 denominator), so p = 0 / a Synergistic
+    // verdict from identical deterministic excesses is fabricated.
+    return {
+      ok: false,
+      error: "Bliss excess is identical at every dose pair (zero variance); a t-test p-value is undefined.",
+    };
   }
 
   const verdict: "Synergistic" | "Antagonistic" | "Additive" =

@@ -159,15 +159,36 @@ export function fitLogLogisticAft(rows: LogLogisticAftRow[]): LogLogisticAftResu
     return { ok: false, error: "At least 4 observed events are required." };
   }
 
-  const xMean = rows.reduce((s, r) => s + r.x, 0) / n;
-  const xVar = rows.reduce((s, r) => s + (r.x - xMean) * (r.x - xMean), 0) / n;
-  const xSd = Math.sqrt(xVar);
-  if (!(xSd > 0)) {
+  // Scale-safe standardization: raw mean/variance overflow at |x| ~1e200
+  // (xSd = Infinity, z = 0) and underflow at ~1e-200 (spurious "constant").
+  // Standardize in shifted/scaled units, then recover xMean/xSd; xSd may
+  // legitimately overflow only when the x spread itself exceeds ~1e308.
+  const xShift = rows[0].x;
+  let xRange = 0;
+  for (const r of rows) xRange = Math.max(xRange, Math.abs(r.x - xShift));
+  if (!(xRange > 0)) {
     return { ok: false, error: "Covariate x must not be constant." };
   }
+  const xScaled = Number.isFinite(xRange)
+    ? rows.map((r) => (r.x - xShift) / xRange)
+    : rows.map((r) => r.x / Math.max(...rows.map((s) => Math.abs(s.x))));
+  const scaledMean = xScaled.reduce((s, v) => s + v, 0) / n;
+  const scaledSd = Math.sqrt(
+    xScaled.reduce((s, v) => s + (v - scaledMean) * (v - scaledMean), 0) / n,
+  );
+  if (!(scaledSd > 0)) {
+    return { ok: false, error: "Covariate x must not be constant." };
+  }
+  const xScaleFactor = Number.isFinite(xRange)
+    ? xRange
+    : Math.max(...rows.map((s) => Math.abs(s.x)));
+  const xMean = Number.isFinite(xRange)
+    ? xShift + scaledMean * xRange
+    : scaledMean * xScaleFactor;
+  const xSd = scaledSd * xScaleFactor;
 
   const logT = rows.map((r) => Math.log(r.time));
-  const z = rows.map((r) => (r.x - xMean) / xSd);
+  const z = xScaled.map((v) => (v - scaledMean) / scaledSd);
   const d = rows.map((r) => r.event);
 
   const yMean = logT.reduce((s, v) => s + v, 0) / n;
@@ -195,7 +216,10 @@ export function fitLogLogisticAft(rows: LogLogisticAftRow[]): LogLogisticAftResu
       const di = d[i];
       const pi = sigmoid(ui);
       const qi = 1 - pi;
-      ll += di * (ui - tLogSig) - (1 + di) * softplus(ui);
+      // Includes the -d*log(t) Jacobian: this is the log-likelihood of the
+      // observed times, not of log-times (constant wrt parameters, so the
+      // gradient/Hessian below are unaffected, but logLik/AIC were wrong).
+      ll += di * (ui - tLogSig - logT[i]) - (1 + di) * softplus(ui);
 
       // d ll / d u_i = di - (1+di) * pi
       const gu = di - (1 + di) * pi;
@@ -277,6 +301,18 @@ export function fitLogLogisticAft(rows: LogLogisticAftRow[]): LogLogisticAftResu
     }
   }
 
+  // Non-convergence / boundary sigma must not be reported as a fit: the
+  // loop can exit via the iteration cap, a failed line search, or the
+  // logSig clamp at +/-8 (near-deterministic log-times, shape capped at
+  // e^8) with a large gradient still outstanding.
+  const finalGrad = Math.max(Math.abs(cur.g[0]), Math.abs(cur.g[1]), Math.abs(cur.g[2]));
+  if (!(finalGrad < 1e-6) || logSig <= -8 + 1e-12 || logSig >= 8 - 1e-12) {
+    return {
+      ok: false,
+      error: "Log-logistic AFT did not converge (or sigma hit its boundary); check separation / near-deterministic times.",
+    };
+  }
+
   const cov = invert3x3(cur.info);
   if (!cov || !(cov[1][1] > 0) || !Number.isFinite(cur.ll)) {
     return { ok: false, error: "Log-logistic AFT information matrix is singular or did not converge." };
@@ -288,14 +324,17 @@ export function fitLogLogisticAft(rows: LogLogisticAftRow[]): LogLogisticAftResu
   const seBeta1 = Math.sqrt(cov[1][1]) / xSd;
   const beta0 = b0 - beta1 * xMean;
   const baselineMedian = Math.exp(beta0);
-  const accelerationFactor = Math.exp(beta1);
-  const afCiLow = Math.exp(beta1 - 1.95996398454 * seBeta1);
-  const afCiHigh = Math.exp(beta1 + 1.95996398454 * seBeta1);
+  // Cap AF/CI exponents (tiny-x units make beta1 legitimately huge and
+  // exp(beta1) overflow); AF CI was also missing from the finite check.
+  const expCap = (v: number) => Math.exp(Math.max(-50, Math.min(50, v)));
+  const accelerationFactor = expCap(beta1);
+  const afCiLow = expCap(beta1 - 1.95996398454 * seBeta1);
+  const afCiHigh = expCap(beta1 + 1.95996398454 * seBeta1);
   const waldZ = beta1 / seBeta1;
-  const pValue = Math.max(0, 2 * (1 - normalCdf(Math.abs(waldZ))));
+  const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(waldZ)))));
   const aic = -2 * cur.ll + 6;
 
-  if (![beta0, beta1, seBeta1, shape, waldZ, pValue, baselineMedian, accelerationFactor, aic].every(Number.isFinite)) {
+  if (![beta0, beta1, seBeta1, shape, sigma, waldZ, pValue, baselineMedian, accelerationFactor, afCiLow, afCiHigh, aic].every(Number.isFinite)) {
     return { ok: false, error: "Log-logistic AFT produced non-finite parameter estimates." };
   }
 

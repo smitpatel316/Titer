@@ -1,5 +1,5 @@
 // Exact Optimal-Partitioning Changepoint Detection (Poisson / Normal BIC) (Roadmap S2-142).
-import { centralChiSquareCdf } from "../distributions";
+import { centralChiSquareCdf, lgamma } from "../distributions";
 import type { TableData } from "../../store/types";
 
 export function parseStrictFinite(raw: string): number | null {
@@ -84,11 +84,32 @@ export function detectChangepoints(input: {
     }
   }
 
+  // Work in rescaled units. Normal: centre + scale by max deviation, so
+  // the (scale-invariant) segmentation survives values ~1e200 (prefix
+  // squares overflowed to NaN costs / a silent no-changepoint answer)
+  // and ~1e-200 (variance underflowed to a spurious "constant" refusal).
+  // Poisson: scale counts by their max; the DP objective is divided by
+  // that factor (penalty likewise) and BICs are multiplied back, so huge
+  // counts cannot overflow the prefix sums.
+  const center = model === "normal" ? values[0] : 0;
+  let scale = 0;
+  for (const v of values) scale = Math.max(scale, Math.abs(v - center));
+  if (model === "normal" && !(scale > 0)) {
+    return { ok: false, error: "Normal series must not be constant." };
+  }
+  let effCenter = center;
+  if (!Number.isFinite(scale)) {
+    // Opposite-sign extremes: centre on 0 and scale by max |value|.
+    scale = Math.max(...values.map((v) => Math.abs(v)));
+    effCenter = 0;
+  }
+  const scaled = values.map((v) => (v - effCenter) / scale);
+
   const pref = new Float64Array(n + 1);
   const prefSq = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) {
-    pref[i + 1] = pref[i] + values[i];
-    prefSq[i + 1] = prefSq[i] + values[i] * values[i];
+    pref[i + 1] = pref[i] + scaled[i];
+    prefSq[i + 1] = prefSq[i] + scaled[i] * scaled[i];
   }
 
   // Robust difference-based noise variance for Normal model so step shifts don't mask signal.
@@ -96,31 +117,34 @@ export function detectChangepoints(input: {
   if (model === "normal") {
     let diffSq = 0;
     for (let i = 1; i < n; i++) {
-      const d = values[i] - values[i - 1];
+      const d = scaled[i] - scaled[i - 1];
       diffSq += d * d;
     }
-    const globalVar = (prefSq[n] - (pref[n] * pref[n]) / n) / n;
+    const globalVar = Math.max(0, (prefSq[n] - (pref[n] * pref[n]) / n) / n);
     normalVar = diffSq > 0 ? diffSq / (2 * (n - 1)) : globalVar;
     if (!(normalVar > 0)) {
       return { ok: false, error: "Normal series must not be constant." };
     }
   }
 
+  // Segment cost in DP units: NLL (normal, scaled) or NLL/scale (poisson),
+  // each omitting constants that are restored in the BICs below.
   function segCost(i: number, j: number): number {
     const m = j - i;
     const sum = pref[j] - pref[i];
     if (model === "poisson") {
       if (sum <= 0) return 0;
       const lam = sum / m;
-      return sum - sum * Math.log(lam);
+      // (sum*scale - sum*scale*log(lam*scale)) / scale
+      return sum - sum * Math.log(lam * scale);
     }
     const sumSq = prefSq[j] - prefSq[i];
     const sse = Math.max(0, sumSq - (sum * sum) / m);
     return sse / (2 * normalVar);
   }
 
-  // BIC penalty: 2 * NLL + numSegs * ln(n)
-  const pen = Math.log(n);
+  // BIC penalty per segment: ln(n), in DP units.
+  const pen = Math.log(n) / (model === "poisson" ? scale : 1);
   const dp = new Float64Array(n + 1).fill(Infinity);
   const prev = new Int32Array(n + 1).fill(-1);
   dp[0] = -pen;
@@ -157,25 +181,54 @@ export function detectChangepoints(input: {
       startIdx: s + 1,
       endIdx: e,
       length: e - s,
-      mean: (pref[e] - pref[s]) / (e - s),
+      mean: effCenter + scale * ((pref[e] - pref[s]) / (e - s)),
     });
   }
 
+  if (!Number.isFinite(dp[n])) {
+    return { ok: false, error: "Changepoint optimisation produced non-finite costs; check observation scale." };
+  }
+
+  // Restore omitted NLL constants so nullBic/optimalBic are actual BICs
+  // (deltaBic was already correct): Poisson 2*sum(log(x!)); Normal
+  // n*log(2*pi*var) with var in original units, plus the variance
+  // parameter in the penalty count.
   const nullCost = segCost(0, n);
-  const nullBic = 2 * nullCost + pen;
-  const optimalBic = dp[n] + pen;
-  const deltaBic = Math.max(0, nullBic - optimalBic);
+  let bicConstant = 0;
+  if (model === "poisson") {
+    for (const v of values) bicConstant += 2 * lgamma(v + 1);
+  } else {
+    bicConstant = n * (Math.log(2 * Math.PI * normalVar) + 2 * Math.log(scale)) + Math.log(n);
+  }
+  const toBic = (dpUnits: number) =>
+    model === "poisson" ? dpUnits * scale + bicConstant : dpUnits + bicConstant;
+  const nullBic = toBic(2 * nullCost + pen);
+  const optimalBic = toBic(dp[n] + pen);
+  // Direct difference: nullBic - optimalBic is Inf - Inf = NaN when the
+  // BIC constant itself overflows (astronomical Poisson counts).
+  const deltaUnits = Math.max(0, 2 * nullCost + pen - (dp[n] + pen));
+  const deltaBic = model === "poisson" ? deltaUnits * scale : deltaUnits;
 
   let topSplitIdx = minSegLen + 1;
   let topSplitChiSq = 0;
   for (let s = minSegLen; s <= n - minSegLen; s++) {
-    const lrt = Math.max(0, 2 * (nullCost - (segCost(0, s) + segCost(s, n))));
+    // LRT in original units (poisson DP costs are divided by scale).
+    const lrtUnits = Math.max(0, 2 * (nullCost - (segCost(0, s) + segCost(s, n))));
+    const lrt = model === "poisson" ? lrtUnits * scale : lrtUnits;
     if (lrt > topSplitChiSq) {
       topSplitChiSq = lrt;
       topSplitIdx = s + 1;
     }
   }
-  const topSplitPValue = Math.max(0, 1 - centralChiSquareCdf(topSplitChiSq, 1));
+  // The top split is the maximum over all candidate splits, so a naive
+  // chi-square(1) p-value is anti-conservative; Bonferroni over the
+  // candidate count is a conservative correction.
+  const nCandidates = Math.max(1, n - 2 * minSegLen + 1);
+  const naiveP =
+    topSplitChiSq === Infinity
+      ? 0
+      : Math.min(1, Math.max(0, 1 - centralChiSquareCdf(topSplitChiSq, 1)));
+  const topSplitPValue = Math.min(1, naiveP * nCandidates);
 
   return {
     ok: true,
