@@ -161,6 +161,11 @@ import { SensitivityEvalueBiasPanel } from "./sensitivity-evalue-bias-panel";
 import { ZeroTruncatedPoissonPanel } from "./zero-truncated-poisson-panel";
 import { ProteinCrosslinkNhsDialog } from "./protein-crosslink-nhs-dialog";
 import { DrugInteractionDdiStaticDialog } from "./drug-interaction-ddi-static-dialog";
+// Batch 84 wiring (S2-181/182, D4-118/119 — Roadmap v13 Track V13-B).
+import { EquivalencePairedTostPanel } from "./equivalence-paired-tost-panel";
+import { GrubbDixonRosnerPanel } from "./grubb-dixon-rosner-panel";
+import { ChromatographyIonExchangeDialog } from "./chromatography-ion-exchange-dialog";
+import { ReceptorReserveFurchgottDialog } from "./receptor-reserve-furchgott-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -497,6 +502,10 @@ export function LabWorkbenchDialog({
         return <SensitivityEvalueBiasPanel onCreateTable={createTable("E-Value Sensitivity")} />;
       case "zero-truncated-poisson":
         return <ZeroTruncatedPoissonPanel onCreateTable={createTable("Zero-Truncated Poisson")} />;
+      case "equivalence-paired-tost":
+        return <EquivalencePairedTostPanel onCreateTable={createTable("Paired Equivalence TOST")} />;
+      case "grubb-dixon-rosner":
+        return <GrubbDixonRosnerPanel onCreateTable={createTable("Rosner ESD & Dixon Q")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1407,6 +1416,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "drug-interaction-ddi-static"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("ICH M12 Static DDI")}
+      />
+      <ChromatographyIonExchangeDialog
+        open={openDialogId === "chromatography-ion-exchange"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ion-Exchange Chromatography")}
+      />
+      <ReceptorReserveFurchgottDialog
+        open={openDialogId === "receptor-reserve-furchgott"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Furchgott & Receptor Reserve")}
       />
     </>
   );

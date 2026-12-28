@@ -612,6 +612,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/zero-truncated-poisson.ts:parsePositiveCountsText": "one pasted panel table/list",
   "src/lib/protein-crosslink-nhs-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/drug-interaction-ddi-static-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/equivalence-paired-tost.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/equivalence-paired-tost.ts:parsePairedTostText": "one pasted panel table/list",
+  "src/stats/column/grubb-dixon-rosner.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/grubb-dixon-rosner.ts:parseValuesListText": "one pasted panel table/list",
+  "src/lib/chromatography-ion-exchange-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/receptor-reserve-furchgott-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

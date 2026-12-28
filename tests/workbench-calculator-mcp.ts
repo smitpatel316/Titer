@@ -8,7 +8,7 @@ let checks = 0;
 const check = (name: string, fn: () => void) => { fn(); checks++; console.log(`ok   ${name}`); };
 
 check("every hub tool has an MCP example and adapter (no unknown/no-adapter error)", () => {
-  strictEqual(WORKBENCH_TOOLS.length, 288);
+  strictEqual(WORKBENCH_TOOLS.length, 292);
   for (const t of WORKBENCH_TOOLS) {
     ok(WORKBENCH_MCP_EXAMPLES[t.id], `${t.id} example`);
     const r = runWorkbenchCalculator(t.id, WORKBENCH_MCP_EXAMPLES[t.id]) as { error?: string };
