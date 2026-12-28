@@ -194,6 +194,10 @@ import { SiegelTukeyAnsariPanel } from "./siegel-tukey-ansari-panel";
 import { MantelHaenszelRrPanel } from "./mantel-haenszel-rr-panel";
 import { CellSortingPurityDialog } from "./cell-sorting-purity-dialog";
 import { FirstInHumanMabelDialog } from "./first-in-human-mabel-dialog";
+import { PageTrendRepeatedPanel } from "./page-trend-repeated-panel";
+import { SomersDGoodmanKruskalPanel } from "./somers-d-goodman-kruskal-panel";
+import { ProteinPrecipAmsulfDialog } from "./protein-precip-amsulf-dialog";
+import { DoseProportionalityPkDialog } from "./dose-proportionality-pk-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -562,6 +566,10 @@ export function LabWorkbenchDialog({
         return <SiegelTukeyAnsariPanel onCreateTable={createTable("Siegel-Tukey & Ansari-Bradley")} />;
       case "mantel-haenszel-rr":
         return <MantelHaenszelRrPanel onCreateTable={createTable("Mantel-Haenszel RR/RD")} />;
+      case "page-trend-repeated":
+        return <PageTrendRepeatedPanel onCreateTable={createTable("Page's L Ordered Trend")} />;
+      case "somers-d-goodman-kruskal":
+        return <SomersDGoodmanKruskalPanel onCreateTable={createTable("Somers' D & Gamma")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1552,6 +1560,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "first-in-human-mabel"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("FIH MABEL & MRSD")}
+      />
+      <ProteinPrecipAmsulfDialog
+        open={openDialogId === "protein-precip-amsulf"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Ammonium Sulfate Precip")}
+      />
+      <DoseProportionalityPkDialog
+        open={openDialogId === "dose-proportionality-pk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PK Dose Proportionality")}
       />
     </>
   );

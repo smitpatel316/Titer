@@ -650,6 +650,11 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/contingency/mantel-haenszel-rr.ts:parseMantelStrataText": "one pasted panel table/list",
   "src/lib/cell-sorting-purity-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/first-in-human-mabel-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/page-trend-repeated.ts:parsePageTrendMatrixText": "one pasted panel table/list",
+  "src/stats/contingency/somers-d-goodman-kruskal.ts:parseOrderedContingencyText": "one pasted panel table/list",
+  "src/lib/protein-precip-amsulf-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/dose-proportionality-pk-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/dose-proportionality-pk-calc.ts:parseDoseAucText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
