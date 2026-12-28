@@ -302,6 +302,10 @@ import { computeCronbachMcdonaldOmega } from "../stats/column/cronbach-mcdonald-
 import { computeKaplanMeierMedianCi } from "../stats/survival/kaplan-meier-median-ci";
 import { computeCheckerboard2d, computeDoseSeriesStock, computePlateDeadVolume } from "./microplate-dilution-matrix-calc";
 import { computeNcaExtrapQc, computeNcaLinLog, computeNcaSteadyState } from "./pk-noncompartmental-mrt-calc";
+import { computeFarringtonManningNi } from "../stats/contingency/farrington-manning-ni";
+import { computeGamesHowellPosthoc } from "../stats/column/games-howell-posthoc";
+import { computeDigestMasterMix, computeFragmentPmolEnds, computeGlycerolStarCheck } from "./restriction-digest-mix-calc";
+import { computeBiophaseKe0Lag, computeIndirectTurnoverPd, computePkpdDriverIndex } from "./pkpd-effect-compartment-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1359,6 +1363,41 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
       { time: 12, conc: 3.2 },
     ],
   },
+  "farrington-manning-ni": {
+    x1: 84,
+    n1: 100,
+    x2: 82,
+    n2: 100,
+    metric: "risk-difference",
+    hypothesis: "non-inferiority",
+    margin: 0.1,
+  },
+  "games-howell-posthoc": {
+    groups: [
+      { name: "Ctrl", values: [10, 12, 11, 9, 13] },
+      { name: "Low", values: [11, 14, 15, 13, 12] },
+      { name: "High", values: [22, 28, 25, 31, 24] },
+    ],
+  },
+  "restriction-digest-mix": {
+    mode: "digest-master-mix",
+    dnaMassNg: 1000,
+    dnaConcNgUl: 200,
+    enzyme1Units: 10,
+    enzyme1StockUUl: 20,
+    reactionVolUl: 20,
+    replicates: 2,
+    overagePct: 10,
+  },
+  "pkpd-effect-compartment": {
+    mode: "biophase-ke0-lag",
+    c0: 100,
+    ke: 0.2,
+    ke0: 0.5,
+    ec50: 25,
+    hillN: 1.5,
+    timeH: 2,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2341,6 +2380,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "nca-steady-state") return computeNcaSteadyState(input as never);
         if (mode === "nca-extrap-qc") return computeNcaExtrapQc(input as never);
         return computeNcaLinLog(input as never);
+      }
+      case "farrington-manning-ni": return computeFarringtonManningNi(input as never);
+      case "games-howell-posthoc": return computeGamesHowellPosthoc(input as never);
+      case "restriction-digest-mix": {
+        const mode = modeOf(input, ["digest-master-mix", "glycerol-star-check", "fragment-pmol-ends"], "digest-master-mix");
+        if (mode === "glycerol-star-check") return computeGlycerolStarCheck(input as never);
+        if (mode === "fragment-pmol-ends") return computeFragmentPmolEnds(input as never);
+        return computeDigestMasterMix(input as never);
+      }
+      case "pkpd-effect-compartment": {
+        const mode = modeOf(input, ["biophase-ke0-lag", "indirect-turnover-pd", "pkpd-driver-index"], "biophase-ke0-lag");
+        if (mode === "indirect-turnover-pd") return computeIndirectTurnoverPd(input as never);
+        if (mode === "pkpd-driver-index") return computePkpdDriverIndex(input as never);
+        return computeBiophaseKe0Lag(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

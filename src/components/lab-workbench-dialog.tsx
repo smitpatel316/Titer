@@ -170,6 +170,10 @@ import { CronbachMcdonaldOmegaPanel } from "./cronbach-mcdonald-omega-panel";
 import { KaplanMeierMedianCiPanel } from "./kaplan-meier-median-ci-panel";
 import { MicroplateDilutionMatrixDialog } from "./microplate-dilution-matrix-dialog";
 import { PkNoncompartmentalMrtDialog } from "./pk-noncompartmental-mrt-dialog";
+import { FarringtonManningNiPanel } from "./farrington-manning-ni-panel";
+import { GamesHowellPosthocPanel } from "./games-howell-posthoc-panel";
+import { RestrictionDigestMixDialog } from "./restriction-digest-mix-dialog";
+import { PkpdEffectCompartmentDialog } from "./pkpd-effect-compartment-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -514,6 +518,10 @@ export function LabWorkbenchDialog({
         return <CronbachMcdonaldOmegaPanel onCreateTable={createTable("McDonald's Omega & α")} />;
       case "kaplan-meier-median-ci":
         return <KaplanMeierMedianCiPanel onCreateTable={createTable("KM Median & Quartile CIs")} />;
+      case "farrington-manning-ni":
+        return <FarringtonManningNiPanel onCreateTable={createTable("Farrington-Manning NI")} />;
+      case "games-howell-posthoc":
+        return <GamesHowellPosthocPanel onCreateTable={createTable("Games-Howell Post-Hoc")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1444,6 +1452,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pk-noncompartmental-mrt"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Non-Compartmental PK & MRT")}
+      />
+      <RestrictionDigestMixDialog
+        open={openDialogId === "restriction-digest-mix"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Restriction Digest Mix")}
+      />
+      <PkpdEffectCompartmentDialog
+        open={openDialogId === "pkpd-effect-compartment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PK/PD Effect Compartment")}
       />
     </>
   );

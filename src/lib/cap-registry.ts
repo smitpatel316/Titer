@@ -623,6 +623,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/microplate-dilution-matrix-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-noncompartmental-mrt-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/pk-noncompartmental-mrt-calc.ts:parsePkTimeConcText": "one pasted panel table/list",
+  "src/stats/contingency/farrington-manning-ni.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/games-howell-posthoc.ts:parseGamesHowellText": "one pasted panel table/list",
+  "src/lib/restriction-digest-mix-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/pkpd-effect-compartment-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
