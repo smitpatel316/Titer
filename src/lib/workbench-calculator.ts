@@ -310,6 +310,10 @@ import { computeFlemingHarringtonLogrank } from "../stats/survival/fleming-harri
 import { computeProcessCapabilityCpk } from "../stats/column/process-capability-cpk";
 import { computeGradientGelSolutions, computeResolvingStackingMix, computeTargetKdaSelector } from "./sdspage-gel-casting-calc";
 import { computeBloodPlasmaRb, computeRedFuDilution, computeUnboundTargetMargin } from "./plasma-protein-binding-calc";
+import { computeHarmanBartlettKmo } from "../stats/column/harman-bartlett-kmo";
+import { computeCochranQRepeated } from "../stats/contingency/cochran-q-repeated";
+import { computeGgCycleEfficiencyPlan, computeGgMultipartStoichiometry, computeGgReactionMasterMix } from "./golden-gate-assembly-calc";
+import { computeBcsDoseNumber, computeFdaF1F2Similarity, computePeppasReleaseKinetics } from "./dissolution-f2-weibull-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1434,6 +1438,43 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     cInitial: 100,
     dilutionFactor: 2,
   },
+  "harman-bartlett-kmo": {
+    matrix: [
+      [10, 12, 21, 20],
+      [14, 15, 29, 31],
+      [11, 10, 23, 21],
+      [18, 20, 35, 38],
+      [15, 17, 30, 32],
+      [9, 8, 18, 17],
+      [21, 22, 40, 42],
+    ],
+    varNames: ["X1", "X2", "X3", "X4"],
+  },
+  "cochran-q-repeated": {
+    matrix: [
+      [0, 1, 1],
+      [0, 0, 1],
+      [1, 1, 1],
+      [0, 1, 1],
+      [0, 0, 1],
+      [0, 1, 0],
+    ],
+    condNames: ["Base", "Wk4", "Wk8"],
+  },
+  "golden-gate-assembly": {
+    mode: "multipart-stoichiometry",
+    backboneBp: 4000,
+    backboneConcNgUl: 100,
+    targetFmol: 50,
+    insertRatio: 2,
+    insertBps: [800, 1200],
+    insertConcsNgUl: [50, 60],
+  },
+  "dissolution-f2-weibull": {
+    mode: "fda-f1-f2-similarity",
+    refPct: [15, 35, 58, 76, 89],
+    testPct: [18, 38, 56, 74, 88],
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2444,6 +2485,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "blood-plasma-rb") return computeBloodPlasmaRb(input as never);
         if (mode === "unbound-target-margin") return computeUnboundTargetMargin(input as never);
         return computeRedFuDilution(input as never);
+      }
+      case "harman-bartlett-kmo": return computeHarmanBartlettKmo(input as never);
+      case "cochran-q-repeated": return computeCochranQRepeated(input as never);
+      case "golden-gate-assembly": {
+        const mode = modeOf(input, ["multipart-stoichiometry", "reaction-master-mix", "cycle-efficiency-plan"], "multipart-stoichiometry");
+        if (mode === "reaction-master-mix") return computeGgReactionMasterMix(input as never);
+        if (mode === "cycle-efficiency-plan") return computeGgCycleEfficiencyPlan(input as never);
+        return computeGgMultipartStoichiometry(input as never);
+      }
+      case "dissolution-f2-weibull": {
+        const mode = modeOf(input, ["fda-f1-f2-similarity", "peppas-release-kinetics", "bcs-dose-number"], "fda-f1-f2-similarity");
+        if (mode === "peppas-release-kinetics") return computePeppasReleaseKinetics(input as never);
+        if (mode === "bcs-dose-number") return computeBcsDoseNumber(input as never);
+        return computeFdaF1F2Similarity(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

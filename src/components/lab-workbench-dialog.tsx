@@ -178,6 +178,10 @@ import { FlemingHarringtonLogrankPanel } from "./fleming-harrington-logrank-pane
 import { ProcessCapabilityCpkPanel } from "./process-capability-cpk-panel";
 import { SdspageGelCastingDialog } from "./sdspage-gel-casting-dialog";
 import { PlasmaProteinBindingDialog } from "./plasma-protein-binding-dialog";
+import { HarmanBartlettKmoPanel } from "./harman-bartlett-kmo-panel";
+import { CochranQRepeatedPanel } from "./cochran-q-repeated-panel";
+import { GoldenGateAssemblyDialog } from "./golden-gate-assembly-dialog";
+import { DissolutionF2WeibullDialog } from "./dissolution-f2-weibull-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -530,6 +534,10 @@ export function LabWorkbenchDialog({
         return <FlemingHarringtonLogrankPanel onCreateTable={createTable("Fleming-Harrington Log-Rank")} />;
       case "process-capability-cpk":
         return <ProcessCapabilityCpkPanel onCreateTable={createTable("Process Capability Cpk")} />;
+      case "harman-bartlett-kmo":
+        return <HarmanBartlettKmoPanel onCreateTable={createTable("KMO & Bartlett Sphericity")} />;
+      case "cochran-q-repeated":
+        return <CochranQRepeatedPanel onCreateTable={createTable("Cochran's Q & Post-Hoc")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1480,6 +1488,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "plasma-protein-binding"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Plasma Protein Binding")}
+      />
+      <GoldenGateAssemblyDialog
+        open={openDialogId === "golden-gate-assembly"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Golden Gate Assembly")}
+      />
+      <DissolutionF2WeibullDialog
+        open={openDialogId === "dissolution-f2-weibull"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Dissolution f1/f2 & BCS")}
       />
     </>
   );
