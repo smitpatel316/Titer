@@ -522,6 +522,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/grim-sprite-audit.ts:parseStrictFinite": "one panel field",
   "src/lib/silac-tmt-proteomics-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/in-vitro-clint-ivive-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/shewhart-p-u-chart.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/shewhart-p-u-chart.ts:parseAttributeSubgroupsText": "one pasted panel table/list",
+  "src/stats/column/sequential-sprt-wald.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/sequential-sprt-wald.ts:parseSprtSeries": "one pasted panel table/list",
+  "src/lib/caco2-papp-efflux-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/isoelectric-charge-peptide-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

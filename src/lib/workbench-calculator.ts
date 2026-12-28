@@ -234,6 +234,10 @@ import { computeClsiEp17LobLod } from "../stats/column/clsi-ep17-lob-lod";
 import { computeGrimGrimmerAudit } from "../stats/column/grim-sprite-audit";
 import { computeSilacIncorporation, computeTmtLabeling, computeTrypsinDigest } from "./silac-tmt-proteomics-calc";
 import { computeAustinFuMic, computeMicrosomalClint, computeWellStirredCl } from "./in-vitro-clint-ivive-calc";
+import { computeAttributeChart } from "../stats/column/shewhart-p-u-chart";
+import { computeWaldSprt } from "../stats/column/sequential-sprt-wald";
+import { computeCaco2Papp, computeTeerIntegrity, computeTranswellRecovery } from "./caco2-papp-efflux-calc";
+import { computePeptideChargePi, computePeptideExtinction, computePeptideHydropathy } from "./isoelectric-charge-peptide-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -813,6 +817,36 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "grim-sprite-audit": { mean: 3.45, sd: 1.2, n: 20, decimals: 2, items: 1 },
   "silac-tmt-proteomics": { mode: "silac", heavyIntensity: 960, lightIntensity: 40 },
   "in-vitro-clint-ivive": { mode: "clint", halfLifeMin: 20, proteinMgMl: 0.5, fuInc: 0.8 },
+  "shewhart-p-u-chart": {
+    chartType: "p",
+    rows: [
+      { label: "S1", count: 4, sampleSize: 100 },
+      { label: "S2", count: 6, sampleSize: 120 },
+      { label: "S3", count: 5, sampleSize: 100 },
+      { label: "S4", count: 18, sampleSize: 100 },
+    ],
+  },
+  "sequential-sprt-wald": {
+    model: "binomial",
+    values: [1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1],
+    h0: 0.2,
+    h1: 0.5,
+    alpha: 0.05,
+    beta: 0.1,
+  },
+  "caco2-papp-efflux": {
+    mode: "papp",
+    receiverVolMl: 0.6,
+    areaCm2: 0.33,
+    c0DonorUm: 10,
+    slopeAbUmPerMin: 0.015,
+    slopeBaUmPerMin: 0.045,
+  },
+  "isoelectric-charge-peptide": {
+    mode: "charge",
+    sequence: "ACDEFGHIKLMNPQRSTVWY",
+    ph: 7.4,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1514,6 +1548,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "well-stirred") return computeWellStirredCl(input as never);
         if (mode === "fu-inc") return computeAustinFuMic(input as never);
         return computeMicrosomalClint(input as never);
+      }
+      case "shewhart-p-u-chart": return computeAttributeChart(input as never);
+      case "sequential-sprt-wald": return computeWaldSprt(input as never);
+      case "caco2-papp-efflux": {
+        const mode = modeOf(input, ["papp", "recovery", "teer"], "papp");
+        if (mode === "recovery") return computeTranswellRecovery(input as never);
+        if (mode === "teer") return computeTeerIntegrity(input as never);
+        return computeCaco2Papp(input as never);
+      }
+      case "isoelectric-charge-peptide": {
+        const mode = modeOf(input, ["charge", "extinction", "hydropathy"], "charge");
+        if (mode === "extinction") return computePeptideExtinction(input as never);
+        if (mode === "hydropathy") return computePeptideHydropathy(input as never);
+        return computePeptideChargePi(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
