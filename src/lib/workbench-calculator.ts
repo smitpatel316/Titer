@@ -282,6 +282,10 @@ import { computeWinRatioHierarchical } from "../stats/survival/win-ratio-hierarc
 import { computeBinomialBf10, computeCorrelationBf10 } from "../stats/column/bayes-factor-proportion";
 import { computeDetergentMicelle, computeLipidStockFilm, computeLiposomeLamellarity } from "./membrane-lipid-cmc-calc";
 import { computeBatemanTmax, computeFlipFlopCheck, computeWagnerNelson } from "./bioavailability-flip-flop-calc";
+import { computeNonoverlappingSteiger, computeOverlappingWilliams } from "../stats/column/steigers-dependent-corr";
+import { computeScreeningNns, computeThresholdUtility } from "../stats/column/diagnostic-net-benefit-nnt";
+import { computeChipFoldEnrichment, computeChipPercentInput, computeChipSpikeinScale } from "./chromatin-chip-enrichment-calc";
+import { computeExposureMos, computeHergSafetyMargin, computeTiCsf } from "./toxicology-margin-ti-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1190,6 +1194,30 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     kaPerH: 1.2,
     kePerH: 0.2,
   },
+  "steigers-dependent-corr": {
+    mode: "overlapping-williams",
+    rjk: 0.7,
+    rjh: 0.45,
+    rkh: 0.5,
+    n: 100,
+  },
+  "diagnostic-net-benefit-nnt": {
+    mode: "screening-nns",
+    prevalence: 0.05,
+    sensitivity: 0.9,
+    specificity: 0.85,
+  },
+  "chromatin-chip-enrichment": {
+    mode: "percent-input",
+    ctIp: 24,
+    ctInput: 22,
+    inputFractionPct: 1,
+  },
+  "toxicology-margin-ti": {
+    mode: "ti-csf",
+    td50: 100,
+    ed50: 10,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2082,6 +2110,28 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "flip-flop-check") return computeFlipFlopCheck(input as never);
         if (mode === "wagner-nelson") return computeWagnerNelson(input as never);
         return computeBatemanTmax(input as never);
+      }
+      case "steigers-dependent-corr": {
+        const mode = modeOf(input, ["overlapping-williams", "nonoverlapping-steiger"], "overlapping-williams");
+        if (mode === "nonoverlapping-steiger") return computeNonoverlappingSteiger(input as never);
+        return computeOverlappingWilliams(input as never);
+      }
+      case "diagnostic-net-benefit-nnt": {
+        const mode = modeOf(input, ["screening-nns", "threshold-utility"], "screening-nns");
+        if (mode === "threshold-utility") return computeThresholdUtility(input as never);
+        return computeScreeningNns(input as never);
+      }
+      case "chromatin-chip-enrichment": {
+        const mode = modeOf(input, ["percent-input", "fold-enrichment", "spikein-scale"], "percent-input");
+        if (mode === "fold-enrichment") return computeChipFoldEnrichment(input as never);
+        if (mode === "spikein-scale") return computeChipSpikeinScale(input as never);
+        return computeChipPercentInput(input as never);
+      }
+      case "toxicology-margin-ti": {
+        const mode = modeOf(input, ["ti-csf", "exposure-mos", "herg-safety-margin"], "ti-csf");
+        if (mode === "exposure-mos") return computeExposureMos(input as never);
+        if (mode === "herg-safety-margin") return computeHergSafetyMargin(input as never);
+        return computeTiCsf(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

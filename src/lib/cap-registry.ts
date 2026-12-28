@@ -596,6 +596,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/membrane-lipid-cmc-calc.ts:parseLipidFilmText": "one pasted panel table/list",
   "src/lib/bioavailability-flip-flop-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/bioavailability-flip-flop-calc.ts:parseTimeConcText": "one pasted panel table/list",
+  "src/stats/column/steigers-dependent-corr.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/diagnostic-net-benefit-nnt.ts:parseStrictFinite": "one panel field",
+  "src/lib/chromatin-chip-enrichment-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/toxicology-margin-ti-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
