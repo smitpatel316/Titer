@@ -74,7 +74,7 @@ export function computeDeliveredLungDose(input: {
     rows: [
       ["Fine particle dose (FPD)", `${fineParticleDoseUg.toFixed(1)} µg`],
       ["Weight-normalized lung dose", `${lungDoseUgKg.toFixed(2)} µg/kg`],
-      ["Oropharyngeal / swallowed", `${oropharyngealFractionUg.toFixed(1)} µg`],
+      ["Non-fine fraction (emitted - FPD; incl. oropharyngeal/device/exhaled)", `${oropharyngealFractionUg.toFixed(1)} µg`],
     ],
   };
   return { ok: true, fineParticleDoseUg, lungDoseUgKg, oropharyngealFractionUg, tableData };
