@@ -174,6 +174,10 @@ import { FarringtonManningNiPanel } from "./farrington-manning-ni-panel";
 import { GamesHowellPosthocPanel } from "./games-howell-posthoc-panel";
 import { RestrictionDigestMixDialog } from "./restriction-digest-mix-dialog";
 import { PkpdEffectCompartmentDialog } from "./pkpd-effect-compartment-dialog";
+import { FlemingHarringtonLogrankPanel } from "./fleming-harrington-logrank-panel";
+import { ProcessCapabilityCpkPanel } from "./process-capability-cpk-panel";
+import { SdspageGelCastingDialog } from "./sdspage-gel-casting-dialog";
+import { PlasmaProteinBindingDialog } from "./plasma-protein-binding-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -522,6 +526,10 @@ export function LabWorkbenchDialog({
         return <FarringtonManningNiPanel onCreateTable={createTable("Farrington-Manning NI")} />;
       case "games-howell-posthoc":
         return <GamesHowellPosthocPanel onCreateTable={createTable("Games-Howell Post-Hoc")} />;
+      case "fleming-harrington-logrank":
+        return <FlemingHarringtonLogrankPanel onCreateTable={createTable("Fleming-Harrington Log-Rank")} />;
+      case "process-capability-cpk":
+        return <ProcessCapabilityCpkPanel onCreateTable={createTable("Process Capability Cpk")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1462,6 +1470,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pkpd-effect-compartment"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PK/PD Effect Compartment")}
+      />
+      <SdspageGelCastingDialog
+        open={openDialogId === "sdspage-gel-casting"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("SDS-PAGE Gel Casting")}
+      />
+      <PlasmaProteinBindingDialog
+        open={openDialogId === "plasma-protein-binding"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Plasma Protein Binding")}
       />
     </>
   );
