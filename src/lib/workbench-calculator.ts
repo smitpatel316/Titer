@@ -242,6 +242,10 @@ import { computeSimonTwoStage } from "../stats/column/simon-two-stage-trial";
 import { computeNelsonAalen } from "../stats/survival/nelson-aalen-hazard";
 import { computeCuvetteScaling, computeElectroporationField, computeElectroporationHeating } from "./electroporation-field-calc";
 import { computeImpellerPower, computeOtrKla, computeScaleUpPv } from "./bioprocess-kla-otr-calc";
+import { computeDunnettManyToOne } from "../stats/grouped/dunnett-many-to-one";
+import { computeDtaMetaAnalysis } from "../stats/column/diagnostic-odds-bivariate";
+import { computePcrAnnealing, computePcrMasterMix as computeTouchdownPcrMasterMix, computeTouchdownSchedule } from "./pcr-touchdown-annealing-calc";
+import { computeLigandEfficiency, computeLogDAtPh, computePhSolubility } from "./lipophilicity-logd-pka-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -875,6 +879,37 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     klaPerHr: 120,
     cStarMgL: 7.0,
     cLiquidMgL: 2.0,
+  },
+  "dunnett-many-to-one": {
+    groups: [
+      { name: "Ctrl", values: [10.1, 9.8, 10.5, 10.0, 9.6] },
+      { name: "Low", values: [11.2, 11.5, 10.9, 11.4, 11.1] },
+      { name: "High", values: [14.2, 14.5, 13.9, 14.4, 14.0] },
+    ],
+    controlIndex: 0,
+    alpha: 0.05,
+    alternative: "two-sided",
+  },
+  "diagnostic-odds-bivariate": {
+    studies: [
+      { name: "Alpha", tp: 42, fp: 8, fn: 6, tn: 94 },
+      { name: "Beta", tp: 35, fp: 10, fn: 5, tn: 80 },
+      { name: "Gamma", tp: 50, fp: 12, fn: 8, tn: 110 },
+    ],
+  },
+  "pcr-touchdown-annealing": {
+    mode: "annealing",
+    tmFwdC: 62,
+    tmRevC: 60,
+    polymerase: "q5",
+    mismatches: 0,
+  },
+  "lipophilicity-logd-pka": {
+    mode: "logd",
+    logP: 3.2,
+    pka: 5.4,
+    ph: 7.4,
+    ionClass: "acid",
   },
 };
 
@@ -1605,6 +1640,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "power") return computeImpellerPower(input as never);
         if (mode === "scale-up") return computeScaleUpPv(input as never);
         return computeOtrKla(input as never);
+      }
+      case "dunnett-many-to-one": return computeDunnettManyToOne(input as never);
+      case "diagnostic-odds-bivariate": return computeDtaMetaAnalysis(input as never);
+      case "pcr-touchdown-annealing": {
+        const mode = modeOf(input, ["annealing", "touchdown", "master-mix"], "annealing");
+        if (mode === "touchdown") return computeTouchdownSchedule(input as never);
+        if (mode === "master-mix") return computeTouchdownPcrMasterMix(input as never);
+        return computePcrAnnealing(input as never);
+      }
+      case "lipophilicity-logd-pka": {
+        const mode = modeOf(input, ["logd", "solubility-ph", "ligand-efficiency"], "logd");
+        if (mode === "solubility-ph") return computePhSolubility(input as never);
+        if (mode === "ligand-efficiency") return computeLigandEfficiency(input as never);
+        return computeLogDAtPh(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

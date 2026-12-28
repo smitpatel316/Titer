@@ -96,6 +96,11 @@ import { SimonTwoStageTrialPanel } from "./simon-two-stage-trial-panel";
 import { NelsonAalenHazardPanel } from "./nelson-aalen-hazard-panel";
 import { ElectroporationFieldDialog } from "./electroporation-field-dialog";
 import { BioprocessKlaOtrDialog } from "./bioprocess-kla-otr-dialog";
+// Batch 71 wiring (S2-155/156, D4-92/93 — Roadmap v9 Track V9-A launch).
+import { DunnettManyToOnePanel } from "./dunnett-many-to-one-panel";
+import { DiagnosticOddsBivariatePanel } from "./diagnostic-odds-bivariate-panel";
+import { PcrTouchdownAnnealingDialog } from "./pcr-touchdown-annealing-dialog";
+import { LipophilicityLogdPkaDialog } from "./lipophilicity-logd-pka-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -380,6 +385,10 @@ export function LabWorkbenchDialog({
         return <SimonTwoStageTrialPanel onCreateTable={createTable("Simon two-stage")} />;
       case "nelson-aalen-hazard":
         return <NelsonAalenHazardPanel onCreateTable={createTable("Nelson-Aalen hazard")} />;
+      case "dunnett-many-to-one":
+        return <DunnettManyToOnePanel onCreateTable={createTable("Dunnett comparisons")} />;
+      case "diagnostic-odds-bivariate":
+        return <DiagnosticOddsBivariatePanel onCreateTable={createTable("DTA meta-analysis")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1160,6 +1169,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "bioprocess-kla-otr"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Bioprocess kLa/OTR")}
+      />
+      <PcrTouchdownAnnealingDialog
+        open={openDialogId === "pcr-touchdown-annealing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PCR touchdown")}
+      />
+      <LipophilicityLogdPkaDialog
+        open={openDialogId === "lipophilicity-logd-pka"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("logD & LE")}
       />
     </>
   );
