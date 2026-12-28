@@ -250,6 +250,10 @@ import { computeScheffeContrast, computeTukeyKramerHsd } from "../stats/grouped/
 import { computeFleissKappa as computeFleissKappaRater } from "../stats/column/fleiss-kappa-rater";
 import { computeColumnBackpressure, computePurnellResolution, computeVanDeemter } from "./hplc-van-deemter-calc";
 import { computeAucTargetDose, computeEgfrCkdEpi, computeRenalDoseAdjust } from "./renal-gfr-dose-adjust-calc";
+import { computeLachinFoulkesAccrual } from "../stats/survival/kaplan-meier-sample-accrual";
+import { computeTostBioequivN, computeTostParallelN, computeTostProportionN } from "../stats/column/power-equivalence-tost-n";
+import { computeCfseProliferation, computePassageSchedule, computeSPhaseTransit } from "./cell-cycle-doubling-flow-calc";
+import { computeExcipientOsmolality, computeFreezingPointTonicity, computeNaClEquivTonicity } from "./formulation-tonicity-osmol-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -947,6 +951,32 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     ageYears: 55,
     sex: "male",
     weightKg: 75,
+  },
+  "kaplan-meier-sample-accrual": {
+    medianControl: 12,
+    hazardRatio: 0.7,
+    accrualMonths: 24,
+    followUpMonths: 12,
+    alpha: 0.05,
+    power: 0.8,
+  },
+  "power-equivalence-tost-n": {
+    mode: "parallel-mean",
+    sd: 10,
+    margin: 5,
+    trueDiff: 0,
+    alpha: 0.05,
+    power: 0.8,
+  },
+  "cell-cycle-doubling-flow": {
+    mode: "cfse-index",
+    genCounts: [1000, 1200, 2400, 1600, 400],
+  },
+  "formulation-tonicity-osmol": {
+    mode: "nacl-equiv",
+    drugMassG: 1.0,
+    eValue: 0.2,
+    volumeMl: 100,
   },
 };
 
@@ -1709,6 +1739,25 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "renal-adjust") return computeRenalDoseAdjust(input as never);
         if (mode === "auc-dosing") return computeAucTargetDose(input as never);
         return computeEgfrCkdEpi(input as never);
+      }
+      case "kaplan-meier-sample-accrual": return computeLachinFoulkesAccrual(input as never);
+      case "power-equivalence-tost-n": {
+        const mode = modeOf(input, ["parallel-mean", "crossover-be", "two-proportion"], "parallel-mean");
+        if (mode === "crossover-be") return computeTostBioequivN(input as never);
+        if (mode === "two-proportion") return computeTostProportionN(input as never);
+        return computeTostParallelN(input as never);
+      }
+      case "cell-cycle-doubling-flow": {
+        const mode = modeOf(input, ["cfse-index", "s-phase-transit", "passage-schedule"], "cfse-index");
+        if (mode === "s-phase-transit") return computeSPhaseTransit(input as never);
+        if (mode === "passage-schedule") return computePassageSchedule(input as never);
+        return computeCfseProliferation(input as never);
+      }
+      case "formulation-tonicity-osmol": {
+        const mode = modeOf(input, ["nacl-equiv", "freezing-point", "excipient-osmol"], "nacl-equiv");
+        if (mode === "freezing-point") return computeFreezingPointTonicity(input as never);
+        if (mode === "excipient-osmol") return computeExcipientOsmolality(input as never);
+        return computeNaClEquivTonicity(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

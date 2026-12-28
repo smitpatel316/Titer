@@ -545,6 +545,12 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/fleiss-kappa-rater.ts:parseFleissMatrixText": "one pasted panel table/list",
   "src/lib/hplc-van-deemter-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/renal-gfr-dose-adjust-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/survival/kaplan-meier-sample-accrual.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/power-equivalence-tost-n.ts:parseStrictFinite": "one panel field",
+  "src/lib/cell-cycle-doubling-flow-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/cell-cycle-doubling-flow-calc.ts:parseGenerationCountsText": "one pasted panel table/list",
+  "src/lib/formulation-tonicity-osmol-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/formulation-tonicity-osmol-calc.ts:parseExcipientsText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
