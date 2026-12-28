@@ -151,6 +151,11 @@ import { SteigersDependentCorrPanel } from "./steigers-dependent-corr-panel";
 import { DiagnosticNetBenefitNntPanel } from "./diagnostic-net-benefit-nnt-panel";
 import { ChromatinChipEnrichmentDialog } from "./chromatin-chip-enrichment-dialog";
 import { ToxicologyMarginTiDialog } from "./toxicology-margin-ti-dialog";
+// Batch 82 wiring (S2-177/178, D4-114/115 — Roadmap v12 Track V12-C completion).
+import { BlandAltmanReplicatesPanel } from "./bland-altman-replicates-panel";
+import { MultivariatePowerManovaPanel } from "./multivariate-power-manova-panel";
+import { SpectroscopyCircularFluoDialog } from "./spectroscopy-circular-fluo-dialog";
+import { BiologicsFormulationViscDialog } from "./biologics-formulation-visc-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -479,6 +484,10 @@ export function LabWorkbenchDialog({
         return <SteigersDependentCorrPanel onCreateTable={createTable("Dependent Correlations")} />;
       case "diagnostic-net-benefit-nnt":
         return <DiagnosticNetBenefitNntPanel onCreateTable={createTable("Screening NNS & Utility")} />;
+      case "bland-altman-replicates":
+        return <BlandAltmanReplicatesPanel onCreateTable={createTable("Bland-Altman Replicates")} />;
+      case "multivariate-power-manova":
+        return <MultivariatePowerManovaPanel onCreateTable={createTable("MANOVA & Power")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1369,6 +1378,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "toxicology-margin-ti"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Toxicology Safety Margins")}
+      />
+      <SpectroscopyCircularFluoDialog
+        open={openDialogId === "spectroscopy-circular-fluo"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Fluorescence Spec")}
+      />
+      <BiologicsFormulationViscDialog
+        open={openDialogId === "biologics-formulation-visc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Biologics Viscosity")}
       />
     </>
   );
