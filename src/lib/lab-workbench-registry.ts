@@ -2089,6 +2089,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "20 °C sucrose density/molarity/RI, CsCl density from refractive index and ultracentrifuge rotor k-factor run-time scaling.",
     keywords: ["sucrose", "cscl", "gradient", "density", "refractive index", "k-factor", "ultracentrifuge"],
   },
+  // Batch 76 (S2-165/166, D4-102/103 — Roadmap v10 Track V10-C completion)
+  {
+    id: "mcnemar-stuart-maxwell",
+    title: "Stuart-Maxwell & Bhapkar Marginal Homogeneity",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "k×k paired marginal homogeneity tests (Stuart-Maxwell Q, Bhapkar W) plus exact 2×2 McNemar mid-p.",
+    keywords: ["stuart-maxwell", "bhapkar", "mcnemar", "paired", "marginal homogeneity", "contingency"],
+  },
+  {
+    id: "brier-net-benefit-dca",
+    title: "Brier / IPA, Logistic Recalibration & ECE",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Brier score, scaled Brier (IPA), Newton-Raphson logistic recalibration intercept/slope and quantile-binned ECE.",
+    keywords: ["brier", "ipa", "calibration", "recalibration", "slope", "citl", "ece"],
+  },
+  {
+    id: "crystallography-matthews",
+    title: "Matthews V_M, Bragg d-Spacing & Cryo-EM Grid",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Matthews coefficient and solvent content, Bragg X-ray d-spacing resolution and cryo-EM particle-per-FOV density.",
+    keywords: ["crystallography", "matthews", "solvent", "bragg", "cryoem", "cryo-em", "resolution"],
+  },
+  {
+    id: "radioligand-cheng-ki",
+    title: "Schild pA₂, Functional Kb & Black-Leff Model",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Schild pA2 antagonism regression, Leff-Dougall functional Kb and Black-Leff operational agonist response model.",
+    keywords: ["schild", "pa2", "kb", "leff-dougall", "black-leff", "antagonist", "operational"],
+  },
 ];
 
 export function searchWorkbenchTools(

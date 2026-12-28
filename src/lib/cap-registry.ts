@@ -564,6 +564,13 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/cohen-d-power-precision.ts:parseStrictFinite": "one panel field",
   "src/lib/allometric-dose-hed-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/centrifuge-sucrose-gradient-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/mcnemar-stuart-maxwell.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/mcnemar-stuart-maxwell.ts:parseSquareMatrixText": "one pasted panel table/list",
+  "src/stats/column/brier-net-benefit-dca.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/brier-net-benefit-dca.ts:parseCalibrationPairsText": "one pasted panel table/list",
+  "src/lib/crystallography-matthews-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/radioligand-cheng-ki-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/radioligand-cheng-ki-calc.ts:parseSchildPairsText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 
