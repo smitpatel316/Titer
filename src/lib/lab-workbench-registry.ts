@@ -1698,6 +1698,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Geometric HPLC-to-UHPLC method transfer scaling, system dwell time / %B per CV slope and buffered mobile-phase prep.",
     keywords: ["hplc", "uhplc", "gradient", "scale", "dwell", "mobile phase", "viscosity", "acn"],
   },
+  {
+    id: "clsi-ep06-linearity",
+    title: "CLSI EP06 Linearity Evaluation",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Scale-invariant polynomial (linear, quadratic, cubic) lack-of-fit F-tests and max % deviation from linearity vs ADL.",
+    keywords: ["clsi", "ep06", "linearity", "polynomial", "adl", "deviation", "validation"],
+  },
+  {
+    id: "p-curve-evidential",
+    title: "P-Curve Evidential Value Test",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Right-skewness evidential value test across significant p-values with exact binomial test, Full/Half Stouffer Z and bin shares.",
+    keywords: ["p-curve", "evidential", "stouffer", "p-hacking", "replicability", "skewness"],
+  },
+  {
+    id: "thermal-shift-dsf",
+    title: "DSF Thermal Shift (Tm & van 't Hoff)",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Differential scanning fluorimetry Boltzmann Tm fit, derivative peak Tm, ΔTm ligand shift grading and unfolding ΔHu/ΔSu.",
+    keywords: ["dsf", "thermal shift", "tm", "boltzmann", "melting", "vanthoff", "enthalpy"],
+  },
+  {
+    id: "auc-sedimentation",
+    title: "AUC Sedimentation & Svedberg MW",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Analytical ultracentrifugation s20,w buffer correction, Svedberg molecular weight, Stokes radius and frictional ratio f/f0.",
+    keywords: ["auc", "ultracentrifugation", "svedberg", "s20w", "frictional", "sedimentation"],
+  },
 ];
 
 export function searchWorkbenchTools(

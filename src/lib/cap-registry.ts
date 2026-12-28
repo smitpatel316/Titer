@@ -488,6 +488,13 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/lcms-matrix-recovery-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/lcms-matrix-recovery-calc.ts:parseIsrPairsText": "one pasted panel table/list",
   "src/lib/chromatography-gradient-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/clsi-ep06-linearity.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/clsi-ep06-linearity.ts:parseEp06Text": "one pasted panel table/list",
+  "src/stats/column/p-curve-evidential.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/p-curve-evidential.ts:parsePValueList": "one pasted panel table/list",
+  "src/lib/thermal-shift-dsf-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/thermal-shift-dsf-calc.ts:parseDsfCurveText": "one pasted panel table/list",
+  "src/lib/auc-sedimentation-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

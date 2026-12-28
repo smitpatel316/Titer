@@ -62,6 +62,11 @@ import { ClsiEp05PrecisionPanel } from "./clsi-ep05-precision-panel";
 import { FunnelEggerBiasPanel } from "./funnel-egger-bias-panel";
 import { LcmsMatrixRecoveryDialog } from "./lcms-matrix-recovery-dialog";
 import { ChromatographyGradientDialog } from "./chromatography-gradient-dialog";
+// Batch 66 wiring (S2-145/146, D4-82/83 — Roadmap v7 Track V7-B).
+import { ClsiEp06LinearityPanel } from "./clsi-ep06-linearity-panel";
+import { PCurveEvidentialPanel } from "./p-curve-evidential-panel";
+import { ThermalShiftDsfDialog } from "./thermal-shift-dsf-dialog";
+import { AucSedimentationDialog } from "./auc-sedimentation-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -318,6 +323,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp05PrecisionPanel onCreateTable={createTable("CLSI EP05 precision")} />;
       case "funnel-egger-bias":
         return <FunnelEggerBiasPanel onCreateTable={createTable("Publication bias")} />;
+      case "clsi-ep06-linearity":
+        return <ClsiEp06LinearityPanel onCreateTable={createTable("CLSI EP06 linearity")} />;
+      case "p-curve-evidential":
+        return <PCurveEvidentialPanel onCreateTable={createTable("P-curve evidential value")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1028,6 +1037,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "chromatography-gradient"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("HPLC gradient scaling")}
+      />
+      <ThermalShiftDsfDialog
+        open={openDialogId === "thermal-shift-dsf"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("DSF thermal shift")}
+      />
+      <AucSedimentationDialog
+        open={openDialogId === "auc-sedimentation"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("AUC sedimentation")}
       />
     </>
   );

@@ -42,7 +42,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     version: "2.32.0",
     title: "Titer 2.32.0 \u2014 Scientific Workbench grows to 188 tools (Batches 57-58)",
     items: [
-      "The Scientific Workbench hub of 208 tools adds 8 new calculators \u2014 weighted kappa and Gwet AC1 agreement, CUSUM/EWMA process control, hurdle Poisson counts, Deming/Passing-Bablok error-ratio sensitivity, flow staining index and spillover spreading, western densitometry with loading-control normalization, PCR primer Tm/GC with salt correction, and Michaelis-Menten with Ki/IC50 Cheng-Prusoff conversion \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "The Scientific Workbench hub of 212 tools adds 8 new calculators \u2014 weighted kappa and Gwet AC1 agreement, CUSUM/EWMA process control, hurdle Poisson counts, Deming/Passing-Bablok error-ratio sensitivity, flow staining index and spillover spreading, western densitometry with loading-control normalization, PCR primer Tm/GC with salt correction, and Michaelis-Menten with Ki/IC50 Cheng-Prusoff conversion \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
     ],
   },
   {
