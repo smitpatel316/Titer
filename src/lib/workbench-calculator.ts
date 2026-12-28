@@ -218,6 +218,10 @@ import { computeClsiEp06Linearity } from "../stats/xy/clsi-ep06-linearity";
 import { computePCurveEvidential } from "../stats/column/p-curve-evidential";
 import { computeDeltaTmShift, computeDsfMeltTm, computeDsfVanthoff } from "./thermal-shift-dsf-calc";
 import { computeFrictionalRatio, computeS20wCorrection, computeSvedbergMw } from "./auc-sedimentation-calc";
+import { computeMantelCoxTrend } from "../stats/survival/mantel-cox-trend";
+import { computeNonparamTost } from "../stats/column/nonparam-equivalence-tost";
+import { computeCottrellDiffusion, computeCvReversibility, computeRandlesSevcik } from "./cyclic-voltammetry-calc";
+import { computeInfusionCss, computeOsmoticFill, computePumpThermalRate } from "./osmotic-pump-dosing-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -771,6 +775,14 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "p-curve-evidential": { pValues: [0.001, 0.002, 0.004, 0.007, 0.009, 0.015, 0.021, 0.038] },
   "thermal-shift-dsf": { mode: "delta-tm", apoTmC: 55, ligandTmC: 60.5, ligandConcUm: 10 },
   "auc-sedimentation": { mode: "s20w", sObsS: 6.2, bufferDensityGMl: 1.005, bufferViscCp: 1.02, vbarMlG: 0.73 },
+  "mantel-cox-trend": { rows: [
+    { time: 20, event: 1, score: 0 }, { time: 24, event: 1, score: 0 }, { time: 28, event: 0, score: 0 },
+    { time: 10, event: 1, score: 1 }, { time: 14, event: 1, score: 1 }, { time: 18, event: 1, score: 1 },
+    { time: 3, event: 1, score: 2 }, { time: 5, event: 1, score: 2 }, { time: 7, event: 1, score: 2 },
+  ] },
+  "nonparam-equivalence-tost": { groupA: [10, 10.1, 9.9, 10.2, 10, 9.8], groupB: [10.1, 10, 10.2, 9.9, 10.1, 10], margin: 0.5 },
+  "cyclic-voltammetry": { mode: "randles-sevcik", peakCurrentUa: 15, electronsN: 1, areaCm2: 0.0707, concMm: 1, scanRateVs: 0.1 },
+  "osmotic-pump-dosing": { mode: "fill-conc", targetDoseMgKgDay: 10, bodyMassG: 25, pumpRateUlHr: 0.25, reservoirUl: 100, nPumps: 10 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1424,6 +1436,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "svedberg-mw") return computeSvedbergMw(input as never);
         if (mode === "frictional") return computeFrictionalRatio(input as never);
         return computeS20wCorrection(input as never);
+      }
+      case "mantel-cox-trend": return computeMantelCoxTrend(arr(input.rows, "rows"));
+      case "nonparam-equivalence-tost": return computeNonparamTost(input as never);
+      case "cyclic-voltammetry": {
+        const mode = modeOf(input, ["randles-sevcik", "reversibility", "cottrell"], "randles-sevcik");
+        if (mode === "reversibility") return computeCvReversibility(input as never);
+        if (mode === "cottrell") return computeCottrellDiffusion(input as never);
+        return computeRandlesSevcik(input as never);
+      }
+      case "osmotic-pump-dosing": {
+        const mode = modeOf(input, ["fill-conc", "steady-state", "stability"], "fill-conc");
+        if (mode === "steady-state") return computeInfusionCss(input as never);
+        if (mode === "stability") return computePumpThermalRate(input as never);
+        return computeOsmoticFill(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

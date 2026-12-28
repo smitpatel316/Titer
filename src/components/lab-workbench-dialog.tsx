@@ -67,6 +67,11 @@ import { ClsiEp06LinearityPanel } from "./clsi-ep06-linearity-panel";
 import { PCurveEvidentialPanel } from "./p-curve-evidential-panel";
 import { ThermalShiftDsfDialog } from "./thermal-shift-dsf-dialog";
 import { AucSedimentationDialog } from "./auc-sedimentation-dialog";
+// Batch 67 wiring (S2-147/148, D4-84/85 — Roadmap v7 completion).
+import { MantelCoxTrendPanel } from "./mantel-cox-trend-panel";
+import { NonparamEquivalenceTostPanel } from "./nonparam-equivalence-tost-panel";
+import { CyclicVoltammetryDialog } from "./cyclic-voltammetry-dialog";
+import { OsmoticPumpDosingDialog } from "./osmotic-pump-dosing-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -327,6 +332,10 @@ export function LabWorkbenchDialog({
         return <ClsiEp06LinearityPanel onCreateTable={createTable("CLSI EP06 linearity")} />;
       case "p-curve-evidential":
         return <PCurveEvidentialPanel onCreateTable={createTable("P-curve evidential value")} />;
+      case "mantel-cox-trend":
+        return <MantelCoxTrendPanel onCreateTable={createTable("Mantel-Cox trend")} />;
+      case "nonparam-equivalence-tost":
+        return <NonparamEquivalenceTostPanel onCreateTable={createTable("Nonparametric TOST")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1047,6 +1056,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "auc-sedimentation"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("AUC sedimentation")}
+      />
+      <CyclicVoltammetryDialog
+        open={openDialogId === "cyclic-voltammetry"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cyclic voltammetry")}
+      />
+      <OsmoticPumpDosingDialog
+        open={openDialogId === "osmotic-pump-dosing"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Osmotic pump dosing")}
       />
     </>
   );
