@@ -21,8 +21,9 @@ export function computeFreeDrugRo(input: { freeConcNm: number; kdNm: number; hil
   if ([freeConcNm, kdNm, hill].some((v) => !Number.isFinite(v)) || freeConcNm < 0 || kdNm <= 0 || hill <= 0) {
     return { ok: false, error: "Require [D]_u >= 0, Kd > 0, and Hill n > 0." };
   }
-  const num = Math.pow(freeConcNm, hill);
-  const roPct = (num / (num + Math.pow(kdNm, hill))) * 100;
+  // Log-space logistic: Math.pow(conc, hill) overflows to Inf/Inf=NaN
+  // for large Hill coefficients.
+  const roPct = freeConcNm === 0 ? 0 : 100 / (1 + Math.exp(-hill * Math.log(freeConcNm / kdNm)));
   const tableData: TableData = {
     columns: ["Receptor Occupancy", "Value"],
     rows: [
@@ -71,8 +72,7 @@ export function computeBiomarkerImaxShift(input: { concNm: number; ic50Nm: numbe
   if ([concNm, ic50Nm, iMax, hill].some((v) => !Number.isFinite(v)) || concNm < 0 || ic50Nm <= 0 || iMax <= 0 || iMax > 100 || hill <= 0) {
     return { ok: false, error: "Require conc >= 0, IC50 > 0, Imax in (0, 100]%, and Hill n > 0." };
   }
-  const num = Math.pow(concNm, hill);
-  const inhibitionPct = iMax * (num / (num + Math.pow(ic50Nm, hill)));
+  const inhibitionPct = concNm === 0 ? 0 : iMax / (1 + Math.exp(-hill * Math.log(concNm / ic50Nm)));
   const remainingPct = 100 - inhibitionPct;
   const tableData: TableData = {
     columns: ["Biomarker Suppression", "Value"],
