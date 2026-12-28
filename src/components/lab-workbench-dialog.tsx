@@ -214,6 +214,10 @@ import { MantelProcrustesRvPanel } from "./mantel-procrustes-rv-panel";
 import { AcceptanceSamplingAqlPanel } from "./acceptance-sampling-aql-panel";
 import { YeastTransformationLiacDialog } from "./yeast-transformation-liac-dialog";
 import { BioequivalenceRsabeDialog } from "./bioequivalence-rsabe-dialog";
+import { DurbinBibdRankPanel } from "./durbin-bibd-rank-panel";
+import { SpearmanBrownProphecyPanel } from "./spearman-brown-prophecy-panel";
+import { BaculovirusSf9ExpressionDialog } from "./baculovirus-sf9-expression-dialog";
+import { AllostericTernModulatorDialog } from "./allosteric-tern-modulator-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -602,6 +606,10 @@ export function LabWorkbenchDialog({
         return <MantelProcrustesRvPanel onCreateTable={createTable("Escoufier RV Similarity")} />;
       case "acceptance-sampling-aql":
         return <AcceptanceSamplingAqlPanel onCreateTable={createTable("Acceptance Sampling AQL")} />;
+      case "durbin-bibd-rank":
+        return <DurbinBibdRankPanel onCreateTable={createTable("Durbin BIBD Rank Test")} />;
+      case "spearman-brown-prophecy":
+        return <SpearmanBrownProphecyPanel onCreateTable={createTable("Spearman-Brown Prophecy")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1642,6 +1650,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "bioequivalence-rsabe"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Bioequivalence RSABE")}
+      />
+      <BaculovirusSf9ExpressionDialog
+        open={openDialogId === "baculovirus-sf9-expression"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Baculovirus Sf9 Expression")}
+      />
+      <AllostericTernModulatorDialog
+        open={openDialogId === "allosteric-tern-modulator"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Allosteric ATCM")}
       />
     </>
   );

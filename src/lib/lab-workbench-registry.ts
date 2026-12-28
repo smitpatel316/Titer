@@ -2770,6 +2770,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "FDA reference-scaled average BE linearized bound proxy, EMA widened acceptance limits for HVDs, and CV_WR sample size.",
     keywords: ["rsabe", "abel", "bioequivalence", "hvd", "fda", "ema", "cvwr", "scaled average"],
   },
+  {
+    id: "durbin-bibd-rank",
+    title: "Durbin BIBD Rank Test & Conover Contrasts",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Nonparametric Durbin rank test for balanced incomplete block designs (T1 chi-square, T2 Conover F, pairwise contrasts).",
+    keywords: ["durbin", "bibd", "incomplete block", "nonparametric", "ranks", "conover", "friedman"],
+  },
+  {
+    id: "spearman-brown-prophecy",
+    title: "Spearman-Brown Prophecy & Attenuation",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Predict reliability gain with k replicates/items, required k for target reliability, and attenuation-corrected true correlation.",
+    keywords: ["spearman-brown", "prophecy", "reliability", "icc", "attenuation", "replicates", "psychometrics"],
+  },
+  {
+    id: "baculovirus-sf9-expression",
+    title: "Baculovirus Sf9 Expression Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "MOI virus inoculum sizing, Sf9 culture split dilution prep, and volumetric/specific protein harvest yield QC.",
+    keywords: ["baculovirus", "sf9", "moi", "insect cells", "expression", "pfu", "protein yield"],
+  },
+  {
+    id: "allosteric-tern-modulator",
+    title: "Allosteric Ternary Complex Model (ATCM)",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "ATCM orthosteric affinity shift (alpha), NAM ceiling Schild dose ratio (1/alpha), and operational alpha*beta efficacy modulation.",
+    keywords: ["allosteric", "atcm", "pam", "nam", "cooperativity", "schild", "ceiling", "receptor"],
+  },
 ];
 
 export function searchWorkbenchTools(

@@ -346,6 +346,10 @@ import { computeMantelProcrustesRv } from "../stats/multiple/mantel-procrustes-r
 import { computeAcceptanceSamplingAql } from "../stats/contingency/acceptance-sampling-aql";
 import { computeCfuEfficiencyLib, computeLiAcPegMix, computeOd600HarvestPrep } from "./yeast-transformation-liac-calc";
 import { computeCvwrSampleSize, computeEmaWidenedLimits, computeFdaRsabeBound } from "./bioequivalence-rsabe-calc";
+import { computeDurbinBibdRank } from "../stats/grouped/durbin-bibd-rank";
+import { computeSpearmanBrownProphecy } from "../stats/column/spearman-brown-prophecy";
+import { computeHarvestYieldQc, computeMoiVirusInoculum, computeSf9CultureSplit } from "./baculovirus-sf9-expression-calc";
+import { computeAllostericEfficacyAb, computeAtcmAffinityShift, computeSchildCeilingAlpha } from "./allosteric-tern-modulator-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1700,6 +1704,34 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     ci90HiPct: 112,
     sWr: 0.35,
   },
+  "durbin-bibd-rank": {
+    observations: [
+      { block: "B1", treatment: "A", value: 2 }, { block: "B1", treatment: "B", value: 5 }, { block: "B1", treatment: "C", value: 8 },
+      { block: "B2", treatment: "A", value: 3 }, { block: "B2", treatment: "B", value: 6 }, { block: "B2", treatment: "D", value: 9 },
+      { block: "B3", treatment: "A", value: 1 }, { block: "B3", treatment: "C", value: 7 }, { block: "B3", treatment: "D", value: 10 },
+      { block: "B4", treatment: "B", value: 4 }, { block: "B4", treatment: "C", value: 6 }, { block: "B4", treatment: "D", value: 11 },
+    ],
+  },
+  "spearman-brown-prophecy": {
+    r1: 0.7,
+    kFactor: 3,
+    targetR: 0.9,
+    rxyObs: 0.55,
+  },
+  "baculovirus-sf9-expression": {
+    mode: "moi-virus-inoculum",
+    cultureVolMl: 500,
+    cellDensityMPerMl: 2,
+    targetMoi: 2,
+    virusTiterPfuPerMl: 1e8,
+  },
+  "allosteric-tern-modulator": {
+    mode: "atcm-affinity-shift",
+    kdANm: 50,
+    kbNm: 100,
+    modulatorConcNm: 500,
+    alpha: 10,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2836,6 +2868,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "ema-widened-limits") return computeEmaWidenedLimits(input as never);
         if (mode === "cvwr-sample-size") return computeCvwrSampleSize(input as never);
         return computeFdaRsabeBound(input as never);
+      }
+      case "durbin-bibd-rank": return computeDurbinBibdRank(input as never);
+      case "spearman-brown-prophecy": return computeSpearmanBrownProphecy(input as never);
+      case "baculovirus-sf9-expression": {
+        const mode = modeOf(input, ["moi-virus-inoculum", "sf9-culture-split", "harvest-yield-qc"], "moi-virus-inoculum");
+        if (mode === "sf9-culture-split") return computeSf9CultureSplit(input as never);
+        if (mode === "harvest-yield-qc") return computeHarvestYieldQc(input as never);
+        return computeMoiVirusInoculum(input as never);
+      }
+      case "allosteric-tern-modulator": {
+        const mode = modeOf(input, ["atcm-affinity-shift", "schild-ceiling-alpha", "allosteric-efficacy-ab"], "atcm-affinity-shift");
+        if (mode === "schild-ceiling-alpha") return computeSchildCeilingAlpha(input as never);
+        if (mode === "allosteric-efficacy-ab") return computeAllostericEfficacyAb(input as never);
+        return computeAtcmAffinityShift(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
