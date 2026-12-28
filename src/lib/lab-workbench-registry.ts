@@ -2706,6 +2706,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Hyperbolic second-order k_inact/K_I efficiency, pre-steady-state burst active-site titration, and time-dependent IC50 shift flagging.",
     keywords: ["covalent", "kinact", "ki", "tdi", "ic50 shift", "burst", "active site", "enzyme"],
   },
+  {
+    id: "peto-odds-meta-rare",
+    title: "Peto Rare-Event Meta-Analysis",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Peto one-step fixed-effects odds ratio meta-analysis for sparse/rare binary events (O-E, V, pooled OR, 95% CI, Q, I^2).",
+    keywords: ["peto", "meta-analysis", "rare events", "odds ratio", "sparse", "fixed effects", "heterogeneity"],
+  },
+  {
+    id: "wilson-newcombe-diff",
+    title: "Wilson-Newcombe Proportion Difference CI",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Newcombe Method 10 hybrid score 95% CI for difference of two independent proportions with Wilson intervals and CC Z-test.",
+    keywords: ["wilson", "newcombe", "score ci", "proportion difference", "risk difference", "two proportions"],
+  },
+  {
+    id: "protease-cleavage-tev",
+    title: "TEV / HRV-3C Protease Cleavage Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Molar protease-to-fusion ratio sizing, Q10 temperature-time scaling, and cleaved target yield for reverse IMAC.",
+    keywords: ["tev", "hrv-3c", "protease", "cleavage", "his-tag", "reverse imac", "fusion protein"],
+  },
+  {
+    id: "ocular-intravitreal-pk",
+    title: "Ocular Intravitreal PK & IOP Safety",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Intravitreal half-life scaling from MW, dosing interval to IC90 trough, and injection-volume IOP safety guideline check.",
+    keywords: ["intravitreal", "ocular", "pk", "vitreous", "half-life", "iop", "ic90", "dosing interval"],
+  },
 ];
 
 export function searchWorkbenchTools(
