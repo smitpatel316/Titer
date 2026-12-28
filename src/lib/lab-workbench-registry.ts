@@ -2642,6 +2642,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Smith power model ln(AUC) vs ln(Dose) 90% CI proportionality check, dose-normalized AUC CV%, and Michaelis-Menten saturable clearance.",
     keywords: ["dose proportionality", "power model", "smith", "auc/dose", "michaelis-menten", "saturable", "pk"],
   },
+  {
+    id: "trimmed-yuen-welch",
+    title: "Yuen's Trimmed-Mean t-Test & Robust δ_R",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Two-sample Yuen trimmed-mean t-test with Winsorized variance SE, Yuen-Welch df, 95% CI, and Algina-Keselman-Penfield robust δ_R.",
+    keywords: ["yuen", "trimmed mean", "winsorized", "robust", "welch", "outliers", "delta"],
+  },
+  {
+    id: "nelson-runs-wald-wolfowitz",
+    title: "Wald-Wolfowitz Runs, Turning Points & Von Neumann η",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Sequence randomness diagnostics: runs above/below median, turning-point cyclical test, and Von Neumann successive-difference ratio.",
+    keywords: ["runs test", "wald-wolfowitz", "turning points", "von neumann", "randomness", "autocorrelation", "qc"],
+  },
+  {
+    id: "ivt-mrna-synthesis",
+    title: "T7 IVT mRNA Synthesis, Cap:GTP & A260 Yield",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "T7 in vitro transcription master mix, ARCA/CleanCap cap:GTP molar stoichiometry, and A260 mRNA yield/molarity calculator.",
+    keywords: ["ivt", "mrna", "t7", "transcription", "cap", "arca", "cleancap", "a260"],
+  },
+  {
+    id: "inhalation-lung-deposition",
+    title: "Inhalation Aerosol (MMAD/GSD/FPF) & Kp,uu,lung",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Log-normal MMAD/GSD Fine Particle Fraction (<5 µm), emitted lung dose, and unbound lung-to-plasma targeting ratio Kp,uu,lung.",
+    keywords: ["inhalation", "aerosol", "mmad", "gsd", "fpf", "lung dose", "pulmonary", "deposition"],
+  },
 ];
 
 export function searchWorkbenchTools(

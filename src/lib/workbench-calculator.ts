@@ -330,6 +330,10 @@ import { computePageTrendRepeated } from "../stats/column/page-trend-repeated";
 import { computeSomersDGoodmanKruskal } from "../stats/contingency/somers-d-goodman-kruskal";
 import { computeAmsulfCutGrams, computeDialysisSaltDecay, computeTwoStepCutPlan } from "./protein-precip-amsulf-calc";
 import { computeDoseNormalizedQc, computeMmSaturableCl, computePowerModelSmith } from "./dose-proportionality-pk-calc";
+import { computeTrimmedYuenWelch } from "../stats/column/trimmed-yuen-welch";
+import { computeNelsonRunsWaldWolfowitz } from "../stats/column/nelson-runs-wald-wolfowitz";
+import { computeCapGtpStoich, computeMrnaA260Yield, computeT7IvtMastermix } from "./ivt-mrna-synthesis-calc";
+import { computeDeliveredLungDose, computeMmadGsdFpf, computePulmonarySystemicRatio } from "./inhalation-lung-deposition-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1595,6 +1599,27 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     doses: [10, 30, 100, 300],
     aucs: [102, 295, 990, 3040],
   },
+  "trimmed-yuen-welch": {
+    x: [10, 11, 12, 11, 10, 13, 11, 50],
+    y: [18, 19, 20, 21, 19, 20, 22, 18],
+    trim: 0.2,
+  },
+  "nelson-runs-wald-wolfowitz": {
+    values: [10.1, 9.8, 10.4, 9.6, 10.2, 9.9, 10.5, 9.7],
+  },
+  "ivt-mrna-synthesis": {
+    mode: "t7-ivt-mastermix",
+    reactionVolUl: 20,
+    templateMassNg: 1000,
+    templateConcNgUl: 250,
+    replicates: 2,
+    overagePct: 10,
+  },
+  "inhalation-lung-deposition": {
+    mode: "mmad-gsd-fpf",
+    mmadUm: 3.2,
+    gsd: 2.0,
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2675,6 +2700,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dose-normalized-qc") return computeDoseNormalizedQc(input as never);
         if (mode === "mm-saturable-cl") return computeMmSaturableCl(input as never);
         return computePowerModelSmith(input as never);
+      }
+      case "trimmed-yuen-welch": return computeTrimmedYuenWelch(input as never);
+      case "nelson-runs-wald-wolfowitz": return computeNelsonRunsWaldWolfowitz(input as never);
+      case "ivt-mrna-synthesis": {
+        const mode = modeOf(input, ["t7-ivt-mastermix", "cap-gtp-stoich", "mrna-a260-yield"], "t7-ivt-mastermix");
+        if (mode === "cap-gtp-stoich") return computeCapGtpStoich(input as never);
+        if (mode === "mrna-a260-yield") return computeMrnaA260Yield(input as never);
+        return computeT7IvtMastermix(input as never);
+      }
+      case "inhalation-lung-deposition": {
+        const mode = modeOf(input, ["mmad-gsd-fpf", "delivered-lung-dose", "pulmonary-systemic-ratio"], "mmad-gsd-fpf");
+        if (mode === "delivered-lung-dose") return computeDeliveredLungDose(input as never);
+        if (mode === "pulmonary-systemic-ratio") return computePulmonarySystemicRatio(input as never);
+        return computeMmadGsdFpf(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
