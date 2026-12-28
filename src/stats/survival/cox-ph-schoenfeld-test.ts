@@ -65,7 +65,7 @@ export type CoxSchoenfeldResult =
       hrCiHigh: number;
       schoenfeldChiSq: number;
       pPhTest: number;
-      phStatus: "PH Assumption Holds" | "PH Violated (Time-Varying HR)";
+      phStatus: "PH Assumption Holds" | "PH Violated (Time-Varying HR)" | "PH Test Not Applicable (all event times tied)";
       tableData: TableData;
     }
   | { ok: false; error: string };
