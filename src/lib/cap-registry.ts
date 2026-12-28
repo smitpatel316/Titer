@@ -551,6 +551,14 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/lib/cell-cycle-doubling-flow-calc.ts:parseGenerationCountsText": "one pasted panel table/list",
   "src/lib/formulation-tonicity-osmol-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/formulation-tonicity-osmol-calc.ts:parseExcipientsText": "one pasted panel table/list",
+  "src/stats/column/bayesian-diagnostic-fagan.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/bayesian-diagnostic-fagan.ts:parseFaganTestsText": "one pasted panel table/list",
+  "src/stats/column/anderson-darling-normality.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/anderson-darling-normality.ts:parseNormalitySampleText": "one pasted panel table/list",
+  "src/lib/michaelis-inhibition-types-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/rna-seq-tpm-fpkm-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/rna-seq-tpm-fpkm-calc.ts:parseGeneCountsText": "one pasted panel table/list",
+  "src/lib/rna-seq-tpm-fpkm-calc.ts:parseTwoSampleCountsText": "one pasted panel table/list",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

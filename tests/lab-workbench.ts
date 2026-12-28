@@ -19,10 +19,10 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 248 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 248);
+check("registry has 252 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 252);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 248);
+  assert.equal(ids.size, 252);
   // Sweep 180 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
@@ -42,10 +42,10 @@ check("registry has 248 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 32);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 73);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 26);
-  assert.equal(byCategory.get("Statistics & Power"), 105);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 33);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 74);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 27);
+  assert.equal(byCategory.get("Statistics & Power"), 106);
   assert.equal(byCategory.get("Publishing & QC"), 12);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -60,7 +60,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   );
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 73);
+  assert.equal(byCat.length, 74);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");

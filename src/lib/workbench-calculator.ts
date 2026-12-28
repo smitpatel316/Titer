@@ -254,6 +254,10 @@ import { computeLachinFoulkesAccrual } from "../stats/survival/kaplan-meier-samp
 import { computeTostBioequivN, computeTostParallelN, computeTostProportionN } from "../stats/column/power-equivalence-tost-n";
 import { computeCfseProliferation, computePassageSchedule, computeSPhaseTransit } from "./cell-cycle-doubling-flow-calc";
 import { computeExcipientOsmolality, computeFreezingPointTonicity, computeNaClEquivTonicity } from "./formulation-tonicity-osmol-calc";
+import { computeBayesianFagan } from "../stats/column/bayesian-diagnostic-fagan";
+import { computeNormalityBattery } from "../stats/column/anderson-darling-normality";
+import { computeApparentInhibition, computeDixonKi, computeMixedVelocity } from "./michaelis-inhibition-types-calc";
+import { computeMedianRatioSizeFactors, computeRnaSeqDepthTarget, computeTpmFpkmCpm } from "./rna-seq-tpm-fpkm-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -977,6 +981,33 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     drugMassG: 1.0,
     eValue: 0.2,
     volumeMl: 100,
+  },
+  "bayesian-diagnostic-fagan": {
+    preTestProb: 0.1,
+    tests: [
+      { name: "Screen", sensitivity: 0.9, specificity: 0.85, result: "positive" },
+      { name: "Confirm", sensitivity: 0.88, specificity: 0.96, result: "positive" },
+    ],
+  },
+  "anderson-darling-normality": {
+    values: [2.1, 1.9, 2.4, 2.0, 1.8, 2.2, 2.3, 2.0, 1.9, 2.1, 2.5, 1.7],
+    alpha: 0.05,
+  },
+  "michaelis-inhibition-types": {
+    mode: "apparent-km-vmax",
+    vmax: 100,
+    km: 20,
+    inhibitorConc: 10,
+    ki: 5,
+    mechanism: "competitive",
+  },
+  "rna-seq-tpm-fpkm": {
+    mode: "tpm-fpkm",
+    genes: [
+      { gene: "G1", counts: 1000, lengthBp: 2000 },
+      { gene: "G2", counts: 500, lengthBp: 1000 },
+      { gene: "G3", counts: 250, lengthBp: 500 },
+    ],
   },
 };
 
@@ -1758,6 +1789,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "freezing-point") return computeFreezingPointTonicity(input as never);
         if (mode === "excipient-osmol") return computeExcipientOsmolality(input as never);
         return computeNaClEquivTonicity(input as never);
+      }
+      case "bayesian-diagnostic-fagan": return computeBayesianFagan(input as never);
+      case "anderson-darling-normality": return computeNormalityBattery(input as never);
+      case "michaelis-inhibition-types": {
+        const mode = modeOf(input, ["apparent-km-vmax", "dixon-ki", "mixed-inhibition"], "apparent-km-vmax");
+        if (mode === "dixon-ki") return computeDixonKi(input as never);
+        if (mode === "mixed-inhibition") return computeMixedVelocity(input as never);
+        return computeApparentInhibition(input as never);
+      }
+      case "rna-seq-tpm-fpkm": {
+        const mode = modeOf(input, ["tpm-fpkm", "size-factors", "library-depth"], "tpm-fpkm");
+        if (mode === "size-factors") return computeMedianRatioSizeFactors(input as never);
+        if (mode === "library-depth") return computeRnaSeqDepthTarget(input as never);
+        return computeTpmFpkmCpm(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

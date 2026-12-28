@@ -111,6 +111,11 @@ import { KaplanMeierSampleAccrualPanel } from "./kaplan-meier-sample-accrual-pan
 import { PowerEquivalenceTostNPanel } from "./power-equivalence-tost-n-panel";
 import { CellCycleDoublingFlowDialog } from "./cell-cycle-doubling-flow-dialog";
 import { FormulationTonicityOsmolDialog } from "./formulation-tonicity-osmol-dialog";
+// Batch 74 wiring (S2-161/162, D4-98/99 — Roadmap v10 Track V10-A launch).
+import { BayesianDiagnosticFaganPanel } from "./bayesian-diagnostic-fagan-panel";
+import { AndersonDarlingNormalityPanel } from "./anderson-darling-normality-panel";
+import { MichaelisInhibitionTypesDialog } from "./michaelis-inhibition-types-dialog";
+import { RnaSeqTpmFpkmDialog } from "./rna-seq-tpm-fpkm-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -407,6 +412,10 @@ export function LabWorkbenchDialog({
         return <KaplanMeierSampleAccrualPanel onCreateTable={createTable("Survival accrual")} />;
       case "power-equivalence-tost-n":
         return <PowerEquivalenceTostNPanel onCreateTable={createTable("TOST sample size")} />;
+      case "bayesian-diagnostic-fagan":
+        return <BayesianDiagnosticFaganPanel onCreateTable={createTable("Bayesian Fagan chain")} />;
+      case "anderson-darling-normality":
+        return <AndersonDarlingNormalityPanel onCreateTable={createTable("Normality battery")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1217,6 +1226,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "formulation-tonicity-osmol"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Tonicity & osmolality")}
+      />
+      <MichaelisInhibitionTypesDialog
+        open={openDialogId === "michaelis-inhibition-types"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Enzyme inhibition")}
+      />
+      <RnaSeqTpmFpkmDialog
+        open={openDialogId === "rna-seq-tpm-fpkm"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("RNA-seq normalization")}
       />
     </>
   );

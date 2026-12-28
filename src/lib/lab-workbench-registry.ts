@@ -2023,6 +2023,39 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "NaCl E-value tonicity adjustment, freezing-point depression (ΔTf) and multi-excipient mOsm/L tonicity classification.",
     keywords: ["tonicity", "osmolality", "osmolarity", "isotonic", "excipient", "nacl", "formulation"],
   },
+  // Batch 74 (S2-161/162, D4-98/99 — Roadmap v10 Track V10-A launch)
+  {
+    id: "bayesian-diagnostic-fagan",
+    title: "Sequential Bayesian Fagan Nomogram",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Chains 1–10 diagnostic likelihood ratios (LR+/LR-) from pre-test probability to post-test probability with step-by-step odds.",
+    keywords: ["bayesian", "fagan", "nomogram", "likelihood ratio", "pre-test", "post-test", "diagnostic"],
+  },
+  {
+    id: "anderson-darling-normality",
+    title: "Omnibus Normality Battery (AD / JB / K²)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Stephens Anderson-Darling (A*²), Jarque-Bera (JB) and D'Agostino-Pearson omnibus (K²) normality tests with skewness and kurtosis.",
+    keywords: ["normality", "anderson-darling", "jarque-bera", "dagostino", "skewness", "kurtosis"],
+  },
+  {
+    id: "michaelis-inhibition-types",
+    title: "Enzyme Inhibition Types, Dixon Ki & Velocity",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Apparent Km/Vmax for competitive/uncompetitive/noncompetitive/mixed inhibition, Dixon Ki intersection and mixed-model % inhibition.",
+    keywords: ["enzyme", "inhibition", "dixon", "ki", "competitive", "uncompetitive", "mixed", "michaelis"],
+  },
+  {
+    id: "rna-seq-tpm-fpkm",
+    title: "RNA-seq TPM / FPKM / CPM & Size Factors",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Gene-length normalized TPM/FPKM/CPM, DESeq2 median-of-ratios size factors and sequencing read-depth Poisson CV targeting.",
+    keywords: ["rna-seq", "rnaseq", "tpm", "fpkm", "cpm", "deseq2", "size factor", "depth"],
+  },
 ];
 
 export function searchWorkbenchTools(
