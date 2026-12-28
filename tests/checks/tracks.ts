@@ -356,7 +356,7 @@ export function registerTrackChecks(check: CheckRegistrar): void {
     // Sweep 175 E11: exact CITATION pin (was 2.22.0-era bounds);
     // rolled to 2.35.0 at the 2.35.0 bump.
     strictEqual(ver, "2.35.0");
-    ok(/^version: 2\.34\.0$/m.test(cff), "CITATION.cff version must be exactly 2.35.0");
+    ok(/^version: 2\.35\.0$/m.test(cff), "CITATION.cff version must be exactly 2.35.0");
     // Sweep 144: 2.14.0 published 2026-12-19; the bump left the
     // 2.13.0 date (2026-12-18) in place. Sweep 167: the same slip
     // again — 2.17.0 merged 2026-12-23 still carrying 2.16.0's
