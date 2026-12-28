@@ -118,9 +118,14 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
   if (nPos === 0 || nNeg === 0) {
     return { ok: false, error: "Both outcome classes (0 and 1) must be present." };
   }
-  const mx = xs.reduce((s, v) => s + v, 0) / n;
-  const sx = Math.sqrt(xs.reduce((s, v) => s + (v - mx) * (v - mx), 0) / n);
-  if (!(sx > 1e-12)) {
+  const mx = xs.reduce((s, v) => s + v / n, 0);
+  // Scale-safe sd (raw squared deviations overflow at |x| ~ 1e200 and
+  // underflow at |x| ~ 1e-200); no absolute sx floor, so x measured on
+  // a 1e-13 scale standardizes exactly like x on a unit scale. Exact
+  // constant x is still refused via dmax = 0.
+  const dmax = xs.every((v) => v === xs[0]) ? 0 : xs.reduce((m, v) => Math.max(m, Math.abs(v - mx)), 0);
+  const sx = dmax > 0 ? dmax * Math.sqrt(xs.reduce((s, v) => s + ((v - mx) / dmax) ** 2, 0) / n) : 0;
+  if (!(sx > 0) || !Number.isFinite(sx)) {
     return { ok: false, error: "Predictor x must have positive variance." };
   }
   // Include the quasi-complete case (ranges touching at a shared x):
@@ -191,12 +196,32 @@ export function fitFirthLogistic(xs: number[], ys: number[]): FirthLogisticResul
 
   const b1 = b1s / sx;
   const b0 = b0s - b1 * mx;
-  const rawInfo = fisher2x2(xs, b0, b1);
-  const rawDet = Math.max(rawInfo.det, 1e-30);
-  const seB0 = Math.sqrt(rawInfo.i11 / rawDet);
-  const seB1 = Math.sqrt(rawInfo.i00 / rawDet);
-  const zB1 = seB1 > 0 ? b1 / seB1 : 0;
-  const pValue = seB1 > 0 ? 2 * (1 - normalCdf(Math.abs(zB1))) : 1;
+  // SEs from the standardized information, transformed back (as in the
+  // beta suite): the raw-x determinant scales as sx^2 and underflows
+  // into the old 1e-30 floor at tiny x scales, fabricating the SE.
+  const zInfo = fisher2x2(zs, b0s, b1s);
+  if (!(zInfo.det > 1e-30)) {
+    return {
+      ok: false,
+      error: "Firth fit did not yield estimable standard errors (singular information matrix).",
+    };
+  }
+  const inv00 = zInfo.i11 / zInfo.det;
+  const inv01 = -zInfo.i01 / zInfo.det;
+  const inv11 = zInfo.i00 / zInfo.det;
+  const ratio = mx / sx;
+  const varB1 = inv11 / (sx * sx);
+  const varB0 = inv00 - 2 * ratio * inv01 + ratio * ratio * inv11;
+  if (!(varB0 > 0) || !(varB1 > 0) || !Number.isFinite(varB0) || !Number.isFinite(varB1)) {
+    return {
+      ok: false,
+      error: "Firth fit did not yield estimable standard errors (singular information matrix).",
+    };
+  }
+  const seB0 = Math.sqrt(varB0);
+  const seB1 = Math.sqrt(varB1);
+  const zB1 = b1 / seB1;
+  const pValue = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zB1)))));
   // Cap the exponent symmetrically for the OR and both CI ends: the old
   // one-sided caps inverted the CI (low > OR > high) whenever |b1| > 50,
   // which happens purely from measuring x on a tiny scale.

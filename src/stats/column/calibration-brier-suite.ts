@@ -22,6 +22,7 @@ export interface CalibrationSuccess {
   pHl: number;
   ece: number;
   citl: number;
+  citlConverged: boolean;
   calSlope: number;
   calSlopeConverged: boolean;
   calibrated: boolean;
@@ -137,8 +138,17 @@ export function analyzeCalibrationBrier(input: {
   }
   const brierScore = brierSum / n;
   const brierSkill = brierNull > 0 ? 1 - brierScore / brierNull : 0;
-  const zSpiegel = spVar > 0 ? spNum / Math.sqrt(spVar) : 0;
-  const pSpiegel = Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zSpiegel)))));
+  // spVar = 0 only when every p is 0 or 1; then spNum counts the
+  // misclassified rows, so spNum > 0 is maximal miscalibration
+  // (z = +Infinity, p = 0), not z = 0 / p = 1.
+  const zSpiegel =
+    spVar > 0 ? spNum / Math.sqrt(spVar) : spNum === 0 ? 0 : Math.sign(spNum) * Infinity;
+  const pSpiegel =
+    spVar > 0
+      ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zSpiegel)))))
+      : spNum === 0
+        ? 1
+        : 0;
 
   // Hosmer-Lemeshow & ECE on quantile bins sorted by p. Tied p values are
   // never split across bins: splitting ties makes HL/ECE depend on the
@@ -168,6 +178,11 @@ export function analyzeCalibrationBrier(input: {
     const denom = exp1 * (1 - pBar);
     if (denom > 0) {
       hlChiSq += (obs1 - exp1) ** 2 / denom;
+    } else if (obs1 !== exp1) {
+      // Bin predicted with certainty (all p = 0 or all p = 1) yet the
+      // outcomes disagree: expected variance is 0, so the HL
+      // contribution is infinite, not silently skipped.
+      hlChiSq = Infinity;
     }
   }
   // With < 3 distinct risk groups (tied predictions collapse the bins)
@@ -184,6 +199,7 @@ export function analyzeCalibrationBrier(input: {
     return Math.log(pc / (1 - pc));
   });
   let citl = 0;
+  let citlConverged = false;
   for (let iter = 0; iter < 30; iter++) {
     let g = 0;
     let h = 0;
@@ -192,10 +208,16 @@ export function analyzeCalibrationBrier(input: {
       g += rows[i].y - pi;
       h += pi * (1 - pi);
     }
-    if (h < 1e-12) break;
+    if (h < 1e-12) {
+      citlConverged = Math.abs(g) < 1e-9;
+      break;
+    }
     const step = g / h;
     citl += Math.max(-5, Math.min(5, step));
-    if (Math.abs(step) < 1e-9) break;
+    if (Math.abs(step) < 1e-9) {
+      citlConverged = true;
+      break;
+    }
   }
 
   // Calibration slope: 2D Newton-Raphson for y ~ b0 + b1 * lp
@@ -237,7 +259,8 @@ export function analyzeCalibrationBrier(input: {
   const calSlope = b1;
   // Under separation the slope Newton iteration is capped/ridged and
   // the value is an iteration artefact; do not claim calibration then.
-  const calibrated = calSlopeConverged && pSpiegel >= alpha && pHl >= alpha;
+  const calibrated =
+    citlConverged && calSlopeConverged && Number.isFinite(hlChiSq) && pSpiegel >= alpha && pHl >= alpha;
 
   const fmtP = (p: number) => (p < 1e-4 && p > 0 ? p.toExponential(2) : p.toFixed(4));
   const tableData: TableData = {
@@ -245,10 +268,10 @@ export function analyzeCalibrationBrier(input: {
     rows: [
       ["Brier Score", brierScore.toFixed(4), `Null = ${brierNull.toFixed(4)}`],
       ["Brier Skill Score", brierSkill.toFixed(4), "1 − Brier / Null (>0 beats baseline)"],
-      ["Spiegelhalter's z", zSpiegel.toFixed(3), `p = ${fmtP(pSpiegel)}`],
-      ["Hosmer–Lemeshow χ²", hlChiSq.toFixed(3), hlDf > 0 ? `df = ${hlDf} (bins-2), p = ${fmtP(pHl)}${n / actualBins < 5 ? "; WARNING: average bin size < 5, chi-square approximation is rough" : ""}` : "df = 0 (too few distinct risk groups); HL not applicable"],
+      ["Spiegelhalter's z", Number.isFinite(zSpiegel) ? zSpiegel.toFixed(3) : "+Inf", `p = ${fmtP(pSpiegel)}`],
+      ["Hosmer–Lemeshow χ²", Number.isFinite(hlChiSq) ? hlChiSq.toFixed(3) : "Inf", hlDf > 0 ? `df = ${hlDf} (bins-2), p = ${fmtP(pHl)}${n / actualBins < 5 ? "; WARNING: average bin size < 5, chi-square approximation is rough" : ""}` : "df = 0 (too few distinct risk groups); HL not applicable"],
       ["ECE", ece.toFixed(4), `${actualBins} quantile bins (ties kept together)`],
-      ["CITL (Intercept)", citl.toFixed(4), "Ideal = 0.00"],
+      ["CITL (Intercept)", citl.toFixed(4), citlConverged ? "Ideal = 0.00" : "Ideal = 0.00; WARNING: CITL fit did not converge (possible separation), value is iteration-dependent"],
       ["Calibration Slope", calSlope.toFixed(4), calSlopeConverged ? "Ideal = 1.00" : "Ideal = 1.00; WARNING: slope fit did not converge (possible separation), value is iteration-dependent"],
       ["Status", calibrated ? "Well-calibrated" : "Miscalibrated", `α = ${alpha}`],
     ],
@@ -269,6 +292,7 @@ export function analyzeCalibrationBrier(input: {
     pHl,
     ece,
     citl,
+    citlConverged,
     calSlope,
     calSlopeConverged,
     calibrated,
