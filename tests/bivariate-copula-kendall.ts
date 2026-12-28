@@ -5,7 +5,7 @@ let passed = 0;
 
 // 1. Strong positive monotone dependence yields tau > 0.7, finite logLiks, positive tail deps
 const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const ys = [1.1, 1.9, 3.2, 3.8, 5.1, 6.2, 6.9, 8.1, 9.0, 10.3, 10.9, 12.1];
+const ys = [1.1, 1.9, 3.2, 3.8, 5.1, 6.2, 6.9, 8.1, 9.0, 10.9, 10.3, 12.1]; // one discordant pair: |tau|<1 (sweep184 refuses perfect monotone)
 const pos = fitBivariateCopulas(xs, ys);
 assert.equal(pos.ok, true);
 if (pos.ok) {
