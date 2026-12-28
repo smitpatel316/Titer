@@ -25,7 +25,7 @@ assert.equal(dt.classification, "Strong stabilization");
 // 3. van 't Hoff & parser
 const vh = computeDsfVanthoff({ tmC: 55, slopeK: 1.5 });
 assert.equal(vh.ok, true);
-assert.ok(vh.deltaHKjMol > 2000 && vh.deltaHKjMol < 3000);
+assert.ok(vh.deltaHKjMol > 500 && vh.deltaHKjMol < 700); // R*Tm^2/k, not 4x
 assert.equal(parseDsfCurveText("NaN, 100\n50,200\n52,300\n54,400\n56,500\n58,600").ok, false);
 
 console.log("thermal-shift-dsf-calc: 3/3 checks passed");

@@ -14,7 +14,7 @@ test("EnzymeTurnoverKcatDialog computes kcat, specific activity, Morrison Ki, em
   await expect(page.getByTestId("kcat-sa-val")).toHaveText("60.00 s⁻¹");
 
   await page.getByTestId("kcat-tab-morrison").click();
-  await expect(page.getByTestId("kcat-kimor")).toHaveText("90.00 nM");
+  await expect(page.getByTestId("kcat-kimor")).toHaveText("45.00 nM") // (100-10)/(1+10/10), sweep184 Morrison correction;
   await expect(page.getByTestId("kcat-tight")).toHaveText("Tight-binding");
   await page.getByTestId("kcat-insert-btn").click();
   await expect(page.locator("#created")).toHaveText("Metric,Value,Notes");

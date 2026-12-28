@@ -238,7 +238,7 @@ export function MembraneDialysisDialog({
                 <div className="rounded bg-control p-2">
                   <div className="text-secondary">MWCO Window</div>
                   <div data-testid="dial-mwco-win" className="text-regular-strong text-primary">
-                    {mwcoRes.minMwcoKda.toFixed(0)}–{mwcoRes.maxMwcoKda.toFixed(0)} kDa
+                    {Number(mwcoRes.minMwcoKda.toPrecision(3))}–{Number(mwcoRes.maxMwcoKda.toPrecision(3))} kDa
                   </div>
                 </div>
                 <div className="rounded bg-control p-2">

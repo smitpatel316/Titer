@@ -172,7 +172,7 @@ export function computeMwcoRecommendation(input: {
   const maxMwcoKda = targetMwKda / 3;
   const feasible = maxMwcoKda >= minMwcoKda;
   const verdict = feasible
-    ? `Select ${minMwcoKda.toFixed(1)}–${maxMwcoKda.toFixed(1)} kDa MWCO`
+    ? `Select ${Number(minMwcoKda.toPrecision(3))}–${Number(maxMwcoKda.toPrecision(3))} kDa MWCO`
     : "Narrow window (<9× ratio): use SEC/TFF instead";
 
   return {

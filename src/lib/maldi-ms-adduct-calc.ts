@@ -85,6 +85,9 @@ export function computeMsAdducts(input: { neutralMassDa: number }): AdductsResul
     { ion: "[M+Cl]-", mz: M + 34.969402 },
     { ion: "[M+HCOO]-", mz: M + 44.998201 },
   ];
+  if (adducts.some((a) => !Number.isFinite(a.mz))) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     neutralMassDa: M,
@@ -121,6 +124,9 @@ export function computePpmError(input: { obsMz: number; theoMz: number }): PpmEr
         ? "Moderate (5–20 ppm)"
         : "Out of Spec (>20 ppm)";
 
+    if (![daError, ppmError].every(Number.isFinite)) {
+    return { ok: false, error: "Result is out of range (overflow); check input magnitudes." };
+  }
   return {
     ok: true,
     daError,

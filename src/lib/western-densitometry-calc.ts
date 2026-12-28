@@ -20,9 +20,12 @@ export function parseLaneText(
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
   const lanes: DensitometryLane[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const parts = lines[i].split(",").map((s) => s.trim());
+    const parts = lines[i].split(/[,\t]/).map((s) => s.trim());
     if (parts.length < 3 || parts.length > 4)
       return { ok: false, error: `Row ${i + 1} must be "name, target, loading[, control]".` };
+    if (i === 0 && parseStrictFinite(parts[1]) === null && parseStrictFinite(parts[2]) === null && /[a-zA-Z]/.test(parts[1])) {
+      continue; // header row, e.g. "Lane, Target, Loading, Control"
+    }
     const target = parseStrictFinite(parts[1]);
     const loading = parseStrictFinite(parts[2]);
     if (target === null || loading === null)
@@ -80,7 +83,7 @@ export function computeDensitometry(input: {
     tableData: {
       columns: ["Lane", "Target/Loading", "Fold vs control", "Control"],
       rows: lanes.map((r) => [
-        r.name, r.normalized.toFixed(4), r.foldChange.toFixed(3), r.control ? "yes" : "",
+        r.name, r.normalized.toPrecision(4), r.foldChange.toPrecision(4), r.control ? "yes" : "",
       ]),
     },
   };

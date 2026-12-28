@@ -85,6 +85,8 @@ export function computeCusumEwma(
     ewma.push(z); ewmaUcl.push(target + L * sd); ewmaLcl.push(target - L * sd);
     if (ewmaSignalIndex === null && (z > target + L * sd || z < target - L * sd)) ewmaSignalIndex = t;
   }
+  if (![...cusumPlus, ...cusumMinus, ...ewma, ...ewmaUcl, ...ewmaLcl].every(Number.isFinite))
+    return { ok: false, error: "Series/target/sigma overflow double precision; rescale units and retry." };
   // Full precision in the exported table: toFixed(4) zeroed small-
   // magnitude series (CR #817).
   const f = (v: number) => String(v);

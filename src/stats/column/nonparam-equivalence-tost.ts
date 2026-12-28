@@ -108,6 +108,7 @@ export function computeNonparamTost(input: {
       diffs[idx++] = groupB[j] - groupA[i];
     }
   }
+  if (diffs.some((d) => !Number.isFinite(d))) return { ok: false, error: "Group values overflow double precision; rescale units and retry." };
   diffs.sort((x, y) => x - y);
   const m = diffs.length;
   const hodgesLehmann =

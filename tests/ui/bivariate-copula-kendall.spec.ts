@@ -11,7 +11,7 @@ test("BivariateCopulaPanel computes Kendall tau, fits copula families, emits Tab
   await expect(page.getByTestId("cop-error")).toBeVisible();
 
   await page.getByTestId("cop-data-input").fill(
-    "1,1\n2,2.1\n3,2.9\n4,4.2\n5,4.9\n6,6.1\n7,7.2\n8,8.0",
+    "1,1\n2,2.1\n3,2.9\n4,4.2\n5,4.9\n6,6.1\n7,8.0\n8,7.2",
   );
   await page.getByTestId("cop-insert-btn").click();
   await expect(page.locator("#created")).toHaveText("Copula,Param,Log-Lik,AIC,Tail λL / λU");

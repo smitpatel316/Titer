@@ -135,7 +135,7 @@ export function SilacTmtProteomicsDialog({
               <input value={protUg} onChange={(e) => setProtUg(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">
-              <span>Rxn Vol (µL)</span>
+              <span>Final Rxn Vol (µL)</span>
               <input value={rxnVol} onChange={(e) => setRxnVol(e.target.value)} className="rounded border border-separator bg-control px-2 py-1 text-primary" />
             </label>
             <label className="flex flex-col gap-1 text-secondary">

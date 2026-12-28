@@ -89,6 +89,8 @@ export function computeHurdlePoisson(counts: number[]): HurdlePoissonResult {
   let logLikPoisson = 0;
   for (const y of counts)
     logLikPoisson += -poissonLambda + (y > 0 ? y * Math.log(poissonLambda) : 0) - logFactorial(y);
+  if (![lambdaTruncated, variance, logLikHurdle].every(Number.isFinite))
+    return { ok: false, error: "Counts overflow double precision; rescale and retry." };
   const aicHurdle = 2 * 2 - 2 * logLikHurdle;
   const aicPoisson = 2 * 1 - 2 * logLikPoisson;
   const expectedZerosPoisson = n * Math.exp(-poissonLambda);

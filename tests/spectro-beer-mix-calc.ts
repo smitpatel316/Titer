@@ -8,7 +8,7 @@ import {
 let passed = 0;
 
 // 1. Exact 2-component Vierordt deconvolution
-const mix = computeVierordtMix({ a1: 38, a2: 35, eA1: 10, eB1: 2, eA2: 1, eB2: 8, pathCm: 1 });
+const mix = computeVierordtMix({ a1: 0.38, a2: 0.35, eA1: 0.10, eB1: 0.02, eA2: 0.01, eB2: 0.08, pathCm: 1 });
 assert.equal(mix.ok, true);
 if (mix.ok) {
   assert.ok(Math.abs(mix.concAUm - 3) < 1e-9);

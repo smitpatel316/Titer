@@ -35,7 +35,7 @@ export function computeSilacIncorporation(input: {
   }
   const hlRatio = heavyIntensity / lightIntensity;
   const incorporationPct = (100 * heavyIntensity) / (heavyIntensity + lightIntensity);
-  const doublingsForTarget = Math.log2(1 / (1 - targetPct / 100));
+  const doublingsForTarget = Math.max(0, Math.log2((1 - incorporationPct / 100) / (1 - targetPct / 100)));
 
   return {
     ok: true,
@@ -47,7 +47,7 @@ export function computeSilacIncorporation(input: {
       rows: [
         ["Heavy / Light Ratio", hlRatio.toFixed(2), "H / L"],
         ["Incorporation", `${incorporationPct.toFixed(2)}%`, incorporationPct >= targetPct ? "Target met" : "More passages needed"],
-        [`Doublings for ${targetPct}%`, doublingsForTarget.toFixed(2), "cell doublings"],
+        [`Additional doublings for ${targetPct}%`, doublingsForTarget.toFixed(2), "from current incorporation"],
       ],
     },
   };
@@ -97,7 +97,7 @@ export function computeTmtLabeling(input: {
         ["TMT per Channel", reagentPerChannelUg.toFixed(1), "µg"],
         ["TMT Vol per Channel", volPerChannelUl.toFixed(2), "µL"],
         ["Total Pooled Protein", totalProteinUg.toFixed(1), `µg (${channels}-plex)`],
-        ["Total TMT Reagent", totalReagentMg.toFixed(3), "mg"],
+        ["Total TMT Reagent", totalReagentMg.toFixed(3), `mg (${tmtToProteinRatio}:1 w/w, ${reagentConcUgUl} µg/µL stock)`],
       ],
     },
   };
@@ -130,7 +130,12 @@ export function computeTrypsinDigest(input: {
   // 5 mM DTT from 100 mM stock; 15 mM IAA from 200 mM stock
   const dttUl = (reactionVolUl * 5) / 100;
   const iaaUl = (reactionVolUl * 15) / 200;
-  const finalPeptideUgUl = proteinUg / (reactionVolUl + dttUl + iaaUl + proteaseUl);
+  // reactionVolUl is the FINAL volume: DTT/IAA volumes are fractions
+  // of it, so their final concentrations are 5 / 15 mM by construction.
+  if (dttUl + iaaUl + proteaseUl >= reactionVolUl) {
+    return { ok: false, error: "Reagent additions exceed the final reaction volume; increase it or concentrate the enzyme stock." };
+  }
+  const finalPeptideUgUl = proteinUg / reactionVolUl;
 
   return {
     ok: true,

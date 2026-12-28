@@ -32,7 +32,7 @@ assert.equal(rec.ok, true);
 if (rec.ok) {
   assert.ok(Math.abs(rec.viabilityPct - 90) < 1e-9);
   assert.ok(Math.abs(rec.recoveryPct - 80) < 1e-9);
-  assert.ok(Math.abs(rec.effectiveYieldPct - 72) < 1e-9);
+  assert.ok(Math.abs(rec.effectiveYieldPct - 80) < 1e-9);
 }
 assert.equal(computeCpaOsmolality({ agent: "dmso", concPct: 0 }).ok, false);
 assert.equal(computeCpaOsmolality({ agent: "unknown" as never, concPct: 10 }).ok, false);

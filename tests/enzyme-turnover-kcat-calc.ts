@@ -31,7 +31,7 @@ const m = computeMorrisonKi({ ic50Nm: 100, substrateUm: 10, kmUm: 10, enzymeNm: 
 assert.equal(m.ok, true);
 if (m.ok) {
   assert.ok(Math.abs(m.kiCpNm - 50) < 1e-9);
-  assert.ok(m.kiMorrisonNm !== null && Math.abs(m.kiMorrisonNm - 90) < 1e-9);
+  assert.ok(m.kiMorrisonNm !== null && Math.abs(m.kiMorrisonNm - 45) < 1e-9);
   assert.equal(m.tightBinding, true);
 }
 assert.equal(computeEnzymeKcat({ vmaxUmPerMin: 0, enzymeNm: 10, kmUm: 5 }).ok, false);

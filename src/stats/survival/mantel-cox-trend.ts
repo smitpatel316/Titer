@@ -96,9 +96,17 @@ export function computeMantelCoxTrend(rows: TrendSurvivalRow[]): MantelCoxTrendR
     return { ok: false, error: "At least 3 distinct ordered group scores are required." };
   }
   const scoreIdx = new Map(scores.map((s, i) => [s, i]));
-  const wMean = scores.reduce((a, b) => a + b, 0) / scores.length;
-  const wSd = Math.sqrt(scores.reduce((s, v) => s + (v - wMean) ** 2, 0) / scores.length);
-  const zScores = scores.map((v) => (v - wMean) / wSd);
+  // Scale-safe standardization: raw mean/squared deviations overflow at
+  // |score| ~1e200 (and underflow at ~1e-200), zeroing zScores and refusing
+  // a trend statistic that is exactly affine-invariant in the scores.
+  const shift = scores[0];
+  const range = scores[scores.length - 1] - shift;
+  const scaled = Number.isFinite(range)
+    ? scores.map((v) => (v - shift) / range)
+    : scores.map((v) => v / Math.max(...scores.map((s) => Math.abs(s))));
+  const wMean = scaled.reduce((a, b) => a + b, 0) / scaled.length;
+  const wSd = Math.sqrt(scaled.reduce((s, v) => s + (v - wMean) ** 2, 0) / scaled.length);
+  const zScores = scaled.map((v) => (v - wMean) / wSd);
 
   const gCount = scores.length;
   const obs = new Array<number>(gCount).fill(0);
@@ -151,13 +159,15 @@ export function computeMantelCoxTrend(rows: TrendSurvivalRow[]): MantelCoxTrendR
   }
 
   const chiSqTrend = (trendStat * trendStat) / trendVar;
-  const pTrend = Math.max(0, 1 - centralChiSquareCdf(chiSqTrend, 1));
+  const pTrend = chiSqTrend === Infinity ? 0 : Math.min(1, Math.max(0, 1 - centralChiSquareCdf(chiSqTrend, 1)));
   const groups: TrendGroupSummary[] = scores.map((score, g) => ({
     score,
     n: nTotal[g],
     observed: obs[g],
     expected: exp[g],
-    oeRatio: exp[g] > 0 ? obs[g] / exp[g] : 0,
+    // Undefined (not 0 = "protective") when the group was never at risk at
+    // an event time, so expected events are 0.
+    oeRatio: exp[g] > 0 ? obs[g] / exp[g] : NaN,
   }));
 
   return {
@@ -177,7 +187,7 @@ export function computeMantelCoxTrend(rows: TrendSurvivalRow[]): MantelCoxTrendR
           String(g.n),
           String(g.observed),
           g.expected.toFixed(2),
-          g.oeRatio.toFixed(2),
+          Number.isFinite(g.oeRatio) ? g.oeRatio.toFixed(2) : "—",
         ]),
         [
           "Trend Test",
