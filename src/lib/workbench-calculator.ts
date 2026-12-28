@@ -222,6 +222,10 @@ import { computeMantelCoxTrend } from "../stats/survival/mantel-cox-trend";
 import { computeNonparamTost } from "../stats/column/nonparam-equivalence-tost";
 import { computeCottrellDiffusion, computeCvReversibility, computeRandlesSevcik } from "./cyclic-voltammetry-calc";
 import { computeInfusionCss, computeOsmoticFill, computePumpThermalRate } from "./osmotic-pump-dosing-calc";
+import { computeClsiEp17LobLod } from "../stats/column/clsi-ep17-lob-lod";
+import { computeGrimGrimmerAudit } from "../stats/column/grim-sprite-audit";
+import { computeSilacIncorporation, computeTmtLabeling, computeTrypsinDigest } from "./silac-tmt-proteomics-calc";
+import { computeAustinFuMic, computeMicrosomalClint, computeWellStirredCl } from "./in-vitro-clint-ivive-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -783,6 +787,16 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "nonparam-equivalence-tost": { groupA: [10, 10.1, 9.9, 10.2, 10, 9.8], groupB: [10.1, 10, 10.2, 9.9, 10.1, 10], margin: 0.5 },
   "cyclic-voltammetry": { mode: "randles-sevcik", peakCurrentUa: 15, electronsN: 1, areaCm2: 0.0707, concMm: 1, scanRateVs: 0.1 },
   "osmotic-pump-dosing": { mode: "fill-conc", targetDoseMgKgDay: 10, bodyMassG: 25, pumpRateUlHr: 0.25, reservoirUl: 100, nPumps: 10 },
+  "clsi-ep17-lob-lod": {
+    blankValues: [0.10, 0.12, 0.08, 0.11, 0.09, 0.13, 0.10, 0.11, 0.09, 0.12],
+    lowSamples: [
+      { sample: "L1", value: 0.32 }, { sample: "L1", value: 0.35 }, { sample: "L1", value: 0.31 },
+      { sample: "L2", value: 0.45 }, { sample: "L2", value: 0.48 }, { sample: "L2", value: 0.44 },
+    ],
+  },
+  "grim-sprite-audit": { mean: 3.45, sd: 1.2, n: 20, decimals: 2, items: 1 },
+  "silac-tmt-proteomics": { mode: "silac", heavyIntensity: 960, lightIntensity: 40 },
+  "in-vitro-clint-ivive": { mode: "clint", halfLifeMin: 20, proteinMgMl: 0.5, fuInc: 0.8 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -1450,6 +1464,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "steady-state") return computeInfusionCss(input as never);
         if (mode === "stability") return computePumpThermalRate(input as never);
         return computeOsmoticFill(input as never);
+      }
+      case "clsi-ep17-lob-lod": return computeClsiEp17LobLod(input as never);
+      case "grim-sprite-audit": return computeGrimGrimmerAudit(input as never);
+      case "silac-tmt-proteomics": {
+        const mode = modeOf(input, ["silac", "tmt", "digest"], "silac");
+        if (mode === "tmt") return computeTmtLabeling(input as never);
+        if (mode === "digest") return computeTrypsinDigest(input as never);
+        return computeSilacIncorporation(input as never);
+      }
+      case "in-vitro-clint-ivive": {
+        const mode = modeOf(input, ["clint", "well-stirred", "fu-inc"], "clint");
+        if (mode === "well-stirred") return computeWellStirredCl(input as never);
+        if (mode === "fu-inc") return computeAustinFuMic(input as never);
+        return computeMicrosomalClint(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
