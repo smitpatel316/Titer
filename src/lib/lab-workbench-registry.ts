@@ -2610,6 +2610,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "First-in-human MABEL starting dose from target RO% & Kd, NOAEL-based MRSD safety comparison, and modified Fibonacci dose escalation.",
     keywords: ["mabel", "fih", "mrsd", "noael", "receptor occupancy", "dose escalation", "fibonacci", "first in human"],
   },
+  {
+    id: "page-trend-repeated",
+    title: "Page's L Ordered Trend Test & Friedman χ²",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Page's L test for ordered alternatives across randomized blocks (k >= 3, n >= 3) with exact E[L], Var[L], Z, one-sided p, and Friedman chi-square.",
+    keywords: ["page", "ordered trend", "randomized blocks", "friedman", "nonparametric", "repeated"],
+  },
+  {
+    id: "somers-d-goodman-kruskal",
+    title: "Somers' D, Goodman-Kruskal γ & Kendall τ_b/τ_c",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Ordered r×c contingency table concordant/discordant pairs with Goodman-Kruskal gamma, directional Somers' D, Kendall tau-b/c, ASE, and p-value.",
+    keywords: ["somers", "goodman", "kruskal", "gamma", "tau-b", "tau-c", "ordinal", "contingency"],
+  },
+  {
+    id: "protein-precip-amsulf",
+    title: "Ammonium Sulfate Precipitation & Dialysis Decay",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Solid (NH4)2SO4 g/L precipitation calculator at 0°C/25°C, two-step differential cut planner, and multi-change dialysis residual salt decay.",
+    keywords: ["ammonium sulfate", "salting out", "precipitation", "dialysis", "protein purification", "cut"],
+  },
+  {
+    id: "dose-proportionality-pk",
+    title: "PK Dose Proportionality & Saturable MM CL",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Smith power model ln(AUC) vs ln(Dose) 90% CI proportionality check, dose-normalized AUC CV%, and Michaelis-Menten saturable clearance.",
+    keywords: ["dose proportionality", "power model", "smith", "auc/dose", "michaelis-menten", "saturable", "pk"],
+  },
 ];
 
 export function searchWorkbenchTools(

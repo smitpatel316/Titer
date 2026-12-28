@@ -326,6 +326,10 @@ import { computeSiegelTukeyAnsari } from "../stats/column/siegel-tukey-ansari";
 import { computeMantelHaenszelRr } from "../stats/contingency/mantel-haenszel-rr";
 import { computeCollectionTubeVol, computeDropletPoissonAbort, computeSortTimeYield } from "./cell-sorting-purity-calc";
 import { computeEscalationCohorts, computeMabelRoDose, computeMrsdSafetyMargin } from "./first-in-human-mabel-calc";
+import { computePageTrendRepeated } from "../stats/column/page-trend-repeated";
+import { computeSomersDGoodmanKruskal } from "../stats/contingency/somers-d-goodman-kruskal";
+import { computeAmsulfCutGrams, computeDialysisSaltDecay, computeTwoStepCutPlan } from "./protein-precip-amsulf-calc";
+import { computeDoseNormalizedQc, computeMmSaturableCl, computePowerModelSmith } from "./dose-proportionality-pk-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1572,6 +1576,25 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     vdMlKg: 50,
     bodyWeightKg: 70,
   },
+  "page-trend-repeated": {
+    matrix: [[1, 2, 3, 4], [1, 3, 2, 4], [2, 2, 3, 5], [1, 2, 4, 5]],
+    condNames: ["D0", "D1", "D2", "D3"],
+  },
+  "somers-d-goodman-kruskal": {
+    table: [[18, 6, 2], [5, 16, 7], [1, 5, 20]],
+  },
+  "protein-precip-amsulf": {
+    mode: "amsulf-cut-grams",
+    initialPct: 20,
+    targetPct: 60,
+    volumeMl: 100,
+    tempC: 0,
+  },
+  "dose-proportionality-pk": {
+    mode: "power-model-smith",
+    doses: [10, 30, 100, 300],
+    aucs: [102, 295, 990, 3040],
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2638,6 +2661,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mrsd-safety-margin") return computeMrsdSafetyMargin(input as never);
         if (mode === "escalation-cohorts") return computeEscalationCohorts(input as never);
         return computeMabelRoDose(input as never);
+      }
+      case "page-trend-repeated": return computePageTrendRepeated(input as never);
+      case "somers-d-goodman-kruskal": return computeSomersDGoodmanKruskal(input as never);
+      case "protein-precip-amsulf": {
+        const mode = modeOf(input, ["amsulf-cut-grams", "two-step-cut-plan", "dialysis-salt-decay"], "amsulf-cut-grams");
+        if (mode === "two-step-cut-plan") return computeTwoStepCutPlan(input as never);
+        if (mode === "dialysis-salt-decay") return computeDialysisSaltDecay(input as never);
+        return computeAmsulfCutGrams(input as never);
+      }
+      case "dose-proportionality-pk": {
+        const mode = modeOf(input, ["power-model-smith", "dose-normalized-qc", "mm-saturable-cl"], "power-model-smith");
+        if (mode === "dose-normalized-qc") return computeDoseNormalizedQc(input as never);
+        if (mode === "mm-saturable-cl") return computeMmSaturableCl(input as never);
+        return computePowerModelSmith(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
