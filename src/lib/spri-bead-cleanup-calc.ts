@@ -35,6 +35,7 @@ export function computeSpriBeadRatio(input: { sampleVolUl: number; ratio: number
       ["Approximate size cutoff retained", `>= ~${cutoffBp} bp (guide only)`],
     ],
   };
+  if (![beadVolUl, totalVolUl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, beadVolUl, totalVolUl, tableData };
 }
 
@@ -55,6 +56,8 @@ export function computeSpriPegNaclFinal(input: {
   if ([ratio, pegStockPct, naclStockM].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Ratio and stock concentrations must be positive." };
   }
+  if (ratio > 3) return { ok: false, error: "Bead ratio above 3x is outside the usual SPRI working range." };
+  if (pegStockPct > 100) return { ok: false, error: "PEG stock % cannot exceed 100%." };
   const beadFraction = ratio / (1 + ratio);
   const pegFinalPct = pegStockPct * beadFraction;
   const naclFinalM = naclStockM * beadFraction;
@@ -66,6 +69,7 @@ export function computeSpriPegNaclFinal(input: {
       ["Bead fraction of binding mix", beadFraction.toFixed(3)],
     ],
   };
+  if (![pegFinalPct, naclFinalM].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, pegFinalPct, naclFinalM, tableData };
 }
 
@@ -98,5 +102,6 @@ export function computeSpriEthanolWash(input: {
       ["Nuclease-free water", `${waterVolUl.toFixed(1)} uL`],
     ],
   };
+  if (![ethanolVolUl, waterVolUl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, ethanolVolUl, waterVolUl, tableData };
 }

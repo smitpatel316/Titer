@@ -42,6 +42,7 @@ export function computeDropEquilibration(input: {
       ["Concentration factor", `${concentrationFactor.toFixed(2)}x`],
     ],
   };
+  if (![initialProteinMgMl, equilibratedProteinMgMl, concentrationFactor].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, initialProteinMgMl, equilibratedProteinMgMl, concentrationFactor, tableData };
 }
 
@@ -60,6 +61,7 @@ export function computeReservoirDilution(input: {
   if ([stockPct, targetPct, finalVolUl].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Stock %, target % and final volume must be positive." };
   }
+  if (stockPct > 100 || targetPct > 100) return { ok: false, error: "Stock % and target % cannot exceed 100%." };
   if (targetPct > stockPct) return { ok: false, error: "Target % cannot exceed the stock %." };
   const stockVolUl = (targetPct / stockPct) * finalVolUl;
   const bufferVolUl = finalVolUl - stockVolUl;
@@ -71,6 +73,7 @@ export function computeReservoirDilution(input: {
       ["Final reservoir", `${targetPct}% in ${finalVolUl} uL`],
     ],
   };
+  if (![stockVolUl, bufferVolUl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, stockVolUl, bufferVolUl, tableData };
 }
 
@@ -90,6 +93,7 @@ export function computeCryoprotectantAddition(input: {
   if ([dropVolUl, targetPct, stockPct].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Drop volume, target % and stock % must be positive." };
   }
+  if (stockPct > 100 || targetPct > 100) return { ok: false, error: "Stock % and target % cannot exceed 100%." };
   if (targetPct >= stockPct) return { ok: false, error: "Target % must be below the cryoprotectant stock %." };
   // Solve stockPct * x / (drop + x) = targetPct.
   const cryoVolUl = (targetPct * dropVolUl) / (stockPct - targetPct);
@@ -102,5 +106,6 @@ export function computeCryoprotectantAddition(input: {
       ["Final cryoprotectant", `${targetPct}% v/v`],
     ],
   };
+  if (![cryoVolUl, finalVolUl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, cryoVolUl, finalVolUl, tableData };
 }

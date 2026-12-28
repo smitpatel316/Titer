@@ -32,6 +32,7 @@ export function computeAavGenomeTiter(input: {
       ["Dilution factor applied", `${dilutionFactor}x`],
     ],
   };
+  if (![vgPerMl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, vgPerMl, tableData };
 }
 
@@ -59,6 +60,7 @@ export function computeAavCapsidDose(input: {
       ["Volume to administer", `${volumeMl.toFixed(3)} mL`],
     ],
   };
+  if (![totalVg, volumeMl].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, totalVg, volumeMl, tableData };
 }
 
@@ -90,5 +92,6 @@ export function computeAavEmptyFull(input: {
       ["Total capsid load", `${capsidsPerMl.toExponential(3)} cp/mL`],
     ],
   };
+  if (![fullPct, emptyPct].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, fullPct, emptyPct, totalCapsidLoad: capsidsPerMl, tableData };
 }
