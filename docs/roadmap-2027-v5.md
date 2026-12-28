@@ -23,8 +23,19 @@ Clean-room GPL-3.0-or-later continuation of [roadmap-2027.md](roadmap-2027.md), 
 - **`D4-62` (Batch 56):** siRNA / Plasmid Transfection Master Mix & `ΔΔCt` Knockdown Dialog.
 - **`D4-63` (Batch 56):** Buffer Ionic Strength, Debye Length, Henderson–Hasselbalch & Tris `pKa(T)` Dialog.
 
-## Track V5-C — Upcoming Queue (Batches 57–58)
+## Track V5-C — Agreement, SPC, Counts, Method Comparison & Wet-Lab (Batches 57–58, shipped 2.32.0)
 
-- **Statistics (`S2-127` .. `S2-130`):** Weighted kappa / Gwet's AC1 agreement, CUSUM / EWMA statistical process control, hurdle Poisson count model, Deming / Passing–Bablok orthogonal error ratio sensitivity.
-- **Wet-Lab (`D4-64` .. `D4-67`):** Flow cytometry staining index & spillover spreading, western blot densitometry & loading control normalization, PCR primer Tm / GC / salt correction, enzyme Michaelis–Menten & Ki/IC50 Cheng–Prusoff converter.
+- **`S2-127` (Batch 57):** Weighted Kappa (linear/quadratic) & Gwet's AC1 Agreement.
+- **`S2-128` (Batch 57):** CUSUM / EWMA Statistical Process Control.
+- **`S2-129` (Batch 58):** Hurdle Poisson Count Model (zero fraction + zero-truncated Poisson, AIC vs Poisson).
+- **`S2-130` (Batch 58):** Deming / Passing–Bablok Error-Ratio Sensitivity.
+- **`D4-64` (Batch 57):** Flow Cytometry Staining Index & Spillover Spreading Dialog.
+- **`D4-65` (Batch 57):** Western Blot Densitometry & Loading-Control Normalization Dialog.
+- **`D4-66` (Batch 58):** PCR Primer Tm / GC / Salt Correction Dialog.
+- **`D4-67` (Batch 58):** Enzyme Michaelis–Menten & Ki/IC50 Cheng–Prusoff Dialog.
+
+## Track V5-D — Upcoming Queue (Batches 59–60)
+
+- **Statistics (`S2-131` .. `S2-134`):** Bland–Altman limits-of-agreement with proportional bias, Youden index / diagnostic threshold sweep, zero-inflated negative binomial counts, ridge trace / VIF collinearity sensitivity.
+- **Wet-Lab (`D4-68` .. `D4-71`):** ELISA 4PL back-calculation & dilution linearity, cell viability IC50 with replicate weighting, plasmid copy number & ligation ratio, qPCR efficiency from standard-curve slope.
 - **Operating Rules:** Disjoint 4-PR batches, strict finite numeric validation with `role="alert"`, zero-warning `tsc`/`eslint`, unit pins wired into the `package.json` test chain + a scoped-gate leg, panel/dialog registered in the lab-workbench registry + hub dispatch + MCP adapter/example, exported parsers declared in cap-registry (`gate-surface` only inventories test files; it does not wire suites), sequential Playwright E2E specs, rebase onto `origin/main` before merging, clean up every batch.
