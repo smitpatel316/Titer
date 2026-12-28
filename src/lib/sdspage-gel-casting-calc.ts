@@ -59,14 +59,16 @@ export function computeResolvingStackingMix(input: {
   const stackingTotalMl = Math.floor(gelCount) * stackingVolPerGelMl;
   const r = makeLayerMix(resolvingTotalMl, resolvingPct, stockPct, 0.25, 0.4);
   if (!r.ok) return r;
-  const s = makeLayerMix(stackingTotalMl, stackingPct, stockPct, 0.25, 1.0);
+  // Stacking: 1.0 M Tris-HCl pH 6.8 at 0.125 v/v (0.125 M final);
+  // resolving above uses 1.5 M Tris-HCl pH 8.8 at 0.25 v/v (0.375 M).
+  const s = makeLayerMix(stackingTotalMl, stackingPct, stockPct, 0.125, 1.0);
   if (!s.ok) return s;
 
   const tableData: TableData = {
     columns: ["Component", `Resolving (${resolvingPct}%)`, `Stacking (${stackingPct}%)`],
     rows: [
       [`${stockPct}% Acrylamide/Bis (mL)`, r.acrylamideMl.toFixed(2), s.acrylamideMl.toFixed(2)],
-      ["Tris-HCl buffer (mL)", r.trisMl.toFixed(2), s.trisMl.toFixed(2)],
+      ["Tris-HCl buffer (mL) [res. 1.5 M pH 8.8 / stack. 1.0 M pH 6.8]", r.trisMl.toFixed(2), s.trisMl.toFixed(2)],
       ["10% SDS (mL)", r.sds10Ml.toFixed(2), s.sds10Ml.toFixed(2)],
       ["10% APS (mL)", r.aps10Ml.toFixed(2), s.aps10Ml.toFixed(2)],
       ["TEMED (µL)", r.temedUl.toFixed(1), s.temedUl.toFixed(1)],
@@ -141,6 +143,7 @@ export function computeGradientGelSolutions(input: {
       [`Light (${lowPct}%) acrylamide (mL)`, lightAcrylamideMl.toFixed(2)],
       [`Heavy (${highPct}%) acrylamide (mL)`, heavyAcrylamideMl.toFixed(2)],
       ["Heavy sucrose stabilizer (g, 15% w/v)", heavySucroseG.toFixed(2)],
+      ["Note", "Acrylamide/sucrose only — add Tris/SDS/APS/TEMED/water per resolving recipe"],
     ],
   };
   return { ok: true, lightAcrylamideMl, heavyAcrylamideMl, heavySucroseG, perChamberMl, tableData };
