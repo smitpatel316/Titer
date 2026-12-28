@@ -2386,6 +2386,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Furchgott irreversible inactivation agonist K_A, spare receptor reserve % at EC50 and Barlow-Scott-Stephenson partial agonist K_p.",
     keywords: ["furchgott", "receptor reserve", "spare receptors", "ka", "kp", "partial agonist", "barlow"],
   },
+  {
+    id: "cronbach-mcdonald-omega",
+    title: "McDonald's Omega, Cronbach's Alpha & Guttman λ₆",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "One-factor principal-axis McDonald's omega total (ω_t), Cronbach's α with Feldt exact F CI, Spearman-Brown split-half, and Guttman's λ₆.",
+    keywords: ["mcdonald", "omega", "cronbach", "alpha", "guttman", "spearman-brown", "reliability", "psychometrics"],
+  },
+  {
+    id: "kaplan-meier-median-ci",
+    title: "Kaplan-Meier Median & Quartile Survival CIs",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Kaplan-Meier product-limit survival curve with log-log pointwise CIs, Brookmeyer-Crowley median/quartile 95% CIs, and milestone table.",
+    keywords: ["kaplan-meier", "median survival", "brookmeyer", "crowley", "log-log", "quartiles", "greenwood", "survival"],
+  },
+  {
+    id: "microplate-dilution-matrix",
+    title: "Microplate 2D Checkerboard & Dead-Volume Planner",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "2D drug synergy checkerboard (FICI), DMSO-capped serial dose series stock prep, and multi-plate reagent dead-volume budgeting.",
+    keywords: ["checkerboard", "fici", "synergy", "microplate", "serial dilution", "dmso", "dead volume", "overage"],
+  },
+  {
+    id: "pk-noncompartmental-mrt",
+    title: "Non-Compartmental PK (NCA) & MRT Analyzer",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Linear-up/log-down trapezoidal AUC/AUMC, terminal λ_z & t½, MRT, CL, Vss, steady-state accumulation, and FDA/EMA extrapolation QC.",
+    keywords: ["nca", "noncompartmental", "auc", "aumc", "mrt", "vss", "clearance", "steady-state", "pharmacokinetics"],
+  },
 ];
 
 export function searchWorkbenchTools(

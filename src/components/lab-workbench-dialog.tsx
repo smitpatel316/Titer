@@ -166,6 +166,10 @@ import { EquivalencePairedTostPanel } from "./equivalence-paired-tost-panel";
 import { GrubbDixonRosnerPanel } from "./grubb-dixon-rosner-panel";
 import { ChromatographyIonExchangeDialog } from "./chromatography-ion-exchange-dialog";
 import { ReceptorReserveFurchgottDialog } from "./receptor-reserve-furchgott-dialog";
+import { CronbachMcdonaldOmegaPanel } from "./cronbach-mcdonald-omega-panel";
+import { KaplanMeierMedianCiPanel } from "./kaplan-meier-median-ci-panel";
+import { MicroplateDilutionMatrixDialog } from "./microplate-dilution-matrix-dialog";
+import { PkNoncompartmentalMrtDialog } from "./pk-noncompartmental-mrt-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -506,6 +510,10 @@ export function LabWorkbenchDialog({
         return <EquivalencePairedTostPanel onCreateTable={createTable("Paired Equivalence TOST")} />;
       case "grubb-dixon-rosner":
         return <GrubbDixonRosnerPanel onCreateTable={createTable("Rosner ESD & Dixon Q")} />;
+      case "cronbach-mcdonald-omega":
+        return <CronbachMcdonaldOmegaPanel onCreateTable={createTable("McDonald's Omega & α")} />;
+      case "kaplan-meier-median-ci":
+        return <KaplanMeierMedianCiPanel onCreateTable={createTable("KM Median & Quartile CIs")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1426,6 +1434,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "receptor-reserve-furchgott"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Furchgott & Receptor Reserve")}
+      />
+      <MicroplateDilutionMatrixDialog
+        open={openDialogId === "microplate-dilution-matrix"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Microplate Dilution Matrix")}
+      />
+      <PkNoncompartmentalMrtDialog
+        open={openDialogId === "pk-noncompartmental-mrt"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Non-Compartmental PK & MRT")}
       />
     </>
   );

@@ -298,6 +298,10 @@ import { computePairedTost } from "../stats/column/equivalence-paired-tost";
 import { computeDixonQ, computeRosnerEsd } from "../stats/column/grubb-dixon-rosner";
 import { computeDbcLoadSizing, computeIexResinPh, computeSaltGradientCv } from "./chromatography-ion-exchange-calc";
 import { computeFurchgottKa, computePartialAgonistKp, computeReceptorReservePct } from "./receptor-reserve-furchgott-calc";
+import { computeCronbachMcdonaldOmega } from "../stats/column/cronbach-mcdonald-omega";
+import { computeKaplanMeierMedianCi } from "../stats/survival/kaplan-meier-median-ci";
+import { computeCheckerboard2d, computeDoseSeriesStock, computePlateDeadVolume } from "./microplate-dilution-matrix-calc";
+import { computeNcaExtrapQc, computeNcaLinLog, computeNcaSteadyState } from "./pk-noncompartmental-mrt-calc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
@@ -1306,6 +1310,55 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
     slope: 2,
     intercept: 1e7,
   },
+  "cronbach-mcdonald-omega": {
+    matrix: [
+      [4, 4, 5, 4],
+      [2, 3, 2, 2],
+      [5, 4, 5, 5],
+      [3, 3, 2, 3],
+      [4, 5, 4, 4],
+      [1, 2, 1, 2],
+    ],
+    itemNames: ["Q1", "Q2", "Q3", "Q4"],
+  },
+  "kaplan-meier-median-ci": {
+    rows: [
+      { time: 2, event: 1, group: "Control" },
+      { time: 4, event: 1, group: "Control" },
+      { time: 5, event: 0, group: "Control" },
+      { time: 7, event: 1, group: "Control" },
+      { time: 9, event: 1, group: "Control" },
+      { time: 12, event: 1, group: "Control" },
+    ],
+  },
+  "microplate-dilution-matrix": {
+    mode: "checkerboard-2d",
+    rows: 8,
+    cols: 12,
+    topConcA: 64,
+    topConcB: 32,
+    foldA: 2,
+    foldB: 2,
+    wellVolumeUl: 100,
+    micAAlone: 16,
+    micBAlone: 8,
+    comboConcA: 2,
+    comboConcB: 1,
+  },
+  "pk-noncompartmental-mrt": {
+    mode: "nca-lin-log",
+    dose: 100,
+    route: "iv-bolus",
+    terminalPoints: 3,
+    points: [
+      { time: 0, conc: 100 },
+      { time: 1, conc: 75 },
+      { time: 2, conc: 56 },
+      { time: 4, conc: 32 },
+      { time: 8, conc: 10 },
+      { time: 12, conc: 3.2 },
+    ],
+  },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -2274,6 +2327,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "receptor-reserve-pct") return computeReceptorReservePct(input as never);
         if (mode === "partial-agonist-kp") return computePartialAgonistKp(input as never);
         return computeFurchgottKa(input as never);
+      }
+      case "cronbach-mcdonald-omega": return computeCronbachMcdonaldOmega(input as never);
+      case "kaplan-meier-median-ci": return computeKaplanMeierMedianCi(input as never);
+      case "microplate-dilution-matrix": {
+        const mode = modeOf(input, ["checkerboard-2d", "dose-series-stock", "plate-dead-volume"], "checkerboard-2d");
+        if (mode === "dose-series-stock") return computeDoseSeriesStock(input as never);
+        if (mode === "plate-dead-volume") return computePlateDeadVolume(input as never);
+        return computeCheckerboard2d(input as never);
+      }
+      case "pk-noncompartmental-mrt": {
+        const mode = modeOf(input, ["nca-lin-log", "nca-steady-state", "nca-extrap-qc"], "nca-lin-log");
+        if (mode === "nca-steady-state") return computeNcaSteadyState(input as never);
+        if (mode === "nca-extrap-qc") return computeNcaExtrapQc(input as never);
+        return computeNcaLinLog(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
