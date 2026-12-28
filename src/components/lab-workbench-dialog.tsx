@@ -57,6 +57,11 @@ import { BlissLoeweSynergyPanel } from "./bliss-loewe-synergy-panel";
 import { PoissonChangepointPanel } from "./poisson-changepoint-panel";
 import { NanoparticleEncapsulationDialog } from "./nanoparticle-encapsulation-dialog";
 import { FluorescenceAnisotropyDialog } from "./fluorescence-anisotropy-dialog";
+// Batch 65 wiring (S2-143/144, D4-80/81 — Roadmap v7 launch).
+import { ClsiEp05PrecisionPanel } from "./clsi-ep05-precision-panel";
+import { FunnelEggerBiasPanel } from "./funnel-egger-bias-panel";
+import { LcmsMatrixRecoveryDialog } from "./lcms-matrix-recovery-dialog";
+import { ChromatographyGradientDialog } from "./chromatography-gradient-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -309,6 +314,10 @@ export function LabWorkbenchDialog({
         return <BlissLoeweSynergyPanel onCreateTable={createTable("Bliss / HSA synergy")} />;
       case "poisson-changepoint":
         return <PoissonChangepointPanel onCreateTable={createTable("Changepoint detection")} />;
+      case "clsi-ep05-precision":
+        return <ClsiEp05PrecisionPanel onCreateTable={createTable("CLSI EP05 precision")} />;
+      case "funnel-egger-bias":
+        return <FunnelEggerBiasPanel onCreateTable={createTable("Publication bias")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1009,6 +1018,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "fluorescence-anisotropy"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Fluorescence anisotropy")}
+      />
+      <LcmsMatrixRecoveryDialog
+        open={openDialogId === "lcms-matrix-recovery"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("LC-MS matrix & ISR")}
+      />
+      <ChromatographyGradientDialog
+        open={openDialogId === "chromatography-gradient"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC gradient scaling")}
       />
     </>
   );

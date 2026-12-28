@@ -1666,6 +1666,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Anisotropy (r), polarization (mP), Q-corrected bound fraction, quadratic tight-binding Kd fit and Perrin hydrodynamic radius.",
     keywords: ["fluorescence", "anisotropy", "polarization", "kd", "perrin", "binding", "tracer", "mp"],
   },
+  {
+    id: "clsi-ep05-precision",
+    title: "CLSI EP05-A3 Precision (Repeatability)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Nested Day × Replicate random-effects ANOVA for repeatability, between-day and within-lab SD/%CV with Satterthwaite χ² 95% CIs.",
+    keywords: ["clsi", "ep05", "precision", "repeatability", "within-lab", "cv", "validation"],
+  },
+  {
+    id: "funnel-egger-bias",
+    title: "Publication Bias (Egger, Begg & Trim-Fill)",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "Inverse-variance FE/DL-RE pooling, Egger regression asymmetry test, Begg-Mazumdar rank test and Duval-Tweedie L0 trim-and-fill.",
+    keywords: ["funnel", "egger", "begg", "trim and fill", "publication bias", "meta-analysis"],
+  },
+  {
+    id: "lcms-matrix-recovery",
+    title: "ICH M10 LC-MS Matrix, Carryover & ISR",
+    category: "Publishing & QC",
+    kind: "dialog",
+    description: "Bioanalytical matrix factor, extraction recovery, process efficiency, LLOQ carryover % and ICH M10 incurred sample reanalysis.",
+    keywords: ["lcms", "matrix factor", "recovery", "carryover", "isr", "ich m10", "bioanalysis"],
+  },
+  {
+    id: "chromatography-gradient",
+    title: "HPLC/UHPLC Gradient Scaling & Dwell",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Geometric HPLC-to-UHPLC method transfer scaling, system dwell time / %B per CV slope and buffered mobile-phase prep.",
+    keywords: ["hplc", "uhplc", "gradient", "scale", "dwell", "mobile phase", "viscosity", "acn"],
+  },
 ];
 
 export function searchWorkbenchTools(
