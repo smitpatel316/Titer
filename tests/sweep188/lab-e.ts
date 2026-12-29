@@ -39,7 +39,7 @@ check("small results do not display as zero", () => {
   const m = computeMaco({ nextBatchKg: 0.001 }); // 0.02 mg with defaults
   assert.ok(m.ok && m.tableData.rows[0][1].includes("0.02000"));
   const b = computeBubblePoint({ poreUm: 100000 }); // ~2.9e-5 bar
-  assert.ok(b.ok && !b.tableData.rows[0][1].startsWith("0.00"), b.tableData.rows[0][1]);
+  assert.ok(b.ok && b.tableData.rows[0][1].includes("0.00002912"), b.tableData.rows[0][1]);
   for (const f of ["cleaning-validation-maco-dialog", "ich-q3d-elemental-pde-dialog",
     "filter-integrity-test-dialog", "egfr-ckdepi-dialog", "her2-fish-ratio-dialog"]) {
     const src = readFileSync(new URL(`../../src/components/${f}.tsx`, import.meta.url), "utf8");
