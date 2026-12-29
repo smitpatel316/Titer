@@ -389,6 +389,11 @@ import { computeRobustLocation } from "../stats/column/huber-biweight-location";
 import { computeNozzleShear, computeFilamentDiameter, computePrintTime } from "./bioprinting-extrusion-flow-calc";
 import { computeEndotoxinLimit, computeEndotoxinMvd, computeEndotoxinDilutionCheck } from "./endotoxin-mvd-lal-calc";
 
+import { computeBoschloo } from "../stats/contingency/boschloo-exact-test";
+import { computeReri } from "../stats/contingency/additive-interaction-reri";
+import { computeFrapDiffusion, computeFrapMobileFraction, computeFrapRecovery } from "./frap-recovery-diffusion-calc";
+import { computeSolventOption1Limit, computeSolventDoseLimit, computeSolventExposure } from "./residual-solvent-pde-limit-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1834,6 +1839,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "huber-biweight-location": { values: [1,2,3,4,100] },
   "bioprinting-extrusion-flow": { mode: "nozzle-shear", flowUlMin: 10 },
   "endotoxin-mvd-lal": { mode: "limit", maxDoseMgKgH: 10 },
+  "boschloo-exact-test": { a: 8, b: 2, c: 3, d: 7 },
+  "additive-interaction-reri": { groups: { '00': { cases: 10, total: 1000 }, '10': { cases: 30, total: 1000 }, '01': { cases: 40, total: 1000 }, '11': { cases: 100, total: 1000 } } },
+  "frap-recovery-diffusion": { mode: "diffusion", halfTimeS: 5 },
+  "residual-solvent-pde-limit": { mode: "option1-limit", pdeMgDay: 8.9 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3116,6 +3125,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "mvd") return computeEndotoxinMvd(input as never);
         if (mode === "dilution-check") return computeEndotoxinDilutionCheck(input as never);
         return computeEndotoxinLimit(input as never);
+      }
+      case "boschloo-exact-test": return computeBoschloo(input as never);
+      case "additive-interaction-reri": return computeReri(input as never);
+      case "frap-recovery-diffusion": {
+        const mode = modeOf(input, ["diffusion", "mobile-fraction", "recovery-curve"], "diffusion");
+        if (mode === "mobile-fraction") return computeFrapMobileFraction(input as never);
+        if (mode === "recovery-curve") return computeFrapRecovery(input as never);
+        return computeFrapDiffusion(input as never);
+      }
+      case "residual-solvent-pde-limit": {
+        const mode = modeOf(input, ["option1-limit", "dose-limit", "exposure"], "option1-limit");
+        if (mode === "dose-limit") return computeSolventDoseLimit(input as never);
+        if (mode === "exposure") return computeSolventExposure(input as never);
+        return computeSolventOption1Limit(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

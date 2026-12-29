@@ -250,6 +250,10 @@ import { BrayCurtisJaccardPanel } from "./bray-curtis-jaccard-panel";
 import { HuberBiweightLocationPanel } from "./huber-biweight-location-panel";
 import { BioprintingExtrusionFlowDialog } from "./bioprinting-extrusion-flow-dialog";
 import { EndotoxinMvdLalDialog } from "./endotoxin-mvd-lal-dialog";
+import { BoschlooExactTestPanel } from "./boschloo-exact-test-panel";
+import { AdditiveInteractionReriPanel } from "./additive-interaction-reri-panel";
+import { FrapRecoveryDiffusionDialog } from "./frap-recovery-diffusion-dialog";
+import { ResidualSolventPdeLimitDialog } from "./residual-solvent-pde-limit-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -674,6 +678,10 @@ export function LabWorkbenchDialog({
         return <BrayCurtisJaccardPanel onCreateTable={createTable("Community Dissimilarity")} />;
       case "huber-biweight-location":
         return <HuberBiweightLocationPanel onCreateTable={createTable("Robust Location")} />;
+      case "boschloo-exact-test":
+        return <BoschlooExactTestPanel onCreateTable={createTable("Boschloo Exact Test")} />;
+      case "additive-interaction-reri":
+        return <AdditiveInteractionReriPanel onCreateTable={createTable("Additive Interaction RERI")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1804,6 +1812,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "endotoxin-mvd-lal"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Endotoxin Limit & MVD")}
+      />
+      <FrapRecoveryDiffusionDialog
+        open={openDialogId === "frap-recovery-diffusion"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("FRAP Recovery & Diffusion")}
+      />
+      <ResidualSolventPdeLimitDialog
+        open={openDialogId === "residual-solvent-pde-limit"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Residual Solvent PDE Limit")}
       />
     </>
   );

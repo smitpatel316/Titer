@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeFrapDiffusion, computeFrapMobileFraction, computeFrapRecovery } from "../src/lib/frap-recovery-diffusion-calc";
+const d = computeFrapDiffusion({ halfTimeS: 5, bleachRadiusUm: 2 });
+assert.ok(d.ok && Math.abs(d.diffusionUm2S - 0.1792) < 1e-12);
+const m = computeFrapMobileFraction({ fInfinity: 80 });
+assert.ok(m.ok && m.mobilePct === 75);
+const r = computeFrapRecovery({ timeS: 10, halfTimeS: 10 });
+assert.ok(r.ok && Math.abs(r.fluorescence - 50) < 1e-9);
+assert.ok(!computeFrapMobileFraction({ fInfinity: 110 }).ok);
+console.log("1/1 frap-recovery-diffusion-calc tests passed.");

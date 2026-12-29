@@ -708,6 +708,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/huber-biweight-location.ts:parseValueListText": "one pasted panel table/list",
   "src/lib/bioprinting-extrusion-flow-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/endotoxin-mvd-lal-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/contingency/boschloo-exact-test.ts:parseTwoByTwoText": "one pasted panel table/list",
+  "src/stats/contingency/additive-interaction-reri.ts:parseReriText": "one pasted panel table/list",
+  "src/lib/frap-recovery-diffusion-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/residual-solvent-pde-limit-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

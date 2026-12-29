@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeBoschloo, parseTwoByTwoText } from "../src/stats/contingency/boschloo-exact-test";
+const r = computeBoschloo({ a: 8, b: 2, c: 3, d: 7 });
+assert.ok(r.ok && Math.abs(r.fisherP - 0.06978) < 1e-4);
+assert.ok(r.ok && Math.abs(r.boschlooP - 0.04139) < 1e-4 && r.boschlooP < r.fisherP);
+const nullT = computeBoschloo({ a: 5, b: 5, c: 5, d: 5 });
+assert.ok(nullT.ok && nullT.boschlooP === 1 && nullT.fisherP === 1);
+const p = parseTwoByTwoText("8,2\n3,7");
+assert.ok(p.ok && p.a === 8 && p.d === 7);
+assert.ok(!parseTwoByTwoText("8.5,2\n3,7").ok);
+console.log("1/1 boschloo-exact-test tests passed.");

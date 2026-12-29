@@ -3058,6 +3058,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Bacterial endotoxin limit EL=K/M, maximum valid dilution for LAL testing, and dilution validity check.",
     keywords: ["endotoxin", "lal", "mvd", "maximum valid dilution", "pyrogen", "eu"],
   },
+  {
+    id: "boschloo-exact-test",
+    title: "Boschloo Unconditional Exact 2x2 Test",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Boschloo unconditional exact test for 2x2 tables (Fisher-p ordering, nuisance maximisation) with Fisher contrast.",
+    keywords: ["boschloo", "exact test", "2x2", "unconditional", "fisher", "small sample"],
+  },
+  {
+    id: "additive-interaction-reri",
+    title: "Additive Interaction: RERI, AP & Synergy Index",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Relative excess risk due to interaction (RERI) with delta-method CI, attributable proportion and synergy index.",
+    keywords: ["reri", "additive interaction", "attributable proportion", "synergy index", "epidemiology"],
+  },
+  {
+    id: "frap-recovery-diffusion",
+    title: "FRAP Diffusion, Mobile Fraction & Recovery",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "FRAP diffusion coefficient from half-time (Soumpasis), mobile/immobile fraction, and single-exponential recovery curve.",
+    keywords: ["frap", "photobleaching", "diffusion coefficient", "mobile fraction", "recovery", "soumpasis"],
+  },
+  {
+    id: "residual-solvent-pde-limit",
+    title: "Residual Solvent PDE Limits & Exposure",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "ICH Q3C residual-solvent option 1 and dose-based ppm limits from a PDE, plus measured exposure as % of PDE.",
+    keywords: ["residual solvent", "ich q3c", "pde", "ppm limit", "option 1", "exposure"],
+  },
 ];
 
 export function searchWorkbenchTools(
