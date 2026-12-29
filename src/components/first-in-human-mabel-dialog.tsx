@@ -59,7 +59,7 @@ export function FirstInHumanMabelDialog({ open, onClose, onCreateTable }: { open
           <div role="alert" data-testid="fih-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="fih-output">
-            {tab === "mabel-ro-dose" && mabRes.ok && <span>MABEL={mabRes.mabelDoseMg.toFixed(4)} mg ({mabRes.mabelDoseUgKg.toFixed(3)} µg/kg)</span>}
+            {tab === "mabel-ro-dose" && mabRes.ok && <span>MABEL={mabRes.mabelDoseMg.toPrecision(4)} mg ({mabRes.mabelDoseUgKg.toPrecision(4)} µg/kg)</span>}
             {tab === "mrsd-safety-margin" && mrsdRes.ok && <span>Driver={mrsdRes.driver} | Margin={mrsdRes.safetyMarginFold.toFixed(0)}×</span>}
             {tab === "escalation-cohorts" && escRes.ok && <span>{escRes.dosesMg.length} cohorts (top={escRes.dosesMg[escRes.dosesMg.length - 1].toFixed(2)} mg)</span>}
           </div>

@@ -26,11 +26,15 @@ export function parseSecStandardsText(
     if (parts.length !== 2) {
       return { ok: false, error: `Line ${i + 1} must be: Ve(mL), MW(kDa).` };
     }
+    // Header only when BOTH columns are labels (sweep 186: the
+    // anisotropy/ISR fix from sweep 184 was not applied here, so a
+    // corrupt first row "bad, 0.1" was silently dropped).
     if (
       i === 0 &&
-      !/^-?\d/.test(parts[0]) &&
-      /[a-zA-Z]/.test(parts[0]) &&
-      !/^(nan|inf)/i.test(parts[0])
+      parts.every(
+        (part) =>
+          !/^-?\d/.test(part) && /[a-zA-Z]/.test(part) && !/^(nan|inf)/i.test(part),
+      )
     ) {
       continue;
     }
@@ -130,6 +134,9 @@ export function computeSecCalibration(input: {
   const unknownKav = (unknownVeMl - voidVolMl) / span;
   const predictedMwKda = Math.pow(10, intercept + slope * unknownKav);
   const oligomerRatio = monomerMwKda ? predictedMwKda / monomerMwKda : null;
+  if (!Number.isFinite(predictedMwKda) || (oligomerRatio !== null && !Number.isFinite(oligomerRatio))) {
+    return { ok: false, error: "Predicted MW overflowed the finite range; check standard MW magnitudes." };
+  }
 
   return {
     ok: true,

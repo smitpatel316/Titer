@@ -35,6 +35,9 @@ export function computeHhPhSolubility(input: {
   // and clamping at 1e10 understated fold-solubility by up to 1e4x.
   const foldOverIntrinsic = 1 + Math.pow(10, exp);
   const solubilityMgMl = s0MgMl * foldOverIntrinsic;
+  if (!Number.isFinite(solubilityMgMl)) {
+    return { ok: false, error: "Apparent solubility overflowed the finite range; check S0 magnitude." };
+  }
   const tableData: TableData = {
     columns: ["Henderson–Hasselbalch Solubility", "Value"],
     rows: [
