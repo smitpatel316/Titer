@@ -19,10 +19,10 @@ function check(name: string, fn: () => void) {
   passed++;
 }
 
-check("registry has 384 unique tools covering all 5 categories", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 384);
+check("registry has 400 unique tools covering all 5 categories", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 400);
   const ids = new Set(WORKBENCH_TOOLS.map((t) => t.id));
-  assert.equal(ids.size, 384);
+  assert.equal(ids.size, 400);
   // Sweep 180 C1/A1/B3: the previously orphaned panels and registry
   // omissions are registered.
   for (const id of [
@@ -42,10 +42,10 @@ check("registry has 384 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 64);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 109);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 47);
-  assert.equal(byCategory.get("Statistics & Power"), 142);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 66);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 114);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 51);
+  assert.equal(byCategory.get("Statistics & Power"), 147);
   assert.equal(byCategory.get("Publishing & QC"), 22);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -60,7 +60,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   );
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 109);
+  assert.equal(byCat.length, 114);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");
@@ -109,7 +109,11 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   // only 8. Pin title/body agreement and no overclaim instead: the
   // newest hub count may lag the registry (unreleased batches) but
   // must never exceed it.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.36.0"'));
+  // Sweep 187: slice to the second entry generically so the bound
+  // never needs rolling (or goes stale like sweep182's 2.31.0 did).
+  const firstEntry = whatsNew.indexOf('version: "');
+  const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
+  const newest = whatsNew.slice(0, secondEntry);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "newest whats-new hub count claim missing");

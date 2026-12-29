@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeHer2Ratio, computeHer2CopyBand, computeAmplifiedFraction } from "../src/lib/her2-fish-ratio-calc";
+const r = computeHer2Ratio({ her2PerCell: 6 });
+assert.ok(r.ok && r.ratio === 3 && r.group.includes("Group 1"));
+const neg = computeHer2Ratio({ her2PerCell: 2.5 });
+assert.ok(neg.ok && neg.group.includes("Group 5"));
+const c = computeHer2CopyBand({ her2PerCell: 5 });
+assert.ok(c.ok && c.band.includes("4 to <6"));
+const f = computeAmplifiedFraction({ amplifiedCells: 15 });
+assert.ok(f.ok && f.pctAmplified === 75);
+assert.ok(!computeAmplifiedFraction({ amplifiedCells: 25 }).ok);
+console.log("1/1 her2-fish-ratio-calc tests passed.");

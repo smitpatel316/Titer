@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.38.0",
+    title: "Titer 2.38.0 \\u2014 Scientific Workbench grows to 400 tools (Batches 108-111)",
+    items: [
+      "The Scientific Workbench hub of 400 tools adds 16 new calculators \\u2014 PET-PEESE publication-bias correction, Mendelian randomization IVW/Egger/weighted-median, ICH Q3D elemental-impurity PDE limits and cleaning-validation MACO/swab/rinse limits (Batch 108); Rubin multiple-imputation pooling, Cliff's delta/Vargha-Delaney A, sterilizing-filter integrity and viral-clearance LRV (109); Breusch-Pagan/White heteroscedasticity, Jarque-Bera normality, HbA1c eAG/GMI and CKD-EPI eGFR (110); GSEA enrichment score, DESeq median-of-ratios size factors, HER2 FISH ratio and PET SUV/SUL/PERCIST (111) \\u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 187 fixes ride along: the 2.36.0 What's New caps claim now names only the calculators that were capped in that release, and the newest-entry claim pins slice generically instead of going stale at each roll.",
+    ],
+  },
+  {
     version: "2.37.0",
     title: "Titer 2.37.0 \u2014 Scientific Workbench grows to 384 tools (Batches 104-107)",
     items: [
@@ -51,7 +59,7 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
     title: "Titer 2.36.0 \u2014 Scientific Workbench grows to 368 tools (Batches 100-103)",
     items: [
       "The Scientific Workbench hub of 368 tools adds 16 new calculators \u2014 Bowley/medcouple robust skewness, Begg-Mazumdar trim-and-fill, cryo-EM grid density/dose/Nyquist and PK accumulation/fluctuation/washout (Batch 100, completing Roadmap v18 at 100 wet-lab tools); Skillings-Mack incomplete blocks, Gini/Atkinson/Theil/Palma inequality, SPRI bead cleanup and crystallization drop/reservoir/cryoprotectant planning (101); distance correlation, Rosenbaum sensitivity bounds, AAV genome titer/dose/empty-full and PLGA microsphere loading/Higuchi release/depot dose (102); van Elteren stratified Wilcoxon, Quade rank ANCOVA, organ-chip shear/residence/oxygen and dry-powder blend/emitted dose/USP <905> uniformity (103) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
-      "Sweep 186 fixes ride along: Begg rank correlation is now Kendall tau-b under tied standard errors, USP <905> stage-2 verdicts enforce the 75-125% unit range rule, organ-chip shear refuses non-parallel-plate geometry, and quadratic-kernel calculators cap input size instead of hanging.",
+      "Sweep 186 fixes ride along: Begg rank correlation is now Kendall tau-b when standard errors tie, USP <905> stage-2 verdicts enforce the 75-125% of M unit range rule, organ-chip shear refuses channel height at or above width, and the medcouple and distance-correlation calculators cap input size instead of hanging.",
     ],
   },
   {

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeRubinPooling, parseImputationText } from "../src/stats/column/rubin-mi-pooling";
+const r = computeRubinPooling({ imputations: [1.0, 1.2, 0.8, 1.1, 0.9].map((estimate) => ({ estimate, se: 0.2 })) });
+assert.ok(r.ok && Math.abs(r.pooled - 1) < 1e-12 && Math.abs(r.within - 0.04) < 1e-12);
+assert.ok(r.ok && Math.abs(r.between - 0.025) < 1e-12 && Math.abs(r.totalVar - 0.07) < 1e-12);
+assert.ok(r.ok && r.ciLo < 1 && r.ciHi > 1 && r.fmi > 0.4 && r.fmi < 0.45);
+const p = parseImputationText("estimate,se\n1.0,0.2\n1.2,0.2");
+assert.ok(p.ok && p.imputations.length === 2);
+assert.ok(!parseImputationText("1.0,NaN\n1.2,0.2").ok);
+console.log("1/1 rubin-mi-pooling tests passed.");

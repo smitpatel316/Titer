@@ -258,6 +258,22 @@ import { TotalDeviationIndexPanel } from "./total-deviation-index-panel";
 import { MeasurementUncertaintyGumPanel } from "./measurement-uncertainty-gum-panel";
 import { CalciumImagingDffDialog } from "./calcium-imaging-dff-dialog";
 import { ExosomeIsolationYieldDialog } from "./exosome-isolation-yield-dialog";
+import { PetPeeseMetaPanel } from "./pet-peese-meta-panel";
+import { MendelianRandomizationPanel } from "./mendelian-randomization-panel";
+import { IchQ3dElementalPdeDialog } from "./ich-q3d-elemental-pde-dialog";
+import { CleaningValidationMacoDialog } from "./cleaning-validation-maco-dialog";
+import { RubinMiPoolingPanel } from "./rubin-mi-pooling-panel";
+import { CliffDeltaPanel } from "./cliff-delta-panel";
+import { FilterIntegrityTestDialog } from "./filter-integrity-test-dialog";
+import { ViralClearanceLrvDialog } from "./viral-clearance-lrv-dialog";
+import { BreuschPaganWhitePanel } from "./breusch-pagan-white-panel";
+import { JarqueBeraPanel } from "./jarque-bera-panel";
+import { Hba1cEagGmiDialog } from "./hba1c-eag-gmi-dialog";
+import { EgfrCkdepiDialog } from "./egfr-ckdepi-dialog";
+import { GseaEnrichmentPanel } from "./gsea-enrichment-panel";
+import { DeseqMedianRatioPanel } from "./deseq-median-ratio-panel";
+import { Her2FishRatioDialog } from "./her2-fish-ratio-dialog";
+import { PetSuvPercistDialog } from "./pet-suv-percist-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -690,6 +706,22 @@ export function LabWorkbenchDialog({
         return <TotalDeviationIndexPanel onCreateTable={createTable("Total Deviation Index")} />;
       case "measurement-uncertainty-gum":
         return <MeasurementUncertaintyGumPanel onCreateTable={createTable("GUM Uncertainty Budget")} />;
+      case "pet-peese-meta":
+        return <PetPeeseMetaPanel onCreateTable={createTable("PET-PEESE Correction")} />;
+      case "mendelian-randomization-ivw":
+        return <MendelianRandomizationPanel onCreateTable={createTable("Mendelian Randomization")} />;
+      case "rubin-mi-pooling":
+        return <RubinMiPoolingPanel onCreateTable={createTable("Rubin MI Pooling")} />;
+      case "cliff-delta-vargha":
+        return <CliffDeltaPanel onCreateTable={createTable("Cliff's Delta")} />;
+      case "breusch-pagan-white":
+        return <BreuschPaganWhitePanel onCreateTable={createTable("Breusch-Pagan / White")} />;
+      case "jarque-bera-normality":
+        return <JarqueBeraPanel onCreateTable={createTable("Jarque-Bera Normality")} />;
+      case "gsea-enrichment-score":
+        return <GseaEnrichmentPanel onCreateTable={createTable("GSEA Enrichment Score")} />;
+      case "deseq-median-ratio":
+        return <DeseqMedianRatioPanel onCreateTable={createTable("DESeq Size Factors")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1840,6 +1872,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "exosome-isolation-yield"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Exosome Isolation Yield")}
+      />
+      <IchQ3dElementalPdeDialog
+        open={openDialogId === "ich-q3d-elemental-pde"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ICH Q3D Elemental PDE")}
+      />
+      <CleaningValidationMacoDialog
+        open={openDialogId === "cleaning-validation-maco"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cleaning Validation MACO")}
+      />
+      <FilterIntegrityTestDialog
+        open={openDialogId === "filter-integrity-test"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Filter Integrity Test")}
+      />
+      <ViralClearanceLrvDialog
+        open={openDialogId === "viral-clearance-lrv"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Viral Clearance LRV")}
+      />
+      <Hba1cEagGmiDialog
+        open={openDialogId === "hba1c-eag-gmi"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HbA1c eAG / GMI")}
+      />
+      <EgfrCkdepiDialog
+        open={openDialogId === "egfr-ckdepi"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("eGFR CKD-EPI")}
+      />
+      <Her2FishRatioDialog
+        open={openDialogId === "her2-fish-ratio"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HER2 FISH Ratio")}
+      />
+      <PetSuvPercistDialog
+        open={openDialogId === "pet-suv-percist"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PET SUV / PERCIST")}
       />
     </>
   );

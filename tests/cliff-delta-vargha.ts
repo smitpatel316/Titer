@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeCliffDelta, parseTwoGroupText } from "../src/stats/column/cliff-delta-vargha";
+const r = computeCliffDelta({ a: [5, 6, 7, 8, 9], b: [1, 2, 3, 4, 5] });
+assert.ok(r.ok && Math.abs(r.delta - 0.96) < 1e-12 && Math.abs(r.aStat - 0.98) < 1e-12);
+assert.ok(r.ok && r.magnitude === "large" && r.ciHi <= 1);
+const same = computeCliffDelta({ a: [1, 2, 3], b: [1, 2, 3] });
+assert.ok(same.ok && same.delta === 0 && same.aStat === 0.5);
+const p = parseTwoGroupText("A,5,6,7\nB,1,2,3");
+assert.ok(p.ok && p.a.length === 3 && p.b.length === 3);
+assert.ok(!parseTwoGroupText("5,NaN\n1,2").ok);
+console.log("1/1 cliff-delta-vargha tests passed.");

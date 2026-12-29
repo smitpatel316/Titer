@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeStepLrv, computeMaxPostTiter, computeSpikeDilution } from "../src/lib/viral-clearance-lrv-calc";
+const l = computeStepLrv({ postLog10: 2 });
+assert.ok(l.ok && l.lrv === 6);
+const m = computeMaxPostTiter({ preLog10: 8 });
+assert.ok(m.ok && m.maxPostLog10 === 2);
+const s = computeSpikeDilution({ spikeVolumeMl: 10 });
+assert.ok(s.ok && Math.abs(s.finalLog10PerMl - 6) < 0.01 && s.spikePct < 1);
+assert.ok(!computeMaxPostTiter({ preLog10: 8, targetLrv: 0 }).ok);
+console.log("1/1 viral-clearance-lrv-calc tests passed.");

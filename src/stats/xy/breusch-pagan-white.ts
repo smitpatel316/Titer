@@ -1,0 +1,108 @@
+// Breusch-Pagan (Koenker studentized) and White tests for
+// heteroscedasticity in a simple linear regression: LM = n R^2 of
+// the squared-residual auxiliary regression (on x for BP, on x and
+// x^2 for White), chi-square reference (Roadmap S2-233).
+import type { TableData } from "../../store/types";
+import { centralChiSquareCdf } from "../distributions";
+
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export function parseXyPairText(raw: string): Result<{ x: number[]; y: number[] }> {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const x: number[] = [];
+  const y: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
+    if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: x, y.` };
+    if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
+      if (i === 0 && /^[a-z]/i.test(parts[0]) && /^[a-z]/i.test(parts[1])) continue;
+      return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
+    }
+    x.push(Number(parts[0]));
+    y.push(Number(parts[1]));
+  }
+  if (x.length < 6) return { ok: false, error: "Provide at least 6 x,y rows." };
+  return { ok: true, x, y };
+}
+
+function olsR2(predictors: number[][], target: number[]): number | null {
+  // Normal equations with intercept; predictors are columns.
+  const cols = [target.map(() => 1), ...predictors];
+  const p = cols.length;
+  const n = target.length;
+  const a: number[][] = Array.from({ length: p }, (_, i) =>
+    Array.from({ length: p + 1 }, (_, j) =>
+      j < p
+        ? cols[i].reduce((s, v, k) => s + v * cols[j][k], 0)
+        : cols[i].reduce((s, v, k) => s + v * target[k], 0)));
+  for (let i = 0; i < p; i++) {
+    let piv = i;
+    for (let r = i + 1; r < p; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
+    if (Math.abs(a[piv][i]) < 1e-300) return null;
+    [a[i], a[piv]] = [a[piv], a[i]];
+    for (let r = 0; r < p; r++) {
+      if (r === i) continue;
+      const f = a[r][i] / a[i][i];
+      for (let c = i; c <= p; c++) a[r][c] -= f * a[i][c];
+    }
+  }
+  const beta = a.map((row, i) => row[p] / row[i]);
+  const mean = target.reduce((s, v) => s + v, 0) / n;
+  const sst = target.reduce((s, v) => s + (v - mean) ** 2, 0);
+  if (!(sst > 0)) return null;
+  const sse = target.reduce((s, v, k) => {
+    const fit = cols.reduce((f, col, j) => f + beta[j] * col[k], 0);
+    return s + (v - fit) ** 2;
+  }, 0);
+  return 1 - sse / sst;
+}
+
+export interface BpWhiteResult {
+  n: number;
+  slope: number;
+  intercept: number;
+  bpLm: number;
+  bpP: number;
+  whiteLm: number;
+  whiteP: number;
+  tableData: TableData;
+}
+
+export function computeBreuschPaganWhite(input: { x: number[]; y: number[] }): Result<BpWhiteResult> {
+  const { x, y } = input ?? ({} as never);
+  if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || x.length < 6) {
+    return { ok: false, error: "Provide equal-length x/y arrays with at least 6 points." };
+  }
+  if (x.length > 50000) return { ok: false, error: "At most 50000 points are supported." };
+  if ([...x, ...y].some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite." };
+  const n = x.length;
+  const mx = x.reduce((a, b) => a + b, 0) / n;
+  const my = y.reduce((a, b) => a + b, 0) / n;
+  const sxx = x.reduce((a, v) => a + (v - mx) ** 2, 0);
+  if (!(sxx > 0)) return { ok: false, error: "x must vary." };
+  const slope = x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / sxx;
+  const intercept = my - slope * mx;
+  const sqResid = y.map((v, i) => (v - intercept - slope * x[i]) ** 2);
+  const r2Bp = olsR2([x], sqResid);
+  const r2White = olsR2([x, x.map((v) => v * v)], sqResid);
+  if (r2Bp === null || r2White === null) {
+    return { ok: false, error: "Squared residuals have no variation (perfect fit?)." };
+  }
+  const bpLm = n * Math.max(0, r2Bp);
+  const whiteLm = n * Math.max(0, r2White);
+  const bpP = 1 - centralChiSquareCdf(bpLm, 1);
+  const whiteP = 1 - centralChiSquareCdf(whiteLm, 2);
+  if (![slope, intercept, bpLm, whiteLm].every(Number.isFinite)) {
+    return { ok: false, error: "Result is not finite; check input magnitudes." };
+  }
+  const tableData: TableData = {
+    columns: ["Breusch-Pagan / White heteroscedasticity", "Value"],
+    rows: [
+      ["Points", String(n)],
+      ["OLS fit", `y = ${intercept.toPrecision(5)} + ${slope.toPrecision(5)} x`],
+      ["Breusch-Pagan LM (df 1)", `${bpLm.toPrecision(5)}, p=${bpP.toPrecision(3)}`],
+      ["White LM (df 2)", `${whiteLm.toPrecision(5)}, p=${whiteP.toPrecision(3)}`],
+    ],
+  };
+  return { ok: true, n, slope, intercept, bpLm, bpP, whiteLm, whiteP, tableData };
+}

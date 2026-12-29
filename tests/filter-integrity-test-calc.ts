@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBubblePoint, computeDiffusiveFlowLimit, computePressureHoldLeak } from "../src/lib/filter-integrity-test-calc";
+const b = computeBubblePoint({ poreUm: 0.22 });
+assert.ok(b.ok && Math.abs(b.bubblePointBar - 13.24) < 0.01);
+const d = computeDiffusiveFlowLimit({ areaM2: 0.6 });
+assert.ok(d.ok && d.limitMlMin === 15);
+const p = computePressureHoldLeak({ decayMbarMin: 10 });
+assert.ok(p.ok && Math.abs(p.leakMlMin - 9.87) < 0.01);
+assert.ok(!computeBubblePoint({ poreUm: 0 }).ok);
+console.log("1/1 filter-integrity-test-calc tests passed.");

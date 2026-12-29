@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeEgfrCreatinine, computeEgfrCystatin, computeAbsoluteGfr } from "../src/lib/egfr-ckdepi-calc";
+const e = computeEgfrCreatinine({ scrMgDl: 1 });
+assert.ok(e.ok && e.egfr > 65 && e.egfr < 75);
+const c = computeEgfrCystatin({ cystatinMgL: 1 });
+assert.ok(c.ok && c.egfr > 70 && c.egfr < 85);
+const a = computeAbsoluteGfr({ egfr: 90 });
+assert.ok(a.ok && Math.abs(a.absoluteGfr - 98.84) < 0.01);
+assert.ok(!computeEgfrCreatinine({ scrMgDl: 1, sex: "x" as never }).ok);
+console.log("1/1 egfr-ckdepi-calc tests passed.");

@@ -39,16 +39,16 @@ const NEW_TOOLS = [
   ["itc-thermodynamics", "dialog", "Molecular & Wet Lab"],
 ] as const;
 
-check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (384 total)", () => {
-  assert.equal(WORKBENCH_TOOLS.length, 384);
+check("12 suites #799-#810 are registered, hub-dispatched and MCP-adapted (400 total)", () => {
+  assert.equal(WORKBENCH_TOOLS.length, 400);
   const byCategory = new Map<string, number>();
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 64);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 109);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 47);
-  assert.equal(byCategory.get("Statistics & Power"), 142);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 66);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 114);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 51);
+  assert.equal(byCategory.get("Statistics & Power"), 147);
   assert.equal(byCategory.get("Publishing & QC"), 22);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const calc = src("src/lib/workbench-calculator.ts");
@@ -105,9 +105,9 @@ check("whats-new newest hub count and roadmap v5 wiring note agree with registry
   // agreement and no overclaim beyond the registry instead. Slice the
   // newest entry generically (first to second version:) so the pin
   // does not span older entries as releases land (sweep 186 lane A).
-  const firstVersion = whatsNew.indexOf('version: "');
-  const secondVersion = whatsNew.indexOf('version: "', firstVersion + 1);
-  const newest = whatsNew.slice(firstVersion, secondVersion);
+  const firstEntry = whatsNew.indexOf('version: "');
+  const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
+  const newest = whatsNew.slice(firstEntry, secondEntry);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "whats-new hub count claim missing");
