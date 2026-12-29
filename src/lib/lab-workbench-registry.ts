@@ -2994,6 +2994,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Dry-powder inhaler carrier/fines blend ratio, emitted and fine particle dose, and USP <905> acceptance value.",
     keywords: ["dpi", "dry powder", "inhaler", "lactose carrier", "fine particle", "usp 905", "content uniformity"],
   },
+  {
+    id: "cuzick-trend-test",
+    title: "Cuzick Trend Test (Ordered Groups)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cuzick Wilcoxon-type rank test for trend across ordered groups with explicit scores and exact permutation variance.",
+    keywords: ["cuzick", "trend test", "ordered groups", "rank", "nonparametric", "dose response"],
+  },
+  {
+    id: "repeated-median-regression",
+    title: "Siegel Repeated-Median Regression",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Siegel repeated-median robust line fit (50% breakdown) with OLS slope contrast and residual MAD.",
+    keywords: ["repeated median", "siegel", "robust regression", "breakdown", "outliers"],
+  },
+  {
+    id: "hydrogel-swelling-mesh",
+    title: "Hydrogel Swelling, Crosslink & Mesh Size",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Hydrogel mass swelling ratio and water content, crosslink density from shear modulus, and mesh-size estimate.",
+    keywords: ["hydrogel", "swelling", "crosslink density", "mesh size", "shear modulus", "rubber elasticity"],
+  },
+  {
+    id: "autoclave-f0-lethality",
+    title: "Autoclave F0 Lethality & Log Reduction",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Autoclave F0 lethality (121.1 C reference, z=10 C), D-value log reduction, and required hold time.",
+    keywords: ["autoclave", "f0", "lethality", "sterilization", "d-value", "log reduction", "sal"],
+  },
 ];
 
 export function searchWorkbenchTools(

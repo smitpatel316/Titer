@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHydrogelSwelling, computeHydrogelCrosslink, computeHydrogelMesh } from "../src/lib/hydrogel-swelling-mesh-calc";
+const s = computeHydrogelSwelling({ swollenMassG: 5, dryMassG: 0.5 });
+assert.ok(s.ok && s.swellingRatio === 9 && s.waterContentPct === 90);
+const c = computeHydrogelCrosslink({ shearModulusPa: 10000 });
+assert.ok(c.ok && Math.abs(c.crosslinkMolM3 - 3.88) < 0.01 && Math.abs(c.mcKgMol - 257.7) < 1);
+const m = computeHydrogelMesh({ shearModulusPa: 10000 });
+assert.ok(m.ok && Math.abs(m.meshNm - 7.53) < 0.05);
+assert.ok(!computeHydrogelSwelling({ swollenMassG: 0.4, dryMassG: 0.5 }).ok);
+console.log("1/1 hydrogel-swelling-mesh-calc tests passed.");

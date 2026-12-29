@@ -700,6 +700,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/grouped/quade-rank-ancova.ts:parseQuadeRowsText": "one pasted panel table/list",
   "src/lib/organ-chip-perfusion-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/inhaled-dry-powder-blending-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/grouped/cuzick-trend-test.ts:parseCuzickText": "one pasted panel table/list",
+  "src/stats/xy/repeated-median-regression.ts:parseXyRowsText": "one pasted panel table/list",
+  "src/lib/hydrogel-swelling-mesh-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/autoclave-f0-lethality-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

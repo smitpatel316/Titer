@@ -242,6 +242,10 @@ import { VanElterenStratifiedWilcoxonPanel } from "./van-elteren-stratified-wilc
 import { QuadeRankAncovaPanel } from "./quade-rank-ancova-panel";
 import { OrganChipPerfusionDialog } from "./organ-chip-perfusion-dialog";
 import { InhaledDryPowderBlendingDialog } from "./inhaled-dry-powder-blending-dialog";
+import { CuzickTrendTestPanel } from "./cuzick-trend-test-panel";
+import { RepeatedMedianRegressionPanel } from "./repeated-median-regression-panel";
+import { HydrogelSwellingMeshDialog } from "./hydrogel-swelling-mesh-dialog";
+import { AutoclaveF0LethalityDialog } from "./autoclave-f0-lethality-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -658,6 +662,10 @@ export function LabWorkbenchDialog({
         return <VanElterenStratifiedWilcoxonPanel onCreateTable={createTable("Van Elteren Test")} />;
       case "quade-rank-ancova":
         return <QuadeRankAncovaPanel onCreateTable={createTable("Quade Rank ANCOVA")} />;
+      case "cuzick-trend-test":
+        return <CuzickTrendTestPanel onCreateTable={createTable("Cuzick Trend Test")} />;
+      case "repeated-median-regression":
+        return <RepeatedMedianRegressionPanel onCreateTable={createTable("Repeated-Median Regression")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1768,6 +1776,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "inhaled-dry-powder-blending"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("DPI Blend & Uniformity")}
+      />
+      <HydrogelSwellingMeshDialog
+        open={openDialogId === "hydrogel-swelling-mesh"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Hydrogel Swelling & Mesh")}
+      />
+      <AutoclaveF0LethalityDialog
+        open={openDialogId === "autoclave-f0-lethality"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Autoclave F0 Lethality")}
       />
     </>
   );

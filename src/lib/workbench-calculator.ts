@@ -379,6 +379,11 @@ import { computeQuadeRankAncova } from "../stats/grouped/quade-rank-ancova";
 import { computeChipWallShear, computeChipResidenceTime, computeChipOxygenDelivery } from "./organ-chip-perfusion-calc";
 import { computeDpiBlendRatio, computeDpiEmittedFineDose, computeUsp905AcceptanceValue } from "./inhaled-dry-powder-blending-calc";
 
+import { computeCuzickTrend } from "../stats/grouped/cuzick-trend-test";
+import { computeRepeatedMedian } from "../stats/xy/repeated-median-regression";
+import { computeHydrogelSwelling, computeHydrogelCrosslink, computeHydrogelMesh } from "./hydrogel-swelling-mesh-calc";
+import { computeAutoclaveF0, computeAutoclaveLogReduction, computeAutoclaveRequiredTime } from "./autoclave-f0-lethality-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1816,6 +1821,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "quade-rank-ancova": { groups: ['A','A','A','A','B','B','B','B'], x: [1,2,3,4,1,2,3,4], y: [2.1,3.0,4.2,5.1,4.0,5.2,6.1,7.3] },
   "organ-chip-perfusion": { mode: "wall-shear", flowUlMin: 60, widthMm: 1, heightUm: 100 },
   "inhaled-dry-powder-blending": { mode: "blend-ratio", doseMg: 25, drugPct: 4 },
+  "cuzick-trend-test": { groups: [{ score: 0, values: [1,2,3] }, { score: 1, values: [4,5,6] }, { score: 2, values: [7,8,9] }] },
+  "repeated-median-regression": { x: [1,2,3,4,5], y: [3,5,7,9,100] },
+  "hydrogel-swelling-mesh": { mode: "swelling", swollenMassG: 5, dryMassG: 0.5 },
+  "autoclave-f0-lethality": { mode: "f0", tempC: 121.1, minutes: 15 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3070,6 +3079,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "emitted-fine-dose") return computeDpiEmittedFineDose(input as never);
         if (mode === "usp905-acceptance") return computeUsp905AcceptanceValue(input as never);
         return computeDpiBlendRatio(input as never);
+      }
+      case "cuzick-trend-test": return computeCuzickTrend(input as never);
+      case "repeated-median-regression": return computeRepeatedMedian(input as never);
+      case "hydrogel-swelling-mesh": {
+        const mode = modeOf(input, ["swelling", "crosslink", "mesh-size"], "swelling");
+        if (mode === "crosslink") return computeHydrogelCrosslink(input as never);
+        if (mode === "mesh-size") return computeHydrogelMesh(input as never);
+        return computeHydrogelSwelling(input as never);
+      }
+      case "autoclave-f0-lethality": {
+        const mode = modeOf(input, ["f0", "log-reduction", "required-time"], "f0");
+        if (mode === "log-reduction") return computeAutoclaveLogReduction(input as never);
+        if (mode === "required-time") return computeAutoclaveRequiredTime(input as never);
+        return computeAutoclaveF0(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeCuzickTrend, parseCuzickText } from "../src/stats/grouped/cuzick-trend-test";
+const p = parseCuzickText("0: 1,2,3\n1: 4,5,6\n2: 7,8,9");
+assert.ok(p.ok && p.groups.length === 3);
+const r = computeCuzickTrend({ groups: p.groups });
+assert.ok(r.ok && Math.abs(r.statistic - 31.5) < 1e-9 && Math.abs(r.z - 2.6833) < 1e-3 && r.pTwoSided < 0.01);
+const flat = computeCuzickTrend({ groups: [{score:0,values:[1,9]},{score:1,values:[2,8]},{score:2,values:[3,7]}] });
+assert.ok(flat.ok && Math.abs(flat.z) < 1e-9);
+assert.ok(!parseCuzickText("0: 1,2\n1: 3,4").ok);
+assert.ok(!parseCuzickText("0: NaN,2\n1: 3,4\n2: 5,6").ok);
+console.log("1/1 cuzick-trend-test tests passed.");
