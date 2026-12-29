@@ -26,7 +26,7 @@ function isoFromLimits(v: number, limits: [number, number][], sizeLabel: string,
 }
 export function computeIsoClass05(input: { particlesPerM3: number }): Result<IsoResult> {
   return isoFromLimits(input?.particlesPerM3,
-    [[3, 35], [4, 352], [5, 3520], [6, 35200], [7, 352000], [8, 3520000], [9, 35200000]],
+    [[2, 4], [3, 35], [4, 352], [5, 3520], [6, 35200], [7, 352000], [8, 3520000], [9, 35200000]],
     ">=0.5 um", "Cleanroom ISO class (0.5 um)");
 }
 export function computeIsoClass5(input: { particlesPerM3: number }): Result<IsoResult> {
