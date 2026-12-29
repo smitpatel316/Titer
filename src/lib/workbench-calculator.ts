@@ -429,6 +429,11 @@ import { computeVariantAlleleFrequency } from "../stats/column/variant-allele-fr
 import { computeCarrHausner, computeAngleOfRepose, computeTappedFromCarr } from "./carr-hausner-flow-calc";
 import { computeAnionGap, computeCalculatedOsmolality, computeOsmolalGap } from "./anion-osmolal-gap-calc";
 
+import { computeDieboldMariano } from "../stats/column/diebold-mariano-forecast";
+import { computeCopyNumberLog2 } from "../stats/column/copy-number-log2ratio";
+import { computeFriability, computeTabletTensileStrength, computeTabletWeightDeviation } from "./tablet-friability-calc";
+import { computeCorrectedSodium, computeCorrectedCalcium, computeFreeWaterDeficit } from "./corrected-electrolytes-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1906,6 +1911,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "variant-allele-frequency": { variants: [{ alt: 25, ref: 75 }, { alt: 48, ref: 52 }, { alt: 5, ref: 95 }] },
   "carr-hausner-flow": { mode: "carr-hausner", tappedDensity: 0.625 },
   "anion-osmolal-gap": { mode: "anion-gap", sodium: 140 },
+  "diebold-mariano-forecast": { values: [0.21,0.18,0.25,0.12,0.3,0.16,0.22,0.19,0.27,0.14,0.24,0.2,0.17,0.26,0.13,0.23,0.21,0.15,0.28,0.18] },
+  "copy-number-log2ratio": { segments: [{ log2Ratio: 1.4, lengthKb: 500 }, { log2Ratio: 0.05, lengthKb: 2000 }, { log2Ratio: -1.2, lengthKb: 300 }, { log2Ratio: 0.4, lengthKb: 800 }] },
+  "tablet-friability-qc": { mode: "friability", finalWeightG: 6.45 },
+  "corrected-electrolytes": { mode: "corrected-sodium", sodium: 130 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3300,6 +3309,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "calculated-osmolality") return computeCalculatedOsmolality(input as never);
         if (mode === "osmolal-gap") return computeOsmolalGap(input as never);
         return computeAnionGap(input as never);
+      }
+      case "diebold-mariano-forecast": return computeDieboldMariano(input as never);
+      case "copy-number-log2ratio": return computeCopyNumberLog2(input as never);
+      case "tablet-friability-qc": {
+        const mode = modeOf(input, ["friability", "tensile-strength", "weight-deviation"], "friability");
+        if (mode === "tensile-strength") return computeTabletTensileStrength(input as never);
+        if (mode === "weight-deviation") return computeTabletWeightDeviation(input as never);
+        return computeFriability(input as never);
+      }
+      case "corrected-electrolytes": {
+        const mode = modeOf(input, ["corrected-sodium", "corrected-calcium", "water-deficit"], "corrected-sodium");
+        if (mode === "corrected-calcium") return computeCorrectedCalcium(input as never);
+        if (mode === "water-deficit") return computeFreeWaterDeficit(input as never);
+        return computeCorrectedSodium(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

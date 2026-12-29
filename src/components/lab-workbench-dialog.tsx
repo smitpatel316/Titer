@@ -282,6 +282,10 @@ import { ChowBreakPanel } from "./chow-break-panel";
 import { VariantAlleleFrequencyPanel } from "./variant-allele-frequency-panel";
 import { CarrHausnerFlowDialog } from "./carr-hausner-flow-dialog";
 import { AnionOsmolalGapDialog } from "./anion-osmolal-gap-dialog";
+import { DieboldMarianoPanel } from "./diebold-mariano-panel";
+import { CopyNumberLog2Panel } from "./copy-number-log2-panel";
+import { TabletFriabilityDialog } from "./tablet-friability-dialog";
+import { CorrectedElectrolytesDialog } from "./corrected-electrolytes-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -738,6 +742,10 @@ export function LabWorkbenchDialog({
         return <ChowBreakPanel onCreateTable={createTable("Chow Structural-Break Test")} />;
       case "variant-allele-frequency":
         return <VariantAlleleFrequencyPanel onCreateTable={createTable("Variant Allele Frequency")} />;
+      case "diebold-mariano-forecast":
+        return <DieboldMarianoPanel onCreateTable={createTable("Diebold-Mariano Forecast Comparison")} />;
+      case "copy-number-log2ratio":
+        return <CopyNumberLog2Panel onCreateTable={createTable("Copy-Number Log2 Ratio")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1948,6 +1956,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "anion-osmolal-gap"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Anion & Osmolal Gap")}
+      />
+      <TabletFriabilityDialog
+        open={openDialogId === "tablet-friability-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Friability QC")}
+      />
+      <CorrectedElectrolytesDialog
+        open={openDialogId === "corrected-electrolytes"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Corrected Electrolytes")}
       />
     </>
   );

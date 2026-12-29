@@ -740,6 +740,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/variant-allele-frequency.ts:parseVariantCountsText": "one pasted panel table/list",
   "src/lib/carr-hausner-flow-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/anion-osmolal-gap-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/diebold-mariano-forecast.ts:parseLossDiffText": "one pasted panel table/list",
+  "src/stats/column/copy-number-log2ratio.ts:parseCnSegmentText": "one pasted panel table/list",
+  "src/lib/tablet-friability-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/corrected-electrolytes-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

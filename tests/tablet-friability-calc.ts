@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeFriability, computeTabletTensileStrength, computeTabletWeightDeviation } from "../src/lib/tablet-friability-calc";
+const f = computeFriability({ finalWeightG: 6.435, initialWeightG: 6.5 });
+assert.ok(f.ok && Math.abs(f.lossPct - 1) < 1e-9 && f.passes);
+const t = computeTabletTensileStrength({ crushingForceN: 100, diameterMm: 10, thicknessMm: 4 });
+assert.ok(t.ok && Math.abs(t.tensileMpa - 200 / (40 * Math.PI)) < 1e-12);
+const w = computeTabletWeightDeviation({ tabletWeightMg: 525, meanWeightMg: 500 });
+assert.ok(w.ok && Math.abs(w.deviationPct - 5) < 1e-12);
+assert.ok(!computeFriability({ finalWeightG: 7 }).ok);
+console.log("1/1 tablet-friability-calc tests passed.");

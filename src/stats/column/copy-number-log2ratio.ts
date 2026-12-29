@@ -1,0 +1,62 @@
+// Copy-number segments from log2 ratios: length-weighted mean
+// log2 ratio, gain/loss/amplification/deletion calls at standard
+// thresholds, and fraction of the profile altered (Roadmap S2-242).
+import type { TableData } from "../../store/types";
+
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export interface CnSegment { log2Ratio: number; lengthKb: number }
+
+export function parseCnSegmentText(raw: string): Result<{ segments: CnSegment[] }> {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const segments: CnSegment[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
+    if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: log2 ratio, length kb.` };
+    if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
+    }
+    segments.push({ log2Ratio: Number(parts[0]), lengthKb: Number(parts[1]) });
+  }
+  if (segments.length < 3) return { ok: false, error: "Provide at least 3 segments." };
+  return { ok: true, segments };
+}
+
+export interface CnResult {
+  segments: number;
+  weightedMeanLog2: number;
+  fractionAltered: number;
+  amplifications: number;
+  deletions: number;
+  tableData: TableData;
+}
+
+export function computeCopyNumberLog2(input: { segments: CnSegment[] }): Result<CnResult> {
+  const segments = input?.segments;
+  if (!Array.isArray(segments) || segments.length < 3) return { ok: false, error: "Provide at least 3 segments." };
+  if (segments.length > 50000) return { ok: false, error: "At most 50000 segments are supported." };
+  if (segments.some((s) => !Number.isFinite(s?.log2Ratio) || !Number.isFinite(s?.lengthKb) || s.lengthKb <= 0)) {
+    return { ok: false, error: "Log2 ratios must be finite and lengths positive." };
+  }
+  const totalLen = segments.reduce((a, s) => a + s.lengthKb, 0);
+  const weightedMeanLog2 = segments.reduce((a, s) => a + s.log2Ratio * s.lengthKb, 0) / totalLen;
+  const alteredLen = segments.filter((s) => Math.abs(s.log2Ratio) >= 0.3)
+    .reduce((a, s) => a + s.lengthKb, 0);
+  const fractionAltered = alteredLen / totalLen;
+  const amplifications = segments.filter((s) => s.log2Ratio >= 1).length;
+  const deletions = segments.filter((s) => s.log2Ratio <= -1).length;
+  if (![weightedMeanLog2, fractionAltered].every(Number.isFinite)) {
+    return { ok: false, error: "Result is not finite; check input magnitudes." };
+  }
+  const tableData: TableData = {
+    columns: ["Copy-number log2 ratio segments", "Value"],
+    rows: [
+      ["Segments / total length", `${segments.length} / ${totalLen.toFixed(0)} kb`],
+      ["Length-weighted mean log2 ratio", weightedMeanLog2.toFixed(3)],
+      ["Fraction altered (|log2| >= 0.3)", fractionAltered.toFixed(3)],
+      ["Amplifications (log2 >= 1) / deletions (log2 <= -1)", `${amplifications} / ${deletions}`],
+    ],
+  };
+  return { ok: true, segments: segments.length, weightedMeanLog2, fractionAltered, amplifications, deletions, tableData };
+}

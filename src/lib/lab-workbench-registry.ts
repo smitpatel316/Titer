@@ -3314,6 +3314,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Anion gap with albumin correction, calculated serum osmolality, and osmolal gap.",
     keywords: ["anion gap", "osmolal gap", "osmolality", "metabolic acidosis", "albumin correction"],
   },
+  {
+    id: "diebold-mariano-forecast",
+    title: "Diebold-Mariano Forecast Comparison",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Diebold-Mariano equal-predictive-accuracy test from a loss differential series with Newey-West HAC variance.",
+    keywords: ["diebold-mariano", "forecast comparison", "predictive accuracy", "hac", "newey-west"],
+  },
+  {
+    id: "copy-number-log2ratio",
+    title: "Copy-Number Log2 Ratio Segments",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Length-weighted mean log2 ratio, fraction altered, amplification/deletion segment calls.",
+    keywords: ["copy number", "log2 ratio", "cnv", "amplification", "deletion", "segments"],
+  },
+  {
+    id: "tablet-friability-qc",
+    title: "Tablet Friability & Tensile Strength",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Tablet friability weight loss vs the 1.0% limit, diametral tensile strength, and weight deviation.",
+    keywords: ["friability", "tablet", "tensile strength", "hardness", "weight variation", "qc"],
+  },
+  {
+    id: "corrected-electrolytes",
+    title: "Corrected Sodium, Calcium & Water Deficit",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Sodium corrected for hyperglycaemia, calcium corrected for albumin, and free-water deficit.",
+    keywords: ["corrected sodium", "corrected calcium", "free water deficit", "hyperglycaemia", "albumin"],
+  },
 ];
 
 export function searchWorkbenchTools(
