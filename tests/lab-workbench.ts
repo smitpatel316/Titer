@@ -43,9 +43,9 @@ check("registry has 368 unique tools covering all 5 categories", () => {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
   assert.equal(byCategory.get("Pharmacology & Assays"), 63);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 104);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 106);
   assert.equal(byCategory.get("Clinical & Method Comparison"), 45);
-  assert.equal(byCategory.get("Statistics & Power"), 139);
+  assert.equal(byCategory.get("Statistics & Power"), 141);
   assert.equal(byCategory.get("Publishing & QC"), 21);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);
@@ -60,7 +60,7 @@ check("search filters by multi-token keywords and category accurately", () => {
   );
 
   const byCat = searchWorkbenchTools("", "Molecular & Wet Lab");
-  assert.equal(byCat.length, 104);
+  assert.equal(byCat.length, 106);
   assert.ok(byCat.every((t) => t.category === "Molecular & Wet Lab"));
 
   const none = searchWorkbenchTools("nonexistent-xyz-token");

@@ -720,6 +720,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/mendelian-randomization-ivw.ts:parseMrVariantText": "one pasted panel table/list",
   "src/lib/ich-q3d-elemental-pde-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/cleaning-validation-maco-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/rubin-mi-pooling.ts:parseImputationText": "one pasted panel table/list",
+  "src/stats/column/cliff-delta-vargha.ts:parseTwoGroupText": "one pasted panel table/list",
+  "src/lib/filter-integrity-test-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/viral-clearance-lrv-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

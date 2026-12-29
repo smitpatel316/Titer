@@ -404,6 +404,11 @@ import { computeMendelianRandomization } from "../stats/column/mendelian-randomi
 import { computeQ3dLimit, computeQ3dExposure, computeQ3dMaxDose } from "./ich-q3d-elemental-pde-calc";
 import { computeMaco, computeSwabLimit, computeRinseLimit } from "./cleaning-validation-maco-calc";
 
+import { computeRubinPooling } from "../stats/column/rubin-mi-pooling";
+import { computeCliffDelta } from "../stats/column/cliff-delta-vargha";
+import { computeBubblePoint, computeDiffusiveFlowLimit, computePressureHoldLeak } from "./filter-integrity-test-calc";
+import { computeStepLrv, computeMaxPostTiter, computeSpikeDilution } from "./viral-clearance-lrv-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1861,6 +1866,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "mendelian-randomization-ivw": { variants: [{ bx: 0.1, by: 0.05, sy: 0.02 }, { bx: 0.2, by: 0.1, sy: 0.03 }, { bx: 0.3, by: 0.15, sy: 0.04 }, { bx: 0.15, by: 0.075, sy: 0.025 }, { bx: 0.25, by: 0.125, sy: 0.035 }] },
   "ich-q3d-elemental-pde": { mode: "limit", dailyDoseG: 2 },
   "cleaning-validation-maco": { mode: "maco", nextBatchKg: 100 },
+  "rubin-mi-pooling": { imputations: [{ estimate: 1.0, se: 0.2 }, { estimate: 1.2, se: 0.2 }, { estimate: 0.8, se: 0.2 }, { estimate: 1.1, se: 0.2 }, { estimate: 0.9, se: 0.2 }] },
+  "cliff-delta-vargha": { a: [5, 6, 7, 8, 9], b: [1, 2, 3, 4, 5] },
+  "filter-integrity-test": { mode: "bubble-point", poreUm: 0.22 },
+  "viral-clearance-lrv": { mode: "lrv", postLog10: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3185,6 +3194,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "swab") return computeSwabLimit(input as never);
         if (mode === "rinse") return computeRinseLimit(input as never);
         return computeMaco(input as never);
+      }
+      case "rubin-mi-pooling": return computeRubinPooling(input as never);
+      case "cliff-delta-vargha": return computeCliffDelta(input as never);
+      case "filter-integrity-test": {
+        const mode = modeOf(input, ["bubble-point", "diffusive-flow", "pressure-hold"], "bubble-point");
+        if (mode === "diffusive-flow") return computeDiffusiveFlowLimit(input as never);
+        if (mode === "pressure-hold") return computePressureHoldLeak(input as never);
+        return computeBubblePoint(input as never);
+      }
+      case "viral-clearance-lrv": {
+        const mode = modeOf(input, ["lrv", "max-post", "spike"], "lrv");
+        if (mode === "max-post") return computeMaxPostTiter(input as never);
+        if (mode === "spike") return computeSpikeDilution(input as never);
+        return computeStepLrv(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

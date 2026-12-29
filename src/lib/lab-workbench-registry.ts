@@ -3154,6 +3154,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Maximum allowable carryover by the dose criterion, per-swab limit with recovery, and rinse-water concentration limit.",
     keywords: ["cleaning validation", "maco", "carryover", "swab limit", "rinse limit", "gmp"],
   },
+  {
+    id: "rubin-mi-pooling",
+    title: "Rubin Multiple-Imputation Pooling",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Rubin's rules pooling of multiply-imputed estimates: total variance, Rubin df, fraction of missing information and CI.",
+    keywords: ["multiple imputation", "rubin rules", "missing data", "fmi", "pooling"],
+  },
+  {
+    id: "cliff-delta-vargha",
+    title: "Cliff's Delta & Vargha-Delaney A",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cliff's delta effect size and Vargha-Delaney probability of superiority for two groups, with CI and magnitude label.",
+    keywords: ["cliff delta", "vargha delaney", "probability of superiority", "effect size", "nonparametric"],
+  },
+  {
+    id: "filter-integrity-test",
+    title: "Sterilizing Filter Integrity (Bubble Point, Diffusion, Pressure Hold)",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Theoretical bubble point (Young-Laplace), diffusive-flow limit by membrane area, and pressure-hold decay as leak rate.",
+    keywords: ["filter integrity", "bubble point", "diffusive flow", "pressure hold", "sterilizing filter"],
+  },
+  {
+    id: "viral-clearance-lrv",
+    title: "Viral Clearance LRV, Target & Spike Dilution",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Viral-clearance step log reduction value, maximum post-step titer for a target LRV, and virus spike dilution.",
+    keywords: ["viral clearance", "lrv", "log reduction", "spiking", "virus validation"],
+  },
 ];
 
 export function searchWorkbenchTools(

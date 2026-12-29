@@ -262,6 +262,10 @@ import { PetPeeseMetaPanel } from "./pet-peese-meta-panel";
 import { MendelianRandomizationPanel } from "./mendelian-randomization-panel";
 import { IchQ3dElementalPdeDialog } from "./ich-q3d-elemental-pde-dialog";
 import { CleaningValidationMacoDialog } from "./cleaning-validation-maco-dialog";
+import { RubinMiPoolingPanel } from "./rubin-mi-pooling-panel";
+import { CliffDeltaPanel } from "./cliff-delta-panel";
+import { FilterIntegrityTestDialog } from "./filter-integrity-test-dialog";
+import { ViralClearanceLrvDialog } from "./viral-clearance-lrv-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -698,6 +702,10 @@ export function LabWorkbenchDialog({
         return <PetPeeseMetaPanel onCreateTable={createTable("PET-PEESE Correction")} />;
       case "mendelian-randomization-ivw":
         return <MendelianRandomizationPanel onCreateTable={createTable("Mendelian Randomization")} />;
+      case "rubin-mi-pooling":
+        return <RubinMiPoolingPanel onCreateTable={createTable("Rubin MI Pooling")} />;
+      case "cliff-delta-vargha":
+        return <CliffDeltaPanel onCreateTable={createTable("Cliff's Delta")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1858,6 +1866,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cleaning-validation-maco"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Cleaning Validation MACO")}
+      />
+      <FilterIntegrityTestDialog
+        open={openDialogId === "filter-integrity-test"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Filter Integrity Test")}
+      />
+      <ViralClearanceLrvDialog
+        open={openDialogId === "viral-clearance-lrv"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Viral Clearance LRV")}
       />
     </>
   );
