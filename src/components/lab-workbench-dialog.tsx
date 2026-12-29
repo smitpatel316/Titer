@@ -246,6 +246,10 @@ import { CuzickTrendTestPanel } from "./cuzick-trend-test-panel";
 import { RepeatedMedianRegressionPanel } from "./repeated-median-regression-panel";
 import { HydrogelSwellingMeshDialog } from "./hydrogel-swelling-mesh-dialog";
 import { AutoclaveF0LethalityDialog } from "./autoclave-f0-lethality-dialog";
+import { BrayCurtisJaccardPanel } from "./bray-curtis-jaccard-panel";
+import { HuberBiweightLocationPanel } from "./huber-biweight-location-panel";
+import { BioprintingExtrusionFlowDialog } from "./bioprinting-extrusion-flow-dialog";
+import { EndotoxinMvdLalDialog } from "./endotoxin-mvd-lal-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -666,6 +670,10 @@ export function LabWorkbenchDialog({
         return <CuzickTrendTestPanel onCreateTable={createTable("Cuzick Trend Test")} />;
       case "repeated-median-regression":
         return <RepeatedMedianRegressionPanel onCreateTable={createTable("Repeated-Median Regression")} />;
+      case "bray-curtis-jaccard-dissimilarity":
+        return <BrayCurtisJaccardPanel onCreateTable={createTable("Community Dissimilarity")} />;
+      case "huber-biweight-location":
+        return <HuberBiweightLocationPanel onCreateTable={createTable("Robust Location")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1786,6 +1794,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "autoclave-f0-lethality"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Autoclave F0 Lethality")}
+      />
+      <BioprintingExtrusionFlowDialog
+        open={openDialogId === "bioprinting-extrusion-flow"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Bioprinting Extrusion")}
+      />
+      <EndotoxinMvdLalDialog
+        open={openDialogId === "endotoxin-mvd-lal"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Endotoxin Limit & MVD")}
       />
     </>
   );

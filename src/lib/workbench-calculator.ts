@@ -384,6 +384,11 @@ import { computeRepeatedMedian } from "../stats/xy/repeated-median-regression";
 import { computeHydrogelSwelling, computeHydrogelCrosslink, computeHydrogelMesh } from "./hydrogel-swelling-mesh-calc";
 import { computeAutoclaveF0, computeAutoclaveLogReduction, computeAutoclaveRequiredTime } from "./autoclave-f0-lethality-calc";
 
+import { computeDissimilarity } from "../stats/column/bray-curtis-jaccard-dissimilarity";
+import { computeRobustLocation } from "../stats/column/huber-biweight-location";
+import { computeNozzleShear, computeFilamentDiameter, computePrintTime } from "./bioprinting-extrusion-flow-calc";
+import { computeEndotoxinLimit, computeEndotoxinMvd, computeEndotoxinDilutionCheck } from "./endotoxin-mvd-lal-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1825,6 +1830,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "repeated-median-regression": { x: [1,2,3,4,5], y: [3,5,7,9,100] },
   "hydrogel-swelling-mesh": { mode: "swelling", swollenMassG: 5, dryMassG: 0.5 },
   "autoclave-f0-lethality": { mode: "f0", tempC: 121.1, minutes: 15 },
+  "bray-curtis-jaccard-dissimilarity": { a: [10,0,5], b: [5,5,5] },
+  "huber-biweight-location": { values: [1,2,3,4,100] },
+  "bioprinting-extrusion-flow": { mode: "nozzle-shear", flowUlMin: 10 },
+  "endotoxin-mvd-lal": { mode: "limit", maxDoseMgKgH: 10 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3093,6 +3102,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "log-reduction") return computeAutoclaveLogReduction(input as never);
         if (mode === "required-time") return computeAutoclaveRequiredTime(input as never);
         return computeAutoclaveF0(input as never);
+      }
+      case "bray-curtis-jaccard-dissimilarity": return computeDissimilarity(input as never);
+      case "huber-biweight-location": return computeRobustLocation(input as never);
+      case "bioprinting-extrusion-flow": {
+        const mode = modeOf(input, ["nozzle-shear", "filament", "print-time"], "nozzle-shear");
+        if (mode === "filament") return computeFilamentDiameter(input as never);
+        if (mode === "print-time") return computePrintTime(input as never);
+        return computeNozzleShear(input as never);
+      }
+      case "endotoxin-mvd-lal": {
+        const mode = modeOf(input, ["limit", "mvd", "dilution-check"], "limit");
+        if (mode === "mvd") return computeEndotoxinMvd(input as never);
+        if (mode === "dilution-check") return computeEndotoxinDilutionCheck(input as never);
+        return computeEndotoxinLimit(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

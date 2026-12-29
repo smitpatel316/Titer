@@ -704,6 +704,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/xy/repeated-median-regression.ts:parseXyRowsText": "one pasted panel table/list",
   "src/lib/hydrogel-swelling-mesh-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/autoclave-f0-lethality-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/bray-curtis-jaccard-dissimilarity.ts:parseAbundancePairText": "one pasted panel table/list",
+  "src/stats/column/huber-biweight-location.ts:parseValueListText": "one pasted panel table/list",
+  "src/lib/bioprinting-extrusion-flow-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/endotoxin-mvd-lal-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

@@ -3026,6 +3026,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Autoclave F0 lethality (121.1 C reference, z=10 C), D-value log reduction, and required hold time.",
     keywords: ["autoclave", "f0", "lethality", "sterilization", "d-value", "log reduction", "sal"],
   },
+  {
+    id: "bray-curtis-jaccard-dissimilarity",
+    title: "Bray-Curtis, Jaccard & Morisita-Horn Similarity",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Bray-Curtis dissimilarity plus Ruzicka, Jaccard, Sorensen and Morisita-Horn similarity for two abundance vectors.",
+    keywords: ["bray-curtis", "jaccard", "sorensen", "morisita-horn", "dissimilarity", "ecology", "microbiome"],
+  },
+  {
+    id: "huber-biweight-location",
+    title: "Huber & Biweight Robust Location",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Huber and Tukey biweight M-estimates of location with MAD scale, contrasted with mean and median.",
+    keywords: ["huber", "biweight", "m-estimate", "robust location", "mad", "outliers"],
+  },
+  {
+    id: "bioprinting-extrusion-flow",
+    title: "Bioprinting Nozzle Shear, Filament & Print Time",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Extrusion bioprinting nozzle wall shear rate/stress, filament diameter from flow and speed, and print time/volume.",
+    keywords: ["bioprinting", "extrusion", "nozzle shear", "filament", "bioink", "print speed"],
+  },
+  {
+    id: "endotoxin-mvd-lal",
+    title: "Endotoxin Limit, MVD & LAL Dilution Check",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Bacterial endotoxin limit EL=K/M, maximum valid dilution for LAL testing, and dilution validity check.",
+    keywords: ["endotoxin", "lal", "mvd", "maximum valid dilution", "pyrogen", "eu"],
+  },
 ];
 
 export function searchWorkbenchTools(

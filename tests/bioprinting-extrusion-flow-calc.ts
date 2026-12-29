@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeNozzleShear, computeFilamentDiameter, computePrintTime } from "../src/lib/bioprinting-extrusion-flow-calc";
+const s = computeNozzleShear({ flowUlMin: 10 });
+assert.ok(s.ok && Math.abs(s.shearRatePerS - 26.53) < 0.05 && Math.abs(s.shearStressPa - 13.26) < 0.05);
+const f = computeFilamentDiameter({ speedMmS: 10, flowUlMin: 10 });
+assert.ok(f.ok && Math.abs(f.filamentDiameterMm - 0.1457) < 0.001);
+const t = computePrintTime({ pathLengthMm: 6000, speedMmS: 10, flowUlMin: 10 });
+assert.ok(t.ok && t.minutes === 10 && t.volumeUl === 100);
+assert.ok(!computeNozzleShear({ flowUlMin: 0 }).ok);
+console.log("1/1 bioprinting-extrusion-flow-calc tests passed.");

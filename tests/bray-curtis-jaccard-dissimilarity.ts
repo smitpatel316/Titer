@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeDissimilarity, parseAbundancePairText } from "../src/stats/column/bray-curtis-jaccard-dissimilarity";
+const r = computeDissimilarity({ a: [10,0,5], b: [5,5,5] });
+assert.ok(r.ok && Math.abs(r.brayCurtis - 1/3) < 1e-12 && r.ruzicka === 0.5);
+assert.ok(r.ok && Math.abs(r.jaccardBinary - 2/3) < 1e-12 && r.sorensenBinary === 0.8 && Math.abs(r.morisitaHorn - 0.75) < 1e-12);
+const same = computeDissimilarity({ a: [1e308,1e308], b: [1e308,1e308] });
+assert.ok(same.ok && same.brayCurtis === 0 && same.morisitaHorn === 1);
+const p = parseAbundancePairText("A: 10,0,5\nB: 5,5,5");
+assert.ok(p.ok && p.a.length === 3);
+assert.ok(!parseAbundancePairText("B: 1,2\nA: 3,4").ok);
+console.log("1/1 bray-curtis-jaccard-dissimilarity tests passed.");
