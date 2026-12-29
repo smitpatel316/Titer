@@ -42,9 +42,9 @@ export function CalciumImagingDffDialog({ open, onClose, onCreateTable }: { open
           <div role="alert" data-testid="calcium-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="calcium-output">
-            {tab === "dff" && r0.ok && <span>dF/F0={r0.dff.toFixed(2)}</span>}
-            {tab === "snr" && r1.ok && <span>SNR={r1.snr.toFixed(1)}</span>}
-            {tab === "bleach-correction" && r2.ok && <span>Corrected={r2.corrected.toFixed(1)}</span>}
+            {tab === "dff" && r0.ok && <span>dF/F0={r0.dff.toPrecision(4)}</span>}
+            {tab === "snr" && r1.ok && <span>SNR={r1.snr.toPrecision(4)}</span>}
+            {tab === "bleach-correction" && r2.ok && <span>Corrected={r2.corrected.toPrecision(4)}</span>}
           </div>
         )}
       </div>

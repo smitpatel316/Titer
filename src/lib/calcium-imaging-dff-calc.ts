@@ -59,7 +59,7 @@ export function computeBleachCorrection(input: { tauS: number; observed?: number
   if (!finite([corrected])) return { ok: false, error: NOT_FINITE };
   return { ok: true, corrected, tableData: {
     columns: ["Calcium imaging bleach correction", "Value"],
-    rows: [["Corrected fluorescence", corrected.toFixed(2)],
+    rows: [["Corrected fluorescence", corrected.toPrecision(4)],
            ["Assumptions", `Observed ${observed} at t=${timeS} s, single-exponential bleach tau=${tauS} s`]],
   } };
 }

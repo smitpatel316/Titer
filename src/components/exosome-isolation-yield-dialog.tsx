@@ -43,7 +43,7 @@ export function ExosomeIsolationYieldDialog({ open, onClose, onCreateTable }: { 
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="exosome-output">
             {tab === "concentration" && r0.ok && <span>{r0.particlesPerMl.toExponential(1)} particles/mL</span>}
-            {tab === "recovery" && r1.ok && <span>Recovery={r1.recoveryPct.toFixed(0)}%</span>}
+            {tab === "recovery" && r1.ok && <span>Recovery={r1.recoveryPct.toPrecision(4)}%</span>}
             {tab === "purity" && r2.ok && <span>{r2.particlesPerUg.toExponential(1)} particles/ug</span>}
           </div>
         )}

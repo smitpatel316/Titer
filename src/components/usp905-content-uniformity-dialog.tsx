@@ -43,7 +43,7 @@ export function Usp905ContentUniformityDialog({ open, onClose, onCreateTable }: 
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="usp905-output">
             {tab === "acceptance-value" && r0.ok && <span>AV={r0.acceptanceValue.toPrecision(4)}</span>}
-            {tab === "max-sd" && r1.ok && <span>{r1.maxSdPct > 0 ? `Max SD=${r1.maxSdPct.toPrecision(4)}%` : "Max SD=none (mean alone exceeds L1)"}</span>}
+            {tab === "max-sd" && r1.ok && <span>{r1.maxSdPct >= 0 ? `Max SD=${r1.maxSdPct.toPrecision(4)}%` : "Max SD=none (mean alone exceeds L1)"}</span>}
             {tab === "unit-deviation" && r2.ok && <span>Deviation={r2.deviationPct.toPrecision(4)}%</span>}
           </div>
         )}
