@@ -11,7 +11,7 @@ export interface VisibleResult { pctOfTarget: number; meets: boolean; tableData:
 export function computeVisibleExposure(input: { luxHours: number }): Result<VisibleResult> {
   const v = input?.luxHours;
   if (!nonNeg(v)) return { ok: false, error: "Exposure must be non-negative (lux-hours)." };
-  const pctOfTarget = 100 * v / 1_200_000;
+  const pctOfTarget = v / 1_200_000 * 100;
   if (!Number.isFinite(pctOfTarget)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, pctOfTarget, meets: v >= 1_200_000, tableData: {
     columns: ["ICH Q1B visible exposure", "Value"],
@@ -22,7 +22,7 @@ export interface UvResult { pctOfTarget: number; meets: boolean; tableData: Tabl
 export function computeUvExposure(input: { wattHoursPerM2: number }): Result<UvResult> {
   const v = input?.wattHoursPerM2;
   if (!nonNeg(v)) return { ok: false, error: "UV exposure must be non-negative (Wh/m2)." };
-  const pctOfTarget = 100 * v / 200;
+  const pctOfTarget = v / 200 * 100;
   if (!Number.isFinite(pctOfTarget)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, pctOfTarget, meets: v >= 200, tableData: {
     columns: ["ICH Q1B near-UV exposure", "Value"],

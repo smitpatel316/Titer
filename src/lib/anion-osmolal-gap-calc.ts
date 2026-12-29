@@ -29,7 +29,7 @@ export function computeAnionGap(input: {
   if (![anionGap, correctedGap].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, anionGap, correctedGap, tableData: {
     columns: ["Anion gap", "Value"],
-    rows: [["Anion gap", `${anionGap.toFixed(1)} mEq/L (albumin-corrected ${correctedGap.toFixed(1)})`],
+    rows: [["Anion gap", `${anionGap.toPrecision(4)} mEq/L (albumin-corrected ${correctedGap.toPrecision(4)})`],
            ["Assumptions", `Na ${na}, Cl ${cl}, HCO3 ${hco3} mmol/L; albumin ${albumin} g/dL; reference roughly 8-16 without K`]],
   } };
 }
@@ -50,7 +50,7 @@ export function computeCalculatedOsmolality(input: {
   if (!Number.isFinite(calculatedOsm)) return { ok: false, error: NOT_FINITE };
   return { ok: true, calculatedOsm, tableData: {
     columns: ["Calculated serum osmolality", "Value"],
-    rows: [["Calculated osmolality", `${calculatedOsm.toFixed(1)} mOsm/kg`],
+    rows: [["Calculated osmolality", `${calculatedOsm.toPrecision(4)} mOsm/kg`],
            ["Assumptions", `2xNa ${na} + glucose ${glucose}/18 + BUN ${bun}/2.8${ethanol ? ` + ethanol ${ethanol}/4.6` : ""}`]],
   } };
 }
@@ -66,7 +66,7 @@ export function computeOsmolalGap(input: { measuredOsm: number; calculatedOsm?: 
   if (!Number.isFinite(osmolalGap)) return { ok: false, error: NOT_FINITE };
   return { ok: true, osmolalGap, tableData: {
     columns: ["Osmolal gap", "Value"],
-    rows: [["Osmolal gap", `${osmolalGap.toFixed(1)} mOsm/kg`],
+    rows: [["Osmolal gap", `${osmolalGap.toPrecision(4)} mOsm/kg`],
            ["Assumptions", `Measured ${measured} - calculated ${calculated} mOsm/kg; gap >10 suggests unmeasured osmoles`]],
   } };
 }

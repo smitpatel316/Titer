@@ -31,8 +31,8 @@ export function computeAaGradient(input: {
   if (![alveolarPo2, aaGradient].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, aaGradient, alveolarPo2, tableData: {
     columns: ["A-a gradient", "Value"],
-    rows: [["A-a gradient", `${aaGradient.toFixed(1)} mmHg (alveolar PO2 ${alveolarPo2.toFixed(1)})`],
-           ["Assumptions", `PaO2 ${pao2} mmHg; FiO2 ${fio2}; PaCO2 ${paco2} mmHg; barometric ${patm} mmHg; RQ 0.8, water vapour 47 mmHg`]],
+    rows: [["A-a gradient", `${aaGradient.toPrecision(4)} mmHg (alveolar PO2 ${alveolarPo2.toPrecision(4)})`],
+           ["Assumptions", `PaO2 ${pao2} mmHg; FiO2 ${fio2}; PaCO2 ${paco2} mmHg; barometric ${patm} mmHg; RQ 0.8, water vapour 47 mmHg${aaGradient < 0 ? "; warning: PaO2 exceeds calculated alveolar PO2, check FiO2/pressure/PaCO2 inputs" : ""}`]],
   } };
 }
 
@@ -49,7 +49,7 @@ export function computePfRatio(input: { pao2MmHg: number; fio2?: number }): Resu
   if (!Number.isFinite(pfRatio)) return { ok: false, error: NOT_FINITE };
   return { ok: true, pfRatio, band, tableData: {
     columns: ["PaO2/FiO2 ratio", "Value"],
-    rows: [["P/F ratio", `${pfRatio.toFixed(0)} mmHg (${band})`],
+    rows: [["P/F ratio", `${pfRatio.toPrecision(4)} mmHg (${band})`],
            ["Assumptions", `PaO2 ${pao2} mmHg; FiO2 ${fio2}; Berlin bands assume PEEP/CPAP >= 5 cmH2O`]],
   } };
 }
@@ -65,11 +65,11 @@ export function computeOxygenationIndex(input: {
     || !Number.isFinite(fio2) || fio2 <= 0 || fio2 > 1) {
     return { ok: false, error: "Mean airway pressure and PaO2 must be positive; FiO2 in (0, 1]." };
   }
-  const oxygenationIndex = (map * fio2 * 100) / pao2;
+  const oxygenationIndex = (map / pao2) * fio2 * 100;
   if (!Number.isFinite(oxygenationIndex)) return { ok: false, error: NOT_FINITE };
   return { ok: true, oxygenationIndex, tableData: {
     columns: ["Oxygenation index", "Value"],
-    rows: [["Oxygenation index", oxygenationIndex.toFixed(1)],
+    rows: [["Oxygenation index", oxygenationIndex.toPrecision(4)],
            ["Assumptions", `Mean airway pressure ${map} cmH2O; FiO2 ${fio2}; PaO2 ${pao2} mmHg`]],
   } };
 }

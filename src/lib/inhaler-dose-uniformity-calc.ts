@@ -10,8 +10,8 @@ const pos = (v: number) => Number.isFinite(v) && v > 0;
 export interface DeliveredResult { pctLabel: number; tableData: TableData }
 export function computeDeliveredDose(input: { deliveredMcg: number; labelMcg?: number }): Result<DeliveredResult> {
   const d = input?.deliveredMcg, label = input?.labelMcg ?? 100;
-  if (![d, label].every(pos)) return { ok: false, error: "Delivered and label dose must be positive." };
-  const pctLabel = 100 * d / label;
+  if (!(Number.isFinite(d) && d >= 0) || !pos(label)) return { ok: false, error: "Delivered dose must be non-negative and label dose positive." };
+  const pctLabel = d / label * 100;
   if (!Number.isFinite(pctLabel)) return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, pctLabel, tableData: {
     columns: ["Inhaler delivered dose", "Value"],
@@ -24,7 +24,7 @@ export function computeFineParticleFraction(input: { fineMcg: number; deliveredM
   if (!pos(delivered) || !(Number.isFinite(fine) && fine >= 0))
     return { ok: false, error: "Fine-particle dose must be non-negative and delivered dose positive." };
   if (fine > delivered) return { ok: false, error: "Fine-particle dose cannot exceed delivered dose." };
-  const fpfPct = 100 * fine / delivered;
+  const fpfPct = fine / delivered * 100;
   return { ok: true, fpfPct, tableData: {
     columns: ["Fine-particle fraction", "Value"],
     rows: [["FPF (% delivered)", fpfPct.toPrecision(4)],
@@ -33,7 +33,7 @@ export function computeFineParticleFraction(input: { fineMcg: number; deliveredM
 export interface UniformityResult { dosePctLabel: number; withinWindow: boolean; tableData: TableData }
 export function computeDoseUniformity(input: { dosePctLabel: number }): Result<UniformityResult> {
   const v = input?.dosePctLabel;
-  if (!pos(v)) return { ok: false, error: "Dose (% label) must be positive." };
+  if (!(Number.isFinite(v) && v >= 0)) return { ok: false, error: "Dose (% label) must be non-negative." };
   const withinWindow = v >= 75 && v <= 125;
   return { ok: true, dosePctLabel: v, withinWindow, tableData: {
     columns: ["Inhaler dose uniformity", "Value"],
