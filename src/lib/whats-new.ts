@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.36.0",
+    title: "Titer 2.36.0 \u2014 Scientific Workbench grows to 368 tools (Batches 100-103)",
+    items: [
+      "The Scientific Workbench hub of 368 tools adds 16 new calculators \u2014 Bowley/medcouple robust skewness, Begg-Mazumdar trim-and-fill, cryo-EM grid density/dose/Nyquist and PK accumulation/fluctuation/washout (Batch 100, completing Roadmap v18 at 100 wet-lab tools); Skillings-Mack incomplete blocks, Gini/Atkinson/Theil/Palma inequality, SPRI bead cleanup and crystallization drop/reservoir/cryoprotectant planning (101); distance correlation, Rosenbaum sensitivity bounds, AAV genome titer/dose/empty-full and PLGA microsphere loading/Higuchi release/depot dose (102); van Elteren stratified Wilcoxon, Quade rank ANCOVA, organ-chip shear/residence/oxygen and dry-powder blend/emitted dose/USP <905> uniformity (103) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 186 fixes ride along: Begg rank correlation is now Kendall tau-b under tied standard errors, USP <905> stage-2 verdicts enforce the 75-125% unit range rule, organ-chip shear refuses non-parallel-plate geometry, and quadratic-kernel calculators cap input size instead of hanging.",
+    ],
+  },
+  {
     version: "2.35.0",
     title: "Titer 2.35.0 \u2014 Scientific Workbench grows to 352 tools (Batches 83-99)",
     items: [

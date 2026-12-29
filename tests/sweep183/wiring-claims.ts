@@ -29,10 +29,10 @@ check("registry = hub dispatch = MCP cases/examples (368, kind-consistent)", () 
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 58);
-  assert.equal(byCategory.get("Molecular & Wet Lab"), 99);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 43);
-  assert.equal(byCategory.get("Statistics & Power"), 131);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 61);
+  assert.equal(byCategory.get("Molecular & Wet Lab"), 104);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 44);
+  assert.equal(byCategory.get("Statistics & Power"), 138);
   assert.equal(byCategory.get("Publishing & QC"), 21);
   const hub = src("src/components/lab-workbench-dialog.tsx");
   const panelCases = [...hub.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
