@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.37.0",
+    title: "Titer 2.37.0 \u2014 Scientific Workbench grows to 384 tools (Batches 104-107)",
+    items: [
+      "The Scientific Workbench hub of 384 tools adds 16 new calculators \u2014 Cuzick ordered-group trend, Siegel repeated-median regression, hydrogel swelling/crosslink/mesh and autoclave F0 lethality (Batch 104); Bray-Curtis/Jaccard/Morisita-Horn dissimilarity, Huber/biweight robust location, bioprinting nozzle shear/filament and endotoxin limit/MVD (105); Boschloo unconditional exact 2x2, additive-interaction RERI, FRAP diffusion/mobile fraction and residual-solvent PDE limits (106); total deviation index/coverage probability, GUM uncertainty budgets, calcium-imaging deltaF/F0 and exosome yield/purity (107) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 186 fixes ride along: Skillings-Mack tie-corrected covariance, Rosenbaum critical Gamma beyond 100, acceptance-sampling large-n accuracy, finite-output guards across the newest lab calculators, and RSABE results now labelled as a proxy wherever they appear.",
+    ],
+  },
+  {
     version: "2.36.0",
     title: "Titer 2.36.0 \u2014 Scientific Workbench grows to 368 tools (Batches 100-103)",
     items: [
