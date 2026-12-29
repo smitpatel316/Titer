@@ -60,6 +60,9 @@ export function computeDeseqSizeFactors(input: { counts: number[][] }): Result<D
   }
   const normalizedTotals = sizeFactors.map((sf, s) =>
     counts.reduce((a, row) => a + row[s] / sf, 0));
+  if (normalizedTotals.some((v) => !Number.isFinite(v))) {
+    return { ok: false, error: "Normalized totals are not finite; check count magnitudes." };
+  }
   const tableData: TableData = {
     columns: ["DESeq median-of-ratios size factors", "Value"],
     rows: [

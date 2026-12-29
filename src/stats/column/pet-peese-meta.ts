@@ -18,7 +18,7 @@ export function parseEffectSeText(raw: string): Result<{ studies: StudyEffect[] 
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: effect, standard error.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && /^[a-z]/i.test(parts[0]) && /^[a-z]/i.test(parts[1])) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     studies.push({ effect: Number(parts[0]), se: Number(parts[1]) });
@@ -70,7 +70,12 @@ export function computePetPeese(input: { studies: StudyEffect[] }): Result<PetPe
   if (!pet || !peese) return { ok: false, error: "Standard errors must vary across studies." };
   const chosen = pet.p < 0.1 ? "PEESE" : "PET";
   const corrected = chosen === "PEESE" ? peese.intercept : pet.intercept;
-  if (![pet.intercept, peese.intercept, corrected].every(Number.isFinite)) {
+  // t may be Infinity on a perfect fit (p = 0); every other
+  // reported field must be finite (interceptSe can overflow to
+  // Infinity when squared residuals overflow, sweep188).
+  if (![pet.intercept, pet.interceptSe, pet.slope, pet.p,
+    peese.intercept, peese.interceptSe, peese.slope, peese.p,
+    corrected].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
   const tableData: TableData = {

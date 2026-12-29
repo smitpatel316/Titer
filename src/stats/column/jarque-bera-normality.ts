@@ -12,7 +12,7 @@ export function parseValueListText(raw: string): Result<{ values: number[] }> {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (/^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t))) {
-      if (i === 0 && /^[a-z]/i.test(t)) continue;
+      if (i === 0 && /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t)) continue;
       return { ok: false, error: `Value ${i + 1} is invalid.` };
     }
     values.push(Number(t));
