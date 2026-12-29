@@ -1,5 +1,5 @@
 // Inequality indices for a non-negative distribution: Gini, Atkinson,
-// Theil T/L, Palma ratio and Lorenz-curve points (Roadmap S2-216).
+// Theil T/L and Palma ratio (Roadmap S2-216).
 import type { TableData } from "../../store/types";
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -35,22 +35,27 @@ export function computeGiniInequality(input: { values: number[] }): Result<GiniI
   if (values.some((v) => !Number.isFinite(v) || v < 0)) {
     return { ok: false, error: "All values must be finite and >= 0." };
   }
-  const sorted = [...values].sort((a, b) => a - b);
+  if (!values.some((v) => v > 0)) return { ok: false, error: "At least one value must be > 0." };
+  // Indices are scale-invariant: work on max-scaled values so totals
+  // cannot overflow (huge values) or underflow (tiny values).
+  const scale = values.reduce((m, v) => Math.max(m, v), 0);
+  const sorted = values.map((v) => v / scale).sort((a, b) => a - b);
   const n = sorted.length;
   const total = sorted.reduce((s, v) => s + v, 0);
-  if (!(total > 0)) return { ok: false, error: "At least one value must be > 0." };
-  const mean = total / n;
+  const mean = total / n; // scaled mean; rescaled on return
+  const logMean = Math.log(mean) + Math.log(scale);
 
   // Gini via the rank formula on ascending values.
   let weighted = 0;
   sorted.forEach((v, i) => { weighted += (i + 1) * v; });
-  const gini = (2 * weighted) / (n * total) - (n + 1) / n;
+  const gini = Math.min((n - 1) / n, Math.max(0, (2 * weighted) / (n * total) - (n + 1) / n));
 
   const atkinson = (eps: number): number => {
     if (eps === 1) {
-      if (sorted.some((v) => v === 0)) return 1;
-      const geo = Math.exp(sorted.reduce((s, v) => s + Math.log(v), 0) / n);
-      return 1 - geo / mean;
+      if (values.some((v) => v === 0)) return 1;
+      // Log-space so extreme value ratios cannot underflow to a fake zero.
+      const logGeo = values.reduce((s, v) => s + Math.log(v), 0) / n;
+      return 1 - Math.exp(logGeo - logMean);
     }
     const m = sorted.reduce((s, v) => s + Math.pow(v / mean, 1 - eps), 0) / n;
     return 1 - Math.pow(m, 1 / (1 - eps));
@@ -61,10 +66,11 @@ export function computeGiniInequality(input: { values: number[] }): Result<GiniI
   let theilT = 0;
   let theilLSum = 0;
   let hasZero = false;
-  for (const v of sorted) {
-    if (v === 0) { hasZero = true; continue; }
-    theilT += (v / mean) * Math.log(v / mean);
-    theilLSum += Math.log(mean / v);
+  for (const raw of values) {
+    if (raw === 0) { hasZero = true; continue; }
+    const v = raw / scale;
+    if (v > 0) theilT += (v / mean) * Math.log(v / mean);
+    theilLSum += logMean - Math.log(raw);
   }
   theilT /= n;
   const theilL = hasZero ? null : theilLSum / n;
@@ -80,12 +86,12 @@ export function computeGiniInequality(input: { values: number[] }): Result<GiniI
   const tableData: TableData = {
     columns: ["Inequality index", "Value"],
     rows: [
-      ["n / mean", `${n} / ${mean.toFixed(4)}`],
+      ["n / mean", `${n} / ${(mean * scale).toFixed(4)}`],
       ["Gini coefficient", gini.toFixed(4)],
       ["Atkinson (epsilon = 0.5 / 1)", `${atkinson05.toFixed(4)} / ${atkinson1.toFixed(4)}`],
       ["Theil T / Theil L (MLD)", `${theilT.toFixed(4)} / ${fmt(theilL)}`],
       ["Palma ratio (top 10% / bottom 40%, count-based)", fmt(palma)],
     ],
   };
-  return { ok: true, n, mean, gini, atkinson05, atkinson1, theilT, theilL, palma, tableData };
+  return { ok: true, n, mean: mean * scale, gini, atkinson05, atkinson1, theilT, theilL, palma, tableData };
 }
