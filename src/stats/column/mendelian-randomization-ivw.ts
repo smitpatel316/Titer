@@ -40,12 +40,15 @@ export interface MrResult {
 }
 
 export function computeMendelianRandomization(input: { variants: MrVariant[] }): Result<MrResult> {
-  const v = input?.variants;
-  if (!Array.isArray(v) || v.length < 3) return { ok: false, error: "Provide at least 3 variants." };
-  if (v.length > 50000) return { ok: false, error: "At most 50000 variants are supported." };
-  if (v.some((x) => !Number.isFinite(x?.bx) || !Number.isFinite(x?.by) || !Number.isFinite(x?.sy) || x.bx === 0 || x.sy <= 0)) {
+  const raw = input?.variants;
+  if (!Array.isArray(raw) || raw.length < 3) return { ok: false, error: "Provide at least 3 variants." };
+  if (raw.length > 50000) return { ok: false, error: "At most 50000 variants are supported." };
+  if (raw.some((x) => !Number.isFinite(x?.bx) || !Number.isFinite(x?.by) || !Number.isFinite(x?.sy) || x.bx === 0 || x.sy <= 0)) {
     return { ok: false, error: "Exposure betas must be nonzero, outcome SEs positive, all finite." };
   }
+  // Orient alleles so every exposure beta is positive (MR-Egger
+  // requires this; IVW, Q and the weighted median are unchanged).
+  const v = raw.map((x) => (x.bx < 0 ? { bx: -x.bx, by: -x.by, sy: x.sy } : x));
   const w = v.map((x) => 1 / (x.sy * x.sy));
   const denom = v.reduce((a, x, i) => a + w[i] * x.bx * x.bx, 0);
   const ivw = v.reduce((a, x, i) => a + w[i] * x.bx * x.by, 0) / denom;
