@@ -424,6 +424,11 @@ import { computeMethylationBetaM } from "../stats/column/dna-methylation-beta-mv
 import { computeContentUniformityAv, computeMaxSdForAv, computeUnitDeviation } from "./usp905-content-uniformity-calc";
 import { computeMeld, computeMeldNa, computeChildPughClass } from "./child-pugh-meld-calc";
 
+import { computeChowBreak } from "../stats/column/chow-structural-break";
+import { computeVariantAlleleFrequency } from "../stats/column/variant-allele-frequency";
+import { computeCarrHausner, computeAngleOfRepose, computeTappedFromCarr } from "./carr-hausner-flow-calc";
+import { computeAnionGap, computeCalculatedOsmolality, computeOsmolalGap } from "./anion-osmolal-gap-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1897,6 +1902,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "dna-methylation-beta-mvalue": { sites: [{ caseBeta: 0.8, controlBeta: 0.2 }, { caseBeta: 0.75, controlBeta: 0.25 }, { caseBeta: 0.3, controlBeta: 0.32 }, { caseBeta: 0.1, controlBeta: 0.6 }] },
   "usp905-content-uniformity": { mode: "acceptance-value", meanPct: 100 },
   "child-pugh-meld": { mode: "meld", bilirubinMgDl: 2 },
+  "chow-structural-break": { points: [{x:1,y:2.1,regime:0},{x:2,y:3.9,regime:0},{x:3,y:6.2,regime:0},{x:4,y:7.8,regime:0},{x:5,y:10.1,regime:0},{x:1,y:5.2,regime:1},{x:2,y:7.1,regime:1},{x:3,y:8.9,regime:1},{x:4,y:11.2,regime:1},{x:5,y:12.8,regime:1}] },
+  "variant-allele-frequency": { variants: [{ alt: 25, ref: 75 }, { alt: 48, ref: 52 }, { alt: 5, ref: 95 }] },
+  "carr-hausner-flow": { mode: "carr-hausner", tappedDensity: 0.625 },
+  "anion-osmolal-gap": { mode: "anion-gap", sodium: 140 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3277,6 +3286,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "meld-na") return computeMeldNa(input as never);
         if (mode === "child-pugh") return computeChildPughClass(input as never);
         return computeMeld(input as never);
+      }
+      case "chow-structural-break": return computeChowBreak(input as never);
+      case "variant-allele-frequency": return computeVariantAlleleFrequency(input as never);
+      case "carr-hausner-flow": {
+        const mode = modeOf(input, ["carr-hausner", "angle-of-repose", "tapped-from-carr"], "carr-hausner");
+        if (mode === "angle-of-repose") return computeAngleOfRepose(input as never);
+        if (mode === "tapped-from-carr") return computeTappedFromCarr(input as never);
+        return computeCarrHausner(input as never);
+      }
+      case "anion-osmolal-gap": {
+        const mode = modeOf(input, ["anion-gap", "calculated-osmolality", "osmolal-gap"], "anion-gap");
+        if (mode === "calculated-osmolality") return computeCalculatedOsmolality(input as never);
+        if (mode === "osmolal-gap") return computeOsmolalGap(input as never);
+        return computeAnionGap(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -278,6 +278,10 @@ import { LjungBoxArchPanel } from "./ljung-box-arch-panel";
 import { DnaMethylationPanel } from "./dna-methylation-panel";
 import { Usp905ContentUniformityDialog } from "./usp905-content-uniformity-dialog";
 import { ChildPughMeldDialog } from "./child-pugh-meld-dialog";
+import { ChowBreakPanel } from "./chow-break-panel";
+import { VariantAlleleFrequencyPanel } from "./variant-allele-frequency-panel";
+import { CarrHausnerFlowDialog } from "./carr-hausner-flow-dialog";
+import { AnionOsmolalGapDialog } from "./anion-osmolal-gap-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -730,6 +734,10 @@ export function LabWorkbenchDialog({
         return <LjungBoxArchPanel onCreateTable={createTable("Ljung-Box / ARCH-LM Diagnostics")} />;
       case "dna-methylation-beta-mvalue":
         return <DnaMethylationPanel onCreateTable={createTable("DNA Methylation Beta / M-Value")} />;
+      case "chow-structural-break":
+        return <ChowBreakPanel onCreateTable={createTable("Chow Structural-Break Test")} />;
+      case "variant-allele-frequency":
+        return <VariantAlleleFrequencyPanel onCreateTable={createTable("Variant Allele Frequency")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1930,6 +1938,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "child-pugh-meld"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Child-Pugh & MELD")}
+      />
+      <CarrHausnerFlowDialog
+        open={openDialogId === "carr-hausner-flow"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Carr / Hausner Powder Flow")}
+      />
+      <AnionOsmolalGapDialog
+        open={openDialogId === "anion-osmolal-gap"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Anion & Osmolal Gap")}
       />
     </>
   );

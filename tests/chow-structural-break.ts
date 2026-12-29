@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeChowBreak, parseChowText } from "../src/stats/column/chow-structural-break";
+const mk = (shift: number) => [1,2,3,4,5,6].map((x) => ({ x, y: 2 * x + shift + (x % 2 ? 0.1 : -0.1), regime: (shift ? 1 : 0) as 0 | 1 }));
+const broken = computeChowBreak({ points: [...mk(0), ...mk(3)] });
+assert.ok(broken.ok && broken.f > 10 && broken.p < 0.01);
+const stable = computeChowBreak({ points: [...mk(0), ...[1,2,3,4,5,6].map((x) => ({ x, y: 2 * x + (x % 2 ? -0.1 : 0.1), regime: 1 as const }))] });
+assert.ok(stable.ok && stable.p > 0.05);
+const p = parseChowText("x,y,regime\n1,2,0\n2,4,0\n3,6,0\n4,8,0\n5,10,0\n1,5,1\n2,7,1\n3,9,1\n4,11,1\n5,13,1");
+assert.ok(p.ok && p.points.length === 10);
+assert.ok(!parseChowText("1,2,2\n2,4,0").ok);
+console.log("1/1 chow-structural-break tests passed.");

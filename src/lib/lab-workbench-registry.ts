@@ -3282,6 +3282,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "MELD from bilirubin/INR/creatinine, MELD-Na sodium correction, and Child-Pugh class from total points.",
     keywords: ["child-pugh", "meld", "meld-na", "liver", "cirrhosis", "transplant"],
   },
+  {
+    id: "chow-structural-break",
+    title: "Chow Structural-Break Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Chow F test for a break in intercept/slope of a simple regression between two regimes.",
+    keywords: ["chow test", "structural break", "regime", "regression", "stability"],
+  },
+  {
+    id: "variant-allele-frequency",
+    title: "Variant Allele Frequency & Depth",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "VAF from alt/ref read counts with Wilson CI, mean depth, and depth needed to detect a target VAF.",
+    keywords: ["vaf", "variant allele frequency", "sequencing depth", "alt reads", "ngs"],
+  },
+  {
+    id: "carr-hausner-flow",
+    title: "Carr Index, Hausner Ratio & Angle of Repose",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Powder flowability from bulk/tapped density (Carr index, Hausner ratio), angle of repose, and tapped density from a target Carr index.",
+    keywords: ["carr index", "hausner ratio", "powder flow", "angle of repose", "bulk density"],
+  },
+  {
+    id: "anion-osmolal-gap",
+    title: "Anion Gap & Osmolal Gap",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Anion gap with albumin correction, calculated serum osmolality, and osmolal gap.",
+    keywords: ["anion gap", "osmolal gap", "osmolality", "metabolic acidosis", "albumin correction"],
+  },
 ];
 
 export function searchWorkbenchTools(
