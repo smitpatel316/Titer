@@ -12,7 +12,7 @@ export function parseLossDiffText(raw: string): Result<{ values: number[] }> {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (/^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t))) {
-      if (i === 0 && /^[a-z]/i.test(t)) continue;
+      if (i === 0 && /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t)) continue;
       return { ok: false, error: `Value ${i + 1} is invalid.` };
     }
     values.push(Number(t));
@@ -40,19 +40,26 @@ export function computeDieboldMariano(input: { values: number[]; lags?: number }
   if (!Number.isInteger(lags) || lags < 0 || lags > 50 || lags >= n) {
     return { ok: false, error: "HAC lags must be an integer in [0, 50] and under n." };
   }
-  const meanDiff = values.reduce((a, b) => a + b, 0) / n;
-  const centred = values.map((v) => v - meanDiff);
+  // DM is scale-invariant; normalize first so 1e200-scale differentials
+  // do not overflow the long-run variance to Infinity (which previously
+  // returned dm = 0, p = 1 with ok:true) and 1e-200-scale ones do not
+  // underflow it to zero.
+  const valueScale = Math.max(...values.map((v) => Math.abs(v)));
+  if (!(valueScale > 0)) return { ok: false, error: "Loss differentials have no variation." };
+  const scaledValues = values.map((v) => v / valueScale);
+  const meanScaled = scaledValues.reduce((a, b) => a + b, 0) / n;
+  const meanDiff = meanScaled * valueScale;
+  const centred = scaledValues.map((v) => v - meanScaled);
   let lrv = centred.reduce((a, v) => a + v * v, 0) / n;
   for (let k = 1; k <= lags; k++) {
     let cov = 0;
     for (let t = k; t < n; t++) cov += centred[t] * centred[t - k];
     lrv += 2 * (1 - k / (lags + 1)) * (cov / n);
   }
-  const scale = Math.max(...values.map((v) => Math.abs(v)), 1);
-  if (!(lrv > (1e-12 * scale) ** 2)) return { ok: false, error: "Loss differentials have no variation." };
-  const dm = meanDiff / Math.sqrt(lrv / n);
+  if (!(lrv > 1e-24)) return { ok: false, error: "Loss differentials have no variation." };
+  const dm = meanScaled / Math.sqrt(lrv / n);
   const p = 2 * (1 - normalCdf(Math.abs(dm)));
-  if (![meanDiff, dm].every(Number.isFinite)) {
+  if (![meanDiff, dm, p].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
   const tableData: TableData = {
