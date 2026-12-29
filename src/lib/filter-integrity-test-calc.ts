@@ -33,7 +33,7 @@ export function computeBubblePoint(input: {
   if (!Number.isFinite(bubblePointBar)) return { ok: false, error: NOT_FINITE };
   return { ok: true, bubblePointBar, tableData: {
     columns: ["Filter bubble point (Young-Laplace)", "Value"],
-    rows: [["Theoretical bubble point", `${bubblePointBar.toFixed(2)} bar`],
+    rows: [["Theoretical bubble point", `${bubblePointBar.toPrecision(4)} bar`],
            ["Assumptions", `Cylindrical pore ${pore} um; wetting fluid ${gamma} mN/m; contact angle ${angle} deg. Real membranes read lower (pore distribution/shape factor) — use the vendor spec for release.`]],
   } };
 }
@@ -63,8 +63,9 @@ export function computePressureHoldLeak(input: {
   const decay = input?.decayMbarMin;
   const volume = input?.upstreamVolumeMl ?? 1000;
   const atm = input?.atmosphericMbar ?? 1013;
-  if (![decay, volume, atm].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Decay rate, upstream volume and atmospheric pressure must be positive." };
+  // Zero decay is a perfect hold (0 leak), not an error (sweep188).
+  if (!Number.isFinite(decay) || decay < 0 || ![volume, atm].every((v) => Number.isFinite(v) && v > 0)) {
+    return { ok: false, error: "Decay rate must be non-negative; upstream volume and atmospheric pressure must be positive." };
   }
   const leakMlMin = (decay * volume) / atm;
   if (!Number.isFinite(leakMlMin)) return { ok: false, error: NOT_FINITE };

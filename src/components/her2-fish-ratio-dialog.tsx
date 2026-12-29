@@ -42,9 +42,9 @@ export function Her2FishRatioDialog({ open, onClose, onCreateTable }: { open: bo
           <div role="alert" data-testid="her2fish-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="her2fish-output">
-            {tab === "ratio" && r0.ok && <span>Ratio={r0.ratio.toFixed(2)}</span>}
+            {tab === "ratio" && r0.ok && <span>Ratio={r0.ratio.toPrecision(4)}</span>}
             {tab === "copy-band" && r1.ok && <span>{r1.band}</span>}
-            {tab === "fraction" && r2.ok && <span>{r2.pctAmplified.toFixed(0)}% amplified</span>}
+            {tab === "fraction" && r2.ok && <span>{r2.pctAmplified.toPrecision(4)}% amplified</span>}
           </div>
         )}
       </div>

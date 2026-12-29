@@ -42,9 +42,9 @@ export function EgfrCkdepiDialog({ open, onClose, onCreateTable }: { open: boole
           <div role="alert" data-testid="egfr-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="egfr-output">
-            {tab === "creatinine" && r0.ok && <span>eGFR={r0.egfr.toFixed(1)} mL/min/1.73m2</span>}
-            {tab === "cystatin" && r1.ok && <span>eGFRcys={r1.egfr.toFixed(1)} mL/min/1.73m2</span>}
-            {tab === "absolute" && r2.ok && <span>Absolute GFR={r2.absoluteGfr.toFixed(1)} mL/min</span>}
+            {tab === "creatinine" && r0.ok && <span>eGFR={r0.egfr.toPrecision(4)} mL/min/1.73m2</span>}
+            {tab === "cystatin" && r1.ok && <span>eGFRcys={r1.egfr.toPrecision(4)} mL/min/1.73m2</span>}
+            {tab === "absolute" && r2.ok && <span>Absolute GFR={r2.absoluteGfr.toPrecision(4)} mL/min</span>}
           </div>
         )}
       </div>

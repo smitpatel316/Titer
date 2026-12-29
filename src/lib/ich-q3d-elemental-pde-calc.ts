@@ -38,15 +38,17 @@ export function computeQ3dExposure(input: { concentrationPpm: number; dailyDoseG
   const ppm = input?.concentrationPpm;
   const dose = input?.dailyDoseG ?? 1;
   const pde = input?.pdeUgDay ?? 5;
-  if (![ppm, dose, pde].every((v) => Number.isFinite(v) && v > 0)) {
-    return { ok: false, error: "Concentration, daily dose and PDE must be positive." };
+  // Zero measured concentration is a valid result (0% of PDE);
+  // only dose/PDE must be positive (sweep188 lane E).
+  if (!Number.isFinite(ppm) || ppm < 0 || ![dose, pde].every((v) => Number.isFinite(v) && v > 0)) {
+    return { ok: false, error: "Concentration must be non-negative; daily dose and PDE must be positive." };
   }
   const exposureUgDay = ppm * dose;
   const pctPde = (exposureUgDay / pde) * 100;
   if (![exposureUgDay, pctPde].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, exposureUgDay, pctPde, tableData: {
     columns: ["ICH Q3D elemental impurity exposure", "Value"],
-    rows: [["Daily exposure", `${exposureUgDay.toPrecision(4)} ug/day (${pctPde.toFixed(1)}% of PDE)`],
+    rows: [["Daily exposure", `${exposureUgDay.toPrecision(4)} ug/day (${pctPde.toPrecision(4)}% of PDE)`],
            ...(pctPde > 100 ? [["Warning", "Exposure exceeds the PDE"]] : []),
            ["Assumptions", `Daily dose ${dose} g/day; PDE ${pde} ug/day (default: lead, oral)`]],
   } };
