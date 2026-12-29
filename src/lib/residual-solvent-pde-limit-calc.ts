@@ -24,6 +24,7 @@ export function computeSolventOption1Limit(input: { pdeMgDay: number }): Result<
   return { ok: true, limitPpm, tableData: {
     columns: ["Residual solvent option 1 limit", "Value"],
     rows: [["Limit", `${limitPpm.toPrecision(5)} ppm`],
+           ...(limitPpm > 1e6 ? [["Warning", "Limit exceeds 100% w/w (1,000,000 ppm); even pure solvent is within the PDE at this dose"]] : []),
            ["Assumptions", "ICH Q3C option 1: 10 g/day maximum product dose; PDE supplied by user"]],
   } };
 }
@@ -40,6 +41,7 @@ export function computeSolventDoseLimit(input: { dailyDoseG: number; pdeMgDay?: 
   return { ok: true, limitPpm, tableData: {
     columns: ["Residual solvent dose-based limit", "Value"],
     rows: [["Limit", `${limitPpm.toPrecision(5)} ppm`],
+           ...(limitPpm > 1e6 ? [["Warning", "Limit exceeds 100% w/w (1,000,000 ppm); even pure solvent is within the PDE at this dose"]] : []),
            ["Assumptions", `PDE=${pdeMgDay} mg/day (example value; use the solvent's ICH Q3C PDE)`]],
   } };
 }
@@ -49,7 +51,9 @@ export function computeSolventExposure(input: { measuredPpm: number; dailyDoseG?
   const measuredPpm = input?.measuredPpm;
   const dailyDoseG = input?.dailyDoseG ?? 1;
   const pdeMgDay = input?.pdeMgDay ?? 5;
-  if (!Number.isFinite(measuredPpm) || measuredPpm < 0) return { ok: false, error: "Measured ppm must be finite and non-negative." };
+  if (!Number.isFinite(measuredPpm) || measuredPpm < 0 || measuredPpm > 1e6) {
+    return { ok: false, error: "Measured ppm must be finite and within 0-1,000,000 (100% w/w)." };
+  }
   if ([dailyDoseG, pdeMgDay].some((v) => !Number.isFinite(v) || v <= 0)) {
     return { ok: false, error: "Daily dose and PDE must be positive." };
   }

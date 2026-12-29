@@ -409,7 +409,7 @@
     "test:aa-gradient-pf-calc": "node --import tsx tests/aa-gradient-pf-calc.ts",
     "test:sweep184": "node --import tsx tests/sweep184/wiring-claims.ts && node --import tsx tests/sweep184/stats-b.ts && node --import tsx tests/sweep184/stats-c.ts && node --import tsx tests/sweep184/lab-d.ts && node --import tsx tests/sweep184/lab-e.ts",
     "test:sweep186": "node --import tsx tests/sweep186/wiring-claims.ts && node --import tsx tests/sweep186/stats-b.ts && node --import tsx tests/sweep186/stats-c.ts && node --import tsx tests/sweep186/lab-d.ts && node --import tsx tests/sweep186/lab-e.ts",
-    "test:sweep188": "node --import tsx tests/sweep188/wiring-claims.ts",
+    "test:sweep188": "node --import tsx tests/sweep188/wiring-claims.ts && node --import tsx tests/sweep188/lab-d.ts && node --import tsx tests/sweep188/lab-e.ts && node --import tsx tests/sweep188/stats104-107.ts && node --import tsx tests/sweep188/stats108-111.ts",
     "test:sweep189": "node --import tsx tests/sweep189/wiring-claims.ts",
     "test:sweep187": "node --import tsx tests/sweep187/wiring-claims.ts && node --import tsx tests/sweep187/whats-new-claims.ts",
     "test:sweep185": "node --import tsx tests/sweep185/wiring-claims.ts && node --import tsx tests/sweep185/stats-b.ts && node --import tsx tests/sweep185/stats-c.ts && node --import tsx tests/sweep185/lab-d.ts && node --import tsx tests/sweep185/lab-e.ts",
