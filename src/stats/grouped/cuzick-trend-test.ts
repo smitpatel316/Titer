@@ -53,13 +53,14 @@ export function computeCuzickTrend(input: { groups: { score: number; values: num
   if (new Set(groups.map((g) => g.score)).size !== groups.length) {
     return { ok: false, error: "Group scores must be distinct." };
   }
+  const total = groups.reduce((acc, g) => acc + g.values.length, 0);
+  if (total > 50000) return { ok: false, error: "At most 50000 observations are supported." };
   const flat: { score: number; v: number }[] = [];
   for (const g of groups) for (const v of g.values) {
     if (!Number.isFinite(v)) return { ok: false, error: "All values must be finite." };
     flat.push({ score: g.score, v });
   }
   const n = flat.length;
-  if (n > 50000) return { ok: false, error: "At most 50000 observations are supported." };
   const order = flat.map((e, i) => ({ ...e, i })).sort((a, b) => a.v - b.v);
   const ranks = new Array<number>(n);
   let i = 0;
@@ -73,7 +74,12 @@ export function computeCuzickTrend(input: { groups: { score: number; values: num
   // Scale scores to unit range so T and its variance cannot overflow.
   const sMin = Math.min(...groups.map((g) => g.score));
   const sMax = Math.max(...groups.map((g) => g.score));
-  const scaled = flat.map((e) => (e.score - sMin) / (sMax - sMin));
+  // Halve first when the score range itself overflows (scores near
+  // +/-1e308): the scaled scores are unchanged, the range is finite.
+  const range = sMax - sMin;
+  const scaled = Number.isFinite(range)
+    ? flat.map((e) => (e.score - sMin) / range)
+    : flat.map((e) => (e.score / 2 - sMin / 2) / (sMax / 2 - sMin / 2));
   const meanScore = scaled.reduce((a, b) => a + b, 0) / n;
   const meanRank = (n + 1) / 2;
   let statistic = 0;

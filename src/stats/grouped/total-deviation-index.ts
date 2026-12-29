@@ -11,18 +11,24 @@ export function parsePairedDeltaText(raw: string): Result<{ x: number[]; y: numb
   const x: number[] = [];
   const y: number[] = [];
   let delta: number | undefined;
+  let headerSeen = false;
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (i === 0 && /^delta$/i.test(parts[0] ?? "")) {
       if (parts.length !== 2 || !Number.isFinite(Number(parts[1])) || /^[+-]?(nan|inf)/i.test(parts[1])) {
-        return { ok: false, error: "Delta row must be: delta, <positive number>." };
+        return { ok: false, error: "Delta row must be: delta, <non-negative number>." };
       }
       delta = Number(parts[1]);
       continue;
     }
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: method A, method B.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && delta === undefined && /^[a-z]/i.test(parts[0]) && /^[a-z]/i.test(parts[1])) continue;
+      // Only an explicit a,b header may be skipped (before or after the
+      // delta row); a corrupt first data row must fail loudly.
+      if (!headerSeen && x.length === 0 && /^a$/i.test(parts[0]) && /^b$/i.test(parts[1])) {
+        headerSeen = true;
+        continue;
+      }
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     x.push(Number(parts[0]));
@@ -60,13 +66,21 @@ export function computeTotalDeviationIndex(input: { x: number[]; y: number[]; de
   const diffs = y.map((yi, i) => yi - x[i]);
   if (diffs.some((v) => !Number.isFinite(v))) return { ok: false, error: "Differences overflow; check input magnitudes." };
   const n = diffs.length;
-  const bias = diffs.reduce((a, b) => a + b, 0) / n;
-  const sdDiff = Math.sqrt(diffs.reduce((a, d) => a + (d - bias) ** 2, 0) / (n - 1));
+  // Power-of-two-scaled differences so the mean/sum of squares cannot
+  // overflow when every difference is ~1e308 (bias is representable).
+  const dMax = Math.max(...diffs.map((d) => Math.abs(d)));
+  const dScale = dMax > 0 ? Math.pow(2, Math.floor(Math.log2(dMax))) : 1;
+  const ds = diffs.map((d) => d / dScale);
+  const biasScaled = ds.reduce((a, b) => a + b, 0) / n;
+  const bias = biasScaled * dScale;
+  const sdDiff = dScale * Math.sqrt(ds.reduce((a, d) => a + (d - biasScaled) ** 2, 0) / (n - 1));
   const absSorted = diffs.map((d) => Math.abs(d)).sort((a, b) => a - b);
   const tdi90 = nearestRank(absSorted, 0.9);
   const tdi95 = nearestRank(absSorted, 0.95);
   const delta = input?.delta ?? tdi90;
-  if (!Number.isFinite(delta) || delta <= 0) return { ok: false, error: "Delta must be positive." };
+  // Delta 0 is meaningful (exact agreement); it is also the default when
+  // TDI90 is 0, which must not error on identical/near-identical methods.
+  if (!Number.isFinite(delta) || delta < 0) return { ok: false, error: "Delta must be non-negative." };
   const within = diffs.filter((d) => Math.abs(d) <= delta).length;
   const coverage = within / n;
   const z = normalQuantile(0.975);
