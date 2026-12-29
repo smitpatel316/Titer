@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeRumack4h, computeRumack8h, computeRumack12h } from "../src/lib/acetaminophen-rumack-matthew-calc";
+const a = computeRumack4h({ levelMcgMl: 200 });
+assert.ok(a.ok && a.aboveLine && Math.abs(a.ratioToLine - 200/150) < 1e-12);
+const b = computeRumack8h({ levelMcgMl: 50 });
+assert.ok(b.ok && !b.aboveLine);
+const c = computeRumack12h({ levelMcgMl: 37.5 });
+assert.ok(c.ok && c.aboveLine && c.ratioToLine === 1);
+assert.ok(!computeRumack4h({ levelMcgMl: -1 }).ok);
+console.log("1/1 acetaminophen-rumack-matthew-calc tests passed.");

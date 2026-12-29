@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeFib4, computeApri, computeNfs } from "../src/lib/liver-fibrosis-scores-calc";
+const a = computeFib4({ fib4: 1.2 });
+assert.ok(a.ok && a.band.startsWith("low"));
+const b = computeApri({ apri: 0.4 });
+assert.ok(b.ok && b.band.startsWith("low"));
+const c = computeNfs({ nfs: -2 });
+assert.ok(c.ok && c.band.startsWith("low"));
+assert.ok(!computeFib4({ fib4: -1 }).ok);
+console.log("1/1 liver-fibrosis-scores-calc tests passed.");

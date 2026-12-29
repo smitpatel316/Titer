@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAbcd2, computeHasBled, computeCaprini } from "../src/lib/abcd2-hasbled-caprini-calc";
+const a = computeAbcd2({ score: 5 });
+assert.ok(a.ok && a.band.startsWith("moderate"));
+const b = computeHasBled({ score: 3 });
+assert.ok(b.ok && b.band.startsWith("high"));
+const c = computeCaprini({ score: 6 });
+assert.ok(c.ok && c.band.startsWith("highest"));
+assert.ok(!computeAbcd2({ score: 8 }).ok);
+console.log("1/1 abcd2-hasbled-caprini-calc tests passed.");

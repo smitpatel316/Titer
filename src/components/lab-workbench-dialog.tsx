@@ -306,6 +306,22 @@ import { MetaHeterogeneityPanel } from "./meta-heterogeneity-panel";
 import { StainIndexPanel } from "./stain-index-panel";
 import { PhotostabilityDialog } from "./photostability-dialog";
 import { WellsDvtDialog } from "./wells-dvt-dialog";
+import { PredictionErrorPanel } from "./prediction-error-panel";
+import { SeahorseOcrPanel } from "./seahorse-ocr-panel";
+import { CleanroomIsoDialog } from "./cleanroom-iso-dialog";
+import { News2Dialog } from "./news2-dialog";
+import { MutualInfoPanel } from "./mutual-info-panel";
+import { DnaLibraryMolarityPanel } from "./dna-library-molarity-panel";
+import { PkpdTargetDialog } from "./pkpd-target-dialog";
+import { LiverFibrosisDialog } from "./liver-fibrosis-dialog";
+import { EffectiveSampleSizePanel } from "./effective-sample-size-panel";
+import { CfseDivisionPanel } from "./cfse-division-panel";
+import { InsulinTddDialog } from "./insulin-tdd-dialog";
+import { PhqGadDialog } from "./phq-gad-dialog";
+import { PartialCorrPanel } from "./partial-corr-panel";
+import { AnnexinQuadrantsPanel } from "./annexin-quadrants-panel";
+import { RumackMatthewDialog } from "./rumack-matthew-dialog";
+import { Abcd2HasBledCapriniDialog } from "./abcd2-hasbled-caprini-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -786,6 +802,22 @@ export function LabWorkbenchDialog({
         return <MetaHeterogeneityPanel onCreateTable={createTable("Meta-Analysis Heterogeneity")} />;
       case "antibody-titration-stain-index":
         return <StainIndexPanel onCreateTable={createTable("Antibody Titration Stain Index")} />;
+      case "prediction-error-metrics":
+        return <PredictionErrorPanel onCreateTable={createTable("Prediction Error Metrics")} />;
+      case "seahorse-ocr-bioenergetics":
+        return <SeahorseOcrPanel onCreateTable={createTable("Seahorse OCR Bioenergetics")} />;
+      case "mutual-information-contingency":
+        return <MutualInfoPanel onCreateTable={createTable("Mutual Information")} />;
+      case "dna-library-molarity":
+        return <DnaLibraryMolarityPanel onCreateTable={createTable("DNA Library Molarity")} />;
+      case "effective-sample-size-weights":
+        return <EffectiveSampleSizePanel onCreateTable={createTable("Effective Sample Size")} />;
+      case "cfse-division-index":
+        return <CfseDivisionPanel onCreateTable={createTable("CFSE Division Index")} />;
+      case "partial-correlation-r":
+        return <PartialCorrPanel onCreateTable={createTable("Partial Correlation")} />;
+      case "annexin-v-apoptosis-quadrants":
+        return <AnnexinQuadrantsPanel onCreateTable={createTable("Annexin V Apoptosis")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2056,6 +2088,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "wells-dvt-score"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Wells DVT Score")}
+      />
+      <CleanroomIsoDialog
+        open={openDialogId === "cleanroom-iso-class"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cleanroom ISO Class")}
+      />
+      <News2Dialog
+        open={openDialogId === "news2-early-warning"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("NEWS2 Early Warning")}
+      />
+      <PkpdTargetDialog
+        open={openDialogId === "pkpd-target-attainment"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PK/PD Target Attainment")}
+      />
+      <LiverFibrosisDialog
+        open={openDialogId === "liver-fibrosis-scores"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Liver Fibrosis Scores")}
+      />
+      <InsulinTddDialog
+        open={openDialogId === "insulin-tdd-rules"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Insulin TDD Rules")}
+      />
+      <PhqGadDialog
+        open={openDialogId === "phq9-gad7-severity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("PHQ-9 / GAD-7 Severity")}
+      />
+      <RumackMatthewDialog
+        open={openDialogId === "acetaminophen-rumack-matthew"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Acetaminophen Rumack-Matthew")}
+      />
+      <Abcd2HasBledCapriniDialog
+        open={openDialogId === "abcd2-hasbled-caprini"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ABCD2 / HAS-BLED / Caprini")}
       />
     </>
   );

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computePhq9, computeGad7, computePhq2 } from "../src/lib/phq9-gad7-severity-calc";
+const a = computePhq9({ score: 12 });
+assert.ok(a.ok && a.band === "moderate");
+const b = computeGad7({ score: 8 });
+assert.ok(b.ok && b.band === "mild");
+const c = computePhq2({ score: 3 });
+assert.ok(c.ok && c.band.startsWith("positive"));
+assert.ok(!computePhq9({ score: 28 }).ok);
+console.log("1/1 phq9-gad7-severity-calc tests passed.");

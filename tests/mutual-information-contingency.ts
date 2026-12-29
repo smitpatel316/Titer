@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeMutualInformation, parseCountMatrixText } from "../src/stats/grouped/mutual-information-contingency";
+const r = computeMutualInformation({ counts: [[10, 0], [0, 10]] });
+assert.ok(r.ok && Math.abs(r.miBits - 1) < 1e-12 && Math.abs(r.normalizedMi - 1) < 1e-12);
+const ind = computeMutualInformation({ counts: [[5, 5], [5, 5]] });
+assert.ok(ind.ok && Math.abs(ind.miBits) < 1e-12);
+const p = parseCountMatrixText("10,0\n0,10");
+assert.ok(p.ok && p.counts.length === 2);
+assert.ok(!parseCountMatrixText("NaN,0\n0,10").ok);
+assert.ok(!computeMutualInformation({ counts: [[1, -1], [0, 10]] }).ok);
+console.log("1/1 mutual-information-contingency tests passed.");

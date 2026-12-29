@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeEffectiveSampleSize, parseWeightsText } from "../src/stats/column/effective-sample-size-weights";
+const eq = computeEffectiveSampleSize({ weights: [1, 1, 1, 1] });
+assert.ok(eq.ok && eq.ess === 4 && eq.designEffect === 1);
+const r = computeEffectiveSampleSize({ weights: [3, 1] });
+assert.ok(r.ok && Math.abs(r.ess - 1.6) < 1e-12);
+const p = parseWeightsText("weight\n3\n1");
+assert.ok(p.ok && p.weights.length === 2);
+assert.ok(!parseWeightsText("NaN\n1").ok);
+assert.ok(!computeEffectiveSampleSize({ weights: [0, 0] }).ok);
+console.log("1/1 effective-sample-size-weights tests passed.");

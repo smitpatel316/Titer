@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.41.0",
+    title: "Titer 2.41.0 \u2014 Scientific Workbench grows to 448 tools (Batches 120-123)",
+    items: [
+      "The Scientific Workbench hub of 448 tools adds 16 new calculators \u2014 prediction error metrics, Seahorse OCR bioenergetics, cleanroom ISO class/GMP grade and NEWS2 early warning score (Batch 120); mutual information, DNA library molarity, PK/PD target attainment and liver fibrosis score bands (121); effective sample size for weights, CFSE division index, insulin TDD rules and PHQ-9/GAD-7 severity bands (122); partial correlation, Annexin V apoptosis quadrants, acetaminophen Rumack-Matthew and ABCD2/HAS-BLED/Caprini risk bands (123) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 189 drain fixes ride along: corrupt first data rows are no longer swallowed as headers, extreme-scale inputs compute instead of overflowing or underflowing (Diebold-Mariano, Ljung-Box/ARCH, Chow, Theil-Sen, D'Agostino-Pearson, meta-heterogeneity, Breusch-Pagan/White, Jarque-Bera), Jonckheere-Terpstra gains continuity/tie corrections, Kendall tau is tie-adjusted tau-b, zero-valid lab endpoints are accepted, small nonzero results no longer display as zero, and clinical score typing (MELD dialysis, MELD-Na) is validated.",
+    ],
+  },
+  {
     version: "2.40.0",
     title: "Titer 2.40.0 \u2014 Scientific Workbench grows to 432 tools (Batches 116-119)",
     items: [

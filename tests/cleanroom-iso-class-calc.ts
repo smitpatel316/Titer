@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeIsoClass05, computeIsoClass5, computeGmpGradeCfu } from "../src/lib/cleanroom-iso-class-calc";
+const a = computeIsoClass05({ particlesPerM3: 3520 });
+assert.ok(a.ok && a.isoClass === 5);
+const b = computeIsoClass5({ particlesPerM3: 2930 });
+assert.ok(b.ok && b.isoClass === 7);
+const c = computeGmpGradeCfu({ cfuPerM3: 10 });
+assert.ok(c.ok && c.grade === "Grade B");
+assert.ok(!computeIsoClass05({ particlesPerM3: -1 }).ok);
+console.log("1/1 cleanroom-iso-class-calc tests passed.");
