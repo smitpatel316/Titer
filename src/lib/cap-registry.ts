@@ -712,6 +712,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/contingency/additive-interaction-reri.ts:parseReriText": "one pasted panel table/list",
   "src/lib/frap-recovery-diffusion-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/residual-solvent-pde-limit-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/grouped/total-deviation-index.ts:parsePairedDeltaText": "one pasted panel table/list",
+  "src/stats/column/measurement-uncertainty-gum.ts:parseUncertaintyText": "one pasted panel table/list",
+  "src/lib/calcium-imaging-dff-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/exosome-isolation-yield-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

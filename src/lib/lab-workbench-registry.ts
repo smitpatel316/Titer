@@ -3090,6 +3090,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "ICH Q3C residual-solvent option 1 and dose-based ppm limits from a PDE, plus measured exposure as % of PDE.",
     keywords: ["residual solvent", "ich q3c", "pde", "ppm limit", "option 1", "exposure"],
   },
+  {
+    id: "total-deviation-index",
+    title: "Total Deviation Index & Coverage Probability",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Method-agreement total deviation index TDI90/TDI95 and coverage probability P(|diff| <= delta) with Wilson CI.",
+    keywords: ["total deviation index", "tdi", "coverage probability", "method agreement", "bland altman"],
+  },
+  {
+    id: "measurement-uncertainty-gum",
+    title: "GUM Measurement Uncertainty Budget",
+    category: "Publishing & QC",
+    kind: "panel",
+    description: "GUM combined standard uncertainty from component budgets (std/rectangular/triangular, sensitivity coefficients) with k=2 expanded uncertainty.",
+    keywords: ["gum", "measurement uncertainty", "uncertainty budget", "expanded uncertainty", "metrology", "qc"],
+  },
+  {
+    id: "calcium-imaging-dff",
+    title: "Calcium Imaging deltaF/F0, SNR & Bleach Correction",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Calcium-imaging deltaF/F0, peak SNR against baseline SD, and single-exponential photobleach correction.",
+    keywords: ["calcium imaging", "deltaf/f0", "gcamp", "snr", "photobleaching", "fluorescence"],
+  },
+  {
+    id: "exosome-isolation-yield",
+    title: "Exosome Concentration, Recovery & Purity",
+    category: "Molecular & Wet Lab",
+    kind: "dialog",
+    description: "Exosome particle concentration from NTA dilution, isolation recovery yield, and particle:protein purity ratio.",
+    keywords: ["exosome", "extracellular vesicle", "nta", "recovery yield", "purity", "particle protein ratio"],
+  },
 ];
 
 export function searchWorkbenchTools(

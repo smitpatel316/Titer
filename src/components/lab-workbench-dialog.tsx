@@ -254,6 +254,10 @@ import { BoschlooExactTestPanel } from "./boschloo-exact-test-panel";
 import { AdditiveInteractionReriPanel } from "./additive-interaction-reri-panel";
 import { FrapRecoveryDiffusionDialog } from "./frap-recovery-diffusion-dialog";
 import { ResidualSolventPdeLimitDialog } from "./residual-solvent-pde-limit-dialog";
+import { TotalDeviationIndexPanel } from "./total-deviation-index-panel";
+import { MeasurementUncertaintyGumPanel } from "./measurement-uncertainty-gum-panel";
+import { CalciumImagingDffDialog } from "./calcium-imaging-dff-dialog";
+import { ExosomeIsolationYieldDialog } from "./exosome-isolation-yield-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -682,6 +686,10 @@ export function LabWorkbenchDialog({
         return <BoschlooExactTestPanel onCreateTable={createTable("Boschloo Exact Test")} />;
       case "additive-interaction-reri":
         return <AdditiveInteractionReriPanel onCreateTable={createTable("Additive Interaction RERI")} />;
+      case "total-deviation-index":
+        return <TotalDeviationIndexPanel onCreateTable={createTable("Total Deviation Index")} />;
+      case "measurement-uncertainty-gum":
+        return <MeasurementUncertaintyGumPanel onCreateTable={createTable("GUM Uncertainty Budget")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1822,6 +1830,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "residual-solvent-pde-limit"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Residual Solvent PDE Limit")}
+      />
+      <CalciumImagingDffDialog
+        open={openDialogId === "calcium-imaging-dff"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Calcium Imaging deltaF/F0")}
+      />
+      <ExosomeIsolationYieldDialog
+        open={openDialogId === "exosome-isolation-yield"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Exosome Isolation Yield")}
       />
     </>
   );

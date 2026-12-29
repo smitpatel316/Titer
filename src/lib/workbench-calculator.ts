@@ -394,6 +394,11 @@ import { computeReri } from "../stats/contingency/additive-interaction-reri";
 import { computeFrapDiffusion, computeFrapMobileFraction, computeFrapRecovery } from "./frap-recovery-diffusion-calc";
 import { computeSolventOption1Limit, computeSolventDoseLimit, computeSolventExposure } from "./residual-solvent-pde-limit-calc";
 
+import { computeTotalDeviationIndex } from "../stats/grouped/total-deviation-index";
+import { computeGumBudget } from "../stats/column/measurement-uncertainty-gum";
+import { computeDeltaFF0, computeCalciumSnr, computeBleachCorrection } from "./calcium-imaging-dff-calc";
+import { computeExosomeConcentration, computeExosomeRecovery, computeExosomePurity } from "./exosome-isolation-yield-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1843,6 +1848,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "additive-interaction-reri": { groups: { '00': { cases: 10, total: 1000 }, '10': { cases: 30, total: 1000 }, '01': { cases: 40, total: 1000 }, '11': { cases: 100, total: 1000 } } },
   "frap-recovery-diffusion": { mode: "diffusion", halfTimeS: 5 },
   "residual-solvent-pde-limit": { mode: "option1-limit", pdeMgDay: 8.9 },
+  "total-deviation-index": { x: [10,20,30,40,50,60,70,80,90,100], y: [10.5,19,31.5,39.5,52,58,71,78.5,90,103], delta: 2 },
+  "measurement-uncertainty-gum": { components: [{ name: 'repeatability', value: 0.3 }, { name: 'calibration', value: 0.4 }] },
+  "calcium-imaging-dff": { mode: "dff", fluorescence: 150 },
+  "exosome-isolation-yield": { mode: "concentration", measuredPerMl: 1000000000 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3139,6 +3148,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "dose-limit") return computeSolventDoseLimit(input as never);
         if (mode === "exposure") return computeSolventExposure(input as never);
         return computeSolventOption1Limit(input as never);
+      }
+      case "total-deviation-index": return computeTotalDeviationIndex(input as never);
+      case "measurement-uncertainty-gum": return computeGumBudget(input as never);
+      case "calcium-imaging-dff": {
+        const mode = modeOf(input, ["dff", "snr", "bleach-correction"], "dff");
+        if (mode === "snr") return computeCalciumSnr(input as never);
+        if (mode === "bleach-correction") return computeBleachCorrection(input as never);
+        return computeDeltaFF0(input as never);
+      }
+      case "exosome-isolation-yield": {
+        const mode = modeOf(input, ["concentration", "recovery", "purity"], "concentration");
+        if (mode === "recovery") return computeExosomeRecovery(input as never);
+        if (mode === "purity") return computeExosomePurity(input as never);
+        return computeExosomeConcentration(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

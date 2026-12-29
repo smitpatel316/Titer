@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDeltaFF0, computeCalciumSnr, computeBleachCorrection } from "../src/lib/calcium-imaging-dff-calc";
+const d = computeDeltaFF0({ fluorescence: 150 });
+assert.ok(d.ok && d.dff === 0.5);
+const s = computeCalciumSnr({ peakDff: 0.5 });
+assert.ok(s.ok && s.snr === 10);
+const b = computeBleachCorrection({ tauS: 120 });
+assert.ok(b.ok && Math.abs(b.corrected - 197.85) < 0.05);
+assert.ok(!computeBleachCorrection({ tauS: 1, timeS: 100 }).ok);
+console.log("1/1 calcium-imaging-dff-calc tests passed.");

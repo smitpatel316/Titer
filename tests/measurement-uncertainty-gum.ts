@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeGumBudget, parseUncertaintyText } from "../src/stats/column/measurement-uncertainty-gum";
+const r = computeGumBudget({ components: [{ name: "repeatability", value: 0.3 }, { name: "calibration", value: 0.4 }] });
+assert.ok(r.ok && Math.abs(r.combined - 0.5) < 1e-12 && Math.abs(r.expandedK2 - 1) < 1e-12);
+assert.ok(r.ok && Math.abs(r.contributions[0].pct - 36) < 1e-9 && Math.abs(r.contributions[1].pct - 64) < 1e-9);
+const rect = computeGumBudget({ components: [{ name: "temperature", value: Math.sqrt(3), distribution: "rect" }] });
+assert.ok(rect.ok && Math.abs(rect.combined - 1) < 1e-12);
+const p = parseUncertaintyText("repeatability,0.3\ncalibration,0.4,1,std");
+assert.ok(p.ok && p.components.length === 2);
+assert.ok(!parseUncertaintyText("x,0.3,1,gaussian").ok);
+console.log("1/1 measurement-uncertainty-gum tests passed.");
