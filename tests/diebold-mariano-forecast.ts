@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeDieboldMariano, parseLossDiffText } from "../src/stats/column/diebold-mariano-forecast";
+const r = computeDieboldMariano({ values: Array.from({ length: 30 }, (_, i) => 0.2 + (i % 3) * 0.02) });
+assert.ok(r.ok && r.dm > 5 && r.p < 0.001 && Math.abs(r.meanDiff - 0.22) < 1e-9);
+const sym = computeDieboldMariano({ values: Array.from({ length: 20 }, (_, i) => (i % 2 ? -0.2 : 0.2)) });
+assert.ok(sym.ok && Math.abs(sym.meanDiff) < 1e-12 && sym.p > 0.9);
+const p = parseLossDiffText("d\n0.1 0.2 0.1 0.3 0.2 0.1 0.2 0.3 0.1 0.2");
+assert.ok(p.ok && p.values.length === 10);
+assert.ok(!computeDieboldMariano({ values: Array(20).fill(0.2) }).ok);
+console.log("1/1 diebold-mariano-forecast tests passed.");

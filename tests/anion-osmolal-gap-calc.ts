@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAnionGap, computeCalculatedOsmolality, computeOsmolalGap } from "../src/lib/anion-osmolal-gap-calc";
+const ag = computeAnionGap({ sodium: 140, chloride: 100, bicarbonate: 24, albuminGdl: 2 });
+assert.ok(ag.ok && ag.anionGap === 16 && ag.correctedGap === 21);
+const osm = computeCalculatedOsmolality({ sodium: 140, glucoseMgDl: 90, bunMgDl: 14 });
+assert.ok(osm.ok && Math.abs(osm.calculatedOsm - 290) < 1e-9);
+const gap = computeOsmolalGap({ measuredOsm: 310, calculatedOsm: 290 });
+assert.ok(gap.ok && gap.osmolalGap === 20);
+assert.ok(!computeAnionGap({ sodium: 0 }).ok);
+console.log("1/1 anion-osmolal-gap-calc tests passed.");

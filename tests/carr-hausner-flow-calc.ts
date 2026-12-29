@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCarrHausner, computeAngleOfRepose, computeTappedFromCarr } from "../src/lib/carr-hausner-flow-calc";
+const f = computeCarrHausner({ tappedDensity: 0.625, bulkDensity: 0.5 });
+assert.ok(f.ok && Math.abs(f.carrIndex - 20) < 1e-12 && Math.abs(f.hausnerRatio - 1.25) < 1e-12);
+const a = computeAngleOfRepose({ pileHeightCm: 5, pileRadiusCm: 5 });
+assert.ok(a.ok && Math.abs(a.angleDeg - 45) < 1e-12);
+const t = computeTappedFromCarr({ carrIndexPct: 20, bulkDensity: 0.5 });
+assert.ok(t.ok && Math.abs(t.tappedDensity - 0.625) < 1e-12);
+assert.ok(!computeCarrHausner({ tappedDensity: 0.4, bulkDensity: 0.5 }).ok);
+console.log("1/1 carr-hausner-flow-calc tests passed.");

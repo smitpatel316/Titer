@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand } from "../src/lib/moisture-water-activity-calc";
+const lod = computeLossOnDrying({ finalWeightG: 9.8, initialWeightG: 10 });
+assert.ok(lod.ok && Math.abs(lod.lodPct - 2) < 1e-12);
+const dry = computeDryBasisMoisture({ wetBasisPct: 20 });
+assert.ok(dry.ok && Math.abs(dry.dryBasisPct - 25) < 1e-12);
+const aw = computeWaterActivityBand({ waterActivity: 0.85 });
+assert.ok(aw.ok && aw.band.includes("moulds"));
+assert.ok(!computeWaterActivityBand({ waterActivity: 1.2 }).ok);
+console.log("1/1 moisture-water-activity-calc tests passed.");

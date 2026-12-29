@@ -12,7 +12,7 @@ export function parseCountMatrixText(raw: string): Result<{ counts: number[][] }
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.some((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid count.` };
     }
     counts.push(parts.map(Number));
@@ -41,6 +41,7 @@ export function computeDeseqSizeFactors(input: { counts: number[][] }): Result<D
   if (counts.length > 50000) return { ok: false, error: "At most 50000 genes are supported." };
   const samples = counts[0]?.length ?? 0;
   if (samples < 2) return { ok: false, error: "Provide at least 2 sample columns." };
+  if (samples > 10000) return { ok: false, error: "At most 10000 sample columns are supported." };
   if (counts.some((row) => !Array.isArray(row) || row.length !== samples
     || row.some((v) => !Number.isFinite(v) || v < 0))) {
     return { ok: false, error: "Counts must be a rectangular matrix of non-negative numbers." };

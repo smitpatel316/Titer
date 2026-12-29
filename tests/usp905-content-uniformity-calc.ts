@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeContentUniformityAv, computeMaxSdForAv, computeUnitDeviation } from "../src/lib/usp905-content-uniformity-calc";
+const av = computeContentUniformityAv({ meanPct: 100, sdPct: 2, n: 10 });
+assert.ok(av.ok && Math.abs(av.acceptanceValue - 4.8) < 1e-12 && av.passesL1);
+const off = computeContentUniformityAv({ meanPct: 97, sdPct: 2, n: 10 });
+assert.ok(off.ok && Math.abs(off.acceptanceValue - 6.3) < 1e-12);
+const msd = computeMaxSdForAv({ meanPct: 100, n: 10 });
+assert.ok(msd.ok && Math.abs(msd.maxSdPct - 6.25) < 1e-12);
+const unit = computeUnitDeviation({ unitPct: 130 });
+assert.ok(unit.ok && !unit.withinStage2 && Math.abs(unit.deviationPct - 30) < 1e-12);
+assert.ok(!computeContentUniformityAv({ meanPct: 100, n: 12 }).ok);
+console.log("1/1 usp905-content-uniformity-calc tests passed.");

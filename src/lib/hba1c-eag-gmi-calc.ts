@@ -21,6 +21,7 @@ export function computeEstimatedAverageGlucose(input: { hba1cPct: number }): Res
     return { ok: false, error: "HbA1c must be in (0, 25] %." };
   }
   const eagMgDl = 28.7 * a1c - 46.7;
+  if (!(eagMgDl > 0)) return { ok: false, error: "HbA1c is below the ADAG equation's valid range (eAG would not be positive)." };
   const eagMmolL = eagMgDl * 0.0555;
   if (![eagMgDl, eagMmolL].every(Number.isFinite)) return { ok: false, error: NOT_FINITE };
   return { ok: true, eagMgDl, eagMmolL, tableData: {

@@ -419,6 +419,26 @@ import { computeDeseqSizeFactors } from "../stats/column/deseq-median-ratio";
 import { computeHer2Ratio, computeHer2CopyBand, computeAmplifiedFraction } from "./her2-fish-ratio-calc";
 import { computeSuv, computeSul, computePercistThreshold } from "./pet-suv-percist-calc";
 
+import { computeLjungBoxArch } from "../stats/column/ljung-box-arch";
+import { computeMethylationBetaM } from "../stats/column/dna-methylation-beta-mvalue";
+import { computeContentUniformityAv, computeMaxSdForAv, computeUnitDeviation } from "./usp905-content-uniformity-calc";
+import { computeMeld, computeMeldNa, computeChildPughClass } from "./child-pugh-meld-calc";
+
+import { computeChowBreak } from "../stats/column/chow-structural-break";
+import { computeVariantAlleleFrequency } from "../stats/column/variant-allele-frequency";
+import { computeCarrHausner, computeAngleOfRepose, computeTappedFromCarr } from "./carr-hausner-flow-calc";
+import { computeAnionGap, computeCalculatedOsmolality, computeOsmolalGap } from "./anion-osmolal-gap-calc";
+
+import { computeDieboldMariano } from "../stats/column/diebold-mariano-forecast";
+import { computeCopyNumberLog2 } from "../stats/column/copy-number-log2ratio";
+import { computeFriability, computeTabletTensileStrength, computeTabletWeightDeviation } from "./tablet-friability-calc";
+import { computeCorrectedSodium, computeCorrectedCalcium, computeFreeWaterDeficit } from "./corrected-electrolytes-calc";
+
+import { computeHartungKnapp } from "../stats/column/hartung-knapp-meta";
+import { computeFrip } from "../stats/column/atac-chip-frip";
+import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand } from "./moisture-water-activity-calc";
+import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "./aa-gradient-pf-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1888,6 +1908,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "deseq-median-ratio": { counts: [[100, 200], [50, 100], [10, 20], [1000, 2000]] },
   "her2-fish-ratio": { mode: "ratio", her2PerCell: 6 },
   "pet-suv-percist": { mode: "suv", activityKbqMl: 10 },
+  "ljung-box-arch": { values: [0.42,-0.18,0.31,-0.55,0.12,0.68,-0.24,0.05,-0.37,0.49,-0.61,0.22,0.14,-0.08,0.53,-0.44,0.29,-0.16,0.71,-0.33,0.09,-0.27,0.46,-0.52] },
+  "dna-methylation-beta-mvalue": { sites: [{ caseBeta: 0.8, controlBeta: 0.2 }, { caseBeta: 0.75, controlBeta: 0.25 }, { caseBeta: 0.3, controlBeta: 0.32 }, { caseBeta: 0.1, controlBeta: 0.6 }] },
+  "usp905-content-uniformity": { mode: "acceptance-value", meanPct: 100 },
+  "child-pugh-meld": { mode: "meld", bilirubinMgDl: 2 },
+  "chow-structural-break": { points: [{x:1,y:2.1,regime:0},{x:2,y:3.9,regime:0},{x:3,y:6.2,regime:0},{x:4,y:7.8,regime:0},{x:5,y:10.1,regime:0},{x:1,y:5.2,regime:1},{x:2,y:7.1,regime:1},{x:3,y:8.9,regime:1},{x:4,y:11.2,regime:1},{x:5,y:12.8,regime:1}] },
+  "variant-allele-frequency": { variants: [{ alt: 25, ref: 75 }, { alt: 48, ref: 52 }, { alt: 5, ref: 95 }] },
+  "carr-hausner-flow": { mode: "carr-hausner", tappedDensity: 0.625 },
+  "anion-osmolal-gap": { mode: "anion-gap", sodium: 140 },
+  "diebold-mariano-forecast": { values: [0.21,0.18,0.25,0.12,0.3,0.16,0.22,0.19,0.27,0.14,0.24,0.2,0.17,0.26,0.13,0.23,0.21,0.15,0.28,0.18] },
+  "copy-number-log2ratio": { segments: [{ log2Ratio: 1.4, lengthKb: 500 }, { log2Ratio: 0.05, lengthKb: 2000 }, { log2Ratio: -1.2, lengthKb: 300 }, { log2Ratio: 0.4, lengthKb: 800 }] },
+  "tablet-friability-qc": { mode: "friability", finalWeightG: 6.45 },
+  "corrected-electrolytes": { mode: "corrected-sodium", sodium: 130 },
+  "hartung-knapp-meta": { studies: [{ effect: 0.5, se: 0.1 }, { effect: 0.3, se: 0.15 }, { effect: 0.7, se: 0.2 }, { effect: 0.45, se: 0.12 }, { effect: 0.6, se: 0.18 }] },
+  "atac-chip-frip": { samples: [{ readsInPeaks: 8000000, totalReads: 20000000 }, { readsInPeaks: 6000000, totalReads: 18000000 }] },
+  "moisture-water-activity": { mode: "loss-on-drying", finalWeightG: 9.8 },
+  "aa-gradient-pf-ratio": { mode: "aa-gradient", pao2MmHg: 80 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3254,6 +3290,62 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "sul") return computeSul(input as never);
         if (mode === "percist") return computePercistThreshold(input as never);
         return computeSuv(input as never);
+      }
+      case "ljung-box-arch": return computeLjungBoxArch(input as never);
+      case "dna-methylation-beta-mvalue": return computeMethylationBetaM(input as never);
+      case "usp905-content-uniformity": {
+        const mode = modeOf(input, ["acceptance-value", "max-sd", "unit-deviation"], "acceptance-value");
+        if (mode === "max-sd") return computeMaxSdForAv(input as never);
+        if (mode === "unit-deviation") return computeUnitDeviation(input as never);
+        return computeContentUniformityAv(input as never);
+      }
+      case "child-pugh-meld": {
+        const mode = modeOf(input, ["meld", "meld-na", "child-pugh"], "meld");
+        if (mode === "meld-na") return computeMeldNa(input as never);
+        if (mode === "child-pugh") return computeChildPughClass(input as never);
+        return computeMeld(input as never);
+      }
+      case "chow-structural-break": return computeChowBreak(input as never);
+      case "variant-allele-frequency": return computeVariantAlleleFrequency(input as never);
+      case "carr-hausner-flow": {
+        const mode = modeOf(input, ["carr-hausner", "angle-of-repose", "tapped-from-carr"], "carr-hausner");
+        if (mode === "angle-of-repose") return computeAngleOfRepose(input as never);
+        if (mode === "tapped-from-carr") return computeTappedFromCarr(input as never);
+        return computeCarrHausner(input as never);
+      }
+      case "anion-osmolal-gap": {
+        const mode = modeOf(input, ["anion-gap", "calculated-osmolality", "osmolal-gap"], "anion-gap");
+        if (mode === "calculated-osmolality") return computeCalculatedOsmolality(input as never);
+        if (mode === "osmolal-gap") return computeOsmolalGap(input as never);
+        return computeAnionGap(input as never);
+      }
+      case "diebold-mariano-forecast": return computeDieboldMariano(input as never);
+      case "copy-number-log2ratio": return computeCopyNumberLog2(input as never);
+      case "tablet-friability-qc": {
+        const mode = modeOf(input, ["friability", "tensile-strength", "weight-deviation"], "friability");
+        if (mode === "tensile-strength") return computeTabletTensileStrength(input as never);
+        if (mode === "weight-deviation") return computeTabletWeightDeviation(input as never);
+        return computeFriability(input as never);
+      }
+      case "corrected-electrolytes": {
+        const mode = modeOf(input, ["corrected-sodium", "corrected-calcium", "water-deficit"], "corrected-sodium");
+        if (mode === "corrected-calcium") return computeCorrectedCalcium(input as never);
+        if (mode === "water-deficit") return computeFreeWaterDeficit(input as never);
+        return computeCorrectedSodium(input as never);
+      }
+      case "hartung-knapp-meta": return computeHartungKnapp(input as never);
+      case "atac-chip-frip": return computeFrip(input as never);
+      case "moisture-water-activity": {
+        const mode = modeOf(input, ["loss-on-drying", "dry-basis", "water-activity"], "loss-on-drying");
+        if (mode === "dry-basis") return computeDryBasisMoisture(input as never);
+        if (mode === "water-activity") return computeWaterActivityBand(input as never);
+        return computeLossOnDrying(input as never);
+      }
+      case "aa-gradient-pf-ratio": {
+        const mode = modeOf(input, ["aa-gradient", "pf-ratio", "oxygenation-index"], "aa-gradient");
+        if (mode === "pf-ratio") return computePfRatio(input as never);
+        if (mode === "oxygenation-index") return computeOxygenationIndex(input as never);
+        return computeAaGradient(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

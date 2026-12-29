@@ -70,7 +70,7 @@ export function computePercistThreshold(input: {
     return { ok: false, error: "Lesion SULpeak and liver SULmean must be positive; SD non-negative." };
   }
   const threshold = 1.5 * liverMean + 2 * liverSd;
-  const measurable = lesion > threshold;
+  const measurable = lesion >= threshold;
   if (!Number.isFinite(threshold)) return { ok: false, error: NOT_FINITE };
   return { ok: true, threshold, measurable, tableData: {
     columns: ["PERCIST measurability threshold", "Value"],

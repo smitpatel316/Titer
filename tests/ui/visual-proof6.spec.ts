@@ -6,6 +6,11 @@ import { expect, test, type Page } from "./fixtures";
 // the note (100 clustered items); the ridgeline top crown is inside its
 // axis range; XY density pools replicates (bimodal A); MV density draws
 // only the chosen variable. Fixture: visual-proof6.html?view=.
+// Cold Vite transform of the Plotly fixture can exceed the default
+// 60s test timeout on the first goto (2.38.0 gate: 4 such timeouts,
+// all passing on a warm rerun). Give this spec room up front.
+test.describe.configure({ timeout: 240_000 });
+
 const open = async (page: Page, view: string) => {
   await page.setViewportSize({ width: 1100, height: 750 });
   await page.goto(`/tests/ui/visual-proof6.html?view=${view}`);

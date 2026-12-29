@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "../src/lib/aa-gradient-pf-calc";
+const aa = computeAaGradient({ pao2MmHg: 80 });
+assert.ok(aa.ok && Math.abs(aa.alveolarPo2 - (0.21 * 713 - 50)) < 1e-9);
+const pf = computePfRatio({ pao2MmHg: 80, fio2: 0.4 });
+assert.ok(pf.ok && pf.pfRatio === 200 && pf.band.includes("moderate"));
+const oi = computeOxygenationIndex({ meanAirwayPressureCmH2o: 15, fio2: 0.6, pao2MmHg: 90 });
+assert.ok(oi.ok && Math.abs(oi.oxygenationIndex - 10) < 1e-12);
+assert.ok(!computePfRatio({ pao2MmHg: 80, fio2: 1.5 }).ok);
+console.log("1/1 aa-gradient-pf-calc tests passed.");

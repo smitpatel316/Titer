@@ -39,6 +39,14 @@ export interface WhatsNewEntry {
 /** The news, newest first. */
 export const WHAT_S_NEW: WhatsNewEntry[] = [
   {
+    version: "2.39.0",
+    title: "Titer 2.39.0 \u2014 Scientific Workbench grows to 416 tools (Batches 112-115)",
+    items: [
+      "The Scientific Workbench hub of 416 tools adds 16 new calculators \u2014 Ljung-Box/ARCH-LM residual diagnostics, DNA methylation beta/M-values, USP <905> content uniformity and Child-Pugh/MELD scores (Batch 112); Chow structural-break test, variant allele frequency and depth, Carr/Hausner powder flow and anion/osmolal gaps (113); Diebold-Mariano forecast comparison, copy-number log2 segments, tablet friability/tensile strength and corrected electrolytes (114); Hartung-Knapp meta-analysis, ATAC/ChIP FRiP, loss-on-drying/water activity and A-a gradient/P-F ratio (115) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "Sweep 188 fixes ride along: MR-Egger now orients exposure alleles before fitting, a corrupt first DESeq count row is no longer swallowed as a header (sample columns are capped too), HbA1c eAG refuses values that would go negative, PERCIST measurability includes equality with the threshold, and the visual-proof6 spec gets a longer timeout for cold transforms.",
+    ],
+  },
+  {
     version: "2.38.0",
     title: "Titer 2.38.0 \\u2014 Scientific Workbench grows to 400 tools (Batches 108-111)",
     items: [

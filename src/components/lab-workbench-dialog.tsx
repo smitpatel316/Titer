@@ -274,6 +274,22 @@ import { GseaEnrichmentPanel } from "./gsea-enrichment-panel";
 import { DeseqMedianRatioPanel } from "./deseq-median-ratio-panel";
 import { Her2FishRatioDialog } from "./her2-fish-ratio-dialog";
 import { PetSuvPercistDialog } from "./pet-suv-percist-dialog";
+import { LjungBoxArchPanel } from "./ljung-box-arch-panel";
+import { DnaMethylationPanel } from "./dna-methylation-panel";
+import { Usp905ContentUniformityDialog } from "./usp905-content-uniformity-dialog";
+import { ChildPughMeldDialog } from "./child-pugh-meld-dialog";
+import { ChowBreakPanel } from "./chow-break-panel";
+import { VariantAlleleFrequencyPanel } from "./variant-allele-frequency-panel";
+import { CarrHausnerFlowDialog } from "./carr-hausner-flow-dialog";
+import { AnionOsmolalGapDialog } from "./anion-osmolal-gap-dialog";
+import { DieboldMarianoPanel } from "./diebold-mariano-panel";
+import { CopyNumberLog2Panel } from "./copy-number-log2-panel";
+import { TabletFriabilityDialog } from "./tablet-friability-dialog";
+import { CorrectedElectrolytesDialog } from "./corrected-electrolytes-dialog";
+import { HartungKnappPanel } from "./hartung-knapp-panel";
+import { AtacChipFripPanel } from "./atac-chip-frip-panel";
+import { MoistureWaterActivityDialog } from "./moisture-water-activity-dialog";
+import { AaGradientPfDialog } from "./aa-gradient-pf-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -722,6 +738,22 @@ export function LabWorkbenchDialog({
         return <GseaEnrichmentPanel onCreateTable={createTable("GSEA Enrichment Score")} />;
       case "deseq-median-ratio":
         return <DeseqMedianRatioPanel onCreateTable={createTable("DESeq Size Factors")} />;
+      case "ljung-box-arch":
+        return <LjungBoxArchPanel onCreateTable={createTable("Ljung-Box / ARCH-LM Diagnostics")} />;
+      case "dna-methylation-beta-mvalue":
+        return <DnaMethylationPanel onCreateTable={createTable("DNA Methylation Beta / M-Value")} />;
+      case "chow-structural-break":
+        return <ChowBreakPanel onCreateTable={createTable("Chow Structural-Break Test")} />;
+      case "variant-allele-frequency":
+        return <VariantAlleleFrequencyPanel onCreateTable={createTable("Variant Allele Frequency")} />;
+      case "diebold-mariano-forecast":
+        return <DieboldMarianoPanel onCreateTable={createTable("Diebold-Mariano Forecast Comparison")} />;
+      case "copy-number-log2ratio":
+        return <CopyNumberLog2Panel onCreateTable={createTable("Copy-Number Log2 Ratio")} />;
+      case "hartung-knapp-meta":
+        return <HartungKnappPanel onCreateTable={createTable("Hartung-Knapp Meta-Analysis")} />;
+      case "atac-chip-frip":
+        return <AtacChipFripPanel onCreateTable={createTable("ATAC/ChIP FRiP")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1912,6 +1944,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "pet-suv-percist"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("PET SUV / PERCIST")}
+      />
+      <Usp905ContentUniformityDialog
+        open={openDialogId === "usp905-content-uniformity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("USP <905> Content Uniformity")}
+      />
+      <ChildPughMeldDialog
+        open={openDialogId === "child-pugh-meld"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Child-Pugh & MELD")}
+      />
+      <CarrHausnerFlowDialog
+        open={openDialogId === "carr-hausner-flow"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Carr / Hausner Powder Flow")}
+      />
+      <AnionOsmolalGapDialog
+        open={openDialogId === "anion-osmolal-gap"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Anion & Osmolal Gap")}
+      />
+      <TabletFriabilityDialog
+        open={openDialogId === "tablet-friability-qc"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Friability QC")}
+      />
+      <CorrectedElectrolytesDialog
+        open={openDialogId === "corrected-electrolytes"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Corrected Electrolytes")}
+      />
+      <MoistureWaterActivityDialog
+        open={openDialogId === "moisture-water-activity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Moisture & Water Activity")}
+      />
+      <AaGradientPfDialog
+        open={openDialogId === "aa-gradient-pf-ratio"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("A-a Gradient & P/F Ratio")}
       />
     </>
   );

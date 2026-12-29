@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCorrectedSodium, computeCorrectedCalcium, computeFreeWaterDeficit } from "../src/lib/corrected-electrolytes-calc";
+const na = computeCorrectedSodium({ sodium: 130, glucoseMgDl: 600 });
+assert.ok(na.ok && Math.abs(na.correctedNa - 138) < 1e-12);
+const ca = computeCorrectedCalcium({ calciumMgDl: 8, albuminGdl: 2.5 });
+assert.ok(ca.ok && Math.abs(ca.correctedCaMgDl - 9.2) < 1e-12);
+const wd = computeFreeWaterDeficit({ sodium: 154, weightKg: 70 });
+assert.ok(wd.ok && Math.abs(wd.deficitL - 4.2) < 1e-12);
+assert.ok(!computeCorrectedSodium({ sodium: 0 }).ok);
+console.log("1/1 corrected-electrolytes-calc tests passed.");
