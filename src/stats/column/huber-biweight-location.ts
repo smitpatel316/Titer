@@ -42,7 +42,7 @@ export function computeRobustLocation(input: { values: number[] }): Result<Robus
   const scale = Math.max(...values.map((v) => Math.abs(v)));
   if (scale === 0) {
     const tableData: TableData = { columns: ["Robust location", "Value"],
-      rows: [["N", String(n)], ["Mean", "0"], ["Median", "0"], ["Huber M-estimate", "0"], ["Biweight M-estimate", "0"]] };
+      rows: [["N", String(n)], ["Mean", "0"], ["Median", "0"], ["MAD (scaled)", "0"], ["Huber M-estimate (c=1.345)", "0"], ["Biweight M-estimate (c=4.685)", "0"]] };
     return { ok: true, n, mean: 0, median: 0, mad: 0, huber: 0, biweight: 0, tableData };
   }
   const z = values.map((v) => v / scale);
