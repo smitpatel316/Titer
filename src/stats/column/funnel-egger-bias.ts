@@ -52,27 +52,22 @@ export function parseFunnelStudiesText(
 
 function poolMeta(studies: { effect: number; se: number }[]) {
   const k = studies.length;
-  // Scale SEs by their median so weights neither overflow (tiny SE) nor
-  // underflow (huge SE); pooled effects are scale-invariant; Q/C/tauSq/seRe rescale below.
-  const sortedSe = studies.map((s) => s.se).sort((a, b) => a - b);
-  const seScale = sortedSe[Math.floor(k / 2)] || 1;
-  const scaled = studies.map((s) => ({ effect: s.effect, se: s.se / seScale }));
-  const ws = scaled.map((s) => 1 / (s.se * s.se));
+  // Weights normalised by the largest weight (sweep-186): median-scaling
+  // (sweep-184) still overflowed when the SE *ratio* was extreme
+  // (seMin/seMed < 1e-154 => w = Infinity, pooled = NaN; sum of w^2
+  // overflowed at ratio < 1e-77, forcing tauSq = 0). With wNorm in (0, 1]
+  // (wNorm_i = (seMin/se_i)^2): Q = qNorm/seMin^2, C = cNorm/seMin^2, so
+  // tauSq = (qNorm - df*seMin^2)/cNorm and df/Q = df*seMin^2/qNorm.
+  const seMin = Math.min(...studies.map((s) => s.se));
+  const ws = studies.map((s) => (seMin / s.se) ** 2);
   const sumW = ws.reduce((a, b) => a + b, 0);
-  const sumWSq = ws.reduce((a, b) => a + b * b, 0);
-  const pooledFe = scaled.reduce((a, s, i) => a + ws[i] * s.effect, 0) / sumW;
-  // Q/C in scaled units (Q = qScaled / seScale^2, C = cScaled / seScale^2).
-  // Never form seScale^2: it underflows at seScale ~1e-200 (Q,C -> Inf,
-  // tauSq -> NaN) and overflows at ~1e200. tauSq = (qScaled - df*seScale^2)
-  // / cScaled is exact in scaled units; df*seScale^2 under/overflowing to
-  // 0/Inf gives the correct tauSq limit in both directions.
-  const qScaled = scaled.reduce((a, s, i) => a + ws[i] * (s.effect - pooledFe) ** 2, 0);
+  const pooledFe = studies.reduce((a, s, i) => a + ws[i] * s.effect, 0) / sumW;
+  const qNorm = studies.reduce((a, s, i) => a + ws[i] * (s.effect - pooledFe) ** 2, 0);
   const df = k - 1;
-  const cScaled = sumW - sumWSq / sumW;
-  const tauSq = cScaled > 0 ? Math.max(0, (qScaled - df * seScale * seScale) / cScaled) : 0;
-  // I2 = max(0, 1 - df/Q); df/Q = df*seScale^2/qScaled (0/Inf limits correct).
-  const i2Pct = qScaled > 0 ? Math.max(0, 100 * (1 - (df * seScale * seScale) / qScaled)) : 0;
-  const Q = qScaled / (seScale * seScale);
+  const cNorm = ws.reduce((a, w) => a + w * (1 - w / sumW), 0);
+  const tauSq = cNorm > 0 ? Math.max(0, (qNorm - df * seMin * seMin) / cNorm) : 0;
+  const i2Pct = qNorm > 0 ? Math.max(0, 100 * (1 - (df * seMin * seMin) / qNorm)) : 0;
+  const Q = qNorm / (seMin * seMin);
 
   // RE weights 1/(se_i^2 + tauSq), factored by tauSq when present so
   // se_i^2/tauSq under/overflowing gives the correct equal/zero-weight limit.
@@ -84,12 +79,10 @@ function poolMeta(studies: { effect: number; se: number }[]) {
     pooledRe = studies.reduce((a, s, i) => a + wNorm[i] * s.effect, 0) / sumNorm;
     seRe = Math.sqrt(tauSq / sumNorm);
   } else {
-    const wRe = scaled.map((s) => 1 / (s.se * s.se));
-    const sumWRe = wRe.reduce((a, b) => a + b, 0);
-    pooledRe = scaled.reduce((a, s, i) => a + wRe[i] * s.effect, 0) / sumWRe;
-    seRe = seScale / Math.sqrt(sumWRe);
+    pooledRe = pooledFe;
+    seRe = seMin / Math.sqrt(sumW);
   }
-  return { sumW: sumW / (seScale * seScale), pooledFe, Q, i2Pct, tauSq, pooledRe, seRe };
+  return { sumW: sumW / (seMin * seMin), pooledFe, Q, i2Pct, tauSq, pooledRe, seRe };
 }
 
 export type FunnelBiasResult =
@@ -135,11 +128,14 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
 
   const meta = poolMeta(studies);
 
-  // Egger's regression: z_i = y_i / SE_i on precision p_i = 1 / SE_i
+  // Egger's regression z_i = y_i/SE_i on p_i = 1/SE_i, both scaled by seMin
+  // (sweep-186): px = seMin/SE_i in (0, 1], zy = effect_i * px (bounded by
+  // |effect|), intercept' = intercept * seMin. Median scaling overflowed
+  // spp = sum(px^2) when seMed/seMin > 1e154.
   const seSorted = studies.map((s) => s.se).sort((a, b) => a - b);
   const seMed = seSorted[Math.floor(k / 2)];
-  const px = studies.map((s) => seMed / s.se);
-  const zy = studies.map((s) => (s.effect / s.se) * seMed);
+  const px = studies.map((s) => seMin / s.se);
+  const zy = studies.map((s, i) => s.effect * px[i]);
   const pMean = px.reduce((a, b) => a + b, 0) / k;
   const zMean = zy.reduce((a, b) => a + b, 0) / k;
   let spp = 0;
@@ -153,20 +149,20 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
     return { ok: false, error: "Insufficient precision spread for Egger regression." };
   }
   const slope = spz / spp;
-  const eggerIntercept = (zMean - slope * pMean) / seMed;
+  const eggerIntercept = (zMean - slope * pMean) / seMin;
   const rss = zy.reduce((s, y, i) => {
-    const e = y - (eggerIntercept * seMed + slope * px[i]);
+    const e = y - (eggerIntercept * seMin + slope * px[i]);
     return s + e * e;
   }, 0);
   const dfEgger = k - 2;
   const mse = rss / dfEgger;
-  const eggerSe = Math.sqrt(Math.max(0, mse * (1 / k + (pMean * pMean) / spp))) / seMed;
+  const eggerSe = Math.sqrt(Math.max(0, mse * (1 / k + (pMean * pMean) / spp))) / seMin;
   // Perfect fit (rss at roundoff level): a genuine nonzero intercept is
   // infinitely significant (p=0, not p=1), but an intercept that is itself
   // regression roundoff (equal effects => intercept ~1e-15) is zero (p=1).
   const zyScale = Math.max(...zy.map((v) => Math.abs(v)), Math.abs(slope) * Math.max(...px), 1e-300);
   const perfectFit = rss <= k * (1e-12 * zyScale) ** 2;
-  const interceptIsRoundoff = Math.abs(eggerIntercept * seMed) <= 1e-10 * zyScale;
+  const interceptIsRoundoff = Math.abs(eggerIntercept * seMin) <= 1e-10 * zyScale;
   const eggerT = perfectFit
     ? interceptIsRoundoff ? 0 : Math.sign(eggerIntercept) * Infinity
     : eggerSe > 0 ? eggerIntercept / eggerSe : 0;
@@ -190,9 +186,13 @@ export function computeFunnelPublicationBias(studies: FunnelStudy[]): FunnelBias
     for (let j = i + 1; j < k; j++) {
       const dt = tStar[j] - tStar[i];
       const dv = vs[j] - vs[i];
-      const prod = dt * dv;
-      if (prod > 0) concordant++;
-      else if (prod < 0) discordant++;
+      // Sign comparison, not dt*dv: the product underflows to 0 for tiny
+      // differences, silently dropping concordant/discordant pairs
+      // (sweep-186; same fix as copula tau in sweep-184).
+      if (dt !== 0 && dv !== 0) {
+        if ((dt > 0) === (dv > 0)) concordant++;
+        else discordant++;
+      }
       if (dt === 0) tiesT++;
       if (dv === 0) tiesV++;
     }

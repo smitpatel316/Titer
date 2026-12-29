@@ -105,27 +105,40 @@ export function fitMultinomialLogit(xs: number[], ys: number[]): MultinomialLogi
   const counts = new Array<number>(K).fill(0);
   for (const idx of yIdx) counts[idx]++;
 
-  // Exact 1-D separability: if each class occupies a disjoint x-interval
-  // (no class reappears as x increases, no cross-class x ties), the MLE
-  // diverges and any reported coefficients are an arbitrary stopping point.
-  {
-    const order = xs.map((x, i) => ({ x, y: yIdx[i] })).sort((a, b) => a.x - b.x);
-    const seen = new Set<number>();
-    let separable = true;
-    for (let i = 0; i < n; i++) {
-      if (i > 0 && order[i].x === order[i - 1].x && order[i].y !== order[i - 1].y) separable = false;
-      if (i > 0 && order[i].y !== order[i - 1].y && seen.has(order[i].y)) separable = false;
-      seen.add(order[i].y);
-    }
-    if (separable) {
-      return {
-        ok: false,
-        error: "Classes are perfectly separated by x; multinomial MLE coefficients diverge (no finite fit).",
-      };
-    }
-  }
   if (n > 10000 || K > 20) {
     return { ok: false, error: "At most 10000 observations and 20 classes are supported." };
+  }
+  // Exact 1-D (quasi-)separability (sweep-186): if some threshold value v
+  // has disjoint class sets strictly below and strictly above it, a subset
+  // of classes is separated from the rest (boundary ties at v included:
+  // A=[0,1], B=[1,2], C=[2,3] is quasi-separated, sup ll finite but the MLE
+  // still diverges). The sweep-184 check required no cross-class x ties, so
+  // quasi-separated data fell through to an arbitrary optimizer stopping
+  // point once the gradient decayed below the convergence threshold.
+  {
+    const byValue = new Map<number, Map<number, number>>();
+    for (let i = 0; i < n; i++) {
+      if (!byValue.has(xs[i])) byValue.set(xs[i], new Map());
+      const m = byValue.get(xs[i])!;
+      m.set(yIdx[i], (m.get(yIdx[i]) ?? 0) + 1);
+    }
+    const values = [...byValue.keys()].sort((a, b) => a - b);
+    const rightCounts = [...counts];
+    const left = new Set<number>();
+    for (const v of values) {
+      for (const [cls, c] of byValue.get(v)!) rightCounts[cls] -= c;
+      const rightDisjoint =
+        left.size > 0 &&
+        rightCounts.some((c) => c > 0) &&
+        ![...left].some((cls) => rightCounts[cls] > 0);
+      if (rightDisjoint) {
+        return {
+          ok: false,
+          error: "Classes are (quasi-)separated by x; multinomial MLE coefficients diverge (no finite fit).",
+        };
+      }
+      for (const cls of byValue.get(v)!.keys()) left.add(cls);
+    }
   }
   // Scale-safe standardization: the old absolute sx floor (1e-12) refused
   // x on a 1e-13 scale, and raw mean/variance overflow at |x| ~1e200.
