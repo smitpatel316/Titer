@@ -12,7 +12,7 @@ export function parseResidualText(raw: string): Result<{ values: number[] }> {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (/^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t))) {
-      if (i === 0 && /^[a-z]/i.test(t)) continue;
+      if (i === 0 && /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t)) continue;
       return { ok: false, error: `Value ${i + 1} is invalid.` };
     }
     values.push(Number(t));
@@ -22,34 +22,34 @@ export function parseResidualText(raw: string): Result<{ values: number[] }> {
 }
 
 function olsR2(predictors: number[][], target: number[]): number | null {
-  const cols = [target.map(() => 1), ...predictors];
-  const p = cols.length;
+  // R2 of target on predictors + intercept, via Gram-Schmidt projection of
+  // the centred target onto centred predictor columns. Collinear/duplicate
+  // lag columns are skipped instead of making normal equations singular,
+  // and the projection form keeps R2 inside [0, 1].
   const n = target.length;
-  const a: number[][] = Array.from({ length: p }, (_, i) =>
-    Array.from({ length: p + 1 }, (_, j) =>
-      j < p
-        ? cols[i].reduce((s, v, k) => s + v * cols[j][k], 0)
-        : cols[i].reduce((s, v, k) => s + v * target[k], 0)));
-  for (let i = 0; i < p; i++) {
-    let piv = i;
-    for (let r = i + 1; r < p; r++) if (Math.abs(a[r][i]) > Math.abs(a[piv][i])) piv = r;
-    if (Math.abs(a[piv][i]) < 1e-300) return null;
-    [a[i], a[piv]] = [a[piv], a[i]];
-    for (let r = 0; r < p; r++) {
-      if (r === i) continue;
-      const f = a[r][i] / a[i][i];
-      for (let c = i; c <= p; c++) a[r][c] -= f * a[i][c];
-    }
-  }
-  const beta = a.map((row, i) => row[p] / row[i]);
-  const mean = target.reduce((s, v) => s + v, 0) / n;
-  const sst = target.reduce((s, v) => s + (v - mean) ** 2, 0);
+  const mean = target.reduce((a, b) => a + b, 0) / n;
+  const y = target.map((v) => v - mean);
+  const sst = y.reduce((a, v) => a + v * v, 0);
   if (!(sst > 0)) return null;
-  const sse = target.reduce((s, v, k) => {
-    const fit = cols.reduce((f, col, j) => f + beta[j] * col[k], 0);
-    return s + (v - fit) ** 2;
-  }, 0);
-  return 1 - sse / sst;
+  const basis: number[][] = [];
+  let explained = 0;
+  for (const col of predictors) {
+    const cm = col.reduce((a, b) => a + b, 0) / n;
+    let v = col.map((x) => x - cm);
+    const origNorm = Math.sqrt(v.reduce((a, x) => a + x * x, 0));
+    if (!(origNorm > 0)) continue;
+    for (const q of basis) {
+      const d = v.reduce((a, x, k) => a + x * q[k], 0);
+      v = v.map((x, k) => x - d * q[k]);
+    }
+    const norm = Math.sqrt(v.reduce((a, x) => a + x * x, 0));
+    if (!(norm > 1e-12 * origNorm)) continue;
+    const q = v.map((x) => x / norm);
+    basis.push(q);
+    const proj = y.reduce((a, x, k) => a + x * q[k], 0);
+    explained += proj * proj;
+  }
+  return Math.min(1, Math.max(0, explained / sst));
 }
 
 export interface LjungBoxArchResult {
@@ -68,24 +68,31 @@ export function computeLjungBoxArch(input: { values: number[]; lags?: number }):
   if (!Array.isArray(values) || values.length < 20) return { ok: false, error: "Provide at least 20 residuals." };
   if (values.length > 50000) return { ok: false, error: "At most 50000 residuals are supported." };
   if (values.some((v) => !Number.isFinite(v))) return { ok: false, error: "All residuals must be finite." };
-  if (!Number.isInteger(lags) || lags < 1 || lags > 20 || lags >= values.length / 2) {
-    return { ok: false, error: "Lags must be an integer in [1, 20] and under n/2." };
+  // ARCH regression has lags + 1 parameters on n - lags observations;
+  // require at least one residual degree of freedom so it cannot saturate.
+  if (!Number.isInteger(lags) || lags < 1 || lags > 20 || values.length < 2 * lags + 2) {
+    return { ok: false, error: "Lags must be an integer in [1, 20] with at least 2*lags+2 residuals." };
   }
   const n = values.length;
-  const mean = values.reduce((a, b) => a + b, 0) / n;
-  const denom = values.reduce((a, v) => a + (v - mean) ** 2, 0);
+  // Q and ARCH-LM are scale-invariant; normalize so 1e200 / 1e-200-scale
+  // residuals do not overflow/underflow the squared terms.
+  const scale = Math.max(...values.map((v) => Math.abs(v)));
+  if (!(scale > 0)) return { ok: false, error: "Residuals must vary." };
+  const scaled = values.map((v) => v / scale);
+  const mean = scaled.reduce((a, b) => a + b, 0) / n;
+  const denom = scaled.reduce((a, v) => a + (v - mean) ** 2, 0);
   if (!(denom > 0)) return { ok: false, error: "Residuals must vary." };
   let q = 0;
   for (let k = 1; k <= lags; k++) {
     let num = 0;
-    for (let t = k; t < n; t++) num += (values[t] - mean) * (values[t - k] - mean);
+    for (let t = k; t < n; t++) num += (scaled[t] - mean) * (scaled[t - k] - mean);
     const rho = num / denom;
     q += (rho * rho) / (n - k);
   }
   q *= n * (n + 2);
   const qP = 1 - centralChiSquareCdf(q, lags);
   // ARCH-LM: squared residuals on their own lags.
-  const sq = values.map((v) => v * v);
+  const sq = scaled.map((v) => v * v);
   const target = sq.slice(lags);
   const predictors: number[][] = [];
   for (let k = 1; k <= lags; k++) predictors.push(sq.slice(lags - k, n - k));
@@ -93,7 +100,7 @@ export function computeLjungBoxArch(input: { values: number[]; lags?: number }):
   if (r2 === null) return { ok: false, error: "Squared residuals have no variation." };
   const archLm = target.length * Math.max(0, r2);
   const archP = 1 - centralChiSquareCdf(archLm, lags);
-  if (![q, archLm].every(Number.isFinite)) {
+  if (![q, qP, archLm, archP].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
   const tableData: TableData = {

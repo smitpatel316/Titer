@@ -14,7 +14,7 @@ export function parseCnSegmentText(raw: string): Result<{ segments: CnSegment[] 
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: log2 ratio, length kb.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     segments.push({ log2Ratio: Number(parts[0]), lengthKb: Number(parts[1]) });
@@ -39,11 +39,19 @@ export function computeCopyNumberLog2(input: { segments: CnSegment[] }): Result<
   if (segments.some((s) => !Number.isFinite(s?.log2Ratio) || !Number.isFinite(s?.lengthKb) || s.lengthKb <= 0)) {
     return { ok: false, error: "Log2 ratios must be finite and lengths positive." };
   }
-  const totalLen = segments.reduce((a, s) => a + s.lengthKb, 0);
-  const weightedMeanLog2 = segments.reduce((a, s) => a + s.log2Ratio * s.lengthKb, 0) / totalLen;
-  const alteredLen = segments.filter((s) => Math.abs(s.log2Ratio) >= 0.3)
-    .reduce((a, s) => a + s.lengthKb, 0);
-  const fractionAltered = alteredLen / totalLen;
+  // Normalize lengths by the maximum: weighted mean and altered fraction
+  // are length-scale-invariant, but raw sums overflow at 1e308 kb and
+  // underflow at 1e-308 kb. Shift log2 ratios by the first segment so a
+  // large common offset does not cancel in the weighted sum.
+  const maxLen = Math.max(...segments.map((s) => s.lengthKb));
+  const totalNorm = segments.reduce((a, s) => a + s.lengthKb / maxLen, 0);
+  const totalLen = totalNorm * maxLen;
+  const refLog2 = segments[0].log2Ratio;
+  const weightedMeanLog2 = refLog2 + segments.reduce(
+    (a, s) => a + (s.log2Ratio - refLog2) * (s.lengthKb / maxLen), 0) / totalNorm;
+  const alteredNorm = segments.filter((s) => Math.abs(s.log2Ratio) >= 0.3)
+    .reduce((a, s) => a + s.lengthKb / maxLen, 0);
+  const fractionAltered = alteredNorm / totalNorm;
   const amplifications = segments.filter((s) => s.log2Ratio >= 1).length;
   const deletions = segments.filter((s) => s.log2Ratio <= -1).length;
   if (![weightedMeanLog2, fractionAltered].every(Number.isFinite)) {
@@ -52,7 +60,7 @@ export function computeCopyNumberLog2(input: { segments: CnSegment[] }): Result<
   const tableData: TableData = {
     columns: ["Copy-number log2 ratio segments", "Value"],
     rows: [
-      ["Segments / total length", `${segments.length} / ${totalLen.toFixed(0)} kb`],
+      ["Segments / total length", `${segments.length} / ${Number.isFinite(totalLen) ? totalLen.toFixed(0) + " kb" : totalNorm.toPrecision(5) + " x " + maxLen.toExponential(2) + " kb"}`],
       ["Length-weighted mean log2 ratio", weightedMeanLog2.toFixed(3)],
       ["Fraction altered (|log2| >= 0.3)", fractionAltered.toFixed(3)],
       ["Amplifications (log2 >= 1) / deletions (log2 <= -1)", `${amplifications} / ${deletions}`],

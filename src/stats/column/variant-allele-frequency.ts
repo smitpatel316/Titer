@@ -16,7 +16,7 @@ export function parseVariantCountsText(raw: string): Result<{ variants: VariantC
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: alt reads, ref reads.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     variants.push({ alt: Number(parts[0]), ref: Number(parts[1]) });
@@ -25,9 +25,13 @@ export function parseVariantCountsText(raw: string): Result<{ variants: VariantC
   return { ok: true, variants };
 }
 
-function wilson(alt: number, depth: number): [number, number] {
+function wilson(alt: number, ref: number): [number, number] {
   const z = normalQuantile(0.975);
-  const phat = alt / depth;
+  const depth = alt + ref;
+  // Scale before dividing so alt = ref = 1e308 does not give phat = 0
+  // via alt / Infinity; depth = Infinity then correctly gives half = 0.
+  const m = Math.max(alt, ref);
+  const phat = m > 0 ? (alt / m) / (alt / m + ref / m) : 0;
   const denom = 1 + (z * z) / depth;
   const centre = (phat + (z * z) / (2 * depth)) / denom;
   const half = (z * Math.sqrt((phat * (1 - phat)) / depth + (z * z) / (4 * depth * depth))) / denom;
@@ -58,21 +62,52 @@ export function computeVariantAlleleFrequency(input: {
   if (!Number.isFinite(targetVaf) || targetVaf <= 0 || targetVaf >= 1) {
     return { ok: false, error: "Target VAF must lie in (0, 1)." };
   }
-  const vafs = variants.map((v) => v.alt / (v.alt + v.ref));
+  const vafs = variants.map((v) => {
+    const m = Math.max(v.alt, v.ref);
+    return (v.alt / m) / (v.alt / m + v.ref / m);
+  });
   const meanVaf = vafs.reduce((a, b) => a + b, 0) / variants.length;
-  const meanDepth = variants.reduce((a, v) => a + v.alt + v.ref, 0) / variants.length;
+  // Incremental mean of half-depths: a plain sum overflows for many
+  // large-depth variants even when the mean itself is representable.
+  const meanDepth = 2 * variants.reduce(
+    (a, v, i) => a + (v.alt / 2 + v.ref / 2 - a) / (i + 1), 0);
   const first = variants[0];
-  const [firstCiLo, firstCiHi] = wilson(first.alt, first.alt + first.ref);
-  // Smallest depth with P(>=3 alt reads) >= 0.95 at targetVaf (binomial).
+  const [firstCiLo, firstCiHi] = wilson(first.alt, first.ref);
+  // Smallest depth with P(>=3 alt reads) >= 0.95 at targetVaf (binomial),
+  // by binary search on log P(<3 alt reads). The previous linear scan
+  // stopped at 100001 and reported it as sufficient for any smaller
+  // target VAF, however far below the true required depth.
+  const logPLt3 = (d: number): number => {
+    const logP = Math.log(targetVaf);
+    const logQ = Math.log1p(-targetVaf);
+    const terms = [
+      d * logQ,
+      Math.log(d) + logP + (d - 1) * logQ,
+      Math.log(d) + Math.log(d - 1) - Math.LN2 + 2 * logP + (d - 2) * logQ,
+    ];
+    const mx = Math.max(...terms);
+    return mx + Math.log(terms.reduce((a, t) => a + Math.exp(t - mx), 0));
+  };
+  const logThreshold = Math.log(0.05);
   let depthForDetection = 3;
-  for (; depthForDetection <= 100000; depthForDetection++) {
-    const q = 1 - targetVaf;
-    const pLt3 = q ** depthForDetection
-      + depthForDetection * targetVaf * q ** (depthForDetection - 1)
-      + (depthForDetection * (depthForDetection - 1) / 2) * targetVaf ** 2 * q ** (depthForDetection - 2);
-    if (1 - pLt3 >= 0.95) break;
+  if (logPLt3(3) > logThreshold) {
+    let lo = 3;
+    let hi = 6;
+    while (logPLt3(hi) > logThreshold) {
+      lo = hi;
+      hi *= 2;
+      if (hi > 1e15) {
+        return { ok: false, error: "Target VAF is too small: detection depth exceeds 1e15." };
+      }
+    }
+    while (lo + 1 < hi) {
+      const midD = Math.floor((lo + hi) / 2);
+      if (logPLt3(midD) <= logThreshold) hi = midD;
+      else lo = midD;
+    }
+    depthForDetection = hi;
   }
-  if (![meanVaf, meanDepth].every(Number.isFinite)) {
+  if (![meanVaf, meanDepth, firstCiLo, firstCiHi, depthForDetection].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
   const tableData: TableData = {

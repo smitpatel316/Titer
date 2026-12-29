@@ -16,7 +16,7 @@ export function parseMethylationText(raw: string): Result<{ sites: MethylationSi
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: case beta, control beta.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     sites.push({ caseBeta: Number(parts[0]), controlBeta: Number(parts[1]) });
@@ -47,8 +47,10 @@ export function computeMethylationBetaM(input: { sites: MethylationSite[] }): Re
   const deltas = sites.map((s) => s.caseBeta - s.controlBeta);
   const meanDeltaBeta = deltas.reduce((a, b) => a + b, 0) / sites.length;
   const meanDeltaM = sites.reduce((a, s) => a + betaToM(s.caseBeta) - betaToM(s.controlBeta), 0) / sites.length;
-  const hyper = deltas.filter((d) => d >= 0.2).length;
-  const hypo = deltas.filter((d) => d <= -0.2).length;
+  // Epsilon so an exact 0.2 delta computed as e.g. 0.7 - 0.5
+  // (= 0.19999999999999996) still counts at the >= 0.2 threshold.
+  const hyper = deltas.filter((d) => d >= 0.2 - 1e-12).length;
+  const hypo = deltas.filter((d) => d <= -0.2 + 1e-12).length;
   if (![meanDeltaBeta, meanDeltaM].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }
