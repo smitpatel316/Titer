@@ -298,6 +298,10 @@ import { JonckheereTerpstraPanel } from "./jonckheere-terpstra-panel";
 import { FragmentProfilePanel } from "./fragment-profile-panel";
 import { InhalerDoseDialog } from "./inhaler-dose-dialog";
 import { Cha2ds2VascDialog } from "./cha2ds2-vasc-dialog";
+import { DagostinoPearsonPanel } from "./dagostino-pearson-panel";
+import { SupercoilPanel } from "./supercoil-panel";
+import { TabletCoatingDialog } from "./tablet-coating-dialog";
+import { Curb65Dialog } from "./curb65-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -770,6 +774,10 @@ export function LabWorkbenchDialog({
         return <JonckheereTerpstraPanel onCreateTable={createTable("Jonckheere-Terpstra Trend")} />;
       case "dna-fragment-size-profile":
         return <FragmentProfilePanel onCreateTable={createTable("DNA Fragment Size Profile")} />;
+      case "dagostino-pearson-omnibus":
+        return <DagostinoPearsonPanel onCreateTable={createTable("D'Agostino-Pearson Omnibus")} />;
+      case "plasmid-supercoil-fraction":
+        return <SupercoilPanel onCreateTable={createTable("Plasmid Supercoil Fraction")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2020,6 +2028,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "cha2ds2-vasc-risk"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CHA2DS2-VASc Risk")}
+      />
+      <TabletCoatingDialog
+        open={openDialogId === "tablet-coating-weight-gain"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Coating Weight Gain")}
+      />
+      <Curb65Dialog
+        open={openDialogId === "curb65-pneumonia-score"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CURB-65 Pneumonia Score")}
       />
     </>
   );

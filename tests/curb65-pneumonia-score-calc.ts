@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeCurb65Mortality, computeCurb65Band, computeCurb65Urea } from "../src/lib/curb65-pneumonia-score-calc";
+const m = computeCurb65Mortality({ score: 2 });
+assert.ok(m.ok && m.mortalityPct === 9.2);
+const b = computeCurb65Band({ score: 2 });
+assert.ok(b.ok && b.band.startsWith("moderate"));
+const u = computeCurb65Urea({ ureaMmolL: 8 });
+assert.ok(u.ok && u.points === 1);
+const u0 = computeCurb65Urea({ ureaMmolL: 7 });
+assert.ok(u0.ok && u0.points === 0);
+assert.ok(!computeCurb65Mortality({ score: 6 }).ok);
+console.log("1/1 curb65-pneumonia-score-calc tests passed.");

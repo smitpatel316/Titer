@@ -449,6 +449,11 @@ import { computeFragmentProfile } from "../stats/column/dna-fragment-size-profil
 import { computeDeliveredDose, computeFineParticleFraction, computeDoseUniformity } from "./inhaler-dose-uniformity-calc";
 import { computeCha2ds2Risk, computeCha2ds2Band, computeCha2ds2AgePoints } from "./cha2ds2-vasc-risk-calc";
 
+import { computeDagostinoPearson } from "../stats/column/dagostino-pearson-omnibus";
+import { computeSupercoilFraction } from "../stats/column/plasmid-supercoil-fraction";
+import { computeCoatingGain, computeCoatingMass, computeCoatingYield } from "./tablet-coating-weight-gain-calc";
+import { computeCurb65Mortality, computeCurb65Band, computeCurb65Urea } from "./curb65-pneumonia-score-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1942,6 +1947,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "dna-fragment-size-profile": { bins: [{ sizeBp: 200, mass: 10 }, { sizeBp: 1500, mass: 60 }] },
   "inhaler-dose-uniformity": { mode: "delivered", deliveredMcg: 85 },
   "cha2ds2-vasc-risk": { mode: "risk", score: 2 },
+  "dagostino-pearson-omnibus": { values: [0.2, -0.4, 0.1, 0.9, -1.2, 0.3, 0.5, -0.7, 1.1, -0.2, 0.4, -0.9, 0.8, -0.1, 0.6, -0.5, 1.3, -1.0, 0.0, 0.7] },
+  "plasmid-supercoil-fraction": { rows: [{ supercoiled: 80, nicked: 15, linear: 5 }] },
+  "tablet-coating-weight-gain": { mode: "gain", coatedMg: 515 },
+  "curb65-pneumonia-score": { mode: "mortality", score: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3392,6 +3401,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "band") return computeCha2ds2Band(input as never);
         if (mode === "age-points") return computeCha2ds2AgePoints(input as never);
         return computeCha2ds2Risk(input as never);
+      }
+      case "dagostino-pearson-omnibus": return computeDagostinoPearson(input as never);
+      case "plasmid-supercoil-fraction": return computeSupercoilFraction(input as never);
+      case "tablet-coating-weight-gain": {
+        const mode = modeOf(input, ["gain", "mass", "yield"], "gain");
+        if (mode === "mass") return computeCoatingMass(input as never);
+        if (mode === "yield") return computeCoatingYield(input as never);
+        return computeCoatingGain(input as never);
+      }
+      case "curb65-pneumonia-score": {
+        const mode = modeOf(input, ["mortality", "band", "urea"], "mortality");
+        if (mode === "band") return computeCurb65Band(input as never);
+        if (mode === "urea") return computeCurb65Urea(input as never);
+        return computeCurb65Mortality(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

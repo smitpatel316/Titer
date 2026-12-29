@@ -3442,6 +3442,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Approximate annual stroke rate by CHA2DS2-VASc score, recommendation band and age points.",
     keywords: ["cha2ds2-vasc", "atrial fibrillation", "stroke risk", "anticoagulation"],
   },
+  {
+    id: "dagostino-pearson-omnibus",
+    title: "D'Agostino-Pearson Omnibus Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Normality omnibus combining skewness and kurtosis z-scores as K2 on 2 df.",
+    keywords: ["dagostino-pearson", "normality", "skewness", "kurtosis", "omnibus"],
+  },
+  {
+    id: "plasmid-supercoil-fraction",
+    title: "Plasmid Supercoil Fraction",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Supercoiled percentage (mean +/- SD) from gel densitometry replicates of plasmid topologies.",
+    keywords: ["plasmid", "supercoiled", "nicked", "linear", "densitometry"],
+  },
+  {
+    id: "tablet-coating-weight-gain",
+    title: "Tablet Coating Weight Gain",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Film-coating weight gain %, coating mass per tablet and coated batch yield.",
+    keywords: ["tablet coating", "weight gain", "film coat", "batch yield"],
+  },
+  {
+    id: "curb65-pneumonia-score",
+    title: "CURB-65 Pneumonia Score",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Approximate 30-day mortality and disposition band by CURB-65 score, plus the urea criterion.",
+    keywords: ["curb-65", "pneumonia", "mortality", "disposition"],
+  },
 ];
 
 export function searchWorkbenchTools(
