@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import { computePcrMasterMix, parseMasterMixText } from "../stats/column/pcr-master-mix";
+import { computePcrMasterMixVolumes, parseMasterMixText } from "../stats/column/pcr-master-mix";
 
 const DEFAULT_INPUT = '24,10\n12.5\n1\n1\n9.5';
 
@@ -10,7 +10,7 @@ export function PcrMasterMixPanel({ onCreateTable }: { onCreateTable?: (table: T
   const [text, setText] = useState(DEFAULT_INPUT);
   const result = useMemo(() => {
     const parsed = parseMasterMixText(text);
-    return parsed.ok ? computePcrMasterMix(parsed) : parsed;
+    return parsed.ok ? computePcrMasterMixVolumes(parsed) : parsed;
   }, [text]);
 
   return (

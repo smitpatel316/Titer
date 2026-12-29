@@ -22,7 +22,7 @@ export interface MasterMixResult {
   components: number; perReactionUl: number; totalUl: number;
   largestComponentUl: number; tableData: TableData;
 }
-export function computePcrMasterMix(input: MasterMixInput): Result<MasterMixResult> {
+export function computePcrMasterMixVolumes(input: MasterMixInput): Result<MasterMixResult> {
   const { reactions, overagePct, volumesUl } = input ?? ({} as MasterMixInput);
   if (!Number.isInteger(reactions) || reactions < 1 || reactions > 100000)
     return { ok: false, error: "Reactions must be an integer 1-100000." };

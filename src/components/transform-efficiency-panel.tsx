@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import { computeTransformationEfficiency, parseTransformText } from "../stats/column/bacterial-transformation-efficiency";
+import { computeBacterialTransformationEfficiency, parseTransformText } from "../stats/column/bacterial-transformation-efficiency";
 
 const DEFAULT_INPUT = '200,0.0001,0.1';
 
@@ -10,7 +10,7 @@ export function TransformEfficiencyPanel({ onCreateTable }: { onCreateTable?: (t
   const [text, setText] = useState(DEFAULT_INPUT);
   const result = useMemo(() => {
     const parsed = parseTransformText(text);
-    return parsed.ok ? computeTransformationEfficiency(parsed) : parsed;
+    return parsed.ok ? computeBacterialTransformationEfficiency(parsed) : parsed;
   }, [text]);
 
   return (

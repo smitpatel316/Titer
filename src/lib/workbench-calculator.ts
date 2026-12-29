@@ -485,12 +485,12 @@ import { computeQtcBand, computeQtcDelta, computeHeartRateFromRr } from "./qtc-c
 import { computeQsofa, computeSirs, computeSofaTotal } from "./qsofa-sirs-sepsis-calc";
 
 import { computeEtaOmega } from "../stats/grouped/eta-omega-squared";
-import { computePcrMasterMix } from "../stats/column/pcr-master-mix";
+import { computePcrMasterMixVolumes } from "../stats/column/pcr-master-mix";
 import { computeMmeBand, computeOxycodoneMme, computeHydrocodoneMme } from "./opioid-mme-bands-calc";
 import { computeCharlsonBand, computeCharlsonAgePoints, computeCharlsonSurvival } from "./charlson-comorbidity-calc";
 
 import { computeCohenH } from "../stats/grouped/cohen-h-proportions";
-import { computeTransformationEfficiency } from "../stats/column/bacterial-transformation-efficiency";
+import { computeBacterialTransformationEfficiency } from "../stats/column/bacterial-transformation-efficiency";
 import { computeAtorvastatinIntensity, computeRosuvastatinIntensity, computeSimvastatinIntensity } from "./statin-intensity-bands-calc";
 import { computeMmse, computeMoca, computeMiniCog } from "./mmse-moca-cognitive-calc";
 
@@ -3582,7 +3582,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeQsofa(input as never);
       }
       case "eta-omega-squared": return computeEtaOmega(input as never);
-      case "pcr-master-mix": return computePcrMasterMix(input as never);
+      case "pcr-master-mix": return computePcrMasterMixVolumes(input as never);
       case "opioid-mme-bands": {
         const mode = modeOf(input, ["band", "oxycodone", "hydrocodone"], "band");
         if (mode === "oxycodone") return computeOxycodoneMme(input as never);
@@ -3596,7 +3596,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeCharlsonBand(input as never);
       }
       case "cohen-h-proportions": return computeCohenH(input as never);
-      case "bacterial-transformation-efficiency": return computeTransformationEfficiency(input as never);
+      case "bacterial-transformation-efficiency": return computeBacterialTransformationEfficiency(input as never);
       case "statin-intensity-bands": {
         const mode = modeOf(input, ["atorvastatin", "rosuvastatin", "simvastatin"], "atorvastatin");
         if (mode === "rosuvastatin") return computeRosuvastatinIntensity(input as never);

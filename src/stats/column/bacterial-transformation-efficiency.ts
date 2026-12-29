@@ -19,7 +19,7 @@ export function parseTransformText(raw: string): Result<{ rows: TransformRow[] }
 export interface TransformResult {
   n: number; meanCfuPerUg: number; maxCfuPerUg: number; tableData: TableData;
 }
-export function computeTransformationEfficiency(input: { rows: TransformRow[] }): Result<TransformResult> {
+export function computeBacterialTransformationEfficiency(input: { rows: TransformRow[] }): Result<TransformResult> {
   const rows = input?.rows;
   if (!Array.isArray(rows) || !rows.length) return { ok: false, error: "Provide at least one row." };
   if (rows.length > 10000) return { ok: false, error: "At most 10000 rows are supported." };
