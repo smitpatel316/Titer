@@ -409,6 +409,11 @@ import { computeCliffDelta } from "../stats/column/cliff-delta-vargha";
 import { computeBubblePoint, computeDiffusiveFlowLimit, computePressureHoldLeak } from "./filter-integrity-test-calc";
 import { computeStepLrv, computeMaxPostTiter, computeSpikeDilution } from "./viral-clearance-lrv-calc";
 
+import { computeBreuschPaganWhite } from "../stats/xy/breusch-pagan-white";
+import { computeJarqueBera } from "../stats/column/jarque-bera-normality";
+import { computeEstimatedAverageGlucose, computeGmi, computeIfcc } from "./hba1c-eag-gmi-calc";
+import { computeEgfrCreatinine, computeEgfrCystatin, computeAbsoluteGfr } from "./egfr-ckdepi-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1870,6 +1875,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "cliff-delta-vargha": { a: [5, 6, 7, 8, 9], b: [1, 2, 3, 4, 5] },
   "filter-integrity-test": { mode: "bubble-point", poreUm: 0.22 },
   "viral-clearance-lrv": { mode: "lrv", postLog10: 2 },
+  "breusch-pagan-white": { x: [1,2,3,4,5,6,7,8,9,10], y: [1.1,1.8,3.3,3.6,5.5,5.4,7.7,7.2,9.9,9] },
+  "jarque-bera-normality": { values: [1,1,1,1,1,1,1,1,2,3,5,10] },
+  "hba1c-eag-gmi": { mode: "eag", hba1cPct: 7 },
+  "egfr-ckdepi": { mode: "creatinine", scrMgDl: 1 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3208,6 +3217,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "max-post") return computeMaxPostTiter(input as never);
         if (mode === "spike") return computeSpikeDilution(input as never);
         return computeStepLrv(input as never);
+      }
+      case "breusch-pagan-white": return computeBreuschPaganWhite(input as never);
+      case "jarque-bera-normality": return computeJarqueBera(input as never);
+      case "hba1c-eag-gmi": {
+        const mode = modeOf(input, ["eag", "gmi", "ifcc"], "eag");
+        if (mode === "gmi") return computeGmi(input as never);
+        if (mode === "ifcc") return computeIfcc(input as never);
+        return computeEstimatedAverageGlucose(input as never);
+      }
+      case "egfr-ckdepi": {
+        const mode = modeOf(input, ["creatinine", "cystatin", "absolute"], "creatinine");
+        if (mode === "cystatin") return computeEgfrCystatin(input as never);
+        if (mode === "absolute") return computeAbsoluteGfr(input as never);
+        return computeEgfrCreatinine(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

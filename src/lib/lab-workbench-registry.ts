@@ -3186,6 +3186,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Viral-clearance step log reduction value, maximum post-step titer for a target LRV, and virus spike dilution.",
     keywords: ["viral clearance", "lrv", "log reduction", "spiking", "virus validation"],
   },
+  {
+    id: "breusch-pagan-white",
+    title: "Breusch-Pagan & White Heteroscedasticity Tests",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Breusch-Pagan (Koenker) and White LM tests for heteroscedasticity in simple linear regression.",
+    keywords: ["breusch-pagan", "white test", "heteroscedasticity", "regression diagnostics", "lm test"],
+  },
+  {
+    id: "jarque-bera-normality",
+    title: "Jarque-Bera Normality Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Jarque-Bera test from skewness and excess kurtosis, with mean/SD summary.",
+    keywords: ["jarque-bera", "normality", "skewness", "kurtosis", "goodness of fit"],
+  },
+  {
+    id: "hba1c-eag-gmi",
+    title: "HbA1c eAG, GMI & IFCC Conversion",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Estimated average glucose from HbA1c (ADAG), glucose management indicator from mean CGM glucose, NGSP to IFCC.",
+    keywords: ["hba1c", "estimated average glucose", "gmi", "ifcc", "cgm", "diabetes"],
+  },
+  {
+    id: "egfr-ckdepi",
+    title: "eGFR CKD-EPI 2021 / Cystatin C / Absolute GFR",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "CKD-EPI 2021 creatinine eGFR, CKD-EPI 2012 cystatin C eGFR, and BSA de-indexed absolute GFR for dosing.",
+    keywords: ["egfr", "ckd-epi", "creatinine", "cystatin c", "kidney", "gfr"],
+  },
 ];
 
 export function searchWorkbenchTools(

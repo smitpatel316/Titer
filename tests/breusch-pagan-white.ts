@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeBreuschPaganWhite, parseXyPairText } from "../src/stats/xy/breusch-pagan-white";
+const r = computeBreuschPaganWhite({ x: [1,2,3,4,5,6,7,8,9,10], y: [1.1,1.8,3.3,3.6,5.5,5.4,7.7,7.2,9.9,9] });
+assert.ok(r.ok && r.bpLm > 3 && r.bpP < 0.1 && r.whiteLm >= r.bpLm - 1e-9);
+const homo = computeBreuschPaganWhite({ x: [1,2,3,4,5,6,7,8], y: [1.1,1.9,3.1,3.9,5.1,5.9,7.1,7.9] });
+assert.ok(homo.ok && homo.bpP > 0.3);
+const p = parseXyPairText("x,y\n1,1.1\n2,1.8\n3,3.3\n4,3.6\n5,5.5\n6,5.4");
+assert.ok(p.ok && p.x.length === 6);
+assert.ok(!parseXyPairText("1,NaN\n2,2\n3,3\n4,4\n5,5\n6,6").ok);
+console.log("1/1 breusch-pagan-white tests passed.");

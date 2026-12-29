@@ -1,0 +1,64 @@
+// Jarque-Bera normality test from sample skewness and excess
+// kurtosis: JB = n/6 (S^2 + K^2/4), chi-square df 2 reference
+// (Roadmap S2-234).
+import type { TableData } from "../../store/types";
+import { centralChiSquareCdf } from "../distributions";
+
+export type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export function parseValueListText(raw: string): Result<{ values: number[] }> {
+  const tokens = raw.split(/[,;\t\s]+/).map((t) => t.trim()).filter(Boolean);
+  const values: number[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t))) {
+      if (i === 0 && /^[a-z]/i.test(t)) continue;
+      return { ok: false, error: `Value ${i + 1} is invalid.` };
+    }
+    values.push(Number(t));
+  }
+  if (values.length < 8) return { ok: false, error: "Provide at least 8 values." };
+  return { ok: true, values };
+}
+
+export interface JarqueBeraResult {
+  n: number;
+  mean: number;
+  sd: number;
+  skewness: number;
+  excessKurtosis: number;
+  jb: number;
+  p: number;
+  tableData: TableData;
+}
+
+export function computeJarqueBera(input: { values: number[] }): Result<JarqueBeraResult> {
+  const values = input?.values;
+  if (!Array.isArray(values) || values.length < 8) return { ok: false, error: "Provide at least 8 values." };
+  if (values.length > 50000) return { ok: false, error: "At most 50000 values are supported." };
+  if (values.some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite." };
+  const n = values.length;
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const m2 = values.reduce((a, v) => a + (v - mean) ** 2, 0) / n;
+  if (!(m2 > 0)) return { ok: false, error: "Values must vary." };
+  const m3 = values.reduce((a, v) => a + (v - mean) ** 3, 0) / n;
+  const m4 = values.reduce((a, v) => a + (v - mean) ** 4, 0) / n;
+  const skewness = m3 / m2 ** 1.5;
+  const excessKurtosis = m4 / (m2 * m2) - 3;
+  const jb = (n / 6) * (skewness ** 2 + excessKurtosis ** 2 / 4);
+  const p = 1 - centralChiSquareCdf(jb, 2);
+  const sd = Math.sqrt((m2 * n) / (n - 1));
+  if (![mean, sd, skewness, excessKurtosis, jb].every(Number.isFinite)) {
+    return { ok: false, error: "Result is not finite; check input magnitudes." };
+  }
+  const tableData: TableData = {
+    columns: ["Jarque-Bera normality", "Value"],
+    rows: [
+      ["n", String(n)],
+      ["Mean (SD)", `${mean.toPrecision(5)} (${sd.toPrecision(4)})`],
+      ["Skewness / excess kurtosis", `${skewness.toFixed(3)} / ${excessKurtosis.toFixed(3)}`],
+      ["Jarque-Bera (df 2)", `${jb.toPrecision(5)}, p=${p.toPrecision(3)}`],
+    ],
+  };
+  return { ok: true, n, mean, sd, skewness, excessKurtosis, jb, p, tableData };
+}

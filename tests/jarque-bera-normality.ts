@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeJarqueBera, parseValueListText } from "../src/stats/column/jarque-bera-normality";
+const r = computeJarqueBera({ values: [1,1,1,1,1,1,1,1,2,3,5,10] });
+assert.ok(r.ok && r.skewness > 1.5 && r.jb > 10 && r.p < 0.01);
+const sym = computeJarqueBera({ values: [-2,-1.5,-1,-0.5,0,0.5,1,1.5,2,0.2,-0.2,0.1] });
+assert.ok(sym.ok && Math.abs(sym.skewness) < 0.2 && sym.p > 0.05);
+const p = parseValueListText("1,2,3,4,5,6,7,8");
+assert.ok(p.ok && p.values.length === 8);
+assert.ok(!parseValueListText("1,2,NaN,4,5,6,7,8").ok);
+console.log("1/1 jarque-bera-normality tests passed.");

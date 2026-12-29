@@ -724,6 +724,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/cliff-delta-vargha.ts:parseTwoGroupText": "one pasted panel table/list",
   "src/lib/filter-integrity-test-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/viral-clearance-lrv-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/xy/breusch-pagan-white.ts:parseXyPairText": "one pasted panel table/list",
+  "src/stats/column/jarque-bera-normality.ts:parseValueListText": "one pasted panel table/list",
+  "src/lib/hba1c-eag-gmi-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/egfr-ckdepi-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

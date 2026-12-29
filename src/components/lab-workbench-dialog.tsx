@@ -266,6 +266,10 @@ import { RubinMiPoolingPanel } from "./rubin-mi-pooling-panel";
 import { CliffDeltaPanel } from "./cliff-delta-panel";
 import { FilterIntegrityTestDialog } from "./filter-integrity-test-dialog";
 import { ViralClearanceLrvDialog } from "./viral-clearance-lrv-dialog";
+import { BreuschPaganWhitePanel } from "./breusch-pagan-white-panel";
+import { JarqueBeraPanel } from "./jarque-bera-panel";
+import { Hba1cEagGmiDialog } from "./hba1c-eag-gmi-dialog";
+import { EgfrCkdepiDialog } from "./egfr-ckdepi-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -706,6 +710,10 @@ export function LabWorkbenchDialog({
         return <RubinMiPoolingPanel onCreateTable={createTable("Rubin MI Pooling")} />;
       case "cliff-delta-vargha":
         return <CliffDeltaPanel onCreateTable={createTable("Cliff's Delta")} />;
+      case "breusch-pagan-white":
+        return <BreuschPaganWhitePanel onCreateTable={createTable("Breusch-Pagan / White")} />;
+      case "jarque-bera-normality":
+        return <JarqueBeraPanel onCreateTable={createTable("Jarque-Bera Normality")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1876,6 +1884,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "viral-clearance-lrv"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Viral Clearance LRV")}
+      />
+      <Hba1cEagGmiDialog
+        open={openDialogId === "hba1c-eag-gmi"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HbA1c eAG / GMI")}
+      />
+      <EgfrCkdepiDialog
+        open={openDialogId === "egfr-ckdepi"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("eGFR CKD-EPI")}
       />
     </>
   );
