@@ -439,6 +439,26 @@ import { computeFrip } from "../stats/column/atac-chip-frip";
 import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand } from "./moisture-water-activity-calc";
 import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "./aa-gradient-pf-calc";
 
+import { computeTheilSen } from "../stats/column/theil-sen-slope";
+import { computeChipQpcrPercentInput } from "../stats/column/chip-qpcr-percent-input";
+import { computeHplcResolution, computeHplcPlates, computeUspTailing } from "./hplc-resolution-plates-calc";
+import { computeGcsTotal, computeGcsSeverity, computeGcsAirway } from "./glasgow-coma-scale-calc";
+
+import { computeJonckheereTerpstraTrend } from "../stats/column/jonckheere-terpstra-trend";
+import { computeFragmentProfile } from "../stats/column/dna-fragment-size-profile";
+import { computeDeliveredDose, computeFineParticleFraction, computeDoseUniformity } from "./inhaler-dose-uniformity-calc";
+import { computeCha2ds2Risk, computeCha2ds2Band, computeCha2ds2AgePoints } from "./cha2ds2-vasc-risk-calc";
+
+import { computeDagostinoPearson } from "../stats/column/dagostino-pearson-omnibus";
+import { computeSupercoilFraction } from "../stats/column/plasmid-supercoil-fraction";
+import { computeCoatingGain, computeCoatingMass, computeCoatingYield } from "./tablet-coating-weight-gain-calc";
+import { computeCurb65Mortality, computeCurb65Band, computeCurb65Urea } from "./curb65-pneumonia-score-calc";
+
+import { computeMetaHeterogeneity } from "../stats/column/meta-heterogeneity-i2";
+import { computeTitrationStainIndex } from "../stats/column/antibody-titration-stain-index";
+import { computeVisibleExposure, computeUvExposure, computeExposureTime } from "./photostability-ich-q1b-calc";
+import { computeWellsTwoTier, computeWellsThreeTier, computeWellsCalf } from "./wells-dvt-score-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1924,6 +1944,22 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "atac-chip-frip": { samples: [{ readsInPeaks: 8000000, totalReads: 20000000 }, { readsInPeaks: 6000000, totalReads: 18000000 }] },
   "moisture-water-activity": { mode: "loss-on-drying", finalWeightG: 9.8 },
   "aa-gradient-pf-ratio": { mode: "aa-gradient", pao2MmHg: 80 },
+  "theil-sen-slope": { points: [{ x: 0, y: 1 }, { x: 1, y: 3 }, { x: 2, y: 5 }, { x: 3, y: 7 }] },
+  "chip-qpcr-percent-input": { sites: [{ ctIp: 28, ctInput: 30, ctIgg: 34 }] },
+  "hplc-resolution-plates": { mode: "resolution", retentionDiffMin: 0.6 },
+  "glasgow-coma-scale": { mode: "total", eye: 4 },
+  "jonckheere-terpstra-trend": { groups: [[1, 2], [3, 4], [5, 6]] },
+  "dna-fragment-size-profile": { bins: [{ sizeBp: 200, mass: 10 }, { sizeBp: 1500, mass: 60 }] },
+  "inhaler-dose-uniformity": { mode: "delivered", deliveredMcg: 85 },
+  "cha2ds2-vasc-risk": { mode: "risk", score: 2 },
+  "dagostino-pearson-omnibus": { values: [0.2, -0.4, 0.1, 0.9, -1.2, 0.3, 0.5, -0.7, 1.1, -0.2, 0.4, -0.9, 0.8, -0.1, 0.6, -0.5, 1.3, -1.0, 0.0, 0.7] },
+  "plasmid-supercoil-fraction": { rows: [{ supercoiled: 80, nicked: 15, linear: 5 }] },
+  "tablet-coating-weight-gain": { mode: "gain", coatedMg: 515 },
+  "curb65-pneumonia-score": { mode: "mortality", score: 2 },
+  "meta-heterogeneity-i2": { studies: [{ effect: 0.2, se: 0.1 }, { effect: 0.5, se: 0.15 }, { effect: 0.1, se: 0.2 }] },
+  "antibody-titration-stain-index": { points: [{ concentration: 1, mfiPositive: 1000, mfiNegative: 100, sdNegative: 50 }, { concentration: 0.5, mfiPositive: 600, mfiNegative: 90, sdNegative: 30 }] },
+  "photostability-ich-q1b": { mode: "visible", luxHours: 600000 },
+  "wells-dvt-score": { mode: "two-tier", score: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3346,6 +3382,62 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pf-ratio") return computePfRatio(input as never);
         if (mode === "oxygenation-index") return computeOxygenationIndex(input as never);
         return computeAaGradient(input as never);
+      }
+      case "theil-sen-slope": return computeTheilSen(input as never);
+      case "chip-qpcr-percent-input": return computeChipQpcrPercentInput(input as never);
+      case "hplc-resolution-plates": {
+        const mode = modeOf(input, ["resolution", "plates", "tailing"], "resolution");
+        if (mode === "plates") return computeHplcPlates(input as never);
+        if (mode === "tailing") return computeUspTailing(input as never);
+        return computeHplcResolution(input as never);
+      }
+      case "glasgow-coma-scale": {
+        const mode = modeOf(input, ["total", "severity", "airway"], "total");
+        if (mode === "severity") return computeGcsSeverity(input as never);
+        if (mode === "airway") return computeGcsAirway(input as never);
+        return computeGcsTotal(input as never);
+      }
+      case "jonckheere-terpstra-trend": return computeJonckheereTerpstraTrend(input as never);
+      case "dna-fragment-size-profile": return computeFragmentProfile(input as never);
+      case "inhaler-dose-uniformity": {
+        const mode = modeOf(input, ["delivered", "fine-particle", "uniformity"], "delivered");
+        if (mode === "fine-particle") return computeFineParticleFraction(input as never);
+        if (mode === "uniformity") return computeDoseUniformity(input as never);
+        return computeDeliveredDose(input as never);
+      }
+      case "cha2ds2-vasc-risk": {
+        const mode = modeOf(input, ["risk", "band", "age-points"], "risk");
+        if (mode === "band") return computeCha2ds2Band(input as never);
+        if (mode === "age-points") return computeCha2ds2AgePoints(input as never);
+        return computeCha2ds2Risk(input as never);
+      }
+      case "dagostino-pearson-omnibus": return computeDagostinoPearson(input as never);
+      case "plasmid-supercoil-fraction": return computeSupercoilFraction(input as never);
+      case "tablet-coating-weight-gain": {
+        const mode = modeOf(input, ["gain", "mass", "yield"], "gain");
+        if (mode === "mass") return computeCoatingMass(input as never);
+        if (mode === "yield") return computeCoatingYield(input as never);
+        return computeCoatingGain(input as never);
+      }
+      case "curb65-pneumonia-score": {
+        const mode = modeOf(input, ["mortality", "band", "urea"], "mortality");
+        if (mode === "band") return computeCurb65Band(input as never);
+        if (mode === "urea") return computeCurb65Urea(input as never);
+        return computeCurb65Mortality(input as never);
+      }
+      case "meta-heterogeneity-i2": return computeMetaHeterogeneity(input as never);
+      case "antibody-titration-stain-index": return computeTitrationStainIndex(input as never);
+      case "photostability-ich-q1b": {
+        const mode = modeOf(input, ["visible", "uv", "time"], "visible");
+        if (mode === "uv") return computeUvExposure(input as never);
+        if (mode === "time") return computeExposureTime(input as never);
+        return computeVisibleExposure(input as never);
+      }
+      case "wells-dvt-score": {
+        const mode = modeOf(input, ["two-tier", "three-tier", "calf"], "two-tier");
+        if (mode === "three-tier") return computeWellsThreeTier(input as never);
+        if (mode === "calf") return computeWellsCalf(input as never);
+        return computeWellsTwoTier(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

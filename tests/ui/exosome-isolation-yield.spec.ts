@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 test("ExosomeIsolationYieldDialog switches tabs, validates input, emits TableData", async ({ page }) => {
   await page.goto("/tests/ui/exosome-isolation-yield.html");
   await expect(page.getByTestId("exosome-output")).toContainText('particles/mL', { timeout: 25_000 });
-  await page.getByTestId("exosome-input-0").fill('0');
+  await page.getByTestId("exosome-input-0").fill('-1');
   await expect(page.getByTestId("exosome-error")).toBeVisible();
   await page.getByTestId("exosome-input-0").fill("1000000000");
   await page.getByTestId("exosome-tab-recovery").click();

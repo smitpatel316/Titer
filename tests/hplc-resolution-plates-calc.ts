@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeHplcResolution, computeHplcPlates, computeUspTailing } from "../src/lib/hplc-resolution-plates-calc";
+const rs = computeHplcResolution({ retentionDiffMin: 0.6 });
+assert.ok(rs.ok && Math.abs(rs.resolution - 2.7272727) < 1e-6 && rs.baseline);
+const n = computeHplcPlates({ retentionMin: 5 });
+assert.ok(n.ok && n.plates === 10000);
+const t = computeUspTailing({ backWidth: 0.12 });
+assert.ok(t.ok && Math.abs(t.tailing - 1.1) < 1e-12);
+assert.ok(!computeHplcResolution({ retentionDiffMin: 0 }).ok);
+console.log("1/1 hplc-resolution-plates-calc tests passed.");

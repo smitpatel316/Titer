@@ -42,9 +42,9 @@ export function FilterIntegrityTestDialog({ open, onClose, onCreateTable }: { op
           <div role="alert" data-testid="filterint-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="filterint-output">
-            {tab === "bubble-point" && r0.ok && <span>Bubble point={r0.bubblePointBar.toFixed(2)} bar</span>}
-            {tab === "diffusive-flow" && r1.ok && <span>Limit={r1.limitMlMin.toFixed(1)} mL/min</span>}
-            {tab === "pressure-hold" && r2.ok && <span>Leak={r2.leakMlMin.toFixed(2)} mL/min</span>}
+            {tab === "bubble-point" && r0.ok && <span>Bubble point={r0.bubblePointBar.toPrecision(4)} bar</span>}
+            {tab === "diffusive-flow" && r1.ok && <span>Limit={r1.limitMlMin.toPrecision(4)} mL/min</span>}
+            {tab === "pressure-hold" && r2.ok && <span>Leak={r2.leakMlMin.toPrecision(4)} mL/min</span>}
           </div>
         )}
       </div>

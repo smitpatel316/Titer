@@ -48,25 +48,35 @@ export function computeRepeatedMedian(input: { x: number[]; y: number[] }): Resu
   if ([...x, ...y].some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite." };
   if (new Set(x).size < 2) return { ok: false, error: "x must take at least 2 distinct values." };
   const n = x.length;
+  // Work in power-of-two-scaled coordinates (exact rescaling) so pairwise
+  // differences, OLS sums of squares and residuals cannot overflow or
+  // underflow at extreme magnitudes (e.g. x and y both ~1e200, slope 1).
+  const pow2Scale = (m: number) => (m > 0 ? Math.pow(2, Math.floor(Math.log2(m))) : 1);
+  const xScale = pow2Scale(Math.max(...x.map((v) => Math.abs(v))));
+  const yScale = pow2Scale(Math.max(...y.map((v) => Math.abs(v))));
+  const xs = x.map((v) => v / xScale);
+  const ys = y.map((v) => v / yScale);
   const perPoint: number[] = [];
   for (let i = 0; i < n; i++) {
     const slopes: number[] = [];
     for (let j = 0; j < n; j++) {
-      if (j === i || x[j] === x[i]) continue;
-      slopes.push((y[j] - y[i]) / (x[j] - x[i]));
+      if (j === i || xs[j] === xs[i]) continue;
+      slopes.push((ys[j] - ys[i]) / (xs[j] - xs[i]));
     }
     if (slopes.length) perPoint.push(median(slopes.sort((a, b) => a - b)));
   }
-  const slope = median(perPoint.sort((a, b) => a - b));
-  const intercept = median(y.map((yi, i) => yi - slope * x[i]).sort((a, b) => a - b));
-  const mx = x.reduce((a, b) => a + b, 0) / n;
-  const my = y.reduce((a, b) => a + b, 0) / n;
+  const slopeScaled = median(perPoint.sort((a, b) => a - b));
+  const slope = slopeScaled * (yScale / xScale);
+  const interceptScaled = median(ys.map((yi, i) => yi - slopeScaled * xs[i]).sort((a, b) => a - b));
+  const intercept = interceptScaled * yScale;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
   let sxy = 0;
   let sxx = 0;
-  for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; }
-  const olsSlope = sxy / sxx;
-  const residuals = y.map((yi, i) => Math.abs(yi - (intercept + slope * x[i]))).sort((a, b) => a - b);
-  const residualMad = 1.4826 * median(residuals);
+  for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
+  const olsSlope = (sxy / sxx) * (yScale / xScale);
+  const residuals = ys.map((yi, i) => Math.abs(yi - (interceptScaled + slopeScaled * xs[i]))).sort((a, b) => a - b);
+  const residualMad = 1.4826 * median(residuals) * yScale;
   if (![slope, intercept, olsSlope, residualMad].every(Number.isFinite)) {
     return { ok: false, error: "Result is not finite; check input magnitudes." };
   }

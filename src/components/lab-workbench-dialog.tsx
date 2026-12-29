@@ -290,6 +290,22 @@ import { HartungKnappPanel } from "./hartung-knapp-panel";
 import { AtacChipFripPanel } from "./atac-chip-frip-panel";
 import { MoistureWaterActivityDialog } from "./moisture-water-activity-dialog";
 import { AaGradientPfDialog } from "./aa-gradient-pf-dialog";
+import { TheilSenPanel } from "./theil-sen-panel";
+import { ChipQpcrPanel } from "./chip-qpcr-panel";
+import { HplcResolutionDialog } from "./hplc-resolution-dialog";
+import { GlasgowComaDialog } from "./glasgow-coma-dialog";
+import { JonckheereTerpstraPanel } from "./jonckheere-terpstra-panel";
+import { FragmentProfilePanel } from "./fragment-profile-panel";
+import { InhalerDoseDialog } from "./inhaler-dose-dialog";
+import { Cha2ds2VascDialog } from "./cha2ds2-vasc-dialog";
+import { DagostinoPearsonPanel } from "./dagostino-pearson-panel";
+import { SupercoilPanel } from "./supercoil-panel";
+import { TabletCoatingDialog } from "./tablet-coating-dialog";
+import { Curb65Dialog } from "./curb65-dialog";
+import { MetaHeterogeneityPanel } from "./meta-heterogeneity-panel";
+import { StainIndexPanel } from "./stain-index-panel";
+import { PhotostabilityDialog } from "./photostability-dialog";
+import { WellsDvtDialog } from "./wells-dvt-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -754,6 +770,22 @@ export function LabWorkbenchDialog({
         return <HartungKnappPanel onCreateTable={createTable("Hartung-Knapp Meta-Analysis")} />;
       case "atac-chip-frip":
         return <AtacChipFripPanel onCreateTable={createTable("ATAC/ChIP FRiP")} />;
+      case "theil-sen-slope":
+        return <TheilSenPanel onCreateTable={createTable("Theil-Sen Slope")} />;
+      case "chip-qpcr-percent-input":
+        return <ChipQpcrPanel onCreateTable={createTable("ChIP-qPCR Percent Input")} />;
+      case "jonckheere-terpstra-trend":
+        return <JonckheereTerpstraPanel onCreateTable={createTable("Jonckheere-Terpstra Trend")} />;
+      case "dna-fragment-size-profile":
+        return <FragmentProfilePanel onCreateTable={createTable("DNA Fragment Size Profile")} />;
+      case "dagostino-pearson-omnibus":
+        return <DagostinoPearsonPanel onCreateTable={createTable("D'Agostino-Pearson Omnibus")} />;
+      case "plasmid-supercoil-fraction":
+        return <SupercoilPanel onCreateTable={createTable("Plasmid Supercoil Fraction")} />;
+      case "meta-heterogeneity-i2":
+        return <MetaHeterogeneityPanel onCreateTable={createTable("Meta-Analysis Heterogeneity")} />;
+      case "antibody-titration-stain-index":
+        return <StainIndexPanel onCreateTable={createTable("Antibody Titration Stain Index")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1984,6 +2016,46 @@ export function LabWorkbenchDialog({
         open={openDialogId === "aa-gradient-pf-ratio"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("A-a Gradient & P/F Ratio")}
+      />
+      <HplcResolutionDialog
+        open={openDialogId === "hplc-resolution-plates"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC Resolution & Plates")}
+      />
+      <GlasgowComaDialog
+        open={openDialogId === "glasgow-coma-scale"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Glasgow Coma Scale")}
+      />
+      <InhalerDoseDialog
+        open={openDialogId === "inhaler-dose-uniformity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Inhaler Dose Uniformity")}
+      />
+      <Cha2ds2VascDialog
+        open={openDialogId === "cha2ds2-vasc-risk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CHA2DS2-VASc Risk")}
+      />
+      <TabletCoatingDialog
+        open={openDialogId === "tablet-coating-weight-gain"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Tablet Coating Weight Gain")}
+      />
+      <Curb65Dialog
+        open={openDialogId === "curb65-pneumonia-score"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CURB-65 Pneumonia Score")}
+      />
+      <PhotostabilityDialog
+        open={openDialogId === "photostability-ich-q1b"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Photostability ICH Q1B")}
+      />
+      <WellsDvtDialog
+        open={openDialogId === "wells-dvt-score"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Wells DVT Score")}
       />
     </>
   );

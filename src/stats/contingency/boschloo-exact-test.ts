@@ -104,7 +104,9 @@ export function computeBoschloo(input: { a: number; b: number; c: number; d: num
     else { hi = x2; x2 = x1; x1 = hi - invPhi * (hi - lo); }
   }
   let nuisanceAtMax = (lo + hi) / 2;
-  let boschlooP = Math.min(1, Math.max(bestP, probAt(nuisanceAtMax)));
+  const refinedP = probAt(nuisanceAtMax);
+  if (bestP > refinedP) nuisanceAtMax = bestPi;
+  let boschlooP = Math.min(1, Math.max(bestP, refinedP));
   if (pObs > 0.999999) {
     // Every table is in the region; probability is 1 for all pi.
     boschlooP = 1;

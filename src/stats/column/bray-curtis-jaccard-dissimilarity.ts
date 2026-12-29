@@ -14,7 +14,7 @@ export function parseAbundancePairText(raw: string): Result<{ a: number[]; b: nu
     const colon = line.indexOf(":");
     if (colon >= 0) {
       const prefix = line.slice(0, colon).trim();
-      if (/^[ab]$/i.test(prefix) && prefix.toUpperCase() !== label) {
+      if (prefix.toUpperCase() !== label) {
         return { ok: false, error: `Expected an '${label}:' row but found '${prefix}:'.` };
       }
     }

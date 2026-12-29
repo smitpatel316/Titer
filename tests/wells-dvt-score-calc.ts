@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { computeWellsTwoTier, computeWellsThreeTier, computeWellsCalf } from "../src/lib/wells-dvt-score-calc";
+const two = computeWellsTwoTier({ score: 2 });
+assert.ok(two.ok && two.band === "DVT likely");
+const three = computeWellsThreeTier({ score: 0 });
+assert.ok(three.ok && three.band === "low probability");
+const calf = computeWellsCalf({ calfDifferenceCm: 3.5 });
+assert.ok(calf.ok && calf.points === 1);
+const calf0 = computeWellsCalf({ calfDifferenceCm: 3 });
+assert.ok(calf0.ok && calf0.points === 0);
+assert.ok(!computeWellsTwoTier({ score: 10 }).ok);
+console.log("1/1 wells-dvt-score-calc tests passed.");

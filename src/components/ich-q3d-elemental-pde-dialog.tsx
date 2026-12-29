@@ -42,9 +42,9 @@ export function IchQ3dElementalPdeDialog({ open, onClose, onCreateTable }: { ope
           <div role="alert" data-testid="q3d-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="q3d-output">
-            {tab === "limit" && r0.ok && <span>Limit={r0.limitPpm.toFixed(2)} ppm</span>}
-            {tab === "exposure" && r1.ok && <span>{r1.pctPde.toFixed(0)}% of PDE</span>}
-            {tab === "max-dose" && r2.ok && <span>Max dose={r2.maxDoseG.toFixed(2)} g/day</span>}
+            {tab === "limit" && r0.ok && <span>Limit={r0.limitPpm.toPrecision(4)} ppm</span>}
+            {tab === "exposure" && r1.ok && <span>{r1.pctPde.toPrecision(4)}% of PDE</span>}
+            {tab === "max-dose" && r2.ok && <span>Max dose={r2.maxDoseG.toPrecision(4)} g/day</span>}
           </div>
         )}
       </div>

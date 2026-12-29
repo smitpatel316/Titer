@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCoatingGain, computeCoatingMass, computeCoatingYield } from "../src/lib/tablet-coating-weight-gain-calc";
+const g = computeCoatingGain({ coatedMg: 515 });
+assert.ok(g.ok && g.gainPct === 3);
+const m = computeCoatingMass({ gainPct: 3 });
+assert.ok(m.ok && m.coatingMg === 15);
+const y = computeCoatingYield({ coatedBatchKg: 47.5 });
+assert.ok(y.ok && y.yieldPct === 95);
+assert.ok(!computeCoatingGain({ coatedMg: 0 }).ok);
+console.log("1/1 tablet-coating-weight-gain-calc tests passed.");
