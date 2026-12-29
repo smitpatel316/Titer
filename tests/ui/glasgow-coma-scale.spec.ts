@@ -8,7 +8,7 @@ test("GlasgowComaDialog switches tabs, validates input, emits TableData", async 
   await page.getByTestId("gcs-tab-severity").click();
   await expect(page.getByTestId("gcs-output")).toContainText('Band:');
   await page.getByTestId("gcs-tab-airway").click();
-  await expect(page.getByTestId("gcs-output")).toContainText('<=8:');
+  await expect(page.getByTestId("gcs-output")).toContainText('At/below 8:');
   await page.getByTestId("gcs-insert-btn").click();
   await expect(page.locator("#created")).toHaveText('GCS airway threshold,Value');
 });

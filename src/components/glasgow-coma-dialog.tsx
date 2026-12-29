@@ -44,7 +44,7 @@ export function GlasgowComaDialog({ open, onClose, onCreateTable }: { open: bool
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="gcs-output">
             {tab === "total" && r0.ok && <span>GCS {r0.total} ({r0.band})</span>}
             {tab === "severity" && r1.ok && <span>Band: {r1.band}</span>}
-            {tab === "airway" && r2.ok && <span><=8: {r2.atOrBelow8 ? "yes" : "no"}</span>}
+            {tab === "airway" && r2.ok && <span>At/below 8: {r2.atOrBelow8 ? "yes" : "no"}</span>}
           </div>
         )}
       </div>
