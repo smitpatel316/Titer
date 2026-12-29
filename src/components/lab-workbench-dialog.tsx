@@ -290,6 +290,10 @@ import { HartungKnappPanel } from "./hartung-knapp-panel";
 import { AtacChipFripPanel } from "./atac-chip-frip-panel";
 import { MoistureWaterActivityDialog } from "./moisture-water-activity-dialog";
 import { AaGradientPfDialog } from "./aa-gradient-pf-dialog";
+import { TheilSenPanel } from "./theil-sen-panel";
+import { ChipQpcrPanel } from "./chip-qpcr-panel";
+import { HplcResolutionDialog } from "./hplc-resolution-dialog";
+import { GlasgowComaDialog } from "./glasgow-coma-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -754,6 +758,10 @@ export function LabWorkbenchDialog({
         return <HartungKnappPanel onCreateTable={createTable("Hartung-Knapp Meta-Analysis")} />;
       case "atac-chip-frip":
         return <AtacChipFripPanel onCreateTable={createTable("ATAC/ChIP FRiP")} />;
+      case "theil-sen-slope":
+        return <TheilSenPanel onCreateTable={createTable("Theil-Sen Slope")} />;
+      case "chip-qpcr-percent-input":
+        return <ChipQpcrPanel onCreateTable={createTable("ChIP-qPCR Percent Input")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1984,6 +1992,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "aa-gradient-pf-ratio"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("A-a Gradient & P/F Ratio")}
+      />
+      <HplcResolutionDialog
+        open={openDialogId === "hplc-resolution-plates"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("HPLC Resolution & Plates")}
+      />
+      <GlasgowComaDialog
+        open={openDialogId === "glasgow-coma-scale"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Glasgow Coma Scale")}
       />
     </>
   );

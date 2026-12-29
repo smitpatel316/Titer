@@ -748,6 +748,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/atac-chip-frip.ts:parseFripText": "one pasted panel table/list",
   "src/lib/moisture-water-activity-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/aa-gradient-pf-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/theil-sen-slope.ts:parseXyText": "one pasted panel table/list",
+  "src/stats/column/chip-qpcr-percent-input.ts:parseChipText": "one pasted panel table/list",
+  "src/lib/hplc-resolution-plates-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/glasgow-coma-scale-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

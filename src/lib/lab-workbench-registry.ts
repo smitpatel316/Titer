@@ -3378,6 +3378,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Alveolar-arterial gradient, PaO2/FiO2 ratio with Berlin bands, and oxygenation index.",
     keywords: ["a-a gradient", "p/f ratio", "pao2 fio2", "oxygenation index", "ards"],
   },
+  {
+    id: "theil-sen-slope",
+    title: "Theil-Sen Robust Slope",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Median pairwise slope and intercept with Kendall tau sign summary; robust to y outliers.",
+    keywords: ["theil-sen", "robust regression", "median slope", "kendall tau"],
+  },
+  {
+    id: "chip-qpcr-percent-input",
+    title: "ChIP-qPCR Percent Input",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Percent-input enrichment and fold over IgG from IP, input and IgG Ct values.",
+    keywords: ["chip-qpcr", "percent input", "fold enrichment", "igg", "ct"],
+  },
+  {
+    id: "hplc-resolution-plates",
+    title: "HPLC Resolution & Plates",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Peak resolution, theoretical plate count/HETP and USP tailing factor for system suitability.",
+    keywords: ["hplc", "resolution", "theoretical plates", "tailing factor", "system suitability"],
+  },
+  {
+    id: "glasgow-coma-scale",
+    title: "Glasgow Coma Scale",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "GCS total from eye/verbal/motor responses, severity band and the <=8 airway threshold.",
+    keywords: ["glasgow coma scale", "gcs", "consciousness", "severity"],
+  },
 ];
 
 export function searchWorkbenchTools(

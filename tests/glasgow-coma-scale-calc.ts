@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeGcsTotal, computeGcsSeverity, computeGcsAirway } from "../src/lib/glasgow-coma-scale-calc";
+const t = computeGcsTotal({ eye: 4 });
+assert.ok(t.ok && t.total === 15 && t.band === "mild");
+const s = computeGcsSeverity({ total: 8 });
+assert.ok(s.ok && s.band === "severe");
+const a = computeGcsAirway({ total: 8 });
+assert.ok(a.ok && a.atOrBelow8);
+assert.ok(!computeGcsTotal({ eye: 5 }).ok);
+console.log("1/1 glasgow-coma-scale-calc tests passed.");

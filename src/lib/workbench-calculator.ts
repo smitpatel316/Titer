@@ -439,6 +439,11 @@ import { computeFrip } from "../stats/column/atac-chip-frip";
 import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand } from "./moisture-water-activity-calc";
 import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "./aa-gradient-pf-calc";
 
+import { computeTheilSen } from "../stats/column/theil-sen-slope";
+import { computeChipPercentInput } from "../stats/column/chip-qpcr-percent-input";
+import { computeHplcResolution, computeHplcPlates, computeUspTailing } from "./hplc-resolution-plates-calc";
+import { computeGcsTotal, computeGcsSeverity, computeGcsAirway } from "./glasgow-coma-scale-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1924,6 +1929,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "atac-chip-frip": { samples: [{ readsInPeaks: 8000000, totalReads: 20000000 }, { readsInPeaks: 6000000, totalReads: 18000000 }] },
   "moisture-water-activity": { mode: "loss-on-drying", finalWeightG: 9.8 },
   "aa-gradient-pf-ratio": { mode: "aa-gradient", pao2MmHg: 80 },
+  "theil-sen-slope": { points: [{ x: 0, y: 1 }, { x: 1, y: 3 }, { x: 2, y: 5 }, { x: 3, y: 7 }] },
+  "chip-qpcr-percent-input": { sites: [{ ctIp: 28, ctInput: 30, ctIgg: 34 }] },
+  "hplc-resolution-plates": { mode: "resolution", retentionDiffMin: 0.6 },
+  "glasgow-coma-scale": { mode: "total", eye: 4 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3346,6 +3355,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "pf-ratio") return computePfRatio(input as never);
         if (mode === "oxygenation-index") return computeOxygenationIndex(input as never);
         return computeAaGradient(input as never);
+      }
+      case "theil-sen-slope": return computeTheilSen(input as never);
+      case "chip-qpcr-percent-input": return computeChipPercentInput(input as never);
+      case "hplc-resolution-plates": {
+        const mode = modeOf(input, ["resolution", "plates", "tailing"], "resolution");
+        if (mode === "plates") return computeHplcPlates(input as never);
+        if (mode === "tailing") return computeUspTailing(input as never);
+        return computeHplcResolution(input as never);
+      }
+      case "glasgow-coma-scale": {
+        const mode = modeOf(input, ["total", "severity", "airway"], "total");
+        if (mode === "severity") return computeGcsSeverity(input as never);
+        if (mode === "airway") return computeGcsAirway(input as never);
+        return computeGcsTotal(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }
