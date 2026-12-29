@@ -434,6 +434,11 @@ import { computeCopyNumberLog2 } from "../stats/column/copy-number-log2ratio";
 import { computeFriability, computeTabletTensileStrength, computeTabletWeightDeviation } from "./tablet-friability-calc";
 import { computeCorrectedSodium, computeCorrectedCalcium, computeFreeWaterDeficit } from "./corrected-electrolytes-calc";
 
+import { computeHartungKnapp } from "../stats/column/hartung-knapp-meta";
+import { computeFrip } from "../stats/column/atac-chip-frip";
+import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand } from "./moisture-water-activity-calc";
+import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "./aa-gradient-pf-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1915,6 +1920,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "copy-number-log2ratio": { segments: [{ log2Ratio: 1.4, lengthKb: 500 }, { log2Ratio: 0.05, lengthKb: 2000 }, { log2Ratio: -1.2, lengthKb: 300 }, { log2Ratio: 0.4, lengthKb: 800 }] },
   "tablet-friability-qc": { mode: "friability", finalWeightG: 6.45 },
   "corrected-electrolytes": { mode: "corrected-sodium", sodium: 130 },
+  "hartung-knapp-meta": { studies: [{ effect: 0.5, se: 0.1 }, { effect: 0.3, se: 0.15 }, { effect: 0.7, se: 0.2 }, { effect: 0.45, se: 0.12 }, { effect: 0.6, se: 0.18 }] },
+  "atac-chip-frip": { samples: [{ readsInPeaks: 8000000, totalReads: 20000000 }, { readsInPeaks: 6000000, totalReads: 18000000 }] },
+  "moisture-water-activity": { mode: "loss-on-drying", finalWeightG: 9.8 },
+  "aa-gradient-pf-ratio": { mode: "aa-gradient", pao2MmHg: 80 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3323,6 +3332,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "corrected-calcium") return computeCorrectedCalcium(input as never);
         if (mode === "water-deficit") return computeFreeWaterDeficit(input as never);
         return computeCorrectedSodium(input as never);
+      }
+      case "hartung-knapp-meta": return computeHartungKnapp(input as never);
+      case "atac-chip-frip": return computeFrip(input as never);
+      case "moisture-water-activity": {
+        const mode = modeOf(input, ["loss-on-drying", "dry-basis", "water-activity"], "loss-on-drying");
+        if (mode === "dry-basis") return computeDryBasisMoisture(input as never);
+        if (mode === "water-activity") return computeWaterActivityBand(input as never);
+        return computeLossOnDrying(input as never);
+      }
+      case "aa-gradient-pf-ratio": {
+        const mode = modeOf(input, ["aa-gradient", "pf-ratio", "oxygenation-index"], "aa-gradient");
+        if (mode === "pf-ratio") return computePfRatio(input as never);
+        if (mode === "oxygenation-index") return computeOxygenationIndex(input as never);
+        return computeAaGradient(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

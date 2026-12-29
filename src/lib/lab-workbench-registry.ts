@@ -3346,6 +3346,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Sodium corrected for hyperglycaemia, calcium corrected for albumin, and free-water deficit.",
     keywords: ["corrected sodium", "corrected calcium", "free water deficit", "hyperglycaemia", "albumin"],
   },
+  {
+    id: "hartung-knapp-meta",
+    title: "Hartung-Knapp Random-Effects Meta-Analysis",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "DerSimonian-Laird tau-squared, Hartung-Knapp adjusted pooled effect with t CI, and prediction interval.",
+    keywords: ["hartung-knapp", "random effects", "meta-analysis", "tau squared", "prediction interval"],
+  },
+  {
+    id: "atac-chip-frip",
+    title: "ATAC/ChIP Fraction of Reads in Peaks",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "FRiP per sample, mean/min FRiP and usable in-peak reads with ENCODE quality bands.",
+    keywords: ["frip", "atac-seq", "chip-seq", "reads in peaks", "encode qc"],
+  },
+  {
+    id: "moisture-water-activity",
+    title: "Loss on Drying & Water Activity",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Loss on drying, dry-basis moisture conversion, and water-activity microbial-risk band.",
+    keywords: ["loss on drying", "water activity", "moisture content", "dry basis", "aw"],
+  },
+  {
+    id: "aa-gradient-pf-ratio",
+    title: "A-a Gradient, P/F Ratio & Oxygenation Index",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Alveolar-arterial gradient, PaO2/FiO2 ratio with Berlin bands, and oxygenation index.",
+    keywords: ["a-a gradient", "p/f ratio", "pao2 fio2", "oxygenation index", "ards"],
+  },
 ];
 
 export function searchWorkbenchTools(
