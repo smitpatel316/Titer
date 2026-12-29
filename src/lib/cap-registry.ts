@@ -760,6 +760,10 @@ export const SMALL_INPUT_PARSERS: Readonly<Record<string, string>> = {
   "src/stats/column/plasmid-supercoil-fraction.ts:parseTopologyText": "one pasted panel table/list",
   "src/lib/tablet-coating-weight-gain-calc.ts:parseStrictFinite": "one panel field",
   "src/lib/curb65-pneumonia-score-calc.ts:parseStrictFinite": "one panel field",
+  "src/stats/column/meta-heterogeneity-i2.ts:parseEffectsText": "one pasted panel table/list",
+  "src/stats/column/antibody-titration-stain-index.ts:parseTitrationText": "one pasted panel table/list",
+  "src/lib/photostability-ich-q1b-calc.ts:parseStrictFinite": "one panel field",
+  "src/lib/wells-dvt-score-calc.ts:parseStrictFinite": "one panel field",
   "src/views/tables/import-dialog.tsx:importSheetKeyAction": "one keyboard event, not a parser",
 };
 

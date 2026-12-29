@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeMetaHeterogeneity, parseEffectsText } from "../src/stats/column/meta-heterogeneity-i2";
+const hom = computeMetaHeterogeneity({ studies: [{effect:0,se:0.1},{effect:0,se:0.1}] });
+assert.ok(hom.ok && hom.q === 0 && hom.i2Pct === 0 && hom.tau2 === 0);
+const het = computeMetaHeterogeneity({ studies: [{effect:0,se:0.1},{effect:1,se:0.1}] });
+assert.ok(het.ok && Math.abs(het.q - 50) < 1e-9 && Math.abs(het.i2Pct - 98) < 1e-9 && Math.abs(het.tau2 - 0.49) < 1e-9);
+const p = parseEffectsText("effect,se\n0.2,0.1\n0.5,0.15");
+assert.ok(p.ok && p.studies.length === 2);
+assert.ok(!parseEffectsText("NaN,0.1\n0.5,0.15").ok);
+assert.ok(!computeMetaHeterogeneity({ studies: [{effect:0,se:0},{effect:1,se:0.1}] }).ok);
+console.log("1/1 meta-heterogeneity-i2 tests passed.");

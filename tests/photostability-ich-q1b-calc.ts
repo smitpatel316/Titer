@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeVisibleExposure, computeUvExposure, computeExposureTime } from "../src/lib/photostability-ich-q1b-calc";
+const v = computeVisibleExposure({ luxHours: 600000 });
+assert.ok(v.ok && v.pctOfTarget === 50 && !v.meets);
+const u = computeUvExposure({ wattHoursPerM2: 200 });
+assert.ok(u.ok && u.meets && u.pctOfTarget === 100);
+const t = computeExposureTime({ illuminanceLux: 10000 });
+assert.ok(t.ok && t.hours === 120);
+assert.ok(!computeVisibleExposure({ luxHours: -1 }).ok);
+console.log("1/1 photostability-ich-q1b-calc tests passed.");

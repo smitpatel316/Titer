@@ -454,6 +454,11 @@ import { computeSupercoilFraction } from "../stats/column/plasmid-supercoil-frac
 import { computeCoatingGain, computeCoatingMass, computeCoatingYield } from "./tablet-coating-weight-gain-calc";
 import { computeCurb65Mortality, computeCurb65Band, computeCurb65Urea } from "./curb65-pneumonia-score-calc";
 
+import { computeMetaHeterogeneity } from "../stats/column/meta-heterogeneity-i2";
+import { computeStainIndex } from "../stats/column/antibody-titration-stain-index";
+import { computeVisibleExposure, computeUvExposure, computeExposureTime } from "./photostability-ich-q1b-calc";
+import { computeWellsTwoTier, computeWellsThreeTier, computeWellsCalf } from "./wells-dvt-score-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1951,6 +1956,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "plasmid-supercoil-fraction": { rows: [{ supercoiled: 80, nicked: 15, linear: 5 }] },
   "tablet-coating-weight-gain": { mode: "gain", coatedMg: 515 },
   "curb65-pneumonia-score": { mode: "mortality", score: 2 },
+  "meta-heterogeneity-i2": { studies: [{ effect: 0.2, se: 0.1 }, { effect: 0.5, se: 0.15 }, { effect: 0.1, se: 0.2 }] },
+  "antibody-titration-stain-index": { points: [{ concentration: 1, mfiPositive: 1000, mfiNegative: 100, sdNegative: 50 }, { concentration: 0.5, mfiPositive: 600, mfiNegative: 90, sdNegative: 30 }] },
+  "photostability-ich-q1b": { mode: "visible", luxHours: 600000 },
+  "wells-dvt-score": { mode: "two-tier", score: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3415,6 +3424,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "band") return computeCurb65Band(input as never);
         if (mode === "urea") return computeCurb65Urea(input as never);
         return computeCurb65Mortality(input as never);
+      }
+      case "meta-heterogeneity-i2": return computeMetaHeterogeneity(input as never);
+      case "antibody-titration-stain-index": return computeStainIndex(input as never);
+      case "photostability-ich-q1b": {
+        const mode = modeOf(input, ["visible", "uv", "time"], "visible");
+        if (mode === "uv") return computeUvExposure(input as never);
+        if (mode === "time") return computeExposureTime(input as never);
+        return computeVisibleExposure(input as never);
+      }
+      case "wells-dvt-score": {
+        const mode = modeOf(input, ["two-tier", "three-tier", "calf"], "two-tier");
+        if (mode === "three-tier") return computeWellsThreeTier(input as never);
+        if (mode === "calf") return computeWellsCalf(input as never);
+        return computeWellsTwoTier(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

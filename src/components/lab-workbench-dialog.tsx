@@ -302,6 +302,10 @@ import { DagostinoPearsonPanel } from "./dagostino-pearson-panel";
 import { SupercoilPanel } from "./supercoil-panel";
 import { TabletCoatingDialog } from "./tablet-coating-dialog";
 import { Curb65Dialog } from "./curb65-dialog";
+import { MetaHeterogeneityPanel } from "./meta-heterogeneity-panel";
+import { StainIndexPanel } from "./stain-index-panel";
+import { PhotostabilityDialog } from "./photostability-dialog";
+import { WellsDvtDialog } from "./wells-dvt-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -778,6 +782,10 @@ export function LabWorkbenchDialog({
         return <DagostinoPearsonPanel onCreateTable={createTable("D'Agostino-Pearson Omnibus")} />;
       case "plasmid-supercoil-fraction":
         return <SupercoilPanel onCreateTable={createTable("Plasmid Supercoil Fraction")} />;
+      case "meta-heterogeneity-i2":
+        return <MetaHeterogeneityPanel onCreateTable={createTable("Meta-Analysis Heterogeneity")} />;
+      case "antibody-titration-stain-index":
+        return <StainIndexPanel onCreateTable={createTable("Antibody Titration Stain Index")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2038,6 +2046,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "curb65-pneumonia-score"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("CURB-65 Pneumonia Score")}
+      />
+      <PhotostabilityDialog
+        open={openDialogId === "photostability-ich-q1b"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Photostability ICH Q1B")}
+      />
+      <WellsDvtDialog
+        open={openDialogId === "wells-dvt-score"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Wells DVT Score")}
       />
     </>
   );

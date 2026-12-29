@@ -3474,6 +3474,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Approximate 30-day mortality and disposition band by CURB-65 score, plus the urea criterion.",
     keywords: ["curb-65", "pneumonia", "mortality", "disposition"],
   },
+  {
+    id: "meta-heterogeneity-i2",
+    title: "Meta-Analysis Heterogeneity (I2)",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Cochran Q, I-squared, DerSimonian-Laird tau-squared and fixed/random pooled effects.",
+    keywords: ["meta-analysis", "heterogeneity", "i-squared", "cochran q", "tau-squared"],
+  },
+  {
+    id: "antibody-titration-stain-index",
+    title: "Antibody Titration Stain Index",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Stain index per antibody concentration and the optimal concentration for flow cytometry.",
+    keywords: ["antibody titration", "stain index", "flow cytometry", "mfi"],
+  },
+  {
+    id: "photostability-ich-q1b",
+    title: "Photostability ICH Q1B Exposure",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Progress toward ICH Q1B confirmatory exposure: 1.2M lux-hours visible and 200 Wh/m2 near-UV.",
+    keywords: ["photostability", "ich q1b", "lux hours", "uv exposure"],
+  },
+  {
+    id: "wells-dvt-score",
+    title: "Wells DVT Score",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Wells deep-vein-thrombosis two-tier/three-tier probability bands and calf-swelling criterion.",
+    keywords: ["wells score", "dvt", "deep vein thrombosis", "probability"],
+  },
 ];
 
 export function searchWorkbenchTools(
