@@ -29,7 +29,7 @@ export function computeSupercoilFraction(input: { rows: TopologyRow[] }): Result
   // Infinity (pct then NaN) for large-but-finite intensities.
   const pcts = rows.map((r) => {
     const m = Math.max(r.supercoiled, r.nicked, r.linear);
-    return 100 * (r.supercoiled / m) / ((r.supercoiled + r.nicked + r.linear) / m);
+    return 100 * (r.supercoiled / m) / (r.supercoiled / m + r.nicked / m + r.linear / m);
   });
   const mean = pcts.reduce((a, b) => a + b, 0) / pcts.length;
   const sd = pcts.length > 1

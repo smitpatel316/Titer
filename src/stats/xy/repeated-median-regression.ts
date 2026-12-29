@@ -66,7 +66,12 @@ export function computeRepeatedMedian(input: { x: number[]; y: number[] }): Resu
     if (slopes.length) perPoint.push(median(slopes.sort((a, b) => a - b)));
   }
   const slopeScaled = median(perPoint.sort((a, b) => a - b));
-  const slope = slopeScaled * (yScale / xScale);
+  // yScale/xScale can overflow (x ~1e-300, y ~1e300); a zero scaled
+  // slope must stay 0, not 0 * Infinity (sweep189 E3).
+  const rescaleSlope = (v: number) => v === 0 ? 0
+    : Number.isFinite(v * (yScale / xScale)) ? v * (yScale / xScale)
+    : Math.sign(v) * Math.exp(Math.log(Math.abs(v)) + Math.log(yScale) - Math.log(xScale));
+  const slope = rescaleSlope(slopeScaled);
   const interceptScaled = median(ys.map((yi, i) => yi - slopeScaled * xs[i]).sort((a, b) => a - b));
   const intercept = interceptScaled * yScale;
   const mx = xs.reduce((a, b) => a + b, 0) / n;
@@ -74,7 +79,7 @@ export function computeRepeatedMedian(input: { x: number[]; y: number[] }): Resu
   let sxy = 0;
   let sxx = 0;
   for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
-  const olsSlope = (sxy / sxx) * (yScale / xScale);
+  const olsSlope = rescaleSlope(sxy / sxx);
   const residuals = ys.map((yi, i) => Math.abs(yi - (interceptScaled + slopeScaled * xs[i]))).sort((a, b) => a - b);
   const residualMad = 1.4826 * median(residuals) * yScale;
   if (![slope, intercept, olsSlope, residualMad].every(Number.isFinite)) {

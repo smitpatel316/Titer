@@ -23,7 +23,7 @@ export function parseCountMatrixText(raw: string): Result<{ counts: number[][] }
 
 function median(sorted: number[]): number {
   const m = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+  return sorted.length % 2 ? sorted[m] : sorted[m - 1] / 2 + sorted[m] / 2;
 }
 
 export interface DeseqResult {
@@ -67,8 +67,8 @@ export function computeDeseqSizeFactors(input: { counts: number[][] }): Result<D
     columns: ["DESeq median-of-ratios size factors", "Value"],
     rows: [
       ["Genes / samples", `${counts.length} / ${samples} (${usable.length} usable, no zeros)`],
-      ["Size factors", sizeFactors.map((v) => v.toFixed(3)).join(", ")],
-      ["Normalized library totals", normalizedTotals.map((v) => v.toFixed(0)).join(", ")],
+      ["Size factors", sizeFactors.map((v) => v.toPrecision(4)).join(", ")],
+      ["Normalized library totals", normalizedTotals.map((v) => v.toPrecision(4)).join(", ")],
     ],
   };
   return { ok: true, genes: counts.length, samples, usableGenes: usable.length, sizeFactors, normalizedTotals, tableData };

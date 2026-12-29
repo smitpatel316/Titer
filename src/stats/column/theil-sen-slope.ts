@@ -31,7 +31,7 @@ export function computeTheilSen(input: { points: { x: number; y: number }[] }): 
     const pairSlope = dy / dx;
     // dx/dy can overflow to Infinity for finite endpoints (slope then
     // reads 0 or NaN); halved endpoints give the same ratio finitely.
-    slopes.push(Number.isFinite(pairSlope) ? pairSlope
+    slopes.push(Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(pairSlope) ? pairSlope
       : (pts[j].y / 2 - pts[i].y / 2) / (pts[j].x / 2 - pts[i].x / 2));
     if (dy === 0) tieY++;
     else if ((dx > 0) === (dy > 0)) conc++; else disc++;

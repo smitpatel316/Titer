@@ -47,7 +47,7 @@ export function computeFrapMobileFraction(input: { fInfinity: number; fPre?: num
   if (!finite([mobilePct])) return { ok: false, error: NOT_FINITE };
   return { ok: true, mobilePct, tableData: {
     columns: ["FRAP mobile fraction", "Value"],
-    rows: [["Mobile fraction", `${mobilePct.toFixed(1)}%`],
+    rows: [["Mobile fraction", `${mobilePct.toPrecision(4)}%`],
            ["Immobile fraction", `${(100 - mobilePct).toFixed(1)}%`],
            ["Assumptions", `F_pre=${fPre}, F_post=${fPost} (same units as plateau)`]],
   } };
@@ -75,7 +75,7 @@ export function computeFrapRecovery(input: { timeS: number; halfTimeS?: number; 
   if (!finite([fluorescence])) return { ok: false, error: NOT_FINITE };
   return { ok: true, fluorescence, tableData: {
     columns: ["FRAP recovery curve", "Value"],
-    rows: [["Fluorescence at t", fluorescence.toFixed(2)],
+    rows: [["Fluorescence at t", fluorescence.toPrecision(4)],
            ["Assumptions", `Single-exponential recovery, t_half=${halfTimeS} s, F_post=${fPost}, plateau=${fInfinity}, F_pre=${fPre}`]],
   } };
 }

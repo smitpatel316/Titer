@@ -62,7 +62,7 @@ export function computeSolventExposure(input: { measuredPpm: number; dailyDoseG?
   if (!finite([exposureMgDay, pctPde])) return { ok: false, error: NOT_FINITE };
   return { ok: true, exposureMgDay, pctPde, tableData: {
     columns: ["Residual solvent exposure", "Value"],
-    rows: [["Exposure", `${exposureMgDay.toPrecision(4)} mg/day (${pctPde.toFixed(1)}% of PDE)`],
+    rows: [["Exposure", `${exposureMgDay.toPrecision(4)} mg/day (${pctPde.toPrecision(4)}% of PDE)`],
            ["Verdict", pctPde <= 100 ? "Within PDE" : "EXCEEDS PDE"],
            ["Assumptions", `Dose ${dailyDoseG} g/day, PDE=${pdeMgDay} mg/day (example value)`]],
   } };

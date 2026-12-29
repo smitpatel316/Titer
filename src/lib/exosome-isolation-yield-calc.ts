@@ -43,7 +43,7 @@ export function computeExosomeRecovery(input: { recoveredParticles: number; inpu
   if (!finite([recoveryPct])) return { ok: false, error: NOT_FINITE };
   return { ok: true, recoveryPct, tableData: {
     columns: ["Exosome recovery yield", "Value"],
-    rows: [["Recovery", `${recoveryPct.toFixed(1)}%`],
+    rows: [["Recovery", `${recoveryPct.toPrecision(4)}%`],
            ...(recoveryPct > 100 ? [["Warning", "Recovery above 100%: check input count or dilution factors"]] : []),
            ["Assumptions", `Input ${inputParticles.toExponential(2)} particles`]],
   } };

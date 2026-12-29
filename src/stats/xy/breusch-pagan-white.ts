@@ -76,23 +76,39 @@ export function computeBreuschPaganWhite(input: { x: number[]; y: number[] }): R
   if (x.length > 50000) return { ok: false, error: "At most 50000 points are supported." };
   if ([...x, ...y].some((v) => !Number.isFinite(v))) return { ok: false, error: "All values must be finite." };
   const n = x.length;
-  const mx = x.reduce((a, b) => a + b, 0) / n;
-  const my = y.reduce((a, b) => a + b, 0) / n;
-  const sxx = x.reduce((a, v) => a + (v - mx) ** 2, 0);
+  // Primary fit in max-scaled coordinates too (sweep189 E1): raw sums
+  // overflow sxx at x ~1e200 and underflow it to 0 at x ~1e-200,
+  // although LM is scale-invariant. Slope/intercept rescale back,
+  // with a log-space fallback when the scale ratio itself overflows.
+  const xScale = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0) || 1;
+  const yScale = y.reduce((a, v) => Math.max(a, Math.abs(v)), 0) || 1;
+  const xs = x.map((v) => v / xScale);
+  const ys = y.map((v) => v / yScale);
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  const sxx = xs.reduce((a, v) => a + (v - mx) ** 2, 0);
   if (!(sxx > 0)) return { ok: false, error: "x must vary." };
-  const slope = x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / sxx;
-  const intercept = my - slope * mx;
+  const slopeScaled = xs.reduce((a, v, i) => a + (v - mx) * (ys[i] - my), 0) / sxx;
+  const interceptScaled = my - slopeScaled * mx;
+  const rescale = (v: number, num: number, den: number) => {
+    if (v === 0) return 0;
+    const direct = (v * num) / den;
+    return Number.isFinite(direct) && direct !== 0 ? direct
+      : Math.sign(v) * Math.exp(Math.log(Math.abs(v)) + Math.log(num) - Math.log(den));
+  };
+  const slope = rescale(slopeScaled, yScale, xScale);
+  const intercept = interceptScaled * yScale;
   // Auxiliary R^2 is invariant under affine transforms of x and
   // positive scaling of the squared residuals, so standardize x
   // and scale residuals before squaring. The uncentered normal
   // equations on raw x/x^2 are catastrophically ill-conditioned
   // for large-offset (timestamps, years) or tiny-scale x, and
   // squaring huge residuals overflowed (sweep188).
-  const resid = y.map((v, i) => v - intercept - slope * x[i]);
+  const resid = ys.map((v, i) => (v - my) - slopeScaled * (xs[i] - mx));
   const maxResid = resid.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
   const sqResid = resid.map((v) => (maxResid > 0 ? (v / maxResid) ** 2 : 0));
   const sdX = Math.sqrt(sxx / n);
-  const z = x.map((v) => (v - mx) / sdX);
+  const z = xs.map((v) => (v - mx) / sdX);
   const r2Bp = olsR2([z], sqResid);
   const r2White = olsR2([z, z.map((v) => v * v)], sqResid);
   if (r2Bp === null || r2White === null) {
