@@ -34,8 +34,12 @@ export function computePlgaLoading(input: {
     rows: [
       ["Theoretical loading", `${theoreticalLoadingPct.toFixed(2)}% w/w`],
       ["Encapsulation efficiency", `${encapsulationEfficiencyPct.toFixed(1)}%`],
+      ...(encapsulationEfficiencyPct > 100
+        ? [["Warning", "EE above 100%: actual loading exceeds theoretical; check yield/assay"]]
+        : []),
     ],
   };
+  if (![theoreticalLoadingPct, encapsulationEfficiencyPct].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, theoreticalLoadingPct, encapsulationEfficiencyPct, tableData };
 }
 
@@ -64,6 +68,7 @@ export function computePlgaHiguchiRelease(input: {
       ["t50 / t90", `${t50Days.toFixed(1)} d / ${t90Days.toFixed(1)} d`],
     ],
   };
+  if (![releasedPct, t50Days, t90Days].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, releasedPct, t50Days, t90Days, tableData };
 }
 
@@ -92,5 +97,6 @@ export function computePlgaDepotDose(input: {
       ["Microspheres to inject", `${microsphereMg.toFixed(1)} mg`],
     ],
   };
+  if (![drugMg, microsphereMg].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, drugMg, microsphereMg, tableData };
 }

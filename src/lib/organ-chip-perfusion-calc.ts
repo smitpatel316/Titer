@@ -44,8 +44,12 @@ export function computeChipWallShear(input: {
     rows: [
       ["Wall shear stress", `${shearDynCm2.toFixed(3)} dyn/cm^2 (${shearPa.toFixed(4)} Pa)`],
       ["Flow rate", `${flowUlMin} uL/min`],
+      ...(widthMm * 1000 < 5 * heightUm
+        ? [["Geometry warning", "Width:height < 5:1; parallel-plate shear is approximate for this channel"]]
+        : []),
     ],
   };
+  if (![shearDynCm2, shearPa].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, shearDynCm2, shearPa, tableData };
 }
 
@@ -75,6 +79,7 @@ export function computeChipResidenceTime(input: {
       ["Mean residence time", `${residenceMin.toFixed(2)} min`],
     ],
   };
+  if (![channelVolUl, residenceMin].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, channelVolUl, residenceMin, tableData };
 }
 
@@ -104,5 +109,6 @@ export function computeChipOxygenDelivery(input: {
       ["Per 10^6 cells", `${perMillionCellsNmolMin.toFixed(3)} nmol/min`],
     ],
   };
+  if (![oxygenNmolMin, perMillionCellsNmolMin].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, oxygenNmolMin, perMillionCellsNmolMin, tableData };
 }

@@ -41,6 +41,7 @@ export function computeDpiBlendRatio(input: {
       ["Fine lactose", `${finesMg.toFixed(3)} mg`],
     ],
   };
+  if (![carrierMg, finesMg].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, drugPct, carrierMg, finesMg, tableData };
 }
 
@@ -69,6 +70,7 @@ export function computeDpiEmittedFineDose(input: {
       ["Fine particle dose (< 5 um)", `${fineParticleMg.toFixed(3)} mg`],
     ],
   };
+  if (![emittedMg, fineParticleMg].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, emittedMg, fineParticleMg, tableData };
 }
 
@@ -107,5 +109,6 @@ export function computeUsp905AcceptanceValue(input: { unitsPctLabel: number[] })
       ["Verdict (AV <= 15" + (n === 30 ? ", units 75-125% of M" : "") + ")", passesStage1 ? "Pass" : n === 10 ? "Fail / proceed to stage 2" : "Fail"],
     ],
   };
+  if (![acceptanceValue, meanPct, sdPct].every(Number.isFinite)) return { ok: false, error: "Result is not finite; check input magnitudes." }; // sweep186 lane D
   return { ok: true, acceptanceValue, meanPct, sdPct, passesStage1, tableData };
 }
