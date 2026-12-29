@@ -26,15 +26,25 @@ export function computeTitrationStainIndex(input: { points: TitrationPoint[] }):
       || !Number.isFinite(p?.mfiPositive) || !Number.isFinite(p?.mfiNegative)
       || !(Number.isFinite(p?.sdNegative) && p.sdNegative > 0)))
     return { ok: false, error: "Concentrations and SD- must be positive; MFIs finite." };
-  const sis = pts.map((p) => (p.mfiPositive - p.mfiNegative) / (2 * p.sdNegative));
+  // Scale each point before differencing: MFI differences and
+  // 2*SD- overflow to Infinity (SI then NaN) at large magnitudes.
+  const sis = pts.map((p) => {
+    const m = Math.max(Math.abs(p.mfiPositive), Math.abs(p.mfiNegative), p.sdNegative);
+    return (p.mfiPositive / m - p.mfiNegative / m) / (2 * (p.sdNegative / m));
+  });
   let best = 0;
-  sis.forEach((si, i) => { if (si > sis[best]) best = i; });
+  sis.forEach((si, i) => {
+    if (si > sis[best]
+      || (si === sis[best] && pts[i].concentration < pts[best].concentration)) best = i;
+  });
   if (!sis.every(Number.isFinite))
     return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, optimalConcentration: pts[best].concentration, maxStainIndex: sis[best], tableData: {
     columns: ["Antibody titration stain index", "Value"],
     rows: [["Optimal concentration", pts[best].concentration.toPrecision(4)],
       ["Max stain index", sis[best].toPrecision(4)],
-      ["Note", "SI = (MFI+ - MFI-) / (2 x SD-); prefer the lowest concentration near the SI plateau"]],
+      ["Note", sis[best] <= 0
+        ? "Warning: no concentration separates positive from negative (max SI <= 0); check staining/gating"
+        : "SI = (MFI+ - MFI-) / (2 x SD-); prefer the lowest concentration near the SI plateau"]],
   } };
 }

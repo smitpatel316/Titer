@@ -24,15 +24,19 @@ export function computeFragmentProfile(input: { bins: FragmentBin[]; thresholdBp
   if (!Number.isFinite(threshold) || threshold <= 0) return { ok: false, error: "Threshold must be positive (bp)." };
   if (bins.some((b) => !(Number.isFinite(b?.sizeBp) && b.sizeBp > 0) || !(Number.isFinite(b?.mass) && b.mass >= 0)))
     return { ok: false, error: "Sizes must be positive and masses non-negative." };
-  const total = bins.reduce((a, b) => a + b.mass, 0);
-  if (!(total > 0)) return { ok: false, error: "Total mass must be positive." };
-  const sorted = [...bins].sort((a, b) => a.sizeBp - b.sizeBp);
-  const weightedMeanBp = sorted.reduce((a, b) => a + b.sizeBp * b.mass, 0) / total;
+  const maxMass = bins.reduce((a, b) => Math.max(a, b.mass), 0);
+  if (!(maxMass > 0)) return { ok: false, error: "Total mass must be positive." };
+  // Normalize by the largest mass first: raw mass sums/products
+  // overflow to Infinity/NaN for large-but-finite masses.
+  const sorted = [...bins].sort((a, b) => a.sizeBp - b.sizeBp)
+    .map((b) => ({ sizeBp: b.sizeBp, w: b.mass / maxMass }));
+  const totalW = sorted.reduce((a, b) => a + b.w, 0);
+  const weightedMeanBp = sorted.reduce((a, b) => a + b.sizeBp * (b.w / totalW), 0);
   let cum = 0, weightedMedianBp = sorted[sorted.length - 1].sizeBp;
-  for (const b of sorted) { cum += b.mass; if (cum >= total / 2) { weightedMedianBp = b.sizeBp; break; } }
+  for (const b of sorted) { cum += b.w; if (cum >= totalW / 2) { weightedMedianBp = b.sizeBp; break; } }
   const pctAtOrAbove = 100 * sorted.filter((b) => b.sizeBp >= threshold)
-    .reduce((a, b) => a + b.mass, 0) / total;
-  if (![weightedMeanBp, pctAtOrAbove].every(Number.isFinite))
+    .reduce((a, b) => a + b.w, 0) / totalW;
+  if (![weightedMeanBp, weightedMedianBp, pctAtOrAbove].every(Number.isFinite))
     return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, weightedMeanBp, weightedMedianBp, pctAtOrAbove, tableData: {
     columns: ["DNA fragment size profile", "Value"],
