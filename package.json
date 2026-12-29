@@ -360,7 +360,7 @@
     "test:organ-chip-perfusion-calc": "node --import tsx tests/organ-chip-perfusion-calc.ts",
     "test:inhaled-dry-powder-blending-calc": "node --import tsx tests/inhaled-dry-powder-blending-calc.ts",
     "test:sweep184": "node --import tsx tests/sweep184/wiring-claims.ts && node --import tsx tests/sweep184/stats-b.ts && node --import tsx tests/sweep184/stats-c.ts && node --import tsx tests/sweep184/lab-d.ts && node --import tsx tests/sweep184/lab-e.ts",
-    "test:sweep186": "node --import tsx tests/sweep186/wiring-claims.ts",
+    "test:sweep186": "node --import tsx tests/sweep186/wiring-claims.ts && node --import tsx tests/sweep186/stats-b.ts && node --import tsx tests/sweep186/stats-c.ts && node --import tsx tests/sweep186/lab-d.ts && node --import tsx tests/sweep186/lab-e.ts",
     "test:sweep185": "node --import tsx tests/sweep185/wiring-claims.ts && node --import tsx tests/sweep185/stats-b.ts && node --import tsx tests/sweep185/stats-c.ts && node --import tsx tests/sweep185/lab-d.ts && node --import tsx tests/sweep185/lab-e.ts",
     "test:mantel-matrix-test": "node --import tsx tests/mantel-matrix-test.ts",
     "test:empirical-bayes-shrinkage": "node --import tsx tests/empirical-bayes-shrinkage.ts",

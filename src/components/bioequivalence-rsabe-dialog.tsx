@@ -42,7 +42,7 @@ export function BioequivalenceRsabeDialog({ open, onClose, onCreateTable }: { op
           <div role="alert" data-testid="rsabe-error" className="rounded border border-danger bg-control px-3 py-2 text-danger">{active.error}</div>
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="rsabe-output">
-            {tab === "fda-rsabe-bound" && fdaRes.ok && <span>{fdaRes.pass ? "PASS" : "FAIL"} (bound={fdaRes.linearizedBound.toFixed(3)})</span>}
+            {tab === "fda-rsabe-bound" && fdaRes.ok && <span>{fdaRes.scaledEligible ? (fdaRes.pass ? "PROXY PASS (not FDA RSABE bound)" : "PROXY FAIL") : fdaRes.pass ? "PASS (ABE limits)" : "FAIL (ABE limits)"} (bound={fdaRes.linearizedBound.toFixed(3)})</span>}
             {tab === "ema-widened-limits" && emaRes.ok && <span>[{emaRes.lowerLimitPct.toFixed(1)}, {emaRes.upperLimitPct.toFixed(1)}]%</span>}
             {tab === "cvwr-sample-size" && nRes.ok && <span>N={nRes.totalN}</span>}
           </div>

@@ -20,9 +20,11 @@ assert.equal(
   fitMultinomialLogit([0, 0, 1, 1, 1, 2, 2, 2, 3], [0, 0, 0, 1, 1, 1, 2, 2, 2]).ok,
   false,
 );
+// Truly overlapping: every class appears at both low and high x (the
+// earlier pin draft was itself quasi-separated: class 0 absent above x=1).
 const overlap = fitMultinomialLogit(
-  [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4],
-  [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2],
+  [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4],
+  [0, 0, 1, 2, 0, 1, 1, 2, 0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2],
 );
 assert.ok(overlap.ok, "overlapping classes must still fit");
 
@@ -70,13 +72,16 @@ if (funnel.ok) {
 }
 
 // Funnel Begg: dt*dv underflow must not drop a concordant pair.
-// S=7, tauDen=sqrt(7*10) => tau=0.837 (product form gave S=6, tau=0.717).
+// S0/S1: dt~3e-243, dv=3e-160, product underflows to 0. S=7,
+// tauDen=sqrt(7*10) => tau=0.837 (product form gave S=6, tau=0.775).
+// (Effects 1e-90, not 1e-70: at 1e-70 the pooled mean swamps S0/S1's
+// t* difference below double precision, a genuine tie.)
 const begg = computeFunnelPublicationBias([
   { study: "S0", effect: 0, se: 1e-80 },
   { study: "S1", effect: 1e-250, se: 2e-80 },
-  { study: "S2", effect: 1e-70, se: 1 },
-  { study: "S3", effect: 2e-70, se: 2 },
-  { study: "S4", effect: 3e-70, se: 3 },
+  { study: "S2", effect: 1e-90, se: 1 },
+  { study: "S3", effect: 2e-90, se: 2 },
+  { study: "S4", effect: 3e-90, se: 3 },
 ]);
 assert.ok(begg.ok && begg.beggTau > 0.8, `beggTau=${begg.ok && begg.beggTau}`);
 
