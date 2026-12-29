@@ -17,7 +17,7 @@ export function parseGroupsText(raw: string): Result<{ groups: number[][] }> {
   return { ok: true, groups };
 }
 export interface JtResult { groups: number; n: number; j: number; expected: number; z: number; pIncreasing: number; tableData: TableData }
-export function computeJonckheereTerpstra(input: { groups: number[][] }): Result<JtResult> {
+export function computeJonckheereTerpstraTrend(input: { groups: number[][] }): Result<JtResult> {
   const groups = input?.groups;
   if (!Array.isArray(groups) || groups.length < 2 || groups.some((g) => !Array.isArray(g) || !g.length))
     return { ok: false, error: "Provide at least 2 non-empty groups." };

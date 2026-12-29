@@ -19,7 +19,7 @@ export function parseChipText(raw: string): Result<{ sites: ChipSite[] }> {
   return { ok: true, sites };
 }
 export interface ChipResult { n: number; meanPercentInput: number; meanFoldOverIgg: number | null; tableData: TableData }
-export function computeChipPercentInput(input: { sites: ChipSite[]; inputDilution?: number }): Result<ChipResult> {
+export function computeChipQpcrPercentInput(input: { sites: ChipSite[]; inputDilution?: number }): Result<ChipResult> {
   const sites = input?.sites; const dilution = input?.inputDilution ?? 100;
   if (!Array.isArray(sites) || !sites.length) return { ok: false, error: "Provide at least one site." };
   if (sites.length > 50000) return { ok: false, error: "At most 50000 sites are supported." };

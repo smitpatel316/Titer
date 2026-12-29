@@ -18,7 +18,7 @@ export function parseTitrationText(raw: string): Result<{ points: TitrationPoint
   return { ok: true, points };
 }
 export interface TitrationResult { optimalConcentration: number; maxStainIndex: number; tableData: TableData }
-export function computeStainIndex(input: { points: TitrationPoint[] }): Result<TitrationResult> {
+export function computeTitrationStainIndex(input: { points: TitrationPoint[] }): Result<TitrationResult> {
   const pts = input?.points;
   if (!Array.isArray(pts) || pts.length < 2) return { ok: false, error: "Provide at least 2 titration points." };
   if (pts.length > 50000) return { ok: false, error: "At most 50000 points are supported." };

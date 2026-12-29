@@ -440,11 +440,11 @@ import { computeLossOnDrying, computeDryBasisMoisture, computeWaterActivityBand 
 import { computeAaGradient, computePfRatio, computeOxygenationIndex } from "./aa-gradient-pf-calc";
 
 import { computeTheilSen } from "../stats/column/theil-sen-slope";
-import { computeChipPercentInput } from "../stats/column/chip-qpcr-percent-input";
+import { computeChipQpcrPercentInput } from "../stats/column/chip-qpcr-percent-input";
 import { computeHplcResolution, computeHplcPlates, computeUspTailing } from "./hplc-resolution-plates-calc";
 import { computeGcsTotal, computeGcsSeverity, computeGcsAirway } from "./glasgow-coma-scale-calc";
 
-import { computeJonckheereTerpstra } from "../stats/column/jonckheere-terpstra-trend";
+import { computeJonckheereTerpstraTrend } from "../stats/column/jonckheere-terpstra-trend";
 import { computeFragmentProfile } from "../stats/column/dna-fragment-size-profile";
 import { computeDeliveredDose, computeFineParticleFraction, computeDoseUniformity } from "./inhaler-dose-uniformity-calc";
 import { computeCha2ds2Risk, computeCha2ds2Band, computeCha2ds2AgePoints } from "./cha2ds2-vasc-risk-calc";
@@ -455,7 +455,7 @@ import { computeCoatingGain, computeCoatingMass, computeCoatingYield } from "./t
 import { computeCurb65Mortality, computeCurb65Band, computeCurb65Urea } from "./curb65-pneumonia-score-calc";
 
 import { computeMetaHeterogeneity } from "../stats/column/meta-heterogeneity-i2";
-import { computeStainIndex } from "../stats/column/antibody-titration-stain-index";
+import { computeTitrationStainIndex } from "../stats/column/antibody-titration-stain-index";
 import { computeVisibleExposure, computeUvExposure, computeExposureTime } from "./photostability-ich-q1b-calc";
 import { computeWellsTwoTier, computeWellsThreeTier, computeWellsCalf } from "./wells-dvt-score-calc";
 
@@ -3384,7 +3384,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeAaGradient(input as never);
       }
       case "theil-sen-slope": return computeTheilSen(input as never);
-      case "chip-qpcr-percent-input": return computeChipPercentInput(input as never);
+      case "chip-qpcr-percent-input": return computeChipQpcrPercentInput(input as never);
       case "hplc-resolution-plates": {
         const mode = modeOf(input, ["resolution", "plates", "tailing"], "resolution");
         if (mode === "plates") return computeHplcPlates(input as never);
@@ -3397,7 +3397,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "airway") return computeGcsAirway(input as never);
         return computeGcsTotal(input as never);
       }
-      case "jonckheere-terpstra-trend": return computeJonckheereTerpstra(input as never);
+      case "jonckheere-terpstra-trend": return computeJonckheereTerpstraTrend(input as never);
       case "dna-fragment-size-profile": return computeFragmentProfile(input as never);
       case "inhaler-dose-uniformity": {
         const mode = modeOf(input, ["delivered", "fine-particle", "uniformity"], "delivered");
@@ -3426,7 +3426,7 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeCurb65Mortality(input as never);
       }
       case "meta-heterogeneity-i2": return computeMetaHeterogeneity(input as never);
-      case "antibody-titration-stain-index": return computeStainIndex(input as never);
+      case "antibody-titration-stain-index": return computeTitrationStainIndex(input as never);
       case "photostability-ich-q1b": {
         const mode = modeOf(input, ["visible", "uv", "time"], "visible");
         if (mode === "uv") return computeUvExposure(input as never);

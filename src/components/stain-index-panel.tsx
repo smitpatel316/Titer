@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import { computeStainIndex, parseTitrationText } from "../stats/column/antibody-titration-stain-index";
+import { computeTitrationStainIndex, parseTitrationText } from "../stats/column/antibody-titration-stain-index";
 
 const DEFAULT_INPUT = '1,1000,100,50\n0.5,600,90,30\n0.25,300,85,25';
 
@@ -10,7 +10,7 @@ export function StainIndexPanel({ onCreateTable }: { onCreateTable?: (table: Tab
   const [text, setText] = useState(DEFAULT_INPUT);
   const result = useMemo(() => {
     const parsed = parseTitrationText(text);
-    return parsed.ok ? computeStainIndex({ points: parsed.points }) : parsed;
+    return parsed.ok ? computeTitrationStainIndex({ points: parsed.points }) : parsed;
   }, [text]);
 
   return (

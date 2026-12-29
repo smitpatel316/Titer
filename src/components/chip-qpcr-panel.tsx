@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import { computeChipPercentInput, parseChipText } from "../stats/column/chip-qpcr-percent-input";
+import { computeChipQpcrPercentInput, parseChipText } from "../stats/column/chip-qpcr-percent-input";
 
 const DEFAULT_INPUT = '28,30,34\n29,30,35';
 
@@ -10,7 +10,7 @@ export function ChipQpcrPanel({ onCreateTable }: { onCreateTable?: (table: Table
   const [text, setText] = useState(DEFAULT_INPUT);
   const result = useMemo(() => {
     const parsed = parseChipText(text);
-    return parsed.ok ? computeChipPercentInput({ sites: parsed.sites }) : parsed;
+    return parsed.ok ? computeChipQpcrPercentInput({ sites: parsed.sites }) : parsed;
   }, [text]);
 
   return (

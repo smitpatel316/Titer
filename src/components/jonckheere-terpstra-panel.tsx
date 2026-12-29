@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/controls";
 import type { TableData } from "../store/types";
-import { computeJonckheereTerpstra, parseGroupsText } from "../stats/column/jonckheere-terpstra-trend";
+import { computeJonckheereTerpstraTrend, parseGroupsText } from "../stats/column/jonckheere-terpstra-trend";
 
 const DEFAULT_INPUT = '1,2,3\n4,5,6\n7,8,9';
 
@@ -10,7 +10,7 @@ export function JonckheereTerpstraPanel({ onCreateTable }: { onCreateTable?: (ta
   const [text, setText] = useState(DEFAULT_INPUT);
   const result = useMemo(() => {
     const parsed = parseGroupsText(text);
-    return parsed.ok ? computeJonckheereTerpstra({ groups: parsed.groups }) : parsed;
+    return parsed.ok ? computeJonckheereTerpstraTrend({ groups: parsed.groups }) : parsed;
   }, [text]);
 
   return (
