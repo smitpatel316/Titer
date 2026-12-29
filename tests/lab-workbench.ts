@@ -109,7 +109,11 @@ check("sweep180 C1/C19: whats-new and AI-connections counts agree with source", 
   // only 8. Pin title/body agreement and no overclaim instead: the
   // newest hub count may lag the registry (unreleased batches) but
   // must never exceed it.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.35.0"'));
+  // Sweep 187: slice to the second entry generically so the bound
+  // never needs rolling (or goes stale like sweep182's 2.31.0 did).
+  const firstEntry = whatsNew.indexOf('version: "');
+  const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
+  const newest = whatsNew.slice(0, secondEntry);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "newest whats-new hub count claim missing");

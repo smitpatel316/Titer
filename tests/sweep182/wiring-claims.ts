@@ -103,7 +103,12 @@ check("whats-new newest hub count and roadmap v5 wiring note agree with registry
   // Batches 61-68 are unreleased on main at 220). Equality with the
   // registry forced retro-editing that entry — pin title/body
   // agreement and no overclaim beyond the registry instead.
-  const newest = whatsNew.slice(0, whatsNew.indexOf('version: "2.31.0"'));
+  // Sweep 187: slice to the second entry generically — the hard-coded
+  // 2.31.0 bound went stale at the 2.32.0 roll and silently widened
+  // this pin to five entries (first-match counts still passed).
+  const firstEntry = whatsNew.indexOf('version: "');
+  const secondEntry = whatsNew.indexOf('version: "', firstEntry + 1);
+  const newest = whatsNew.slice(0, secondEntry);
   const titleCount = newest.match(/grows to (\d+) tools/);
   const hubCount = newest.match(/hub of (\d+) tools/);
   assert.ok(titleCount && hubCount, "whats-new hub count claim missing");
