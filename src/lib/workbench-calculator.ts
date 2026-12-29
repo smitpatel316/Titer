@@ -399,6 +399,11 @@ import { computeGumBudget } from "../stats/column/measurement-uncertainty-gum";
 import { computeDeltaFF0, computeCalciumSnr, computeBleachCorrection } from "./calcium-imaging-dff-calc";
 import { computeExosomeConcentration, computeExosomeRecovery, computeExosomePurity } from "./exosome-isolation-yield-calc";
 
+import { computePetPeese } from "../stats/column/pet-peese-meta";
+import { computeMendelianRandomization } from "../stats/column/mendelian-randomization-ivw";
+import { computeQ3dLimit, computeQ3dExposure, computeQ3dMaxDose } from "./ich-q3d-elemental-pde-calc";
+import { computeMaco, computeSwabLimit, computeRinseLimit } from "./cleaning-validation-maco-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1852,6 +1857,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "measurement-uncertainty-gum": { components: [{ name: 'repeatability', value: 0.3 }, { name: 'calibration', value: 0.4 }] },
   "calcium-imaging-dff": { mode: "dff", fluorescence: 150 },
   "exosome-isolation-yield": { mode: "concentration", measuredPerMl: 1000000000 },
+  "pet-peese-meta": { studies: [{ effect: 0.5, se: 0.05 }, { effect: 0.45, se: 0.1 }, { effect: 0.4, se: 0.15 }, { effect: 0.35, se: 0.2 }, { effect: 0.3, se: 0.25 }] },
+  "mendelian-randomization-ivw": { variants: [{ bx: 0.1, by: 0.05, sy: 0.02 }, { bx: 0.2, by: 0.1, sy: 0.03 }, { bx: 0.3, by: 0.15, sy: 0.04 }, { bx: 0.15, by: 0.075, sy: 0.025 }, { bx: 0.25, by: 0.125, sy: 0.035 }] },
+  "ich-q3d-elemental-pde": { mode: "limit", dailyDoseG: 2 },
+  "cleaning-validation-maco": { mode: "maco", nextBatchKg: 100 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3162,6 +3171,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "recovery") return computeExosomeRecovery(input as never);
         if (mode === "purity") return computeExosomePurity(input as never);
         return computeExosomeConcentration(input as never);
+      }
+      case "pet-peese-meta": return computePetPeese(input as never);
+      case "mendelian-randomization-ivw": return computeMendelianRandomization(input as never);
+      case "ich-q3d-elemental-pde": {
+        const mode = modeOf(input, ["limit", "exposure", "max-dose"], "limit");
+        if (mode === "exposure") return computeQ3dExposure(input as never);
+        if (mode === "max-dose") return computeQ3dMaxDose(input as never);
+        return computeQ3dLimit(input as never);
+      }
+      case "cleaning-validation-maco": {
+        const mode = modeOf(input, ["maco", "swab", "rinse"], "maco");
+        if (mode === "swab") return computeSwabLimit(input as never);
+        if (mode === "rinse") return computeRinseLimit(input as never);
+        return computeMaco(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

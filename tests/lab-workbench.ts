@@ -42,10 +42,10 @@ check("registry has 368 unique tools covering all 5 categories", () => {
   for (const tool of WORKBENCH_TOOLS) {
     byCategory.set(tool.category, (byCategory.get(tool.category) ?? 0) + 1);
   }
-  assert.equal(byCategory.get("Pharmacology & Assays"), 61);
+  assert.equal(byCategory.get("Pharmacology & Assays"), 63);
   assert.equal(byCategory.get("Molecular & Wet Lab"), 104);
-  assert.equal(byCategory.get("Clinical & Method Comparison"), 44);
-  assert.equal(byCategory.get("Statistics & Power"), 138);
+  assert.equal(byCategory.get("Clinical & Method Comparison"), 45);
+  assert.equal(byCategory.get("Statistics & Power"), 139);
   assert.equal(byCategory.get("Publishing & QC"), 21);
   for (const cat of WORKBENCH_CATEGORIES) {
     assert.ok(WORKBENCH_TOOLS.some((t) => t.category === cat), `missing category ${cat}`);

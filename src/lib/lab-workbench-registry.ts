@@ -3122,6 +3122,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "Exosome particle concentration from NTA dilution, isolation recovery yield, and particle:protein purity ratio.",
     keywords: ["exosome", "extracellular vesicle", "nta", "recovery yield", "purity", "particle protein ratio"],
   },
+  {
+    id: "pet-peese-meta",
+    title: "PET-PEESE Publication-Bias Correction",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "PET (effect on SE) and PEESE (effect on variance) precision-weighted meta-regressions with the conditional corrected estimate.",
+    keywords: ["pet-peese", "publication bias", "meta-analysis", "funnel plot asymmetry", "stanley"],
+  },
+  {
+    id: "mendelian-randomization-ivw",
+    title: "Mendelian Randomization (IVW, Egger, Weighted Median)",
+    category: "Clinical & Method Comparison",
+    kind: "panel",
+    description: "Two-sample MR IVW estimate, MR-Egger pleiotropy intercept/slope, weighted-median ratio and Cochran Q heterogeneity.",
+    keywords: ["mendelian randomization", "ivw", "mr-egger", "weighted median", "pleiotropy", "gwas"],
+  },
+  {
+    id: "ich-q3d-elemental-pde",
+    title: "ICH Q3D Elemental Impurity PDE Limits",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "ICH Q3D PDE to concentration limit, measured-concentration exposure as %PDE, and maximum daily dose at the PDE.",
+    keywords: ["ich q3d", "elemental impurities", "pde", "lead", "heavy metals", "ppm"],
+  },
+  {
+    id: "cleaning-validation-maco",
+    title: "Cleaning Validation MACO, Swab & Rinse Limits",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Maximum allowable carryover by the dose criterion, per-swab limit with recovery, and rinse-water concentration limit.",
+    keywords: ["cleaning validation", "maco", "carryover", "swab limit", "rinse limit", "gmp"],
+  },
 ];
 
 export function searchWorkbenchTools(

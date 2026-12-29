@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeMaco, computeSwabLimit, computeRinseLimit } from "../src/lib/cleaning-validation-maco-calc";
+const m = computeMaco({ nextBatchKg: 100 });
+assert.ok(m.ok && m.macoMg === 2000);
+const s = computeSwabLimit({ totalSurfaceCm2: 10000 });
+assert.ok(s.ok && Math.abs(s.ugPerSwab - 4000) < 1e-9);
+const r = computeRinseLimit({ rinseVolumeL: 10 });
+assert.ok(r.ok && r.mgPerL === 200);
+assert.ok(!computeSwabLimit({ totalSurfaceCm2: 100, recovery: 1.5 }).ok);
+console.log("1/1 cleaning-validation-maco-calc tests passed.");

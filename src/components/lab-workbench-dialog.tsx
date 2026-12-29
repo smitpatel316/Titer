@@ -258,6 +258,10 @@ import { TotalDeviationIndexPanel } from "./total-deviation-index-panel";
 import { MeasurementUncertaintyGumPanel } from "./measurement-uncertainty-gum-panel";
 import { CalciumImagingDffDialog } from "./calcium-imaging-dff-dialog";
 import { ExosomeIsolationYieldDialog } from "./exosome-isolation-yield-dialog";
+import { PetPeeseMetaPanel } from "./pet-peese-meta-panel";
+import { MendelianRandomizationPanel } from "./mendelian-randomization-panel";
+import { IchQ3dElementalPdeDialog } from "./ich-q3d-elemental-pde-dialog";
+import { CleaningValidationMacoDialog } from "./cleaning-validation-maco-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -690,6 +694,10 @@ export function LabWorkbenchDialog({
         return <TotalDeviationIndexPanel onCreateTable={createTable("Total Deviation Index")} />;
       case "measurement-uncertainty-gum":
         return <MeasurementUncertaintyGumPanel onCreateTable={createTable("GUM Uncertainty Budget")} />;
+      case "pet-peese-meta":
+        return <PetPeeseMetaPanel onCreateTable={createTable("PET-PEESE Correction")} />;
+      case "mendelian-randomization-ivw":
+        return <MendelianRandomizationPanel onCreateTable={createTable("Mendelian Randomization")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -1840,6 +1848,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "exosome-isolation-yield"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Exosome Isolation Yield")}
+      />
+      <IchQ3dElementalPdeDialog
+        open={openDialogId === "ich-q3d-elemental-pde"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("ICH Q3D Elemental PDE")}
+      />
+      <CleaningValidationMacoDialog
+        open={openDialogId === "cleaning-validation-maco"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Cleaning Validation MACO")}
       />
     </>
   );

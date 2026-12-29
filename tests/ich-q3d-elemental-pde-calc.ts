@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeQ3dLimit, computeQ3dExposure, computeQ3dMaxDose } from "../src/lib/ich-q3d-elemental-pde-calc";
+const l = computeQ3dLimit({ dailyDoseG: 2 });
+assert.ok(l.ok && l.limitPpm === 2.5);
+const e = computeQ3dExposure({ concentrationPpm: 2.5, dailyDoseG: 2 });
+assert.ok(e.ok && e.exposureUgDay === 5 && e.pctPde === 100);
+const m = computeQ3dMaxDose({ concentrationPpm: 2.5 });
+assert.ok(m.ok && m.maxDoseG === 2);
+assert.ok(!computeQ3dLimit({ dailyDoseG: 0 }).ok);
+console.log("1/1 ich-q3d-elemental-pde-calc tests passed.");
