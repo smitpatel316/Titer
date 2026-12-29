@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import { computeDeliveredDose, computeFineParticleFraction, computeDoseUniformity } from "../src/lib/inhaler-dose-uniformity-calc";
+const d = computeDeliveredDose({ deliveredMcg: 85 });
+assert.ok(d.ok && d.pctLabel === 85);
+const f = computeFineParticleFraction({ fineMcg: 45 });
+assert.ok(f.ok && f.fpfPct === 50);
+assert.ok(computeDoseUniformity({ dosePctLabel: 100 }).ok);
+const u = computeDoseUniformity({ dosePctLabel: 130 });
+assert.ok(u.ok && !u.withinWindow);
+assert.ok(!computeFineParticleFraction({ fineMcg: 95 }).ok);
+console.log("1/1 inhaler-dose-uniformity-calc tests passed.");

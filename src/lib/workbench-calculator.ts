@@ -444,6 +444,11 @@ import { computeChipPercentInput } from "../stats/column/chip-qpcr-percent-input
 import { computeHplcResolution, computeHplcPlates, computeUspTailing } from "./hplc-resolution-plates-calc";
 import { computeGcsTotal, computeGcsSeverity, computeGcsAirway } from "./glasgow-coma-scale-calc";
 
+import { computeJonckheereTerpstra } from "../stats/column/jonckheere-terpstra-trend";
+import { computeFragmentProfile } from "../stats/column/dna-fragment-size-profile";
+import { computeDeliveredDose, computeFineParticleFraction, computeDoseUniformity } from "./inhaler-dose-uniformity-calc";
+import { computeCha2ds2Risk, computeCha2ds2Band, computeCha2ds2AgePoints } from "./cha2ds2-vasc-risk-calc";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON boundary; engines validate fields
 type Obj = Record<string, any>;
 const obj = (v: unknown): Obj => {
@@ -1933,6 +1938,10 @@ export const WORKBENCH_MCP_EXAMPLES: Record<string, Obj> = {
   "chip-qpcr-percent-input": { sites: [{ ctIp: 28, ctInput: 30, ctIgg: 34 }] },
   "hplc-resolution-plates": { mode: "resolution", retentionDiffMin: 0.6 },
   "glasgow-coma-scale": { mode: "total", eye: 4 },
+  "jonckheere-terpstra-trend": { groups: [[1, 2], [3, 4], [5, 6]] },
+  "dna-fragment-size-profile": { bins: [{ sizeBp: 200, mass: 10 }, { sizeBp: 1500, mass: 60 }] },
+  "inhaler-dose-uniformity": { mode: "delivered", deliveredMcg: 85 },
+  "cha2ds2-vasc-risk": { mode: "risk", score: 2 },
 };
 
 /** Sweep 179 A4: adapter-level mode fields are validated here, not
@@ -3369,6 +3378,20 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "severity") return computeGcsSeverity(input as never);
         if (mode === "airway") return computeGcsAirway(input as never);
         return computeGcsTotal(input as never);
+      }
+      case "jonckheere-terpstra-trend": return computeJonckheereTerpstra(input as never);
+      case "dna-fragment-size-profile": return computeFragmentProfile(input as never);
+      case "inhaler-dose-uniformity": {
+        const mode = modeOf(input, ["delivered", "fine-particle", "uniformity"], "delivered");
+        if (mode === "fine-particle") return computeFineParticleFraction(input as never);
+        if (mode === "uniformity") return computeDoseUniformity(input as never);
+        return computeDeliveredDose(input as never);
+      }
+      case "cha2ds2-vasc-risk": {
+        const mode = modeOf(input, ["risk", "band", "age-points"], "risk");
+        if (mode === "band") return computeCha2ds2Band(input as never);
+        if (mode === "age-points") return computeCha2ds2AgePoints(input as never);
+        return computeCha2ds2Risk(input as never);
       }
       default: return { error: `Workbench tool "${toolId}" has no MCP adapter yet.` };
     }

@@ -294,6 +294,10 @@ import { TheilSenPanel } from "./theil-sen-panel";
 import { ChipQpcrPanel } from "./chip-qpcr-panel";
 import { HplcResolutionDialog } from "./hplc-resolution-dialog";
 import { GlasgowComaDialog } from "./glasgow-coma-dialog";
+import { JonckheereTerpstraPanel } from "./jonckheere-terpstra-panel";
+import { FragmentProfilePanel } from "./fragment-profile-panel";
+import { InhalerDoseDialog } from "./inhaler-dose-dialog";
+import { Cha2ds2VascDialog } from "./cha2ds2-vasc-dialog";
 import { EnzymeKineticsPanel } from "./enzyme-kinetics-panel";
 import { ReceptorBindingPanel } from "./receptor-binding-panel";
 import { GrowthKineticsPanel } from "./growth-kinetics-panel";
@@ -762,6 +766,10 @@ export function LabWorkbenchDialog({
         return <TheilSenPanel onCreateTable={createTable("Theil-Sen Slope")} />;
       case "chip-qpcr-percent-input":
         return <ChipQpcrPanel onCreateTable={createTable("ChIP-qPCR Percent Input")} />;
+      case "jonckheere-terpstra-trend":
+        return <JonckheereTerpstraPanel onCreateTable={createTable("Jonckheere-Terpstra Trend")} />;
+      case "dna-fragment-size-profile":
+        return <FragmentProfilePanel onCreateTable={createTable("DNA Fragment Size Profile")} />;
       case "enzyme-kinetics":
         return <EnzymeKineticsPanel />;
       case "receptor-binding":
@@ -2002,6 +2010,16 @@ export function LabWorkbenchDialog({
         open={openDialogId === "glasgow-coma-scale"}
         onClose={() => setOpenDialogId(null)}
         onCreateTable={createTable("Glasgow Coma Scale")}
+      />
+      <InhalerDoseDialog
+        open={openDialogId === "inhaler-dose-uniformity"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("Inhaler Dose Uniformity")}
+      />
+      <Cha2ds2VascDialog
+        open={openDialogId === "cha2ds2-vasc-risk"}
+        onClose={() => setOpenDialogId(null)}
+        onCreateTable={createTable("CHA2DS2-VASc Risk")}
       />
     </>
   );

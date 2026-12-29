@@ -3410,6 +3410,38 @@ export const WORKBENCH_TOOLS: readonly WorkbenchToolMeta[] = [
     description: "GCS total from eye/verbal/motor responses, severity band and the <=8 airway threshold.",
     keywords: ["glasgow coma scale", "gcs", "consciousness", "severity"],
   },
+  {
+    id: "jonckheere-terpstra-trend",
+    title: "Jonckheere-Terpstra Trend Test",
+    category: "Statistics & Power",
+    kind: "panel",
+    description: "Ordered-alternatives trend test across groups in hypothesized order, normal approximation.",
+    keywords: ["jonckheere-terpstra", "ordered alternatives", "trend test", "nonparametric"],
+  },
+  {
+    id: "dna-fragment-size-profile",
+    title: "DNA Fragment Size Profile",
+    category: "Molecular & Wet Lab",
+    kind: "panel",
+    description: "Mass-weighted mean/median fragment size and mass fraction at or above a threshold from size bins.",
+    keywords: ["fragment size", "dna integrity", "electropherogram", "weighted median"],
+  },
+  {
+    id: "inhaler-dose-uniformity",
+    title: "Inhaler Dose Uniformity",
+    category: "Pharmacology & Assays",
+    kind: "dialog",
+    description: "Delivered dose % label, fine-particle fraction and the 75-125% single-dose uniformity window.",
+    keywords: ["inhaler", "delivered dose", "fine particle fraction", "dose uniformity"],
+  },
+  {
+    id: "cha2ds2-vasc-risk",
+    title: "CHA2DS2-VASc Stroke Risk",
+    category: "Clinical & Method Comparison",
+    kind: "dialog",
+    description: "Approximate annual stroke rate by CHA2DS2-VASc score, recommendation band and age points.",
+    keywords: ["cha2ds2-vasc", "atrial fibrillation", "stroke risk", "anticoagulation"],
+  },
 ];
 
 export function searchWorkbenchTools(

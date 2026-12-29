@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { computeCha2ds2Risk, computeCha2ds2Band, computeCha2ds2AgePoints } from "../src/lib/cha2ds2-vasc-risk-calc";
+const r = computeCha2ds2Risk({ score: 2 });
+assert.ok(r.ok && r.annualStrokePct === 2.2);
+const b = computeCha2ds2Band({ score: 2 });
+assert.ok(b.ok && b.band.startsWith("high"));
+const a = computeCha2ds2AgePoints({ age: 75 });
+assert.ok(a.ok && a.points === 2);
+assert.ok(!computeCha2ds2Risk({ score: 10 }).ok);
+console.log("1/1 cha2ds2-vasc-risk-calc tests passed.");
