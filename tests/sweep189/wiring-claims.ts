@@ -12,6 +12,7 @@ import { computeMendelianRandomization } from "../../src/stats/column/mendelian-
 import { parseCountMatrixText } from "../../src/stats/column/deseq-median-ratio";
 import { computeDieboldMariano } from "../../src/stats/column/diebold-mariano-forecast";
 import { computePercistThreshold } from "../../src/lib/pet-suv-percist-calc";
+import { WHAT_S_NEW } from "../../src/lib/whats-new";
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -108,14 +109,15 @@ check("sweep188 stays wired and sweep189 is chained", () => {
 // message to the input it labels.
 check("visible-entries pin message names the seen version it tests", () => {
   const checks = src("tests/checks.ts");
+  // Derive from the newest whats-new entries so each release roll
+  // keeps this pin honest instead of hardcoding one release pair.
+  const [, prev, prev2] = WHAT_S_NEW.map((e) => e.version);
   assert.ok(
-    checks.includes(
-      'visibleWhatsNewEntries("2.38.0")',
-    ) &&
+    checks.includes(`visibleWhatsNewEntries("${prev2}")`) &&
       checks.includes(
-        '"seen 2.38.0 (skipped 2.39.0): both missed entries show, newest first"',
+        `"seen ${prev2} (skipped ${prev}): both missed entries show, newest first"`,
       ),
-    "seen-2.38.0 pin message must name 2.38.0/2.39.0",
+    `seen-${prev2} pin message must name ${prev2}/${prev}`,
   );
   assert.ok(
     !checks.includes("seen 2.36.0 (skipped 2.37.0)"),
