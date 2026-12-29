@@ -15,7 +15,7 @@ export function parseXyPairText(raw: string): Result<{ x: number[]; y: number[] 
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: x, y.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && /^[a-z]/i.test(parts[0]) && /^[a-z]/i.test(parts[1])) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     x.push(Number(parts[0]));
@@ -82,9 +82,19 @@ export function computeBreuschPaganWhite(input: { x: number[]; y: number[] }): R
   if (!(sxx > 0)) return { ok: false, error: "x must vary." };
   const slope = x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / sxx;
   const intercept = my - slope * mx;
-  const sqResid = y.map((v, i) => (v - intercept - slope * x[i]) ** 2);
-  const r2Bp = olsR2([x], sqResid);
-  const r2White = olsR2([x, x.map((v) => v * v)], sqResid);
+  // Auxiliary R^2 is invariant under affine transforms of x and
+  // positive scaling of the squared residuals, so standardize x
+  // and scale residuals before squaring. The uncentered normal
+  // equations on raw x/x^2 are catastrophically ill-conditioned
+  // for large-offset (timestamps, years) or tiny-scale x, and
+  // squaring huge residuals overflowed (sweep188).
+  const resid = y.map((v, i) => v - intercept - slope * x[i]);
+  const maxResid = resid.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+  const sqResid = resid.map((v) => (maxResid > 0 ? (v / maxResid) ** 2 : 0));
+  const sdX = Math.sqrt(sxx / n);
+  const z = x.map((v) => (v - mx) / sdX);
+  const r2Bp = olsR2([z], sqResid);
+  const r2White = olsR2([z, z.map((v) => v * v)], sqResid);
   if (r2Bp === null || r2White === null) {
     return { ok: false, error: "Squared residuals have no variation (perfect fit?)." };
   }

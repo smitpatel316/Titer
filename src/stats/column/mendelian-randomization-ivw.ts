@@ -16,7 +16,7 @@ export function parseMrVariantText(raw: string): Result<{ variants: MrVariant[] 
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 3) return { ok: false, error: `Row ${i + 1} must be: beta exposure, beta outcome, SE outcome.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t))) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     variants.push({ bx: Number(parts[0]), by: Number(parts[1]), sy: Number(parts[2]) });

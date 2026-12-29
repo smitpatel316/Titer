@@ -15,7 +15,7 @@ export function parseRankedSetText(raw: string): Result<{ genes: RankedGene[] }>
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: ranking score, in gene set (1/0).` };
     if (/^[+-]?(nan|inf(inity)?)$/i.test(parts[0]) || !Number.isFinite(Number(parts[0]))) {
-      if (i === 0 && /^[a-z]/i.test(parts[0])) continue;
+      if (i === 0 && /^[a-z]/i.test(parts[0]) && !/^[+-]?(nan|inf(inity)?)$/i.test(parts[0])) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid score.` };
     }
     if (parts[1] !== "0" && parts[1] !== "1") {
@@ -48,8 +48,12 @@ export function computeGseaEnrichment(input: { genes: RankedGene[] }): Result<Gs
   if (hits.length === 0 || hits.length === ranked.length) {
     return { ok: false, error: "Gene set must be a proper subset of the ranked list." };
   }
-  const hitWeight = hits.reduce((a, g) => a + Math.abs(g.score), 0);
-  if (!(hitWeight > 0)) return { ok: false, error: "Gene-set scores must not all be zero." };
+  // Scale hit weights by the largest |score| so the weight sum
+  // cannot overflow to Infinity (which zeroed every hit step and
+  // returned a wrong finite ES, sweep188).
+  const hitScale = hits.reduce((a, g) => Math.max(a, Math.abs(g.score)), 0);
+  if (!(hitScale > 0)) return { ok: false, error: "Gene-set scores must not all be zero." };
+  const hitWeight = hits.reduce((a, g) => a + Math.abs(g.score) / hitScale, 0);
   const missStep = 1 / (ranked.length - hits.length);
   let running = 0;
   let maxDev = -Infinity;
@@ -57,7 +61,7 @@ export function computeGseaEnrichment(input: { genes: RankedGene[] }): Result<Gs
   let peak = 0;
   let trough = 0;
   ranked.forEach((g, i) => {
-    running += g.inSet ? Math.abs(g.score) / hitWeight : -missStep;
+    running += g.inSet ? Math.abs(g.score) / hitScale / hitWeight : -missStep;
     if (running > maxDev) { maxDev = running; peak = i; }
     if (running < minDev) { minDev = running; trough = i; }
   });

@@ -15,7 +15,7 @@ export function parseImputationText(raw: string): Result<{ imputations: Imputati
     const parts = lines[i].split(/[,;\t\s]+/).filter(Boolean);
     if (parts.length !== 2) return { ok: false, error: `Row ${i + 1} must be: estimate, standard error.` };
     if (parts.some((t) => /^[+-]?(nan|inf(inity)?)$/i.test(t) || !Number.isFinite(Number(t)))) {
-      if (i === 0 && /^[a-z]/i.test(parts[0]) && /^[a-z]/i.test(parts[1])) continue;
+      if (i === 0 && parts.every((t) => /^[a-z]/i.test(t) && !/^[+-]?(nan|inf(inity)?)$/i.test(t))) continue;
       return { ok: false, error: `Row ${i + 1} contains an invalid value.` };
     }
     imputations.push({ estimate: Number(parts[0]), se: Number(parts[1]) });
