@@ -21,11 +21,19 @@ export function computeDagostinoPearson(input: { values: number[] }): Result<DpR
   if (v.length > 50000) return { ok: false, error: "At most 50000 values are supported." };
   if (v.some((x) => !Number.isFinite(x))) return { ok: false, error: "All values must be finite." };
   const n = v.length;
-  const mean = v.reduce((a, b) => a + b, 0) / n;
-  const m2 = v.reduce((a, x) => a + (x - mean) ** 2, 0) / n;
-  if (!(m2 > 0)) return { ok: false, error: "Values must vary." };
-  const m3 = v.reduce((a, x) => a + (x - mean) ** 3, 0) / n;
-  const m4 = v.reduce((a, x) => a + (x - mean) ** 4, 0) / n;
+  // Skewness/kurtosis are scale-invariant; compute moments on
+  // deviations scaled into [-1, 1] so large-magnitude data (raw
+  // m4 overflows past ~1e77) is not spuriously rejected.
+  const scale = v.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+  if (!(scale > 0)) return { ok: false, error: "Values must vary." };
+  const meanScaled = v.reduce((a, x) => a + x / scale, 0) / n;
+  const devs = v.map((x) => x / scale - meanScaled);
+  const devScale = devs.reduce((a, d) => Math.max(a, Math.abs(d)), 0);
+  if (!(devScale > 0)) return { ok: false, error: "Values must vary." };
+  const u = devs.map((d) => d / devScale);
+  const m2 = u.reduce((a, x) => a + x ** 2, 0) / n;
+  const m3 = u.reduce((a, x) => a + x ** 3, 0) / n;
+  const m4 = u.reduce((a, x) => a + x ** 4, 0) / n;
   const g1 = m3 / m2 ** 1.5;
   const b2 = m4 / (m2 * m2);
   // Skewness z (D'Agostino 1970).
@@ -52,7 +60,7 @@ export function computeDagostinoPearson(input: { values: number[] }): Result<DpR
     return { ok: false, error: "Result is not finite; check magnitudes." };
   return { ok: true, n, skewness: g1, kurtosis: b2, k2, p, tableData: {
     columns: ["D'Agostino-Pearson omnibus", "Value"],
-    rows: [["N", String(n)], ["Skewness / kurtosis", `${g1.toPrecision(4)} / ${b2.toPrecision(4)}`],
+    rows: [["N", String(n)], ["Skewness / kurtosis b2 (3 = normal)", `${g1.toPrecision(4)} / ${b2.toPrecision(4)}`],
       ["K2 (df 2), p", `${k2.toPrecision(5)}, p=${p.toPrecision(3)}`],
       ["Note", "Small p rejects normality; sensitive in large samples"]],
   } };

@@ -18,7 +18,7 @@ export function parseChipText(raw: string): Result<{ sites: ChipSite[] }> {
   if (!sites.length) return { ok: false, error: "Provide at least one site." };
   return { ok: true, sites };
 }
-export interface ChipResult { n: number; meanPercentInput: number; meanFoldOverIgg: number | null; tableData: TableData }
+export interface ChipResult { n: number; meanPercentInput: number; meanFoldOverIgg: number | null; foldSites: number; tableData: TableData }
 export function computeChipQpcrPercentInput(input: { sites: ChipSite[]; inputDilution?: number }): Result<ChipResult> {
   const sites = input?.sites; const dilution = input?.inputDilution ?? 100;
   if (!Array.isArray(sites) || !sites.length) return { ok: false, error: "Provide at least one site." };
@@ -35,11 +35,11 @@ export function computeChipQpcrPercentInput(input: { sites: ChipSite[]; inputDil
   const meanFoldOverIgg = folds.length ? folds.reduce((a, b) => a + b, 0) / folds.length : null;
   if (!Number.isFinite(meanPercentInput) || (meanFoldOverIgg !== null && !Number.isFinite(meanFoldOverIgg)))
     return { ok: false, error: "Result is not finite; check Ct magnitudes." };
-  return { ok: true, n: sites.length, meanPercentInput, meanFoldOverIgg, tableData: {
+  return { ok: true, n: sites.length, meanPercentInput, meanFoldOverIgg, foldSites: folds.length, tableData: {
     columns: ["ChIP-qPCR percent input", "Value"],
     rows: [["Sites", String(sites.length)],
       ["Mean % input", meanPercentInput.toPrecision(4)],
-      ["Mean fold over IgG", meanFoldOverIgg === null ? "no IgG Ct given" : meanFoldOverIgg.toPrecision(4)],
+      [`Mean fold over IgG (n=${folds.length})`, meanFoldOverIgg === null ? "no IgG Ct given" : meanFoldOverIgg.toPrecision(4)],
       ["Assumptions", `Input dilution ${dilution}x; 100% PCR efficiency (doubling per cycle)`]],
   } };
 }
