@@ -48,9 +48,9 @@ export const WHAT_S_NEW: WhatsNewEntry[] = [
   },
   {
     version: "2.38.0",
-    title: "Titer 2.38.0 \\u2014 Scientific Workbench grows to 400 tools (Batches 108-111)",
+    title: "Titer 2.38.0 \u2014 Scientific Workbench grows to 400 tools (Batches 108-111)",
     items: [
-      "The Scientific Workbench hub of 400 tools adds 16 new calculators \\u2014 PET-PEESE publication-bias correction, Mendelian randomization IVW/Egger/weighted-median, ICH Q3D elemental-impurity PDE limits and cleaning-validation MACO/swab/rinse limits (Batch 108); Rubin multiple-imputation pooling, Cliff's delta/Vargha-Delaney A, sterilizing-filter integrity and viral-clearance LRV (109); Breusch-Pagan/White heteroscedasticity, Jarque-Bera normality, HbA1c eAG/GMI and CKD-EPI eGFR (110); GSEA enrichment score, DESeq median-of-ratios size factors, HER2 FISH ratio and PET SUV/SUL/PERCIST (111) \\u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
+      "The Scientific Workbench hub of 400 tools adds 16 new calculators \u2014 PET-PEESE publication-bias correction, Mendelian randomization IVW/Egger/weighted-median, ICH Q3D elemental-impurity PDE limits and cleaning-validation MACO/swab/rinse limits (Batch 108); Rubin multiple-imputation pooling, Cliff's delta/Vargha-Delaney A, sterilizing-filter integrity and viral-clearance LRV (109); Breusch-Pagan/White heteroscedasticity, Jarque-Bera normality, HbA1c eAG/GMI and CKD-EPI eGFR (110); GSEA enrichment score, DESeq median-of-ratios size factors, HER2 FISH ratio and PET SUV/SUL/PERCIST (111) \u2014 each runnable by AI assistants through titer_run_workbench_calculator (142 MCP tools, 96 on by default).",
       "Sweep 187 fixes ride along: the 2.36.0 What's New caps claim now names only the calculators that were capped in that release, and the newest-entry claim pins slice generically instead of going stale at each roll.",
     ],
   },
