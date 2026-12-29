@@ -2996,7 +2996,13 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         return computeHhPhSolubility(input as never);
       }
       case "bowley-medcouple-skew": return computeBowleyMedcoupleSkew(input as never);
-      case "begg-mazumdar-trimfill": return computeBeggMazumdarTrimFill(input as never);
+      case "begg-mazumdar-trimfill": {
+        // Sweep 186 lane A: Kendall pair loop is O(k^2); cap like the
+        // Bowley/distance kernels (engine/panel cap still owed).
+        if (Array.isArray(input.effects) && input.effects.length > 2000)
+          throw new Error("Begg-Mazumdar pair kernel is O(k^2); provide at most 2000 studies.");
+        return computeBeggMazumdarTrimFill(input as never);
+      }
       case "cryoem-grid-blotting": {
         const mode = modeOf(input, ["particle-density", "electron-dose", "ctf-nyquist"], "particle-density");
         if (mode === "electron-dose") return computeCryoemElectronDose(input as never);
@@ -3009,7 +3015,21 @@ export function runWorkbenchCalculator(toolId: string, rawInput: unknown): unkno
         if (mode === "washout-threshold") return computePkWashoutThreshold(input as never);
         return computePkAccumulationIndex(input as never);
       }
-      case "skillings-mack-blocks": return computeSkillingsMack(input as never);
+      case "skillings-mack-blocks": {
+        // Sweep 186 lane A: covariance is k x k with an O(k^3) inverse
+        // (k = treatments); a sparse 2000-treatment design fits the MCP
+        // payload cap and would hang. Cap treatments and total cells
+        // (engine/panel cap still owed).
+        const blocks = input.blocks;
+        if (Array.isArray(blocks) && Array.isArray(blocks[0])) {
+          const treatments = blocks[0].length;
+          if (treatments > 200)
+            throw new Error("Skillings-Mack covariance inverse is O(k^3); provide at most 200 treatments.");
+          if (blocks.length * treatments > 50000)
+            throw new Error("Skillings-Mack design too large; provide at most 50000 block-treatment cells.");
+        }
+        return computeSkillingsMack(input as never);
+      }
       case "gini-inequality-suite": return computeGiniInequality(input as never);
       case "spri-bead-cleanup": {
         const mode = modeOf(input, ["bead-ratio", "peg-nacl-final", "ethanol-wash"], "bead-ratio");
