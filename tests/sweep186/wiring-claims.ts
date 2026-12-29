@@ -86,7 +86,7 @@ check("sweep186 audit fixes hold", () => {
   const tied = computeBeggMazumdarTrimFill({
     effects: [0.1, 0.2, 0.3, 0.4], ses: [0.1, 0.1, 0.2, 0.2],
   });
-  assert.ok(tied.ok && Math.abs(tied.beggTau - 4 / Math.sqrt(24)) < 1e-9, `tau-b ${tied.ok && tied.beggTau}`);
+  assert.ok(tied.ok && tied.beggTau !== null && Math.abs(tied.beggTau - 4 / Math.sqrt(24)) < 1e-9, `tau-b ${tied.ok && tied.beggTau}`);
   // USP <905> stage 2: one unit below 75% of M fails despite AV <= 15.
   const units = [...Array(29).fill(100), 70];
   const usp = computeUsp905AcceptanceValue({ unitsPctLabel: units });

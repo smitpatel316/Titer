@@ -43,7 +43,7 @@ export function CalciumImagingDffDialog({ open, onClose, onCreateTable }: { open
         ) : (
           <div className="rounded border border-separator bg-control p-2.5 font-mono text-primary" data-testid="calcium-output">
             {tab === "dff" && r0.ok && <span>dF/F0={r0.dff.toFixed(2)}</span>}
-            {tab === "snr" && r1.ok && <span>SNR={r1.snr1.toFixed(1)}</span>}
+            {tab === "snr" && r1.ok && <span>SNR={r1.snr.toFixed(1)}</span>}
             {tab === "bleach-correction" && r2.ok && <span>Corrected={r2.corrected.toFixed(1)}</span>}
           </div>
         )}
